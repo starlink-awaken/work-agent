@@ -79,6 +79,8 @@ C2测试未运行真实舰队SSH采集、TCP探测、通知发送或现场恢复
 
 源码提交`ce7a5b395b88884fc3331b0c293dbc11fe79eff9`已推送Draft PR1，精确push run 39310640076与PR run 39310649895均success；Studio源码副本已同步同提交并通过project_check。净化分发回执追加在`reports/local/native-fleet-c2/`，保留代码pin、独立审查与合成测试范围，不刷新舰队观测时间。现有被动摘要尚未消费该schema。
 
-[固定启动与非活跃安装子计划](../.omo/plans/2026-10-20-native-fleet-c2-launch.md)将Task2分为A源码/离线门禁与B一次实际安装/独立读回。v2绑定九代码、P/C、launcher、cfg、解释器和17依赖；输入、静态准备manifest与动态验收分离，摘要不循环。[Task2A源码](../ops/native-fleet/n4-c2/launch/README.md)已完成并通过独立Spec/Quality审查，无遗留问题；尚未进行Task2B现场预检。C1与Task1冻结；两个false、端口禁用、通知disabled及旧周期保持。
+[固定启动与非活跃安装子计划](../.omo/plans/2026-10-20-native-fleet-c2-launch.md)将Task2分为A源码/离线门禁与B一次实际安装/独立读回。v2绑定九代码、P/C、launcher、cfg、解释器和17依赖；输入、静态准备manifest与动态验收分离，摘要不循环。[Task2A源码](../ops/native-fleet/n4-c2/launch/README.md)已完成并通过独立Spec/Quality审查，无遗留问题；Task2B现场预检与一次安装单独验收，本源码分发不证明现场通过。C1与Task1冻结；两个false、端口禁用、通知disabled及旧周期保持。
 
 新launcher源码SHA为`ede669e3faebc74796429ce1e5bc45de46af2736e8ecca8f0b44add75dfeb309`。实际Python3.9.6与3.15.0各18测试方法、145次fixture main和11次help/坏argv main通过；每版本6次受控真实helper子进程与27次同进程接线均仅合成数据。fake host/Cellar/17文件/YAML及bootstrap已披露，不证明现场Y/PyYAML。root在mini实际CLI另核help/0与错误宿主HOST_UID/2；不是MBP身份或OS进程跟踪验收。原37文件字节/权限保持，新checker只做AST/常量/仓内文件检查，不执行launcher。
+
+源码提交`792f4f9d43ce4a8990b5ddc45127bb3a35abc826`已push，精确push run 39318090077与PR run 39318100186均success。Studio受身份/原HEAD/clean门禁保护，仅FF源码并执行仓库检查，额外核对新launcher原字节SHA；runtime_changed=false、c2_installed=false。源码、静态准备、真实调度分开记录；新source-stage回执不在既有ops_digest消费范围内。

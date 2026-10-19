@@ -38,7 +38,7 @@ watch的plan/collect builder才加--c2-policy C，metrics/cmd不得添加。三c
 - [x] 继承新launcher的runtime/._pth/逐跳symlink/owner/mode/大小/读取漂移负例；验证错旧receipt、旧九文件/旧helper、缺C2 pin/cfg/runtime聚合、政策越权/端口非空、通知非disabled均在child前拒绝。
 - [x] 新入口与合成九文件/策略/runtime组合实际跑3plan与3cache（child受控），缺/旧/错pin/future/stale/recovery均失败关闭；不产生真实SSH/socket/发送或四cache写入。相同canonical输入同I，敏感输入变化导致I变化，无循环依赖。
 - [x] 实际Python3.9.6与3.15运行相关私有用例；AST3.9、Ruff新增内容、project_check、diff和原冻结文件字节/执行位检查。不重跑已完成Task1/ops-evidence矩阵。
-- [ ] fresh独立Spec/Quality审查，Important用fresh fixer同批修复并定点复审；root再集成/源提交/精确CI，保持Draft。
+- [x] fresh独立Spec/Quality审查，Important用fresh fixer同批修复并定点复审；root再集成/源提交/精确CI，保持Draft。本批无遗留问题；源码792f4f9已通过push39318090077/PR39318100186，Studio仅同步源码。
 
 ## Task2B：一次非活跃安装与独立读回
 
