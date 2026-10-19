@@ -1,0 +1,59 @@
+#### local-brain bot-02 预置应答（Debian 13 / 2011 Mac mini）
+#### 静态IP 192.168.77.22 · 出口经 MBP NAT(77.2) · 装完仅密钥SSH · 无桌面
+
+d-i debian-installer/locale string en_US.UTF-8
+d-i keyboard-configuration/xkb-keymap select us
+d-i console-setup/ask_detect boolean false
+
+#### 网络（引导行还会传一次内核参数，保证 url= 抓取本文件时有网）
+d-i netcfg/disable_dhcp boolean true
+d-i netcfg/confirm_static boolean true
+d-i netcfg/get_ipaddress string 192.168.77.22
+d-i netcfg/get_netmask string 255.255.255.0
+d-i netcfg/get_gateway string 192.168.77.2
+d-i netcfg/get_nameservers string 223.5.5.5 119.29.29.29
+
+#### 主机身份
+d-i hostname string bot-02
+d-i domain string lan
+
+#### 时钟
+d-i clock-setup/utc boolean true
+d-i time/zone string Asia/Shanghai
+d-i clock-setup/ntp boolean true
+d-i clock-setup/ntp-server string 192.168.77.11
+
+#### 账户（root 临时密码，装完 bot-init.sh 会再次加固；bot 用户备用）
+d-i passwd/root-login boolean true
+d-i passwd/root-password string Bot02-recover-2026
+d-i passwd/user-fullname string bot operator
+d-i passwd/username string bot
+d-i passwd/user-password string Bot02-recover-2026
+
+#### 镜像（阿里）
+d-i mirror/country string manual
+d-i mirror/http/hostname string mirrors.aliyun.com
+d-i mirror/http/directory string /debian
+d-i mirror/http/proxy string
+d-i apt-setup/services-select multiselect security, updates
+d-i apt-setup/security_host string mirrors.aliyun.com
+d-i apt-setup/security_path string /debian-security
+d-i apt-setup/non-free-firmware boolean true
+
+#### 组件：SSH + 标准 + 预置工具；不装桌面
+tasksel tasksel/first multiselect ssh-server, standard
+d-i pkgsel/include string curl ca-certificates chrony file less vim-tiny
+popularity-contest popularity-contest/no boolean false
+d-i pkgsel/upgrade select full
+
+#### 引导：仅 Debian，不装到别的盘
+d-i grub-installer/only_debian boolean true
+
+#### 关机前动作：注入运维公钥 + SSH 仅密钥 + NTP 阿里兜底
+d-i preseed/late_command string \
+  in-target sh -c 'mkdir -p /root/.ssh && echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOhnduQH7p7U66yIdYb02km3/h6DvkMgYIHKAYVfbANG local-brain-um870" > /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys' ; \
+  in-target sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin prohibit-password/' /etc/ssh/sshd_config ; \
+  grep -q "^server 192.168.77.11" /target/etc/chrony/chrony.conf 2>/dev/null || echo "server 192.168.77.11 iburst" >> /target/etc/chrony/chrony.conf
+
+d-i finish-install/reboot_in_progress note
+d-i debian-installer/exit/poweroff boolean false
