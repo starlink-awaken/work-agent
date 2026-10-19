@@ -119,3 +119,15 @@
   #7 mini_inventory.sh + MINI-INVENTORY.md 台账模板（待实物接入）
 新发现与剩余风险：worker 以 root 运行 systemd 但服务用户=worker（白名单+受限 shell 双约束）；
   vmbr1 已预建未迁移（迁移 runbook 待不可信负载启动时执行）
+
+---
+日期时间 / 时区：2026-10-19 18:25 (+08:00)
+执行者：Infrastructure Agent
+批准：「go」（五项清单）
+实际执行：TASK-PROTOCOL v0.1 规范+worker 升级（幂等/数据分级拒收/metrics/health，四组测试通过）；
+  MBP 推理面只读盘点（omlx:8000+ollama+LM Studio 已有，登记不重建）；Playwright 真实采集闭环（10 条 JSON）；
+  bot-init.sh 模板；README 导航
+验证：deduplicated=true 同结果；unit-restricted→400；metrics {total:1,succeeded:1,rejected:1,deduplicated:1}；
+  /health 200；采集 JSON 2535B 落盘
+风险：worker 仍明文 8080（LAN 可接受，对外前必须 HTTPS+vmbr1）
+下一步：等 USER-ACTIONS 实物/登记 → P4 bot 试点 / P5 跨域设计
