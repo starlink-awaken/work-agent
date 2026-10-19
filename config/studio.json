@@ -31,5 +31,18 @@
     "managed_by": "com.local.work-agent.studio-proxy"
   },
   "tailscale": "installed and authenticated; SSH verified",
-  "storage_plan": "docs/STORAGE_LAYOUT.md"
+  "storage_plan": "docs/STORAGE_LAYOUT.md",
+  "model_roots": [
+    {
+      "relative_to_home": ".local/share/work-agent/models",
+      "priority": 0,
+      "role": "verified internal baseline"
+    },
+    {
+      "absolute": "/Volumes/SHAREDMODEL/lmstudio",
+      "volume_uuid": "7B762734-0E1B-4E2B-92EA-D32641384578",
+      "priority": 1,
+      "role": "external library; individual model acceptance required"
+    }
+  ]
 }

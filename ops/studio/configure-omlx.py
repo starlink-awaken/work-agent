@@ -11,8 +11,13 @@ from pathlib import Path
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--default-model', default='Qwen3.6-27B-MLX-4bit')
+    parser.add_argument('--extra-model-dir', action='append', default=[])
     args = parser.parse_args()
     home = Path.home()
+    extra_dirs = [Path(value).expanduser().resolve() for value in args.extra_model_dir]
+    if any(not directory.is_dir() or ',' in str(directory) for directory in extra_dirs):
+        raise SystemExit('Additional model directories must exist and cannot contain commas')
+    model_dirs = list(dict.fromkeys([home / '.local/share/work-agent/models', *extra_dirs]))
     path = home / '.omlx/settings.json'
     if not path.is_file():
         raise SystemExit('Initialize the verified oMLX CLI before configuring it')
@@ -20,7 +25,7 @@ def main() -> None:
     managed = {
         'server': {'host': '127.0.0.1', 'port': 18080, 'auto_start_on_launch': False,
                    'cors_origins': ['http://127.0.0.1:18080', 'http://localhost:18080']},
-        'model': {'model_dirs': [str(home / '.local/share/work-agent/models')], 'model_fallback': False},
+        'model': {'model_dirs': list(map(str, model_dirs)), 'model_fallback': False},
         'scheduler': {'max_concurrent_requests': 2},
         'memory': {'prefill_memory_guard': True, 'memory_guard_tier': 'custom',
                    'memory_guard_custom_ceiling_gb': 48.0},

@@ -11,13 +11,19 @@ from agent_support import install_agent
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--model-name', default='Qwen3-14B-4bit')
+    parser.add_argument('--model-name', default='Qwen3.6-27B-MLX-4bit')
+    parser.add_argument('--extra-model-dir', action='append', default=[])
     parser.add_argument('--engine', choices=['omlx', 'mlx-lm'], default='omlx')
     parser.add_argument('--replace', action='store_true')
     args = parser.parse_args()
     if '/' in args.model_name or args.model_name in {'.', '..'}:
         raise SystemExit('Model name must be a single directory name')
     home = Path.home()
+    extra_dirs = [Path(value).expanduser().resolve() for value in args.extra_model_dir]
+    if any(not directory.is_dir() or ',' in str(directory) for directory in extra_dirs):
+        raise SystemExit('Additional model directories must exist and cannot contain commas')
+    if extra_dirs and args.engine != 'omlx':
+        raise SystemExit('Additional model directories are supported only by oMLX')
     model = home / '.local/share/work-agent/models' / args.model_name
     if not (model / 'config.json').is_file() or not list(model.glob('*.safetensors')):
         raise SystemExit('Complete local model is required before installing backend')
@@ -34,7 +40,8 @@ def main() -> None:
         executable = home / 'Applications/oMLX.app/Contents/MacOS/omlx-cli'
         if not executable.is_file():
             raise SystemExit('Verified oMLX application is required')
-        command = [str(executable), 'serve', '--model-dir', str(model.parent),
+        model_dirs = list(dict.fromkeys([model.parent, *extra_dirs]))
+        command = [str(executable), 'serve', '--model-dir', ','.join(map(str, model_dirs)),
                    '--host', '127.0.0.1', '--port', '18080',
                    '--max-concurrent-requests', '2', '--memory-guard-gb', '48',
                    '--paged-ssd-cache-max-size', '8GB', '--hot-cache-max-size', '4GB']

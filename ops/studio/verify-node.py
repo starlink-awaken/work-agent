@@ -2,6 +2,7 @@
 """Bounded physical-backend checks on synthetic data; no production-value claim."""
 from __future__ import annotations
 
+import argparse
 import concurrent.futures
 import datetime as dt
 import json
@@ -24,9 +25,9 @@ def request(path: str, payload: dict | None = None, timeout: int = 180) -> tuple
         return json.loads(response.read()), round(time.monotonic() - start, 3)
 
 
-def generate(prompt: str) -> dict:
+def generate(prompt: str, model: str = MODEL) -> dict:
     data, seconds = request('/v1/chat/completions', {
-        'model': MODEL, 'messages': [{'role': 'user', 'content': prompt}],
+        'model': model, 'messages': [{'role': 'user', 'content': prompt}],
         'temperature': 0, 'max_tokens': 64,
         'chat_template_kwargs': {'enable_thinking': False},
     })
@@ -35,22 +36,25 @@ def generate(prompt: str) -> dict:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--model', default=MODEL)
+    model = parser.parse_args().model
     report: dict = {'schema': 'work-agent.physical-check/v1',
                     'observed_at': dt.datetime.now(dt.UTC).isoformat(),
-                    'model': MODEL, 'scope': 'synthetic physical backend only; no gateway or business acceptance',
+                    'model': model, 'scope': 'synthetic physical backend only; no gateway or business acceptance',
                     'checks': {}}
     code = 0
     try:
         models, _ = request('/v1/models', timeout=10)
         ids = [model['id'] for model in models['data']]
-        report['checks']['catalog'] = {'models': ids, 'pass': MODEL in ids}
-        arithmetic = generate('What is 2+2? Answer with exactly one digit and nothing else.')
+        report['checks']['catalog'] = {'models': ids, 'pass': model in ids}
+        arithmetic = generate('What is 2+2? Answer with exactly one digit and nothing else.', model)
         arithmetic['pass'] = arithmetic['text'] == '4'
         report['checks']['arithmetic'] = arithmetic
-        chinese = generate('请只回复两个汉字：就绪')
+        chinese = generate('请只回复两个汉字：就绪', model)
         chinese['pass'] = chinese['text'] == '就绪'
         report['checks']['chinese'] = chinese
-        structured = generate('Return only this JSON object, without markdown: {"ready":true}')
+        structured = generate('Return only this JSON object, without markdown: {"ready":true}', model)
         try:
             structured['pass'] = json.loads(structured['text']) == {'ready': True}
         except ValueError:
@@ -64,7 +68,7 @@ def main() -> int:
             missing = {'pass': error.code in {400, 404}, 'status': error.code}
         report['checks']['unknown_model_rejected'] = missing
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        payload = {'model': MODEL, 'messages': [{'role': 'user', 'content': 'Reply only OK.'}],
+        payload = {'model': model, 'messages': [{'role': 'user', 'content': 'Reply only OK.'}],
                    'stream': True, 'max_tokens': 16, 'temperature': 0,
                    'chat_template_kwargs': {'enable_thinking': False}}
         req = urllib.request.Request(BASE + '/v1/chat/completions',
@@ -91,7 +95,7 @@ def main() -> int:
         report['checks']['sse'] = {'done': done, 'text': ''.join(chunks).strip(),
                                    'first_content_seconds': first, 'pass': done and bool(chunks)}
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-            futures = [pool.submit(generate, 'What is 3+3? Reply only the digit.') for _ in range(2)]
+            futures = [pool.submit(generate, 'What is 3+3? Reply only the digit.', model) for _ in range(2)]
             concurrent_results = [future.result() for future in futures]
         report['checks']['concurrency_two'] = {'results': concurrent_results,
                                               'pass': all(r['text'] == '6' for r in concurrent_results)}
