@@ -243,6 +243,142 @@ def check_native_readers(root: Path) -> None:
                 ast.parse(''.join(body), feature_version=(3, 9))
 
 
+def check_native_release(root: Path) -> None:
+    """Check the pinned source bundle only; never import or execute its entrypoints."""
+    directory = root / 'ops/native-fleet/n4'
+    expected = {'sharedconf/ClashConfig/scripts/fleet-watch.sh': {'path': 'sharedconf/ClashConfig/scripts/fleet-watch.sh',
+                                                       'bundle_path': 'files/scripts/fleet-watch.sh',
+                                                       'candidate_sha256': '09b773f108876a89a0d6df9eda2624bb4fe5e1883c8d5bb6c5c86f6a3f6148b8',
+                                                       'base_sha256': '09b773f108876a89a0d6df9eda2624bb4fe5e1883c8d5bb6c5c86f6a3f6148b8',
+                                                       'source_stage': 'N2',
+                                                       'executable': True},
+     'sharedconf/ClashConfig/scripts/fleet-metrics.sh': {'path': 'sharedconf/ClashConfig/scripts/fleet-metrics.sh',
+                                                         'bundle_path': 'files/scripts/fleet-metrics.sh',
+                                                         'candidate_sha256': 'e609998bb1f8bd407459a37765b74f4c0486adfb42a5d0ae96f637179da3768b',
+                                                         'base_sha256': 'e609998bb1f8bd407459a37765b74f4c0486adfb42a5d0ae96f637179da3768b',
+                                                         'source_stage': 'N2',
+                                                         'executable': True},
+     'sharedconf/ClashConfig/scripts/fleet-cmd.sh': {'path': 'sharedconf/ClashConfig/scripts/fleet-cmd.sh',
+                                                     'bundle_path': 'files/scripts/fleet-cmd.sh',
+                                                     'candidate_sha256': 'ba84a4a099ee8c1c36984f5958bb9b729f47edd93a756be6b3828ff0e69f5a03',
+                                                     'base_sha256': 'ba84a4a099ee8c1c36984f5958bb9b729f47edd93a756be6b3828ff0e69f5a03',
+                                                     'source_stage': 'N2',
+                                                     'executable': True},
+     'sharedconf/ClashConfig/scripts/fleet_native.py': {'path': 'sharedconf/ClashConfig/scripts/fleet_native.py',
+                                                        'bundle_path': 'files/scripts/fleet_native.py',
+                                                        'candidate_sha256': 'acfc663b04950fa53caa0ce8f6dc78d5f03a8d0ac20d444c83b7fc3bcb75111f',
+                                                        'base_sha256': 'acfc663b04950fa53caa0ce8f6dc78d5f03a8d0ac20d444c83b7fc3bcb75111f',
+                                                        'source_stage': 'N2',
+                                                        'executable': False},
+     'sharedconf/ClashConfig/scripts/fleet_cache.py': {'path': 'sharedconf/ClashConfig/scripts/fleet_cache.py',
+                                                       'bundle_path': 'files/scripts/fleet_cache.py',
+                                                       'candidate_sha256': '4e85221a20f7972cf8d1ae22fb3f017b8b4a56ad6b6bdbd650dae05221ca2c80',
+                                                       'base_sha256': '4e85221a20f7972cf8d1ae22fb3f017b8b4a56ad6b6bdbd650dae05221ca2c80',
+                                                       'source_stage': 'N3',
+                                                       'executable': False},
+     'sharedconf/ClashConfig/scripts/fleet_view.py': {'path': 'sharedconf/ClashConfig/scripts/fleet_view.py',
+                                                      'bundle_path': 'files/scripts/fleet_view.py',
+                                                      'candidate_sha256': '64ea8d80259ae4eb8c065c44d7bca3347e7cf8092f6b06aeab61df2a72c80646',
+                                                      'base_sha256': '64ea8d80259ae4eb8c065c44d7bca3347e7cf8092f6b06aeab61df2a72c80646',
+                                                      'source_stage': 'N3',
+                                                      'executable': False},
+     'sharedconf/ClashConfig/scripts/clash-dashboard.sh': {'path': 'sharedconf/ClashConfig/scripts/clash-dashboard.sh',
+                                                           'bundle_path': 'files/scripts/clash-dashboard.sh',
+                                                           'candidate_sha256': '7491e3828176d45cccae6b2aafa57f5e6bc6a961c809bbe3f1eb1fc461f5d3e6',
+                                                           'base_sha256': '7491e3828176d45cccae6b2aafa57f5e6bc6a961c809bbe3f1eb1fc461f5d3e6',
+                                                           'source_stage': 'N3',
+                                                           'executable': True},
+     'sharedconf/ClashConfig/scripts/clash-inventory.sh': {'path': 'sharedconf/ClashConfig/scripts/clash-inventory.sh',
+                                                           'bundle_path': 'files/scripts/clash-inventory.sh',
+                                                           'candidate_sha256': '2a0cdbcdb38b38d6fbbe6bc9a566717ba20f239580f11c9e4bcefb210d9a8939',
+                                                           'base_sha256': '2153be4b0d1b9d9de83686a32c03a1274dbef08e98c68fe9c90b826b0aecf50e',
+                                                           'source_stage': 'N4-A',
+                                                           'executable': True},
+     'sharedconf/ClashConfig/swiftbar/proxy-fleet.30s.sh': {'path': 'sharedconf/ClashConfig/swiftbar/proxy-fleet.30s.sh',
+                                                            'bundle_path': 'files/swiftbar/proxy-fleet.30s.sh',
+                                                            'candidate_sha256': '3923950d47fdc38fe9b944f4d6811064e0bb8797678ea11f781da82629e91a79',
+                                                            'base_sha256': '8a6c9a8a0428a9ddb9f77203194be8aa52b452afe9dd0046eea30495c14cfc69',
+                                                            'source_stage': 'N4-A',
+                                                            'executable': True}}
+    required = {'schema': 'work-agent.native-fleet-release-candidate/v1',
+     'stage': 'N4',
+     'source_base_sha': 'f1e22939987ce92de585748f8b0349e1497fb455',
+     'status': 'OFFLINE_VERIFIED_NOT_DEPLOYED',
+     'deployment_enabled': False,
+     'independent_review': 'APPROVED',
+     'policy_binding': 'SCRIPT_REALPATH_ADJACENT',
+     'runtime_policy': 'PRIVATE_NOT_INCLUDED',
+     'runtime_dependencies': 'NOT_PACKAGED_WITH_SOURCE_BUNDLE'}
+    dependencies = [{'stage': 'N2',
+      'path': 'ops/native-fleet/n2/candidate-manifest.json',
+      'sha256': '3beaa4194af7deff3582a164e826dde85da4a43cc190de23b618c374f22ad8b4'},
+     {'stage': 'N3',
+      'path': 'ops/native-fleet/n3/candidate-manifest.json',
+      'sha256': '07dc3d37bdcc289e48d18c6bf630185e8f7177c276c33a9ffc9cc3c2545d5104'}]
+
+    def require(condition: bool) -> None:
+        if not condition:
+            raise ValueError('native release bundle constraint invalid')
+
+    data = json.loads((directory / 'candidate-manifest.json').read_text())
+    require(all(type(data.get(key)) is type(value) and data[key] == value
+                for key, value in required.items()))
+    require(data.get('dependencies') == dependencies)
+    for dependency in dependencies:
+        require(hashlib.sha256((root / dependency['path']).read_bytes()).hexdigest()
+                == dependency['sha256'])
+    files = data.get('files')
+    require(type(files) is list and len(files) == len(expected))
+    require(all(type(item) is dict and type(item.get('path')) is str for item in files))
+    require({item['path'] for item in files} == set(expected))
+    physical = set()
+    base = directory / 'files'
+    require(not any(p.is_symlink() for p in (directory, directory.parent, base)))
+    for source in base.rglob('*'):
+        require(not source.is_symlink())
+        if source.is_dir():
+            continue
+        require(source.is_file())
+        physical.add(str(source.relative_to(directory)))
+    require(physical == {item['bundle_path'] for item in expected.values()})
+    for item in files:
+        fixed = expected[item['path']]
+        require(set(item) == set(fixed))
+        require(all(type(item[key]) is type(value) and item[key] == value
+                    for key, value in fixed.items()))
+        source = directory / fixed['bundle_path']
+        require(bool(source.stat().st_mode & 0o111) == fixed['executable'])
+        raw = source.read_bytes()
+        require(hashlib.sha256(raw).hexdigest() == fixed['candidate_sha256'])
+        content = raw.decode()
+        if source.suffix == '.py':
+            ast.parse(content, feature_version=(3, 9))
+            continue
+        require(subprocess.run(['bash', '-n'], input=content, text=True,
+                               capture_output=True, check=False).returncode == 0)
+        lines = content.splitlines(keepends=True)
+        index = 0
+        while index < len(lines):
+            line = lines[index]
+            match = re.search(r"<<(-?)\s*['\"]?([A-Za-z_][A-Za-z_0-9]*)['\"]?", line)
+            index += 1
+            if not match:
+                continue
+            delimiter, strip_tabs = match.group(2), bool(match.group(1))
+            body = []
+            while index < len(lines):
+                record = lines[index]
+                index += 1
+                actual = record.lstrip('\t') if strip_tabs else record
+                if actual.rstrip('\r\n') == delimiter:
+                    break
+                body.append(actual)
+            else:
+                raise ValueError('native release unterminated heredoc')
+            if 'python' in line or '"$PY"' in line:
+                ast.parse(''.join(body), feature_version=(3, 9))
+
+
 def check(root: Path, local_materials: bool = False) -> list[str]:
     errors: list[str] = []
     pool = json.loads((root / '.omo/task-pool.json').read_text())
@@ -332,6 +468,7 @@ def check(root: Path, local_materials: bool = False) -> list[str]:
         check_native_patch(root)
         check_native_patch(root, 'N2')
         check_native_readers(root)
+        check_native_release(root)
     except (KeyError, TypeError, ValueError, OSError, SyntaxError):
         errors.append('native fleet candidate patch or preparation boundary invalid')
     for name in ('acceptance_catalog.py', 'ops_digest.py'):

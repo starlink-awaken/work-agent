@@ -1,0 +1,97 @@
+{
+  "schema": "work-agent.native-fleet-release-candidate/v1",
+  "stage": "N4",
+  "source_base_sha": "f1e22939987ce92de585748f8b0349e1497fb455",
+  "status": "OFFLINE_VERIFIED_NOT_DEPLOYED",
+  "deployment_enabled": false,
+  "independent_review": "APPROVED",
+  "policy_binding": "SCRIPT_REALPATH_ADJACENT",
+  "runtime_policy": "PRIVATE_NOT_INCLUDED",
+  "runtime_dependencies": "NOT_PACKAGED_WITH_SOURCE_BUNDLE",
+  "dependencies": [
+    {
+      "stage": "N2",
+      "path": "ops/native-fleet/n2/candidate-manifest.json",
+      "sha256": "3beaa4194af7deff3582a164e826dde85da4a43cc190de23b618c374f22ad8b4"
+    },
+    {
+      "stage": "N3",
+      "path": "ops/native-fleet/n3/candidate-manifest.json",
+      "sha256": "07dc3d37bdcc289e48d18c6bf630185e8f7177c276c33a9ffc9cc3c2545d5104"
+    }
+  ],
+  "files": [
+    {
+      "path": "sharedconf/ClashConfig/scripts/fleet-watch.sh",
+      "bundle_path": "files/scripts/fleet-watch.sh",
+      "candidate_sha256": "09b773f108876a89a0d6df9eda2624bb4fe5e1883c8d5bb6c5c86f6a3f6148b8",
+      "base_sha256": "09b773f108876a89a0d6df9eda2624bb4fe5e1883c8d5bb6c5c86f6a3f6148b8",
+      "source_stage": "N2",
+      "executable": true
+    },
+    {
+      "path": "sharedconf/ClashConfig/scripts/fleet-metrics.sh",
+      "bundle_path": "files/scripts/fleet-metrics.sh",
+      "candidate_sha256": "e609998bb1f8bd407459a37765b74f4c0486adfb42a5d0ae96f637179da3768b",
+      "base_sha256": "e609998bb1f8bd407459a37765b74f4c0486adfb42a5d0ae96f637179da3768b",
+      "source_stage": "N2",
+      "executable": true
+    },
+    {
+      "path": "sharedconf/ClashConfig/scripts/fleet-cmd.sh",
+      "bundle_path": "files/scripts/fleet-cmd.sh",
+      "candidate_sha256": "ba84a4a099ee8c1c36984f5958bb9b729f47edd93a756be6b3828ff0e69f5a03",
+      "base_sha256": "ba84a4a099ee8c1c36984f5958bb9b729f47edd93a756be6b3828ff0e69f5a03",
+      "source_stage": "N2",
+      "executable": true
+    },
+    {
+      "path": "sharedconf/ClashConfig/scripts/fleet_native.py",
+      "bundle_path": "files/scripts/fleet_native.py",
+      "candidate_sha256": "acfc663b04950fa53caa0ce8f6dc78d5f03a8d0ac20d444c83b7fc3bcb75111f",
+      "base_sha256": "acfc663b04950fa53caa0ce8f6dc78d5f03a8d0ac20d444c83b7fc3bcb75111f",
+      "source_stage": "N2",
+      "executable": false
+    },
+    {
+      "path": "sharedconf/ClashConfig/scripts/fleet_cache.py",
+      "bundle_path": "files/scripts/fleet_cache.py",
+      "candidate_sha256": "4e85221a20f7972cf8d1ae22fb3f017b8b4a56ad6b6bdbd650dae05221ca2c80",
+      "base_sha256": "4e85221a20f7972cf8d1ae22fb3f017b8b4a56ad6b6bdbd650dae05221ca2c80",
+      "source_stage": "N3",
+      "executable": false
+    },
+    {
+      "path": "sharedconf/ClashConfig/scripts/fleet_view.py",
+      "bundle_path": "files/scripts/fleet_view.py",
+      "candidate_sha256": "64ea8d80259ae4eb8c065c44d7bca3347e7cf8092f6b06aeab61df2a72c80646",
+      "base_sha256": "64ea8d80259ae4eb8c065c44d7bca3347e7cf8092f6b06aeab61df2a72c80646",
+      "source_stage": "N3",
+      "executable": false
+    },
+    {
+      "path": "sharedconf/ClashConfig/scripts/clash-dashboard.sh",
+      "bundle_path": "files/scripts/clash-dashboard.sh",
+      "candidate_sha256": "7491e3828176d45cccae6b2aafa57f5e6bc6a961c809bbe3f1eb1fc461f5d3e6",
+      "base_sha256": "7491e3828176d45cccae6b2aafa57f5e6bc6a961c809bbe3f1eb1fc461f5d3e6",
+      "source_stage": "N3",
+      "executable": true
+    },
+    {
+      "path": "sharedconf/ClashConfig/scripts/clash-inventory.sh",
+      "bundle_path": "files/scripts/clash-inventory.sh",
+      "candidate_sha256": "2a0cdbcdb38b38d6fbbe6bc9a566717ba20f239580f11c9e4bcefb210d9a8939",
+      "base_sha256": "2153be4b0d1b9d9de83686a32c03a1274dbef08e98c68fe9c90b826b0aecf50e",
+      "source_stage": "N4-A",
+      "executable": true
+    },
+    {
+      "path": "sharedconf/ClashConfig/swiftbar/proxy-fleet.30s.sh",
+      "bundle_path": "files/swiftbar/proxy-fleet.30s.sh",
+      "candidate_sha256": "3923950d47fdc38fe9b944f4d6811064e0bb8797678ea11f781da82629e91a79",
+      "base_sha256": "8a6c9a8a0428a9ddb9f77203194be8aa52b452afe9dd0046eea30495c14cfc69",
+      "source_stage": "N4-A",
+      "executable": true
+    }
+  ]
+}
