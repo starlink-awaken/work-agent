@@ -71,3 +71,5 @@ Docker Desktop已经正常运行，daemon可读；使用迁移后的原Docker.ra
 执行只读`docker --context desktop-linux system df`后正常唤醒，返回11镜像/0容器/1卷/0构建缓存；Desktop状态回到running，lsof确认虚拟化进程以6u打开新路径Docker.raw。`docker desktop start`在空闲时只回答already running，不能单独用于验收唤醒。保留既有空闲策略，未关闭节约模式、创建容器或运行镜像；本次不替代整机重启后的挂载验收。
 
 2026-10-20再次复查：目标仍为Mac-mini，Desktop running；system df仍为11镜像、0容器、1卷，实际数据盘句柄仍指向新路径。私有回执位于`reports/local/2026-10-20/docker-mini-recheck/`。此次仅核元数据与句柄，没有启动容器、清理数据或验证整机重启。
+
+2026-10-20本轮复核：Mac-mini / UID502 / Mac16,11，初始空闲状态为stopped，读取system df后Desktop恢复running；11镜像、0容器、1卷保持，虚拟化进程实际打开`/Volumes/Model/docker-desktop-mini-20261019/Docker.raw`。本轮私有回执为`reports/local/2026-10-20/docker-mini-current/4a6495bf4b72408f822f9b732cf09c11.json`。只核元数据与句柄，未运行容器或进行冷启动验收。
