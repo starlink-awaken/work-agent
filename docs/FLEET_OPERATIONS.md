@@ -2,7 +2,7 @@
 
 本机制由 `config/assets.json` 注册资产，`scripts/fleet_observe.py` 生成私有事实回执；不接管正式 OMO Broker/Ledger、生产 Writer、AetherForge 路由或 omlxc 落位。盘点与差距见 [FLEET_INVENTORY_REVIEW.md](FLEET_INVENTORY_REVIEW.md)。
 
-2026-10-20定点修复与独立复审通过：本脚本补齐全局/通配/否定Host、等号格式和代理标记粘性，Match/Include/未知语法或坏输入保守阻断；observe与main共同检查。配置读取限1MiB、拒绝symlink/FIFO/读取变化；身份路径仅接受字面绝对路径或固定当前UID home解析的`~/`，拒绝`~user`、环境变量和SSH token。仅做合成验收，未追加真实`--collect`；N2原生候选与本脚本分别审阅，互不代替。
+2026-10-20定点修复与独立复审通过：本脚本补齐全局/通配/否定Host、等号格式和代理标记粘性，Match/Include/未知语法或坏输入保守阻断；observe与main共同检查。配置读取限1MiB、拒绝symlink/FIFO/读取变化；身份路径仅接受字面绝对路径或固定当前UID home解析的`~/`，拒绝`~user`、环境变量和SSH token。代码通过合成验收与独立复审，随后完成一次显式连接数据文件的真实只读盘点（见文末）；N2原生候选与本脚本分别审阅，互不代替。
 
 ## 注册表与边界
 
@@ -22,9 +22,11 @@
 python3 scripts/fleet_observe.py --check-registry
 python3 scripts/fleet_observe.py
 python3 scripts/fleet_observe.py --collect
+# 全局SSH配置含Include等复杂语义时，另用已逐项核对的私有数据文件
+python3 scripts/fleet_observe.py --collect --ssh-config /已核对的私有/ssh-data.conf
 ```
 
-前两条仅静态检查，不读取ignored现场证据，不解析SSH配置、不发起连接；第三条才读取本机SSH别名元数据并连接已授权目标。按显式`HostName+Port`去重，只提取HostName/User/Port/IdentityFile/IdentityAgent数据；SSH使用`-F /dev/null`，不加载可执行Match/ProxyCommand/LocalCommand配置。简单通配/否定规则按数据匹配；Include/Match、未知配置、读取不稳定或需要代理跳板的别名记录技术阻断并待独立路由审阅，不静默直连。默认私有回执目录为 `reports/local/fleet/`。
+前两条仅静态检查，不读取ignored现场证据，不解析SSH配置、不发起连接；第三条才读取本机SSH别名元数据并连接已授权目标。按显式`HostName+Port`去重，只提取HostName/User/Port/IdentityFile/IdentityAgent数据；SSH使用`-F /dev/null`，不加载可执行Match/ProxyCommand/LocalCommand配置。简单通配/否定规则按数据匹配；Include/Match、未知配置、读取不稳定或需要代理跳板的别名记录技术阻断并待独立路由审阅，不静默直连。`--ssh-config`仅选择相同解析器的数据输入，不会交给OpenSSH执行；未指定时仍读取原`~/.ssh/config`。两个静态入口即使给出此参数也不读取文件。数据文件须由操作者独立核对当前端点与适用规则，不能未经审阅展开Include或移除代理标记来绕过门禁。默认私有回执目录为 `reports/local/fleet/`。
 
 可把手动验证回执分开落盘：
 
@@ -89,4 +91,14 @@ launchctl bootout "gui/$(id -u)/com.local.work-agent.fleet-observe"
 
 ### 2026-10-20路由修复验收
 
-最终脚本SHA256为`970204f4a57afbc3b986c970d022f121cba23cbf379ca900838239e7ac52475f`。临时fake矩阵验证24类路由/身份阻断、合法直连/否定模式/非路由配置、等号语法、配置大小/UTF8/symlink/FIFO/变化读取、双入口门禁、零连接技术阻断非零退出与11项未准入跳过。追加固定UID home的`~/`身份文件与agent路径成功，篡改HOME不改变身份根；`~otheruser`、环境/SSH token和控制字符仍拒绝。Ruff、Python3.9 AST、静态registry、diff检查通过，独立复审已解除两项问题。没有读取真实SSH配置/密钥、调用真实collector或更新历史回执；真实配置及远端可用性未因此验收。
+路由修复阶段脚本SHA256为`970204f4a57afbc3b986c970d022f121cba23cbf379ca900838239e7ac52475f`。临时fake矩阵验证24类路由/身份阻断、合法直连/否定模式/非路由配置、等号语法、配置大小/UTF8/symlink/FIFO/变化读取、双入口门禁、零连接技术阻断非零退出与11项未准入跳过。追加固定UID home的`~/`身份文件与agent路径成功，篡改HOME不改变身份根；`~otheruser`、环境/SSH token和控制字符仍拒绝。Ruff、Python3.9 AST、静态registry、diff检查通过，独立复审已解除两项问题。该阶段的合成验收没有读取真实SSH配置/密钥、调用真实collector或更新历史回执；后续显式数据路径及真实采集另见下节。
+
+### 显式连接数据文件与真实复核
+
+2026-10-20 00:44 CST，严格解析器在原全局配置发现Include，回执为1 OK/22 SKIPPED（11技术阻断、11未准入）；这些远端没有连接尝试。操作者随后只读核对唯一Include的固定字节：一个Host块不匹配任何已授权别名、没有嵌套Include或Match。没有执行其内容，也没有修改全局SSH配置。
+
+另建本机700目录/600只读连接数据及私有审阅manifest，固定源配置/Include/数据SHA；只提取字面端点与身份路径，不读取密钥内容。全局非路由展示/活跃选项不进入固定SSH argv，bwg2的代理需求仍保留为技术阻断。新增`--ssh-config`经独立复审，仅三处参数接线，不扩名单或降低hostkey规则。
+
+2026-10-20 00:54 CST，使用显式数据文件执行一次：`OK=10 / SKIPPED=12 / TIMEOUT=1`，退出1；10项成功含三台Mac及7个云别名，gcp超时未重试，bwg2零尝试，11项未准入继续跳过。回执为`reports/local/fleet/20261019T165414.993556Z-f3ed694f9bf84c6c802912e9289bd426.json`，source_sha为`98b272c79eac662da64b0fb4538bce7c8ef57757`，实际脚本SHA为`80175ab7dd5d52eabbca4a42b29c94d3f1fb5c35a046f3cc88999f481f37871c`（当时参数接线未提交，故与HEAD区别记录）。目录700/文件600、逐项范围/时间/脚本与注册表散列已核实。私有数据路径和端点不入Git。
+
+这只验证该次系统事实采集，未变更远端服务、安装新周期、恢复全机或证明账单覆盖；原固定源若变化，数据文件需重新核对，不能自动跟随。

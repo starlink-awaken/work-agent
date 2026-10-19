@@ -187,14 +187,14 @@ def endpoint_valid(endpoint: dict[str, Any]) -> bool:
             and (agent == 'none' or literal_path(agent)))
 
 
-def ssh_endpoints() -> dict[str, dict[str, Any]]:
+def ssh_endpoints(config: Path | None = None) -> dict[str, dict[str, Any]]:
     """Evaluate a small data-only subset, failing closed on uncertain semantics."""
     records: dict[str, dict[str, Any]] = {alias: {} for alias in SSH_ALLOWLIST}
 
     def blocked() -> dict[str, dict[str, Any]]:
         return {alias: {'route_requires_review': True} for alias in SSH_ALLOWLIST}
 
-    config = Path.home() / '.ssh/config'
+    config = config if config is not None else Path.home() / '.ssh/config'
     limit = 1024 * 1024
     try:
         before = config.lstat()
@@ -417,6 +417,7 @@ def main() -> int:
     action = parser.add_mutually_exclusive_group()
     action.add_argument('--check-registry', action='store_true', help='静态检查，不联网')
     action.add_argument('--collect', action='store_true', help='显式采集已授权白名单')
+    parser.add_argument('--ssh-config', type=Path, default=None, help='显式只读连接数据文件')
     parser.add_argument('--output-root', type=Path, default=ROOT / 'reports/local/fleet')
     args = parser.parse_args()
     try:
@@ -432,7 +433,7 @@ def main() -> int:
         print('REGISTRY_OK: 23 assets; no connections made')
         return 0
     metadata = source_metadata()
-    endpoints = ssh_endpoints()
+    endpoints = ssh_endpoints(args.ssh_config)
     seen = set()
     work = []
     for asset in data['assets']:
