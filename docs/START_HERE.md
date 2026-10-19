@@ -22,6 +22,8 @@
 
 12. [N4完整版本候选](../ops/native-fleet/n4/README.md)、[固定启动器与验收边界](../ops/native-fleet/launch/README.md)及[安装切换计划](NATIVE_FLEET_RELEASE_PLAN.md)：非活跃准备、启动依赖和真实周期切换分别验收。
 
+13. [C2离线候选](../ops/native-fleet/n4-c2/README.md)与[端口和通知实施计划](../.omo/plans/2026-10-20-native-fleet-c2.md)：已审源码、固定安装与实际调度分别验收；当前不发送通知、不切换旧周期。
+
 ## 项目归属
 
 | 位置 | 职责 | 本轮边界 |

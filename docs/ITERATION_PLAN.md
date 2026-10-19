@@ -75,3 +75,5 @@
 [N4固定版本计划](NATIVE_FLEET_RELEASE_PLAN.md)已完成统一策略绑定及MBP非活跃安装，九代码/14项策略/17份依赖经独立复核。原cron和live入口未变；普通入口、通知/端口迁移、真实调度及恢复仍待C/D，不能把cache-only UNKNOWN/2报成健康通过。
 
 N4-C1已补实际固定启动器：新独立release b320与直接Cellar绑定的venv，3plan、3cache读者及双false采集拒绝均实测，root独立读回通过。Cellar父目录仅收紧组写权限并留回退；原a527版本与运行入口保留。配置事实、缓存缺sidecar的UNKNOWN及真实周期切换分别记录。
+
+[C2完整候选](../ops/native-fleet/n4-c2/README.md)已完成离线watch端口与通知差分接线、三种只读展示及独立复审，35项合成测试通过；新增8项在实际Python3.9.6另验通过。已知失败recovery令reader UNKNOWN、后续collect零新动作；不自动覆盖或删除原件。[接续计划](../.omo/plans/2026-10-20-native-fleet-c2.md)继续固定C2入口、非活跃安装及真实周期；C2测试无真实舰队SSH采集/TCP/通知，未替换现场C1或旧链。既有C1非活跃安装回执与云控制面事件的被动摘要接入已完成只读审计，尚未实施，不改变既有fleet时钟。

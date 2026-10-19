@@ -66,3 +66,13 @@ N2原wrapper仍选择全局Python，本次计划命令由新venv绝对Python直�
 安装过程九类旧基线前后摘要全部相等，包括cron、五链接、live策略、六旧脚本及三个缺失helper的状态、四cache、原release/runtime、current与解释器。root另行SSH核验38个launcher文件（含最终receipt）、九代码、17依赖、新cfg及直接链接，并对照实际日志计数、原cron/入口/策略/source。最终receipt SHA为`7d06fbf4464c367c8328f923b9ee1f4cb597250cd12919093e0e336efad5685d`，独立读回通过；白名单回执追加在`reports/local/native-fleet-launch/`。
 
 当前固定入口只存在于MBP私有版本目录，未切换全局bin、cron或SwiftBar。N4-C/D的通知、端口、唯一writer、真实周期与恢复仍待完成；mini旧链未改，cache UNKNOWN不代表健康通过。
+
+## N4-C2接续实施
+
+[C2实施计划](../.omo/plans/2026-10-20-native-fleet-c2.md)将后续分为完整离线watch与只读展示、固定启动与非活跃安装、真实周期切换三个任务。新版本保留同一watch、同锁、同legacy/reasons发布；独立端口授权不从services描述或watch许可自动推导。通知先计算变化，发送保持disabled；接收人未定时migration_ready仍false。
+
+已只读核对C1私有policy SHA及services结构：14节点，12行有services列表，15个描述中14项符合TCP端口前缀，bj-aly一项仍需审阅；gcp/studio无services字段。上述是迁移线索，不是端口授权或真实探测证据。旧N4/C1、cron和现场入口保持原样；C2源码和运行状态分别以其后续审查与实际回执为准。
+
+[C2完整离线候选](../ops/native-fleet/n4-c2/README.md)已实现并通过独立复审，源码manifest固定为`2204efa97854bbdfa3bf0b0ddd55e5d7a39e3a296e7be9899490afec2f195bbc`。四项Important已关闭：optional独立授权、合法库存null alias、共享绝对deadline和已知失败recovery阻断。35项合成测试通过，新增8项另以本机实际Python3.9.6通过；三种reader、同锁单次publish、回滚及零连接负例有离线证据。源码检查单独固定C2摘要，旧N1–N4和C1不变。
+
+C2测试未运行真实舰队SSH采集、TCP探测、通知发送或现场恢复；前置管理SSH只读取了已固定policy的安全结构。C2尚无固定启动器或非活跃安装，Task2/3未实施；不能用离线通过替代C1现场版本或实际周期验收。

@@ -379,6 +379,57 @@ def check_native_release(root: Path) -> None:
                 ast.parse(''.join(body), feature_version=(3, 9))
 
 
+
+def check_native_c2(root: Path) -> None:
+    """Validate the reviewed offline C2 bundle independently of frozen N1–N4."""
+    directory = root / 'ops/native-fleet/n4-c2'
+    parent = root / 'ops/native-fleet/n4'
+
+    def require(condition: bool) -> None:
+        if not condition:
+            raise ValueError('native C2 candidate constraint invalid')
+
+    required = dict(schema='work-agent.native-fleet-release-candidate/v2', stage='N4-C2',
+                    source_base_sha='b3b6df05265ffeb2989d4e530376110c114429b3',
+                    parent_manifest_sha256='6a60e064bfabe5fcf0ca834f54cefc5ac5ffbd830346687df0472dea8c5e4868',
+                    status='OFFLINE_VERIFIED_NOT_DEPLOYED', deployment_enabled=False,
+                    migration_ready=False, independent_review='APPROVED', runtime_policy='PRIVATE_NOT_INCLUDED')
+    manifest_raw = (directory / 'candidate-manifest.json').read_bytes()
+    require(hashlib.sha256(manifest_raw).hexdigest() == '2204efa97854bbdfa3bf0b0ddd55e5d7a39e3a296e7be9899490afec2f195bbc')
+    data = json.loads(manifest_raw)
+    require(set(data) == set(required) | {'files'})
+    require(all(type(data.get(k)) is type(v) and data[k] == v for k, v in required.items()))
+    require(hashlib.sha256((parent / 'candidate-manifest.json').read_bytes()).hexdigest()
+            == required['parent_manifest_sha256'])
+    sources = json.loads((parent / 'candidate-manifest.json').read_text())['files']
+    require(type(data['files']) is list and len(data['files']) == len(sources) == 9)
+    require([item['bundle_path'] for item in data['files']] == [item['bundle_path'] for item in sources])
+    base = directory / 'files'
+    require(not any(p.is_symlink() for p in (directory, base, directory / 'candidate-manifest.json')))
+    physical = set()
+    for path in base.rglob('*'):
+        require(not path.is_symlink())
+        if path.is_dir():
+            continue
+        require(path.is_file())
+        physical.add(str(path.relative_to(directory)))
+    require(physical == {item['bundle_path'] for item in data['files']})
+    for item, source in zip(data['files'], sources):
+        require(set(item) == {'path', 'bundle_path', 'source_stage', 'source_sha256', 'candidate_sha256', 'executable'})
+        require(item['path'] == source['path'] and item['source_stage'] == 'N4')
+        require(item['source_sha256'] == hashlib.sha256((parent / source['bundle_path']).read_bytes()).hexdigest())
+        path = directory / item['bundle_path']
+        raw = path.read_bytes()
+        require(type(item['executable']) is bool and item['executable'] == source['executable'])
+        require(bool(path.stat().st_mode & 0o111) == item['executable'])
+        require(hashlib.sha256(raw).hexdigest() == item['candidate_sha256'])
+        if path.suffix == '.py':
+            ast.parse(raw.decode(), feature_version=(3, 9))
+        else:
+            require(raw == (parent / source['bundle_path']).read_bytes())
+            require(subprocess.run(['bash', '-n', str(path)], capture_output=True, check=False).returncode == 0)
+
+
 def check(root: Path, local_materials: bool = False) -> list[str]:
     errors: list[str] = []
     pool = json.loads((root / '.omo/task-pool.json').read_text())
@@ -471,6 +522,7 @@ def check(root: Path, local_materials: bool = False) -> list[str]:
         check_native_patch(root, 'N2')
         check_native_readers(root)
         check_native_release(root)
+        check_native_c2(root)
     except (KeyError, TypeError, ValueError, OSError, SyntaxError):
         errors.append('native fleet candidate patch or preparation boundary invalid')
     for name in ('acceptance_catalog.py', 'ops_digest.py'):
