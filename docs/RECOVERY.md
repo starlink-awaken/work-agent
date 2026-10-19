@@ -42,3 +42,11 @@ VM 锁死：`qm terminal <vmid>`（串口控制台）或先 `qm set <vmid> --vga
 1. `vzdump` 快照当前 VM（stop 模式）
 2. 记录 `qm config <vmid>` 输出到本目录
 3. 确认回滚命令已写在变更申请里
+
+## 灾备锚点（2026-10-19）
+
+- **运维知识库**：GitHub 私仓 `starlink-awaken/work-agent`（origin），MBP 本地为主工作副本
+- **SSH 私钥灾备**：`um870:/root/recovery-key/id_ed25519_um870.bak`（600）
+  - 场景：MBP 丢失/重装 → 任意机器从 PVE 拷回私钥即可恢复管理（PVE 本地控制台可进）
+  - ⚠️ 当前私钥**无 passphrase**（自动化需要）。加强方案：`ssh-keygen -p -f ~/.ssh/id_ed25519_um870` 设口令 + macOS 钥匙串记住（`UseKeychain yes`），自动化不受影响——需你执行一次
+- **每日结果数据**：`~/Results/localbrain/`（未异地，数据量小暂可接受）

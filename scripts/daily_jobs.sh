@@ -9,15 +9,15 @@ mkdir -p "$RES"
 TOKEN=$(cut -d= -f2 "$BASE/.secrets/worker-token-101")
 W="http://192.168.77.11:8080/jobs"
 SUMMARY=""
-
 for task in "$BASE"/scripts/tasks/*.py; do
   name=$(basename "$task" .py)
   script=$(cat "$task")
-  payload=$(python3 - "$name" "$script" "$DATE" << 'PY'
+  payload=$(python3 - "$name" "$script" << 'PY'
 import json, sys
-name, script, date = sys.argv[1], sys.argv[2], sys.argv[3]
+name, script = sys.argv[1], sys.argv[2]
+# 无副作用任务：不用幂等键，保证当天源修复后可重试
 print(json.dumps({"cmd": "python3", "args": ["-c", script], "timeout": 60,
-                  "data_class": "public", "idempotency_key": f"daily-{name}-{date}"}))
+                  "data_class": "public"}))
 PY
 )
   resp=$(curl -s --max-time 90 -X POST "$W" -H "Content-Type: application/json" \
