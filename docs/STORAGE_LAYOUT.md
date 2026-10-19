@@ -1,6 +1,6 @@
 # mini 与 Studio 的存储落位建议
 
-本轮为只读盘点，未卸载、拔盘、格式化或删除数据。盘号为2026-10-19现场快照，重新插拔后可能变化，操作时以卷UUID和实际设备重新核对。
+原库保持原样；1TB盘上的mini保留副本已完成散列核验，尚未切换应用路径、卸载、拔盘、格式化或删除数据。盘号为2026-10-19现场快照，重新插拔后可能变化，操作时以卷UUID和实际设备重新核对。
 
 ## 现有三块物理盘
 
@@ -48,3 +48,28 @@ mini当前默认路由使用内置Ethernet `en0`，与USB扩展坞独立；1TB M
 现在已具备独立Studio模型副本和远程连接；mini的LM Studio仍打开原库，尚未进入可直接拔线状态。本轮未停止这些用户应用，也未发出实际拔线指令。
 
 已定位的静态引用：mini的LM Studio `downloadsFolder`指向`/Volumes/SHAREDMODEL/lmstudio`；`~/.ollama/models`是指向`/Volumes/SHAREDMODEL/ollama-models`的软链。切换前必须为mini的Ollama明确保留本地模型或停止该消费者，不能让软链无声悬空。LM Studio内部索引也含旧路径，不能只改一个设置字段就宣布迁移完成。
+
+## 生成实例归属复核与保留副本
+
+此前将`lms ps`的generating状态归因于mini本机，进一步通过`lms link status`复核后予以纠正：实例的deviceIdentifier `120b7395cfa289d56d2cce7084c17b35`属于MacBookPro M5。mini的本地LM Studio进程打开模型目录用于索引；不能以本地存在同名文件推断推理发生在mini。
+
+因此，保留副本准备可继续，不停止MBP上的远端生成。mini的`/Volumes/Model/mini-retained-20261019/`将接收完整Ollama库和当前同名GGUF模型目录（含视觉投影与tokenizer，18,490,357,065字节）。复制使用追加方式，不删除源文件；散列验收后才进入应用路径切换。目录创建或复制进程启动不代表迁移验收通过。
+
+三个卷的稳定标识（重接时核对，不按旧disk号操作）：
+
+| 卷 | Volume UUID |
+|---|---|
+| SHAREDMODEL | `7B762734-0E1B-4E2B-92EA-D32641384578` |
+| SHAREDWORK | `ABEDBB21-FAA6-46A0-BC83-1722B3CB7A3B` |
+| MOVESPEED | `8715B96B-AB60-43B9-958B-BB1FC4986EFE` |
+
+SHAREDMODEL与留下的Model卷当前Owners均Disabled。mini UID502、Studio UID501；接到Studio后仍须核查实际访问权限，不能直接对整库做递归chown。
+
+## 保留副本实测回执（20:44后）
+
+- Ollama：1,217个普通文件，43,233,279,828字节，源/目标逐文件SHA全部匹配。
+- GGUF模型：3个文件（主模型、视觉投影、tokenizer），18,490,357,065字节，源/目标SHA全部匹配。
+- 新Ollama副本内4个历史导入软链改为指向新副本的相对路径；两个原有qwen3.5别名断链仍为旧问题，未补造缺失权重，不影响现有4个Ollama注册模型的复制证明。
+- 用户确认会把mini的键鼠接收器留下；内置网口保持连接。
+- 正常退出Ollama返回“用户已取消”，随后读取IOConsoleLocked确认mini处于锁屏；GUI无可访问窗口。没有强制终止或绕过锁屏，应用配置与原软链未切换，三个原卷仍挂载。已请求用户解锁后继续。
+- 仍需：正常退出消费者→备份并切换mini资源路径→验证Ollama目录/实际模型读取与LM Studio索引/服务→正常推出整盘→通知用户搬线→在Studio核对卷UUID并配置资源根。
