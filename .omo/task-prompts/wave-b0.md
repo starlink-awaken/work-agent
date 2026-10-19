@@ -11,7 +11,7 @@
 - `WP-005`：模型网关三轨/物理模型与Provider真相及Langfuse盘点。前置：无；原验收锚点：M01, O09, O10。
 - `WP-006`：Cockpit、North Star、Resident、真实价值与来源链审计。前置：无；原验收锚点：V01, V02, V07。
 - `WP-007`：双工作台、Codex历史任务与配置同步边界核查。前置：无；原验收锚点：G01, R01。
-- `HW-P0`：六台新购设备(UM870+5×Intel mini+Studio)P0只读验机与贴标。前置：无；原验收锚点：HW-A01, HW-A02, HW-A03。
+- `HW-P0`：七台扩展设备(UM870+5×Intel mini+Studio)P0只读验机与贴标。前置：无；原验收锚点：HW-A01, HW-A02, HW-A03。
 - `SC-WP-001`：历史愿景与正式Objective/KR只读对照。前置：WP-001；原验收锚点：SCAT-CAT-01, SCAT-CAT-02, SCAT-CAT-03, SCAT-CAT-04。
 - `SC-WP-002`：现有Scene/Journey全量查重、冻结核验与F01解析取证。前置：SC-WP-001；原验收锚点：SCAT-CAT-05, SCAT-CAT-06, SCAT-CAT-07, SCAT-CAT-08, HEAT-PARSE-01。
 - `SC-WP-003`：153条场景痛点10+3人工校准与14日轻量日志启动。前置：SC-WP-001, SC-WP-002；原验收锚点：SCAT-USR-01, SCAT-USR-03, SCAT-USR-06, HEAT-DEMAND-01。

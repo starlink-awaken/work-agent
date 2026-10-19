@@ -9,7 +9,7 @@
 - `WP-102`：落地跨主机唯一Writer Broker协议与Lease Epoch屏障。前置：WP-003, WP-101；原验收锚点：S05, S06, S09, S10。
 - `WP-103`：固定Dev/Prod Code/State/Install三根物理隔离与launchd对齐。前置：WP-002, WP-008；原验收锚点：A03, O01, O02。
 - `WP-104`：建立业务源新鲜度(observed_at/TTL)与STALE/UNPROVABLE投影。前置：WP-006, FIX-01；原验收锚点：V01, V02, V03, V04, SCAT-RUN-04。
-- `SC-WP-006`：Scene级五类数据域PEP拦截与跨域/历史冻结负例回归。前置：SC-WP-002, WP-101；原验收锚点：SCAT-SEC-01, SCAT-SEC-02, SCAT-SEC-03, SCAT-SEC-04, HEAT-LIFE-02。
+- `SC-WP-006`：Scene级数据域与六级敏感度PEP映射拦截与跨域/历史冻结负例回归。前置：SC-WP-002, WP-101；原验收锚点：SCAT-SEC-01, SCAT-SEC-02, SCAT-SEC-03, SCAT-SEC-04, HEAT-LIFE-02。
 - `FIX-02`：隔离或停用过期Langfuse v2镜像并切换轻量OTEL/Prometheus。前置：WP-005, WP-008；原验收锚点：O09, O10。
 - `HW-P1`：首台Intel mini (bot-01) 安装Debian 13无头基线与独立身份。前置：HW-P0, WP-008；原验收锚点：HW-A04, HW-A05, HW-A06。
 - `HW-P2`：bot-01接入control-01跑通首个无副作用文本任务与超时取消。前置：HW-P1, WP-102；原验收锚点：HW-A11, HW-A13, HW-A17。

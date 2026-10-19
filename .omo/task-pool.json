@@ -144,7 +144,7 @@
     },
     {
       "id": "HW-P0",
-      "title": "六台新购设备(UM870+5×Intel mini+Studio)P0只读验机与贴标",
+      "title": "七台扩展设备(UM870+5×Intel mini+Studio)P0只读验机与贴标",
       "wave": "B0",
       "milestone": "M0",
       "category": "HW_FLEET",
@@ -415,7 +415,7 @@
     },
     {
       "id": "SC-WP-006",
-      "title": "Scene级五类数据域PEP拦截与跨域/历史冻结负例回归",
+      "title": "Scene级数据域与六级敏感度PEP映射拦截与跨域/历史冻结负例回归",
       "wave": "B1",
       "milestone": "M1",
       "category": "SCENE_WP",
@@ -527,7 +527,8 @@
       ],
       "status": "planned",
       "runtime_task_ref": null,
-      "evidence_ref": null
+      "evidence_ref": null,
+      "admission_contract_ref": "docs/SLICE_ADMISSION.md"
     },
     {
       "id": "SC-WP-005",
@@ -551,7 +552,8 @@
       ],
       "status": "planned",
       "runtime_task_ref": null,
-      "evidence_ref": null
+      "evidence_ref": null,
+      "admission_contract_ref": "docs/SLICE_ADMISSION.md"
     },
     {
       "id": "WP-202",
@@ -577,7 +579,8 @@
       ],
       "status": "planned",
       "runtime_task_ref": null,
-      "evidence_ref": null
+      "evidence_ref": null,
+      "admission_contract_ref": "docs/SLICE_ADMISSION.md"
     },
     {
       "id": "SC-WP-007",
@@ -601,7 +604,8 @@
       ],
       "status": "planned",
       "runtime_task_ref": null,
-      "evidence_ref": null
+      "evidence_ref": null,
+      "admission_contract_ref": "docs/SLICE_ADMISSION.md"
     },
     {
       "id": "SC-WP-009",
@@ -626,7 +630,8 @@
       ],
       "status": "planned",
       "runtime_task_ref": null,
-      "evidence_ref": null
+      "evidence_ref": null,
+      "admission_contract_ref": "docs/SLICE_ADMISSION.md"
     },
     {
       "id": "SC-WP-010",
@@ -651,7 +656,8 @@
       ],
       "status": "planned",
       "runtime_task_ref": null,
-      "evidence_ref": null
+      "evidence_ref": null,
+      "admission_contract_ref": "docs/SLICE_ADMISSION.md"
     },
     {
       "id": "WP-203",
@@ -676,7 +682,8 @@
       ],
       "status": "planned",
       "runtime_task_ref": null,
-      "evidence_ref": null
+      "evidence_ref": null,
+      "admission_contract_ref": "docs/SLICE_ADMISSION.md"
     },
     {
       "id": "WP-301",
@@ -1166,7 +1173,7 @@
     },
     {
       "id": "SC-WP-008",
-      "title": "Cockpit六维场景覆盖率(COV-D/V/O/S/R/H/U)只读钻取视图集成",
+      "title": "Cockpit七类场景覆盖率(COV-D/V/O/S/R/H/U)只读钻取视图集成",
       "wave": "B5",
       "milestone": "M5",
       "category": "SCENE_WP",

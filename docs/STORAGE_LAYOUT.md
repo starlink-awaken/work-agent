@@ -61,3 +61,7 @@ Studio UID501、mini UID502；卷Owners原为Disabled。已核对读写权限，
 4. 固定代码pin、私有运行状态、模型权重和备份分开管理。依赖安装/编译与受控性能评测分窗口执行。
 
 原始回执在`reports/local/2026-10-19/`及Studio的`Library/Application Support/WorkAgent/`，不上传GitHub。后续真实质量、能耗、TCO与生产网关准入按总计划B3/B5推进。
+
+## mini Docker搬盘依赖恢复
+
+旧DataFolder仍指已搬走的SharedModel卷，现已迁到`/Volumes/Model/docker-desktop-mini-20261019`。128GiB完整逻辑内容SHA一致，目标实占约4GiB；Docker daemon与11镜像、1卷、0容器已读回。原Studio数据保留，不视为同步备份。详见[恢复记录](MINI_DOCKER_RECOVERY.md)。mini Docker保留原5核/6GiB上限；与24GiB主机上的大模型并发必须先做容量安排，不默认同时常驻。

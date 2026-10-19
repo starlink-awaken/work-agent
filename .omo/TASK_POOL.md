@@ -11,7 +11,7 @@
 | WP-005 | B0 | 模型网关三轨/物理模型与Provider真相及Langfuse盘点 | — | planned |
 | WP-006 | B0 | Cockpit、North Star、Resident、真实价值与来源链审计 | — | planned |
 | WP-007 | B0 | 双工作台、Codex历史任务与配置同步边界核查 | — | planned |
-| HW-P0 | B0 | 六台新购设备(UM870+5×Intel mini+Studio)P0只读验机与贴标 | — | planned |
+| HW-P0 | B0 | 七台扩展设备(UM870+5×Intel mini+Studio)P0只读验机与贴标 | — | planned |
 | SC-WP-001 | B0 | 历史愿景与正式Objective/KR只读对照 | WP-001 | planned |
 | SC-WP-002 | B0 | 现有Scene/Journey全量查重、冻结核验与F01解析取证 | SC-WP-001 | planned |
 | SC-WP-003 | B0 | 153条场景痛点10+3人工校准与14日轻量日志启动 | SC-WP-001, SC-WP-002 | planned |
@@ -22,7 +22,7 @@
 | WP-102 | B1 | 落地跨主机唯一Writer Broker协议与Lease Epoch屏障 | WP-003, WP-101 | planned |
 | WP-103 | B1 | 固定Dev/Prod Code/State/Install三根物理隔离与launchd对齐 | WP-002, WP-008 | planned |
 | WP-104 | B1 | 建立业务源新鲜度(observed_at/TTL)与STALE/UNPROVABLE投影 | WP-006, FIX-01 | planned |
-| SC-WP-006 | B1 | Scene级五类数据域PEP拦截与跨域/历史冻结负例回归 | SC-WP-002, WP-101 | planned |
+| SC-WP-006 | B1 | Scene级数据域与六级敏感度PEP映射拦截与跨域/历史冻结负例回归 | SC-WP-002, WP-101 | planned |
 | FIX-02 | B1 | 隔离或停用过期Langfuse v2镜像并切换轻量OTEL/Prometheus | WP-005, WP-008 | planned |
 | HW-P1 | B1 | 首台Intel mini (bot-01) 安装Debian 13无头基线与独立身份 | HW-P0, WP-008 | planned |
 | HW-P2 | B1 | bot-01接入control-01跑通首个无副作用文本任务与超时取消 | HW-P1, WP-102 | planned |
@@ -53,7 +53,7 @@
 | WP-502 | B5 | 家庭M4 mini与单位128G MBP双工作台配置同步与跨端长任务续接 | WP-007, WP-102, WP-402 | planned |
 | WP-503 | B5 | 小米NAS 8TB (15m DB快照)与P10 6TB脱机冷备一致性恢复演练 | WP-103, WP-501 | planned |
 | WP-504 | B5 | MOS/GBrain 8态记忆生命周期、来源时效与多主体权限边界治理 | WP-104, SC-WP-006 | planned |
-| SC-WP-008 | B5 | Cockpit六维场景覆盖率(COV-D/V/O/S/R/H/U)只读钻取视图集成 | SC-WP-004, SC-WP-007, FIX-01 | planned |
+| SC-WP-008 | B5 | Cockpit七类场景覆盖率(COV-D/V/O/S/R/H/U)只读钻取视图集成 | SC-WP-004, SC-WP-007, FIX-01 | planned |
 | FIX-06 | B5 | 落地记忆秒级逻辑撤回、派生索引清理与Tombstone备份防复活机制 | WP-503, WP-504 | planned |
 | FIX-07 | B5 | 合成日志1k/10k/100k事件回放压测、增量Checkpoint与半行损坏隔离 | WP-102, WP-503 | planned |
 | FIX-08 | B5 | 落地三级Kill Switch、开放格式无密导出与可信受托人离线接管手册 | WP-502, WP-503 | planned |

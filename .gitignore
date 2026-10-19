@@ -13,3 +13,15 @@ preseed/.*.iso.*
 __pycache__/
 *.pyc
 .DS_Store
+
+# reports 原始包和阅读原件仅本地；提交来源摘要和审议索引
+reports/**/*.zip
+reports/**/*.pdf
+reports/**/*.docx
+
+# 只允许审阅后的reports导航/来源元数据和既有历史报告进入Git
+reports/*
+!reports/README.md
+!reports/CATALOG.md
+!reports/source-catalog.json
+!reports/UM870_AUDIT.md

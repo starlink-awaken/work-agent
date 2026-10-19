@@ -55,10 +55,26 @@ def check(root: Path, local_materials: bool = False) -> list[str]:
         '.omo/STATE.md', '.omo/GOVERNANCE_PLAN.md', '.omo/HEALTH_DASHBOARD.md',
         '.omo/plans/2026-10-19-landing-plan.md', 'ops/studio/README.md',
         'config/studio.json',
+        'config/assets.json', 'reports/README.md', 'reports/source-catalog.json',
+        'docs/ITERATION_PLAN.md', 'docs/SLICE_ADMISSION.md', 'docs/FLEET_OPERATIONS.md',
     ]
     for name in required:
         if not (root / name).is_file():
             errors.append(f'missing {name}')
+    catalog = json.loads((root / 'reports/source-catalog.json').read_text())
+    if catalog.get('schema') != 'reports-source-catalog/v1':
+        errors.append('invalid reports catalog schema')
+    for source in catalog.get('sources', []):
+        if not re.fullmatch(r'[a-f0-9]{64}', source.get('sha256') or ''):
+            errors.append('invalid reports source digest')
+        if source.get('review_status') not in {'REVIEWED', 'UNREVIEWED'}:
+            errors.append('invalid reports review status')
+    fleet = subprocess.run(
+        ['python3', str(root / 'scripts/fleet_observe.py'), '--check-registry'],
+        check=False, capture_output=True, text=True,
+    )
+    if fleet.returncode:
+        errors.append('fleet registry validation failed')
     manifest = json.loads((root / 'materials/source-manifest.json').read_text())
     if len(manifest['sources']) != 5:
         errors.append('expected five original materials')
@@ -76,6 +92,11 @@ def check(root: Path, local_materials: bool = False) -> list[str]:
         if name.startswith(('.secrets/', 'materials/originals/', 'materials/extracted/',
                             'materials/derived/', 'reports/local/')) or name.endswith('.iso'):
             errors.append(f'local-only artifact is tracked: {name}')
+        if name.startswith('reports/') and name not in {
+            'reports/README.md', 'reports/CATALOG.md', 'reports/source-catalog.json',
+            'reports/UM870_AUDIT.md',
+        }:
+            errors.append(f'unreviewed raw report is tracked: {name}')
     for path in sorted((root / 'scripts').rglob('*.sh')) + sorted((root / 'ops').rglob('*.sh')):
         result = subprocess.run(['bash', '-n', str(path)], check=False, capture_output=True, text=True)
         if result.returncode:

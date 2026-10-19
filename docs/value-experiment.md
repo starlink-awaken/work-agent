@@ -15,3 +15,5 @@
 14日记录用匿名/自填时间账，不开启全量行为监控：`manual_baseline_minutes, prompt_minutes, monitoring_minutes, review_minutes, correction_minutes, maintenance_share_minutes, notification_count, quality, human_verdict`。净节省=人工基线−实际人工总投入。估算值注明估算；无结果填写 `NOT_MEASURED`。
 
 10+3 校准：人工选择10个真实需求及3个希望保留人工过程/暂不自动化的事项，可以新增原153机会之外的需求。未回答时不激活通知和自主场景。人工接受、拒绝和退出均为合法结果。
+
+首条运行前逐项落实[条件准入合同](SLICE_ADMISSION.md)。真实观察窗从首个run开始，第14日即可审阅负样本与扩容取舍，第28日人工复审；无run为NOT_STARTED。工具锁定、记忆撤回与数据主体条件按实际使用前置，不把后期完整平台建设当作首条任务先运行的理由。
