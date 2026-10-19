@@ -56,4 +56,14 @@ watch的plan/collect builder才加--c2-policy C，metrics/cmd不得添加。三c
 
 最近一次上述只读观察为`2026-10-19T21:14:36.186247Z`，快照SHA-256为`738f1375c962606f7ee92036094fd92199e6389024d0e66826865320072738ad`。它证明当时的新目标不存在与对账范围，不保证随后目录保持静止；第四批仍被门禁拒绝。
 
-后续复核同时覆盖installer和已冻结launcher的父目录读取合同，发现仅放宽installer不足以保证八模式稳定运行。当前候选是先证明自然窗口能覆盖一次完整安装与独立读回，再由root决定是否单次执行；窗口不够则停止并重开方案审议。完整包与源码审查通过不等于现场可用；新版本未安装，八模式现场结果和独立读回仍未取得。现有C1、旧cron、入口、cache及两个false保持原有边界。设计依据见ignored私有报告`.superpowers/sdd/c2-launch-task2b-live-directory-design.md`（DESIGN_ONLY，不是安装批准）。
+后续复核同时覆盖installer和已冻结launcher的父目录读取合同，发现仅放宽installer不足以保证八模式稳定运行。
+
+### 2026-10-20 自然窗口真实观察（两次尝试）
+
+第一次观察（v2工具）：SCHEDULE_LATENESS拒绝，39秒内 log 目录4次事件。工具 lateness 容忍度250ms相对每次约8ms采样开销过紧，已修复为自校正间隔（v3）。
+
+第二次观察（v3自校正间隔）：PATH_MAPPING_DRIFT拒绝，17秒内 log 目录3次事件（含采样内即变化）。30秒 shell 直接采样确认 log 目录4次变化，最长静止期约21秒。
+
+**自然窗口（方案A）在当前负载下不可行**：最长静止约21秒，远低于安装所需的最低预算（约255秒）。活跃 writer 包括 ai-stack、tailscale-netcheck、omostation agent-tick、projection-fullrefresh 等后台任务及 cron 日常维护。log 目录有134个文件，多个 writer 持续写入。
+
+下一步需要方案B（识别具体 writer 并评估暂停影响）或方案C（修改 launcher 父目录检查合同）。两者均需额外设计和审查。完整包与源码审查通过不等于现场可用；新版本未安装，八模式现场结果和独立读回仍未取得。现有C1、旧cron、入口、cache及两个false保持原有边界。设计依据见ignored私有报告`.superpowers/sdd/c2-launch-task2b-live-directory-design.md`（DESIGN_ONLY，不是安装批准）。
