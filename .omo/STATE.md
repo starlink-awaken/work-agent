@@ -29,3 +29,5 @@
 - N3三入口已核存在独立在线动作；纯缓存reader/renderer及无fallback SwiftBar候选已实施并独立复审通过，未替换活跃入口。mini Docker在2026-10-20复查仍running并实际使用新Model路径。
 
 - 手动collector已修复路由失败关闭并通过独立复审；原全局Include不执行，另用已核字面数据文件实际盘点10成功/12跳过/1个gcp超时，bwg2仍零尝试待审。未装新周期，原配置保留。
+
+- N4-A/B已形成完整九文件候选并在MBP独立目录实际准备为STAGED_INACTIVE；root独立复核代码/策略/依赖及旧入口。三计划零连接、三cache-only因缺sidecar返回UNKNOWN/2；未切换cron或启用普通入口，N4-C/D继续，见docs/NATIVE_FLEET_RELEASE_PLAN.md。

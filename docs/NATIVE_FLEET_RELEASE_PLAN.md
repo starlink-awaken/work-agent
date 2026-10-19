@@ -6,7 +6,7 @@
 
 MBP为原生源码权威，六个旧目标摘要与原cron摘要未变；watch每小时41分、metrics每小时33分，当前均调用旧入口。旧writer不使用新锁，不能靠N2锁消除跨版本并发。
 
-live名单尚无v2 schema和逐动作授权。N2不能直接使用它执行。N3的dashboard取脚本邻接策略，inventory与SwiftBar仍引用旧repo策略，需要统一绑定。两端SwiftBar实际插件目录只有sync/hub，尚未证明proxy-fleet由GUI加载；不能把源码存在当安装证据。
+live名单尚无v2 schema和逐动作授权。N2不能直接使用它执行。活跃源码/N3基线的dashboard取脚本邻接策略，inventory与SwiftBar引用旧repo策略；N4-A据此统一绑定，实际修正和非活跃安装见文末记录。两端SwiftBar实际插件目录只有sync/hub，尚未证明proxy-fleet由GUI加载；不能把源码存在当安装证据。
 
 比较三种方式：直接修改共享dotfiles会同时影响现有调用者；修改全局clash repo链接还会牵动非fleet配置；采用独立固定版本目录能限定安装范围并保留旧入口。选择第三种，先完成非活跃安装，不修改全局repo或共享dirty树。
 
@@ -36,3 +36,13 @@ live名单尚无v2 schema和逐动作授权。N2不能直接使用它执行。N3
 切换前保存原cron、入口链接、旧代码及缓存配对的私有快照，目录700、文件600并核SHA。原consumer含敏感回退，仅留受限原件，不导出秘密diff；回退不得重新启用硬编码凭据逻辑。恢复只针对具体入口和条目，不做全仓reset，不覆盖其他新编辑或删除恢复原件。
 
 非活跃版本存在、cache-only通过、一次SSH成功或CI绿色，都不表示周期链已切换。N4完成必须有实际启动pin、唯一writer、策略与reader一致、通知/端口覆盖决定、真实调度和恢复证据。mini旧iCloud入口单列后续迁移，不随MBP隐式同步；正式OMO任务和生产Writer仍由原生权威管理。
+
+## N4-A/B实际交付记录
+
+2026-10-20 01:17 CST，MBP独立目录已完成非活跃安装，状态`STAGED_INACTIVE / activation_enabled=false`。代码来源提交`e46d01d30e654baabc24e94e622ba030de2cf136`；完整九文件manifest SHA为`6a60e064bfabe5fcf0ca834f54cefc5ac5ffbd830346687df0472dea8c5e4868`，候选见[代码包](../ops/native-fleet/n4/README.md)。release-id为`a527609b52193e3d960a1587925a2c3bb4dab3eef64d7766603e75a45eb1df86`，策略SHA为`e39105ddc3847c8c4ae6c46e1ab752b84b6ccc0e3eb1bb6fdcc183930216a71a`；私有策略正文不入Git。
+
+独立venv使用已核Python3.15.0及PyYAML6.0.3的17份纯Python文件，没有下载或编译；解释器仍依赖固定Homebrew Cellar路径，不能称全自包含。watch/metrics计划各14项（9项等待显式意图、5项跳过），cmd全部14项跳过，均退出0，未连接或写运行状态。三个cache-only入口实际退出2/UNKNOWN：原legacy缓存没有两个reasons sidecar，没有伪造成功或刷新时间。
+
+root另行只读复核了九代码SHA/模式、14项策略矩阵、17份依赖SHA、release-id规范输入、原cron和五个入口链接、live策略摘要，均符合回执。私有安全摘要追加在`reports/local/native-fleet-stage/`，完整操作回执仅本地保留。
+
+N2原wrapper仍选择全局Python，本次计划命令由新venv绝对Python直接执行；普通N3入口没有运行。后续C/D仍需固定真实启动方式、通知/端口迁移、并发窗口、真实调度与恢复验收；现有周期和live入口未切换，mini旧链未改。

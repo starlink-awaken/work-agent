@@ -9,6 +9,7 @@
 - [资料与证据目录](reports/README.md)、[持续落地计划](docs/ITERATION_PLAN.md)和[本轮状态](.omo/STATE.md)。
 - [Studio使用说明](docs/STUDIO_WORKSTATION.md)与[mini Docker恢复记录](docs/MINI_DOCKER_RECOVERY.md)。
 - [原生巡检N2候选](ops/native-fleet/n2/README.md)、[N3离线候选](ops/native-fleet/n3/README.md)及[读者合同](docs/FLEET_CACHE_READER_PLAN.md)：候选尚未替换活跃入口。
+- [完整巡检版本候选](ops/native-fleet/n4/README.md)与[安装切换计划](docs/NATIVE_FLEET_RELEASE_PLAN.md)：MBP非活跃目录已准备，尚未启用周期链。
 - [人工输入与历史待办](tasks/USER-ACTIONS.md)：已完成的机器配置不再重复要求；账户、设备身份和真实业务输入各自补证。
 
 本地静态检查与被动汇总入口（无参数不连接机器）：
