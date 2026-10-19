@@ -2,12 +2,16 @@
 """Install two quiet user LaunchAgents; no user notifications or cleanup policy."""
 from __future__ import annotations
 
-import plistlib
-import subprocess
+import argparse
 from pathlib import Path
+
+from agent_support import install_agent
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--replace', action='store_true')
+    args = parser.parse_args()
     home = Path.home()
     python = home / '.local/share/work-agent/venv/bin/python'
     script_root = Path(__file__).resolve().parent
@@ -20,22 +24,11 @@ def main() -> None:
         ('snapshot', 'snapshot.py', {'StartCalendarInterval': {'Hour': 3, 'Minute': 15}}),
     ]:
         label = f'com.local.work-agent.studio-{suffix}'
-        path = agents / f'{label}.plist'
         data = {'Label': label, 'ProgramArguments': [str(python), str(script_root / script)],
                 'RunAtLoad': True, 'ProcessType': 'Background',
                 'StandardOutPath': str(logs / f'{suffix}.log'),
                 'StandardErrorPath': str(logs / f'{suffix}.error.log'), **schedule}
-        blob = plistlib.dumps(data)
-        if path.exists() and path.read_bytes() != blob:
-            raise SystemExit(f'Existing LaunchAgent differs: {label}; review before replacing')
-        path.write_bytes(blob)
-        path.chmod(0o600)
-        subprocess.run(['/usr/bin/plutil', '-lint', str(path)], check=True)
-        uid = subprocess.check_output(['/usr/bin/id', '-u'], text=True).strip()
-        domain = f'gui/{uid}'
-        present = subprocess.run(['launchctl', 'print', f'{domain}/{label}'], capture_output=True)
-        if present.returncode:
-            subprocess.run(['launchctl', 'bootstrap', domain, str(path)], check=True)
+        install_agent(data, replace=args.replace)
         print(f'MONITOR_INSTALLED {label}')
 
 

@@ -11,13 +11,17 @@ from pathlib import Path
 
 def main() -> None:
     home = Path.home()
-    stamp = dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
+    stamp = dt.datetime.now(dt.UTC).strftime('%Y%m%dT%H%M%S.%fZ')
     base = home / 'Library/Application Support/WorkAgent/config-snapshots'
     base.mkdir(parents=True, exist_ok=True)
     base.chmod(0o700)
     selected = [
         home / '.config/work-agent/env.zsh',
         home / '.config/work-agent/requirements.lock',
+        home / '.config/work-agent/proxy.zsh',
+        home / '.config/work-agent/proxy-before.json',
+        home / 'Library/Application Support/Code/User/settings.json',
+        home / 'Project/WorkAgent.code-workspace',
         home / 'Project/work-agent/config/studio.json',
         home / 'Project/work-agent/ops/studio',
     ]

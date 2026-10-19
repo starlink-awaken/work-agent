@@ -19,5 +19,17 @@
   "state_relative": "Library/Application Support/WorkAgent",
   "logs_relative": "Library/Logs/WorkAgent",
   "python_series": "3.12",
-  "node_series": "24 LTS"
+  "node_series": "24 LTS",
+  "backend_engine": "oMLX 0.6.4",
+  "baseline_model_directory": "Qwen3.6-27B-MLX-4bit",
+  "model_provenance": "existing local library; directory name is not a verified upstream revision",
+  "model_context_limit": 16384,
+  "memory_ceiling_gb": 48,
+  "proxy": {
+    "mode": "restricted SSH tunnel to mini loopback",
+    "local_endpoint": "http://127.0.0.1:7890",
+    "managed_by": "com.local.work-agent.studio-proxy"
+  },
+  "tailscale": "installed and authenticated; SSH verified",
+  "storage_plan": "docs/STORAGE_LAYOUT.md"
 }

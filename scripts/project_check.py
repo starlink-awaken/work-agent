@@ -41,7 +41,7 @@ def check(root: Path, local_materials: bool = False) -> list[str]:
             break
         pending = {key: deps - ready for key, deps in pending.items() if key not in ready}
     table = (root / '.omo/TASK_POOL.md').read_text()
-    table_ids = re.findall(r'^\| ((?:WP|SC-WP|HW-P|FIX)-?\d+) \|', table, re.M)
+    table_ids = re.findall(r'^\| ((?:WP|SC-WP|HW-P|FIX)-?\d+) \|', table, re.MULTILINE)
     if table_ids != ids:
         errors.append('TASK_POOL.md ID order differs from task-pool.json')
     for wave in sorted({t['wave'] for t in tasks}):
@@ -77,7 +77,7 @@ def check(root: Path, local_materials: bool = False) -> list[str]:
                             'materials/derived/', 'reports/local/')) or name.endswith('.iso'):
             errors.append(f'local-only artifact is tracked: {name}')
     for path in sorted((root / 'scripts').rglob('*.sh')) + sorted((root / 'ops').rglob('*.sh')):
-        result = subprocess.run(['bash', '-n', str(path)], capture_output=True, text=True)
+        result = subprocess.run(['bash', '-n', str(path)], check=False, capture_output=True, text=True)
         if result.returncode:
             errors.append(f'{path.relative_to(root)}: {result.stderr.strip()}')
     return errors

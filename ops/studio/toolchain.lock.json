@@ -1,0 +1,27 @@
+{
+  "observed_at": "2026-10-19",
+  "architecture": "darwin-arm64",
+  "node": "24.22.0",
+  "node_archive_sha256": "6a9724d9b50a5f22b4816cded441b5a8d9ddae546191a5e5b7efa5a5e2ee26d5",
+  "python": "3.12.15",
+  "uv": "0.12.23",
+  "omlx_app": {
+    "version": "0.6.4",
+    "source": "https://github.com/jundot/omlx/releases/tag/v0.6.4",
+    "dmg_sha256": "53f1506c2385e8920a67198b72d1fe09351c1b3538be9c6bdeb78e5277d06d93",
+    "apple_notarization": "not established; spctl rejected usable signature; no global security setting disabled",
+    "cli_version_verified": true
+  },
+  "tailscale": {
+    "version": "1.104.1",
+    "pkg_sha256": "67ec55f18ee2afac0a8fb57f7811977f4ad6df1debd4a187fa0db3dbb5d401d5",
+    "signature": "Apple notarized Tailscale Inc. W5364U7YZB",
+    "installed_via": "official PKG with user system authentication"
+  },
+  "agent_cli": {
+    "codex": "0.163.0",
+    "claude-code": "2.1.303",
+    "opencode-ai": "1.19.3"
+  },
+  "cli_account_auth": "not copied from other hosts; repository uses its own Studio deploy key"
+}

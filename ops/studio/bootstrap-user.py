@@ -2,7 +2,6 @@
 """Configure the Studio user's paths and private state, preserving existing files."""
 from __future__ import annotations
 
-import os
 import platform
 from pathlib import Path
 
@@ -37,6 +36,8 @@ path=("$HOME/.local/bin" "$HOME/.local/share/work-agent/tools/node-v24.22.0-darw
 export PATH
 export WORK_AGENT_STATE_ROOT="$HOME/Library/Application Support/WorkAgent"
 export WORK_AGENT_LOG_ROOT="$HOME/Library/Logs/WorkAgent"
+
+[[ -r "$HOME/.config/work-agent/proxy.zsh" ]] && source "$HOME/.config/work-agent/proxy.zsh"
 '''
     if environment.exists() and environment.read_text() != content:
         raise SystemExit('Existing managed environment differs; review before replacing')
