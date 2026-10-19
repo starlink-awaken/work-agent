@@ -192,6 +192,198 @@ def safe_sha(value):
     return value if isinstance(value, str) and HEX.fullmatch(value) else 'UNKNOWN'
 
 
+# Historical receipt contracts are intentionally separate from live/cache freshness.
+HISTORICAL_DIRS = {'native_launch_stage': 'reports/local/native-fleet-launch',
+                   'cloud_control': 'reports/local/cloud-control'}
+LAUNCH_SCOPE = 'inactive-installation-and-launch-gate-evidence-only'
+CONTROL_SCOPE = 'single currently configured GCP project, exact registered gcp target IPv4 filter, limit 20'
+CONTROL_SCOPE_CODE = 'SINGLE_CONFIGURED_PROJECT_EXACT_TARGET_FILTER_LIMIT20'
+PIN_KEYS = ('code_manifest_sha256', 'installation_manifest_sha256', 'interpreter_sha256',
+            'policy_sha256', 'pyvenv_cfg_sha256', 'pyyaml_files_sha256')
+BASELINE_KEYS = ('cache', 'cron', 'current', 'five_links', 'interpreter', 'live_policy',
+                 'old_source', 'release', 'runtime')
+READBACK_FLAGS = ('old_cron_five_links_live_policy_and_source_match_after_receipt',
+                  'plan_log_counts_verified', 'cache_unknown_logs_verified', 'collect_inactive_logs_verified')
+LAUNCH_LIMITATIONS = ('NO_OS_PROCESS_TRACKING', 'CACHE_UNKNOWN_MISSING_SIDECARS',
+                      'CELLAR_STDLIB_DYLIB_EXTERNAL', 'NO_CRON_OR_LIVE_SWITCH')
+
+
+def exact(value, expected):
+    if type(value) is not type(expected) or value != expected:
+        raise ValueError('HISTORICAL_CONTRACT')
+    return expected
+
+
+def integer(value, upper=1000):
+    if type(value) is not int or not 0 <= value <= upper:
+        raise ValueError('HISTORICAL_COUNT')
+    return value
+
+
+def digest_sha(value, length):
+    if not isinstance(value, str) or not re.fullmatch(r'[0-9a-f]{' + str(length) + '}', value):
+        raise ValueError('HISTORICAL_SHA')
+    return value
+
+
+def event_time(value, now):
+    if not isinstance(value, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)', value):
+        raise ValueError('HISTORICAL_TIME')
+    try:
+        when = stamp(value)
+    except OverflowError:
+        raise ValueError('HISTORICAL_TIME') from None
+    if when is None or when > now:
+        raise ValueError('HISTORICAL_TIME')
+    return when.isoformat()
+
+
+def enum_set(value, allowed, limit):
+    if not isinstance(value, list) or len(value) > limit or any(type(x) is not str or x not in allowed for x in value):
+        raise ValueError('HISTORICAL_ENUM_SET')
+    if len(set(value)) != len(value):
+        raise ValueError('HISTORICAL_DUPLICATE')
+    return sorted(value)
+
+
+def mode_rows(obj, key, modes, exit_code, discriminator='mode'):
+    rows = records(obj, key, len(modes))
+    if len(rows) != len(modes):
+        raise ValueError('HISTORICAL_MODES')
+    selected = {}
+    for row in rows:
+        mode = row.get(discriminator)
+        if type(mode) is not str or mode not in modes or mode in selected:
+            raise ValueError('HISTORICAL_MODES')
+        selected[mode] = {discriminator: mode, 'exit': exact(row.get('exit'), exit_code),
+                          'accepted': exact(row.get('accepted'), True)}
+        target = selected[mode]
+        if key == 'plans':
+            target.update({k: integer(row.get(k)) for k in ['total', 'action', 'skip']})
+            if target['total'] != target['action'] + target['skip']:
+                raise ValueError('HISTORICAL_TOTAL')
+            target['plan_mode'] = exact(row.get('plan_mode'), 'PLAN_NO_CONNECTIONS_NO_WRITES')
+        elif key == 'cache':
+            target['reasons'] = enum_set(row.get('reasons'), ('UNKNOWN', 'MISSING', 'NO_OBSERVATION'), 3)
+        else:
+            target['rejection_code'] = exact(row.get('rejection_code'), 'INACTIVE' if key == 'collect_gate_rejections' else 'ARGUMENTS')
+    return [selected[mode] for mode in sorted(selected)]
+
+
+def project_native_launch(obj, now):
+    exact(obj.get('schema'), 'work-agent.native-fleet-launch-stage/v1')
+    result = {'schema': 'work-agent.native-fleet-launch-stage/v1', 'scope': LAUNCH_SCOPE,
+              'asset': exact(obj.get('asset'), 'mbp'),
+              'status': exact(obj.get('status'), 'INSTALLED_INACTIVE_ACCEPTED'),
+              'activation_enabled': exact(obj.get('activation_enabled'), False),
+              'migration_ready': exact(obj.get('migration_ready'), False),
+              'observed_at': event_time(obj.get('observed_at'), now),
+              'recorded_at': event_time(obj.get('recorded_at'), now),
+              'source_head': digest_sha(obj.get('source_head'), 40),
+              'release_id': digest_sha(obj.get('release_id'), 64)}
+    pins, baseline, readback = (obj.get(k) for k in ['new_pins', 'baseline_unchanged', 'independent_readback'])
+    if any(not isinstance(x, dict) for x in [pins, baseline, readback]):
+        raise ValueError('HISTORICAL_OBJECT')
+    result['new_pins'] = {k: digest_sha(pins.get(k), 64) for k in PIN_KEYS}
+    result['baseline_unchanged'] = {k: exact(baseline.get(k), True) for k in BASELINE_KEYS}
+    result['installation_files_read_back'] = exact(obj.get('installation_files_read_back'), 37)
+    result['independent_readback'] = {
+        'observed_at': event_time(readback.get('observed_at'), now),
+        'status': exact(readback.get('status'), 'INDEPENDENT_READBACK_PASSED'),
+        'release_id': exact(readback.get('release_id'), result['release_id']),
+        'receipt_sha256': digest_sha(readback.get('receipt_sha256'), 64),
+        'activation_enabled': exact(readback.get('activation_enabled'), False),
+        'migration_ready': exact(readback.get('migration_ready'), False),
+        'os_process_tracking': exact(readback.get('os_process_tracking'), False),
+        **{k: exact(readback.get(k), v) for k, v in [('artifact_files_checked', 38),
+                                                  ('code_files_checked', 9), ('pyyaml_files_checked', 17)]},
+        **{k: exact(readback.get(k), True) for k in READBACK_FLAGS}}
+    if not stamp(result['observed_at']) <= stamp(result['independent_readback']['observed_at']) <= stamp(result['recorded_at']):
+        raise ValueError('HISTORICAL_CLOCK_ORDER')
+    result['plans'] = mode_rows(obj, 'plans', ('plan-watch', 'plan-metrics', 'plan-cmd'), 0)
+    result['cache'] = mode_rows(obj, 'cache', ('cache-dashboard', 'cache-inventory', 'cache-swiftbar'), 2)
+    result['collect_gate_rejections'] = mode_rows(obj, 'collect_gate_rejections', ('collect-watch', 'collect-metrics'), 2)
+    result['wrapper_negative'] = mode_rows(obj, 'wrapper_negative', ('invalid-mode', 'extra-argument', 'no-argument'), 2, 'case')
+    preflights = []
+    for row in records(obj, 'prior_preflights', 2):
+        code = row.get('code')
+        if type(code) is not str or code not in ('RUNTIME_INVALID', 'FILE_PERMISSIONS'):
+            raise ValueError('HISTORICAL_PREFLIGHT')
+        preflights.append({'status': exact(row.get('status'), 'FAILED'), 'code': code,
+                           'installed': exact(row.get('installed'), False)})
+    if len({x['code'] for x in preflights}) != len(preflights):
+        raise ValueError('HISTORICAL_DUPLICATE')
+    result['prior_preflights'] = sorted(preflights, key=lambda x: x['code'])
+    result['limitations'] = enum_set(obj.get('limitations'), LAUNCH_LIMITATIONS, 4)
+    return result
+
+
+def project_cloud_control(obj, now):
+    exact(obj.get('schema'), 'work-agent.cloud-control-observation/v1')
+    exact(obj.get('scope'), CONTROL_SCOPE)
+    count = integer(obj.get('match_count'), 20)
+    return {'schema': 'work-agent.cloud-control-observation/v1',
+            'asset_id': exact(obj.get('asset_id'), 'gcp'), 'scope_code': CONTROL_SCOPE_CODE,
+            'observed_at': event_time(obj.get('observed_at'), now),
+            'source_head': digest_sha(obj.get('source_head'), 40), 'match_count': count,
+            'instance_query_exit': exact(obj.get('instance_query_exit'), 0),
+            'cloud_state_modified': exact(obj.get('cloud_state_modified'), False),
+            'specification_query': exact(obj.get('specification_query'), 'NOT_RUN'),
+            'billing_query': exact(obj.get('billing_query'), 'NOT_RUN'),
+            **{k: exact(obj.get(k), 'UNKNOWN') for k in ['identity', 'billing', 'backup']},
+            'prior_ssh_evidence': exact(obj.get('prior_ssh_evidence'), 'not refreshed or superseded'),
+            'conclusion': 'NO_MATCH_IN_QUERIED_SCOPE' if count == 0 else 'MATCHES_IN_QUERIED_SCOPE',
+            'instance': 'UNKNOWN', 'power': 'UNKNOWN'}
+
+
+def historical_events(root, kind, now):
+    if kind not in HISTORICAL_DIRS:
+        raise ValueError('HISTORICAL_KIND')
+    relative = HISTORICAL_DIRS[kind]
+    projector = project_native_launch if kind == 'native_launch_stage' else project_cloud_control
+    groups, files = {}, []
+    rejected, scan_failed = 0, False
+    try:
+        folder = checked_path(root, relative)
+        try:
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    if entry.name.endswith('.json'):
+                        files.append(entry.name)
+                        if len(files) > 1000:
+                            raise ValueError('HISTORICAL_INPUT_LIMIT')
+        except FileNotFoundError:
+            pass
+        for name in files:
+            try:
+                event = projector(read_json(root, relative + '/' + name), now)
+                groups.setdefault(event['observed_at'], []).append(event)
+            except (OSError, ValueError, TypeError, RecursionError):
+                rejected += 1
+    except (OSError, ValueError):
+        scan_failed = True
+    accepted, duplicates, conflicts, valid = 0, 0, 0, []
+    for events in groups.values():
+        if len({json.dumps(x, sort_keys=True, separators=(',', ':')) for x in events}) != 1:
+            rejected += len(events)
+            conflicts += 1
+        else:
+            accepted += len(events)
+            duplicates += len(events) - 1
+            valid.append(events[0])
+    selected = max(valid, key=lambda x: stamp(x['observed_at'])) if valid else None
+    degraded = bool(rejected or scan_failed)
+    state = 'INVALID' if degraded else 'HISTORICAL_EVIDENCE' if selected else 'MISSING'
+    meta = {'source': relative + '/[latest-valid-json]', 'kind': kind,
+            'actual_time': selected['observed_at'] if selected else None, 'ttl_seconds': None,
+            'age_seconds': round((now - stamp(selected['observed_at'])).total_seconds(), 1) if selected else None,
+            'state': state, 'selected_snapshot_state': 'HISTORICAL_EVIDENCE' if selected else None}
+    ingestion = {'accepted_count': accepted, 'rejected_count': rejected,
+                 'duplicate_count': duplicates, 'conflicting_event_count': conflicts,
+                 'scan_failed': scan_failed, 'degraded': degraded, 'overall_state': state}
+    return selected, meta, ingestion
+
+
 def posture_snapshots(root, now):
     candidates, rejected, failed = [], 0, False
     files = []
@@ -432,11 +624,52 @@ def build(root, now):
         for key in ['host', 'source_host', 'target_host']:
             if b.get(key) in IDS:
                 result['configuration_backup'][key] = b[key]
+    for kind in HISTORICAL_DIRS:
+        evidence, meta, ingestion = historical_events(root, kind, now)
+        result[kind] = {'evidence': evidence, 'input': meta, 'ingestion': ingestion, 'current_state': 'UNKNOWN'}
+        inputs.append(meta)
     result['next_steps'].extend([
         {'asset_id': 'mini', 'reason': 'WHOLE_MACHINE_BACKUP_UNKNOWN', 'action': '核对mini独立整机备份目标与恢复窗口；配置副本不能代替全机恢复'},
         {'asset_id': 'studio', 'reason': 'WHOLE_MACHINE_BACKUP_UNKNOWN', 'action': '核对Studio独立备份/外盘挂载与FileVault冷启动恢复'},
         {'asset_id': 'mini', 'reason': 'ACCEPTANCE_UNRESOLVED', 'action': '由正式OMO权威核对验收/Claim；候选planned与资料数不证明业务采纳'}])
     return result
+
+
+def render_historical(report):
+    rows = []
+    for kind, title in [('native_launch_stage', '原生非活跃安装历史证据'), ('cloud_control', 'GCP有限控制面查询历史证据')]:
+        block = report.get(kind)
+        rows.extend(['', '## ' + title, '', '| 历史字段 | 事件声明 |', '|---|---|'])
+        if not block:
+            rows.append('| 输入 | MISSING；当前状态UNKNOWN |')
+            continue
+        meta, ingestion, evidence = block['input'], block['ingestion'], block['evidence']
+        rows.append('| 输入/当前状态 | {} / UNKNOWN |'.format(meta['state']))
+        rows.append('| 事件时间/年龄秒 | {} / {} |'.format(meta['actual_time'] or 'UNKNOWN', meta['age_seconds']))
+        rows.append('| 有效/重复/拒绝/冲突时间组 | {} / {} / {} / {} |'.format(ingestion['accepted_count'], ingestion['duplicate_count'], ingestion['rejected_count'], ingestion['conflicting_event_count']))
+        rows.append('| degraded/目录扫描失败 | {} / {} |'.format(ingestion['degraded'], ingestion['scan_failed']))
+        if evidence:
+            if kind == 'native_launch_stage':
+                for key in ['asset', 'status', 'scope', 'activation_enabled', 'migration_ready', 'source_head', 'release_id', 'recorded_at', 'installation_files_read_back']:
+                    rows.append('| {} | {} |'.format(key, evidence[key]))
+                for key, value in evidence['new_pins'].items():
+                    rows.append('| new_pins.{} | {} |'.format(key, value))
+                for key, value in evidence['independent_readback'].items():
+                    rows.append('| independent_readback.{} | {} |'.format(key, value))
+                for key, value in evidence['baseline_unchanged'].items():
+                    rows.append('| baseline_unchanged.{} | {} |'.format(key, value))
+                for key in ['plans', 'cache', 'collect_gate_rejections', 'wrapper_negative', 'prior_preflights']:
+                    for item in evidence[key]:
+                        rows.append('| {} | {} |'.format(key, '; '.join(k + '=' + (','.join(v) if isinstance(v, list) else str(v)) for k, v in item.items())))
+                rows.append('| limitations | {} |'.format(', '.join(evidence['limitations'])))
+            else:
+                for key in ['asset_id', 'scope_code', 'source_head', 'match_count', 'conclusion', 'instance_query_exit', 'cloud_state_modified', 'specification_query', 'billing_query', 'identity', 'billing', 'backup', 'instance', 'power', 'prior_ssh_evidence']:
+                    rows.append('| {} | {} |'.format(key, evidence[key]))
+        if kind == 'native_launch_stage':
+            rows.extend(['', '仅为单次非活跃安装与启动门禁历史声明，不证明当前运行、激活或周期切换。cache accepted仅表示预期UNKNOWN结果；collect为拒绝，未执行采集。37个安装文件与38个独立读回artifact属于不同阶段；散列不是本轮远端复核。'])
+        else:
+            rows.extend(['', '范围仅为当时配置的单个GCP项目、准确登记目标IPv4过滤、limit20。零匹配不能证明不存在、停机、删除、欠费或身份；匹配也不完成实例身份核对。实例/电源/身份/费用/备份均UNKNOWN，保留旧SSH证据及时间。cloud_state_modified=false仅为回执声明，SDK令牌刷新未验证。'])
+    return rows
 
 
 def render(report):
@@ -472,6 +705,7 @@ def render(report):
     rows.extend(['', 'maintenance/optional按维护和可选离线解释；缺失或过期缓存为UNKNOWN。load_per_cpu_percent可超100，是单位CPU负载指标，不是真实CPU利用率。', '', '## Studio与备份', '', 'Studio服务语义：REACHABLE_NOT_FUNCTIONALLY_VERIFIED，不能证明模型、容器或业务功能。', ''])
     for item in report['studio']['services']:
         rows.append('- {}：{}'.format(item['name'], item['status']))
+    rows.extend(render_historical(report))
     acceptance = report['acceptance']
     rows.extend(['', '验收：{}；条目{}；绑定UNRESOLVED={}；执行NOT_RUN={}；oracle NOT_RUN={}；不证明执行授权。'.format(acceptance['status'], acceptance['count'], acceptance.get('binding_unresolved', 'UNKNOWN'), acceptance.get('execution_not_run', 'UNKNOWN'), acceptance.get('oracle_not_run', 'UNKNOWN'))])
     rows.extend(['', '配置恢复：{}；scope=configuration；整机恢复=UNKNOWN。'.format(report['configuration_backup']['status']), '', '## 下一步（仅建议）', ''])

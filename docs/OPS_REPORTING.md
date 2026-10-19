@@ -94,3 +94,40 @@ JSON和Markdown都只展示白名单派生字段。7来源是资料数量，61 p
 本扩展以main已集成的脚本/文档为基线，只修改本两文件；不写main、不采集或SSH。验证采用本地受控内存与TemporaryDirectory CLI；真实main仅调用build读取现有JSON到内存，由root负责正式refresh及独立验收。
 
 本轮扩展验证：Ruff与Python3.9 AST通过；临时CLI覆盖新TIMEOUT覆盖旧OK、较新SKIP不抹掉真实尝试、未尝试UNKNOWN、未来/过期/degraded不判可用、2MiB/1000文件/软链/未知云别名拒绝、秘密/IP/端口不出报告、默认help零写及两次refresh历史0700/0600。main只读内存核对6 OK/1 TIMEOUT/2 SKIP，hk-vm最新TIMEOUT、gcp保留此前TIMEOUT、bwg2 UNKNOWN，原7/61/23/164/105与native12保持。未在main执行refresh。
+
+## 非活跃安装与有限控制面历史证据
+
+新增两个独立历史区块：`native_launch_stage`读取`reports/local/native-fleet-launch/*.json`，`cloud_control`读取`reports/local/cloud-control/*.json`。二者只消费已净化的本地回执；不读取原账户/SDK输出、不跟随回执内路径、不重新安装、查询或采集。C2离线stage/distribution仍独立存储，不在本摘要输入内。
+
+每个区块包含固定白名单`evidence`（无有效候选时为null）、独立`input`元数据、`ingestion`统计及恒为`UNKNOWN`的`current_state`；两条input也进入总inputs表。历史证据没有运行TTL，`ttl_seconds=null`，事件年龄按当前UTC重算。正常选中状态为`HISTORICAL_EVIDENCE`，无候选为`MISSING`；任一拒绝或目录扫描失败则整体`INVALID`、`degraded=true`，仍可保留旧有效事件，并以`selected_snapshot_state=HISTORICAL_EVIDENCE`标明。这里不会通过无TTL的freshness产生CURRENT。旧摘要缺少新区块时，Markdown显示MISSING。
+
+### C1非活跃安装投影
+
+schema精确为`work-agent.native-fleet-launch-stage/v1`；asset仅`mbp`，status仅`INSTALLED_INACTIVE_ACCEPTED`，`activation_enabled`和`migration_ready`必须严格false。scope由摘要派生为`inactive-installation-and-launch-gate-evidence-only`，不是声称上游提供scope。三个时钟必须完整带时区并满足`observed_at <= independent_readback.observed_at <= recorded_at <= now`，各自规范为UTC；只按安装事件observed_at选新旧，不以记录时间或mtime刷新安装时间。
+
+投影保留事件身份：40位小写hex `source_head`、64位`release_id`、`new_pins`六个指定SHA-256（code_manifest、installation_manifest、interpreter、policy、pyvenv_cfg、pyyaml_files）及独立receipt SHA-256。独立读回release_id必须等于顶层release_id。散列仅为该历史声明的标识，不构成本轮远端完整性复核。
+
+- `plans`必须各有一个plan-watch/plan-metrics/plan-cmd，exit为严格整数0、accepted为true、plan_mode为`PLAN_NO_CONNECTIONS_NO_WRITES`；total/action/skip严格整数0..1000，且total=action+skip。
+- `cache`必须各有一个cache-dashboard/cache-inventory/cache-swiftbar，exit为严格整数2、accepted为true；reasons只接受UNKNOWN/MISSING/NO_OBSERVATION的不重复有限列表。accepted只表示符合预期UNKNOWN结果，不表示缓存健康。
+- `collect_gate_rejections`必须各有一个collect-watch/collect-metrics，exit2、accepted=true、rejection_code=INACTIVE；`wrapper_negative`必须包含invalid-mode/extra-argument/no-argument三项不重复case，exit2、accepted=true、rejection_code=ARGUMENTS。collect门禁拒绝不算执行采集。
+- `baseline_unchanged`九个已知布尔（cache、cron、current、five_links、interpreter、live_policy、old_source、release、runtime）须严格true。安装文件读回数须严格整数37；独立读回artifact_files_checked=38、code_files_checked=9、pyyaml_files_checked=17，分别展示，不合并阶段。
+- 独立读回status须为`INDEPENDENT_READBACK_PASSED`，activation_enabled/migration_ready/os_process_tracking严格false；旧cron/五链接/live_policy/source一致、plan计数、cache UNKNOWN日志及collect INACTIVE日志四项验证flag严格true。这些仍只是历史回执声明。
+- `prior_preflights`最多两项，status仅FAILED、code仅RUNTIME_INVALID/FILE_PERMISSIONS且不重复、installed严格false。`limitations`仅接受NO_OS_PROCESS_TRACKING/CACHE_UNKNOWN_MISSING_SIDECARS/CELLAR_STDLIB_DYLIB_EXTERNAL/NO_CRON_OR_LIVE_SWITCH有限不重复列表。预检失败、cache UNKNOWN、collect拒绝及限制在历史表中分别显示。
+
+uid/model、所有路径、stdout/stderr及其散列/字节数、Cellar权限路径、任意自由错误文本均不投影；不跟随installation/runtime/release引用。不能由非活跃安装推出当前运行、激活、周期切换或完整恢复。
+
+### GCP有限控制面投影
+
+schema精确为`work-agent.cloud-control-observation/v1`；asset_id仅gcp；scope必须精确为`single currently configured GCP project, exact registered gcp target IPv4 filter, limit 20`。摘要只输出固定`scope_code=SINGLE_CONFIGURED_PROJECT_EXACT_TARGET_FILTER_LIMIT20`及固定中文范围说明。source_head严格40位小写hex，observed_at完整带时区且不晚于now；没有recorded_at时不补默认值。
+
+match_count为严格整数0..20，instance_query_exit严格整数0，cloud_state_modified严格false；specification_query/billing_query必须NOT_RUN，identity/billing/backup必须UNKNOWN，prior_ssh_evidence必须`not refreshed or superseded`。零匹配派生`NO_MATCH_IN_QUERIED_SCOPE`，正数仅派生`MATCHES_IN_QUERIED_SCOPE`；instance/power/identity/billing/backup始终UNKNOWN。零匹配不证明不存在、停机、删除、欠费或身份，正数也不完成实例身份核对。cloud_state_modified=false仅表示回执声明，不证明SDK未刷新令牌。
+
+不读取或输出remote_private_receipt，不输出账户、项目、实际IP、实例ID、命令/SDK/路径。新增历史时钟与拒绝降级均不进入`connection_evidence`、`latest_connection_evidence`、`safe_collector`或`native_cache`；GCP原SSH TIMEOUT、来源与时间照旧保留。旧fleet/posture/cache时钟、健康/费用/控制许可及正式任务状态不会由这两类历史证据提升。
+
+### 历史候选选择与离线检查
+
+每个固定目录最多1000个JSON，每文件2MiB；复用checked_path/read_json的父/文件symlink、非普通文件/FIFO、读取变化、重复键、NaN/Infinity拒绝。目录为普通文件、扫描错误、超1000候选分别记`scan_failed=true`及整体INVALID；不将未完成扫描伪称成功。新增已知字段必须严格类型、枚举、计数和时间，拒绝bool/float冒充整数、无时区/未来/倒置时钟；未知字段值忽略且不输出。异常原文、任意文件名、未知字段名不进入报告。
+
+各kind只接受上述固定资产/scope，独立按规范UTC observed_at选最新。数组按模式及集合语义规范排序后比较白名单投影；同事件时间的相同投影折叠，同时间冲突则整组拒绝并回退较早有效组，不能用文件名/枚举顺序/recorded_at打破冲突。accepted_count统计无冲突有效组的原文件数（含重复），duplicate_count统计这些组折叠数，rejected_count含坏文件及冲突组全部原文件，conflicting_event_count统计冲突时间组。source固定为相应目录`/[latest-valid-json]`。
+
+本批验收使用ignored私有合成fixture，真实build/render/main与CLI均覆盖；合成资料维持7来源/61候选/23资产和原GCP TIMEOUT/缓存时钟，验证两scope不污染旧结果。验证默认help零读写、refresh排他追加与0700/0600、旧report渲染、规范重复/冲突回退、坏候选/文件系统拒绝、秘密标记不出JSON/Markdown、严格合同类型。实际Python3.9与当前解释器结果及精确源码SHA见私有实施回执；此文档不把合成检查冒称真实远端重新核验。主树实际被动refresh和独立审查由root后续完成。
