@@ -54,17 +54,17 @@ build附加两个同名区块：evidence为安全投影或null、input为独立m
 
 ## Task 1：实现与离线验收
 
-- [ ] 私有fixture先复现两个新输入未消费；在既有build/render/main链实现两个投影与有界候选选择，无独立引擎或孤立函数。
-- [ ] 缺目录、默认help零读写、refresh追加与0700/0600，旧report render兼容；现有7来源/61候选/23资产与连接投影语义不回归。
-- [ ] 真实形状的合成C1：三plan、三cache UNKNOWN、双collect拒绝、wrapper负例、早期失败和限制分别可见；绝不成为active/健康/周期完成。
-- [ ] 合成GCP有限scope零匹配与正数匹配，身份/电源/费用/备份UNKNOWN；原TIMEOUT时间/状态/来源不变。新区块较新时钟不能更新旧fleet/cache时钟。
-- [ ] 乱序、重复、同时间冲突、较新坏+较早好、日期无时区/未来/倒置三时钟；选择确定、降级可见。目录普通文件/父和文件symlink/FIFO/读取变化/2MiB/1001文件；均拒绝且不打印原文。
-- [ ] 在额外值与已知字段放秘密标记、URL/IP/路径、换行、Markdown/HTML/shell字符串；JSON/Markdown无这些原文，不执行输入，不输出任意建议。重复mode、bool/float计数、总数不符、双false矛盾都拒绝。
-- [ ] 实际Python3.9与当前解释器的相关合成用例、AST3.9、Ruff、project_check、diff检查；只跑本改动和必要集成，不重跑N1–C2旧矩阵，不加tracked tests。
-- [ ] fresh独立Spec/Quality审查；Important由fresh fixer同批修复并定点复审。root批准后集成到主树，用已有两份净化回执做一次实际被动refresh及独立JSON/Markdown核对。
+- [x] 私有fixture先复现两个新输入未消费；在既有build/render/main链实现两个投影与有界候选选择，无独立引擎或孤立函数。
+- [x] 缺目录、默认help零读写、refresh追加与0700/0600，旧report render兼容；现有7来源/61候选/23资产与连接投影语义不回归。
+- [x] 真实形状的合成C1：三plan、三cache UNKNOWN、双collect拒绝、wrapper负例、早期失败和限制分别可见；绝不成为active/健康/周期完成。
+- [x] 合成GCP有限scope零匹配与正数匹配，身份/电源/费用/备份UNKNOWN；原TIMEOUT时间/状态/来源不变。新区块较新时钟不能更新旧fleet/cache时钟。
+- [x] 乱序、重复、同时间冲突、较新坏+较早好、日期无时区/未来/倒置三时钟；选择确定、降级可见。目录普通文件/父和文件symlink/FIFO/读取变化/2MiB/1001文件；均拒绝且不打印原文。
+- [x] 在额外值与已知字段放秘密标记、URL/IP/路径、换行、Markdown/HTML/shell字符串；JSON/Markdown无这些原文，不执行输入，不输出任意建议。重复mode、bool/float计数、总数不符、双false矛盾都拒绝。
+- [x] 实际Python3.9与当前解释器的相关合成用例、AST3.9、Ruff、project_check、diff检查；只跑本改动和必要集成，不重跑N1–C2旧矩阵，不加tracked tests。
+- [x] fresh独立Spec/Quality审查；Important由fresh fixer同批修复并定点复审。root批准后集成到主树，用已有两份净化回执做一次实际被动refresh及独立JSON/Markdown核对。
 
 ## Task 2：分发与后续
 
-- [ ] root核原回执/旧观测字节与时间保持、输出权限、source_head/script_sha及新两节覆盖；记录源代码SHA和实际摘要，不宣称重新安装/查询。
-- [ ] 常规提交/push现有Draft PR、精确CI和Studio源码同步/读回；不改现场collector/cron/服务。
-- [ ] 更新OPS_REPORTING与ITERATION_PLAN的已消费范围，C2离线stage/distribution仍独立存储。C2固定启动Task2由其原计划继续，不因本摘要接入而批准激活。
+- [x] root核原回执/旧观测字节与时间保持、输出权限、source_head/script_sha及新两节覆盖；记录源代码SHA和实际摘要，不宣称重新安装/查询。
+- [x] 常规提交/push现有Draft PR、精确CI和Studio源码同步/读回；不改现场collector/cron/服务。
+- [x] 更新OPS_REPORTING与ITERATION_PLAN的已消费范围，C2离线stage/distribution仍独立存储。C2固定启动Task2由其原计划继续，不因本摘要接入而批准激活。

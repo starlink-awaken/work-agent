@@ -128,6 +128,16 @@ match_count为严格整数0..20，instance_query_exit严格整数0，cloud_state
 
 每个固定目录最多1000个JSON，每文件2MiB；复用checked_path/read_json的父/文件symlink、非普通文件/FIFO、读取变化、重复键、NaN/Infinity拒绝。目录为普通文件、扫描错误、超1000候选分别记`scan_failed=true`及整体INVALID；不将未完成扫描伪称成功。新增已知字段必须严格类型、枚举、计数和时间，拒绝bool/float冒充整数、无时区/未来/倒置时钟；未知字段值忽略且不输出。异常原文、任意文件名、未知字段名不进入报告。
 
+## 历史证据接入的实际验收
+
+源码提交`d63f6601ff16e38b48f1ab243e086a3439423019`，脚本SHA-256为`3e7095256ab1de370a3dddecd758059b0ea002ea01cb0d298b0a2c19ec79cf8a`。独立审查发现的UTC边界溢出及root补查的非法偏移分钟已局部修复，复审通过；系统Python3.9.6与Python3.15.0各225项私有合成检查通过，Ruff、AST3.9、project_check及diff检查通过。未新增tracked tests、依赖或运行周期。
+
+root先按同一固定时钟对比集成前后build：移除新增两区块及其metadata后，原摘要逐字段相同；13份既有输入的SHA、大小和mtime保持。随后实际运行一次主树`--refresh`，生成私有`reports/local/ops-digests/20261019T195322.318765Z-d4ca06db4a74449d933a8491847aea16.json`及同名Markdown。source_head与上述提交一致，script_sha与执行字节一致；目录0700、两文件0600，两类各接受一份历史回执、零拒绝，current_state均UNKNOWN。
+
+实际新增metadata总数13；旧11条来源/事件时间/TTL不变。C1三plan、三UNKNOWN缓存、双collect拒绝、三wrapper拒绝分别可见，安装37与独立读回38分开；GCP零匹配仅保留有限scope结论，原SSH TIMEOUT/来源/事件时间未变。
+
+源码push CI `39314878699`与PR CI `39314886927`均success。Studio已仅FF至同源码提交，仓库检查通过；没有现场采集、安装C2、cron切换、通知、云查询或业务健康验收。后续源码分发记录不刷新这些历史事件时间。
+
 各kind只接受上述固定资产/scope，独立按规范UTC observed_at选最新。数组按模式及集合语义规范排序后比较白名单投影；同事件时间的相同投影折叠，同时间冲突则整组拒绝并回退较早有效组，不能用文件名/枚举顺序/recorded_at打破冲突。accepted_count统计无冲突有效组的原文件数（含重复），duplicate_count统计这些组折叠数，rejected_count含坏文件及冲突组全部原文件，conflicting_event_count统计冲突时间组。source固定为相应目录`/[latest-valid-json]`。
 
 本批验收使用ignored私有合成fixture，真实build/render/main与CLI均覆盖；合成资料维持7来源/61候选/23资产和原GCP TIMEOUT/缓存时钟，验证两scope不污染旧结果。验证默认help零读写、refresh排他追加与0700/0600、旧report渲染、规范重复/冲突回退、坏候选/文件系统拒绝、秘密标记不出JSON/Markdown、严格合同类型。实际Python3.9与当前解释器结果及精确源码SHA见私有实施回执；此文档不把合成检查冒称真实远端重新核验。主树实际被动refresh和独立审查由root后续完成。
