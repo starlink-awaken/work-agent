@@ -1,0 +1,80 @@
+# 被动运维汇总
+
+`scripts/ops_digest.py`落实[持续落地计划](ITERATION_PLAN.md)第4节：只汇总已经落盘的本地JSON，不SSH、不API、不启动采集器、不修复、不发送通知，不导入或执行输入脚本/pickle。只运行固定的本地`git rev-parse HEAD`记录源仓HEAD；无网络或hooks执行。
+
+```sh
+python3 scripts/ops_digest.py
+python3 scripts/ops_digest.py --repo-root /实际/work-agent --refresh
+```
+
+默认无参数（或仅指定repo-root）显示帮助并返回0，不读取输入、不创建目录。`--refresh`才生成新摘要。跨worktree运行时显式指定主树`--repo-root`，默认值为脚本所在仓库。源仓HEAD与当前汇总脚本SHA-256分别记录，不把dirty检出伪称固定release。
+
+## 输入合同
+
+只读下表固定位置。每文件上限2MiB，最多1000条一般记录；native/Studio最多100条。拒绝非普通文件、符号链接及其父路径、重复JSON键、NaN/Infinity、读取中变更、错误对象/数组形状、非白名单schema/资产/状态。额外字段忽略且不进入输出；不展开原始JSON、facts、命令、env、URL、凭据、错误原文、资产地址或个人文件路径。未知字段值不会自动变成可执行建议。
+
+| 位置 | 最小schema/形状 | 时间与TTL |
+|---|---|---|
+| `reports/source-catalog.json` | schema=`reports-source-catalog/v1`，sources数组，relative_path字符串、review_status为REVIEWED/UNREVIEWED | observed_at；资料无运行TTL |
+| `.omo/task-pool.json` | schema_version=`work-agent.plan/v1`，tasks数组，ID格式及planned/hold/in_progress/verified状态白名单；verified必须有runtime_task_ref和evidence_ref，但仍不是业务成功 | imported_at；仅资料/候选 |
+| `.omo/acceptance-registry.json` | schema_version或schema=`work-agent.acceptance-registry/v1`，entries对象数组 | generated_at；缺失为UNKNOWN；有文件仅统计UNRESOLVED/NOT_RUN，不构成授权 |
+| `config/assets.json` | schema_version=`work-agent.assets/v1`，assets数组，唯一且已登记asset_id | updated_at；登记信息非实时运行事实 |
+| `reports/local/fleet/*.json` | schema_version=`work-agent.fleet-observations/v1`，observations数组，唯一白名单asset_id；collector状态完整支持OK/SKIPPED/TIMEOUT/UNKNOWN/HOSTKEY/UNAUTHORIZED；按generated_at选最新有效文件 | generated_at与每条observed_at，24h |
+| `reports/local/ops-inputs/native-fleet.json` | scope=`passive-cache-only`，observed_at、source_sha、fleet_sha256，两个cache对象，assets数组 | 观测2h；两个cache各2h |
+| `reports/local/ops-inputs/studio-health.json` | schema=`work-agent.ops-studio-health/v1`，observed_at、services对象数组 | 45min |
+| `reports/local/ops-inputs/second-host-backup.json` | schema=`work-agent.ops-second-host-backup/v1`，scope=`configuration`，observed_at、status | 48h |
+
+时间必须为带时区ISO8601完整时间。状态为CURRENT、STALE、FUTURE、MISSING、INVALID；缺少完整时间为UNKNOWN。日期`2026-10-19`不被假定为午夜事件；不以输入文件mtime猜采集/备份时间。native两缓存的mtime是上游明确提供的缓存生成元数据，仅用于缓存时效，不冒充设备事件时间；上游age_seconds不作为真实时钟，摘要按当前UTC重算。任意未来时间标FUTURE，不采信可用状态。
+
+fleet目录最多1000个JSON；坏/无时间文件不覆盖较早有效快照；统计accepted_count/rejected_count并显式degraded。任何拒绝候选存在时整体状态INVALID，旧有效快照保留为历史但reachability不判当前可达；若无有效快照则MISSING/INVALID。输出来源仅保留标准时间戳UUID文件名，任意其它名称用固定标识代替，不因文件名泄露秘密。`source_head`记录指定源仓，`script_sha256`记录实际执行脚本；二者可以属于不同worktree。
+
+### native-fleet白名单
+
+```json
+{
+  "scope": "passive-cache-only",
+  "observed_at": "2026-10-19T15:00:00+00:00",
+  "source_sha": "40或64位小写十六进制",
+  "fleet_sha256": "64位小写十六进制",
+  "fleet_states_file": {"exists": true, "mtime": "2026-10-19T15:00:00+00:00", "age_seconds": 0},
+  "fleet_metrics_file": {"exists": true, "mtime": "2026-10-19T15:00:00+00:00", "age_seconds": 0},
+  "assets": [{"asset_id": "aly", "alias": "aly", "maintenance": true, "optional": false,
+    "cached_status": "down", "effective_status": "MAINTENANCE",
+    "metrics": {"status": "ok", "load_per_cpu_percent": 250, "memory_percent": 20, "root_disk_percent": 30}}]
+}
+```
+
+实际合同与既有只读cache投影片段一致；不运行该片段。asset_id/alias仅接受已登记23资产及旧`mac-mini`命名。effective_status由摘要按当前缓存和maintenance/optional重新计算，不相信上游自报值。维护策略优先，缓存过期仍显示MAINTENANCE，并独立列snapshot/cache时效；可选节点当前缓存非up（含unknown）显示OPTIONAL_OFFLINE；非当前快照/缓存为UNKNOWN_NONCURRENT。原生down只表示缓存语义，不转成确定故障或自动修复。
+
+指标只接受有限非负数（整数上限10^12防止畸形大数），memory/root_disk最大100；load_per_cpu_percent没有100上限，因为它是单位CPU负载，**不是真实CPU利用率**。过期/缺失metrics或metrics.status不是ok时不展示指标。额外metric字段不输出。
+
+### Studio与配置副本wrapper
+
+```json
+{"schema":"work-agent.ops-studio-health/v1","observed_at":"2026-10-19T15:00:00+00:00",
+ "services":[{"name":"omlx","status":"REACHABLE"}]}
+```
+
+服务名白名单：omlx、proxy、health、snapshot、docker、colima、lmstudio。OK/REACHABLE/RUNNING/REACHABLE_NOT_FUNCTIONALLY_VERIFIED仅映射为**REACHABLE_NOT_FUNCTIONALLY_VERIFIED**，不证明模型推理、容器或业务功能。其它、过期或缺时间均UNKNOWN。
+
+```json
+{"schema":"work-agent.ops-second-host-backup/v1","scope":"configuration",
+ "observed_at":"2026-10-19T15:00:00+00:00","status":"CONFIGURATION_RESTORE_VERIFIED",
+ "source_host":"studio","target_host":"mini"}
+```
+
+备份status白名单：VERIFIED、PASS、CONFIGURATION_RESTORE_VERIFIED；只有事件时间有效且未过48h才采信，范围始终configuration。host/source_host/target_host限已登记ID。不接受whole-machine等扩大scope；全机恢复保持UNKNOWN。wrapper由root从实际已有回执提取事件时间和白名单状态，不能复制文件mtime作为恢复成功时间。
+
+## 输出、安全和含义
+
+输出固定在指定仓库`reports/local/ops-digests/<UTC时间戳>-<UUID>.json`及同名`.md`，属于已有ignored本地报告树。无覆盖模式、latest软链接、历史清理或通知。目录0700、文件0600，以O_EXCL/O_NOFOLLOW排他创建；输出及父路径拒symlink，输出目录不是0700或父目录被其它用户写入则返回2，不自动收紧已有目录权限。输入缺失/坏数据单列UNKNOWN/INVALID，不使整份报告伪通过。
+
+JSON和Markdown都只展示白名单派生字段。7来源是资料数量，61 planned是候选数量，23资产是登记数量，均不能证明业务价值；资产backup/billing/control仍UNKNOWN。安全collector分别显示OK/SKIP/TIMEOUT等有限状态与原因；SKIP不是离线，SSH可达不是业务健康。下一步按实际机器和原因建议核对gcp/超时、待审路由、mini/Studio整机备份未知及验收UNRESOLVED，不执行建议。
+
+不安装定时任务，不新增Writer、Broker、队列或模型网关。每日/周/月是否增加运行周期继续遵循既有运维权威；本脚本只能被动消费由root准备的快照。跨主机同步、通知与任何修复另按明确授权。
+
+## 本轮合成验收
+
+只在本地TemporaryDirectory中造受控JSON并调用CLI，未连设备，未添加tests文件。覆盖：默认帮助零写；refresh排他历史；0700/0600；资料/候选计数；maintenance/optional；2h过期转UNKNOWN_NONCURRENT，维护策略仍独立MAINTENANCE；load250不截断；SKIP不离线；缺验收UNKNOWN；配置scope；秘密额外字段不出JSON/Markdown；非私有输出拒绝。另覆盖未来时间、符号链接、超限及畸形JSON输入，结果见实施交付回执。
+
+最终核对：`ruff check scripts/ops_digest.py`通过；Python3.9 AST解析通过。最终合成追加覆盖6种真实collector状态、拒绝新输入后degraded且旧OK不判当前可达、verified缺证据拒绝、真实验收schema及计数。只读`build(main)`实际核对7来源/61候选/23资产、164验收/105绑定UNRESOLVED/164执行NOT_RUN、12个原生cache资产、collector 10 OK/12 SKIP/1 TIMEOUT；Studio仍为REACHABLE_NOT_FUNCTIONALLY_VERIFIED，副本scope仅configuration。未对main执行refresh。

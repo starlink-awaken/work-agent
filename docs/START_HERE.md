@@ -15,6 +15,8 @@
 5. [GitHub 维护约定](GITHUB_MAINTENANCE.md)：候选工作包、Issue、PR、CI 和部署回执的关系。
 6. [任务总表](../.omo/TASK_POOL.md) 与 [状态](../.omo/STATE.md)。
 7. [存储分配建议](STORAGE_LAYOUT.md)：mini的三块物理盘、应用依赖与Studio迁移顺序。
+8. [验收来源](ACCEPTANCE_REGISTRY.md)、[原生派工交接](OMO_EXECUTION_HANDOFF.md)与[旧fleet收敛](FLEET_CONVERGENCE_PLAN.md)：后续正式执行的缺口与落位顺序。
+9. [被动运维摘要](OPS_REPORTING.md)：汇总已有回执，区分过期、维护、休眠与采集失败。
 
 ## 项目归属
 

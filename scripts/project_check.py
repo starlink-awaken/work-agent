@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import json
 import re
@@ -57,6 +58,10 @@ def check(root: Path, local_materials: bool = False) -> list[str]:
         'config/studio.json',
         'config/assets.json', 'reports/README.md', 'reports/source-catalog.json',
         'docs/ITERATION_PLAN.md', 'docs/SLICE_ADMISSION.md', 'docs/FLEET_OPERATIONS.md',
+        'config/acceptance-sources.json', '.omo/acceptance-registry.json',
+        'docs/ACCEPTANCE_REGISTRY.md', 'docs/FLEET_CONVERGENCE_PLAN.md',
+        'docs/OMO_EXECUTION_HANDOFF.md',
+        'docs/OPS_REPORTING.md', 'scripts/ops_digest.py',
     ]
     for name in required:
         if not (root / name).is_file():
@@ -75,6 +80,17 @@ def check(root: Path, local_materials: bool = False) -> list[str]:
     )
     if fleet.returncode:
         errors.append('fleet registry validation failed')
+    acceptance = subprocess.run(
+        ['python3', str(root / 'scripts/acceptance_catalog.py'), '--check-static'],
+        check=False, capture_output=True, text=True,
+    )
+    if acceptance.returncode:
+        errors.append('candidate acceptance provenance validation failed')
+    for name in ('acceptance_catalog.py', 'ops_digest.py'):
+        try:
+            ast.parse((root / 'scripts' / name).read_text(), feature_version=(3, 9))
+        except SyntaxError:
+            errors.append(name + ': invalid Python 3.9 syntax')
     manifest = json.loads((root / 'materials/source-manifest.json').read_text())
     if len(manifest['sources']) != 5:
         errors.append('expected five original materials')
