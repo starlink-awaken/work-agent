@@ -23,7 +23,9 @@
 - 活跃接续：收敛mini/MBP旧fleet源、名单和维护语义；对账AetherForge/omlxc/OMO安装与状态权威，再处理既有候选任务。详见docs/ITERATION_PLAN.md。
 - 本轮新增验收来源注册：164个ID/229条引用，105项绑定UNRESOLVED，执行均NOT_RUN；150条审议定位已固定策略并接CI静态比对。
 - 被动运维摘要已实际生成：只消费MBP缓存/Studio已有回执/本地采集快照，目录700文件600；未新增周期或正式Writer。原生派工交接与fleet收敛仍为待实施合同。
-- N1原生巡检候选已在MBP隔离worktree实现，root独立fake SSH/超时/中断/格式检查通过；三文件完整补丁在ops/native-fleet/，未替换live。N1历史路由解析遗漏已记录，禁止单独部署；N2动作门禁及路由修复已离线验收/独立复审通过，四文件完整候选在ops/native-fleet/n2/。N3读者UNKNOWN/TTL/配对和N4切换尚待实施。
+- N1原生巡检候选已在MBP隔离worktree实现，root独立fake SSH/超时/中断/格式检查通过；三文件完整补丁在ops/native-fleet/，未替换live。N1历史路由解析遗漏已记录，禁止单独部署；N2动作门禁及路由修复已离线验收/独立复审通过，四文件完整候选在ops/native-fleet/n2/。N3读者UNKNOWN/TTL/配对已离线实施、合成验收及独立复审通过，安全全文件候选见ops/native-fleet/n3/；N4实际切换尚待实施。
 - 当前文档主线已核为三年Plan active/ADR-0410 ACCEPTED、Panorama v2.3 superseded；Plan头部仍有lifecycle/supersedes差距，独立批准回执未核到，不等同从未批准。
 - 首批三项不可投递草案与来源校验已接CI，61项原状态不变；云端15:17 UTC补证6成功/2跳过/hk-vm超时，被动摘要已按最新实际尝试合并，身份/账单/恢复仍UNKNOWN。
-- N3三入口已核存在独立在线动作；纯缓存reader/renderer合同及无fallback SwiftBar候选已准备，未替换活跃入口。mini Docker在2026-10-20复查仍running并实际使用新Model路径。
+- N3三入口已核存在独立在线动作；纯缓存reader/renderer及无fallback SwiftBar候选已实施并独立复审通过，未替换活跃入口。mini Docker在2026-10-20复查仍running并实际使用新Model路径。
+
+- 手动collector已修复路由失败关闭并通过独立复审；原全局Include不执行，另用已核字面数据文件实际盘点10成功/12跳过/1个gcp超时，bwg2仍零尝试待审。未装新周期，原配置保留。

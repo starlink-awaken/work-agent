@@ -1,0 +1,50 @@
+{
+  "schema": "work-agent.native-fleet-reader-candidate/v1",
+  "stage": "N3",
+  "source_base_sha": "f1e22939987ce92de585748f8b0349e1497fb455",
+  "status": "OFFLINE_VERIFIED_NOT_DEPLOYED",
+  "deployment_enabled": false,
+  "independent_review": "APPROVED",
+  "dependency": {
+    "stage": "N2",
+    "path": "sharedconf/ClashConfig/scripts/fleet_native.py",
+    "candidate_sha256": "acfc663b04950fa53caa0ce8f6dc78d5f03a8d0ac20d444c83b7fc3bcb75111f"
+  },
+  "files": [
+    {
+      "path": "sharedconf/ClashConfig/scripts/fleet_cache.py",
+      "bundle_path": "files/scripts/fleet_cache.py",
+      "candidate_sha256": "4e85221a20f7972cf8d1ae22fb3f017b8b4a56ad6b6bdbd650dae05221ca2c80",
+      "base_sha256": null,
+      "executable": false
+    },
+    {
+      "path": "sharedconf/ClashConfig/scripts/fleet_view.py",
+      "bundle_path": "files/scripts/fleet_view.py",
+      "candidate_sha256": "64ea8d80259ae4eb8c065c44d7bca3347e7cf8092f6b06aeab61df2a72c80646",
+      "base_sha256": null,
+      "executable": false
+    },
+    {
+      "path": "sharedconf/ClashConfig/scripts/clash-dashboard.sh",
+      "bundle_path": "files/scripts/clash-dashboard.sh",
+      "candidate_sha256": "7491e3828176d45cccae6b2aafa57f5e6bc6a961c809bbe3f1eb1fc461f5d3e6",
+      "base_sha256": "ba58ec1511f2e12a8b5c9e8f68738d36da2217199aad3dc0d7879d56a068b875",
+      "executable": true
+    },
+    {
+      "path": "sharedconf/ClashConfig/scripts/clash-inventory.sh",
+      "bundle_path": "files/scripts/clash-inventory.sh",
+      "candidate_sha256": "2153be4b0d1b9d9de83686a32c03a1274dbef08e98c68fe9c90b826b0aecf50e",
+      "base_sha256": "afcd8f1e50ddbd19d8c0e273417bc8790c4e78e3ba9c49d5a1ffcb161d3b40d3",
+      "executable": true
+    },
+    {
+      "path": "sharedconf/ClashConfig/swiftbar/proxy-fleet.30s.sh",
+      "bundle_path": "files/swiftbar/proxy-fleet.30s.sh",
+      "candidate_sha256": "8a6c9a8a0428a9ddb9f77203194be8aa52b452afe9dd0046eea30495c14cfc69",
+      "base_sha256": "b0988448e4ba7d64a7fc5935769a5ed1b6376fc7d3811ee998b24f5f675d7ad1",
+      "executable": true
+    }
+  ]
+}

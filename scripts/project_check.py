@@ -164,6 +164,85 @@ def check_native_patch(root: Path, stage: str = 'N1') -> None:
             raise ValueError('native wrapper syntax invalid')
 
 
+def check_native_readers(root: Path) -> None:
+    """Validate frozen N3 full files without importing or executing candidates."""
+    directory = root / 'ops/native-fleet/n3'
+    data = json.loads((directory / 'candidate-manifest.json').read_text())
+    expected = {'sharedconf/ClashConfig/scripts/fleet_cache.py': ('files/scripts/fleet_cache.py',
+                                                       '4e85221a20f7972cf8d1ae22fb3f017b8b4a56ad6b6bdbd650dae05221ca2c80',
+                                                       None,
+                                                       False),
+     'sharedconf/ClashConfig/scripts/fleet_view.py': ('files/scripts/fleet_view.py',
+                                                      '64ea8d80259ae4eb8c065c44d7bca3347e7cf8092f6b06aeab61df2a72c80646',
+                                                      None,
+                                                      False),
+     'sharedconf/ClashConfig/scripts/clash-dashboard.sh': ('files/scripts/clash-dashboard.sh',
+                                                           '7491e3828176d45cccae6b2aafa57f5e6bc6a961c809bbe3f1eb1fc461f5d3e6',
+                                                           'ba58ec1511f2e12a8b5c9e8f68738d36da2217199aad3dc0d7879d56a068b875',
+                                                           True),
+     'sharedconf/ClashConfig/scripts/clash-inventory.sh': ('files/scripts/clash-inventory.sh',
+                                                           '2153be4b0d1b9d9de83686a32c03a1274dbef08e98c68fe9c90b826b0aecf50e',
+                                                           'afcd8f1e50ddbd19d8c0e273417bc8790c4e78e3ba9c49d5a1ffcb161d3b40d3',
+                                                           True),
+     'sharedconf/ClashConfig/swiftbar/proxy-fleet.30s.sh': ('files/swiftbar/proxy-fleet.30s.sh',
+                                                            '8a6c9a8a0428a9ddb9f77203194be8aa52b452afe9dd0046eea30495c14cfc69',
+                                                            'b0988448e4ba7d64a7fc5935769a5ed1b6376fc7d3811ee998b24f5f675d7ad1',
+                                                            True)}
+    dependency = {'stage': 'N2', 'path': 'sharedconf/ClashConfig/scripts/fleet_native.py', 'candidate_sha256': 'acfc663b04950fa53caa0ce8f6dc78d5f03a8d0ac20d444c83b7fc3bcb75111f'}
+    required = {'schema': 'work-agent.native-fleet-reader-candidate/v1', 'stage': 'N3', 'source_base_sha': 'f1e22939987ce92de585748f8b0349e1497fb455', 'status': 'OFFLINE_VERIFIED_NOT_DEPLOYED', 'independent_review': 'APPROVED'}
+    if any(data.get(key) != value for key, value in required.items()):
+        raise ValueError('invalid native reader stage or review')
+    if data.get('deployment_enabled') is not False or data.get('dependency') != dependency:
+        raise ValueError('invalid native reader deployment or dependency')
+    n2 = json.loads((root / 'ops/native-fleet/n2/candidate-manifest.json').read_text())
+    dependencies = [item for item in n2['files'] if item['path'] == dependency['path']]
+    if len(dependencies) != 1 or dependencies[0]['candidate_sha256'] != dependency['candidate_sha256']:
+        raise ValueError('native reader N2 dependency drift')
+    files = data['files']
+    if len(files) != len(expected) or {item['path'] for item in files} != set(expected):
+        raise ValueError('native reader paths must be unique and exact')
+    for item in files:
+        bundle, digest, baseline, executable = expected[item['path']]
+        if (item.get('bundle_path') != bundle or item.get('base_sha256') != baseline
+                or item.get('candidate_sha256') != digest
+                or type(item.get('executable')) is not bool or item['executable'] != executable):
+            raise ValueError('native reader metadata drift')
+        source = directory / bundle
+        if any(part.is_symlink() for part in (source, *source.parents) if part != root and root in part.parents):
+            raise ValueError('native reader bundle symlink rejected')
+        raw = source.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != digest:
+            raise ValueError('native reader bytes drift')
+        content = raw.decode()
+        if bundle.endswith('.py'):
+            ast.parse(content, feature_version=(3, 9))
+            continue
+        if subprocess.run(['bash', '-n'], input=content, text=True, capture_output=True, check=False).returncode:
+            raise ValueError('native reader shell syntax invalid')
+        lines = content.splitlines(keepends=True)
+        index = 0
+        while index < len(lines):
+            line = lines[index]
+            # Both the literal python3 dispatch and the fixed "$PY" consumer use heredocs.
+            match = re.search(r"<<(-?)\s*['\"]?([A-Za-z_][A-Za-z_0-9]*)['\"]?", line)
+            index += 1
+            if not match:
+                continue
+            delimiter, strip_tabs = match.group(2), bool(match.group(1))
+            body = []
+            while index < len(lines):
+                record = lines[index]
+                index += 1
+                actual = record.lstrip('\t') if strip_tabs else record
+                if actual.rstrip('\r\n') == delimiter:
+                    break
+                body.append(actual)
+            else:
+                raise ValueError('native reader unterminated heredoc')
+            if 'python' in line or '"$PY"' in line:
+                ast.parse(''.join(body), feature_version=(3, 9))
+
+
 def check(root: Path, local_materials: bool = False) -> list[str]:
     errors: list[str] = []
     pool = json.loads((root / '.omo/task-pool.json').read_text())
@@ -252,6 +331,7 @@ def check(root: Path, local_materials: bool = False) -> list[str]:
     try:
         check_native_patch(root)
         check_native_patch(root, 'N2')
+        check_native_readers(root)
     except (KeyError, TypeError, ValueError, OSError, SyntaxError):
         errors.append('native fleet candidate patch or preparation boundary invalid')
     for name in ('acceptance_catalog.py', 'ops_digest.py'):

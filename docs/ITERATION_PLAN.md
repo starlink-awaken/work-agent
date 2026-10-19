@@ -19,7 +19,7 @@
 | I0 已交付 | 修复mini Docker搬盘依赖；完成Studio软件与配置恢复检查 | HW-P0、B0/B3/B5 | 原数据SHA、设置备份、daemon及原资源清单；配置隔离还原 | 不恢复空盘冒充、不prune |
 | I1 已交付 | reports来源注册、分组导航、审议与凭据隔离 | B0.1、RA-08 | 可重复refresh/check；未知资料保持UNREVIEWED；原件不外发 | 文件名不决定事实状态 |
 | I2 初版已交付 | 本地/云端资产注册与有限只读观测 | B0.2/3、HW-P0 | 唯一asset_id、物理/VM/云区分、超时分类、观测和TTL；仅手动采集，不新增周期 | 未登记、办公机、单位域、HA不被自动扫描/控制 |
-| I3 实施中 | 对账正式运行权威与现有监控 | WP-001..007、WP-101/102 | 已核Plan/ADR主线、首批3项不可投递草案、N2动作门禁离线候选；继续N3读者兼容/N4切换/实际Writer域 | 未部署候选，不部署第二Broker或网关 |
+| I3 实施中 | 对账正式运行权威与现有监控 | WP-001..007、WP-101/102 | 已核Plan/ADR主线、首批3项不可投递草案、N2动作门禁离线候选；N3读者兼容离线候选已审，继续N4切换/实际Writer域 | 未部署候选，不部署第二Broker或网关 |
 | I4 初步补证 | 云身份/费用/安全维护与备份决策 | HW-P1、B1/B5 | 已补内核/特权/选定unit/socket元数据及维护批次；实例ID/账户/区域/续费/预算/流量/恢复仍待核 | 不根据SSH别名猜地域；不自动采购/释放/改生产入口 |
 | I5 接续 | 首条真实业务准入与价值样本 | WP-201、SC-WP-005/009 | [条件合同](SLICE_ADMISSION.md)、原生Claim、独立oracle、真实人工裁决及14/28日窗 | 用户输入未定、原生权威未明时NOT_RUN |
 | I6 接续 | 一台Intel mini试点、UM现有VM隔离与恢复、NAS独立副本 | HW-P1..6、B4/B5 | 精确设备身份、保留数据、变更/回退/实际演练，再逐台扩展 | 未知地址、单位域和旧数据不能直接重装/打通网络 |
@@ -33,8 +33,8 @@
 本轮继续落地：
 
 - [N1候选补丁](../ops/native-fleet/README.md)已在MBP隔离worktree实现并由root独立fake SSH验收，补丁重建三文件SHA匹配；活跃源码和cron保留原样。进程/输出无界、重复policy键与中断清理问题已修，逐文件发布的崩溃窗口仍需N3摘要匹配/恢复验收。
-- [N2动作门禁](../ops/native-fleet/n2/README.md)已实现policy v2、固定资产范围及cmd显式意图；独立审阅发现的SSH路由遗漏已修复并复审通过，最终四文件补丁离线应用与摘要匹配。仅候选，真实配置/cron未切换；[N3读者合同](FLEET_CACHE_READER_PLAN.md)与无fallback consumer准备完成，未实施接线。
-- [兼容审阅](FLEET_COMPATIBILITY_REVIEW.md)补齐所有已核缓存reader、cron模式切换和缺数回退0问题；通知/端口功能未迁移，N3/N4尚未完成。
+- [N2动作门禁](../ops/native-fleet/n2/README.md)已实现policy v2、固定资产范围及cmd显式意图；独立审阅发现的SSH路由遗漏已修复并复审通过，最终四文件补丁离线应用与摘要匹配。仅候选，真实配置/cron未切换；[N3读者合同](FLEET_CACHE_READER_PLAN.md)及[N3安全候选](../ops/native-fleet/n3/README.md)已完成统一reader接线、离线验收与独立复审，尚未部署。
+- [兼容审阅](FLEET_COMPATIBILITY_REVIEW.md)补齐所有已核缓存reader、cron模式切换和缺数回退0问题；通知/端口功能未迁移；N3离线候选已审，N4实际运行链尚未切换。
 - [权威来源复核](AUTHORITY_SOURCE_REVIEW.md)确定当前文档声明的Plan主线，并指出Plan头部与ADR-0410的lifecycle/supersedes差距；新资料包不覆盖既有已接受决策。
 - [首批准入草案](NATIVE_TASK_ADMISSION.md)仅WP-001/002/003，正式ID/Claim/批准保持空/false，七项绑定未决；其余58项未映射。静态CI拒绝草案伪批准及来源漂移。
 - [云维护批次](CLOUD_OPERATIONS.md)已形成具体身份/生命周期/权限/补丁/费用恢复顺序；被动摘要按逐项时间合并真实连接证据，较新hk-vm超时不被旧OK覆盖，SKIP不冒充连接尝试。
@@ -69,3 +69,5 @@
 - 云实例ID/账户/计费资料、预算/到期/流量上限与gcp控制台状态。SSH可达不证明已覆盖全部账单资源。
 - mini/Studio独立Time Machine或其他整机备份目标、NAS/异地容量和加密密钥持有人。配置还原不替代整机/数据库/VM恢复。
 - 单位实验域的具体后续变更范围、首条业务输入及人工“不自动化”选择。以上不阻塞已授权主机的软件和只读运维工作。
+
+最新手动盘点（2026-10-20 00:54 CST）：10成功/12跳过/gcp超时，bwg2路由待审且零尝试；使用私有显式连接数据文件，原SSH配置不变。collector路径选择及路由失败关闭经独立复审，见[具体回执](FLEET_OPERATIONS.md)。

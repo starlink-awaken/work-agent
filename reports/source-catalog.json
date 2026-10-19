@@ -1,6 +1,6 @@
 {
   "schema": "reports-source-catalog/v1",
-  "observed_at": "2026-10-19T14:43:46.321162+00:00",
+  "observed_at": "2026-10-19T16:36:47.944085+00:00",
   "scope": "材料审议与配置/功能证据索引；非生产验收",
   "sources": [
     {
@@ -93,12 +93,14 @@
     }
   ],
   "local_evidence_summary": {
-    "observed_at": "2026-10-19T14:43:46.321162+00:00",
-    "count": 42,
+    "observed_at": "2026-10-19T16:36:47.944085+00:00",
+    "count": 84,
     "classifications": {
+      "document": 7,
       "runtime_log": 3,
-      "structured_evidence": 37,
-      "text_evidence": 2
+      "structured_evidence": 57,
+      "text_evidence": 2,
+      "unknown": 15
     },
     "excludes": "catalog-*.json generated private manifests"
   }

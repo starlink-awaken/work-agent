@@ -18,6 +18,7 @@
 8. [验收来源](ACCEPTANCE_REGISTRY.md)、[原生派工交接](OMO_EXECUTION_HANDOFF.md)与[旧fleet收敛](FLEET_CONVERGENCE_PLAN.md)：后续正式执行的缺口与落位顺序。
 9. [被动运维摘要](OPS_REPORTING.md)：汇总已有回执，区分过期、维护、休眠与采集失败。
 10. [主线来源复核](AUTHORITY_SOURCE_REVIEW.md)、[首批准入草案](NATIVE_TASK_ADMISSION.md)及[云维护批次](CLOUD_OPERATIONS.md)：当前Plan/ADR证据、三项具体输入和云端待核身份/费用。
+11. [N2动作门禁候选](../ops/native-fleet/n2/README.md)、[N3离线候选](../ops/native-fleet/n3/README.md)及[读者合同](FLEET_CACHE_READER_PLAN.md)：离线实施、实际切换和活跃入口分开记录；历史N1不能单独用于部署。
 
 ## 项目归属
 

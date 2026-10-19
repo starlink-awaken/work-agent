@@ -2,9 +2,26 @@
 
 > 本轮筹备入口：[织星资料整合、差距与全面落地计划](docs/START_HERE.md)。Studio 配置见 [ops/studio](ops/studio/README.md)；原单位实验网运维导航保留在下方。
 
-单位个人实验网（UM870/Proxmox）基础设施与执行环境的运维仓库。愿景总览见 `docs/ROADMAP.md`。
+本仓现用于本地与云端资源规划、Studio配置、资料整理和受控运维。原单位实验网（UM870/Proxmox）的交接内容保留为历史资料，愿景总览见 `docs/ROADMAP.md`。
 
-## 🚀 30 秒上手
+## 当前工作入口
+
+- [资料与证据目录](reports/README.md)、[持续落地计划](docs/ITERATION_PLAN.md)和[本轮状态](.omo/STATE.md)。
+- [Studio使用说明](docs/STUDIO_WORKSTATION.md)与[mini Docker恢复记录](docs/MINI_DOCKER_RECOVERY.md)。
+- [原生巡检N2候选](ops/native-fleet/n2/README.md)、[N3离线候选](ops/native-fleet/n3/README.md)及[读者合同](docs/FLEET_CACHE_READER_PLAN.md)：候选尚未替换活跃入口。
+- [人工输入与历史待办](tasks/USER-ACTIONS.md)：已完成的机器配置不再重复要求；账户、设备身份和真实业务输入各自补证。
+
+本地静态检查与被动汇总入口（无参数不连接机器）：
+
+```sh
+python3 scripts/project_check.py
+python3 scripts/reports_catalog.py --check
+python3 scripts/ops_digest.py
+```
+
+## 历史：单位实验网操作示例
+
+以下为迁移前UM870交接内容，不代表当前设备可达或本轮已执行。其现场状态以新回执确认；本轮没有连接或改动单位网络，不能把下面示例当作新的执行安排。
 
 ```bash
 ssh um870                          # PVE 宿主（密钥免密）
