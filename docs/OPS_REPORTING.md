@@ -9,6 +9,25 @@ python3 scripts/ops_digest.py --repo-root /实际/work-agent --refresh
 
 默认无参数（或仅指定repo-root）显示帮助并返回0，不读取输入、不创建目录。`--refresh`才生成新摘要。跨worktree运行时显式指定主树`--repo-root`，默认值为脚本所在仓库。源仓HEAD与当前汇总脚本SHA-256分别记录，不把dirty检出伪称固定release。
 
+## 证据去向导航
+
+此表说明登记与语义汇总的边界，不写回任务状态。具体阶段与结果以链接文档为准；catalog检查通过不等于所有私有证据已被摘要消费或业务验收通过。
+
+| 证据家族 | 当前承接方式与scope | 权威说明及下一步 |
+|---|---|---|
+| 七项公开资料来源 | source-catalog登记身份/摘要/审阅范围；digest只统计已声明范围 | [资料入口](../reports/README.md)、[验收来源](ACCEPTANCE_REGISTRY.md)；真实执行结果仍须单独绑定 |
+| 手动fleet盘点、MBP既有缓存 | digest固定schema及TTL；采集、缓存可用与业务健康分开 | [舰队运维](FLEET_OPERATIONS.md)；不为更新报告自行重采集 |
+| Studio服务与配置恢复 | digest只消费固定health/backup输入；服务可达、配置恢复、整机恢复分开 | [工作站配置](STUDIO_WORKSTATION.md)；全机与冷启动验收仍需对应证据 |
+| C1非活跃安装 | digest独立历史区块，current_state保持UNKNOWN | [版本计划](NATIVE_FLEET_RELEASE_PLAN.md)；不据历史验收声明当前周期已切换 |
+| GCP有限控制面查询 | digest独立历史区块，只保留单项目精确目标查询范围 | [云维护](CLOUD_OPERATIONS.md)；身份、费用、备份及原SSH证据另行核对 |
+| C2 Task1候选分发、Task2A源码 | catalog元数据与阶段文档；既有digest不消费这些分发schema | [当前Task2计划](../.omo/plans/2026-10-20-native-fleet-c2-launch.md)；源码与现场安装分别验收 |
+| C2 Task2B首写拒绝 | 由当前Task2计划承接净化结果与观察时间；既有digest不消费 | [现场准入](NATIVE_FLEET_RELEASE_PLAN.md#task2b现场准入状态2026-10-20)；并发流程复核后才决定新批次 |
+| mini Docker迁盘恢复 | 恢复文档承接私有原盘/daemon/清单证据；不是Studio服务行或digest的新结论 | [恢复记录](MINI_DOCKER_RECOVERY.md)；冷启动自动挂载仍未验收 |
+| 真实业务价值 | 验收来源与准入合同；实际slice/价值事件未开始，不能由运行文档数量代替 | [准入条件](SLICE_ADMISSION.md)、[持续计划](ITERATION_PLAN.md)；业务方向未答仍pending |
+| 其他或未分类私有记录 | local仅登记元数据；语义scope与consumer未核清时保留UNKNOWN/PENDING | 依[资料入口](../reports/README.md)交给对应阶段审议，不自动扩充parser或生成第二完成账本 |
+
+新增证据家族须明确其固定consumer、阶段文档承接位置或尚未审议的理由。显式更新catalog只刷新元数据快照，不重置事件时间，也不证明语义审阅完成。
+
 ## 输入合同
 
 只读下表固定位置。每文件上限2MiB，最多1000条一般记录；native/Studio最多100条。拒绝非普通文件、符号链接及其父路径、重复JSON键、NaN/Infinity、读取中变更、错误对象/数组形状、非白名单schema/资产/状态。额外字段忽略且不进入输出；不展开原始JSON、facts、命令、env、URL、凭据、错误原文、资产地址或个人文件路径。未知字段值不会自动变成可执行建议。
@@ -140,4 +159,4 @@ root先按同一固定时钟对比集成前后build：移除新增两区块及�
 
 各kind只接受上述固定资产/scope，独立按规范UTC observed_at选最新。数组按模式及集合语义规范排序后比较白名单投影；同事件时间的相同投影折叠，同时间冲突则整组拒绝并回退较早有效组，不能用文件名/枚举顺序/recorded_at打破冲突。accepted_count统计无冲突有效组的原文件数（含重复），duplicate_count统计这些组折叠数，rejected_count含坏文件及冲突组全部原文件，conflicting_event_count统计冲突时间组。source固定为相应目录`/[latest-valid-json]`。
 
-本批验收使用ignored私有合成fixture，真实build/render/main与CLI均覆盖；合成资料维持7来源/61候选/23资产和原GCP TIMEOUT/缓存时钟，验证两scope不污染旧结果。验证默认help零读写、refresh排他追加与0700/0600、旧report渲染、规范重复/冲突回退、坏候选/文件系统拒绝、秘密标记不出JSON/Markdown、严格合同类型。实际Python3.9与当前解释器结果及精确源码SHA见私有实施回执；此文档不把合成检查冒称真实远端重新核验。主树实际被动refresh和独立审查由root后续完成。
+本批验收使用ignored私有合成fixture，真实build/render/main与CLI均覆盖；合成资料维持7来源/61候选/23资产和原GCP TIMEOUT/缓存时钟，验证两scope不污染旧结果。验证默认help零读写、refresh排他追加与0700/0600、旧report渲染、规范重复/冲突回退、坏候选/文件系统拒绝、秘密标记不出JSON/Markdown、严格合同类型。实际Python3.9与当前解释器结果及精确源码SHA见私有实施回执；此文档不把合成检查冒称真实远端重新核验。主树实际被动refresh和独立复审已完成，真实输出与范围见本节前述回执。

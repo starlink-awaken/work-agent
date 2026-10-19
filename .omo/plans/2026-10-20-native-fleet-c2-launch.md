@@ -42,7 +42,18 @@ watch的plan/collect builder才加--c2-policy C，metrics/cmd不得添加。三c
 
 ## Task2B：一次非活跃安装与独立读回
 
-- [ ] 先MBP新鲜只读preflight：UID/eUID/model/ComputerName/home、固定Cellar及父权限、旧runtime/17依赖摘要与cfg、原cron/五links/current/C1/cache/source/live policy摘要基线、新目标不存在。只输出净化形状，不读原consumer正文，不为通过而现场升级/改权限。
-- [ ] 根据已审新源码commit与preflight冻结一次私有payload、runtime新名字、禁用C与所有pins；脚本只新建R/V/D，失败留材料且不伪造ACCEPTED，不覆盖/删除。
+- [x] 先MBP新鲜只读preflight：UID/eUID/model/ComputerName/home、固定Cellar及父权限、旧runtime/17依赖摘要与cfg、原cron/五links/current/C1/cache/source/live policy摘要基线、新目标不存在。只输出净化形状，不读原consumer正文，不为通过而现场升级/改权限。每次观察均保留时间；通过预检不表示后续仍静止。
+- [x] 根据已审新源码commit与preflight冻结私有payload、runtime新名字、禁用C与所有pins；脚本只新建R/V/D，失败留材料且不伪造ACCEPTED，不覆盖/删除。双版本各49项新installer测试、三项Important修复与独立复审通过。
+- [ ] 先做一次非侵入式自然窗口准入：只读观察覆盖多个已见活动周期，量化目录burst、完整快照耗时及本地准备/传输/安装/独立读回预算；所有数字标记实测或估计，UNKNOWN即不准入。不得把历史静止片段当租约或保证。
+- [ ] 用固定目标、源码/数据pins与合成时钟审查单次窗口交接：两次完整保护捕获一致、102项与38目录范围/cron绑定、R/V/D仍不存在；预算不足、任何受保护对象漂移、超时或snapshot SHA不符均零执行/停止，不刷新快照、不重试。安装与独立读回应分开计时，不能把平均值称为硬上限。
+- [ ] fresh独立审查窗口证据、准入门及停止状态。只有根审阅明确准入后才可能决定一次新尝试；本计划和审查PASS本身均不授权第五次执行。四次尝试均首写前拒绝，不忽略变化、不清理批次、不停止现有任务抢窗口。
 - [ ] 仅实际运行3plan/3cache及2collect拒绝和wrapper负例；dynamic receipt与静态receipt分离，逐文件pins/权限、stdout/stderr hash及真实exit、原基线前后相同。未知cache如实记UNKNOWN；OS未跟踪则明确NO_OS_PROCESS_TRACKING。
 - [ ] root独立读回新版本及旧基线，追加净化交付回执、文档与源码分发；Task3通知/端口逐目标授权、唯一writer/真实周期/恢复继续未完成，不能据本批关闭总N4或阶段Issue。
+
+### 2026-10-20 现场尝试记录
+
+四批均保留各自输入与失败回执：三批为BASELINE_DIRECTORY_DRIFT，一批为FILE_CHANGED，未进入新目录创建。只读对账确认原102项文件/链接/缺失项与cron相同，新目标不存在；差异集中于home和日志父目录stamp。40秒只读观察捕获日志父目录5次名字或metadata变化；两次连续SSH连接本身未改变这两个目录。FILE_CHANGED的具体路径未复现，不推断为某个已定位文件故障。
+
+最近一次上述只读观察为`2026-10-19T21:14:36.186247Z`，快照SHA-256为`738f1375c962606f7ee92036094fd92199e6389024d0e66826865320072738ad`。它证明当时的新目标不存在与对账范围，不保证随后目录保持静止；第四批仍被门禁拒绝。
+
+后续复核同时覆盖installer和已冻结launcher的父目录读取合同，发现仅放宽installer不足以保证八模式稳定运行。当前候选是先证明自然窗口能覆盖一次完整安装与独立读回，再由root决定是否单次执行；窗口不够则停止并重开方案审议。完整包与源码审查通过不等于现场可用；新版本未安装，八模式现场结果和独立读回仍未取得。现有C1、旧cron、入口、cache及两个false保持原有边界。设计依据见ignored私有报告`.superpowers/sdd/c2-launch-task2b-live-directory-design.md`（DESIGN_ONLY，不是安装批准）。

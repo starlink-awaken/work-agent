@@ -81,7 +81,8 @@ Task 1 是可直接 CLI 运行的离线候选，不是现场 C2 部署、通知�
 
 - [x] Task 1 审查后再派；新 C2 launcher 继承 C1 runtime/host 稳定性检查，仍固定八模式，不开放任意参数或发送模式。
 - [x] 新 launch schema/v2、C2 policy pin、新安装 inputs/receipt；动作政策固定相邻路径，两个准备标志 false；九代码、策略、launcher、runtime 摘要受约束。
-- [ ] 合成门禁及独立审查已通过，继续按[Task2A/B子计划](2026-10-20-native-fleet-c2-launch.md)准备精确的一次 MBP 安装脚本；尚未执行Task2B。
+- [x] 按[Task2A/B子计划](2026-10-20-native-fleet-c2-launch.md)完成一次私有安装包及数据绑定审查。实际Python3.9.6/3.15各49项合成测试通过；现场尝试被首写前门禁拒绝，新版本尚未安装。
+- [ ] 复核活跃父目录下的安装与固定启动合同；根据真实目录变更证据确定可执行流程，再独立审查。保留现有全部保护检查，不反复生成批次抢时间窗。
 - [ ] 安装新版本且仅运行 3plan/3cache、collect 拒绝；root 独立读回。旧版本、cron、link、cache 保持不变。
 
 ## Task 3：精确授权与真实周期
@@ -93,4 +94,4 @@ Task 1 是可直接 CLI 运行的离线候选，不是现场 C2 部署、通知�
 
 ## 验收和继续机制
 
-每任务具备 source/config/start path 与离线或真实运行证据、owner 和独立 reviewer；GitHub 绿色仅表示源码检查。Task 2/3 未实施时不能将总 N4 标完成。61 候选与正式 OMO 状态不变，沿 ITERATION_PLAN 的 I3 维护，不另建任务权威。
+每任务具备 source/config/start path 与离线或真实运行证据、owner 和独立 reviewer；GitHub 绿色仅表示源码检查。Task 2/3 未完成时不能将总 N4 标完成。61 候选与正式 OMO 状态不变，沿 ITERATION_PLAN 的 I3 维护，不另建任务权威。

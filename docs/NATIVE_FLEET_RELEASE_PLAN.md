@@ -84,3 +84,11 @@ C2测试未运行真实舰队SSH采集、TCP探测、通知发送或现场恢复
 新launcher源码SHA为`ede669e3faebc74796429ce1e5bc45de46af2736e8ecca8f0b44add75dfeb309`。实际Python3.9.6与3.15.0各18测试方法、145次fixture main和11次help/坏argv main通过；每版本6次受控真实helper子进程与27次同进程接线均仅合成数据。fake host/Cellar/17文件/YAML及bootstrap已披露，不证明现场Y/PyYAML。root在mini实际CLI另核help/0与错误宿主HOST_UID/2；不是MBP身份或OS进程跟踪验收。原37文件字节/权限保持，新checker只做AST/常量/仓内文件检查，不执行launcher。
 
 源码提交`792f4f9d43ce4a8990b5ddc45127bb3a35abc826`已push，精确push run 39318090077与PR run 39318100186均success。Studio受身份/原HEAD/clean门禁保护，仅FF源码并执行仓库检查，额外核对新launcher原字节SHA；runtime_changed=false、c2_installed=false。源码、静态准备、真实调度分开记录；新source-stage回执不在既有ops_digest消费范围内。
+
+### Task2B现场准入状态（2026-10-20）
+
+一次私有安装包已完成独立审查。最终成功回执先验证候选再原子发布，额外文件完整入账，三种cache格式校验状态与exit关联；三项Important均关闭。实际Python3.9.6与3.15各49项新installer合成测试通过，包含真实Darwin发布原语；这些结果不表示MBP新版本已安装。
+
+四批现场尝试均在首写前拒绝，未创建新版本。只读核对中原文件与cron保持一致，新目标路径不存在；home/日志父目录stamp持续变化，40秒观察捕获日志目录5次变化。一次FILE_CHANGED尚未复现具体路径。失败批次与原版本保留，没有关闭检查或停止旧任务。接续工作是同时复核installer及固定launcher在活跃目录下的读取合同，见[具体计划](../.omo/plans/2026-10-20-native-fleet-c2-launch.md)。现场八模式、独立读回、激活与真实周期仍未验收。
+
+上述新目标不存在的最近只读观察时间为`2026-10-19T21:14:36.186247Z`；快照摘要及四批拒绝的范围见具体计划。这是历史观察时间，不由本页修改时间延长。
