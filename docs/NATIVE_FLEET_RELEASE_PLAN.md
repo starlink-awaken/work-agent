@@ -76,3 +76,5 @@ N2原wrapper仍选择全局Python，本次计划命令由新venv绝对Python直�
 [C2完整离线候选](../ops/native-fleet/n4-c2/README.md)已实现并通过独立复审，源码manifest固定为`2204efa97854bbdfa3bf0b0ddd55e5d7a39e3a296e7be9899490afec2f195bbc`。四项Important已关闭：optional独立授权、合法库存null alias、共享绝对deadline和已知失败recovery阻断。35项合成测试通过，新增8项另以本机实际Python3.9.6通过；三种reader、同锁单次publish、回滚及零连接负例有离线证据。源码检查单独固定C2摘要，旧N1–N4和C1不变。
 
 C2测试未运行真实舰队SSH采集、TCP探测、通知发送或现场恢复；前置管理SSH只读取了已固定policy的安全结构。C2尚无固定启动器或非活跃安装，Task2/3未实施；不能用离线通过替代C1现场版本或实际周期验收。
+
+源码提交`ce7a5b395b88884fc3331b0c293dbc11fe79eff9`已推送Draft PR1，精确push run 39310640076与PR run 39310649895均success；Studio源码副本已同步同提交并通过project_check。净化分发回执追加在`reports/local/native-fleet-c2/`，保留代码pin、独立审查与合成测试范围，不刷新舰队观测时间。现有被动摘要尚未消费该schema。

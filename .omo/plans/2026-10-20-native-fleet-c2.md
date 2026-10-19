@@ -73,7 +73,7 @@ schema=`native-fleet.c2-policy/v1`；fleet_sha256 绑定当前 fleet 原字节�
 - [x] 同锁并发 watch/metrics busy；一次 SSH、一次 publish；部分发布、回滚、配对错误；metrics 缺失不阻断 watch 前态；端口 CLOSED 时 legacy 仍 UP、CLI1；三格式 escape/UNKNOWN。
 - [x] AST3.9、bash -n 六 shell、Ruff 新增修改内容、project_check、git diff --check；原冻结摘要不变。记录命令、结果和未跑项。
 - [x] fresh 独立审查 spec+quality；4项Important由fresh fixer修复，独立复审全部关闭。
-- [ ] root 集成、提交、精确 CI、PR 及 Studio 同步；结果以实际分发回执记录。
+- [x] 源码提交ce7a5b3已推送现有Draft PR；push 39310640076与PR 39310649895均success，Studio源码副本同提交且project_check通过。分发回执保存在reports/local/native-fleet-c2；这是源码同步，不是C2现场安装。
 
 Task 1 是可直接 CLI 运行的离线候选，不是现场 C2 部署、通知送达或调度切换。
 
