@@ -8,6 +8,9 @@
 - [机器可读来源索引](source-catalog.json)：相对路径、类型、大小、SHA、与materials同摘要关系、审阅状态和scope。
 - [版本与权威](../materials/README.md)：v3.2.1合同与v3.3候选代码关系。
 - [审计报告](../docs/REPORTS_AUDIT_REVIEW.md)：覆盖、冲突、缺失验收和后续建议。
+- [持续计划](../docs/ITERATION_PLAN.md)与[当前权威来源](../docs/AUTHORITY_SOURCE_REVIEW.md)：既有Plan/ADR关系和每批实际进展。
+- [验收来源](../docs/ACCEPTANCE_REGISTRY.md)与[首批任务草案](../docs/NATIVE_TASK_ADMISSION.md)：来源/绑定/批准分开，未决项保留。
+- [运维摘要](../docs/OPS_REPORTING.md)、[云维护](../docs/CLOUD_OPERATIONS.md)与[巡检候选补丁](../ops/native-fleet/README.md)：实际回执、离线候选及后续切换门槛。
 - `local/`：ignored运行证据及`catalog-*.json`完整文件元数据快照；原始内容不进入公开索引。
 
 ## 可重复维护

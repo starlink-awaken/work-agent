@@ -12,6 +12,146 @@ from collections import Counter
 from pathlib import Path
 
 
+def check_native_drafts(root: Path, pool: dict, local_materials: bool) -> None:
+    """Validate preparation only; never imports or invokes the native runtime."""
+    def require(condition: bool) -> None:
+        if not condition:
+            raise ValueError('native draft constraint invalid')
+
+    data = json.loads((root / '.omo/native-task-drafts.json').read_text())
+    require(data['schema'] == 'work-agent.native-task-drafts/v1')
+    require(data['status'] == 'DRAFT_NOT_SUBMITTABLE')
+    require(data['approved'] is False and data['submission_enabled'] is False)
+    require((data['draft_count'], data['total_candidate_count'], data['remaining_unmapped_count']) == (3, 61, 58))
+    require(data['approved_source_sha'] == 'UNKNOWN')
+    expected_inputs = {'.omo/task-pool.json', '.omo/acceptance-registry.json',
+                       'docs/OMO_EXECUTION_HANDOFF.md', 'docs/RUNTIME_AUTHORITY_REVIEW.md',
+                       'materials/source-manifest.json'}
+    require(len(data['inputs']) == len(expected_inputs))
+    require({item['path'] for item in data['inputs']} == expected_inputs)
+    for item in data['inputs']:
+        require(hashlib.sha256((root / item['path']).read_bytes()).hexdigest() == item['sha256'])
+    manifest = json.loads((root / 'materials/source-manifest.json').read_text())
+    packages = {item['filename']: item['sha256'] for item in manifest['sources']}
+    require(packages[data['source_package_filename']] == data['source_package_sha'])
+    registry = json.loads((root / '.omo/acceptance-registry.json').read_text())
+    acceptance = {entry['test_id']: entry for entry in registry['entries']}
+    tasks = {task['id']: task for task in pool['tasks']}
+    require([draft['candidate_id'] for draft in data['drafts']] == ['WP-001', 'WP-002', 'WP-003'])
+    refs = ('formal_task_id', 'runtime_task_ref', 'run_id', 'run_ref', 'claim_id', 'claim_ref',
+            'assigned_to', 'dispatch_id', 'review_ref', 'approval_ref', 'evidence_ref', 'source_ref')
+    unknown_fields = {'target_host', 'target_network_domain', 'source_authority_root', 'source_code_root',
+                      'source_release_sha', 'approved_source_sha', 'formal_owner_identity',
+                      'independent_verifier_identity', 'native_authority_host', 'native_state_root',
+                      'native_install_root', 'native_ingress_root', 'claims_effective_authority',
+                      'existing_formal_task_match', 'bet_id', 'work_packet_identity'}
+    metadata_fields = {'wave', 'milestone', 'category', 'owner_role', 'verifier_role',
+                       'target_node', 'op_level', 'status'}
+    for draft in data['drafts']:
+        task = tasks[draft['candidate_id']]
+        require(task['op_level'] == 'L0')
+        require(all(draft[field] is None for field in refs))
+        require(draft['approved'] is False and draft['submission_enabled'] is False)
+        require(draft['state'] == 'DRAFT_NOT_SUBMITTABLE' and draft['approved_source_sha'] == 'UNKNOWN')
+        require(draft['source_package_sha'] == data['source_package_sha'])
+        require(draft['source_path'] == pool['source'])
+        require(re.fullmatch('[a-f0-9]{64}', draft['source_file_sha256']))
+        if local_materials:
+            require(hashlib.sha256((root / draft['source_path']).read_bytes()).hexdigest() == draft['source_file_sha256'])
+        require(draft['tests'] == task['tests'] and draft['depends_on'] == task['depends_on'])
+        require(set(draft['unknowns']) == unknown_fields)
+        require(set(draft['candidate_metadata']) == metadata_fields)
+        require(draft['title'] == task['title'] and all(v == 'UNKNOWN' for v in draft['unknowns'].values()))
+        require(all(value == task[key] for key, value in draft['candidate_metadata'].items()))
+        require(draft['proposed_native_create_args']['source_ref'] is None)
+        require(draft['proposed_native_create_args']['risk_level'] == 'L0')
+        require(draft['proposed_native_create_args']['allowed_operation_level'] == 'L0')
+        require(draft['source_ref_template'] == 'work-agent:{APPROVED_SOURCE_SHA}:candidate:' + draft['candidate_id'])
+        require([b['test_id'] for b in draft['acceptance_bindings']] == task['tests'])
+        for binding in draft['acceptance_bindings']:
+            source = acceptance[binding['test_id']]
+            require(binding['execution_authorized'] is False)
+            for field in ('type', 'definition_status', 'binding_status', 'binding_reason',
+                          'implementation', 'implementation_status', 'native_gate', 'native_gate_status',
+                          'oracle', 'oracle_status', 'execution_status', 'execution_authorized'):
+                require(binding[field] == source[field])
+            require(len(binding['definition_candidates']) == len(source['definition_candidates']))
+            for candidate, original in zip(binding['definition_candidates'], source['definition_candidates']):
+                require(candidate['source_path'] == 'materials/' + original['path'])
+                require(candidate['source_sha256'] == original['sha256'])
+                require(all(candidate[k] == original[k] for k in ('package', 'section', 'line_start', 'line_end')))
+                require(re.fullmatch('[a-f0-9]{64}', candidate['definition_sha256']))
+                require(candidate['authority'] == 'CANDIDATE_DEFINITION_NOT_BOUND')
+                require('verbatim_candidate_definition' not in candidate)
+                if local_materials:
+                    raw = (root / candidate['source_path']).read_bytes()
+                    require(hashlib.sha256(raw).hexdigest() == candidate['source_sha256'])
+                    block = b''.join(raw.splitlines(keepends=True)[candidate['line_start'] - 1:candidate['line_end']])
+                    require(hashlib.sha256(block).hexdigest() == candidate['definition_sha256'])
+
+
+def check_native_patch(root: Path) -> None:
+    """Inspect the three complete candidate file replacements; never applies them."""
+    directory = root / 'ops/native-fleet'
+    data = json.loads((directory / 'candidate-manifest.json').read_text())
+    patch = (directory / 'candidate.patch').read_bytes()
+    expected = {'sharedconf/ClashConfig/scripts/' + name
+                for name in ('fleet-watch.sh', 'fleet-metrics.sh', 'fleet_native.py')}
+    if (data['schema'] != 'work-agent.native-fleet-candidate/v1'
+            or data['status'] != 'OFFLINE_VERIFIED_NOT_DEPLOYED'
+            or data['deployment_enabled'] is not False
+            or hashlib.sha256(patch).hexdigest() != data['patch_sha256']
+            or len(data['files']) != 3 or {f['path'] for f in data['files']} != expected):
+        raise ValueError('invalid native candidate manifest')
+    sections = re.split(r'^diff --git ', patch.decode(), flags=re.MULTILINE)[1:]
+    if len(sections) != 3:
+        raise ValueError('expected three native file sections')
+    file_metadata = {item['path']: item for item in data['files']}
+    reconstructed = {}
+    for section in sections:
+        lines = section.splitlines(keepends=True)
+        paths = lines[0].rstrip().split(' ')
+        if len(paths) != 2 or not paths[0].startswith('a/') or paths[1] != 'b/' + paths[0][2:]:
+            raise ValueError('invalid native candidate path')
+        path = paths[0][2:]
+        hunks = [i for i, line in enumerate(lines) if line.startswith('@@ ')]
+        if path not in expected or path in reconstructed or len(hunks) != 1:
+            raise ValueError('candidate must contain unique complete-file hunks')
+        header = re.match(r'@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@', lines[hunks[0]])
+        if not header or int(header.group(3)) != 1:
+            raise ValueError('candidate file hunk must start at line one')
+        body = lines[hunks[0] + 1:]
+        if any(not line.startswith(('+', '-', ' ')) for line in body):
+            raise ValueError('unsupported native patch record')
+        content = ''.join(line[1:] for line in body if line.startswith(('+', ' ')))
+        old_content = ''.join(line[1:] for line in body if line.startswith(('-', ' ')))
+        old_count, new_count = int(header.group(2) or 1), int(header.group(4) or 1)
+        if (len(content.splitlines()) != new_count or len(old_content.splitlines()) != old_count
+                or int(header.group(1)) != (1 if old_count else 0)):
+            raise ValueError('incomplete native candidate file')
+        executable = file_metadata[path]['executable']
+        if type(executable) is not bool or (path.endswith('.sh') and not executable):
+            raise ValueError('native candidate executable metadata invalid')
+        prefix = ([] if old_count else ['new file mode ' + ('100755' if executable else '100644') + '\n'])
+        prefix += ['--- ' + ('a/' + path if old_count else '/dev/null') + '\n', '+++ b/' + path + '\n']
+        if lines[1:hunks[0]] != prefix:
+            raise ValueError('unsupported native candidate path or mode metadata')
+        reconstructed[path] = (old_content, content)
+    for item in data['files']:
+        old_content, content = reconstructed[item['path']]
+        if item['base_sha256'] is None:
+            if old_content or not item['path'].endswith('/fleet_native.py'):
+                raise ValueError('unexpected new native candidate file')
+        elif hashlib.sha256(old_content.encode()).hexdigest() != item['base_sha256']:
+            raise ValueError('native candidate baseline content differs from manifest')
+        if hashlib.sha256(content.encode()).hexdigest() != item['candidate_sha256']:
+            raise ValueError('native candidate content differs from manifest')
+        if item['path'].endswith('.py'):
+            ast.parse(content, feature_version=(3, 9))
+        elif subprocess.run(['bash', '-n'], input=content, text=True, capture_output=True, check=False).returncode:
+            raise ValueError('native wrapper syntax invalid')
+
+
 def check(root: Path, local_materials: bool = False) -> list[str]:
     errors: list[str] = []
     pool = json.loads((root / '.omo/task-pool.json').read_text())
@@ -62,6 +202,10 @@ def check(root: Path, local_materials: bool = False) -> list[str]:
         'docs/ACCEPTANCE_REGISTRY.md', 'docs/FLEET_CONVERGENCE_PLAN.md',
         'docs/OMO_EXECUTION_HANDOFF.md',
         'docs/OPS_REPORTING.md', 'scripts/ops_digest.py',
+        '.omo/native-task-drafts.json', 'docs/NATIVE_TASK_ADMISSION.md',
+        'docs/FLEET_COMPATIBILITY_REVIEW.md', 'docs/CLOUD_OPERATIONS.md',
+        'docs/AUTHORITY_SOURCE_REVIEW.md', 'ops/native-fleet/README.md',
+        'ops/native-fleet/candidate.patch', 'ops/native-fleet/candidate-manifest.json',
     ]
     for name in required:
         if not (root / name).is_file():
@@ -86,6 +230,14 @@ def check(root: Path, local_materials: bool = False) -> list[str]:
     )
     if acceptance.returncode:
         errors.append('candidate acceptance provenance validation failed')
+    try:
+        check_native_drafts(root, pool, local_materials)
+    except (AssertionError, KeyError, TypeError, ValueError, OSError):
+        errors.append('native task drafts differ from source or preparation boundaries')
+    try:
+        check_native_patch(root)
+    except (KeyError, TypeError, ValueError, OSError, SyntaxError):
+        errors.append('native fleet candidate patch or preparation boundary invalid')
     for name in ('acceptance_catalog.py', 'ops_digest.py'):
         try:
             ast.parse((root / 'scripts' / name).read_text(), feature_version=(3, 9))

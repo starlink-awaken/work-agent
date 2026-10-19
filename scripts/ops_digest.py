@@ -16,13 +16,18 @@ from pathlib import Path
 
 MAX_BYTES = 2 * 1024 * 1024
 IDS = frozenset('mini mbp studio y7000p embp2014 um870 intel-mini-01 intel-mini-02 intel-mini-03 intel-mini-04 intel-mini-05 nas tencent-sh tencent-sv gcp aly bj-aly bd-bj bwg2 bwg3 hk-vm um870-vm101 um870-vm102 mac-mini'.split())
+CLOUD_IDS = frozenset('tencent-sh tencent-sv gcp aly bj-aly bd-bj bwg2 bwg3 hk-vm'.split())
+UNIT_NAMES = frozenset('sshd ssh tailscaled firewalld ufw nftables docker'.split())
+UNIT_STATES = frozenset('active inactive failed activating deactivating reloading not-found unknown'.split())
+ATTEMPT_STATUSES = frozenset('OK TIMEOUT HOSTKEY UNAUTHORIZED UNKNOWN'.split())
+POSTURE_SCOPE = 'guest OS, listening sockets and selected unit states only'
 HEX = re.compile(r'[0-9a-f]{40,64}\Z')
 ALIASES = re.compile(r'[a-z][a-z0-9-]{0,40}\Z')
 SCHEMAS = {'sources': ('schema', 'reports-source-catalog/v1', 'sources'),
            'tasks': ('schema_version', 'work-agent.plan/v1', 'tasks'),
            'assets': ('schema_version', 'work-agent.assets/v1', 'assets'),
            'fleet': ('schema_version', 'work-agent.fleet-observations/v1', 'observations')}
-REASONS = frozenset('NOT_AUTHORIZED SSH_TIMEOUT SSH_ROUTE_REQUIRES_REVIEW SSH_FAILED UNKNOWN_HOST MISSING_ALIAS COLLECTION_FAILED INVALID_OUTPUT CAPTURE_FAILED LOCAL_HOST_IDENTITY_MISMATCH EXPLICIT_SSH_ALIAS_NOT_FOUND TOTAL_COMMAND_TIMEOUT PROCESS_START_FAILED INCOMPLETE_SYSTEM_FACTS SSH_UNKNOWN SSH_HOSTKEY SSH_UNAUTHORIZED DUPLICATE_ENDPOINT NONE'.split())
+REASONS = frozenset('NOT_AUTHORIZED SSH_TIMEOUT SSH_ROUTE_REQUIRES_REVIEW SSH_FAILED UNKNOWN_HOST MISSING_ALIAS COLLECTION_FAILED INVALID_OUTPUT CAPTURE_FAILED LOCAL_HOST_IDENTITY_MISMATCH EXPLICIT_SSH_ALIAS_NOT_FOUND TOTAL_COMMAND_TIMEOUT PROCESS_START_FAILED INCOMPLETE_SYSTEM_FACTS SSH_UNKNOWN SSH_HOSTKEY SSH_UNAUTHORIZED DUPLICATE_ENDPOINT RECENT_TIMEOUT_NO_RETRY NONE'.split())
 STATUSES = frozenset('OK SKIP SKIPPED TIMEOUT UNKNOWN HOSTKEY UNAUTHORIZED'.split())
 
 
@@ -116,6 +121,22 @@ def validate(kind, obj):
                 raise ValueError('DUPLICATE_ASSET')
         if kind == 'fleet' and any(x.get('status') not in STATUSES for x in rows):
             raise ValueError('INVALID_COLLECTOR_STATUS')
+    elif kind == 'posture':
+        if obj.get('schema') != 'work-agent.cloud-posture/v1':
+            raise ValueError('UNSUPPORTED_SCHEMA')
+        rows = records(obj, 'observations', 9)
+        if any(x.get('asset_id') not in CLOUD_IDS or x.get('status') not in STATUSES or x.get('scope') != POSTURE_SCOPE for x in rows):
+            raise ValueError('INVALID_POSTURE_RECORD')
+        if len({x['asset_id'] for x in rows}) != len(rows):
+            raise ValueError('DUPLICATE_POSTURE_ASSET')
+        for x in rows:
+            facts = x.get('facts', {})
+            if not isinstance(facts, dict):
+                raise ValueError('INVALID_POSTURE_FACTS')
+            if 'listeners' in facts and (not isinstance(facts['listeners'], list) or len(facts['listeners']) > 1000):
+                raise ValueError('INVALID_LISTENERS')
+            if 'units' in facts and not isinstance(facts['units'], dict):
+                raise ValueError('INVALID_UNITS')
     elif kind == 'native':
         if obj.get('scope') != 'passive-cache-only':
             raise ValueError('INVALID_NATIVE_SCOPE')
@@ -171,6 +192,92 @@ def safe_sha(value):
     return value if isinstance(value, str) and HEX.fullmatch(value) else 'UNKNOWN'
 
 
+def posture_snapshots(root, now):
+    candidates, rejected, failed = [], 0, False
+    files = []
+    relative = 'reports/local/cloud-posture'
+    try:
+        folder = checked_path(root, relative)
+        if folder.exists() and not folder.is_dir():
+            raise ValueError('INPUT_DIRECTORY_REQUIRED')
+        if folder.is_dir():
+            for path in folder.glob('*.json'):
+                files.append(path)
+                if len(files) > 1000:
+                    raise ValueError('TOO_MANY_INPUTS')
+            for path in sorted(files):
+                obj, meta = load(root, path.relative_to(root).as_posix(), 'posture', now, 86400, 'observed_at')
+                if obj is not None and stamp(obj.get('observed_at')) is not None:
+                    candidates.append((stamp(obj['observed_at']), obj, meta))
+                else:
+                    rejected += 1
+    except (OSError, ValueError):
+        failed = True
+    meta = {'source': relative + '/[latest-valid-json]', 'kind': 'posture',
+            'actual_time': None, 'ttl_seconds': 86400, 'age_seconds': None,
+            'state': 'INVALID' if failed or files else 'MISSING'}
+    selected = None
+    if candidates:
+        _, selected, original_meta = max(candidates, key=lambda x: x[0])
+        meta.update({k: v for k, v in original_meta.items() if k != 'source'})
+        meta['selected_snapshot_state'] = meta['state']
+    if rejected or failed:
+        meta['state'] = 'INVALID'
+    ingestion = {'accepted_count': len(candidates), 'rejected_count': rejected,
+                 'degraded': bool(rejected or failed), 'overall_state': meta['state']}
+    return candidates, selected, meta, ingestion
+
+
+def posture_facts(raw):
+    kernel = raw.get('kernel')
+    kernel = kernel if (isinstance(kernel, str)
+                        and re.fullmatch(r'[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,4}(?:[-+][A-Za-z0-9._+~-]{1,80})?', kernel)
+                        and not re.search(r'\b(?:\d{1,3}\.){3}\d{1,3}\b', kernel)) else 'UNKNOWN'
+    units = raw.get('units', {})
+    return {'kernel': kernel,
+            'effective_root': raw.get('effective_root') if isinstance(raw.get('effective_root'), bool) else None,
+            'units': {name: units.get(name) if isinstance(units.get(name), str) and units.get(name) in UNIT_STATES else 'UNKNOWN' for name in sorted(UNIT_NAMES)},
+            'listening_record_count': len(raw['listeners']) if isinstance(raw.get('listeners'), list) else None}
+
+
+def connection_evidence(basic, posture, now, degraded):
+    evidence = {asset: [] for asset in CLOUD_IDS}
+    undated = {asset: 0 for asset in CLOUD_IDS}
+    for source, snapshots, time_key, scope in [('basic_fleet', basic, 'generated_at', 'read_system_facts'),
+                                               ('cloud_posture', posture, 'observed_at', POSTURE_SCOPE)]:
+        for _, obj, _ in snapshots:
+            snapshot_state = freshness(obj.get(time_key), now, 86400)['state']
+            for item in obj['observations']:
+                asset, status = item['asset_id'], item['status']
+                when = stamp(item.get('observed_at'))
+                # A skip is policy metadata, never a connection attempt.
+                if asset not in CLOUD_IDS or status not in ATTEMPT_STATUSES:
+                    continue
+                if when is None:
+                    undated[asset] += 1
+                    continue
+                temporal = freshness(item.get('observed_at'), now, 86400)
+                evidence[asset].append((when, {'asset_id': asset, 'source': source,
+                    'scope': scope, 'observed_at': when.isoformat(), 'status': status,
+                    'snapshot_freshness': snapshot_state, **temporal}))
+    result = []
+    severity = {'OK': 0, 'UNKNOWN': 1, 'UNAUTHORIZED': 2, 'HOSTKEY': 3, 'TIMEOUT': 4}
+    for asset in sorted(CLOUD_IDS):
+        if not evidence[asset]:
+            result.append({'asset_id': asset, 'source': None, 'scope': None, 'observed_at': None,
+                           'status': 'UNKNOWN', 'state': 'UNKNOWN', 'connection': 'UNKNOWN',
+                           'reason': 'NO_TIMESTAMPED_CONNECTION_ATTEMPT'})
+            continue
+        _, item = max(evidence[asset], key=lambda x: (x[0], severity[x[1]['status']]))
+        item['degraded'] = degraded
+        item['undated_attempt_count'] = undated[asset]
+        item['connection'] = ('SSH_OBSERVATION_ONLY_NOT_BUSINESS_HEALTH'
+                              if not degraded and not undated[asset] and item['state'] == 'CURRENT'
+                              and item['snapshot_freshness'] == 'CURRENT' and item['status'] == 'OK' else 'UNKNOWN')
+        result.append(item)
+    return result
+
+
 def build(root, now):
     inputs, data = [], {}
     configs = [('sources', 'reports/source-catalog.json', None, 'observed_at'),
@@ -213,6 +320,9 @@ def build(root, now):
         data['fleet'] = None
         inputs.append({'source': 'reports/local/fleet/[latest-valid-json]', 'kind': 'fleet', 'actual_time': None,
                        'ttl_seconds': 86400, 'age_seconds': None, 'state': 'INVALID' if scan_invalid or files else 'MISSING'})
+    basic_candidates = candidates
+    cloud_candidates, cloud_selected, cloud_meta, cloud_ingestion = posture_snapshots(root, now)
+    inputs.append(cloud_meta)
     states = {m['kind']: m['state'] for m in inputs}
     source_rows = data['sources']['sources'] if data['sources'] else []
     task_rows = data['tasks']['tasks'] if data['tasks'] else []
@@ -248,7 +358,7 @@ def build(root, now):
             entry = {'asset_id': x['asset_id'], 'collector_status': status,
                      'reason': ('NONE' if status == 'OK' and x.get('reason') is None
                                 else x.get('reason') if x.get('reason') in REASONS else 'UNKNOWN'),
-                     'reachability': 'UNKNOWN', **freshness(x.get('observed_at'), now, 86400)}
+                     'scope': 'read_system_facts', 'reachability': 'UNKNOWN', **freshness(x.get('observed_at'), now, 86400)}
             if entry['state'] == 'CURRENT' and states['fleet'] == 'CURRENT' and status == 'OK':
                 entry['reachability'] = 'SSH_OBSERVATION_ONLY_NOT_BUSINESS_HEALTH'
             result['safe_collector'].append(entry)
@@ -256,6 +366,30 @@ def build(root, now):
                 result['next_steps'].append({'asset_id': x['asset_id'], 'reason': 'TIMEOUT', 'action': '核对指定主机控制台/电源/网络与授权；不重试或修复'})
             if entry['reason'] == 'SSH_ROUTE_REQUIRES_REVIEW':
                 result['next_steps'].append({'asset_id': x['asset_id'], 'reason': entry['reason'], 'action': '审阅该主机既有SSH路由；不绕过跳板或改配置'})
+    result['cloud_posture'] = {'scope': POSTURE_SCOPE, 'ingestion': cloud_ingestion,
+                               'observations': [], 'provider_identity': 'UNKNOWN',
+                               'billing': 'UNKNOWN', 'backups': 'UNKNOWN',
+                               'filtering_or_cve_verdict': 'UNKNOWN'}
+    if cloud_selected:
+        for item in cloud_selected['observations']:
+            status = 'SKIP' if item['status'] == 'SKIPPED' else item['status']
+            row = {'asset_id': item['asset_id'], 'status': status, 'scope': POSTURE_SCOPE,
+                   'reason': ('NONE' if status == 'OK' else item.get('reason') if item.get('reason') in REASONS else 'UNKNOWN'),
+                   **freshness(item.get('observed_at'), now, 86400),
+                   'facts': posture_facts(item.get('facts', {})) if status == 'OK' else None}
+            result['cloud_posture']['observations'].append(row)
+    degraded = result['collector_ingestion']['degraded'] or cloud_ingestion['degraded']
+    result['latest_connection_evidence'] = connection_evidence(basic_candidates, cloud_candidates, now, degraded)
+    latest = {x['asset_id']: x for x in result['latest_connection_evidence']}
+    for row in result['safe_collector']:
+        if row['asset_id'] in latest:
+            row['latest_connection_status'] = latest[row['asset_id']]['status']
+            if latest[row['asset_id']]['connection'] == 'UNKNOWN':
+                row['reachability'] = 'UNKNOWN'
+    for row in result['latest_connection_evidence']:
+        if row['status'] == 'TIMEOUT' and not any(x['asset_id'] == row['asset_id'] and x['reason'] == 'TIMEOUT' for x in result['next_steps']):
+            result['next_steps'].append({'asset_id': row['asset_id'], 'reason': 'TIMEOUT',
+                                         'action': '较新连接尝试超时；核对该主机控制台/电源/网络，不以较早OK覆盖或自动重试'})
     if data['native']:
         native = data['native']
         cache = {}
@@ -319,7 +453,19 @@ def render(report):
         rows.append('| {} | {} | {} | {} |'.format(item['asset_id'], item['collector_status'], item['reason'], item['state']))
     ingestion = report['collector_ingestion']
     rows.extend(['', '采集输入整体：{}；有效快照{}；拒绝{}；degraded={}。存在被拒绝文件时旧有效快照仅作历史，不据此判当前可达。'.format(ingestion['overall_state'], ingestion['accepted_count'], ingestion['rejected_count'], ingestion['degraded'])])
-    rows.extend(['', 'SKIP表示授权/路由等条件未满足，不表示离线；OK只支持该次SSH系统观测，TIMEOUT不证明主机关机。', '', '## 原生fleet缓存', '', '| 机器/别名 | 缓存语义 | load_per_cpu_percent |', '|---|---|---|'])
+    rows.extend(['', 'SKIP表示授权/路由等条件未满足，不表示离线；OK只支持该次SSH系统观测，TIMEOUT不证明主机关机。'])
+    rows.extend(['', '## 云端posture与最新连接证据', '',
+                 'posture仅读Guest OS/选定unit/监听数量；不推断无防火墙过滤或CVE结论。费用/身份/备份保持UNKNOWN。', '',
+                 'cloud-posture输入整体：{}；拒绝{}；degraded={}。'.format(report['cloud_posture']['ingestion']['overall_state'], report['cloud_posture']['ingestion']['rejected_count'], report['cloud_posture']['ingestion']['degraded']), '',
+                 '| 云资产 | 最新实际尝试 | 来源/时间 | 时效 | 当前连接证据 |', '|---|---|---|---|---|'])
+    for item in report['latest_connection_evidence']:
+        rows.append('| {} | {} | {}/{} | {} | {} |'.format(item['asset_id'], item['status'], item['source'] or 'UNKNOWN', item['observed_at'] or 'UNKNOWN', item['state'], item['connection']))
+    rows.extend(['', '| posture资产 | 状态/时效 | kernel | effective_root | 监听记录数 | 指定unit |', '|---|---|---|---|---|---|'])
+    for item in report['cloud_posture']['observations']:
+        facts = item['facts'] or {}
+        units = ', '.join(k + '=' + v for k, v in facts.get('units', {}).items()) or 'UNKNOWN'
+        rows.append('| {} | {}/{} | {} | {} | {} | {} |'.format(item['asset_id'], item['status'], item['state'], facts.get('kernel', 'UNKNOWN'), facts.get('effective_root', 'UNKNOWN'), facts.get('listening_record_count', 'UNKNOWN'), units))
+    rows.extend(['', 'SKIP不产生新连接尝试；两类scope/时间分别保留。较新TIMEOUT不能被较早OK覆盖；缺时间、过期、未来或degraded不能判当前可用。', '', '## 原生fleet缓存', '', '| 机器/别名 | 缓存语义 | load_per_cpu_percent |', '|---|---|---|'])
     for item in report['native_fleet']:
         metrics = item['metrics'] or {}
         rows.append('| {}/{} | {} | {} |'.format(item['asset_id'], item['alias'], item['effective_status'] + ' (snapshot=' + item['snapshot_freshness'] + ', cache=' + item['cache_freshness'] + ')', metrics.get('load_per_cpu_percent', 'UNKNOWN')))

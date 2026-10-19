@@ -23,3 +23,6 @@
 - 活跃接续：收敛mini/MBP旧fleet源、名单和维护语义；对账AetherForge/omlxc/OMO安装与状态权威，再处理既有候选任务。详见docs/ITERATION_PLAN.md。
 - 本轮新增验收来源注册：164个ID/229条引用，105项绑定UNRESOLVED，执行均NOT_RUN；150条审议定位已固定策略并接CI静态比对。
 - 被动运维摘要已实际生成：只消费MBP缓存/Studio已有回执/本地采集快照，目录700文件600；未新增周期或正式Writer。原生派工交接与fleet收敛仍为待实施合同。
+- N1原生巡检候选已在MBP隔离worktree实现，root独立fake SSH/超时/中断/格式检查通过；三文件完整补丁在ops/native-fleet/，未替换live。N2授权、N3读者UNKNOWN/TTL/配对和N4切换继续实施。
+- 当前文档主线已核为三年Plan active/ADR-0410 ACCEPTED、Panorama v2.3 superseded；Plan头部仍有lifecycle/supersedes差距，独立批准回执未核到，不等同从未批准。
+- 首批三项不可投递草案与来源校验已接CI，61项原状态不变；云端15:17 UTC补证6成功/2跳过/hk-vm超时，被动摘要已按最新实际尝试合并，身份/账单/恢复仍UNKNOWN。

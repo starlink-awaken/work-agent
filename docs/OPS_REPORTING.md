@@ -78,3 +78,19 @@ JSON和Markdown都只展示白名单派生字段。7来源是资料数量，61 p
 只在本地TemporaryDirectory中造受控JSON并调用CLI，未连设备，未添加tests文件。覆盖：默认帮助零写；refresh排他历史；0700/0600；资料/候选计数；maintenance/optional；2h过期转UNKNOWN_NONCURRENT，维护策略仍独立MAINTENANCE；load250不截断；SKIP不离线；缺验收UNKNOWN；配置scope；秘密额外字段不出JSON/Markdown；非私有输出拒绝。另覆盖未来时间、符号链接、超限及畸形JSON输入，结果见实施交付回执。
 
 最终核对：`ruff check scripts/ops_digest.py`通过；Python3.9 AST解析通过。最终合成追加覆盖6种真实collector状态、拒绝新输入后degraded且旧OK不判当前可达、verified缺证据拒绝、真实验收schema及计数。只读`build(main)`实际核对7来源/61候选/23资产、164验收/105绑定UNRESOLVED/164执行NOT_RUN、12个原生cache资产、collector 10 OK/12 SKIP/1 TIMEOUT；Studio仍为REACHABLE_NOT_FUNCTIONALLY_VERIFIED，副本scope仅configuration。未对main执行refresh。
+
+## 可选cloud-posture快照与连接证据合并
+
+可选输入`reports/local/cloud-posture/*.json`，schema=`work-agent.cloud-posture/v1`，顶层observed_at、observations对象数组（最多9项且资产不重复），每项asset_id、observed_at、status、scope、facts。scope固定为`guest OS, listening sockets and selected unit states only`。仅接受9个已登记云别名：tencent-sh、tencent-sv、gcp、aly、bj-aly、bd-bj、bwg2、bwg3、hk-vm。没有输入时显示MISSING，不启动采集。
+
+目录最多1000个JSON，每文件2MiB，沿用同样的symlink/非普通文件/重复键/未知schema等拒绝规则；顶层和逐项observed_at分别按24h计算CURRENT/STALE/FUTURE/UNKNOWN，缺时间不以mtime填补。较早有效快照可以保留历史，但存在被拒绝文件时显式rejected_count/degraded，不能按旧OK判当前可用。
+
+输出`cloud_posture`保留其独立scope、每项时间与状态，以及经过白名单的kernel、effective_root布尔、7种指定unit状态和监听记录**数量**。不输出监听地址/端口、原始listeners、system、账户、实例标识、reboot路径、配置、日志、凭据或原始错误。unit只接受sshd、ssh、tailscaled、firewalld、ufw、nftables、docker与有限状态；内核字符串须通过版本字符/长度校验。不因firewalld/ufw/nftables inactive就推断没有过滤，更不据版本字符串作CVE裁决。费用、身份、备份继续UNKNOWN。
+
+`latest_connection_evidence`固定列9个云资产，从所有有效basic-fleet/cloud-posture快照的**逐项observed_at**选择最新真实尝试，保留来源和各自scope/时间。只有OK/TIMEOUT/HOSTKEY/UNAUTHORIZED/UNKNOWN加入尝试集合；SKIP/SKIPPED是政策元数据，不创建更新的连接尝试，不能覆盖早先真实超时或假装重新探测成功。从未有带时间尝试的资产仍UNKNOWN；无法排序的缺时间尝试也阻止判当前可用。相同时间冲突时保守优先失败状态。
+
+例如较早basic-fleet对hk-vm为OK，而较新cloud-posture为TIMEOUT，则latest连接状态必须TIMEOUT，basic原状态作为历史保留，其reachability降为UNKNOWN。gcp本轮posture的RECENT_TIMEOUT_NO_RETRY不会覆盖此前真实TIMEOUT；bwg2只有待审路由SKIP时仍UNKNOWN。任何选中证据过期/未来、快照过期/未来、缺时间或相关输入degraded时不能判当前可用。这里的当前OK仍只表示该次SSH观测，不是业务健康。
+
+本扩展以main已集成的脚本/文档为基线，只修改本两文件；不写main、不采集或SSH。验证采用本地受控内存与TemporaryDirectory CLI；真实main仅调用build读取现有JSON到内存，由root负责正式refresh及独立验收。
+
+本轮扩展验证：Ruff与Python3.9 AST通过；临时CLI覆盖新TIMEOUT覆盖旧OK、较新SKIP不抹掉真实尝试、未尝试UNKNOWN、未来/过期/degraded不判可用、2MiB/1000文件/软链/未知云别名拒绝、秘密/IP/端口不出报告、默认help零写及两次refresh历史0700/0600。main只读内存核对6 OK/1 TIMEOUT/2 SKIP，hk-vm最新TIMEOUT、gcp保留此前TIMEOUT、bwg2 UNKNOWN，原7/61/23/164/105与native12保持。未在main执行refresh。
