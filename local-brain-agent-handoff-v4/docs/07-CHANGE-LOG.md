@@ -99,3 +99,23 @@
 新发现与剩余风险：secret 存 ~/Project/work-agent/.secrets/pve-token（600，已 .gitignore）；
   Token 角色为 PVEVMAdmin（含存储/备份权限），如需更窄可后续换 PVEDatastoreUser 组合
 下一步：360 P1 到货按 docs/WISP-CUTOVER.md 执行出口收口
+
+---
+
+日期时间 / 时区：2026-10-19 18:05 (+08:00)
+执行者与工具：Infrastructure Agent（MBP + SSH 密钥 + PVE API）
+真实执行位置：MBP → exec-host-01 → VM101/102
+变更编号 / 用户批准原话与时间：「可以。1先等等，其他的继续推进」2026-10-19（批准 #2-#9 全项）
+目标机器 / 路径 / VMID：见各项
+实际执行 / 验证：
+  #2 备份任务 jobs.cfg（每日21:00 keep-last=3 双VM）→ API 确认 enabled=1
+  #3 unattended-upgrades + Asia/Shanghai + ntp.aliyun（双VM timer enabled, synced=yes）
+  #6 rsync 异机备份 → ~/Backups/um870-dump SYNC_OK + LaunchAgent 每日09:00
+  #4a 集群防火墙 ipset sandboxvms DROP→22/8006/3128；VM→8006=000(封禁) MBP 200(正常)
+  #4b vmbr1 10.77.0.1/24 + ip_forward + MASQUERADE 备用（VM 无感，VM_UP×2）
+  #5 worker.service(FastAPI,8080,白名单,token)：5050 闭环、重启存活、bad token 401、rm 400
+  #8 um870_monitor.sh + LaunchAgent 09:30（首次抓出 storage 权限缺失→PVEDatastoreUser 补权→ALL_OK）
+  #9 git init 首提交 5afd766（.secrets 已排除）
+  #7 mini_inventory.sh + MINI-INVENTORY.md 台账模板（待实物接入）
+新发现与剩余风险：worker 以 root 运行 systemd 但服务用户=worker（白名单+受限 shell 双约束）；
+  vmbr1 已预建未迁移（迁移 runbook 待不可信负载启动时执行）

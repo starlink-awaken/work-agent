@@ -11,3 +11,6 @@ if [ "$NEWEST" -eq 0 ]; then
   echo "ALERT: no fresh backup" >&2; exit 1
 fi
 echo "SYNC_OK newest=$(ls -t "$DEST"/*.vma.zst | head -1 | xargs basename)"
+# 附加：宿主配置快照（在 PVE 上生成，随 rsync 一并带回）
+ssh -i "$HOME/.ssh/id_ed25519_um870" root@192.168.77.10 \
+  'tar czf /mnt/pve/backup-staging/host-config/pve-etc-$(date +%F).tar.gz -C / etc/pve etc/network/interfaces etc/ssh/sshd_config; find /mnt/pve/backup-staging/host-config -name "pve-etc-*.tar.gz" -mtime +14 -delete' 2>/dev/null || true

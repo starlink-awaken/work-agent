@@ -21,7 +21,7 @@ CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 http://192.168.77.11:
 [ "$CODE" != "200" ] && ISSUES="$ISSUES worker-down;"
 echo "$(date '+%F %T') issues=[$ISSUES]" >> /tmp/localbrain-monitor.log
 if [ -n "$ISSUES" ]; then
-  osascript -e "display notification \"$ISSUES\" with title \"UM870 巡检告警\" sound name \"Basso\"" 2>/dev/null
+  osascript -e "display notification \"$ISSUES\" with title \"UM870 巡检告警\" sound name \"Basso\"" 2>/dev/null; ~/Project/work-agent/scripts/push_alert.sh "UM870巡检告警" "$ISSUES"
   exit 1
 fi
 echo "$(date '+%F %T') ALL_OK" >> /tmp/localbrain-monitor.log

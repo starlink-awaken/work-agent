@@ -43,3 +43,22 @@
 | 1 MBP NAT 临时出口 | 📋 预案就绪，待 360 P1 到货 | `docs/WISP-CUTOVER.md`（到货日照单执行+撤 NAT） |
 | 2 VM 无网络层过滤 | ✅ 已解决 | `firewall=1` + 放行规则；CODE01_OK/BROWSER01_OK/INET_200；回滚=firewall=0 |
 | 3 PVE API Token 缺失 | ✅ 已解决 | `agent@pve!localbrain`（privsep，PVEVMAdmin）；API 列出双 VM；secret 在 `.secrets/pve-token`(600) |
+
+## 🔄 第三轮推进（2026-10-19 下午，用户批准 #2-#9，#1 等 360 P1）
+
+| # | 事项 | 验证 |
+|---|---|---|
+| 2 | 备份任务自动化（每日21:00 keep-last=3） | API `enabled=1` |
+| 3 | VM 自动安全补丁 + 时区/NTP | timer enabled；synced=yes |
+| 6 | 异机备份（MBP ~/Backups/um870-dump） | SYNC_OK + LaunchAgent 09:00 |
+| 4 | 管理面封禁（VM→PVE 22/8006/3128 DROP）+ vmbr1 预建 | VM→8006=000 封禁；MBP 200 正常；vmbr1 10.77.0.1 UP |
+| 5 | worker.service（FastAPI:8080，命令白名单+token） | 5050 闭环；重启存活；401/400 越权拒 |
+| 8 | 巡检脚本+告警（存储水位/VM存活/备份新鲜度/worker） | 首跑抓出权限洞→补权→ALL_OK；LaunchAgent 09:30 |
+| 9 | git 版本化（首提交 5afd766） | git log 确认，.secrets 排除 |
+| 7 | mini 盘点工具+台账模板 | 待设备接交换机（口4-8） |
+
+## 待办（下一轮入口）
+
+1. 360 P1 到货 → `docs/WISP-CUTOVER.md`（撤 MBP NAT）
+2. vmbr1 迁移 runbook（首个不可信负载启动时执行，写于 NETWORK_SECURITY.md 待补）
+3. 五台 mini 实物接入 → 逐台盘点 → 选一台试点 Debian
