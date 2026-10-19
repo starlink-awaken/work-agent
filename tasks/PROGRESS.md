@@ -86,3 +86,15 @@
 | B 交接包 v5 | 01追加现状 + 09-MACHINE-STATE v2 重写 + 05 横幅 | — |
 
 调试实录（避免复发）：preexec_fn 多线程 fork 死锁→prlimit 外部包裹；prlimit 不认 M 后缀→字节；threading.Lock 不可重入自死锁(_ledger)→去内层锁；RLIMIT_AS 杀 Chromium→cgroup MemoryMax；幂等键重放假象→重启 worker 清缓存
+
+## ⏸ 暂存断点（2026-10-19 晚，用户今天收工 → bot-01 安装进行到一半）
+
+**mini 当前状态：** 停在 Debian 安装器主菜单（或已关机，无所谓——U盘引导重来即可，旧 macOS 未动）
+
+**明天恢复步骤：**
+1. U盘插回 2011 mini + 接显示器键盘 → 开机按住 **Alt**（PC键盘的Option）→ 选 EFI Boot
+2. GRUB 菜单选 Install 按 `e` → 行尾追加短参数（推荐）：`auto=true priority=critical preseed/file=/cdrom/bot.seed` → Ctrl+X
+   （若 GRUB 编辑又出问题 → 直接进安装器 → Configure the network 手动静态 77.21/24 gw 77.2 dns 223.5.5.5 → Execute a shell 5行加载预置——详见 2026-10-19 对话）
+3. 装完告诉 Agent → SSH 接管验收 + bot-init.sh 加固 + 台账登记
+
+**已固化：** 预置文件 HTTP 服务（8088端口）已做成 LaunchAgent 开机自启+保活；U盘为 FAT32+完整EFI启动器（文件复制法，绕开 FDA）；ISO/种子文件在 work-agent/preseed/
