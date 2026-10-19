@@ -98,3 +98,18 @@
 3. 装完告诉 Agent → SSH 接管验收 + bot-init.sh 加固 + 台账登记
 
 **已固化：** 预置文件 HTTP 服务（8088端口）已做成 LaunchAgent 开机自启+保活；U盘为 FAT32+完整EFI启动器（文件复制法，绕开 FDA）；ISO/种子文件在 work-agent/preseed/
+
+## 🧪 第六轮：告警实测 + 双机调度（2026-10-19 晚）
+
+| 项 | 结果 |
+|---|---|
+| 告警链路混沌演练 | 停 worker → `worker101-down` 告警触发 → 恢复 → ALL_OK ✅（链路真实可用） |
+| 每日任务升级为双机调度 | 101(python: fx/weather) + 102(node: 浏览器自检) 各司其职，`scripts/tasks/102/` 注册新任务类型 |
+| 实跑 | 三任务全绿：fx / weather / 102-browser-check（抓取 10 条引言） |
+| bot-02 预置文件 | 已生成（77.22 / hostname bot-02），第二台 mini 装系统时引导参数里把 bot.seed 换成 bot-02.seed 即可 |
+
+## 📋 明日既定动作
+
+1. **今晚 21:00**：PVE 定时备份任务首次自动执行 → 明早 `lb-backup` 同步 + 巡检验证（backup-stale 不应告警）
+2. **bot-01**：U盘引导继续装（恢复步骤见上方断点）
+3. **bot-02**：先盘点年份再决定（2018/T2 例外）；装法 = bot-01 同流程，仅引导参数换 bot-02.seed

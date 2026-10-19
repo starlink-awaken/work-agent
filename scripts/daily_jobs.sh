@@ -6,25 +6,48 @@ BASE="$HOME/Project/work-agent"
 DATE=$(date +%F)
 RES="$HOME/Results/localbrain/$DATE"
 mkdir -p "$RES"
-TOKEN=$(cut -d= -f2 "$BASE/.secrets/worker-token-101")
-W="http://192.168.77.11:8080/jobs"
 SUMMARY=""
+submit() { # $1=worker_url $2=token $3=name $4=payload_json $5=outfile
+  local resp st
+  resp=$(curl -s --max-time 120 -X POST "$1/jobs" -H "Content-Type: application/json" \
+         -H "X-Token: $2" -d "$4")
+  echo "$resp" > "$5"
+  st=$(echo "$resp" | python3 -c "import json,sys;print(json.load(sys.stdin).get('status','parse-err'))" 2>/dev/null || echo curl-fail)
+  SUMMARY="$SUMMARY $3:$st"
+}
+T101=$(cut -d= -f2 "$BASE/.secrets/worker-token-101")
+T102=$(cut -d= -f2 "$BASE/.secrets/worker-token-102" 2>/dev/null)
+W101="http://192.168.77.11:8080"
+W102="http://192.168.77.12:8080"
+
+# —— 101 python 任务 ——
 for task in "$BASE"/scripts/tasks/*.py; do
   name=$(basename "$task" .py)
   script=$(cat "$task")
   payload=$(python3 - "$name" "$script" << 'PY'
 import json, sys
 name, script = sys.argv[1], sys.argv[2]
-# 无副作用任务：不用幂等键，保证当天源修复后可重试
 print(json.dumps({"cmd": "python3", "args": ["-c", script], "timeout": 60,
                   "data_class": "public"}))
 PY
 )
-  resp=$(curl -s --max-time 90 -X POST "$W" -H "Content-Type: application/json" \
-         -H "X-Token: $TOKEN" -d "$payload")
-  echo "$resp" > "$RES/$name.json"
-  st=$(echo "$resp" | python3 -c "import json,sys;print(json.load(sys.stdin).get('status','parse-err'))" 2>/dev/null || echo curl-fail)
-  SUMMARY="$SUMMARY $name:$st"
+  submit "$W101" "$T101" "$name" "$payload" "$RES/$name.json"
+done
+
+# —— 102 node/浏览器任务 ——
+for task in "$BASE"/scripts/tasks/102/*.js; do
+  [ -e "$task" ] || continue
+  name=$(basename "$task" .js)
+  [ -n "$T102" ] || { SUMMARY="$SUMMARY $name:no-token"; continue; }
+  script=$(cat "$task")
+  payload=$(python3 - "$name" "$script" << 'PY'
+import json, sys
+name, script = sys.argv[1], sys.argv[2]
+print(json.dumps({"cmd": "node", "args": ["-e", script], "timeout": 90,
+                  "data_class": "public"}))
+PY
+)
+  submit "$W102" "$T102" "102-$name" "$payload" "$RES/102-$name.json"
 done
 
 # 生成摘要（从结果抽取关键字段）
