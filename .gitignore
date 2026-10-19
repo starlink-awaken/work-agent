@@ -25,3 +25,5 @@ reports/*
 !reports/CATALOG.md
 !reports/source-catalog.json
 !reports/UM870_AUDIT.md
+# Local task briefs, reviews and progress only.
+.superpowers/sdd/

@@ -2,6 +2,8 @@
 
 本目录保存MBP dotfiles隔离工作树的N1审阅产物。源仓基线为`f1e22939987ce92de585748f8b0349e1497fb455`；实际实现位于MBP `~/dotfiles-ops-worktrees/fleet-hardening-20261019`，仅watch、metrics与共享helper三文件。候选内容摘要和剩余门槛见`candidate-manifest.json`。
 
+2026-10-20补充：N2独立审阅发现N1沿用的SSH解析器可能忽略通配Host、Match、Include及解析失败中的代理规则，导致绕过路由审阅而尝试直连。N1冻结产物保留作历史证据，禁止据此切换生产；后续修复及动作门禁单独记录在[N2候选](n2/README.md)。历史离线验收未覆盖这些配置情形。
+
 ## 已验证范围
 
 - 默认plan零连接、零legacy缓存写入；显式`--collect`才执行受限SSH。

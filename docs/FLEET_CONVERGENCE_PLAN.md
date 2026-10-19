@@ -90,9 +90,11 @@ legacy格式精确为：`fleet-states: id|up/down`；`fleet-metrics: id|ok|cpu|m
 
 **N3，接被动展示**：work-agent只消费MBP旧缓存与已有Studio私有健康回执，显式join `mac-mini→mini`、标source和age；不写旧缓存，不新增dispatcher/Writer/另一份周期探测。接线后对比旧consumer分母与维护/休眠分类，解决“所有机器叫云机”的展示口径。
 
+N3原生三读者的[实施合同](FLEET_CACHE_READER_PLAN.md)已按固定源码核对：dashboard、inventory和SwiftBar的完整入口都有独立在线动作，必须在加载配置与在线动作前分流纯缓存renderer。合同已按实际writer sidecar字段、摘要配对、独立TTL和缺数非0固定，尚未实施。
+
 **N4，最后按明确目标切换**：先部署已审阅pin和reader兼容，再更新writer/配置，最后切换cron固定路径。每次只动MBP一个调度点；保留旧脚本/cron快照与legacy缓存。mini旧iCloud安装入口另列后续迁移，不偷偷一起改。
 
-本轮只完成N0的事实输入与N1局部草稿，未进入部署阶段。完整运行验收需要后续明确的目标动作；不能把语法通过或可应用diff当作部署完成。
+当前已完成N0事实输入、N1历史候选与N2动作门禁离线实施/独立复审；N3读者合同已准备，尚未接线，未进入N4部署阶段。完整运行验收需要后续明确的目标动作；不能把语法通过或可应用diff当作部署完成。
 
 ## 6. 可自动检查的验收合同
 

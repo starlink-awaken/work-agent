@@ -69,3 +69,5 @@ Docker Desktop已经正常运行，daemon可读；使用迁移后的原Docker.ra
 后续复查发现Desktop进程仍在、info/镜像/卷清单可读，但`docker desktop status`报stopped，Docker.raw无打开者。核实没有DOCKER_HOST/DOCKER_CONTEXT等环境覆盖，desktop-linux为本地Unix socket；backend日志明确记录`idle mode activated`。这是空闲资源节约模式，不能把缓存清单可读单独当作VM正在运行，也不能把此时无盘句柄直接当迁移失败。
 
 执行只读`docker --context desktop-linux system df`后正常唤醒，返回11镜像/0容器/1卷/0构建缓存；Desktop状态回到running，lsof确认虚拟化进程以6u打开新路径Docker.raw。`docker desktop start`在空闲时只回答already running，不能单独用于验收唤醒。保留既有空闲策略，未关闭节约模式、创建容器或运行镜像；本次不替代整机重启后的挂载验收。
+
+2026-10-20再次复查：目标仍为Mac-mini，Desktop running；system df仍为11镜像、0容器、1卷，实际数据盘句柄仍指向新路径。私有回执位于`reports/local/2026-10-20/docker-mini-recheck/`。此次仅核元数据与句柄，没有启动容器、清理数据或验证整机重启。

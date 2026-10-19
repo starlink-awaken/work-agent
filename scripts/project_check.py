@@ -90,22 +90,34 @@ def check_native_drafts(root: Path, pool: dict, local_materials: bool) -> None:
                     require(hashlib.sha256(block).hexdigest() == candidate['definition_sha256'])
 
 
-def check_native_patch(root: Path) -> None:
-    """Inspect the three complete candidate file replacements; never applies them."""
+def check_native_patch(root: Path, stage: str = 'N1') -> None:
+    """Reconstruct frozen complete-file candidates without applying or running them."""
     directory = root / 'ops/native-fleet'
+    names = ['fleet-watch.sh', 'fleet-metrics.sh', 'fleet_native.py']
+    schema = 'work-agent.native-fleet-candidate/v1'
+    if stage == 'N2':
+        directory /= 'n2'
+        names.append('fleet-cmd.sh')
+        schema = 'work-agent.native-fleet-candidate/v2'
+    elif stage != 'N1':
+        raise ValueError('unsupported native candidate stage')
     data = json.loads((directory / 'candidate-manifest.json').read_text())
     patch = (directory / 'candidate.patch').read_bytes()
-    expected = {'sharedconf/ClashConfig/scripts/' + name
-                for name in ('fleet-watch.sh', 'fleet-metrics.sh', 'fleet_native.py')}
-    if (data['schema'] != 'work-agent.native-fleet-candidate/v1'
+    expected = {'sharedconf/ClashConfig/scripts/' + name for name in names}
+    if (data['schema'] != schema
             or data['status'] != 'OFFLINE_VERIFIED_NOT_DEPLOYED'
             or data['deployment_enabled'] is not False
+            or data['source_base_sha'] != 'f1e22939987ce92de585748f8b0349e1497fb455'
             or hashlib.sha256(patch).hexdigest() != data['patch_sha256']
-            or len(data['files']) != 3 or {f['path'] for f in data['files']} != expected):
+            or len(data['files']) != len(expected) or {f['path'] for f in data['files']} != expected):
         raise ValueError('invalid native candidate manifest')
+    if stage == 'N2' and (data['stage'] != 'N2'
+                          or data['policy_schema'] != 'native-fleet.policy/v2'
+                          or data['independent_review'] != 'APPROVED'):
+        raise ValueError('native action gates require completed offline review')
     sections = re.split(r'^diff --git ', patch.decode(), flags=re.MULTILINE)[1:]
-    if len(sections) != 3:
-        raise ValueError('expected three native file sections')
+    if len(sections) != len(expected):
+        raise ValueError('native candidate file section count differs')
     file_metadata = {item['path']: item for item in data['files']}
     reconstructed = {}
     for section in sections:
@@ -206,6 +218,9 @@ def check(root: Path, local_materials: bool = False) -> list[str]:
         'docs/FLEET_COMPATIBILITY_REVIEW.md', 'docs/CLOUD_OPERATIONS.md',
         'docs/AUTHORITY_SOURCE_REVIEW.md', 'ops/native-fleet/README.md',
         'ops/native-fleet/candidate.patch', 'ops/native-fleet/candidate-manifest.json',
+        'ops/native-fleet/n2/README.md', 'ops/native-fleet/n2/candidate.patch',
+        'ops/native-fleet/n2/candidate-manifest.json',
+        'docs/FLEET_CACHE_READER_PLAN.md',
     ]
     for name in required:
         if not (root / name).is_file():
@@ -236,6 +251,7 @@ def check(root: Path, local_materials: bool = False) -> list[str]:
         errors.append('native task drafts differ from source or preparation boundaries')
     try:
         check_native_patch(root)
+        check_native_patch(root, 'N2')
     except (KeyError, TypeError, ValueError, OSError, SyntaxError):
         errors.append('native fleet candidate patch or preparation boundary invalid')
     for name in ('acceptance_catalog.py', 'ops_digest.py'):
