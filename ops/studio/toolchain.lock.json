@@ -23,5 +23,15 @@
     "claude-code": "2.1.303",
     "opencode-ai": "1.19.3"
   },
-  "cli_account_auth": "not copied from other hosts; repository uses its own Studio deploy key"
+  "cli_account_auth": "not copied from other hosts; repository uses its own Studio deploy key",
+  "lmstudio": {
+    "version": "0.4.26+4",
+    "install_path": "/Applications/LM Studio.app",
+    "codesign_verified": true,
+    "runtimes_selected": {
+      "gguf": "llama.cpp-mac-arm64-apple-metal-advsimd@2.60.0",
+      "mlx": "mlx-llm-mac-arm64-apple-metal-nax-advsimd@1.13.1"
+    },
+    "prior_user_app_copy": "preserved outside Applications in private staging-app-backups"
+  }
 }

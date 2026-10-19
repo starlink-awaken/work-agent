@@ -44,5 +44,12 @@
       "priority": 1,
       "role": "external library; individual model acceptance required"
     }
-  ]
+  ],
+  "applications": {
+    "lmstudio": {
+      "install_path": "/Applications/LM Studio.app",
+      "model_dir": "/Volumes/SHAREDMODEL/lmstudio",
+      "cli_relative_to_home": ".local/bin/lms"
+    }
+  }
 }

@@ -9,7 +9,7 @@
 - 物理后端：oMLX 0.6.4仅监听127.0.0.1:18080；已有本地27B模型15文件逐项SHA相符，7项合成检查通过。不代表真实业务质量或正式生产路由。
 - 备份：Studio白名单配置已复制到mini并做隔离目录恢复；没有全机或异地恢复完成声明，不配置自动清理。
 - GitHub：私有原仓分支、草稿PR #1、B0–B6 Issues #2–#8。以GitHub精确head的CI和运行pin回执为准。
-- 存储：4TB盘与扩展坞最终优先给Studio；2TB Lex留mini、1TB暂留mini。依赖与切换条件见docs/STORAGE_LAYOUT.md；尚未移动、卸载或修改原应用路径。
+- 存储：4TB盘与扩展坞已正常推出并接到Studio，UUID与读写检查通过；mini的1TB盘保留82.67GB/1277文件且逐项SHA匹配，两个应用路径已切换并验证。2TB Lex留mini。详见docs/STORAGE_LAYOUT.md。
 - 边界：未切换生产唯一Writer、未改HA或单位网络。云端CLI账户未跨机复制，系统更新重启及oMLX图形App的Gatekeeper放行未代替用户执行。
 
-下一步：按B0对齐原生运行权威；确定首个真实Golden Slice；完成磁盘消费者迁移准备后再通知用户进入物理切换窗口。
+下一步：按B0对齐原生运行权威；确定首个真实Golden Slice；磁盘迁移已完成；按B3继续模型质量/容量与正式受管准入。

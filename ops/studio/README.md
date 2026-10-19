@@ -5,7 +5,7 @@
 ## 已安装与配置
 
 - Apple CLT、Homebrew 7.0.9、uv 0.12.23、Python 3.12.15、Node 24.22.0 LTS、Git、gh、jq、ripgrep、tmux、现代rsync、shellcheck、Poppler、Pandoc、Bun。
-- Chrome、iTerm、VS Code与中文/Python/Ruff/Remote SSH扩展、LM Studio、oMLX 0.6.4、Tailscale 1.104.1。
+- Chrome、iTerm、VS Code与中文/Python/Ruff/Remote SSH扩展、LM Studio（标准`/Applications`位置，已初始化）、oMLX 0.6.4、Tailscale 1.104.1。
 - Codex 0.163.0、Claude Code 2.1.303、OpenCode 1.19.3。账户认证未从其他主机复制；仓库使用专用deploy key，读写权限仅本仓。
 - 防火墙与隐身模式开启，FileVault/SIP/Gatekeeper保留；AC防休眠、断电自动恢复、上海时区。macOS 27.0.1更新需要重启，尚未执行。
 - 依赖精确锁见`requirements.lock`，软件来源/校验见`toolchain.lock.json`；运行事实另见交付回执。
@@ -25,9 +25,11 @@ Tailscale已登录并通过SSH核验。用户LaunchAgents依赖用户登录；Fi
 
 ## 模型与使用
 
+oMLX同时扫描内置模型目录和外盘`/Volumes/SHAREDMODEL/lmstudio`，内置目录优先，同名默认模型保持原副本。外盘现发现41个模型条目；LM Studio索引52个本地条目，格式支持分别验收。
+
 已有库的`Qwen3.6-27B-MLX-4bit`复制到Studio内置盘：15文件/16.08GB，逐文件散列与源一致。目录名不代表已验证的上游版本，原始revision尚未建立。默认16K上下文、4K最大输出，关闭远程代码信任、自动模型回退和图形App自启服务；小型0.6B模型隐藏。
 
-浏览器打开`http://127.0.0.1:18080/admin`，桌面有“Studio模型管理”快捷方式。7项合成检查包含模型目录、算术、中文、JSON、未知模型拒绝、SSE和双并发；尚无真实业务质量、长期稳定性、能耗/P95或生产网关准入验收。
+浏览器打开`http://127.0.0.1:18080/admin`，桌面有“Studio模型管理”快捷方式。内置27B与外盘Ornith 9B各通过7项合成检查，包含模型目录、算术、中文、JSON、未知模型拒绝、SSE和双并发；尚无真实业务质量、长期稳定性、能耗/P95或生产网关准入验收。
 
 oMLX应用包的代码完整性校验通过，但Apple公证未建立，spctl拒绝图形App可用签名；未关闭Gatekeeper或删除隔离属性。实际运行并验证的是包内原生CLI，不声称图形App首次打开已通过。
 
@@ -46,7 +48,7 @@ oMLX应用包的代码完整性校验通过，但Apple公证未建立，spctl拒
 
 辅助Python安装脚本要求Python 3.12；mini系统Python 3.9不用于执行安装助手，需使用`uv run --python 3.12 --no-project python <脚本>`。
 
-`bootstrap-system.sh`和`install-system-apps.sh`已由用户在本机管理员认证后执行；无需重复执行。`bootstrap-user.py`增量加载PATH；`configure-omlx.py`只管理审阅字段，备份原值。`install-monitor.py --replace`会保留旧plist并更新pin；`install-backend.py --engine omlx --model-name Qwen3.6-27B-MLX-4bit --replace`只在后端配置需要变更时执行。不要无故重启已加载模型。
+`bootstrap-system.sh`和`install-system-apps.sh`已由用户在本机管理员认证后执行；无需重复执行。`bootstrap-user.py`增量加载PATH；`configure-omlx.py`只管理审阅字段，备份原值。`install-monitor.py --replace`会保留旧plist并更新pin；`install-backend.py --engine omlx --model-name Qwen3.6-27B-MLX-4bit --extra-model-dir /Volumes/SHAREDMODEL/lmstudio --replace`只在后端配置需要变更时执行。重新配置`configure-omlx.py`时同样传`--extra-model-dir /Volumes/SHAREDMODEL/lmstudio`；目录缺失会拒绝变更。不要无故重启已加载模型。
 
 ## 备份与恢复
 
@@ -54,4 +56,4 @@ Studio配置快照是追加副本。mini的`com.local.work-agent.studio-pull-bac
 
 系统变更前原值在`Library/Application Support/WorkAgent/backups/`，恢复时逐项核对，不做全局reset。Shell备份为`.zprofile.pre-work-agent`/`.zshrc.pre-work-agent`。暂停本仓服务可用`launchctl bootout gui/$(id -u)/<完整Label>`，保留plist和日志；代理停用前先恢复系统与终端代理，否则联网会受影响。模型生产回退由原生omlxc/AetherForge治理流程处理。
 
-外置盘与扩展坞迁移见[存储计划](../../docs/STORAGE_LAYOUT.md)，目前未拔线或改mini资源路径。
+外置盘与扩展坞迁移见[存储计划](../../docs/STORAGE_LAYOUT.md)，已完成实际迁移、mini路径切换及接盘后的功能检查。
