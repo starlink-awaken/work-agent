@@ -31,3 +31,4 @@
 - 手动collector已修复路由失败关闭并通过独立复审；原全局Include不执行，另用已核字面数据文件实际盘点10成功/12跳过/1个gcp超时，bwg2仍零尝试待审。未装新周期，原配置保留。
 
 - N4-A/B已形成完整九文件候选并在MBP独立目录实际准备为STAGED_INACTIVE；root独立复核代码/策略/依赖及旧入口。三计划零连接、三cache-only因缺sidecar返回UNKNOWN/2；未切换cron或启用普通入口，N4-C/D继续，见docs/NATIVE_FLEET_RELEASE_PLAN.md。
+- N4-C1固定启动器已完成独立非活跃安装与root现场读回：新release b320、直接Cellar绑定venv，3plan通过、3cache均UNKNOWN/2、双false采集拒绝已验。两个准备标记仍false，原cron/global入口未改；通知/端口迁移与实际周期、恢复仍pending，61候选状态不变。

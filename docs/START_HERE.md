@@ -20,7 +20,7 @@
 10. [主线来源复核](AUTHORITY_SOURCE_REVIEW.md)、[首批准入草案](NATIVE_TASK_ADMISSION.md)及[云维护批次](CLOUD_OPERATIONS.md)：当前Plan/ADR证据、三项具体输入和云端待核身份/费用。
 11. [N2动作门禁候选](../ops/native-fleet/n2/README.md)、[N3离线候选](../ops/native-fleet/n3/README.md)及[读者合同](FLEET_CACHE_READER_PLAN.md)：离线实施、实际切换和活跃入口分开记录；历史N1不能单独用于部署。
 
-12. [N4完整版本候选](../ops/native-fleet/n4/README.md)、[固定启动器源码候选](../ops/native-fleet/launch/README.md)与[安装切换计划](NATIVE_FLEET_RELEASE_PLAN.md)：非活跃准备、启动依赖和真实周期切换分别验收。
+12. [N4完整版本候选](../ops/native-fleet/n4/README.md)、[固定启动器与验收边界](../ops/native-fleet/launch/README.md)及[安装切换计划](NATIVE_FLEET_RELEASE_PLAN.md)：非活跃准备、启动依赖和真实周期切换分别验收。
 
 ## 项目归属
 

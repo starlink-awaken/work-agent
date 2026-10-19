@@ -47,7 +47,7 @@ root另行只读复核了九代码SHA/模式、14项策略矩阵、17份依赖SH
 
 N2原wrapper仍选择全局Python，本次计划命令由新venv绝对Python直接执行；普通N3入口没有运行。后续C/D仍需固定真实启动方式、通知/端口迁移、并发窗口、真实调度与恢复验收；现有周期和live入口未切换，mini旧链未改。
 
-## N4-C1固定启动器源码候选
+## N4-C1固定启动器与非活跃安装
 
 新增[固定启动器](../ops/native-fleet/launch/README.md)，源码SHA为`55f4df32d7c6de1526669c1ce6c217dc9db8642453cf725796e2fa2dee671cba`。八个固定模式仅提供三个plan、三个cache读者和两个受准备标记限制的collect入口；没有任意参数透传或command执行。当前两个准备标记必须为false，collect在child前拒绝。
 
@@ -55,4 +55,14 @@ N2原wrapper仍选择全局Python，本次计划命令由新venv绝对Python直�
 
 离线候选经过实施、两轮定点修正及独立复审，Spec/Quality均APPROVED。最终修正的56项定点合成中，52负例零child、4正常正例通过；此前94项接口/绑定检查与208项首次修正检查分别保留原源码版本证据，未将它们当作最终源码全量重跑。Ruff、Python3.9 AST及仓库检查通过。合成宿主/运行时/child替换均已披露，不能替代真实MBP验证。
 
-本节仅记录源码候选：新启动器尚未安装；下一步在MBP新增私有固定版本目录、相邻冻结manifest副本与两个false的launch配置，再实际验收plan/cache及collect拒绝。既有A/B非活跃release、runtime、cron和live入口保持原状；N4-C/D的通知、端口、唯一writer、真实周期与恢复仍待完成。
+2026-10-20 02:28 CST，MBP已安装新的独立非活跃版本，状态`INSTALLED_INACTIVE_ACCEPTED`，两个准备标记均false，SSH配置字段均null。新release-id为`b3200edc3b50bdd2452cf2f0ce83e78f30e4e28439a59ede64ccdab207bd06dc`，source HEAD为`f715701192ef292bd88a8d382ea308fc7e7b310d`；代码manifest仍为同一6a60版本。新venv的三个Python链接直接绑定固定Cellar，cfg home同样固定，17份纯Python依赖从已核旧runtime复制；未下载、编译或安装pip。原A/B版本a527及其runtime保留。
+
+两次此前预检分别因旧venv使用opt中间链接、Cellar父目录组可写而拒绝，均未创建版本目录。随后只将MBP `/opt/homebrew/Cellar` 自775收紧为755，保留owner501写权限，没有递归改权限或修改软件文件；原权限与回退记录存MBP受限目录。此项属于机器权限基线；后续若重新引入组/他人写，或路径、所有者等不再满足校验，启动器会拒绝。
+
+安装目录内README是source f715的冻结快照，SHA为`9f232d3af72f4d6db2c683ddf3dbeb4070f87da2f8aad71e746ceb345aba4b6b`；本仓公共README随后仅更新状态入口。启动器源码SHA仍为55f4，未改写已安装快照或用最新导读摘要替代原验收记录。
+
+新私有单参数入口实际执行3plan均退出0：watch/metrics各14项、9待动作5跳过，cmd14跳过；3cache均退出2/UNKNOWN，原reasons sidecar缺失保持原样。两collect模式实际INACTIVE/2，三个wrapper参数负例ARGUMENTS/2；没有执行真实collect，且未做OS进程跟踪。动态执行回执与静态安装manifest分别存储，没有用新结果覆盖准备凭据。
+
+安装过程九类旧基线前后摘要全部相等，包括cron、五链接、live策略、六旧脚本及三个缺失helper的状态、四cache、原release/runtime、current与解释器。root另行SSH核验38个launcher文件（含最终receipt）、九代码、17依赖、新cfg及直接链接，并对照实际日志计数、原cron/入口/策略/source。最终receipt SHA为`7d06fbf4464c367c8328f923b9ee1f4cb597250cd12919093e0e336efad5685d`，独立读回通过；白名单回执追加在`reports/local/native-fleet-launch/`。
+
+当前固定入口只存在于MBP私有版本目录，未切换全局bin、cron或SwiftBar。N4-C/D的通知、端口、唯一writer、真实周期与恢复仍待完成；mini旧链未改，cache UNKNOWN不代表健康通过。

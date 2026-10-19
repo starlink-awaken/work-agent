@@ -1,6 +1,6 @@
-# N4-C1 固定启动器（未安装、未激活）
+# N4-C1 固定启动器
 
-这是单次启动原生 helper 的准备代码。无参数或单独 `--help` 只打印帮助并返回0，不读取文件。唯一调用格式：
+这是单次启动原生 helper 的源码；MBP非活跃安装的实际回执见[安装切换计划](../../../docs/NATIVE_FLEET_RELEASE_PLAN.md)，当前周期入口尚未切换。无参数或单独 `--help` 只打印帮助并返回0，不读取文件。唯一调用格式：
 
 ```text
 python3 native_fleet_launch.py --manifest /absolute/private/launch.json <mode>
@@ -45,4 +45,4 @@ runtime 目录形状固定：根目录恰为 `.gitignore`、`bin`、`include`、
 
 所有模式直接用同一固定venv的 `python -I -B`，保留已有SSH认证环境，不打印env：plan/collect运行固定 fleet_native.py，显式 policy、SSH data、known_hosts、state_root、`/usr/bin/ssh`、timeout15。plan只 lstat 确认 manifest 父目录 `absent-ssh-config`、`absent-known-hosts` 不存在，不读取SSH data；native plan本身无SSH/写入。cache直接运行固定 fleet_view.py `--format`、四固定cache路径与policy；inventory另固定追加 `--inventory-yaml <同一已pin policy>` 以保留登记元数据，不运行 shell/SwiftBar/API入口。无shell、stdin DEVNULL，不增加整批超时，不落日志/缓存或安装timer；collect的原生helper可能写其授权state。启动器错误仅短原因码/exit2；child exit原样保留，signal返回128+signal。
 
-合成验证只能证明门禁及command builder；真实MBP runtime、私有policy、部署与切换另行验收。
+合成验证只能证明门禁及command builder；实际MBP runtime、私有policy和非活跃入口已单独验收，不能将其视为真实周期切换或生产准入。
