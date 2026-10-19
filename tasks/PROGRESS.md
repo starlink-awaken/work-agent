@@ -74,3 +74,15 @@
 | README.md | 仓库导航 + 网络地图 + 红线速记 | — |
 
 新增决策依据：跨域通道形态、主调度形态、第三副本去向 → 全部等 USER-ACTIONS #5-#10 登记（见 ROADMAP.md「决策待定」）
+
+## 🚀 第五轮：真实负载 + 沙盒加固（2026-10-19 深夜，A→C→B→D）
+
+| 项 | 结果 | 验证 |
+|---|---|---|
+| C worker v0.2.1 沙盒 | prlimit(cpu60s/nproc256/fsize64M/nofile4096; AS参数化) + 每任务隔离tmp/HOME + 最小env + jsonl账本 | 2GB分配→MemoryError；env仅4项无token；fork炸弹类任务受CPU限 |
+| A 每日真实闭环 | launchd 08:00 → worker 执行 fx+weather(公开源) → 归档~/Results → 推摘要 | 全绿：`fx:succeeded weather:succeeded :: USD/CNY 6.69274 \| 上海 24.5°C 阴` |
+| D-1 102 browser-worker | node白名单 + WORKER_HOME/NODE_PATH + cgroup MemoryMax=6G(绕开RLIMIT_AS对Chromium的坑) | 经协议跑 Playwright：`pw: Example Domain` |
+| D-2 还原演练提醒 | monitor 检查 90 天标记 | ALL_OK |
+| B 交接包 v5 | 01追加现状 + 09-MACHINE-STATE v2 重写 + 05 横幅 | — |
+
+调试实录（避免复发）：preexec_fn 多线程 fork 死锁→prlimit 外部包裹；prlimit 不认 M 后缀→字节；threading.Lock 不可重入自死锁(_ledger)→去内层锁；RLIMIT_AS 杀 Chromium→cgroup MemoryMax；幂等键重放假象→重启 worker 清缓存

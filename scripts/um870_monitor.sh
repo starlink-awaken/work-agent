@@ -16,9 +16,14 @@ DOWN=$(curl -sk --max-time 8 -H "$H" "$API/nodes/exec-host-01/qemu" | python3 -c
 # 3. 备份 48h 内有新文件
 NEW=$(find "$HOME/Backups/um870-dump" -name "*.vma.zst" -mtime -2 2>/dev/null | wc -l | tr -d ' ')
 [ "$NEW" -eq 0 ] && ISSUES="$ISSUES backup-stale;"
+DRILL="$HOME/.localbrain-last-restore"
+[ -f "$DRILL" ] || touch -d "2026-10-17" "$DRILL"
+[ -n "$(find "$DRILL" -mtime +90 2>/dev/null)" ] && ISSUES="$ISSUES restore-drill-overdue;"
 # 4. worker 健康
-CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 http://192.168.77.11:8080/docs)
-[ "$CODE" != "200" ] && ISSUES="$ISSUES worker-down;"
+CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 http://192.168.77.11:8080/health)
+[ "$CODE" != "200" ] && ISSUES="$ISSUES worker101-down;"
+CODE2=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 http://192.168.77.12:8080/health)
+[ "$CODE2" != "200" ] && ISSUES="$ISSUES worker102-down;"
 echo "$(date '+%F %T') issues=[$ISSUES]" >> /tmp/localbrain-monitor.log
 if [ -n "$ISSUES" ]; then
   osascript -e "display notification \"$ISSUES\" with title \"UM870 巡检告警\" sound name \"Basso\"" 2>/dev/null; ~/Project/work-agent/scripts/push_alert.sh "UM870巡检告警" "$ISSUES"

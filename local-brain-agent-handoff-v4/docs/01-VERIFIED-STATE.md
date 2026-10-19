@@ -76,3 +76,23 @@ ip -br addr; ip route
 ```
 
 严禁用 `wipefs`、`mkfs`、`lvcreate`、`lvremove` 或磁盘 GUI 清除来完成只读复核。
+
+---
+
+# 6. 2026-10-19 现状追加（ Infrastructure Agent 实测，证据在 work-agent 仓库）
+
+## 执行面（单位实验网）
+- VM 101 `vm-code-01`：Debian 13.7 / 6C12G / 64G thin / 192.168.77.11 / worker.service v0.2.1（lb-task/0.1，白名单+token+prlimit沙盒+jsonl账本）/ python3.13+Node22+git+guest-agent / NTP客户端
+- VM 102 `vm-browser-01`：Debian 13.7 / 4C8G / 48G thin / 192.168.77.12 / worker(node白名单, Playwright+Chromium 可用) / guest-agent
+- 安全：PVE root SSH 仅密钥(prohibit-password已验证)；cluster.fw(DROP,白名单77.0/24,VM管理面封禁)；VM级firewall=1各自放行22/icmp(/8080)；API Token agent@pve!localbrain(privsep,PVEVMAdmin+PVEDatastoreUser)；2FA(TOTP)配置入口已交用户
+- 网络：出口暂为 MBP NAT(临时,pf en10)；vmbr1 10.77.0.1/24 预建+MASQUERADE 未启用；VM→PVE管理面已封禁(验证000)
+- 运维：备份任务每日21:00(keep-last=3)+rsync异机(每日09:00)+宿主配置快照；巡检每日09:30(存储/VM/备份新鲜度/双worker/演练90天)；VM自动安全补丁；时区CST；宿主NTP→77.11(chrony链)
+
+## 推理面（MBP）
+- 已有栈[用户自建]：omlx-server :8000(OpenAI兼容,含whisper/bge-reranker/Qwen3.5等)、ollama :11434(embeddinggemma-2/muse-glimmer-30b/gemma4-31b-mlx)、LM Studio 0.4.26、:4000疑似网关 —— 不重复建设
+
+## 协议与调度
+- lb-task/0.1 落地(见 work-agent/docs/TASK-PROTOCOL.md)；MBP launchd 08:00 每日真实任务(fx+weather已验证成功,结果归档~/Results/localbrain/)
+
+## 未证实/待办
+- 2FA未完成用户扫码；push-url未配置；360 P1未到货(宿主无法打补丁、NTP借道)；五台mini未接入；家庭/VPS未登记；vmbr1未迁移(跑不可信代码前必须)

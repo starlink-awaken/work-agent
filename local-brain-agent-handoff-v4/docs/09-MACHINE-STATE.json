@@ -1,59 +1,33 @@
 {
-  "schema": "local-brain-handoff-status-v1",
-  "as_of": "2026-10-16",
+  "schema": "local-brain-handoff-status-v2",
+  "as_of": "2026-10-19",
   "host": "exec-host-01",
   "facts": {
-    "proxmox_version": "9.2.0",
-    "manager_version": "9.2.2",
+    "proxmox_version": "9.2.2",
     "kernel": "7.0.2-6-pve",
     "cpu": "AMD Ryzen 7 8745H 8C16T",
-    "memory_linux_visible_gib_approx": 29,
-    "management_address": "192.168.77.10/24",
-    "configured_default_gateway": "192.168.77.1",
-    "gateway_verified_online": false,
-    "wireless_chip": "MediaTek MT7902 14c3:7902",
-    "wireless_driver_bound": false,
+    "memory_visible_gib": 29,
+    "management": {"ip": "192.168.77.10/24", "gateway": "192.168.77.1(未上线)", "ntp": "192.168.77.11(经VM101 chrony, 已同步)"},
+    "firewall": {"enabled": true, "policy_in": "DROP", "allows": "77.0/24→22/8006/3128/icmp", "vm_mgmt_plane": "blocked(sandboxvms ipset)"},
+    "ssh": {"root": "prohibit-password(已验证)", "key": "ed25519 um870 + MBP", "api_token": "agent@pve!localbrain(privsep)"},
     "storages": [
-      {
-        "id": "local",
-        "kind": "directory",
-        "physical": "Kingston 1TB",
-        "status": "active"
-      },
-      {
-        "id": "local-lvm",
-        "kind": "lvmthin",
-        "size_gib": 256,
-        "physical": "Kingston 1TB",
-        "status": "active"
-      },
-      {
-        "id": "backup-staging",
-        "kind": "directory ext4",
-        "lv": "/dev/pve/backup-staging",
-        "size_gib": 400,
-        "physical": "Kingston 1TB",
-        "status": "active"
-      },
-      {
-        "id": "vm-fast",
-        "kind": "lvmthin",
-        "thin_size_tib_approx": 1.83,
-        "physical": "Lexar THOR PRO 2TB",
-        "status": "active"
-      }
+      {"id": "local", "status": "active"},
+      {"id": "local-lvm", "status": "active", "data_pct": 0},
+      {"id": "backup-staging", "status": "active", "content": "VM备份x3基线+宿主配置快照"},
+      {"id": "vm-fast", "status": "active", "data_pct": 0}
     ],
-    "pve_vg_free_gib_approx": 190
+    "vms": [
+      {"vmid": 101, "name": "vm-code-01", "os": "Debian 13.7", "specs": "6C/12G/64G", "ip": "192.168.77.11", "services": ["worker(lb-task/0.1, prlimit沙盒)", "chrony(NTP for LAN)"], "tools": ["python3.13", "node22", "git", "guest-agent"]},
+      {"vmid": 102, "name": "vm-browser-01", "os": "Debian 13.7", "specs": "4C/8G/48G", "ip": "192.168.77.12", "services": ["browser-worker(node白名单)"], "tools": ["Playwright+Chromium", "git", "node22", "guest-agent"]}
+    ],
+    "network_bridge": {"vmbr0": "管理/LAN 77.0/24", "vmbr1": "10.77.0.1/24 沙盒预建(MASQUERADE就绪,未迁移)"},
+    "backup": {"pve_job": "每日21:00 keep-last=3", "offsite": "MBP rsync 每日09:00 + 宿主配置快照", "restore_drill": "2026-10-17 通过(VMID199)"},
+    "monitoring": "MBP launchd 09:30 巡检(存储/VM/备份/双worker/演练90天)",
+    "inference_mbp": "已有:omlx:8000+ollama:11434+LM Studio(:4000疑似网关),不重复建设",
+    "protocol": "lb-task/0.1 (docs/TASK-PROTOCOL.md)",
+    "daily_jobs": "MBP launchd 08:00 → worker101 (fx+weather 已验证)"
   },
-  "unverified": [
-    "existing_vm_list",
-    "debian_iso_uploaded",
-    "router_wisp_connected",
-    "unit_network_permission",
-    "mini_models_and_os",
-    "home_m4_controller_deployed",
-    "ha_api_access"
-  ],
-  "next_gate": "P0_readonly_verification",
+  "unverified": ["2FA用户扫码", "push-url配置", "360P1到货", "mini接入", "家庭设备登记", "VPS清单", "vmbr1迁移"],
+  "next_gate": "USER_ACTIONS (tasks/USER-ACTIONS.md)",
   "write_actions_allowed_by_this_document": false
 }

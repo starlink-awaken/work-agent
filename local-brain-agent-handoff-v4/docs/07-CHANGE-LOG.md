@@ -131,3 +131,17 @@
   /health 200；采集 JSON 2535B 落盘
 风险：worker 仍明文 8080（LAN 可接受，对外前必须 HTTPS+vmbr1）
 下一步：等 USER-ACTIONS 实物/登记 → P4 bot 试点 / P5 跨域设计
+
+---
+日期时间 / 时区：2026-10-19 18:45 (+08:00)
+执行者：Infrastructure Agent
+批准：「可以」（A真实负载+C沙盒+B交接刷新+D小项）
+实际执行：worker v0.2.1（prlimit沙盒+账本+WORKER_HOME）；102 browser-worker(node白名单,Playwright入协议)；
+  MBP 每日08:00调度雏形(fx+weather真实闭环成功,归档+推送待key)；巡检加演练90天/双worker探针；
+  交接包刷新(01追加/09 v2/05横幅)
+验证：fx+weather 全绿；102 经协议 Playwright 打开 example.com 成功；101 AS 超限 MemoryError 拦截；
+  幂等/账本/健康探针全通过
+故障实录：preexec_fn fork死锁→prlimit；M后缀不识别→字节；Lock重入死锁→去内层；AS限杀Chromium→MemoryMax cgroup；
+  幂等键缓存旧失败→重启清键（三条已写回代码注释/账本）
+风险：worker HTTP 明文(LAN)；每日任务源为公开数据(无敏感性)
+下一步：等 USER-ACTIONS；bark key 到位后推送即全链路
