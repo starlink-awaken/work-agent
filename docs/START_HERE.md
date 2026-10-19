@@ -1,0 +1,23 @@
+# 织星落地筹备入口
+
+本轮目标：从 mbp 复制 `work-agent` 到 mini，整合五份织星资料、建立可维护的 GitHub 交付路径、识别缺口，形成可执行计划，并准备新 Mac Studio。
+
+## 阅读顺序
+
+1. [资料版本与权威](../materials/README.md)：先明确什么是设计、样例和真实部署。
+2. [现状与差距](2026-10-19-GAP-ANALYSIS.md)：含可复现的参考代码问题及需要现场核实的项目。
+3. [全面实施计划](../.omo/plans/2026-10-19-landing-plan.md)：B0–B6 顺序、交付物、验收、回退与停止条件。
+4. [Studio 配置说明](../ops/studio/README.md)：已授权范围、执行命令与系统认证步骤。
+5. [GitHub 维护约定](GITHUB_MAINTENANCE.md)：候选工作包、Issue、PR、CI 和部署回执的关系。
+6. [任务总表](../.omo/TASK_POOL.md) 与 [状态](../.omo/STATE.md)。
+
+## 项目归属
+
+| 位置 | 职责 | 本轮边界 |
+|---|---|---|
+| `work-agent` | 舰队运维、配置、筹备、来源索引 | 本轮编辑与 GitHub 管理对象 |
+| 既有 `Workspace/projects/omo` | 正式 Mesh/Broker、任务状态 | 先做版本与 owner 对账；后续在该仓治理流程中修复 |
+| `Workspace/projects/omlxc` / `aetherforge` | 物理推理管理 / 逻辑模型网关 | Studio 作为受管推理节点接入，不新增业务网关 |
+| `Project/home-agent` | Home Assistant 与家居集成 | 独立运行；本轮不改设备与自动化 |
+
+任何“用户已采纳”“服务已切换”“备份可恢复”都需要对应实物或运行证据。旧 ROADMAP/PROGRESS 中的历史百分比仅用于定位待核项。

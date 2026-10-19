@@ -1,3 +1,15 @@
 .secrets/
 local-brain-agent-handoff-v4.zip
 *.iso
+
+# 本地原件、候选包和运行证据；仅提交索引与审议结果
+materials/originals/
+materials/extracted/
+materials/derived/
+reports/local/
+preseed/.*.iso.*
+.omo-runtime/
+.venv/
+__pycache__/
+*.pyc
+.DS_Store

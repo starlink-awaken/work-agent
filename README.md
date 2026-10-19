@@ -1,5 +1,7 @@
 # work-agent · 本地智慧大脑 运维工作区
 
+> 本轮筹备入口：[织星资料整合、差距与全面落地计划](docs/START_HERE.md)。Studio 配置见 [ops/studio](ops/studio/README.md)；原单位实验网运维导航保留在下方。
+
 单位个人实验网（UM870/Proxmox）基础设施与执行环境的运维仓库。愿景总览见 `docs/ROADMAP.md`。
 
 ## 🚀 30 秒上手
