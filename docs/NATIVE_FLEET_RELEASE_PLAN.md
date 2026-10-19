@@ -46,3 +46,13 @@ live名单尚无v2 schema和逐动作授权。N2不能直接使用它执行。�
 root另行只读复核了九代码SHA/模式、14项策略矩阵、17份依赖SHA、release-id规范输入、原cron和五个入口链接、live策略摘要，均符合回执。私有安全摘要追加在`reports/local/native-fleet-stage/`，完整操作回执仅本地保留。
 
 N2原wrapper仍选择全局Python，本次计划命令由新venv绝对Python直接执行；普通N3入口没有运行。后续C/D仍需固定真实启动方式、通知/端口迁移、并发窗口、真实调度与恢复验收；现有周期和live入口未切换，mini旧链未改。
+
+## N4-C1固定启动器源码候选
+
+新增[固定启动器](../ops/native-fleet/launch/README.md)，源码SHA为`55f4df32d7c6de1526669c1ce6c217dc9db8642453cf725796e2fa2dee671cba`。八个固定模式仅提供三个plan、三个cache读者和两个受准备标记限制的collect入口；没有任意参数透传或command执行。当前两个准备标记必须为false，collect在child前拒绝。
+
+启动器核验既有release、九代码、私有策略、固定Cellar解释器、venv配置及17份PyYAML摘要；runtime四处目录只接受已在MBP只读确认的固定名称集合。额外启动配置、符号链接绕行与实际解释器解析不一致均拒绝。Cellar标准库、动态库和系统加载器仍为外部依赖，逐项稳定检查不等于抵御同UID持续并发改写的原子封印。
+
+离线候选经过实施、两轮定点修正及独立复审，Spec/Quality均APPROVED。最终修正的56项定点合成中，52负例零child、4正常正例通过；此前94项接口/绑定检查与208项首次修正检查分别保留原源码版本证据，未将它们当作最终源码全量重跑。Ruff、Python3.9 AST及仓库检查通过。合成宿主/运行时/child替换均已披露，不能替代真实MBP验证。
+
+本节仅记录源码候选：新启动器尚未安装；下一步在MBP新增私有固定版本目录、相邻冻结manifest副本与两个false的launch配置，再实际验收plan/cache及collect拒绝。既有A/B非活跃release、runtime、cron和live入口保持原状；N4-C/D的通知、端口、唯一writer、真实周期与恢复仍待完成。

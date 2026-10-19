@@ -436,6 +436,8 @@ def check(root: Path, local_materials: bool = False) -> list[str]:
         'ops/native-fleet/n2/README.md', 'ops/native-fleet/n2/candidate.patch',
         'ops/native-fleet/n2/candidate-manifest.json',
         'docs/FLEET_CACHE_READER_PLAN.md',
+        'ops/native-fleet/launch/native_fleet_launch.py',
+        'ops/native-fleet/launch/README.md',
     ]
     for name in required:
         if not (root / name).is_file():
@@ -476,6 +478,11 @@ def check(root: Path, local_materials: bool = False) -> list[str]:
             ast.parse((root / 'scripts' / name).read_text(), feature_version=(3, 9))
         except SyntaxError:
             errors.append(name + ': invalid Python 3.9 syntax')
+    try:
+        ast.parse((root / 'ops/native-fleet/launch/native_fleet_launch.py').read_text(),
+                  feature_version=(3, 9))
+    except SyntaxError:
+        errors.append('native fleet launcher: invalid Python 3.9 syntax')
     manifest = json.loads((root / 'materials/source-manifest.json').read_text())
     if len(manifest['sources']) != 5:
         errors.append('expected five original materials')
