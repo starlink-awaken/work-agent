@@ -63,3 +63,9 @@ Docker Desktop已经正常运行，daemon可读；使用迁移后的原Docker.ra
 如需回退，先正常退出mini Docker并确认数据盘无打开者，再明确目标恢复点。原配置指向已经移走的SharedModel盘，直接恢复旧配置会重现故障；只有原卷已在mini正确挂载或改用经过验证的数据副本后才恢复相应路径。回退前保留当前新盘，不删除它，也不覆盖Studio原盘。
 
 本次完成的是迁移、daemon恢复和既有数据目录元数据验收；未运行镜像业务测试、HA操作或新服务，没有commit/push。
+
+## 空闲休眠与唤醒复查
+
+后续复查发现Desktop进程仍在、info/镜像/卷清单可读，但`docker desktop status`报stopped，Docker.raw无打开者。核实没有DOCKER_HOST/DOCKER_CONTEXT等环境覆盖，desktop-linux为本地Unix socket；backend日志明确记录`idle mode activated`。这是空闲资源节约模式，不能把缓存清单可读单独当作VM正在运行，也不能把此时无盘句柄直接当迁移失败。
+
+执行只读`docker --context desktop-linux system df`后正常唤醒，返回11镜像/0容器/1卷/0构建缓存；Desktop状态回到running，lsof确认虚拟化进程以6u打开新路径Docker.raw。`docker desktop start`在空闲时只回答already running，不能单独用于验收唤醒。保留既有空闲策略，未关闭节约模式、创建容器或运行镜像；本次不替代整机重启后的挂载验收。
