@@ -4,6 +4,8 @@
 
 ## 已安装与配置
 
+日常软件、iTerm/Zsh、编辑器、Git及按需容器环境的后续补齐见[Studio工作站说明](../../docs/STUDIO_WORKSTATION.md)；声明式安装清单为`workstation.Brewfile`，增量用户配置入口为`configure-workstation.py --apply`。
+
 - Apple CLT、Homebrew 7.0.9、uv 0.12.23、Python 3.12.15、Node 24.22.0 LTS、Git、gh、jq、ripgrep、tmux、现代rsync、shellcheck、Poppler、Pandoc、Bun。
 - Chrome、iTerm、VS Code与中文/Python/Ruff/Remote SSH扩展、LM Studio（标准`/Applications`位置，已初始化）、oMLX 0.6.4、Tailscale 1.104.1。
 - Codex 0.163.0、Claude Code 2.1.303、OpenCode 1.19.3。账户认证未从其他主机复制；仓库使用专用deploy key，读写权限仅本仓。

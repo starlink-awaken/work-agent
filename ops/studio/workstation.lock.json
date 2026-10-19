@@ -1,0 +1,34 @@
+{
+  "observed_at": "2026-10-19T14:27:01.986295+00:00",
+  "semantics": "observed installed versions, not an immutable Homebrew dependency lock",
+  "apps": {
+    "Rectangle.app": "2.0.3",
+    "Raycast.app": "2.8.2.0",
+    "Keka.app": "1.6.8",
+    "IINA.app": "1.5.0",
+    "Stats.app": "3.0.22",
+    "AppCleaner.app": "3.7.0",
+    "Obsidian.app": "1.14.4",
+    "LocalSend.app": "1.18.2",
+    "WeChat.app": "4.1.15",
+    "TencentMeeting.app": "3.47.2",
+    "Cherry Studio.app": "2.1.7",
+    "Cursor.app": "3.25.9",
+    "Claude.app": "2.42304.2",
+    "ChatGPT.app": "26.1013.40934",
+    "GitHub Desktop.app": "3.6.7",
+    "Zotero.app": "10.0.6",
+    "iTerm.app": "3.7.6"
+  },
+  "cli": {
+    "uv": "0.12.23",
+    "python": "3.12.15",
+    "pnpm": "12.14.0",
+    "typescript": "7.0.2",
+    "prettier": "3.9.10",
+    "docker-client": "29.9.1",
+    "docker-engine-colima": "29.5.2",
+    "docker-compose": "5.6.0",
+    "colima": "0.10.3"
+  }
+}
