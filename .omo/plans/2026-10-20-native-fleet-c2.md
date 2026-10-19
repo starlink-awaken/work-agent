@@ -79,9 +79,9 @@ Task 1 是可直接 CLI 运行的离线候选，不是现场 C2 部署、通知�
 
 ## Task 2：固定启动与非活跃安装
 
-- [ ] Task 1 审查后再派；新 C2 launcher 继承 C1 runtime/host 稳定性检查，仍固定八模式，不开放任意参数或发送模式。
-- [ ] 新 launch schema/v2、C2 policy pin、新安装 inputs/receipt；动作政策固定相邻路径，两个准备标志 false；九代码、策略、launcher、runtime 摘要受约束。
-- [ ] 合成门禁和独立审查，再准备精确的一次 MBP 安装脚本。
+- [x] Task 1 审查后再派；新 C2 launcher 继承 C1 runtime/host 稳定性检查，仍固定八模式，不开放任意参数或发送模式。
+- [x] 新 launch schema/v2、C2 policy pin、新安装 inputs/receipt；动作政策固定相邻路径，两个准备标志 false；九代码、策略、launcher、runtime 摘要受约束。
+- [ ] 合成门禁及独立审查已通过，继续按[Task2A/B子计划](2026-10-20-native-fleet-c2-launch.md)准备精确的一次 MBP 安装脚本；尚未执行Task2B。
 - [ ] 安装新版本且仅运行 3plan/3cache、collect 拒绝；root 独立读回。旧版本、cron、link、cache 保持不变。
 
 ## Task 3：精确授权与真实周期

@@ -430,6 +430,32 @@ def check_native_c2(root: Path) -> None:
             require(subprocess.run(['bash', '-n', str(path)], capture_output=True, check=False).returncode == 0)
 
 
+def check_native_c2_launch(root: Path) -> None:
+    """Static source contract only: never import/execute the installed launcher."""
+    directory = root / 'ops/native-fleet/n4-c2/launch'
+    source = directory / 'native_fleet_launch.py'
+    readme = directory / 'README.md'
+    if not source.is_file() or not readme.is_file():
+        raise ValueError('C2 launcher source/documentation missing')
+    tree = ast.parse(source.read_text(), feature_version=(3, 9))
+    constants = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id in {
+                        'CODE_PIN', 'YAML_PIN', 'LAUNCH_SCHEMA', 'INPUTS_SCHEMA', 'INSTALL_SCHEMA'}:
+                    constants[target.id] = ast.literal_eval(node.value)
+    expected = {
+        'CODE_PIN': hashlib.sha256((directory.parent / 'candidate-manifest.json').read_bytes()).hexdigest(),
+        'YAML_PIN': 'a2f3be34b7316c6a745702af9371e0642ee97f67dcedea66b9bcf2d0406db221',
+        'LAUNCH_SCHEMA': 'work-agent.native-fleet-launch/v2',
+        'INPUTS_SCHEMA': 'work-agent.native-fleet-install-inputs/v2',
+        'INSTALL_SCHEMA': 'work-agent.native-fleet-installation/v2',
+    }
+    if constants != expected or any(value not in readme.read_text() for value in expected.values()):
+        raise ValueError('C2 launcher schema or frozen pins differ')
+
+
 def check(root: Path, local_materials: bool = False) -> list[str]:
     errors: list[str] = []
     pool = json.loads((root / '.omo/task-pool.json').read_text())
@@ -489,6 +515,8 @@ def check(root: Path, local_materials: bool = False) -> list[str]:
         'docs/FLEET_CACHE_READER_PLAN.md',
         'ops/native-fleet/launch/native_fleet_launch.py',
         'ops/native-fleet/launch/README.md',
+        'ops/native-fleet/n4-c2/launch/native_fleet_launch.py',
+        'ops/native-fleet/n4-c2/launch/README.md',
     ]
     for name in required:
         if not (root / name).is_file():
@@ -523,6 +551,7 @@ def check(root: Path, local_materials: bool = False) -> list[str]:
         check_native_readers(root)
         check_native_release(root)
         check_native_c2(root)
+        check_native_c2_launch(root)
     except (KeyError, TypeError, ValueError, OSError, SyntaxError):
         errors.append('native fleet candidate patch or preparation boundary invalid')
     for name in ('acceptance_catalog.py', 'ops_digest.py'):
