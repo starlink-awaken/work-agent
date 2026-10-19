@@ -148,6 +148,12 @@ def main():
     sources, private = scan(root, materials)
     output = repo / "reports"
     catalog_path = output / "source-catalog.json"
+    if args.refresh and catalog_path.exists():
+        previous = json.loads(catalog_path.read_text(encoding="utf-8"))
+        known = {item["relative_path"] for item in previous.get("sources", [])}
+        available = {item["relative_path"] for item in sources}
+        if known - available:
+            raise ValueError("已有来源缺失；不能在无原件副本上缩减权威索引")
     if args.check:
         if not catalog_path.exists():
             print("FAIL: 尚无source-catalog，请显式--refresh")

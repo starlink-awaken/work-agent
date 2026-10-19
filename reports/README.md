@@ -45,3 +45,7 @@ python3 scripts/reports_catalog.py --reports-root /Users/xiamingxing/Project/wor
 当前本轮scope为**配置/功能**，不等于生产准入、真实业务采纳、全机恢复或持续价值。`final`、`pass`、`verify`文件名不得继承为当前事实。证据按时间、主机、安装SHA、scope及supersedes关系对账；冲突不静默覆盖。负结果、拒绝、未回复和未知必须保留；HTTP200、文件存在、复制完成或静态测试不能独立证明业务成功。
 
 维护循环：新增资料→摘要去重→标未审阅→来源/冲突审议→绑定既有候选任务及验收→隔离实施→独立oracle→人工价值复盘。文档循环不证明常驻Agent或调度已经启动。
+
+## 跨主机副本
+
+原件当前集中在mini；Studio等仅克隆Git的机器没有这些ignored原件。完整refresh/check应在有原件的主机或指定完整reports-root执行；其他主机/CI使用`python3 scripts/project_check.py`核对脱敏索引结构。refresh发现既有来源缺失时拒绝写入，防止无原件副本把七项索引静默缩成一项；资料归档/改名须先审议并更新来源关系。
