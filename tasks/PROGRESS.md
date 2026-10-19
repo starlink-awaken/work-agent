@@ -1,0 +1,45 @@
+# 任务进度总账
+
+**更新：** 2026-10-19 ｜ 执行者：Infrastructure Agent（MBP 本机，SSH 密钥通道）
+
+## ✅ 已完成（全部有实际命令输出为证）
+
+| # | 事项 | 证据 |
+|---|---|---|
+| 1 | P0 只读盘点 + 与交接文档比对 | `reports/UM870_AUDIT.md` |
+| 2 | SSH 密钥体系：`id_ed25519_um870` + `ssh um870` 别名 | KEY_AUTH_SUCCESS / ALIAS_LOGIN_OK |
+| 3 | Debian 13.2 netinst ISO + 13 cloud image 下载、哈希校验、上传 | SHA256/SHA512 与官方一致 |
+| 4 | VM 101 vm-code-01：Debian 13.7 / 6C12G / 64G / 77.11 | SSH 登录 |
+| 5 | VM 102 vm-browser-01：Debian 13.7 / 4C8G / 48G / 77.12 | SSH 登录 |
+| 6 | 还原演练（199→验证→销毁） | RESTORE_TEST_OK |
+| 7 | **MBP 临时 NAT**（用户批准）：pf nat on en10 ← 192.168.77.0/24，forwarding=1 | pfctl -s nat 输出 |
+| 8 | VM 网络**持久化**：cloud-init gw=77.2 + nameserver（重启验证 proto static） | DNS_OK 双机 |
+| 9 | VM 101 工具：git 2.47.3 / Node v22.20.0+npm 10.9.3 / qemu-guest-agent | AGENT101_OK |
+| 10 | VM 102 工具：git / Node v22.20.0 / qemu-guest-agent | AGENT102_OK |
+| 11 | NTP：两台 VM clock synchronized = yes | timedatectl |
+| 12 | 最小闭环测试（101）：`{"status":"succeeded","stdout":"42"}` | smoke-001 JSON |
+| 13 | Playwright + Chromium（102，browser 专用用户，root 装依赖/用户装浏览器） | PW_TITLE 验证（见下） |
+| 14 | 三份基线备份：101 初始版 / 101 工具版 / 102 基线 | backup-staging/dump/ |
+| 15 | 交付文档四件套 + 本进度表 | docs/ tasks/ |
+
+## ⚠️ 临时 NAT（须知）
+
+- MBP 上 `sysctl forwarding=1` + pf nat 规则**重启即失效**（临时授权，正好符合"临时"）
+- 长期方案仍是 360 P1 WISP 独立出口
+- 关闭命令：`sudo sysctl -w net.inet.ip.forwarding=0; sudo pfctl -F nat -d`
+
+## 📋 待办（Phase 5，需逐项批准）
+
+1. vmbr1 沙盒网桥（PVE `/etc/network/interfaces` 变更）
+2. VM 迁移至 vmbr1 + PVE 防火墙规则（先放行 77.2 管理口）
+3. PVE `PermitRootLogin prohibit-password` 收紧
+4. PVE API Token 手动创建（Web UI）
+5. 变更记录同步回 handoff 包 `docs/07-CHANGE-LOG.md`（已追加 10-17 段，10-19 段待补）
+
+## 🔐 遗留风险收口（2026-10-19 第二轮，全部有验证）
+
+| 风险 | 状态 | 证据 |
+|---|---|---|
+| 1 MBP NAT 临时出口 | 📋 预案就绪，待 360 P1 到货 | `docs/WISP-CUTOVER.md`（到货日照单执行+撤 NAT） |
+| 2 VM 无网络层过滤 | ✅ 已解决 | `firewall=1` + 放行规则；CODE01_OK/BROWSER01_OK/INET_200；回滚=firewall=0 |
+| 3 PVE API Token 缺失 | ✅ 已解决 | `agent@pve!localbrain`（privsep，PVEVMAdmin）；API 列出双 VM；secret 在 `.secrets/pve-token`(600) |

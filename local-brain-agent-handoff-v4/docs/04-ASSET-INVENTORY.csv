@@ -1,0 +1,20 @@
+﻿asset,planned_name,site,os,cpu_arch,ram,storage,role,evidence,notes
+UM870 Slim,exec-host-01,单位个人实验网,Proxmox VE 9.2,Ryzen 7 8745H,32GB (OS约29GiB),Kingston 1TB + Lexar THOR PRO 2TB,PVE宿主/隔离VM,实机已验证,管理192.168.77.10; PVE storage 四项active
+Mac mini M4,control-01,家庭,macOS，版本待核,M4系列，具体待核,24GB,内置512GB + 外置4TB(历史陈述),主任务调度（设计）,设备/规格用户陈述; 业务未验收,切勿假定控制服务实际已部署
+MacBook Pro,infer-01,移动/单位或家庭,macOS待核,Apple Silicon 具体型号待核,128GB,2TB内置+1TB外置(历史陈述),主要推理/运维终端（设计）,用户陈述,连单位网+个人实验网是否获许可待核
+Mac mini Intel #1,bot-01,单位计划,系统待核,Intel i5 年份待核,16GB,256GB,监测通知 Bot（设计）,已购; 未盘点,2012/2014/2018等型号未确认
+Mac mini Intel #2,bot-02,单位计划,系统待核,Intel i5 年份待核,16GB,256GB,文件预处理 Bot（设计）,已购; 未盘点,
+Mac mini Intel #3,bot-03,单位计划,系统待核,Intel i5 年份待核,16GB,256GB,公开采集 Bot（设计）,已购; 未盘点,
+Mac mini Intel #4,bot-04,单位计划,系统待核,Intel i5 年份待核,16GB,256GB,轻量开发验证（设计）,已购; 未盘点,
+Mac mini Intel #5,bot-05,单位计划,系统待核,Intel i5 年份待核,16GB,256GB,冷备替代（设计）,已购; 未盘点,
+Home Assistant 专用盒子,ha-01,家庭,HA系统版本待核,硬件待核,待核,待核,家庭设备自动化,用户可网页登录,历史URL 192.168.31.5:8123；未授权远程读写
+小米NAS,storage-01,家庭,待核,待核,待核,8TB红盘(报告),资料/备份（设计）,用户陈述,网络、冗余、配额未知
+希捷外置机械硬盘,backup-media-01,家庭,不适用,不适用,不适用,6TB,备份辅助（设计）,用户陈述,尚未确认现有备份
+Lenovo Y7000P,win-worker-01,待核,Windows待核,i7-13500级（历史）,48GB,3TB内置+2TB外置（历史）,Windows/GPU工具（设计）,历史陈述,4060/4070 8GB描述冲突需核对
+UOS办公电脑,office-uos-01,单位业务网,UOS，版本待核,LoongArch疑似，待uname核,待核,待核,仅单位授权工作流,用户陈述,禁止连接个人实验网/云端读取业务资料
+Tenda TEG2208D,sw-office-lab,单位个人实验网,设备固件待核,千兆可管理交换机,不适用,不适用,个人实验网交换,型号用户确认,VLAN/管理地址/固件待核
+360路由疑似P1,router-wisp-candidate,计划单位实验网,原厂固件待核,型号/版本待核,未知,未知,无线WAN转有线候选,用户推测,尚未拿到并实测WISP
+TP-Link TL-WDR8640 V1,router-spare,家庭闲置,原厂固件待核,硬件1.0用户确认,未知,未知,备选设备,用户确认,无可靠OpenWrt适配证据，暂不刷机
+随身Wi-Fi,wan-mobile,单位个人实验网计划,未知,型号待核,未知,1.5TB/月标称流量,移动上游互联网,用户陈述,无RJ45 LAN，套餐与上行/断线规则未核
+旧AP ×2,ap-spare,家庭闲置,未知,型号待核,未知,未知,候选客户端桥接/覆盖,用户陈述,暂不部署
+VPS ×7–10,cloud-pool,云端,配置待盘点,低配未知,未知,未知,公开任务/监测（设计）,用户陈述,不默认全部启用或已连接

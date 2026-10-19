@@ -1,0 +1,59 @@
+{
+  "schema": "local-brain-handoff-status-v1",
+  "as_of": "2026-10-16",
+  "host": "exec-host-01",
+  "facts": {
+    "proxmox_version": "9.2.0",
+    "manager_version": "9.2.2",
+    "kernel": "7.0.2-6-pve",
+    "cpu": "AMD Ryzen 7 8745H 8C16T",
+    "memory_linux_visible_gib_approx": 29,
+    "management_address": "192.168.77.10/24",
+    "configured_default_gateway": "192.168.77.1",
+    "gateway_verified_online": false,
+    "wireless_chip": "MediaTek MT7902 14c3:7902",
+    "wireless_driver_bound": false,
+    "storages": [
+      {
+        "id": "local",
+        "kind": "directory",
+        "physical": "Kingston 1TB",
+        "status": "active"
+      },
+      {
+        "id": "local-lvm",
+        "kind": "lvmthin",
+        "size_gib": 256,
+        "physical": "Kingston 1TB",
+        "status": "active"
+      },
+      {
+        "id": "backup-staging",
+        "kind": "directory ext4",
+        "lv": "/dev/pve/backup-staging",
+        "size_gib": 400,
+        "physical": "Kingston 1TB",
+        "status": "active"
+      },
+      {
+        "id": "vm-fast",
+        "kind": "lvmthin",
+        "thin_size_tib_approx": 1.83,
+        "physical": "Lexar THOR PRO 2TB",
+        "status": "active"
+      }
+    ],
+    "pve_vg_free_gib_approx": 190
+  },
+  "unverified": [
+    "existing_vm_list",
+    "debian_iso_uploaded",
+    "router_wisp_connected",
+    "unit_network_permission",
+    "mini_models_and_os",
+    "home_m4_controller_deployed",
+    "ha_api_access"
+  ],
+  "next_gate": "P0_readonly_verification",
+  "write_actions_allowed_by_this_document": false
+}
