@@ -7,8 +7,10 @@ import argparse
 import concurrent.futures
 import datetime as dt
 import hashlib
+import fnmatch
 import json
 import os
+import pwd
 import re
 import shlex
 import socket
@@ -137,44 +139,140 @@ def registry_errors(data: Any) -> list[str]:
     return errors
 
 
-def ssh_endpoints() -> dict[str, dict[str, Any]]:
-    """Read only explicit Host/HostName/User/Port; never execute ssh -G/Match exec.
+def normalize_identity_paths(endpoint: dict[str, Any]) -> dict[str, Any]:
+    """Map only ~/ to the current UID home, without opening identity paths."""
+    normalized = dict(endpoint)
+    home = None
 
-    Unresolved/Include-only aliases are skipped. Connection identity is private and
-    only used for deduplication, never printed or copied to public artifacts.
-    """
+    def normalize(value: Any) -> Any:
+        nonlocal home
+        if isinstance(value, str) and value.startswith('~/'):
+            if home is None:
+                try:
+                    home = pwd.getpwuid(os.getuid()).pw_dir
+                except (KeyError, OSError):
+                    home = ''
+            # An unavailable/invalid account home must fail literal validation.
+            if not isinstance(home, str) or not home.startswith('/'):
+                return None
+            return home.rstrip('/') + '/' + value[2:]
+        return value
+
+    identities = endpoint.get('identityfiles')
+    if isinstance(identities, list):
+        normalized['identityfiles'] = [normalize(value) for value in identities]
+    if 'identityagent' in endpoint:
+        normalized['identityagent'] = normalize(endpoint['identityagent'])
+    return normalized
+
+
+def endpoint_valid(endpoint: dict[str, Any]) -> bool:
+    """Accept only literal connection data; never expand SSH tokens or paths."""
+    def literal_path(value: Any) -> bool:
+        return (isinstance(value, str) and value.startswith('/')
+                and re.fullmatch(r'/[A-Za-z0-9_./ -]+', value) is not None)
+
+    hostname = endpoint.get('hostname')
+    user = endpoint.get('user')
+    port = endpoint.get('port', '22')
+    identities = endpoint.get('identityfiles', [])
+    agent = endpoint.get('identityagent', 'none')
+    return (isinstance(hostname, str)
+            and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.:-]*', hostname) is not None
+            and isinstance(user, str)
+            and re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.@-]*', user) is not None
+            and isinstance(port, str) and port.isascii() and port.isdecimal()
+            and len(port) <= 5 and 1 <= int(port) <= 65535
+            and isinstance(identities, list) and all(literal_path(v) for v in identities)
+            and (agent == 'none' or literal_path(agent)))
+
+
+def ssh_endpoints() -> dict[str, dict[str, Any]]:
+    """Evaluate a small data-only subset, failing closed on uncertain semantics."""
+    records: dict[str, dict[str, Any]] = {alias: {} for alias in SSH_ALLOWLIST}
+
+    def blocked() -> dict[str, dict[str, Any]]:
+        return {alias: {'route_requires_review': True} for alias in SSH_ALLOWLIST}
+
     config = Path.home() / '.ssh/config'
-    records: dict[str, dict[str, Any]] = {}
-    hosts: list[str] = []
+    limit = 1024 * 1024
     try:
-        lines = config.read_text().splitlines()
-    except OSError:
-        return {}
+        before = config.lstat()
+        if not stat.S_ISREG(before.st_mode) or before.st_size > limit:
+            return blocked()
+        # NONBLOCK avoids a FIFO-open hang if the path changes after lstat.
+        flags = os.O_RDONLY | os.O_NONBLOCK | getattr(os, 'O_NOFOLLOW', 0)
+        fd = os.open(str(config), flags)
+        with os.fdopen(fd, 'rb') as stream:
+            opened = os.fstat(stream.fileno())
+            if not stat.S_ISREG(opened.st_mode):
+                return blocked()
+            raw = stream.read(limit + 1)
+            after = os.fstat(stream.fileno())
+        current = config.lstat()
+        def signature(value: Any) -> tuple:
+            return (value.st_dev, value.st_ino, value.st_mode, value.st_size,
+                    value.st_mtime_ns, value.st_ctime_ns)
+        if (len(raw) > limit or len(raw) != before.st_size
+                or len({signature(v) for v in (before, opened, after, current)}) != 1):
+            return blocked()
+        lines = raw.decode('utf-8').splitlines()
+    except (OSError, UnicodeError, ValueError):
+        return blocked()
+    # These affect presentation/liveness or are explicitly disabled/overridden
+    # by observe's fixed argv. Values remain inert; nothing is evaluated.
+    ignored_keys = {
+        'loglevel', 'serveraliveinterval', 'serveralivecountmax', 'tcpkeepalive',
+        'forwardagent', 'forwardx11', 'forwardx11trusted', 'localcommand',
+        'permitlocalcommand', 'clearallforwardings', 'updatehostkeys',
+        'controlmaster', 'controlpath', 'controlpersist', 'batchmode',
+        'stricthostkeychecking', 'connecttimeout', 'connectionattempts',
+        'numberofpasswordprompts', 'requesttty',
+    }
+    hosts = set(SSH_ALLOWLIST)
     for line in lines:
+        # OpenSSH permits optional whitespace around the first equals sign.
+        line = re.sub(r'^([ \t]*[A-Za-z]+)[ \t]*=[ \t]*', r'\1 ', line)
         try:
             parts = shlex.split(line, comments=True)
         except ValueError:
-            continue
+            return blocked()
         if not parts:
             continue
-        key = parts[0].lower()
+        key, values = parts[0].lower(), parts[1:]
         if key == 'host':
-            hosts = [h for h in parts[1:] if h in SSH_ALLOWLIST]
-        elif key == 'match':
-            hosts = []  # Never interpret or execute Match predicates.
-        elif key == 'identityfile' and len(parts) == 2:
-            for host in hosts:
-                records.setdefault(host, {}).setdefault('identityfiles', []).append(parts[1])
-        elif key in {'hostname', 'user', 'port', 'identityagent'} and len(parts) == 2:
-            for host in hosts:
-                records.setdefault(host, {}).setdefault(key, parts[1])
+            if not values or any(re.fullmatch(r'!?[A-Za-z0-9_*?.-]+', v) is None
+                                 for v in values):
+                return blocked()
+            positive = [v.lower() for v in values if not v.startswith('!')]
+            negative = [v[1:].lower() for v in values if v.startswith('!')]
+            hosts = {a for a in SSH_ALLOWLIST
+                     if any(fnmatch.fnmatchcase(a, v) for v in positive)
+                     and not any(fnmatch.fnmatchcase(a, v) for v in negative)}
         elif key in {'proxycommand', 'proxyjump'}:
+            if not values:
+                return blocked()
             for host in hosts:
-                records.setdefault(host, {})['route_requires_review'] = True
-    return {alias: v for alias, v in records.items()
-            if re.fullmatch(r'[A-Za-z0-9_.:-]+', v.get('hostname', ''))
-            and v.get('port', '22').isdecimal()
-            and re.fullmatch(r'[A-Za-z0-9_.@-]+', v.get('user', 'invalid'))}
+                records[host]['route_requires_review'] = True
+        elif key in {'hostname', 'user', 'port', 'identityagent', 'identityfile'}:
+            if len(values) != 1:
+                return blocked()
+            for host in hosts:
+                if key == 'identityfile':
+                    records[host].setdefault('identityfiles', []).append(values[0])
+                else:
+                    records[host].setdefault(key, values[0])
+        elif key in ignored_keys and values:
+            continue
+        else:
+            # Includes Match/Include and unsupported directives. No evaluation.
+            return blocked()
+    for alias, record in records.items():
+        record = normalize_identity_paths(record)
+        records[alias] = record
+        if not endpoint_valid(record):
+            record['route_requires_review'] = True
+    return records
 
 
 def classify_error(stderr: str, returncode: int) -> str:
@@ -213,6 +311,13 @@ def observe(asset: dict[str, Any], metadata: dict[str, Any], reason: str | None,
                   observed_at=isotime(observed), expires_at=isotime(observed + dt.timedelta(hours=24)),
                   scope={'kind': asset['kind'], 'domain': asset['domain'],
                          'action': 'read_system_facts'}, status='SKIPPED', facts={})
+    if endpoint is not None and endpoint.get('route_requires_review'):
+        result.update(reason='SSH_ROUTE_REQUIRES_REVIEW', technical_blocker=True, attempts=0)
+        return result
+    if reason in {'SSH_ROUTE_REQUIRES_REVIEW', 'EXPLICIT_SSH_ALIAS_NOT_FOUND',
+                  'SSH_ENDPOINT_INVALID'}:
+        result.update(reason=reason, technical_blocker=True, attempts=0)
+        return result
     if reason:
         result['reason'] = reason
         return result
@@ -227,7 +332,11 @@ def observe(asset: dict[str, Any], metadata: dict[str, Any], reason: str | None,
             result['reason'] = 'NOT_AUTHORIZED'
             return result
         if endpoint is None:
-            result['reason'] = 'EXPLICIT_SSH_ALIAS_NOT_FOUND'
+            result.update(reason='EXPLICIT_SSH_ALIAS_NOT_FOUND', technical_blocker=True, attempts=0)
+            return result
+        endpoint = normalize_identity_paths(endpoint)
+        if not endpoint_valid(endpoint):
+            result.update(reason='SSH_ENDPOINT_INVALID', technical_blocker=True, attempts=0)
             return result
         # Ignore all executable SSH configuration. Only reviewed data fields are
         # passed as argv; Match exec, ProxyCommand, LocalCommand cannot run.
@@ -337,6 +446,8 @@ def main() -> int:
                 reason = 'EXPLICIT_SSH_ALIAS_NOT_FOUND'
             elif endpoint.get('route_requires_review'):
                 reason = 'SSH_ROUTE_REQUIRES_REVIEW'
+            elif not endpoint_valid(endpoint):
+                reason = 'SSH_ENDPOINT_INVALID'
             elif (endpoint['hostname'].lower(), endpoint.get('port', '22')) in seen:
                 reason = 'DUPLICATE_ENDPOINT'
             else:
@@ -358,7 +469,8 @@ def main() -> int:
         return 2
     print('FLEET_OBSERVED: ' + json.dumps(counts, sort_keys=True) + '; receipt=' + str(path))
     # Known skipped assets are expected. Failure remains visible to future schedulers.
-    return 1 if any(r['status'] not in {'OK', 'SKIPPED'} for r in results) else 0
+    return 1 if any(r.get('technical_blocker') or r['status'] not in {'OK', 'SKIPPED'}
+                    for r in results) else 0
 
 
 if __name__ == '__main__':

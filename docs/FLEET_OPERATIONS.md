@@ -2,6 +2,8 @@
 
 本机制由 `config/assets.json` 注册资产，`scripts/fleet_observe.py` 生成私有事实回执；不接管正式 OMO Broker/Ledger、生产 Writer、AetherForge 路由或 omlxc 落位。盘点与差距见 [FLEET_INVENTORY_REVIEW.md](FLEET_INVENTORY_REVIEW.md)。
 
+2026-10-20定点修复与独立复审通过：本脚本补齐全局/通配/否定Host、等号格式和代理标记粘性，Match/Include/未知语法或坏输入保守阻断；observe与main共同检查。配置读取限1MiB、拒绝symlink/FIFO/读取变化；身份路径仅接受字面绝对路径或固定当前UID home解析的`~/`，拒绝`~user`、环境变量和SSH token。仅做合成验收，未追加真实`--collect`；N2原生候选与本脚本分别审阅，互不代替。
+
 ## 注册表与边界
 
 共23项：3台现役Mac、y7000p、embp2014、UM870、5台待确认Intel mini、NAS、9个云别名、2台UM870 VM。`kind=physical/vm/cloud` 与 `domain=home/work_lab/cloud`分别说明资源类型和网络/治理域；VM不另算物理硬件。候选Intel机器的编号只表示待核验槽位，不代表已经识别到五个具体设备。
@@ -22,7 +24,7 @@ python3 scripts/fleet_observe.py
 python3 scripts/fleet_observe.py --collect
 ```
 
-前两条仅静态检查，不读取ignored现场证据，不解析SSH配置、不发起连接；第三条才读取本机SSH别名元数据并连接已授权目标。按显式`HostName+Port`去重，只提取HostName/User/Port/IdentityFile/IdentityAgent数据；SSH使用`-F /dev/null`，不加载可执行Match/ProxyCommand/LocalCommand配置。Include/通配规则未显式登记，或需要代理跳板的别名安全跳过并待独立路由审阅。默认私有回执目录为 `reports/local/fleet/`。
+前两条仅静态检查，不读取ignored现场证据，不解析SSH配置、不发起连接；第三条才读取本机SSH别名元数据并连接已授权目标。按显式`HostName+Port`去重，只提取HostName/User/Port/IdentityFile/IdentityAgent数据；SSH使用`-F /dev/null`，不加载可执行Match/ProxyCommand/LocalCommand配置。简单通配/否定规则按数据匹配；Include/Match、未知配置、读取不稳定或需要代理跳板的别名记录技术阻断并待独立路由审阅，不静默直连。默认私有回执目录为 `reports/local/fleet/`。
 
 可把手动验证回执分开落盘：
 
@@ -49,7 +51,9 @@ python3 scripts/fleet_observe.py --collect --output-root reports/local/fleet-man
 | HOSTKEY | 主机密钥验证阻断；经独立可信渠道核实指纹后另行处理，不自动接受或删known_hosts |
 | UNKNOWN | 命令启动失败、其他SSH错误或字段不完整；回执仅保留安全原因码，不泄露完整stderr |
 
-退出码：0表示已授权资产全部采集成功（预期跳过不算失败）；1表示至少一项TIMEOUT/UNAUTHORIZED/HOSTKEY/UNKNOWN；2表示注册表或私有输出失败。不能把静态`REGISTRY_OK`当作现场采集成功。
+未建立连接的路由/配置技术阻断仍保留`SKIPPED`，另有`technical_blocker=true/attempts=0`；不改成可能被消费者误读为连接尝试的UNKNOWN。正常未授权/去重跳过维持原语义。
+
+退出码：0表示已授权资产全部采集成功（预期政策跳过不算失败）；1表示至少一项TIMEOUT/UNAUTHORIZED/HOSTKEY/UNKNOWN或上述技术阻断；2表示注册表或私有输出失败。不能把静态`REGISTRY_OK`当作现场采集成功。
 
 ## 建议频率及暂停/恢复
 
@@ -82,3 +86,7 @@ launchctl bootout "gui/$(id -u)/com.local.work-agent.fleet-observe"
 ### root集成后的复核
 
 2026-10-19 22:41 CST：集成后追加隔离SSH配置与agent/X11禁用、公开reports白名单和Python3.9兼容检查。实际运行一次结果`OK=10 / SKIPPED=12 / TIMEOUT=1`，退出码1；gcp保留TIMEOUT，bwg2因原配置需要代理路由而SKIPPED/SSH_ROUTE_REQUIRES_REVIEW，不能把跳过解读成离线。其余11个未知/未准入资产维持跳过。原先11成功记录是未采用受控SSH参数前的历史事实，两个观测scope不同，不覆盖旧回执。新回执位于主树ignored `reports/local/fleet/20261019T144120.569194Z-771746404cfa4a6791e46451a50a26dc.json`。
+
+### 2026-10-20路由修复验收
+
+最终脚本SHA256为`970204f4a57afbc3b986c970d022f121cba23cbf379ca900838239e7ac52475f`。临时fake矩阵验证24类路由/身份阻断、合法直连/否定模式/非路由配置、等号语法、配置大小/UTF8/symlink/FIFO/变化读取、双入口门禁、零连接技术阻断非零退出与11项未准入跳过。追加固定UID home的`~/`身份文件与agent路径成功，篡改HOME不改变身份根；`~otheruser`、环境/SSH token和控制字符仍拒绝。Ruff、Python3.9 AST、静态registry、diff检查通过，独立复审已解除两项问题。没有读取真实SSH配置/密钥、调用真实collector或更新历史回执；真实配置及远端可用性未因此验收。
