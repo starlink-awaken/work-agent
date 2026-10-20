@@ -5,13 +5,25 @@
 
 | mini | 型号/年份 | CPU/内存 | 磁盘 | 当前系统 | 远程登录 | 规划角色 | 试点候选 |
 |---|---|---|---|---|---|---|---|
-| bot-01 | 2011 Mac mini (i5-2415M) | 4C / 15GiB | 207G | Debian 13 trixie，kernel 6.12.57 | 192.168.77.21，仅密钥（prohibit-password），重启存活 ✅ | 状态与通知 | ⚠️ 装机靠手工接管（无网卡驱动 → 离线 ISO → shell 重设 root → 手动配网） |
-| bot-02 | 2011 Mac mini (i5-2520M) | 4C / 16GB | 207G | Debian 13.2，kernel 6.12.57，machine-id 99bb80bb | 192.168.77.22，仅密钥，networkd 持久化，NTP 同步 ✅ | 材料预处理 | ⚠️ 同上，U 盘 v2 + 种子 v2.1 |
-| bot-03 | 2011 Mac mini (i5-2520M) | 4C / 16GB | 312G | Debian 13，machine-id f0bdb31f | 192.168.77.23，仅密钥，重启持久化 ✅ | 公开采集 | ✅ **已试点**：U 盘 v2.1 Autoinstall 全自动，全程零手输 |
+| bot-01 | 2011 Mac mini (i5-2415M) | 4C / 15GiB | 207G | Debian 13 trixie，kernel 6.12.57，machine-id `8fab20ecaa1f423e85e68cf1319c5f08` | 192.168.77.21，仅密钥（prohibit-password），重启存活 ✅ | 状态与通知 | ⚠️ 装机靠手工接管（无网卡驱动 → 离线 ISO → shell 重设 root → 手动配网） |
+| bot-02 | 2011 Mac mini (i5-2520M) | 4C / 16GB | 207G | Debian 13.2，kernel 6.12.57，machine-id `99bb80bb7cbd4ad1b9fe74847afd1802` | 192.168.77.22，仅密钥，networkd 持久化，NTP 同步 ✅ | 材料预处理 | ⚠️ 同上，U 盘 v2 + 种子 v2.1 |
+| bot-03 | 2011 Mac mini (i5-2520M) | 4C / 16GB | 312G | Debian 13，machine-id `f0bdb31f…`（**离线，未实测**） | 192.168.77.23，仅密钥，重启持久化 ✅ | 公开采集 | ✅ **已试点**：U 盘 v2.1 Autoinstall 全自动，全程零手输 |
 | bot-04 | 待盘点 | | | | | 可信测试 | |
 | bot-05 | 待盘点 | | | | | 冷备 | |
 
 **注意（2026-10-20）：** bot-02、bot-03 已关机入机柜，早间巡检会报 `bot-02-down` / `bot-03-down`（属预期噪声，非故障）。
+> 实测更正（2026-10-20 19:56）：**bot-02 当前在线**（TCP:22 可达），**bot-03 离线**。
+
+**root 恢复口令：** 2026-10-20 已全部轮换为**每台独立**的 24 位口令（原先 5 台共用同一口令、bot-02 的还曾明文入库）。现值存 `.secrets/bot-passwords.txt`（600，**不入 git**），5 份 `preseed/*.seed` 已同步。
+- bot-01 / bot-02：**已在线并即时生效**（`su` 验明 + 密钥登录未受影响 + machine-id 未变）
+- bot-03：**关机中**，口令已随 seed 更新，但**已装机的 bot-03 仍是旧口令** → 下次上电时需补一次 `chpasswd`（命令见下）
+- bot-04 / bot-05：未装，seed 里的新口令装机时直接生效
+
+```sh
+# bot-03 下次上电时补轮换（口令取自 .secrets/bot-passwords.txt 的 bot-03 行）
+ssh -i ~/.ssh/id_ed25519_um870 root@192.168.77.23 \
+  "printf 'root:%s\n' '<新口令>' | chpasswd"
+```
 
 **判定规则（交接文档 P4）：** 2008–2012 机型内存上限低、新系统装不上 → 直接 Debian 13 amd64 检查兼容；试点选硬件最好的一台，不 5 台并行上。
 **实测修正：** 3 台 2011 mini 均可装 Debian 13（内存 15–16GiB 足够），内核驱动无阻碍；真正的坑不在硬件而在装机介质与预置文件（见 `tasks/BOT-04-05-INSTALL-STEPS.md`）。

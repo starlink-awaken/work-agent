@@ -215,3 +215,28 @@ bot-05同理（选 bot-05/77.25）。
 **全量验证：** 7 个根脚本 + 3 个包内脚本 `bash -n` 全 PASS ✅ ｜ 交接包校验 26/26 PASS ✅ ｜ 全仓凭据扫描无明文 ✅ ｜ `.secrets/` `preseed/*.seed` `*.iso` 仍被 gitignore ✅ ｜ git status 无意外文件 ✅
 
 **仍待用户决策：** ①bot-02 及 5 台共用口令的轮换（bot-02 当前在机柜关机，需上电）②git 历史改写（`dc4cbaa` 含明文，改写会变动全部 SHA 与远端引用）③bot-04/05 的 U 盘 GRUB 是否已烧入对应 Autoinstall 项（[待核实]）
+
+## 🔑 Bot 口令轮换 + 实机验证（2026-10-20 19:56）
+
+**背景：** 审计发现 bot-02 明文口令已入 git 历史、且 5 台 bot 共用同一口令。bot-02 确认在线后立即执行。
+
+| 项 | 结果 |
+|---|---|
+| 新口令 | 5 台**各自独立** 24 位纯字母数字（`secrets` 生成，避开易混字符集）；此前使用的两个旧口令（含曾明文入库的那条）**全部作废** |
+| bot-01 (77.21) | 在线 → `chpasswd` 生效；`su` 验明 PW_OK；密钥登录未受影响；machine-id `8fab20ecaa1f423e…` 未变 ✅ |
+| bot-02 (77.22) | 在线 → `chpasswd` 生效；`su` 验明 PW_OK；密钥登录未受影响；machine-id `99bb80bb7cbd4ad1…` 未变 ✅ |
+| bot-03 (77.23) | 离线 → **已装机的 bot-03 仍是旧口令**，下次上电需补一次 `chpasswd`（命令已写入 `tasks/MINI-INVENTORY.md`） |
+| bot-04 / bot-05 | 未装 → 5 份 `preseed/*.seed` 已同步为各自新口令，**装机即生效** |
+| 存储 | `.secrets/bot-passwords.txt`（600，5 行 + 说明行，不入 git）；临时文件已覆写并清除 |
+| 残留扫描 | 两条旧口令在全仓（含未跟踪）**零命中**（仅存于 .secrets 与 preseed，均已 gitignore）✅ |
+
+**巡检系统实跑验证（B1 修正在真实环境生效）：**
+```
+./scripts/um870_monitor.sh  →  退出码=1
+/tmp/localbrain-monitor.log →  2026-10-20 19:56:20 issues=[ bot-03-down;]
+~/.localbrain-last-restore  →  内容 "2026-10-17"（新实现写 ISO 日期，不再依赖 touch -d）
+```
+→ 演练提醒机制**首次真正可用**（旧实现因 macOS `touch -d` 不兼容而永久空转）；`bot-03-down` 为预期（已关机入机柜）。
+
+**⚠️ 顺带发现（新）**：`.secrets/push-url` **从未配置** → `push_alert.sh` 每次静默跳过（本次实跑即输出「未配置 .secrets/push-url，跳过推送」）。
+⇒ `PROGRESS.md` 中「告警链路混沌演练 ✅ 链路真实可用」**只覆盖了 macOS 本地通知**，**手机推送从未真正通过一次**。见 `tasks/USER-ACTIONS.md` #3。
