@@ -113,3 +113,23 @@
 1. **今晚 21:00**：PVE 定时备份任务首次自动执行 → 明早 `lb-backup` 同步 + 巡检验证（backup-stale 不应告警）
 2. **bot-01**：U盘引导继续装（恢复步骤见上方断点）
 3. **bot-02**：先盘点年份再决定（2018/T2 例外）；装法 = bot-01 同流程，仅引导参数换 bot-02.seed
+
+## 🎉 bot-01 上线（2026-10-20）
+
+| 项 | 值 |
+|---|---|
+| hostname | bot-01 |
+| IP | 192.168.77.21/24 (enp2s0f0) |
+| CPU | i5-2415M 4C (2011 mini) |
+| 内存 | 15GiB |
+| 磁盘 | 207G |
+| 系统 | Debian 13 trixie, kernel 6.12.57 |
+| SSH | 仅密钥 (prohibit-password) |
+| 装机路径 | 无网卡驱动 d-i initrd → 离线 ISO 模式 → shell 重设 root → 手动配网 → apt 装 openssh → 接管 |
+
+## U 盘 v2（2026-10-20）
+
+GRUB 菜单烧入两项 Autoinstall（bot-01 / bot-02）+ 备用手动 Install；
+v2 预置文件（networkd 动态网卡/单行 late_command/openssh-server/pkgsel）；
+ESP 分区含完整引导（vmlinuz/initrd/grub.cfg），绕过 GRUB> 手输问题。
+**下次 bot-02 装机：** 插U盘→选 Autoinstall bot-02→等15分钟→说一声→我远程接管。

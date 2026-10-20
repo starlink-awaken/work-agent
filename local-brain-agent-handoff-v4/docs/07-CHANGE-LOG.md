@@ -145,3 +145,12 @@
   幂等键缓存旧失败→重启清键（三条已写回代码注释/账本）
 风险：worker HTTP 明文(LAN)；每日任务源为公开数据(无敏感性)
 下一步：等 USER-ACTIONS；bark key 到位后推送即全链路
+
+---
+日期时间 / 时区：2026-10-20 14:27 (+08:00)
+执行者：Infrastructure Agent
+触发：用户移动设备后请求连通性检查
+发现：PVE 宿主重启过(uptime 4min)，VM 101/102 因未设 onboot 停在 stopped（77.11/12 不通）
+修复：qm set 101/102 --onboot 1 --startup order/up；启动两 VM
+验证：qm list 双 running；agent ping 双 OK；MBP ping 77.10/11/12/21 全通；worker 双 active；bot-01 ssh active；NTP 双同步；巡检 ALL_OK
+根因治理：宿主重启不再导致 VM 掉线（onboot 持久化，重启顺序 VM101→VM102 错开10/20s）
