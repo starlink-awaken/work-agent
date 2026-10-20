@@ -6,12 +6,19 @@ import argparse
 import datetime as dt
 import json
 from pathlib import Path
+from studio_config import resolve_port
+
+
+def selected_port(data: dict, explicit: int | None = None, config_path: Path | None = None) -> int:
+    return resolve_port(explicit, data.get('server', {}).get('port'), config_path)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--default-model', default='Qwen3.6-27B-MLX-4bit')
     parser.add_argument('--extra-model-dir', action='append', default=[])
+    parser.add_argument('--port', type=int)
+    parser.add_argument('--config', type=Path)
     args = parser.parse_args()
     home = Path.home()
     extra_dirs = [Path(value).expanduser().resolve() for value in args.extra_model_dir]
@@ -22,9 +29,12 @@ def main() -> None:
     if not path.is_file():
         raise SystemExit('Initialize the verified oMLX CLI before configuring it')
     data = json.loads(path.read_text())
+    port = selected_port(data, args.port, args.config)
+    cors = data.get('server', {}).get('cors_origins',
+            [f'http://127.0.0.1:{port}', f'http://localhost:{port}'])
     managed = {
-        'server': {'host': '127.0.0.1', 'port': 18080, 'auto_start_on_launch': False,
-                   'cors_origins': ['http://127.0.0.1:18080', 'http://localhost:18080']},
+        'server': {'host': '127.0.0.1', 'port': port, 'auto_start_on_launch': False,
+                   'cors_origins': cors},
         'model': {'model_dirs': list(map(str, model_dirs)), 'model_fallback': False},
         'scheduler': {'max_concurrent_requests': 2},
         'memory': {'prefill_memory_guard': True, 'memory_guard_tier': 'custom',

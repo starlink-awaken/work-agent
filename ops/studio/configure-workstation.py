@@ -5,22 +5,95 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import hashlib
 import os
 import platform
 import plistlib
 import shutil
 import subprocess
+import uuid
 from pathlib import Path
+from agent_support import read_input, same_inputs
+from studio_config import base_url, resolve_port
+
+
+def model_entry_plan(home: Path, port: int) -> dict:
+    target = home / 'Desktop/Studio工作台/本地模型管理.webloc'
+    if target.parent.resolve() != target.parent:
+        raise ValueError('Workbench path must not contain symlinks')
+    desired = base_url(port) + '/admin'
+    before = read_input(target) if target.exists() or target.is_symlink() else None
+    mode = target.stat().st_mode & 0o777 if before else 0o600
+    if before:
+        data = plistlib.loads(before['raw'])
+        if (not isinstance(data, dict) or set(data) != {'URL'}
+                or data['URL'] not in {'http://127.0.0.1:18080/admin', 'http://127.0.0.1:8000/admin', desired}
+                or mode not in {0o600, 0o644}):
+            raise ValueError('Unknown workbench entry requires review; no writes performed')
+        unchanged = data == {'URL': desired}
+    else:
+        unchanged = False
+    return {'path': target, 'before': before, 'mode': mode, 'raw': plistlib.dumps({'URL': desired}),
+            'unchanged': unchanged}
+
+
+def update_model_entry(home: Path, port: int, *, prepared: dict | None = None) -> dict:
+    plan = prepared or model_entry_plan(home, port)
+    target, before = plan['path'], plan['before']
+    result = {'path': str(target), 'changed': False, 'mode': oct(plan['mode'])}
+    if plan['unchanged']:
+        same_inputs({target: before})
+        return result
+    if before is not None:
+        same_inputs({target: before})
+    elif target.exists() or target.is_symlink():
+        raise RuntimeError('Concurrent model entry creation')
+    # No-change returns before any directory, backup or temporary-file writes.
+    backup = home / 'Library/Application Support/WorkAgent/backups' / ('workbench-model-entry-' + uuid.uuid4().hex)
+    backup.mkdir(parents=True, mode=0o700)
+    backup.chmod(0o700)
+    def save(path: Path, blob: bytes, mode: int):
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+        with os.fdopen(fd, 'wb') as stream:
+            os.fchmod(stream.fileno(), mode)
+            stream.write(blob); stream.flush(); os.fsync(stream.fileno())
+    if before:
+        save(backup / 'before.webloc', before['raw'], 0o600)
+        save(backup / 'before.sha256', (before['sha256'] + '\n').encode(), 0o600)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name('.model-admin-' + uuid.uuid4().hex + '.pending')
+    save(temporary, plan['raw'], plan['mode'])
+    try:
+        if before:
+            same_inputs({target: before})
+        elif target.exists() or target.is_symlink():
+            raise RuntimeError('Concurrent model entry creation')
+        os.replace(temporary, target)
+    finally:
+        if temporary.exists(): temporary.unlink()
+    after = read_input(target)
+    if after['sha256'] != hashlib.sha256(plan['raw']).hexdigest() or target.stat().st_mode & 0o777 != plan['mode']:
+        raise RuntimeError('Model entry post-write verification failed')
+    result.update(changed=True, backup=str(backup))
+    return result
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apply', action='store_true', required=True)
-    parser.parse_args()
+    parser.add_argument('--mode', choices=['full', 'model-entry'], default='full')
+    parser.add_argument('--port', type=int)
+    parser.add_argument('--config', type=Path)
+    args = parser.parse_args()
     model = subprocess.check_output(['/usr/sbin/sysctl', '-n', 'hw.model'], text=True).strip()
     if platform.system() != 'Darwin' or model != 'Mac17,14':
         raise SystemExit('This configuration targets the authorized Mac Studio Mac17,14 only')
     home = Path.home()
+    port = resolve_port(args.port, config_path=args.config)
+    entry = model_entry_plan(home, port)  # Refuse unknown entry before other workstation writes.
+    if args.mode == 'model-entry':
+        print(json.dumps(update_model_entry(home, port, prepared=entry)))
+        return
     source = Path(__file__).resolve().parent
     stamp = dt.datetime.now(dt.UTC).strftime('%Y%m%dT%H%M%S.%fZ')
     backup = home / 'Library/Application Support/WorkAgent/backups' / f'workstation-{stamp}'
@@ -170,8 +243,10 @@ def main() -> None:
         link = desk / name
         if not link.exists() and not link.is_symlink():
             link.symlink_to(target)
-    for name, url in {'本地模型管理': 'http://127.0.0.1:18080/admin',
-                      'GitHub工程': 'https://github.com/starlink-awaken/work-agent'}.items():
+    model_entry = update_model_entry(home, port, prepared=entry)
+    if model_entry['changed']:
+        changed.append(str(entry['path'].relative_to(home)))
+    for name, url in {'GitHub工程': 'https://github.com/starlink-awaken/work-agent'}.items():
         write(desk / f'{name}.webloc', plistlib.dumps({'URL': url}).decode())
     receipt = {'observed_at': dt.datetime.now(dt.UTC).isoformat(), 'machine_model': model,
                'changed_files': changed, 'backup_directory': str(backup),

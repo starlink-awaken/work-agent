@@ -1,0 +1,280 @@
+"""Offline maintenance contracts: real temporary files, controlled native boundary only."""
+import contextlib
+import hashlib
+import importlib.util
+import inspect
+import io
+import json
+import os
+from pathlib import Path
+import plistlib
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+OPS = ROOT / 'ops/studio'
+sys.path.insert(0, str(OPS))
+
+def load(name, file):
+    spec = importlib.util.spec_from_file_location(name, OPS / file)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+agent = load('agent_support', 'agent_support.py')
+monitor = load('studio_monitor', 'install-monitor.py')
+workstation = load('studio_workstation', 'configure-workstation.py')
+backend = load('studio_backend', 'install-backend.py')
+omlx = load('studio_omlx', 'configure-omlx.py')
+health = load('studio_health', 'health.py')
+verify = load('studio_verify', 'verify-node.py')
+
+class Native:
+    def __init__(self, label, domain='user'):
+        self.label = label
+        self.uid = os.getuid()
+        self.loaded = {f'{domain}/{self.uid}/{label}'} if domain else set()
+        self.calls = []
+        self.fail_print = {}
+        self.on_bootout = None
+        self.fail_bootstrap = False
+    def __call__(self, argv, **kwargs):
+        argv = list(map(str, argv)); self.calls.append(argv)
+        code, out, err = 0, '', ''
+        if argv[0].endswith('plutil'):
+            pass
+        elif argv[1] == 'print':
+            target = argv[2]
+            if target in self.fail_print:
+                code, err = self.fail_print[target]
+            elif target not in self.loaded:
+                code, err = 113, f'Could not find service "{self.label}" in domain for uid: {self.uid}\n'
+        elif argv[1] == 'bootout':
+            self.loaded.discard(argv[2])
+            if self.on_bootout: self.on_bootout()
+        elif argv[1] == 'bootstrap':
+            if self.fail_bootstrap:
+                code, err = 64, 'synthetic bootstrap failure'
+            else:
+                label = plistlib.loads(Path(argv[3]).read_bytes())['Label']
+                self.loaded.add(argv[2] + '/' + label)
+        else:
+            raise AssertionError('Unexpected native command: ' + repr(argv))
+        result = subprocess.CompletedProcess(argv, code, out, err)
+        if kwargs.get('check') and code:
+            raise subprocess.CalledProcessError(code, argv, output=out, stderr=err)
+        return result
+
+class Maintenance(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
+        self.home = Path(self.temp.name).resolve()
+        self.installer = self.home / 'fixture-installer/ops/studio'
+        self.installer.mkdir(parents=True)
+        for name in ['install-monitor.py', 'agent_support.py', 'studio_config.py']:
+            (self.installer / name).write_bytes((OPS / name).read_bytes())
+        self.label = 'com.local.work-agent.studio-health'
+        self.plist = self.home / 'Library/LaunchAgents' / (self.label + '.plist')
+        self.release = self.home / '.local/share/work-agent/releases' / ('c' * 12)
+        self.scripts = self.release / 'ops/studio'; self.scripts.mkdir(parents=True)
+        for name in ['health.py', 'snapshot.py', 'studio_config.py']:
+            (self.scripts / name).write_text('# reviewed fixture ' + name + '\n')
+        self.config = self.release / 'config/studio.json'; self.config.parent.mkdir()
+        self.config.write_text(json.dumps({'backend_bind':'127.0.0.1','backend_port':8000}))
+        self.data = {'Label':self.label, 'ProgramArguments':[str(self.home / '.local/share/work-agent/venv/bin/python'), str(self.scripts / 'health.py')],
+                     'EnvironmentVariables':{'WORK_AGENT_BACKEND_HEALTH_URL':'http://127.0.0.1:8000/v1/models','CUSTOM':'retained'},
+                     'RunAtLoad':True,'StartInterval':900,'ProcessType':'Background','LimitLoadToSessionType':'Background'}
+    def save(self, data=None):
+        self.plist.parent.mkdir(parents=True, exist_ok=True)
+        self.plist.write_bytes(plistlib.dumps(data or self.data)); self.plist.chmod(0o600)
+    def api(self, module, name):
+        fn = getattr(module, name, None)
+        self.assertTrue(callable(fn), 'missing maintenance contract: ' + name)
+        return fn
+    def native(self, n):
+        stack = contextlib.ExitStack()
+        stack.enter_context(patch.object(Path, 'home', return_value=self.home))
+        stack.enter_context(patch.object(agent.subprocess, 'run', side_effect=n))
+        # Stage identical reviewed installer bytes under the fixture owner; supports ro mounts owned by another UID.
+        stack.enter_context(patch.object(monitor, '__file__', str(self.installer / 'install-monitor.py')))
+        stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+        return stack
+    def install(self, data, **kwargs):
+        self.assertIn('domain', inspect.signature(agent.install_agent).parameters, 'strict domain selection missing')
+        return agent.install_agent(data, **kwargs)
+    def test_declaration_default_is_8000(self):
+        self.assertEqual(json.loads((ROOT/'config/studio.json').read_text())['backend_port'],8000)
+    def test_no_change_preserves_inode_mtime_and_files_without_reload(self):
+        self.save(); n=Native(self.label,'gui'); before=self.plist.stat(); files=set(self.home.rglob('*'))
+        with self.native(n): agent.install_agent(self.data, replace=True)
+        after=self.plist.stat()
+        self.assertEqual((before.st_ino,before.st_mtime_ns),(after.st_ino,after.st_mtime_ns),'no-change must not replace plist')
+        self.assertEqual(files,set(self.home.rglob('*')))
+        self.assertFalse(any(c[1] in ['bootstrap','bootout'] for c in n.calls))
+    def test_other_domain_loaded_rejected_before_any_write(self):
+        n=Native(self.label,'gui'); before=set(self.home.rglob('*'))
+        with self.native(n), self.assertRaises((ValueError,RuntimeError,SystemExit)):
+            self.install(self.data, domain='user')
+        self.assertEqual(before,set(self.home.rglob('*')))
+        self.assertFalse(any(c[1] in ['bootstrap','bootout'] for c in n.calls))
+    def test_unknown_print_error_not_absence(self):
+        n=Native(self.label,None); n.fail_print[f'gui/{os.getuid()}/{self.label}']=(5,'I/O error')
+        before=set(self.home.rglob('*'))
+        with self.native(n), self.assertRaises((ValueError,RuntimeError,SystemExit)):
+            self.install(self.data, domain='user')
+        self.assertEqual(before,set(self.home.rglob('*')))
+    def test_113_for_wrong_label_not_absence(self):
+        n=Native(self.label,None); n.fail_print[f'gui/{os.getuid()}/{self.label}']=(113,'Could not find service "another" in domain')
+        with self.native(n), self.assertRaises((ValueError,RuntimeError,SystemExit)):
+            self.install(self.data, domain='user')
+        self.assertFalse(self.plist.exists())
+    def test_arbitrary_domain_rejected_without_native_call(self):
+        n=Native(self.label,None)
+        with self.native(n), self.assertRaises(ValueError): self.install(self.data, domain='user/0')
+        self.assertEqual(n.calls,[])
+    def test_dependency_drift_after_bootout_never_bootstraps_rollback(self):
+        self.save(); n=Native(self.label,'user'); dep=self.scripts/'health.py'
+        n.on_bootout=lambda:dep.write_text('# changed source\n')
+        changed=dict(self.data,StartInterval=901)
+        with self.native(n), self.assertRaises(RuntimeError) as error:
+            self.install(changed,domain='user',replace=True,execution_inputs=[dep])
+        self.assertIn('ROLLBACK_NOT_COMPLETE',str(error.exception))
+        self.assertFalse(any(c[1]=='bootstrap' for c in n.calls))
+        self.assertEqual(plistlib.loads(self.plist.read_bytes()),self.data)
+    def test_monitor_existing_health_preserves_all_values_and_user_domain(self):
+        self.save(); n=Native(self.label,'user'); fn=self.api(monitor,'plan_agent')
+        with self.native(n): plan=fn('health',home=self.home,config_path=self.config)
+        self.assertEqual(plan['data'],self.data);self.assertEqual(plan['domain'],'user')
+        self.assertEqual(plan['mode'],'existing')
+    def test_health_only_no_change_does_not_touch_snapshot_or_reload(self):
+        self.save(); snapshot=self.plist.with_name('com.local.work-agent.studio-snapshot.plist');snapshot.write_bytes(b'untouched')
+        n=Native(self.label,'user');before={p:(p.stat().st_ino,p.stat().st_mtime_ns) for p in self.home.rglob('*')}
+        self.assertTrue(callable(getattr(monitor,'plan_agent',None)),'health-only maintenance missing')
+        with self.native(n),patch.object(sys,'argv',['install-monitor.py','--only','health','--replace']):monitor.main()
+        self.assertEqual(snapshot.read_bytes(),b'untouched')
+        self.assertEqual(before,{p:(p.stat().st_ino,p.stat().st_mtime_ns) for p in self.home.rglob('*')})
+        self.assertFalse(any('snapshot' in ' '.join(c) or c[1] in ['bootstrap','bootout'] for c in n.calls))
+    def test_fresh_requires_reviewed_source_manifest_not_path_name(self):
+        n=Native(self.label,None);fn=self.api(monitor,'plan_agent')
+        with self.native(n),self.assertRaises((ValueError,RuntimeError,SystemExit)):
+            fn('health',home=self.home,script_root=self.scripts,config_path=self.config)
+        self.assertFalse(self.plist.exists())
+    def test_fresh_reviewed_hash_manifest_matches_bytes(self):
+        n=Native(self.label,None);fn=self.api(monitor,'plan_agent')
+        hashes={str(p.relative_to(self.release)):hashlib.sha256(p.read_bytes()).hexdigest() for p in [self.scripts/'health.py',self.scripts/'studio_config.py',self.config]}
+        with self.native(n):plan=fn('health',home=self.home,script_root=self.scripts,reviewed_hashes=hashes,config_path=self.config)
+        self.assertEqual(plan['domain'],'user');self.assertEqual(plan['data']['LimitLoadToSessionType'],'Background')
+        self.assertEqual(plan['data']['EnvironmentVariables']['WORK_AGENT_BACKEND_HEALTH_URL'],'http://127.0.0.1:8000/v1/models')
+        (self.scripts/'health.py').write_text('drift')
+        with self.native(n),self.assertRaises((ValueError,RuntimeError)):
+            fn('health',home=self.home,script_root=self.scripts,reviewed_hashes=hashes,config_path=self.config)
+    def test_monitor_does_not_redirect_installed_release(self):
+        self.save();n=Native(self.label,'user');fn=self.api(monitor,'plan_agent')
+        with self.native(n),self.assertRaises((ValueError,RuntimeError)):
+            fn('health',home=self.home,script_root=OPS,config_path=self.config)
+    def test_port_preserves_existing_and_explicit_wins(self):
+        fn=self.api(omlx,'selected_port')
+        self.assertEqual(fn({'server':{'port':18555}},None,self.config),18555)
+        self.assertEqual(fn({'server':{'port':18555}},18666,self.config),18666)
+        self.assertEqual(fn({},None,self.config),8000)
+    def test_health_endpoint_env_precedes_declaration(self):
+        fn=self.api(health,'health_endpoint')
+        with patch.dict(os.environ,{'WORK_AGENT_BACKEND_HEALTH_URL':'http://127.0.0.1:18555/v1/models'}):
+            self.assertEqual(fn(self.config),'http://127.0.0.1:18555/v1/models')
+        with patch.dict(os.environ,{'WORK_AGENT_BACKEND_HEALTH_URL':'http://example.invalid/v1/models'}):
+            with self.assertRaises((ValueError,SystemExit)):fn(self.config)
+    def test_verify_default_and_loopback_override(self):
+        fn=self.api(verify,'selected_base')
+        self.assertEqual(fn(None,self.config),'http://127.0.0.1:8000')
+        self.assertEqual(fn('http://127.0.0.1:18555',self.config),'http://127.0.0.1:18555')
+        with self.assertRaises((ValueError,SystemExit)):fn('http://example.invalid',self.config)
+    def entry(self,url,mode=0o600):
+        p=self.home/'Desktop/Studio工作台/本地模型管理.webloc';p.parent.mkdir(parents=True);p.write_bytes(plistlib.dumps({'URL':url}));p.chmod(mode);return p
+    def test_workbench_entry_preserves_name_and_mode_and_root_entry(self):
+        p=self.entry('http://127.0.0.1:18080/admin');root=self.home/'Desktop/Studio模型管理.webloc';root.write_bytes(plistlib.dumps({'URL':'http://127.0.0.1:8000/admin'}));root.chmod(0o644);raw=root.read_bytes();ino=root.stat().st_ino
+        fn=self.api(workstation,'update_model_entry');fn(self.home,8000)
+        self.assertEqual(plistlib.loads(p.read_bytes()),{'URL':'http://127.0.0.1:8000/admin'});self.assertEqual(p.stat().st_mode&0o777,0o600)
+        self.assertEqual((root.read_bytes(),root.stat().st_ino,root.stat().st_mode&0o777),(raw,ino,0o644))
+        before=(p.stat().st_ino,p.stat().st_mtime_ns);fn(self.home,8000);self.assertEqual(before,(p.stat().st_ino,p.stat().st_mtime_ns))
+    def test_unknown_entry_url_refused_without_writes(self):
+        p=self.entry('http://127.0.0.1:19999/admin');before={p:p.read_bytes()};files=set(self.home.rglob('*'));fn=self.api(workstation,'update_model_entry')
+        with self.assertRaises((ValueError,RuntimeError,SystemExit)):fn(self.home,8000)
+        self.assertEqual(before[p],p.read_bytes());self.assertEqual(files,set(self.home.rglob('*')))
+    def test_scoped_model_entry_does_not_run_workstation_commands(self):
+        p=self.entry('http://127.0.0.1:18080/admin');self.api(workstation,'update_model_entry')
+        with patch.object(Path,'home',return_value=self.home),patch.object(workstation.platform,'system',return_value='Darwin'),patch.object(workstation.subprocess,'check_output',return_value='Mac17,14\n'),patch.object(workstation.subprocess,'run',side_effect=AssertionError('full workstation command forbidden')),patch.object(sys,'argv',['configure-workstation.py','--apply','--mode','model-entry','--port','8000']),contextlib.redirect_stdout(io.StringIO()):workstation.main()
+        self.assertEqual(plistlib.loads(p.read_bytes())['URL'],'http://127.0.0.1:8000/admin')
+
+    def test_fresh_config_cannot_escape_reviewed_release(self):
+        fn=self.api(monitor,'plan_agent');other=self.home/'other.json';other.write_text(self.config.read_text())
+        hashes={str(p.relative_to(self.release)):hashlib.sha256(p.read_bytes()).hexdigest() for p in [self.scripts/'health.py',self.scripts/'studio_config.py',self.config]}
+        with self.native(Native(self.label,None)),self.assertRaises((ValueError,RuntimeError)):
+            fn('health',home=self.home,script_root=self.scripts,reviewed_hashes=hashes,config_path=other)
+    def test_reviewed_source_drift_between_plan_and_install_refuses_writes(self):
+        fn=self.api(monitor,'plan_agent');n=Native(self.label,None)
+        hashes={str(p.relative_to(self.release)):hashlib.sha256(p.read_bytes()).hexdigest() for p in [self.scripts/'health.py',self.scripts/'studio_config.py',self.config]}
+        with self.native(n):plan=fn('health',home=self.home,script_root=self.scripts,reviewed_hashes=hashes,config_path=self.config)
+        (self.scripts/'health.py').write_text('# changed after manifest check')
+        files=set(self.home.rglob('*'))
+        with self.native(n),self.assertRaises(RuntimeError):
+            self.install(plan['data'],domain=plan['domain'],execution_inputs=plan['execution_inputs'])
+        self.assertEqual(files,set(self.home.rglob('*')))
+        self.assertFalse(any(c[1]=='bootstrap' for c in n.calls))
+    def test_installed_plist_drift_between_plan_and_install_refuses_writes(self):
+        self.save();fn=self.api(monitor,'plan_agent');n=Native(self.label,'user')
+        with self.native(n):plan=fn('health',home=self.home,config_path=self.config)
+        current=dict(self.data,StartInterval=1200);self.save(current);before=self.plist.read_bytes()
+        self.assertIn('expected_plist',inspect.signature(agent.install_agent).parameters,'installation must bind planned plist observation')
+        with self.native(n),self.assertRaises(RuntimeError):
+            self.install(plan['data'],domain=plan['domain'],replace=True,execution_inputs=plan['execution_inputs'],expected_plist=plan['installed_input'])
+        self.assertEqual(self.plist.read_bytes(),before)
+        self.assertFalse(any(c[1] in ['bootout','bootstrap'] for c in n.calls))
+    def test_failed_bootstrap_but_loaded_job_is_not_reported_restored(self):
+        self.save();n=Native(self.label,'user');new=dict(self.data,StartInterval=901)
+        def native(argv,**kw):
+            r=n(argv,**kw)
+            if argv[1]=='bootstrap':
+                return subprocess.CompletedProcess(argv,64,'','synthetic acknowledged-late failure')
+            return r
+        with patch.object(Path,'home',return_value=self.home),patch.object(agent.subprocess,'run',side_effect=native),contextlib.redirect_stdout(io.StringIO()),self.assertRaises(RuntimeError) as error:
+            self.install(new,domain='user',replace=True,execution_inputs=[self.scripts/'health.py'])
+        self.assertIn('ROLLBACK_NOT_COMPLETE',str(error.exception))
+        self.assertNotIn('ORIGINAL_CONFIGURATION_RESTORED',str(error.exception))
+    def test_backend_port_and_environment_preserved_without_changing_default_domain(self):
+        model=self.home/'.local/share/work-agent/models/fixture';model.mkdir(parents=True)
+        (model/'config.json').write_text('{"model_type":"qwen3"}');(model/'weights.safetensors').write_bytes(b'fixture-not-loaded')
+        path=self.home/'Library/LaunchAgents/com.local.work-agent.studio-mlx-lm.plist';path.parent.mkdir(parents=True)
+        path.write_bytes(plistlib.dumps({'ProgramArguments':['python','--port','18555'],'EnvironmentVariables':{'CUSTOM':'keep','HF_HUB_OFFLINE':'custom'}}));path.chmod(0o600)
+        captured=[]
+        with patch.object(Path,'home',return_value=self.home),patch.object(backend,'install_agent',side_effect=lambda data,**kw:captured.append((data,kw))),patch.object(sys,'argv',['install-backend.py','--engine','mlx-lm','--model-name','fixture','--config',str(self.config)]),contextlib.redirect_stdout(io.StringIO()):backend.main()
+        data,kw=captured[0];self.assertEqual(data['ProgramArguments'][data['ProgramArguments'].index('--port')+1],'18555')
+        self.assertEqual(data['EnvironmentVariables']['CUSTOM'],'keep');self.assertEqual(data['EnvironmentVariables']['HF_HUB_OFFLINE'],'custom');self.assertNotIn('domain',kw)
+        self.assertEqual(backend.selected_port({'ProgramArguments':['--port','18555']},18666,self.config),18666)
+    def test_configure_omlx_preserves_existing_custom_cors_and_port(self):
+        path=self.home/'.omlx/settings.json';path.parent.mkdir();path.write_text(json.dumps({'server':{'port':18555,'cors_origins':['http://custom.invalid']},'unmanaged':{'keep':True}}))
+        with patch.object(Path,'home',return_value=self.home),patch.object(sys,'argv',['configure-omlx.py','--config',str(self.config)]),contextlib.redirect_stdout(io.StringIO()):omlx.main()
+        data=json.loads(path.read_text());self.assertEqual(data['server']['port'],18555);self.assertEqual(data['server']['cors_origins'],['http://custom.invalid']);self.assertEqual(data['unmanaged'],{'keep':True})
+    def test_semantically_unchanged_noncanonical_plist_is_not_rewritten(self):
+        self.save();self.plist.write_bytes(plistlib.dumps(self.data,fmt=plistlib.FMT_BINARY));before=self.plist.read_bytes();ino=self.plist.stat().st_ino
+        with self.native(Native(self.label,'user')):self.install(self.data,domain='user',replace=True)
+        self.assertEqual((self.plist.read_bytes(),self.plist.stat().st_ino),(before,ino))
+
+    def test_both_domains_loaded_refused_without_any_file_change(self):
+        self.save();n=Native(self.label,'user');n.loaded.add(f'gui/{os.getuid()}/{self.label}')
+        before={p:(p.stat().st_ino,p.stat().st_mtime_ns) for p in self.home.rglob('*')}
+        with self.native(n),self.assertRaises(RuntimeError):self.install(self.data,domain='user',replace=True)
+        self.assertEqual(before,{p:(p.stat().st_ino,p.stat().st_mtime_ns) for p in self.home.rglob('*')})
+    def test_invalid_declaration_has_no_historical_port_fallback(self):
+        self.config.write_text('{"backend_bind":"127.0.0.1","backend_port":true}')
+        with self.assertRaises(ValueError):omlx.selected_port({},None,self.config)
+    def test_fresh_named_release_foo_is_not_approved_by_its_name(self):
+        bogus=self.home/'.local/share/work-agent/releases/foo/ops/studio';bogus.mkdir(parents=True)
+        fn=self.api(monitor,'plan_agent')
+        with self.native(Native(self.label,None)),self.assertRaises(ValueError):
+            fn('health',home=self.home,script_root=bogus,reviewed_hashes={})
+
+if __name__=='__main__':unittest.main()

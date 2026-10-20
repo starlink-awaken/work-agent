@@ -10,18 +10,24 @@ import subprocess
 import urllib.error
 import urllib.request
 from pathlib import Path
+from studio_config import base_url, declared_port, loopback_url
+
+
+def health_endpoint(config_path: Path | None = None) -> str:
+    endpoint = os.environ.get('WORK_AGENT_BACKEND_HEALTH_URL')
+    if endpoint is None:
+        endpoint = base_url(declared_port(config_path)) + '/v1/models'
+    return loopback_url(endpoint, '/v1/models')
 
 
 def main() -> int:
+    endpoint = health_endpoint()
     home = Path.home()
     state = Path(os.environ.get('WORK_AGENT_STATE_ROOT', home / 'Library/Application Support/WorkAgent'))
     state.mkdir(parents=True, exist_ok=True)
     disk = shutil.disk_usage(home)
     service = {'status': 'NOT_RUNNING_OR_UNREACHABLE', 'http_status': None}
     # Physical backend only. This probe does not invoke generation or cloud fallback.
-    endpoint = os.environ.get('WORK_AGENT_BACKEND_HEALTH_URL', 'http://127.0.0.1:18080/v1/models')
-    if not endpoint.startswith('http://127.0.0.1:'):
-        raise SystemExit('Health probe is restricted to loopback')
     try:
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         with opener.open(endpoint, timeout=3) as response:

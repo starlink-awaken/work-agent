@@ -10,7 +10,7 @@
   },
   "ssh_destination_env": "WORK_AGENT_STUDIO_SSH",
   "backend_bind": "127.0.0.1",
-  "backend_port": 18080,
+  "backend_port": 8000,
   "max_heavy_inference_concurrency": 2,
   "gateway_policy": "AetherForge only; register through existing omlxc",
   "cloud_fallback": "disabled-unless-explicitly-authorized",
