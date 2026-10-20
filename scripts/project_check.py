@@ -579,7 +579,8 @@ def check(root: Path, local_materials: bool = False) -> list[str]:
     ).stdout.decode().split('\0')
     for name in filter(None, tracked):
         if name.startswith(('.secrets/', 'materials/originals/', 'materials/extracted/',
-                            'materials/derived/', 'reports/local/')) or name.endswith('.iso'):
+                            'materials/derived/', 'reports/local/')) or name.endswith('.iso') or (
+                                name.startswith('preseed/') and name.endswith('.seed')):
             errors.append(f'local-only artifact is tracked: {name}')
         if name.startswith('reports/') and name not in {
             'reports/README.md', 'reports/CATALOG.md', 'reports/source-catalog.json',
