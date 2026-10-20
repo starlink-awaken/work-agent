@@ -133,3 +133,21 @@ GRUB 菜单烧入两项 Autoinstall（bot-01 / bot-02）+ 备用手动 Install�
 v2 预置文件（networkd 动态网卡/单行 late_command/openssh-server/pkgsel）；
 ESP 分区含完整引导（vmlinuz/initrd/grub.cfg），绕过 GRUB> 手输问题。
 **下次 bot-02 装机：** 插U盘→选 Autoinstall bot-02→等15分钟→说一声→我远程接管。
+
+## 🎉 bot-02 上线（2026-10-20）
+
+| 项 | 值 |
+|---|---|
+| 型号 | 2011 Mac mini · i5-2520M 4C · 16GB · 207GB |
+| 系统 | Debian 13.2 · kernel 6.12.57 · machine-id 99bb80bb |
+| 网络 | enp2s0f0 · 192.168.77.22 · networkd 持久化 · NTP 同步 |
+| SSH | 仅密钥 · 重启存活验证通过 |
+| 恢复密码 | `Bot02-recover-2026`（本地 .secrets/bot-passwords.txt） |
+
+装机踩坑根治（种子 v2.1）：
+- ESP 多余 .disk 标记 → 安装器误认空 ESP 为介质 → 已删
+- pkgsel/include 含 curl（netinst 无此包）→ tasksel 失败 → 已去
+- 含密码种子移出 git → .gitignore + 本地 secrets
+
+## Bot 池现状：2/5 在线（bot-01 77.21 / bot-02 77.22）
+监控已纳入两节点 ping 存活检测。

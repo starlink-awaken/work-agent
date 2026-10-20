@@ -24,6 +24,11 @@ CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 http://192.168.77.11:
 [ "$CODE" != "200" ] && ISSUES="$ISSUES worker101-down;"
 CODE2=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 http://192.168.77.12:8080/health)
 [ "$CODE2" != "200" ] && ISSUES="$ISSUES worker102-down;"
+# 5. bot 裸机节点存活
+for b in "bot-01:192.168.77.21" "bot-02:192.168.77.22"; do
+  n=${b%%:*}; ip=${b##*:}
+  ping -c1 -W2 "$ip" >/dev/null 2>&1 || ISSUES="$ISSUES ${n}-down;"
+done
 echo "$(date '+%F %T') issues=[$ISSUES]" >> /tmp/localbrain-monitor.log
 if [ -n "$ISSUES" ]; then
   osascript -e "display notification \"$ISSUES\" with title \"UM870 巡检告警\" sound name \"Basso\"" 2>/dev/null; ~/Project/work-agent/scripts/push_alert.sh "UM870巡检告警" "$ISSUES"
