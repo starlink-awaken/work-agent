@@ -84,74 +84,171 @@ def safe_stat(info, directory=False, private=False):
         require(not info.st_mode & 0o077, 'FILE_PRIVATE')
 
 
-def parents(path):
-    require(path.is_absolute() and str(path) == os.path.normpath(str(path)), 'PATH_INVALID')
-    snapshots = []
-    for parent in reversed(path.parents):
-        info = parent.lstat()
-        safe_stat(info, directory=True)
-        snapshots.append((parent, stamp(info)))
-    return snapshots
+# Populated only after the fixed UID/model checks in host_home succeed.
+_VERIFIED_HOME = None
 
 
-def unchanged(snapshots):
-    require(all(stamp(path.lstat()) == old for path, old in snapshots), 'FILE_CHANGED')
+def shared_directory(path):
+    return _VERIFIED_HOME is not None and path in {
+        _VERIFIED_HOME, _VERIFIED_HOME / '.local/log'}
 
 
-def read_file(path, expected=None, private=False, executable=None):
-    """Bounded no-follow nonblocking read with directory and inode stability checks."""
-    path = Path(path)
-    snapshots = parents(path)
-    before = path.lstat()
-    safe_stat(before, private=private)
-    require(before.st_size <= LIMIT, 'FILE_SIZE')
-    if executable is not None:
-        require(bool(before.st_mode & 0o111) == executable, 'FILE_MODE')
-    fd = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    try:
-        require(stamp(os.fstat(fd)) == stamp(before), 'FILE_CHANGED')
-        chunks = []
-        total = 0
-        while True:
-            chunk = os.read(fd, min(65536, LIMIT + 1 - total))
-            if not chunk:
-                break
-            chunks.append(chunk)
-            total += len(chunk)
-            require(total <= LIMIT, 'FILE_SIZE')
-        raw = b''.join(chunks)
-        require(stamp(os.fstat(fd)) == stamp(before), 'FILE_CHANGED')
-    finally:
-        os.close(fd)
-    require(stamp(path.lstat()) == stamp(before), 'FILE_CHANGED')
-    unchanged(snapshots)
+class PathAccess:
+    """Keep no-follow directory FDs until basename access and mapping checks finish."""
+
+    def __init__(self, path, directory=False):
+        self.path = Path(path)
+        require(self.path.is_absolute() and str(self.path) == os.path.normpath(str(self.path))
+                and not str(self.path).startswith('//') and '\x00' not in str(self.path),
+                'PATH_INVALID')
+        self.directory = directory
+        self.anchors = []
+
+    @staticmethod
+    def _matches(path, current, before):
+        return current[:5] == before[:5] if shared_directory(path) else current == before
+
+    def _open_directory(self, path, parent_fd=None, name='/'):
+        before = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+        safe_stat(before, directory=True)
+        fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                     dir_fd=parent_fd)
+        try:
+            require(self._matches(path, stamp(os.fstat(fd)), stamp(before)), 'FILE_CHANGED')
+            self.anchors.append((path, fd, parent_fd, name, stamp(before)))
+        except BaseException:
+            os.close(fd)
+            raise
+        return fd
+
+    def __enter__(self):
+        try:
+            self.fd = self._open_directory(Path('/'))
+            parts = self.path.parts[1:] if self.directory else self.path.parts[1:-1]
+            current = Path('/')
+            for part in parts:
+                current /= part
+                self.fd = self._open_directory(current, self.fd, part)
+            self.verify()
+            return self
+        except BaseException:
+            self.close()
+            raise
+
+    def verify(self):
+        for path, fd, parent_fd, name, before in self.anchors:
+            current = os.fstat(fd)
+            named = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+            safe_stat(current, directory=True)
+            safe_stat(named, directory=True)
+            # Keep the complete observation; only these two exact verified paths
+            # may vary in size/mtime/ctime. Mode/owner/identity always remain pinned.
+            require(self._matches(path, stamp(current), before)
+                    and self._matches(path, stamp(named), before), 'FILE_CHANGED')
+
+    def stat(self):
+        return os.stat(self.path.name, dir_fd=self.fd, follow_symlinks=False)
+
+    def close(self):
+        failure = None
+        while self.anchors:
+            try:
+                os.close(self.anchors.pop()[1])
+            except OSError as error:
+                failure = failure or error
+        if failure is not None:
+            raise failure
+
+    def __exit__(self, _kind, _value, _traceback):
+        try:
+            self.verify()
+        finally:
+            self.close()
+
+
+def path_stat(path):
+    """No-follow basename metadata with retained and rechecked parent mappings."""
+    with PathAccess(path) as access:
+        before = access.stat()
+        require(stamp(access.stat()) == stamp(before), 'FILE_CHANGED')
+        return before
+
+
+def read_link(path):
+    with PathAccess(path) as access:
+        before = access.stat()
+        require(stat.S_ISLNK(before.st_mode) and before.st_uid in (0, UID), 'RUNTIME_INVALID')
+        target = os.readlink(access.path.name, dir_fd=access.fd)
+        require(stamp(access.stat()) == stamp(before), 'FILE_CHANGED')
+        return before, target
+
+
+def read_file(path, expected=None, private=False, executable=None, exact_mode=None, install_base=None):
+    """Bounded no-follow nonblocking basename read through retained directory FDs."""
+    with PathAccess(path) as access:
+        if install_base is not None:
+            for parent, _fd, _parent_fd, _name, observed in access.anchors:
+                if parent == install_base or install_base in parent.parents:
+                    require(observed[3] == UID and stat.S_IMODE(observed[2]) == 0o700,
+                            'INSTALL_PERMISSIONS')
+        before = access.stat()
+        safe_stat(before, private=private)
+        if exact_mode is not None:
+            require(before.st_uid == UID and stat.S_IMODE(before.st_mode) == exact_mode,
+                    'INSTALL_PERMISSIONS')
+        require(before.st_size <= LIMIT, 'FILE_SIZE')
+        if executable is not None:
+            require(bool(before.st_mode & 0o111) == executable, 'FILE_MODE')
+        fd = os.open(access.path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                     dir_fd=access.fd)
+        try:
+            require(stamp(os.fstat(fd)) == stamp(before), 'FILE_CHANGED')
+            chunks = []
+            total = 0
+            while True:
+                chunk = os.read(fd, min(65536, LIMIT + 1 - total))
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                total += len(chunk)
+                require(total <= LIMIT, 'FILE_SIZE')
+            raw = b''.join(chunks)
+            require(stamp(os.fstat(fd)) == stamp(before), 'FILE_CHANGED')
+        finally:
+            os.close(fd)
+        require(stamp(access.stat()) == stamp(before), 'FILE_CHANGED')
     if expected is not None:
         require(digest(raw) == hexpin(expected), 'HASH_MISMATCH')
     return raw
 
 
 def directory_names(path):
-    snapshots = parents(path)
-    info = path.lstat()
-    safe_stat(info, directory=True)
-    with os.scandir(str(path)) as entries:
-        names = []
-        for entry in entries:
-            names.append(entry.name)
-            require(len(names) <= 32, 'DIRECTORY_CONTENTS')
-    require(stamp(path.lstat()) == stamp(info), 'FILE_CHANGED')
-    unchanged(snapshots)
-    return set(names)
+    with PathAccess(path, directory=True) as access:
+        with os.scandir(access.fd) as entries:
+            names = []
+            for entry in entries:
+                names.append(entry.name)
+                require(len(names) <= 32, 'DIRECTORY_CONTENTS')
+        return set(names)
 
 
 def host_home():
+    global _VERIFIED_HOME
+    _VERIFIED_HOME = None
     require(os.getuid() == UID and os.geteuid() == UID, 'HOST_UID')
     lib = ctypes.CDLL(None, use_errno=True)
     size = ctypes.c_size_t(128)
     value = ctypes.create_string_buffer(size.value)
     require(lib.sysctlbyname(b'hw.model', value, ctypes.byref(size), None, 0) == 0, 'HOST_MODEL')
     require(value.value.decode('ascii') == MODEL, 'HOST_MODEL')
-    return Path(pwd.getpwuid(UID).pw_dir)
+    home_value = pwd.getpwuid(UID).pw_dir
+    require(type(home_value) is str, 'PATH_INVALID')
+    home = Path(home_value)
+    require(home.is_absolute() and home_value == str(home)
+            and home_value == os.path.normpath(home_value)
+            and not str(home).startswith('//') and '\x00' not in str(home), 'PATH_INVALID')
+    _VERIFIED_HOME = home
+    return home
 
 
 def exact_path(value, expected):
@@ -193,7 +290,7 @@ def check_policy(raw):
 
 
 def check_runtime_startup(runtime):
-    """Reject unpinned getpath inputs and constrain each no-follow symlink hop."""
+    """Require exact startup directory sets and three direct fixed Cellar links."""
     python = runtime / 'bin/python'
     snapshots = []
     for directory, expected in (
@@ -202,31 +299,20 @@ def check_runtime_startup(runtime):
                              'python', 'python3', 'python3.15'}),
             (runtime / 'lib', {'python3.15'}),
             (runtime / 'lib/python3.15', {'site-packages'})):
-        before = directory.lstat()
+        before = path_stat(directory)
         require(before.st_uid == UID and stat.S_IMODE(before.st_mode) == 0o700,
                 'INSTALL_PERMISSIONS')
         names = directory_names(directory)
         require(not any(name.lower().endswith('._pth') for name in names), 'RUNTIME_STARTUP')
         require(names == expected, 'RUNTIME_CONTENTS')
         snapshots.append((directory, stamp(before)))
-    current = python
-    seen = set()
-    while current != CELLAR:
-        require(current.parent == python.parent and current not in seen, 'RUNTIME_INVALID')
-        seen.add(current)
-        snapshots.extend(parents(current))
-        before = current.lstat()
-        require(stat.S_ISLNK(before.st_mode) and before.st_uid in (0, UID), 'RUNTIME_INVALID')
-        target = os.readlink(str(current))
-        snapshots.append((current, stamp(before)))
-        if os.path.isabs(target):
-            require(target == str(CELLAR), 'RUNTIME_INVALID')
-            current = CELLAR
-        else:
-            require(target not in ('', '.', '..') and '/' not in target, 'RUNTIME_INVALID')
-            current = python.parent / target
-    require(python.resolve(strict=True) == CELLAR, 'RUNTIME_INVALID')
-    unchanged(snapshots)
+    for name in ('python', 'python3', 'python3.15'):
+        link = python.parent / name
+        before, target = read_link(link)
+        require(before.st_uid == UID and target == str(CELLAR), 'RUNTIME_INVALID')
+        snapshots.append((link, stamp(before)))
+    for path, before in snapshots:
+        require(stamp(path_stat(path)) == before, 'FILE_CHANGED')
     return python
 
 
@@ -249,11 +335,11 @@ def check_runtime(manifest, runtime):
 
 def ssh_paths(manifest, manifest_path, collect):
     if not collect:
-        # Only lstat absence; never open or read these explicit plan placeholders.
+        # Only no-follow metadata absence; never read these explicit plan placeholders.
         result = [manifest_path.parent / 'absent-ssh-config', manifest_path.parent / 'absent-known-hosts']
         for path in result:
             try:
-                path.lstat()
+                path_stat(path)
             except FileNotFoundError:
                 continue
             raise Rejected('PLAN_PLACEHOLDER_EXISTS')
@@ -308,15 +394,9 @@ def yaml_pins(pins):
 
 
 def installed_file(path, expected, mode, base):
-    """New installation files and directories have an exact private owner/mode."""
-    for parent in path.parents:
-        if parent == base or base in parent.parents:
-            info = parent.lstat()
-            require(stat.S_ISDIR(info.st_mode) and info.st_uid == UID
-                    and stat.S_IMODE(info.st_mode) == 0o700, 'INSTALL_PERMISSIONS')
-    info = path.lstat()
-    require(info.st_uid == UID and stat.S_IMODE(info.st_mode) == mode, 'INSTALL_PERMISSIONS')
-    return read_file(path, expected, private=True, executable=bool(mode & 0o111))
+    """Exact private modes are checked on the same retained anchors used to read."""
+    return read_file(path, expected, private=True, executable=bool(mode & 0o111),
+                     exact_mode=mode, install_base=base)
 
 
 def check_source(source):
@@ -356,9 +436,9 @@ def check_c2(raw, policy_pin):
 
 def validate(manifest_path, mode):
     home = host_home()
-    info = manifest_path.lstat()
+    info = path_stat(manifest_path)
     require(info.st_uid == UID and stat.S_IMODE(info.st_mode) == 0o600, 'FILE_PRIVATE')
-    manifest = parse(read_file(manifest_path, private=True))
+    manifest = parse(read_file(manifest_path, private=True, exact_mode=0o600))
     exact_object(manifest, LAUNCH_FIELDS, 'MANIFEST_INVALID')
     require(manifest['schema'] == LAUNCH_SCHEMA, 'MANIFEST_INVALID')
     for key in ('activation_enabled', 'migration_ready'):
@@ -435,7 +515,7 @@ def validate(manifest_path, mode):
     check_policy(installed_file(policy, manifest['policy_sha256'], 0o400, base))
     c2_policy = release / 'ClashConfig/fleet-c2.json'
     check_c2(installed_file(c2_policy, manifest['c2_policy_sha256'], 0o400, base), manifest['policy_sha256'])
-    include = (runtime / 'include').lstat()
+    include = path_stat(runtime / 'include')
     require(stat.S_ISDIR(include.st_mode) and include.st_uid == UID
             and stat.S_IMODE(include.st_mode) == 0o700, 'INSTALL_PERMISSIONS')
     python = check_runtime(manifest, runtime)
@@ -451,13 +531,6 @@ def validate(manifest_path, mode):
     for pin in manifest['pyyaml_files']:
         installed_file(runtime / 'lib/python3.15/site-packages/yaml' / pin['name'],
                        pin['sha256'], 0o400, base)
-    # All three venv interpreter names are direct, exact Cellar links.
-    for name in ('python', 'python3', 'python3.15'):
-        link = runtime / 'bin' / name
-        info = link.lstat()
-        require(stat.S_ISLNK(info.st_mode) and info.st_uid == UID
-                and os.readlink(str(link)) == str(CELLAR), 'RUNTIME_INVALID')
-        require(stamp(link.lstat()) == stamp(info), 'FILE_CHANGED')
     ssh_config, known_hosts = ssh_paths(manifest, manifest_path, collect)
     return {'python': python, 'release': release, 'state': state, 'policy': policy,
             'c2_policy': c2_policy, 'helper_sha256': code['files/scripts/fleet_native.py'],

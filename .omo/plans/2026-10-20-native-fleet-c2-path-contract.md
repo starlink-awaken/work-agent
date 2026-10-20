@@ -1,37 +1,39 @@
 # C2方案C：文件路径访问与保护视图修订
 
-状态：DESIGN_IN_PROGRESS / NOT_DEPLOYABLE。用户已要求继续方案C；本计划承接[Task2B](2026-10-20-native-fleet-c2-launch.md)，不另建正式任务队列。
+状态：LAUNCHER_SOURCE_REVIEWED / INSTALL_CONTRACT_PENDING / NOT_DEPLOYABLE。用户已要求继续方案C；本计划承接[Task2B](2026-10-20-native-fleet-c2-launch.md)，不另建正式任务队列。
 
 ## 事实与当前缺口
 
-原固定启动器源码792f4f9及其安装材料保持历史范围。候选64a913d只改launcher的祖先stamp比较及快照格式，尚未改installer/readback；push CI 39343169861成功仅证明现有仓库检查通过。候选没有完成生产入口的行为验收，不能用于安装。
+原固定启动器源码792f4f9及其安装材料保持历史范围。初始候选64a913d只改launcher的祖先stamp比较及快照格式；其push CI 39343169861成功仅证明当时仓库检查通过。后续修订的launcher原字节SHA为`605c3bf0d68ed12388d735a98bc641fab1abcbacaa1e1f24897d6cb5a5b55a4a`，常规源码独立复核通过；installer/readback尚未修订，不能据此安装。
 
 两个短时观察均拒绝，无法支持“长期窗口不存在”或“方案B必须停止大量服务”的结论。255秒是部分子命令超时额度之和，完整耗时未测。当前推进C是用户选择，不以排除其他方案的未证实断言为前提。
 
-候选设计有四处必须补齐：
+初始候选的四处缺口及当前处置：
 
-1. 绝对路径lstat/open/scandir仍会重复解析祖先；只比较身份五字段不等于FD锚定。原设计要求的相对目录FD访问尚未实现。
-2. 候选把`/`、`/Users`、home、`.local`、log都列为例外，超过现有home/log活动证据支持的范围；必须逐项确定最小例外集合。
-3. `directory_names()`对活跃路径返回None改变原接口，而当前调用者实际只枚举runtime目录。应保留集合返回与完整runtime检查，无需新增跳过枚举的成功分支。
-4. 四cache由`build_command → fleet_view → fleet_cache`读取，launcher不直接pin其内容。必须分别核对helper实际验证、配对摘要、recovery阻断和子进程交接的覆盖边界。
+1. 原绝对路径访问没有FD锚定；新launcher已逐层保留目录FD，以相对basename执行实际访问并前后核映射。installer/readback仍需独立实施。
+2. 原共享集合过宽；新launcher仅在host_home成功后启用精确home/log，根、`/Users`、`.local`保持严格。
+3. 原枚举返回None；新launcher始终返回集合，runtime精确集合检查保留。
+4. 四cache由`build_command → fleet_view → fleet_cache`读取，launcher不直接pin其内容。helper配对摘要与recovery逻辑未改；它们及子进程绝对路径交接仍需在后续完整流程验收中核对，不能由源码pin代替现场结果。
 
-独立审查的竞态复现环节被自动安全审查拦截，提示可能涉及网络安全风险，未产出通过结论。后续采用静态审阅和防御性验收；不将未完成复现写为已验证安全。
+早期竞态复现环节被自动安全审查拦截，提示可能涉及网络安全风险，未产出通过结论。后续的静态审阅与普通确定性文件API验收已由独立审阅者复跑；该范围内Spec/Quality通过，不代表完成被拦截复现或证明同UID隔离。
+
+实施者与独立审阅者均在Python3.9.6/3.15.0各运行27组合成检查；补充的2条用例真正读取LOG子文件，并与取消共享例外的严格控制例对照通过。初次兄弟目录用例的覆盖缺口作为Minor留档后关闭，原报告未改写。测试真实导入当前源码，host/UID、Cellar、CODE_PIN/YAML_PIN及安装路径为合成替代，零真实helper child。Ruff、AST3.9、仓库检查及37份其他native文件冻结比对通过。回执留在ignored的`work-agent-c2-fd-20261020/reports/local/`工作区，后续source提交及现场证据分别绑定。
 
 ## 修改合同与实施顺序
 
 ### C1 明确保护对象
 
-- [ ] 将共享祖先例外限定为经核对的精确home/log路径；其余祖先默认严格。host_home及路径规范化先通过，禁止可配置的任意例外路径。
+- [x] launcher共享祖先例外限定为host_home成功后的精确home/log；其余祖先默认严格，禁止可配置的任意例外路径。installer/readback的同一约束在C3接续。
 - [ ] 共享祖先保留dev/ino/type/uid/gid/mode及安全权限核对；仅其无关子项变化可在声明范围内被容忍。原始完整元数据与比较投影分别保存，回执明确不再声称全部祖先stamp未变。
 - [ ] 原99个命名旧对象、C1子树、cron、五links/current、Cellar/seed和全部冻结来源仍保留明确保护；四cache内容/stamp及recovery名字不能作为无关活动忽略。三新目标直接父目录只容许各新增自身一个孩子。
 - [ ] 核对观察工具已在MBP的native-fleet目录新增目录的影响；新旧基线分别绑定时间与范围，不覆盖原快照或自动吸收未审变化。
 
 ### C2 实现新launcher路径访问
 
-- [ ] 从可信根逐组件打开目录，保留O_DIRECTORY/O_NOFOLLOW的FD和完整身份信息；访问basename时使用dir_fd，不在实际读写时退回绝对路径解析。
-- [ ] 读取采用O_NOFOLLOW/O_NONBLOCK、类型/权限/大小检查、完整fstat前后比较及原字节SHA；目录枚举返回集合，runtime精确孩子、17份依赖及三个直接Cellar链接继续验证。
-- [ ] 读前/后核对命名路径到锚点的映射，错误或不可验证时拒绝；释放全部FD。明确FD并非同UID写入隔离或跨文件事务，子进程绝对路径交接的安全边界需单独审议。
-- [ ] 真正导入并运行候选模块的合成验收覆盖正常共享目录活动、严格目录变化、文件摘要/权限变化、链接和非普通文件拒绝、runtime集合、八模式参数及inactive零child。所有fixture只用合成数据。
+- [x] 从可信根逐组件打开目录，保留O_DIRECTORY/O_NOFOLLOW的FD和完整身份信息；访问basename时使用dir_fd，不在实际读取时退回绝对路径解析。
+- [x] 读取采用O_NOFOLLOW/O_NONBLOCK、类型/权限/大小检查、完整fstat前后比较及原字节SHA；目录枚举返回集合，runtime精确孩子、17份依赖及三个直接Cellar链接继续验证。
+- [x] 读前/后核对命名路径到锚点的映射，错误或不可验证时拒绝；逐一尝试关闭保留FD并传播关闭错误。源码与README明确FD并非同UID写入隔离或跨文件事务；child绝对路径交接的剩余限制在后续完整流程验收继续审议。
+- [x] 真正导入并运行候选模块的合成验收覆盖正常共享目录活动、严格目录变化、文件摘要/权限变化、链接和非普通文件拒绝、runtime集合、八模式参数及inactive零child。所有fixture只用合成数据，两个版本与独立复跑结果见前述范围。
 
 ### C3 同步installer与独立readback
 

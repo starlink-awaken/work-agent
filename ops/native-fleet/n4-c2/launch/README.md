@@ -1,6 +1,6 @@
 # C2 固定启动器源码候选
 
-状态：`SOURCE_TASK2A_APPROVED_NOT_INSTALLED`。Task2A独立Spec/Quality审查通过，无遗留问题。本目录仅交付源码与离线验证入口；不代表已安装、已激活、已部署或已运行真实采集。旧 C1、C2 Task1 九文件及其 manifest 保持冻结。Task2B 的现场身份核对、一次新路径安装和独立读回另行验收。
+状态：`C2_PATH_SOURCE_REVIEWED_NOT_INSTALLED`。方案C的launcher文件访问修订已通过常规Spec/Quality独立复核，两种Python各27组合成验收及2条LOG祖先补充用例通过。测试的host/UID、解释器与输入均为合成数据，零真实helper child；不证明同UID写入隔离或验证后child路径交接稳定性。installer/readback保护合同尚待同步。本目录交付源码；Task2B的现场身份、新路径安装和独立读回另行验收。
 
 入口是独立 stdlib 程序，不 import C1 或 helper 验证输入。仅接受：
 
@@ -29,7 +29,9 @@
 |F|`R/ClashConfig/scripts/fleet_view.py`|
 |A / K|`D/absent-ssh-config` / `D/absent-known-hosts`|
 
-实际 launcher、`code-manifest.json` 和 `launch.json` 必须同处 D。新目录 owner501、0700；九代码 shell0500/Python0400；P/C/code-manifest/installation-manifest0400；launcher0500；launch.json0600；cfg0600；17 yaml 文件0400。系统父目录可 root 所有，但不可组写/其他写；新安装子目录须私有。读取继承 1MiB 上限、NOFOLLOW/NONBLOCK、普通文件、owner/mode、父目录和 fstat/lstat 稳定快照；悬空软链、FIFO、目录软链、权限异常或读取漂移拒绝。同 UID 并发修改仍不是跨文件原子封印。
+实际 launcher、`code-manifest.json` 和 `launch.json` 必须同处 D。新目录 owner501、0700；九代码 shell0500/Python0400；P/C/code-manifest/installation-manifest0400；launcher0500；launch.json0600；cfg0600；17 yaml 文件0400。系统父目录可 root 所有，但不可组写/其他写；新安装子目录须私有。读取继承 1MiB 上限、NOFOLLOW/NONBLOCK、普通文件、owner/mode 与原字节 SHA。每次访问从 `/` 逐组件以 O_DIRECTORY/O_NOFOLLOW 打开并保留祖先目录 FD；普通 metadata、basename 读取、目录枚举与固定 runtime 链接读取均使用相对目录 FD。访问前后核对目录 FD 及父目录中命名映射，文件另核完整 fstat 与命名 stamp；错误即拒绝并关闭全部 FD。悬空软链、FIFO、目录软链、权限异常或读取漂移拒绝。
+
+祖先完整观察保留 dev/ino/mode（含 type）/uid/gid/size/mtime_ns/ctime_ns 八字段。仅在 host_home 的固定 UID/model 校验成功后，精确 H 与 H/.local/log 允许 size/mtime/ctime 变化；它们仍核对 dev/ino/type/mode/uid/gid 与安全权限。`/`、`/Users`、H/.local 和其他目录保持八字段严格，不能配置额外例外。目录枚举始终返回名称集合，runtime 精确集合不跳过。FD 锚定不是同 UID 写入隔离或跨文件事务，本次静态设计和普通合成验收也未证明可对抗同 UID 任意修改。验证结束后 child 仍通过绝对路径启动并读取依赖；这段交接存在重新解析与跨文件变化的剩余限制，待单独审议。
 
 固定 CODE_PIN 为 `2204efa97854bbdfa3bf0b0ddd55e5d7a39e3a296e7be9899490afec2f195bbc`，读取 C2 Task1 manifest 原字节后检查 exact 顶层、schema=`work-agent.native-fleet-release-candidate/v2`、stage=`N4-C2`、父 pin=`6a60e064bfabe5fcf0ca834f54cefc5ac5ffbd830346687df0472dea8c5e4868`、审核 APPROVED、deployment_enabled=false、migration_ready=false 及其余冻结元数据。`files` exact 九项，每项 exact `{path,bundle_path,source_stage,source_sha256,candidate_sha256,executable}`，其中 executable 严格 bool；合法集合为 `files/scripts/{fleet-watch.sh,fleet-metrics.sh,fleet-cmd.sh,fleet_native.py,fleet_cache.py,fleet_view.py,clash-dashboard.sh,clash-inventory.sh}` 与 `files/swiftbar/proxy-fleet.30s.sh`。实际九文件摘要和执行位必须一致。新 launcher 不加入已冻结 manifest。
 
@@ -117,7 +119,7 @@ C exact disabled profile，fleet_sha256 必须是 P 实际 pin：
 
 C 的原字节摘要进入 inputs 和 launch；布尔类型、空 grants、通知 exact 字段均校验，未来启用需独立合同与审查。
 
-Cellar 精确为 `/opt/homebrew/Cellar/python@3.15/3.15.0/Frameworks/Python.framework/Versions/3.15/bin/python3.15`。V 根 exact `{.gitignore,bin,include,lib,pyvenv.cfg}`；bin exact `{Activate.ps1,activate,activate.csh,activate.fish,python,python3,python3.15}`；lib exact `{python3.15}`；lib/python3.15 exact `{site-packages}`。这四处任意大小写 `._pth` 在读内容前拒绝；逐跳 symlink 检查 owner/stamp/裸文件名相对目标/精确绝对 Cellar 目标、循环和 strict realpath；新 V 的三 python 链接必须直接指向该 Cellar。site-packages 只有 yaml，yaml 只有17普通 .py，无额外包/.pth/pycache/链接。17项 canon SHA 固定 `a2f3be34b7316c6a745702af9371e0642ee97f67dcedea66b9bcf2d0406db221`。cfg 的 home 精确 Cellar.parent、include-system-site-packages=false，并核原字节 pin。runtime_content 只是已列输入的聚合，系统标准库与 dylib 仍是外部依赖。
+Cellar 精确为 `/opt/homebrew/Cellar/python@3.15/3.15.0/Frameworks/Python.framework/Versions/3.15/bin/python3.15`。V 根 exact `{.gitignore,bin,include,lib,pyvenv.cfg}`；bin exact `{Activate.ps1,activate,activate.csh,activate.fish,python,python3,python3.15}`；lib exact `{python3.15}`；lib/python3.15 exact `{site-packages}`。这四处任意大小写 `._pth` 在读内容前拒绝；三个 python 链接均以相对目录 FD 读取，核对 owner、完整 stamp 与精确绝对 Cellar 目标，必须直接指向该 Cellar；不接受相对目标或多跳链。site-packages 只有 yaml，yaml 只有17普通 .py，无额外包/.pth/pycache/链接。17项 canon SHA 固定 `a2f3be34b7316c6a745702af9371e0642ee97f67dcedea66b9bcf2d0406db221`。cfg 的 home 精确 Cellar.parent、include-system-site-packages=false，并核原字节 pin。runtime_content 只是已列输入的聚合，系统标准库与 dylib 仍是外部依赖。
 
 ## 八模式精确 child argv
 
@@ -142,6 +144,6 @@ collect-metrics (builder only):
 [Y,-I,-B,N,metrics,--collect,--fleet,P,--ssh-config,SC,--known-hosts,KH,--state-root,S,--ssh-binary,/usr/bin/ssh,--timeout-seconds,15]
 ```
 
-只有 watch 加 C；三 cache 都加 HP/CP；只有 inventory 另加固定 P 元数据。plan 仅 lstat A/K 确认不存在，连悬空 symlink 也拒绝，绝不读取 SSH data。执行使用 `subprocess.run(shell=False,stdin=DEVNULL,check=False)`，child 非负返回码原样返回，信号返回 `128+signal`。输入/验证/非活跃拒绝为2且只输出固定公开原因；child 的 UNKNOWN/2、NOT_MIGRATED、future/stale/recovery 不改绿、不写基线。旧无扩展 cache 可为 NOT_MIGRATED/0，应保留真实返回值。输出可能含登记元数据，安装验证时 stdout/stderr 仅保存在私有0600日志，公开记录摘要、状态和计数。
+只有 watch 加 C；三 cache 都加 HP/CP；只有 inventory 另加固定 P 元数据。plan 仅通过相对目录 FD 的 no-follow metadata 确认 A/K 不存在，连悬空 symlink 也拒绝，绝不读取 SSH data。执行使用 `subprocess.run(shell=False,stdin=DEVNULL,check=False)`，child 非负返回码原样返回，信号返回 `128+signal`。输入/验证/非活跃拒绝为2且只输出固定公开原因；child 的 UNKNOWN/2、NOT_MIGRATED、future/stale/recovery 不改绿、不写基线。旧无扩展 cache 可为 NOT_MIGRATED/0，应保留真实返回值。输出可能含登记元数据，安装验证时 stdout/stderr 仅保存在私有0600日志，公开记录摘要、状态和计数。
 
 本目录不 SSH、不安装依赖、不编译、不发送通知、不配置周期、不写四 cache。project_check 只检查源码存在/语法/schema/CODE_PIN 静态一致性，不 import 或执行本入口，不读取现场。
