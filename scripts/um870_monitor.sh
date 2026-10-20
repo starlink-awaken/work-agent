@@ -27,7 +27,7 @@ CODE2=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 http://192.168.77.12
 # 5. bot 裸机节点存活
 for b in "bot-01:192.168.77.21" "bot-02:192.168.77.22"; do
   n=${b%%:*}; ip=${b##*:}
-  ping -c1 -W2 "$ip" >/dev/null 2>&1 || ISSUES="$ISSUES ${n}-down;"
+  nc -z -w2 "$ip" 22 >/dev/null 2>&1 || ISSUES="$ISSUES ${n}-down;"
 done
 echo "$(date '+%F %T') issues=[$ISSUES]" >> /tmp/localbrain-monitor.log
 if [ -n "$ISSUES" ]; then
