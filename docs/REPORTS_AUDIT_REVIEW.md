@@ -127,3 +127,18 @@ RA-01为条件门：公开研究并明确不写持久记忆时，无需等待整
 - 验收ID、来源及绑定见[验收注册](ACCEPTANCE_REGISTRY.md)。注册与合同不将UNRESOLVED或NOT_RUN升级为已执行。
 - 条件依赖、准入门与价值事件见[Slice准入](SLICE_ADMISSION.md)。已有合同与真实slice、运行oracle、人工价值采纳分别验收。
 - 当前实施顺序与阶段接续见[持续计划](ITERATION_PLAN.md)。资料元数据登记和语义消费的区别见[证据去向导航](OPS_REPORTING.md#证据去向导航)；不要为补历史建议重建第二队列或重复已交付注册。
+
+## 9. 六个发布门引用的定点追溯（2026-10-20）
+
+本轮定点核对11份已登记原件与六个ID的24处既有提及。`GATE-A`至`GATE-E`及`GATE-FINAL`仍为UNRESOLVED/NOT_RUN；当前注册表的NO_DEFINITION表示未找到符合已审来源策略的精确ID定义。v3.2.1的`07-DELIVERY/验收发布与失败回退总门.md:3–33`已有Gate A–E的证据、安全、技术链、用户成果和运维约束，但未给这些精确ID或跨版本绑定。Gate与DG只有阶段组合关系，不能自动别名。
+
+两项工作包需先对账合同：
+
+| 工作包 | v3.2.1 `07-DELIVERY/workpacks.yaml` | v3.3 `17-PANORAMA-TASK-MAP/master-task-map.json` | 接续条件 |
+|---|---|---|---|
+| WP-603 | 2013–2077：只读独立总审议；check_ids为R05/R06 | 1815–1842：owner、依赖及tests改为GATE-A..E | 原生owner明确审议范围、检查组合与来源绑定；不直接重命名原验收ID |
+| WP-604 | 2078–2141：L0决策支持，check_ids为R07/R08；2134明确只形成决策候选、不写正式批准回执 | 1869–1888：L3基线签署、Root Pin与归档，tests为GATE-FINAL；仍HOLD_FOR_APPROVAL | 先明确准备材料与Principal实际签署的职责、批准身份/scope/时限和旧版有效性，再决定合同变更 |
+
+由既有OMO owner/Principal治理流程审议这份跨版本差异，补齐精确发布门定义与证据要求后，再审议来源策略是否扩展。这里没有新建原生Task/Claim、签署回执或修改Root Pin，61项候选及注册策略保持原样；原生owner具体身份和正式批准仍待核。
+
+完整局部追溯与原件SHA/行号在ignored的`.superpowers/sdd/acceptance-gate-trace-20261020/REPORT.md`及`INDEX.json`；报告原字节SHA为`76c044986e87f06b4ef04f5a945ca4d06b2b651c0d826417213130032aab8885`。本节仅登记资料语义和授权边界差异，没有运行Gate、安全或故障验收。
