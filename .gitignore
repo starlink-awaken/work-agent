@@ -1,3 +1,4 @@
 .secrets/
 local-brain-agent-handoff-v4.zip
 *.iso
+preseed/*.seed
