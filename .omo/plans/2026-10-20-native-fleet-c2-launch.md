@@ -44,9 +44,9 @@ watch的plan/collect builder才加--c2-policy C，metrics/cmd不得添加。三c
 
 - [x] 先MBP新鲜只读preflight：UID/eUID/model/ComputerName/home、固定Cellar及父权限、旧runtime/17依赖摘要与cfg、原cron/五links/current/C1/cache/source/live policy摘要基线、新目标不存在。只输出净化形状，不读原consumer正文，不为通过而现场升级/改权限。每次观察均保留时间；通过预检不表示后续仍静止。
 - [x] 根据已审新源码commit与preflight冻结私有payload、runtime新名字、禁用C与所有pins；脚本只新建R/V/D，失败留材料且不伪造ACCEPTED，不覆盖/删除。双版本各49项新installer测试、三项Important修复与独立复审通过。
-- [ ] 先做一次非侵入式自然窗口准入：只读观察覆盖多个已见活动周期，量化目录burst、完整快照耗时及本地准备/传输/安装/独立读回预算；所有数字标记实测或估计，UNKNOWN即不准入。不得把历史静止片段当租约或保证。
-- [ ] 用固定目标、源码/数据pins与合成时钟审查单次窗口交接：两次完整保护捕获一致、102项与38目录范围/cron绑定、R/V/D仍不存在；预算不足、任何受保护对象漂移、超时或snapshot SHA不符均零执行/停止，不刷新快照、不重试。安装与独立读回应分开计时，不能把平均值称为硬上限。
-- [ ] fresh独立审查窗口证据、准入门及停止状态。只有根审阅明确准入后才可能决定一次新尝试；本计划和审查PASS本身均不授权第五次执行。四次尝试均首写前拒绝，不忽略变化、不清理批次、不停止现有任务抢窗口。
+- [ ] 自然窗口的多周期观察与完整预算尚未取得，保留未完成；用户已选择推进[方案C路径合同](2026-10-20-native-fleet-c2-path-contract.md)，后续按该子计划修订保护视图并验证，不通过放宽观察器参数获得安装准入。
+- [ ] 新合同通过审阅后，用固定目标/源码/数据pins完成新鲜身份与保护对象核对，保留原始观察和比较投影；不得静默刷新受保护对象基线或复用旧失败批次。
+- [ ] fresh独立审查实现、数据绑定和停止状态，root再按实际证据决定一次非活跃交付；四次首写前拒绝保持历史记录，不清理批次或暂停旧任务抢窗口。
 - [ ] 仅实际运行3plan/3cache及2collect拒绝和wrapper负例；dynamic receipt与静态receipt分离，逐文件pins/权限、stdout/stderr hash及真实exit、原基线前后相同。未知cache如实记UNKNOWN；OS未跟踪则明确NO_OS_PROCESS_TRACKING。
 - [ ] root独立读回新版本及旧基线，追加净化交付回执、文档与源码分发；Task3通知/端口逐目标授权、唯一writer/真实周期/恢复继续未完成，不能据本批关闭总N4或阶段Issue。
 
@@ -60,10 +60,14 @@ watch的plan/collect builder才加--c2-policy C，metrics/cmd不得添加。三c
 
 ### 2026-10-20 自然窗口真实观察（两次尝试）
 
-第一次观察（v2工具）：SCHEDULE_LATENESS拒绝，39秒内 log 目录4次事件。工具 lateness 容忍度250ms相对每次约8ms采样开销过紧，已修复为自校正间隔（v3）。
+第一次观察（已审修订版工具）：SCHEDULE_LATENESS拒绝，完成39个样本，首末样本跨度约38.24秒；log目录4次事件。调度迟到累积超过250ms；这些输出不证明每次采样消耗约8ms CPU，也未测出具体开销来源。
 
-第二次观察（v3自校正间隔）：PATH_MAPPING_DRIFT拒绝，17秒内 log 目录3次事件（含采样内即变化）。30秒 shell 直接采样确认 log 目录4次变化，最长静止期约21秒。
+第二次观察（v3候选，运行前未完成独立复审）：PATH_MAPPING_DRIFT拒绝，完成18个样本，首末跨度约17.12秒；已完成样本中的log目录3次事件。错误未包含具体失败路径，不能据此将采样内漂移定位到log。后续shell采样30次得到4条不同记录，其中首条为初始状态，因此只有3次观测间变化；这些都是采样观察，不能证明间隙中无活动。
 
-**自然窗口（方案A）在当前负载下不可行**：最长静止约21秒，远低于安装所需的最低预算（约255秒）。活跃 writer 包括 ai-stack、tailscale-netcheck、omostation agent-tick、projection-fullrefresh 等后台任务及 cron 日常维护。log 目录有134个文件，多个 writer 持续写入。
+**更正先前结论**：上述短时观察未完成两小时多周期采样，不能证明自然窗口不存在或方案A不可行。八模式各30秒与三个wrapper各5秒的255秒是子命令超时额度之和，不是安装最低耗时或完整流程硬上界。近期文件mtime和文件名不能独立证明具体writer归属、写入周期或暂停影响；相关进程归属仍未定位。
 
-下一步需要方案B（识别具体 writer 并评估暂停影响）或方案C（修改 launcher 父目录检查合同）。两者均需额外设计和审查。完整包与源码审查通过不等于现场可用；新版本未安装，八模式现场结果和独立读回仍未取得。现有C1、旧cron、入口、cache及两个false保持原有边界。设计依据见ignored私有报告`.superpowers/sdd/c2-launch-task2b-live-directory-design.md`（DESIGN_ONLY，不是安装批准）。
+此次真实观察前在MBP的native-fleet目录新增了window-obs-20261020目录、工具与输出文件；它是观察工具落盘，不能再声称这阶段远端零写入。旧安装前快照不会自动覆盖此变化。原始两次输出、v3候选和失败结果均保留；后续必须在明确保护范围下重新审议基线。
+
+用户已选择继续[方案C](2026-10-20-native-fleet-c2-path-contract.md)：审议launcher、installer与独立readback一致的目录身份、命名保护对象及FD锚定合同。当前64a913d仅为分支候选，祖先身份比较不等于已证明抵御路径替换竞态；必须补真正导入并运行候选的合成验收、调用链审查和安全复审，再冻结新源码/inputs/I/路径。原先复制函数的演示和未exec_module的模块构造不构成launcher行为测试。目录枚举返回值、cache helper独立读取与recovery保护也必须逐项审查。
+
+完整包与源码审查通过不等于现场可用；新版本未安装，八模式现场结果和独立读回仍未取得。设计依据见ignored私有报告`.superpowers/sdd/c2-launch-task2b-live-directory-design.md`（DESIGN_ONLY，不是安装批准）。
