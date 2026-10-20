@@ -26,7 +26,7 @@
 | **README 导航** | 工程 | ✅ 已完成 |
 | **worker 观测增强** | 执行面 | ✅ 端点已有（`/metrics`）；⏳ 巡检脚本尚未采集该指标 |
 | **vm-browser-01 冒烟** | 执行面 | ✅ 已完成 —— Playwright 真实采集 10 条/1s |
-| **vmbr1 迁移 runbook 编写** | 单位实验网 | ⏳ 沙盒网已预建，迁移步骤与验收清单待写（执行时点=首个不可信负载前） |
+| **vmbr1 迁移 runbook 编写** | 单位实验网 | ✅ 已完成 —— `docs/VMBR1-MIGRATION-RUNBOOK.md`（含 3 个阻断项：ipset 写死旧 IP / VM 级 .fw 放行源 / MBP 缺路由且流量会走单位办公网网关）；⏳ 执行待批准 |
 | **任务协议 v1 预留字段落地** | 全部 | `caller / allowed_capability / tool_version / approval_ref / lease / deadline` 现为占位，等主调度面落地 |
 | **worker 对外加固** | 执行面 | worker 目前明文 8080，仅 LAN 内；对外前必须 HTTPS + 认证 + vmbr1 |
 

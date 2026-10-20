@@ -240,3 +240,40 @@ bot-05同理（选 bot-05/77.25）。
 
 **⚠️ 顺带发现（新）**：`.secrets/push-url` **从未配置** → `push_alert.sh` 每次静默跳过（本次实跑即输出「未配置 .secrets/push-url，跳过推送」）。
 ⇒ `PROGRESS.md` 中「告警链路混沌演练 ✅ 链路真实可用」**只覆盖了 macOS 本地通知**，**手机推送从未真正通过一次**。见 `tasks/USER-ACTIONS.md` #3。
+
+## 🔭 告警闭环补全 + vmbr1 迁移 runbook（2026-10-20 20:40，用户授权「你帮我处理吧」）
+
+### 新增巡检能力（②③）
+
+| 项 | 实现 | 验证 |
+|---|---|---|
+| 每日闭环结果检查 | monitor 读 `~/Results/localbrain/<最新日期>/*.json`，非 `succeeded` 计失败 → `daily-jobs-failed:N/M(日期)` | 实跑 `daily=2026-10-20 3/3 ok` ✅ |
+| worker 指标采集 | 拉双 worker `/metrics` 写入巡检日志（**只记录不告警** —— 累计计数一旦 >0 会永久粘住） | `w101{tot=0 ok=0 fail=0 rej=0} w102{...}` ✅ |
+| bot「预期离线」名单 | `~/.localbrain-bot-expected-offline` 列出有意关机的 bot，掉线只记日志不告警 | 正反向用例：移除名单→报 `bot-03-down`/exit 1；放回→ALL_OK/exit 0 ✅ |
+| 设备清单变量化 | `BOTS` / `WORKERS` 提到脚本顶部，扩缩只改一处 | ✅ |
+
+### 过程中修掉的两个真 bug
+
+| bug | 现象 | 根因 | 修法 | 验证 |
+|---|---|---|---|---|
+| **巡检在掉线节点上卡 75 秒** | 单次巡检 1m15s，每多一台下线 bot 就多 75s | macOS `nc -z -w2` 的 `-w` **不约束 connect 阶段**，对无响应主机要等系统 SYN 重试耗尽 | 改用 `nc -G 2 -w 2 -z`（macOS 的 connect 超时开关） | **1m15s → 0.4s**（约 175×）；最坏每台 2s ✅ |
+| **中文全角括号吞掉变量名** | `BOT_OFFLINE_LIST）: unbound variable` | bash 把 `$VAR` 后面紧跟的全角字符并入变量名 | 加花括号 `${VAR}` | 全仓 py 扫描 `$VAR+非ASCII` **13 文件 0 命中** ✅ |
+
+### vmbr1 迁移 runbook（④）
+
+新建 `docs/VMBR1-MIGRATION-RUNBOOK.md`（依据 2026-10-20 20:40 的 PVE 只读实况，非纸面设计）：
+- 4 阶段（备份固化 → 修前置依赖 → 改防火墙 → 迁 VM）+ 12 项影响面 + 12 条验收 + 6 类回滚
+- **三个阻断项**（不先解决，迁移必然出事）：
+  1. `cluster.fw` 的 `[IPSET sandboxvms]` **写死 77.11/77.12** → VM 换 IP 后三条 `IN DROP` 全部失效，**沙盒 VM 重新摸到 PVE 管理面**
+  2. `101.fw`/`102.fw` 放行源只有 `192.168.77.0/24` → 迁移后**SSH 与 worker:8080 被自己的防火墙挡掉**
+  3. **MBP 无 10.77.0.0/24 路由** → `route -n get 10.77.0.11` 指向 **192.168.17.254（单位办公网网关）**；既会失败，**又把实验室网段流量丢向办公网**（触碰跨域路由红线）；且 PVE 现有 MASQUERADE 只覆盖沙盒出向，**MBP→沙盒的回程无 SNAT**
+- 另发现 **PVE 宿主 NTP 首选源是 VM101**（`server 192.168.77.11 iburst prefer`），VM101 一迁则宿主可能失 NTP（备用 `2.debian.pool.ntp.org` 需外网，而 PVE 的 default via 77.1 从未确认在线）→ runbook 建议把 LAN 的 NTP 角色移到 PVE 自身
+
+### 本次只读实测的 PVE 事实
+
+- vmbr0 `192.168.77.10/24`（bridge-ports nic0）｜ vmbr1 `10.77.0.1/24`（**bridge-ports none**，ip_forward=1，MASQUERADE 规则**已配置**，此前文档「未启用/就绪」措辞不准确）
+- 封禁**实测有效**：VM 101/102 → PVE:8006 = `000`；MBP → PVE:8006 = `200`
+- PVE 侧 ipset 实体名是 `PVEFW-0-sandboxvms-v4`（查 `sandboxvms` 会报不存在，勿被误导）
+- `iptables FORWARD` → `PVEFW-FORWARD`；`nat POSTROUTING` 仅一条 `-s 10.77.0.0/24 -o vmbr0 -j MASQUERADE`
+
+**未执行任何变更**（本轮只读 + 仓库内文档/脚本改动）；vmbr1 迁移与 WISP 切换均待批准，见 `tasks/USER-ACTIONS.md` #11。

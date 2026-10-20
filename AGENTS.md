@@ -29,6 +29,9 @@
 ## 常用命令
 
 - 巡检（健康闸门，exit 0 = 全绿）：`scripts/um870_monitor.sh`
+  - 覆盖：存储水位 / VM 存活 / 备份新鲜度 / 双 worker 健康 / 每日闭环结果 / bot 存活 / 还原演练 90 天
+  - `~/.localbrain-bot-expected-offline` 列出**有意关机**的 bot，掉线不告警（只在日志标注）
+  - `~/.localbrain-last-restore` 存 ISO 日期，演练后用 `date +%F > ~/.localbrain-last-restore` 更新
 - 每日真实闭环：`scripts/daily_jobs.sh` → 末行 `DONE <summary> :: <detail>`；**有任务失败则退出码非零**（stderr 打印 `FAILED_TASKS=n`）
 - 异机备份：`scripts/sync-backups.sh` → `SYNC_OK newest=...`；48h 内无新备份或源端不可达则 exit 1（**源端异常时中止，本地副本保持不动**）
 - 建 VM（**改 PVE，需批准**）：`scripts/new-vm.sh <vmid> <name> <cores> <mem_mb> <disk_gb> <ip_last_octet>`
@@ -38,7 +41,7 @@
 
 ## Project layout
 
-- `docs/` — 架构与运维文档：`ROADMAP.md`（愿景地图 · **七域 SSOT**）、`DOC-LAYERS.md`（资料分层与权威性 · **先读**）、`TASK-PROTOCOL.md`（lb-task/0.1 规范）、`SSH_ACCESS.md`、`NETWORK_SECURITY.md`、`RECOVERY.md`、`DEPLOYMENT_PLAN.md`、`WISP-CUTOVER.md`
+- `docs/` — 架构与运维文档：`ROADMAP.md`（愿景地图 · **七域 SSOT**）、`DOC-LAYERS.md`（资料分层与权威性 · **先读**）、`VMBR1-MIGRATION-RUNBOOK.md`（沙盒网迁移步骤 · **执行前必读**）、`TASK-PROTOCOL.md`（lb-task/0.1 规范）、`SSH_ACCESS.md`、`NETWORK_SECURITY.md`、`RECOVERY.md`、`DEPLOYMENT_PLAN.md`、`WISP-CUTOVER.md`
 - `scripts/` — MBP 侧运维脚本（Bash）；`scripts/tasks/` 是投喂给 worker 的任务源：`*.py` → 101，`102/*.js` → 102
 - `tasks/` — `PROGRESS.md`（施工总账，每项带证据）、`USER-ACTIONS.md`（需用户动手的事：实物/凭证/家庭登记）、各类登记表与步骤卡
 - `reports/` — 盘点与审计证据

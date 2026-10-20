@@ -1,20 +1,39 @@
 # 用户待办清单（Infrastructure Agent 无法代做的实物/凭证/家庭侧事项）
 
-**更新：** 2026-10-19 ｜ 完成后在本文件打勾并告知 Agent，即可解锁对应工作流
+**更新：** 2026-10-20 ｜ 完成后在本文件打勾并告知 Agent，即可解锁对应工作流
 
 ## 🔴 高优先（解锁被阻塞的流程）
 
 - [ ] **1. 360 P1 路由器拿回单位** → 解锁 `docs/WISP-CUTOVER.md`：独立出口 + 撤 MBP 临时 NAT（≈10 分钟，Agent 全程代跑）
 - [ ] **2. 五台旧 Intel mini 接到腾达交换机口 4–8**（可一次一台）→ 解锁 P4 bot 池：每台跑 `scripts/mini_inventory.sh`，输出贴给 Agent 登记台账
+  > **进度：** bot-01/02/03 已装上线（77.21/22/23）；**仅剩 bot-04(77.24) / bot-05(77.25) 待接**
 - [ ] **3. 手机推送 key**：iOS 装 Bark（App Store）或微信关注 ServerChan，把推送 URL 发给 Agent 或执行：
   ```bash
   echo "https://api.day.app/你的key" > ~/Project/work-agent/.secrets/push-url
   ```
   → 解锁告警推手机（脚本已接好，key 一到即生效）
+  > ⚠️ **2026-10-20 核实：`.secrets/push-url` 至今未配置 → `push_alert.sh` 每次静默跳过，手机推送链路从未真正通过一次。**
+  > 巡检告警 / 每日简报 / 备份告警目前**只到 macOS 本地通知**，到不了手机。**这是当前性价比最高的一项。**
 
 ## 🟡 一分钟操作（安全加固）
 
 - [ ] **4. PVE Web UI 开 2FA**：浏览器开 `https://192.168.77.10:8006` → 右上角 root → **TFA → Add TOTP** → 手机验证器扫码 → 输一次动态码 → 完成（SSH 不受影响）
+- [ ] **4b. SSH 私钥设 passphrase**（MBP 丢失即全部管理权限失守）：
+  ```bash
+  ssh-keygen -p -f ~/.ssh/id_ed25519_um870
+  # 然后在 ~/.ssh/config 的 um870 段加：
+  #   UseKeychain yes
+  #   AddKeysToAgent yes
+  ```
+  自动化（LaunchAgent 巡检/备份/每日任务）**不受影响**，钥匙串只记一次。**需你本人执行**（我不代持你的私钥口令）
+
+## 🟠 需要你批准的动作（Agent 已备好方案，等你点头）
+
+- [ ] **11. vmbr1 沙盒网迁移**（把两台执行 VM 从管理网挪到隔离沙盒网）—— 步骤已写完：`docs/VMBR1-MIGRATION-RUNBOOK.md`
+  > 动 `/etc/network/interfaces`、PVE 防火墙、VM 网卡与地址，属 **R3 高风险**，按 `docs/06-SECURITY-APPROVAL.md` 必须逐项批准。
+  > 三个阻断项已查明（详见 runbook §2）：ipset 写死旧 IP / VM 级 .fw 放行源 / **MBP 缺静态路由导致流量走单位办公网网关**。
+  > 建议先定：是否与 WISP 切换计划合并成一次变更（runbook §8）。
+- [ ] **12. git 历史改写**：bot-02 旧 root 口令仍在提交 `dc4cbaa` 的历史里。当前 `origin/main` 版本已无明文，但 `git log -p` 仍可检出。彻底清除需 `git filter-repo` 改写全部 SHA + force push（不可逆）
 
 ## 🟢 家庭侧盘点（在家时做，只为登记不联网）
 

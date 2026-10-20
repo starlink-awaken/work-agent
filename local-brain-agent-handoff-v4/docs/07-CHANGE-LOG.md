@@ -210,3 +210,38 @@
 回滚/备份状态：不适用（纯文档）
 新发现与剩余风险：bot-04/05 的 U 盘 Autoinstall 项未见明确记录 → GRUB 菜单是否已烧入需确认 [待核实]
 下一步：次日 bot-04 装机（U 盘 v2.1 → Alt → EFI Boot → 选 Autoinstall bot-04 → 选内置盘 → 约 15 分钟后通知 Agent 接管）；bot-05 同流程
+
+---
+日期时间 / 时区：2026-10-20 19:29 (+08:00)
+执行者与工具：Mavis（MBP 本机，全程只读审计 + 仓库内改动）
+真实执行位置：MBP 本机（审计阶段未连接任何主机；轮换阶段连接 bot-01 / bot-02）
+变更编号 / 用户批准原话与时间：用户批准「全修 B1-B12 一次做完」+「先清除 PROGRESS.md 明文，改写历史待定」；20:29 追加「你帮我处理吧，我给你授权」（对应告警闭环补全 + vmbr1 runbook）
+目标机器 / 路径 / VMID：仓库根（scripts/ docs/ tasks/ reports/）＋ 本交接包（07-CHANGE-LOG / SHA256SUMS / archive / README）；bot-01(77.21) / bot-02(77.22) root 口令
+执行前证据：全项目通读审计（reports/REPO-SURVEY-20261020-1921.md）—— 发现 1 处凭据泄露、5 处功能性失效、12 项文档缺口
+实际执行命令或 GUI 操作：
+  (1) 清除 tasks/PROGRESS.md 的明文 root 口令（提交 dc4cbaa 已推送到 origin/main）
+  (2) 修 scripts/um870_monitor.sh —— macOS BSD touch 不支持 -d 致还原演练 90 天提醒永久空转
+  (3) 修 scripts/daily_jobs.sh —— 恒 exit 0，任务失败对 launchd 与巡检不可见
+  (4) 修 scripts/sync-backups.sh —— rsync --delete 在新鲜度校验之前，源端异常会删空唯一异机副本
+  (5) 轮换 5 台 bot 的 root 口令为各自独立值（线上 bot-01/02 即时生效，bot-03 关机待补，bot-04/05 由 seed 装机时生效）
+  (6) 巡检补强：每日闭环结果检查 + worker /metrics 采集 + bot「预期离线」名单 + 设备清单变量化
+  (7) 修 nc connect 超时（macOS 需 -G 而非 -w）+ 中文全角括号吞变量名
+  (8) 资料分层收敛：新增 docs/DOC-LAYERS.md（三层模型 + 根 7 域为 SSOT），archive 三份加 [历史] 标记，重写 DEPLOYMENT_PLAN / NETWORK_SECURITY / RECOVERY，订正 ROADMAP
+  (9) 新建 docs/VMBR1-MIGRATION-RUNBOOK.md（依据 PVE 只读实况）
+  (10) 本包 README 加「现状速览」并订正过期断言；SHA256SUMS.txt 重生成
+实际结果（成功/失败/部分）：全部成功
+验证输出摘要：
+  - 演练提醒隔离测试 4/4 PASS；每日闭环退出码语义 6/6 PASS
+  - 备份源端不可达实测：10s 内中止、exit 1、本地 .vma.zst 完好
+  - 巡检实跑：issues=[] daily=2026-10-20 3/3 ok；反向用例（移除名单）报 bot-03-down/exit 1
+  - 巡检耗时 1m15s → 0.4s（nc -G 2 修复 connect 超时）
+  - bot-01/02：su 验明新口令生效 + 密钥登录未受影响 + machine-id 未变
+  - 旧口令两条全仓零残留；交接包校验 26/26 PASS
+回滚/备份状态：脚本改动可由 git revert（提交 82f2dbd / eebfdc2）；bot 口令轮换**不可回滚**（旧口令已作废，值仅存 .secrets/bot-passwords.txt 600）；git 历史改写**未执行**（待用户决策）
+新发现与剩余风险：
+  - .secrets/push-url 从未配置 → 手机推送从未真正通过一次（此前「告警链路真实可用」的结论只覆盖 macOS 本地通知）
+  - macOS nc 的 -w 不约束 connect 阶段，掉线节点会拖住巡检约 75s/台
+  - bash 会把 $VAR 后紧跟的全角字符并入变量名（已全仓扫描确认为孤例）
+  - vmbr1 迁移三个阻断项：ipset 写死旧 IP / VM 级 .fw 放行源 / MBP 无 10.77.0.0/24 路由且流量会走单位办公网网关
+  - PVE 宿主 NTP 首选源为 VM101，VM101 迁走则宿主可能失 NTP
+下一步：vmbr1 迁移与 WISP 切换是否合并为一次变更（待用户定序并批准）；补 bot-03 上电后的口令轮换；补 PVE 2FA 与私钥 passphrase（需用户本人执行）
