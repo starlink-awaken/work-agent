@@ -142,7 +142,7 @@ ESP 分区含完整引导（vmlinuz/initrd/grub.cfg），绕过 GRUB> 手输问�
 | 系统 | Debian 13.2 · kernel 6.12.57 · machine-id 99bb80bb |
 | 网络 | enp2s0f0 · 192.168.77.22 · networkd 持久化 · NTP 同步 |
 | SSH | 仅密钥 · 重启存活验证通过 |
-| 恢复密码 | `Bot02-recover-2026`（本地 .secrets/bot-passwords.txt） |
+| 恢复密码 | 见 `.secrets/bot-passwords.txt`（明文不入库） |
 
 装机踩坑根治（种子 v2.1）：
 - ESP 多余 .disk 标记 → 安装器误认空 ESP 为介质 → 已删
@@ -176,3 +176,42 @@ bot-05同理（选 bot-05/77.25）。
 **注意：** bot-02/bot-03 关机中，明早巡检会报 bot-02-down/bot-03-down（正常，除非你要长期关机，Agent 可从监控摘除）。
 
 **备份链已验证真闭环**：PVE 21:00自动 → 异机09:00 → 巡检新鲜度。今天 review 修掉的备份作业格式坑已实弹验证。
+
+## 🔍 全项目资料通读审计（2026-10-20 19:21，只读）
+
+| 项 | 结果 | 证据 |
+|---|---|---|
+| 范围 | 根 docs/tasks/reports/scripts/preseed + 交接包全 27 文件 + git 历史 + 本机 LaunchAgent | 报告 `reports/REPO-SURVEY-20261020-1921.md` |
+| 资料分层 | L1 活状态(PROGRESS/scripts) / L2 活文档(部分停在10-17) / L3 冻结基线(交接包22份 mtime=Oct 16 07:20) | SHA256 清单 22 PASS / 4 FAILED，失败的恰是 v5 刷新过的 01/05/07/09 |
+| P0 | bot-02 root 口令明文在 `tasks/PROGRESS.md:145`，**已入 origin/main** | `git grep -F <口令> origin/main` 命中；引入提交 `dc4cbaa` |
+| P1-1 | 还原演练 90 天提醒**永久空转** | `um870_monitor.sh:20` 用 `touch -d`，macOS BSD touch 不支持（实测 exit 1，文件未建）；PROGRESS:85 的 ALL_OK 系假绿 |
+| P1-2 | 每日闭环失败不报错（恒 exit 0） | `daily_jobs.sh` 无按状态退出的路径；monitor 只探 /health 不查任务结果 |
+| P1-3 | 异机备份 `--delete` 在新鲜度校验之前 | `sync-backups.sh:6` 先删、`:8-9` 后查 → 源端异常时副本已失 |
+| P1-4 | 交接包完整性清单漂移 | 22 PASS / 4 FAILED；根因=改文件未重生成清单（zip 原件哈希与清单一致 → 非损坏） |
+| P1-5 | 变更日志断点 4 个提交 | `07-CHANGE-LOG.md:150` 止于 10-20 14:27；`dc4cbaa/34f21ae/1161f9c/eec4d3b` 无包内记录 |
+| P2 | docs/ 三份停在 10-17 且结论已过时；台账未回填；两套域模型并存 | 报告 §4 |
+| 通过项 | preseed 公私钥 MATCH、5 份 seed 结构一致、7 脚本 `bash -n` 全过、3 份包内审计脚本真只读、包内无凭据泄露 | 报告 §5 |
+
+**本次全程只读**：未连接 PVE/VM/bot/NAS/云端，未执行 curl/ssh，未跑巡检脚本（异常时会推手机，属副作用）。唯一产物为本报告。
+
+## 🛠️ 审计整改（2026-10-20 19:29，用户批准「全修 B1-B12 + 先清 PROGRESS 明文」）
+
+| # | 项 | 修法 | 验证 |
+|---|---|---|---|
+| A1 | `tasks/PROGRESS.md` 恢复口令明文 | 改为「见 `.secrets/bot-passwords.txt`」；审计报告自身同步脱敏 | `grep -rIl` 全仓扫描：明文仅存于 `.secrets/` 与 `preseed/*.seed`（均已 gitignore）✅ |
+| B1 | 还原演练 90 天提醒永久空转 | `um870_monitor.sh` 弃用 macOS 不支持的 `touch -d`，改存 ISO 日期 + `date -j -f` 算天数，并新增 `restore-drill-marker-invalid` 兜底 | 隔离测试 4/4 PASS：当天/缺失回填/超期/非法内容 ✅ |
+| B2 | 每日闭环失败不报错 | `daily_jobs.sh` 累计 FAIL，仅 `succeeded` 算通过；末行后 `exit 1` + stderr `FAILED_TASKS=n` | 隔离测试 6/6 PASS：succeeded→0，failed/rejected/outcome_unknown/curl-fail/parse-err→1 ✅ |
+| B3 | 异机备份 `--delete` 在校验之前 | `sync-backups.sh` 前置源端校验（无 .vma.zst 即中止，**本地副本不动**）；宿主配置快照提前到 rsync 之前并补 host-config 目录同步；ssh/rsync 补 `ConnectTimeout=10` | 不可达源端实测：**10s 内中止、exit 1、本地 .vma.zst 完好** ✅ |
+| B4 | 交接包校验清单漂移 | 以当前磁盘重生成 `SHA256SUMS.txt`（26 条） | `shasum -a 256 -c` → **26/26 PASS** ✅ |
+| B5 | 变更日志断 4 个提交 | `07-CHANGE-LOG.md` 补 10-20 15:15/16:03/16:24/16:37 四条，套用 12 字段模板（补回「真实执行位置」「回滚/备份状态」） | 4 条齐备 ✅ |
+| B6 | mini 台账空白 | `tasks/MINI-INVENTORY.md` 回填 bot-01/02/03 型号·规格·地址·系统·SSH 状态 + 试点结论 | 与 PROGRESS 施工记录逐项对齐 ✅ |
+| B7 | docs/ 三份停在 10-17 | DEPLOYMENT_PLAN 重写（含 worker/bot 池/运维基座）、NETWORK_SECURITY 重写（已实施项划掉、待批准项只留 vmbr1 迁移与撤 NAT）、RECOVERY 重写（三份基线+每日备份+异机链+备份缺口） | 过期条目逐条订正 ✅ |
+| B8 | ROADMAP 完成度失真 | Bot 池 5%→60%（3/5 已装）、推理面 ~10%?→~60%（已有栈）、单位实验网 70%→80%；「还能做」表中 6 项已完成的标记 ✅ | 与 PROGRESS 事实对齐 ✅ |
+| B9 | README 漏项 | 脚本表补 `daily_jobs.sh`、补 bot-01~05 网络地图段、补 DOC-LAYERS/审计报告/步骤卡导航 | ✅ |
+| B10 | 无 bot-04/05 步骤卡 | 新建 `tasks/BOT-04-05-INSTALL-STEPS.md`（U 盘 v2.1 全自动流程 + GRUB 兜底 + 已踩坑清单） | 预置文件身份字段已核对：bot-04→77.24 / bot-05→77.25 ✅ |
+| B11 | archive 仅靠文件名标记历史 | 三份 archive 正文首行加 `[历史]` 块，指向现行实现与根目录事实 | ✅ |
+| B12 | 两套域模型并存 | 新建 `docs/DOC-LAYERS.md`：三层资料模型 + **根 7 域为 SSOT**（包内 8 层 = 7 域 + 单位业务域，后者不纳入完成度）；交接包 README 加「现状速览」并订正过期断言 | ✅ |
+
+**全量验证：** 7 个根脚本 + 3 个包内脚本 `bash -n` 全 PASS ✅ ｜ 交接包校验 26/26 PASS ✅ ｜ 全仓凭据扫描无明文 ✅ ｜ `.secrets/` `preseed/*.seed` `*.iso` 仍被 gitignore ✅ ｜ git status 无意外文件 ✅
+
+**仍待用户决策：** ①bot-02 及 5 台共用口令的轮换（bot-02 当前在机柜关机，需上电）②git 历史改写（`dc4cbaa` 含明文，改写会变动全部 SHA 与远端引用）③bot-04/05 的 U 盘 GRUB 是否已烧入对应 Autoinstall 项（[待核实]）

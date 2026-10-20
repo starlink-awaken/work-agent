@@ -154,3 +154,59 @@
 修复：qm set 101/102 --onboot 1 --startup order/up；启动两 VM
 验证：qm list 双 running；agent ping 双 OK；MBP ping 77.10/11/12/21 全通；worker 双 active；bot-01 ssh active；NTP 双同步；巡检 ALL_OK
 根因治理：宿主重启不再导致 VM 掉线（onboot 持久化，重启顺序 VM101→VM102 错开10/20s）
+
+---
+日期时间 / 时区：2026-10-20 15:15 (+08:00)
+执行者与工具：Infrastructure Agent（MBP 本机 + SSH ed25519 密钥通道）
+真实执行位置：MBP 本机（远端：bot-02 裸机 mini 192.168.77.22；巡检脚本在 MBP 执行）
+变更编号 / 用户批准原话与时间：承接 2026-10-19 18:05 批准的 #2-#9 清单内 P4 推进；bot-02 装机由用户在 U 盘引导后交由 Agent 接管（「装完告诉 Agent → SSH 接管验收 + bot-init.sh 加固 + 台账登记」）
+目标机器 / 路径 / VMID：bot-02（2011 Mac mini · i5-2520M 4C · 16GB · 207GB）→ 192.168.77.22 / hostname bot-02；preseed/bot-02.seed
+执行前证据：bot-01 已上线（77.21）；bot-02 预置文件已生成（77.22 / hostname bot-02 / machine-id 独立）
+实际执行命令或 GUI 操作：U 盘引导装 Debian 13.2 → SSH 接管 → bot-init.sh 加固 → 巡检脚本新增 bot 裸机存活检测段；预置文件 v2.1 加固
+实际结果（成功/失败/部分）：成功。bot-02 上线，machine-id 99bb80bb，networkd 持久化 77.22，NTP 同步，仅密钥 SSH（prohibit-password），重启存活验证通过
+验证输出摘要：SSH 登录成功；机器指纹（machine-id / kernel / 内存 / 磁盘）已登记；巡检新增 bot-01、bot-02 两节点探测
+回滚/备份状态：装机前旧 macOS 被清空（用户现场确认「Write the changes to disks? Yes」）→ 无本地回滚点，仅可重装；恢复口令存 .secrets/bot-passwords.txt(600)。⚠ 该轮恢复口令曾被误写入 tasks/PROGRESS.md 并进入 git 历史（提交 dc4cbaa）→ 已于 2026-10-20 19:29 从工作树清除，历史改写待用户决策
+新发现与剩余风险：①ESP 多余 .disk 标记致安装器误认空 ESP 为介质（已删）②pkgsel/include 含 curl（netinst 无此包）致 tasksel 失败（已去）③含口令种子移出 git（.gitignore + 本地 .secrets）
+下一步：bot-03 装机；巡检判活方式改用 TCP:22（ping 在陈旧 ARP 上假阳性）
+
+---
+日期时间 / 时区：2026-10-20 16:03 (+08:00)
+执行者与工具：Infrastructure Agent（MBP 本机）
+真实执行位置：MBP 本机（巡检脚本）；PVE API（备份作业重建）
+变更编号 / 用户批准原话与时间：既有批准范围内的缺陷修复（#2 备份任务自动化 / #8 巡检脚本，均属 2026-10-19 18:05 批准项）
+目标机器 / 路径 / VMID：scripts/um870_monitor.sh；PVE 备份作业（双 VM）
+执行前证据：巡检以 ping 判 bot 存活，在 bot 关机 / 陈旧 ARP 场景出现假阳性；备份作业此前格式异常未按期执行
+实际执行命令或 GUI 操作：判活方式 ping -c1 -W2 → nc -z -w2 <ip> 22；备份作业经 PVE API 重建
+实际结果（成功/失败/部分）：成功
+验证输出摘要：备份作业 enabled=1；PVE 21:00 自动备份 → 异机 09:00 → 巡检新鲜度 整链实弹验证通过（当天确认「备份链已验证真闭环」）
+回滚/备份状态：判活方式为单行可随时改回；备份作业可经 API 停用/重建
+新发现与剩余风险：ping 判活在陈旧 ARP 下不可靠；bot 关机状态会报 down（属预期噪声，需按需摘除或改为主动登记状态）
+下一步：bot-03 装机；准备 bot-04/05 的 U 盘引导项
+
+---
+日期时间 / 时区：2026-10-20 16:24 (+08:00)
+执行者与工具：Infrastructure Agent（MBP 本机 + SSH）
+真实执行位置：MBP 本机（远端：bot-03 裸机 mini 192.168.77.23）
+变更编号 / 用户批准原话与时间：承接 2026-10-19 18:05 批准清单内 P4 推进；bot-03 为 U 盘 v2.1 Autoinstall 全自动（用户插盘启动后由 Agent 远程接管）
+目标机器 / 路径 / VMID：bot-03（2011 mini · i5-2520M · 16GB · 312GB）→ 192.168.77.23 / machine-id f0bdb31f；preseed/bot-03.seed；scripts/bot-init.sh
+执行前证据：U 盘 v2.1 已烧入 Autoinstall 项（ESP 含完整引导 vmlinuz/initrd/grub.cfg，绕过 GRUB 手输）
+实际执行命令或 GUI 操作：U 盘 Autoinstall bot-03 → 预置 → 离线装 → SSH → 公钥 → networkd 静态 IP，全程零手输；bot-init.sh 改为强制写阿里源（移除 /etc/apt/sources.list.d/debian.sources，因离线安装残留 cdrom 源导致装包失败）；巡检新增 bot-03
+实际结果（成功/失败/部分）：成功。bot-03 上线（池内 3/5）；bot-init.sh 装包失败根因已根治
+验证输出摘要：bot-03 SSH 可达、networkd 静态 IP 持久化、NTP 同步；bot-02 重开验证重启持久化通过；巡检覆盖 3 台（TCP:22 判活）
+回滚/备份状态：装机为全新 Debian，旧系统数据无（用户现场确认清盘）；U 盘 v2.1 可重复使用；预置文件与 ISO 在 preseed/（*.iso 已 gitignore）
+新发现与剩余风险：bot-init.sh 未清离线安装的 cdrom 源 → 已修（bot-04/05 不再重蹈）；bot 硬件规格与交接台账「256GB」估计不符 → 台账待回填
+下一步：bot-04（77.24）、bot-05（77.25）装机；U 盘补 Autoinstall bot-04/05 项
+
+---
+日期时间 / 时区：2026-10-20 16:37 (+08:00)
+执行者与工具：Infrastructure Agent（MBP 本机）
+真实执行位置：MBP 本机
+变更编号 / 用户批准原话与时间：用户当日收工，无新授权；仅登记断点与次日付动作
+目标机器 / 路径 / VMID：tasks/PROGRESS.md
+执行前证据：bot 池 3/5 在线（77.21 / 77.22 / 77.23）
+实际执行命令或 GUI 操作：登记收工断点——bot-02/bot-03 已关机入机柜、bot-04/05 待装、次日续接步骤
+实际结果（成功/失败/部分）：成功（纯文档，无系统变更）
+验证输出摘要：备份链真闭环已验证（PVE 21:00 → 异机 09:00 → 巡检新鲜度）；巡检噪声说明（bot-02/03 关机会报 down 属预期）
+回滚/备份状态：不适用（纯文档）
+新发现与剩余风险：bot-04/05 的 U 盘 Autoinstall 项未见明确记录 → GRUB 菜单是否已烧入需确认 [待核实]
+下一步：次日 bot-04 装机（U 盘 v2.1 → Alt → EFI Boot → 选 Autoinstall bot-04 → 选内置盘 → 约 15 分钟后通知 Agent 接管）；bot-05 同流程

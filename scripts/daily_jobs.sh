@@ -7,12 +7,15 @@ DATE=$(date +%F)
 RES="$HOME/Results/localbrain/$DATE"
 mkdir -p "$RES"
 SUMMARY=""
+FAIL=0
 submit() { # $1=worker_url $2=token $3=name $4=payload_json $5=outfile
   local resp st
   resp=$(curl -s --max-time 120 -X POST "$1/jobs" -H "Content-Type: application/json" \
          -H "X-Token: $2" -d "$4")
   echo "$resp" > "$5"
   st=$(echo "$resp" | python3 -c "import json,sys;print(json.load(sys.stdin).get('status','parse-err'))" 2>/dev/null || echo curl-fail)
+  # v0 同步执行，只有 succeeded 算通过；failed/rejected/outcome_unknown/curl-fail/parse-err 均计入失败
+  [ "$st" = "succeeded" ] || FAIL=$((FAIL+1))
   SUMMARY="$SUMMARY $3:$st"
 }
 T101=$(cut -d= -f2 "$BASE/.secrets/worker-token-101")
@@ -22,6 +25,7 @@ W102="http://192.168.77.12:8080"
 
 # —— 101 python 任务 ——
 for task in "$BASE"/scripts/tasks/*.py; do
+  [ -e "$task" ] || continue
   name=$(basename "$task" .py)
   script=$(cat "$task")
   payload=$(python3 - "$name" "$script" << 'PY'
@@ -38,7 +42,7 @@ done
 for task in "$BASE"/scripts/tasks/102/*.js; do
   [ -e "$task" ] || continue
   name=$(basename "$task" .js)
-  [ -n "$T102" ] || { SUMMARY="$SUMMARY $name:no-token"; continue; }
+  [ -n "$T102" ] || { SUMMARY="$SUMMARY $name:no-token"; FAIL=$((FAIL+1)); continue; }
   script=$(cat "$task")
   payload=$(python3 - "$name" "$script" << 'PY'
 import json, sys
@@ -70,3 +74,6 @@ PY
 echo "$(date '+%F %T')$SUMMARY :: $DETAIL" >> /tmp/localbrain-daily.log
 "$BASE/scripts/push_alert.sh" "每日简报 $DATE" "$DETAIL"
 echo "DONE $SUMMARY :: $DETAIL"
+# 有任务失败 → 退出码非零，供 launchd 与巡检识别（此前恒 exit 0，失败静默）
+[ "$FAIL" -gt 0 ] && { echo "FAILED_TASKS=$FAIL" >&2; exit 1; }
+exit 0

@@ -16,9 +16,20 @@ DOWN=$(curl -sk --max-time 8 -H "$H" "$API/nodes/exec-host-01/qemu" | python3 -c
 # 3. 备份 48h 内有新文件
 NEW=$(find "$HOME/Backups/um870-dump" -name "*.vma.zst" -mtime -2 2>/dev/null | wc -l | tr -d ' ')
 [ "$NEW" -eq 0 ] && ISSUES="$ISSUES backup-stale;"
+# 还原演练 90 天提醒：读标记文件内的 ISO 日期算天数
+# （macOS BSD touch 不支持 -d，原写法静默失败导致本检查永久空转）
+# 更新方式：演练通过后执行 date +%F > "$HOME/.localbrain-last-restore"
 DRILL="$HOME/.localbrain-last-restore"
-[ -f "$DRILL" ] || touch -d "2026-10-17" "$DRILL"
-[ -n "$(find "$DRILL" -mtime +90 2>/dev/null)" ] && ISSUES="$ISSUES restore-drill-overdue;"
+DRILL_DAYS=90
+DRILL_DATE=$(head -1 "$DRILL" 2>/dev/null | tr -d '[:space:]')
+[ -n "$DRILL_DATE" ] || { printf '2026-10-17\n' > "$DRILL"; DRILL_DATE=2026-10-17; }
+DRILL_TS=$(date -j -f "%Y-%m-%d" "$DRILL_DATE" +%s 2>/dev/null || date -d "$DRILL_DATE" +%s 2>/dev/null)
+if [ -n "$DRILL_TS" ]; then
+  DRILL_AGE=$(( ( $(date +%s) - DRILL_TS ) / 86400 ))
+  [ "$DRILL_AGE" -gt "$DRILL_DAYS" ] && ISSUES="$ISSUES restore-drill-overdue;"
+else
+  ISSUES="$ISSUES restore-drill-marker-invalid;"
+fi
 # 4. worker 健康
 CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 http://192.168.77.11:8080/health)
 [ "$CODE" != "200" ] && ISSUES="$ISSUES worker101-down;"
