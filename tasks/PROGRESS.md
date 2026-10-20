@@ -240,6 +240,7 @@ bot-05同理（选 bot-05/77.25）。
 
 **⚠️ 顺带发现（新）**：`.secrets/push-url` **从未配置** → `push_alert.sh` 每次静默跳过（本次实跑即输出「未配置 .secrets/push-url，跳过推送」）。
 ⇒ `PROGRESS.md` 中「告警链路混沌演练 ✅ 链路真实可用」**只覆盖了 macOS 本地通知**，**手机推送从未真正通过一次**。见 `tasks/USER-ACTIONS.md` #3。
+**另修正 `USER-ACTIONS.md` #3 的错误：** 原文写「Bark 或 ServerChan 任选」，但 `scripts/push_alert.sh` 的请求格式是 `URL/标题/内容`（**Bark 专有**），ServerChan 的 `?title=&desp=` 会被拼坏并静默失败 → 已改为**只推荐 Bark**。本机代理 `127.0.0.1:7890` 实测在监听 ✅，出网链路无障碍。
 
 ## 🔭 告警闭环补全 + vmbr1 迁移 runbook（2026-10-20 20:40，用户授权「你帮我处理吧」）
 

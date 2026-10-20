@@ -7,13 +7,16 @@
 - [ ] **1. 360 P1 路由器拿回单位** → 解锁 `docs/WISP-CUTOVER.md`：独立出口 + 撤 MBP 临时 NAT（≈10 分钟，Agent 全程代跑）
 - [ ] **2. 五台旧 Intel mini 接到腾达交换机口 4–8**（可一次一台）→ 解锁 P4 bot 池：每台跑 `scripts/mini_inventory.sh`，输出贴给 Agent 登记台账
   > **进度：** bot-01/02/03 已装上线（77.21/22/23）；**仅剩 bot-04(77.24) / bot-05(77.25) 待接**
-- [ ] **3. 手机推送 key**：iOS 装 Bark（App Store）或微信关注 ServerChan，把推送 URL 发给 Agent 或执行：
-  ```bash
-  echo "https://api.day.app/你的key" > ~/Project/work-agent/.secrets/push-url
-  ```
-  → 解锁告警推手机（脚本已接好，key 一到即生效）
-  > ⚠️ **2026-10-20 核实：`.secrets/push-url` 至今未配置 → `push_alert.sh` 每次静默跳过，手机推送链路从未真正通过一次。**
-  > 巡检告警 / 每日简报 / 备份告警目前**只到 macOS 本地通知**，到不了手机。**这是当前性价比最高的一项。**
+- [ ] **3. 手机推送 key**（iOS 装 **Bark**）→ 解锁告警推手机
+  1. App Store 搜 **Bark**（免费）并打开
+  2. App 内会显示你的服务器地址，形如 `https://api.day.app/xxxxxxxx`
+  3. 把这串地址发给我，或自己写文件：
+     ```bash
+     echo "https://api.day.app/你的key" > ~/Project/work-agent/.secrets/push-url
+     ```
+  4. 验证（应收到手机通知）：`~/Project/work-agent/scripts/push_alert.sh "测试" "推送链路打通"`
+  > ⚠️ **只能用 Bark**。`scripts/push_alert.sh` 的请求格式是 `URL/标题/内容`（Bark 专有），**ServerChan 的 `?title=&desp=` 格式会被拼坏、静默失败**。若你更想用 ServerChan，告诉我，我改脚本适配。
+  > ⚠️ 2026-10-20 核实：`.secrets/push-url` 至今未配置 → `push_alert.sh` 每次静默跳过，**手机推送链路从未真正通过一次**。巡检告警 / 每日简报 / 备份告警目前**只到 macOS 本地通知**。
 
 ## 🟡 一分钟操作（安全加固）
 
