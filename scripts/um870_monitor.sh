@@ -25,7 +25,7 @@ CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 http://192.168.77.11:
 CODE2=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 http://192.168.77.12:8080/health)
 [ "$CODE2" != "200" ] && ISSUES="$ISSUES worker102-down;"
 # 5. bot 裸机节点存活
-for b in "bot-01:192.168.77.21" "bot-02:192.168.77.22"; do
+for b in "bot-01:192.168.77.21" "bot-02:192.168.77.22" "bot-03:192.168.77.23"; do
   n=${b%%:*}; ip=${b##*:}
   nc -z -w2 "$ip" 22 >/dev/null 2>&1 || ISSUES="$ISSUES ${n}-down;"
 done

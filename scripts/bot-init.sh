@@ -24,14 +24,10 @@ if [ "$FRESH" = 1 ]; then
   echo "  machine-id 与 SSH host key 已重建（身份唯一）"
 fi
 
-echo "==> 软件源(国内镜像)"
-mkdir -p /etc/apt/mirrors
-if [ -d /etc/apt/sources.list.d ] && ls /etc/apt/sources.list.d/*.sources >/dev/null 2>&1; then
-  printf 'https://mirrors.aliyun.com/debian\n' > /etc/apt/mirrors/debian.list
-  printf 'https://mirrors.aliyun.com/debian-security\n' > /etc/apt/mirrors/debian-security.list
-else
-  sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list
-fi
+echo "==> 软件源(强制阿里镜像,清掉离线安装残留的cdrom源)"
+CODENAME=$(. /etc/os-release && echo "${VERSION_CODENAME:-trixie}")
+rm -f /etc/apt/sources.list.d/debian.sources
+printf 'deb http://mirrors.aliyun.com/debian %s main\ndeb http://mirrors.aliyun.com/debian %s-updates main\ndeb http://mirrors.aliyun.com/debian-security %s-security main\n' "$CODENAME" "$CODENAME" "$CODENAME" > /etc/apt/sources.list
 apt-get update -qq
 
 echo "==> 基础包"
