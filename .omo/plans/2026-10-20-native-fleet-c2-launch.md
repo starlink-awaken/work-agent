@@ -68,6 +68,6 @@ watch的plan/collect builder才加--c2-policy C，metrics/cmd不得添加。三c
 
 此次真实观察前在MBP的native-fleet目录新增了window-obs-20261020目录、工具与输出文件；它是观察工具落盘，不能再声称这阶段远端零写入。旧安装前快照不会自动覆盖此变化。原始两次输出、v3候选和失败结果均保留；后续必须在明确保护范围下重新审议基线。
 
-用户已选择继续[方案C](2026-10-20-native-fleet-c2-path-contract.md)：审议launcher、installer与独立readback一致的目录身份、命名保护对象及FD锚定合同。当前64a913d仅为分支候选，祖先身份比较不等于已证明抵御路径替换竞态；必须补真正导入并运行候选的合成验收、调用链审查和安全复审，再冻结新源码/inputs/I/路径。原先复制函数的演示和未exec_module的模块构造不构成launcher行为测试。目录枚举返回值、cache helper独立读取与recovery保护也必须逐项审查。
+用户已选择继续[方案C](2026-10-20-native-fleet-c2-path-contract.md)。初始64a913d之后，launcher的FD读取修订已以6b23da6提交、常规独立复核与push CI通过；真实导入候选的合成验收已补，目录枚举返回集合，其他native文件保持冻结。完整launcher/installer/readback的保护合同仍待C3同步，再生成新inputs/I/路径。原先复制函数的演示和未exec_module的模块构造不构成launcher行为测试；新验收的具体范围及同UID/child交接限制以方案C子计划为准。cache helper及recovery保护的现场行为继续在后续完整流程审查。
 
 完整包与源码审查通过不等于现场可用；新版本未安装，八模式现场结果和独立读回仍未取得。设计依据见ignored私有报告`.superpowers/sdd/c2-launch-task2b-live-directory-design.md`（DESIGN_ONLY，不是安装批准）。

@@ -19,6 +19,8 @@
 
 实施者与独立审阅者均在Python3.9.6/3.15.0各运行27组合成检查；补充的2条用例真正读取LOG子文件，并与取消共享例外的严格控制例对照通过。初次兄弟目录用例的覆盖缺口作为Minor留档后关闭，原报告未改写。测试真实导入当前源码，host/UID、Cellar、CODE_PIN/YAML_PIN及安装路径为合成替代，零真实helper child。Ruff、AST3.9、仓库检查及37份其他native文件冻结比对通过。回执留在ignored的`work-agent-c2-fd-20261020/reports/local/`工作区，后续source提交及现场证据分别绑定。
 
+源码提交`6b23da618f3e1d24c63a1469b705589136333f26`已推送现有Draft PR，push CI `39408542890`成功。Studio经身份/原HEAD/clean检查后仅快进源码、执行仓库检查并核launcher原字节摘要相同。root在mini实际CLI另核help/0与坏参数ARGUMENTS/2。`2026-10-20T10:33:06Z`记录的源码分发回执为ignored的`reports/local/c2-path-source-20261020/20261020T103306Z.json`，SHA为`072530ed947130e542667cc24e52bc63b03fc601bbdf09211f8021445e93d718`；这不是现场运行或安装回执，既有被动摘要不消费此schema。
+
 ## 修改合同与实施顺序
 
 ### C1 明确保护对象

@@ -20,7 +20,7 @@ python3 scripts/ops_digest.py --repo-root /实际/work-agent --refresh
 | Studio服务与配置恢复 | digest只消费固定health/backup输入；服务可达、配置恢复、整机恢复分开 | [工作站配置](STUDIO_WORKSTATION.md)；全机与冷启动验收仍需对应证据 |
 | C1非活跃安装 | digest独立历史区块，current_state保持UNKNOWN | [版本计划](NATIVE_FLEET_RELEASE_PLAN.md)；不据历史验收声明当前周期已切换 |
 | GCP有限控制面查询 | digest独立历史区块，只保留单项目精确目标查询范围 | [云维护](CLOUD_OPERATIONS.md)；身份、费用、备份及原SSH证据另行核对 |
-| C2 Task1候选分发、Task2A源码 | catalog元数据与阶段文档；既有digest不消费这些分发schema | [当前Task2计划](../.omo/plans/2026-10-20-native-fleet-c2-launch.md)；源码与现场安装分别验收 |
+| C2 Task1候选分发、Task2A与方案C源码 | catalog元数据与阶段文档；既有digest不消费这些分发schema，含c2-path-source/v1 | [当前Task2计划](../.omo/plans/2026-10-20-native-fleet-c2-launch.md)、[方案C](../.omo/plans/2026-10-20-native-fleet-c2-path-contract.md)承接；源码与现场安装分别验收 |
 | C2 Task2B首写拒绝 | 由当前Task2计划承接净化结果与观察时间；既有digest不消费 | [现场准入](NATIVE_FLEET_RELEASE_PLAN.md#task2b现场准入状态2026-10-20)；并发流程复核后才决定新批次 |
 | mini Docker迁盘恢复 | 恢复文档承接私有原盘/daemon/清单证据；不是Studio服务行或digest的新结论 | [恢复记录](MINI_DOCKER_RECOVERY.md)；冷启动自动挂载仍未验收 |
 | 真实业务价值 | 验收来源与准入合同；实际slice/价值事件未开始，不能由运行文档数量代替 | [准入条件](SLICE_ADMISSION.md)、[持续计划](ITERATION_PLAN.md)；业务方向未答仍pending |

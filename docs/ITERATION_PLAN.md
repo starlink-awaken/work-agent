@@ -82,4 +82,4 @@ N4-C1已补实际固定启动器：新独立release b320与直接Cellar绑定的
 
 [历史证据接入](../.omo/plans/2026-10-20-ops-evidence-integration.md)已实现并经独立复审：C1非活跃安装与GCP有限控制面查询进入被动摘要的独立历史区块，current_state保持UNKNOWN。两个Python版本各225项检查通过；root固定时钟比对原摘要字段完全相同，13份原输入字节/mtime保持，实际refresh已核JSON与Markdown、source/script pin及0700/0600。源码d63f660的push/PR CI成功且Studio仅同步源码；不改变既有fleet时钟、原SSH超时、现场运行链或正式任务状态。具体回执范围见[运维汇总](OPS_REPORTING.md)。
 
-Task2B一次安装包的三项Important已修复并独立复审通过，双Python各49项新installer合成测试通过。四批现场尝试因活动父目录漂移或读取变化在首写前拒绝；新版本未安装，现有入口与周期保持。正在复核installer和固定launcher的并发读取合同；不得仅凭源码、静态检查或私有包通过将此项标为部署完成。详见[现场准入状态](NATIVE_FLEET_RELEASE_PLAN.md#task2b现场准入状态2026-10-20)。
+Task2B旧安装包的三项Important已修复并独立复审通过，双Python各49项新installer合成测试通过。四批现场尝试因活动父目录漂移或读取变化在首写前拒绝；新版本未安装。后续[方案C](../.omo/plans/2026-10-20-native-fleet-c2-path-contract.md)的launcher源码6b23da6已独立复核并分发，installer/readback的新版保护合同继续实施；旧49项结果不能替代新版验收。不得仅凭源码、静态检查或私有包通过将此项标为部署完成。详见[现场准入状态](NATIVE_FLEET_RELEASE_PLAN.md#task2b现场准入状态2026-10-20)。
