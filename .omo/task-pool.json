@@ -1,0 +1,1460 @@
+{
+  "schema_version": "work-agent.plan/v1",
+  "authority": "candidate planning only; native OMO owns execution state",
+  "source": "materials/extracted/v3.3/OMOStation-v3.3-Panorama-20261018/17-PANORAMA-TASK-MAP/master-task-map.json",
+  "imported_at": "2026-10-19",
+  "excluded_source_state": ".omo-runtime (demo only)",
+  "tasks": [
+    {
+      "id": "WP-001",
+      "title": "核实v2.1/三年Plan/新方案权威与批准状态",
+      "wave": "B0",
+      "milestone": "M0",
+      "category": "CORE_WP",
+      "depends_on": [],
+      "owner_role": "PortfolioCoordinator",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "control-home-01",
+      "op_level": "L0",
+      "tests": [
+        "A01",
+        "A02"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "WP-002",
+      "title": "核实生产代码根/状态根/安装根/服务版本",
+      "wave": "B0",
+      "milestone": "M0",
+      "category": "CORE_WP",
+      "depends_on": [],
+      "owner_role": "SREOperator",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "control-home-01",
+      "op_level": "L0",
+      "tests": [
+        "A03",
+        "O01"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "WP-003",
+      "title": "Workflow Mesh/Run/Claim/Lease 与双克隆权威核查",
+      "wave": "B0",
+      "milestone": "M0",
+      "category": "CORE_WP",
+      "depends_on": [],
+      "owner_role": "Architect",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "control-home-01",
+      "op_level": "L0",
+      "tests": [
+        "A04",
+        "A05",
+        "S09"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "WP-004",
+      "title": "PEP/身份/敏感数据与Issue #4225授权冲突核查",
+      "wave": "B0",
+      "milestone": "M0",
+      "category": "CORE_WP",
+      "depends_on": [],
+      "owner_role": "IndependentVerifier",
+      "verifier_role": "PortfolioCoordinator",
+      "target_node": "control-home-01",
+      "op_level": "L0",
+      "tests": [
+        "A06",
+        "S01",
+        "S11"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "WP-005",
+      "title": "模型网关三轨/物理模型与Provider真相及Langfuse盘点",
+      "wave": "B0",
+      "milestone": "M0",
+      "category": "CORE_WP",
+      "depends_on": [],
+      "owner_role": "SREOperator",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "control-home-01",
+      "op_level": "L0",
+      "tests": [
+        "M01",
+        "O09",
+        "O10"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "WP-006",
+      "title": "Cockpit、North Star、Resident、真实价值与来源链审计",
+      "wave": "B0",
+      "milestone": "M0",
+      "category": "CORE_WP",
+      "depends_on": [],
+      "owner_role": "Researcher",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "control-home-01",
+      "op_level": "L0",
+      "tests": [
+        "V01",
+        "V02",
+        "V07"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "WP-007",
+      "title": "双工作台、Codex历史任务与配置同步边界核查",
+      "wave": "B0",
+      "milestone": "M0",
+      "category": "CORE_WP",
+      "depends_on": [],
+      "owner_role": "ImplementerA",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "dev-mobile-01",
+      "op_level": "L0",
+      "tests": [
+        "G01",
+        "R01"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "HW-P0",
+      "title": "七台扩展设备(UM870+5×Intel mini+Studio)P0只读验机与贴标",
+      "wave": "B0",
+      "milestone": "M0",
+      "category": "HW_FLEET",
+      "depends_on": [],
+      "owner_role": "SREOperator",
+      "verifier_role": "Principal",
+      "target_node": "local-fleet",
+      "op_level": "L0",
+      "tests": [
+        "HW-A01",
+        "HW-A02",
+        "HW-A03"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "SC-WP-001",
+      "title": "历史愿景与正式Objective/KR只读对照",
+      "wave": "B0",
+      "milestone": "M0",
+      "category": "SCENE_WP",
+      "depends_on": [
+        "WP-001"
+      ],
+      "owner_role": "PortfolioCoordinator",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "control-home-01",
+      "op_level": "L0",
+      "tests": [
+        "SCAT-CAT-01",
+        "SCAT-CAT-02",
+        "SCAT-CAT-03",
+        "SCAT-CAT-04"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "SC-WP-002",
+      "title": "现有Scene/Journey全量查重、冻结核验与F01解析取证",
+      "wave": "B0",
+      "milestone": "M0",
+      "category": "SCENE_WP",
+      "depends_on": [
+        "SC-WP-001"
+      ],
+      "owner_role": "Architect",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "control-home-01",
+      "op_level": "L0",
+      "tests": [
+        "SCAT-CAT-05",
+        "SCAT-CAT-06",
+        "SCAT-CAT-07",
+        "SCAT-CAT-08",
+        "HEAT-PARSE-01"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "SC-WP-003",
+      "title": "153条场景痛点10+3人工校准与14日轻量日志启动",
+      "wave": "B0",
+      "milestone": "M0",
+      "category": "SCENE_WP",
+      "depends_on": [
+        "SC-WP-001",
+        "SC-WP-002"
+      ],
+      "owner_role": "Researcher",
+      "verifier_role": "Principal",
+      "target_node": "control-home-01",
+      "op_level": "L0",
+      "tests": [
+        "SCAT-USR-01",
+        "SCAT-USR-03",
+        "SCAT-USR-06",
+        "HEAT-DEMAND-01"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "SC-WP-004",
+      "title": "37项语义能力与Native责任及MCP供应链映射",
+      "wave": "B0",
+      "milestone": "M0",
+      "category": "SCENE_WP",
+      "depends_on": [
+        "SC-WP-002"
+      ],
+      "owner_role": "Architect",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "control-home-01",
+      "op_level": "L0",
+      "tests": [
+        "SCAT-CAP-01",
+        "SCAT-CAP-02",
+        "HEAT-SUPPLY-01"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "WP-008",
+      "title": "合并全源证据与生成Principal决策队列",
+      "wave": "B0",
+      "milestone": "M0",
+      "category": "CORE_WP",
+      "depends_on": [
+        "WP-001",
+        "WP-002",
+        "WP-003",
+        "WP-004",
+        "WP-005",
+        "WP-006",
+        "WP-007",
+        "SC-WP-003",
+        "SC-WP-004",
+        "HW-P0"
+      ],
+      "owner_role": "PortfolioCoordinator",
+      "verifier_role": "Principal",
+      "target_node": "control-home-01",
+      "op_level": "L0",
+      "tests": [
+        "A01",
+        "A02",
+        "A03",
+        "A04",
+        "A05",
+        "A06",
+        "R09"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "FIX-01",
+      "title": "落地唯一Canonical Scene Parser消除三脚本YAML解析分裂",
+      "wave": "B1",
+      "milestone": "M1",
+      "category": "HARNESS_FIX",
+      "depends_on": [
+        "SC-WP-002",
+        "WP-008"
+      ],
+      "owner_role": "ImplementerA",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "control-home-01",
+      "op_level": "L1",
+      "tests": [
+        "HEAT-PARSE-01",
+        "HEAT-PARSE-02",
+        "HEAT-PARSE-03",
+        "HEAT-PARSE-04",
+        "SCAT-CAT-08"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "WP-101",
+      "title": "修复授权Fence冲突(#4225)与升级HMAC/Ed25519能力签名",
+      "wave": "B1",
+      "milestone": "M1",
+      "category": "CORE_WP",
+      "depends_on": [
+        "WP-004",
+        "WP-008"
+      ],
+      "owner_role": "ImplementerA",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "control-home-01",
+      "op_level": "L1",
+      "tests": [
+        "S01",
+        "S02",
+        "S03",
+        "S04",
+        "S11",
+        "S12"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "WP-102",
+      "title": "落地跨主机唯一Writer Broker协议与Lease Epoch屏障",
+      "wave": "B1",
+      "milestone": "M1",
+      "category": "CORE_WP",
+      "depends_on": [
+        "WP-003",
+        "WP-101"
+      ],
+      "owner_role": "ImplementerB",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "control-home-01",
+      "op_level": "L1",
+      "tests": [
+        "S05",
+        "S06",
+        "S09",
+        "S10"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "WP-103",
+      "title": "固定Dev/Prod Code/State/Install三根物理隔离与launchd对齐",
+      "wave": "B1",
+      "milestone": "M1",
+      "category": "CORE_WP",
+      "depends_on": [
+        "WP-002",
+        "WP-008"
+      ],
+      "owner_role": "SREOperator",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "control-home-01",
+      "op_level": "L2",
+      "tests": [
+        "A03",
+        "O01",
+        "O02"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "WP-104",
+      "title": "建立业务源新鲜度(observed_at/TTL)与STALE/UNPROVABLE投影",
+      "wave": "B1",
+      "milestone": "M1",
+      "category": "CORE_WP",
+      "depends_on": [
+        "WP-006",
+        "FIX-01"
+      ],
+      "owner_role": "ImplementerA",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "control-home-01",
+      "op_level": "L1",
+      "tests": [
+        "V01",
+        "V02",
+        "V03",
+        "V04",
+        "SCAT-RUN-04"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "SC-WP-006",
+      "title": "Scene级数据域与六级敏感度PEP映射拦截与跨域/历史冻结负例回归",
+      "wave": "B1",
+      "milestone": "M1",
+      "category": "SCENE_WP",
+      "depends_on": [
+        "SC-WP-002",
+        "WP-101"
+      ],
+      "owner_role": "IndependentVerifier",
+      "verifier_role": "PortfolioCoordinator",
+      "target_node": "control-home-01",
+      "op_level": "L1",
+      "tests": [
+        "SCAT-SEC-01",
+        "SCAT-SEC-02",
+        "SCAT-SEC-03",
+        "SCAT-SEC-04",
+        "HEAT-LIFE-02"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "FIX-02",
+      "title": "隔离或停用过期Langfuse v2镜像并切换轻量OTEL/Prometheus",
+      "wave": "B1",
+      "milestone": "M1",
+      "category": "HARNESS_FIX",
+      "depends_on": [
+        "WP-005",
+        "WP-008"
+      ],
+      "owner_role": "SREOperator",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "control-home-01",
+      "op_level": "L2",
+      "tests": [
+        "O09",
+        "O10"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "HW-P1",
+      "title": "首台Intel mini (bot-01) 安装Debian 13无头基线与独立身份",
+      "wave": "B1",
+      "milestone": "M1",
+      "category": "HW_FLEET",
+      "depends_on": [
+        "HW-P0",
+        "WP-008"
+      ],
+      "owner_role": "SREOperator",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "bot-01",
+      "op_level": "L2",
+      "tests": [
+        "HW-A04",
+        "HW-A05",
+        "HW-A06"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "HW-P2",
+      "title": "bot-01接入control-01跑通首个无副作用文本任务与超时取消",
+      "wave": "B1",
+      "milestone": "M1",
+      "category": "HW_FLEET",
+      "depends_on": [
+        "HW-P1",
+        "WP-102"
+      ],
+      "owner_role": "ImplementerB",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "bot-01",
+      "op_level": "L1",
+      "tests": [
+        "HW-A11",
+        "HW-A13",
+        "HW-A17"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "WP-201",
+      "title": "定义并由Principal签署首个非自建价值Golden Slice合同",
+      "wave": "B2",
+      "milestone": "M2",
+      "category": "CORE_WP",
+      "depends_on": [
+        "WP-008",
+        "SC-WP-003"
+      ],
+      "owner_role": "PortfolioCoordinator",
+      "verifier_role": "Principal",
+      "target_node": "control-home-01",
+      "op_level": "L1",
+      "tests": [
+        "V05",
+        "V07",
+        "SCAT-USR-01"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null,
+      "admission_contract_ref": "docs/SLICE_ADMISSION.md"
+    },
+    {
+      "id": "SC-WP-005",
+      "title": "完成选中Golden Slice的正式Scene Card转换前置检查",
+      "wave": "B2",
+      "milestone": "M2",
+      "category": "SCENE_WP",
+      "depends_on": [
+        "SC-WP-003",
+        "SC-WP-004",
+        "FIX-01"
+      ],
+      "owner_role": "Architect",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "control-home-01",
+      "op_level": "L1",
+      "tests": [
+        "SCAT-CAT-01",
+        "SCAT-CAT-08",
+        "SCAT-USR-01"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null,
+      "admission_contract_ref": "docs/SLICE_ADMISSION.md"
+    },
+    {
+      "id": "WP-202",
+      "title": "打通Signal→Mesh→Worker→Evidence端到端可回放执行链",
+      "wave": "B2",
+      "milestone": "M2",
+      "category": "CORE_WP",
+      "depends_on": [
+        "WP-102",
+        "WP-201",
+        "SC-WP-005"
+      ],
+      "owner_role": "ImplementerA",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "control-home-01",
+      "op_level": "L1",
+      "tests": [
+        "V05",
+        "V06",
+        "SCAT-RUN-01",
+        "SCAT-RUN-02",
+        "SCAT-RUN-03"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null,
+      "admission_contract_ref": "docs/SLICE_ADMISSION.md"
+    },
+    {
+      "id": "SC-WP-007",
+      "title": "建立Outcome/HumanVerdict与净注意力账本只读投影适配",
+      "wave": "B2",
+      "milestone": "M2",
+      "category": "SCENE_WP",
+      "depends_on": [
+        "SC-WP-005",
+        "WP-104"
+      ],
+      "owner_role": "ImplementerB",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "control-home-01",
+      "op_level": "L1",
+      "tests": [
+        "SCAT-RUN-04",
+        "SCAT-RUN-05",
+        "SCAT-RUN-06",
+        "HEAT-ATTENTION-01"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null,
+      "admission_contract_ref": "docs/SLICE_ADMISSION.md"
+    },
+    {
+      "id": "SC-WP-009",
+      "title": "GS-RESEARCH (OPP-RES-001) 公开资料深度研究简报实证试点",
+      "wave": "B2",
+      "milestone": "M2",
+      "category": "SCENE_WP",
+      "depends_on": [
+        "WP-202",
+        "SC-WP-006",
+        "SC-WP-007"
+      ],
+      "owner_role": "Researcher",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "ai-infer-01",
+      "op_level": "L1",
+      "tests": [
+        "SCAT-RUN-01",
+        "SCAT-USR-01",
+        "HEAT-ATTENTION-01",
+        "HEAT-ATTENTION-02"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null,
+      "admission_contract_ref": "docs/SLICE_ADMISSION.md"
+    },
+    {
+      "id": "SC-WP-010",
+      "title": "GS-CODE (OPP-ENG-001) 自有非OMO项目Issue隔离修复试点",
+      "wave": "B2",
+      "milestone": "M2",
+      "category": "SCENE_WP",
+      "depends_on": [
+        "WP-202",
+        "SC-WP-006",
+        "SC-WP-007"
+      ],
+      "owner_role": "ImplementerA",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "exec-host-01",
+      "op_level": "L1",
+      "tests": [
+        "SCAT-RUN-02",
+        "SCAT-SEC-01",
+        "HEAT-INDEP-01",
+        "HEAT-INDEP-02"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null,
+      "admission_contract_ref": "docs/SLICE_ADMISSION.md"
+    },
+    {
+      "id": "WP-203",
+      "title": "独立核验Golden Slice并采集Principal HumanVerdict与时间账",
+      "wave": "B2",
+      "milestone": "M2",
+      "category": "CORE_WP",
+      "depends_on": [
+        "SC-WP-009",
+        "SC-WP-010"
+      ],
+      "owner_role": "IndependentVerifier",
+      "verifier_role": "Principal",
+      "target_node": "control-home-01",
+      "op_level": "L0",
+      "tests": [
+        "V07",
+        "V08",
+        "HEAT-ATTENTION-01",
+        "HEAT-ATTENTION-02",
+        "HEAT-ATTENTION-04"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null,
+      "admission_contract_ref": "docs/SLICE_ADMISSION.md"
+    },
+    {
+      "id": "WP-301",
+      "title": "Mac Studio M5 Max (64G/1T) 硬件验收与14B-32B本地隔离基准",
+      "wave": "B3",
+      "milestone": "M3",
+      "category": "CORE_WP",
+      "depends_on": [
+        "HW-P0",
+        "WP-008"
+      ],
+      "owner_role": "SREOperator",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "ai-infer-01",
+      "op_level": "L1",
+      "tests": [
+        "M01",
+        "M02",
+        "M03",
+        "M04",
+        "M09"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "WP-302",
+      "title": "AetherForge逻辑别名、omlxc物理落位与Magpie额度Shadow收敛",
+      "wave": "B3",
+      "milestone": "M3",
+      "category": "CORE_WP",
+      "depends_on": [
+        "WP-005",
+        "WP-301"
+      ],
+      "owner_role": "Architect",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "control-home-01",
+      "op_level": "L1",
+      "tests": [
+        "M05",
+        "M06",
+        "HW-A12"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "WP-303",
+      "title": "Studio主力推理分流(2路并发)与断网零静默云回退Canary试运行",
+      "wave": "B3",
+      "milestone": "M3",
+      "category": "CORE_WP",
+      "depends_on": [
+        "WP-301",
+        "WP-302",
+        "WP-101"
+      ],
+      "owner_role": "SREOperator",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "ai-infer-01",
+      "op_level": "L2",
+      "tests": [
+        "M07",
+        "M08",
+        "M10",
+        "HW-A21"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "WP-304",
+      "title": "本地/云端/人工三路径吞吐、能耗与单位有效成果成本(TCO)独立评估",
+      "wave": "B3",
+      "milestone": "M3",
+      "category": "CORE_WP",
+      "depends_on": [
+        "WP-303",
+        "WP-203"
+      ],
+      "owner_role": "Researcher",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "control-home-01",
+      "op_level": "L0",
+      "tests": [
+        "M09",
+        "M10",
+        "HEAT-ECON-01",
+        "HEAT-ECON-02",
+        "HEAT-ECON-03"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "FIX-03",
+      "title": "实施70%产品价值轨/30%研究探索轨配额硬门禁与两周熔断器",
+      "wave": "B3",
+      "milestone": "M3",
+      "category": "HARNESS_FIX",
+      "depends_on": [
+        "WP-304"
+      ],
+      "owner_role": "PortfolioCoordinator",
+      "verifier_role": "Principal",
+      "target_node": "control-home-01",
+      "op_level": "L1",
+      "tests": [
+        "HEAT-ECON-02",
+        "HEAT-ECON-03",
+        "R09"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "HW-P3",
+      "title": "UM870安装Proxmox VE及创建code/browser隔离VM与私网防火墙",
+      "wave": "B4",
+      "milestone": "M4",
+      "category": "HW_FLEET",
+      "depends_on": [
+        "HW-P0",
+        "WP-102"
+      ],
+      "owner_role": "SREOperator",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "exec-host-01",
+      "op_level": "L2",
+      "tests": [
+        "HW-A07",
+        "HW-A08",
+        "HW-A14",
+        "HW-A15",
+        "HW-A19"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "HW-P4",
+      "title": "向UM870沙盒VM派发可信代码与网页抓取任务并验收SSRF/重定向阻断",
+      "wave": "B4",
+      "milestone": "M4",
+      "category": "HW_FLEET",
+      "depends_on": [
+        "HW-P3"
+      ],
+      "owner_role": "ImplementerB",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "exec-host-01",
+      "op_level": "L1",
+      "tests": [
+        "HW-A09",
+        "HW-A10",
+        "HW-A16"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "HW-P5",
+      "title": "按serial=1滚动部署bot-02(资料)/bot-03(采集)/bot-04(测试)/bot-05(冷备)",
+      "wave": "B4",
+      "milestone": "M4",
+      "category": "HW_FLEET",
+      "depends_on": [
+        "HW-P2",
+        "HW-P4"
+      ],
+      "owner_role": "SREOperator",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "bot-02..05",
+      "op_level": "L2",
+      "tests": [
+        "HW-A06",
+        "HW-A18",
+        "HW-A20",
+        "HW-A30"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "WP-401",
+      "title": "Codex/Claude/Multica标准TaskEnvelope适配与R3高危权限物理隔离",
+      "wave": "B4",
+      "milestone": "M4",
+      "category": "CORE_WP",
+      "depends_on": [
+        "WP-101",
+        "WP-102"
+      ],
+      "owner_role": "ImplementerA",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "control-home-01",
+      "op_level": "L1",
+      "tests": [
+        "G01",
+        "G02",
+        "G03",
+        "G04"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "WP-402",
+      "title": "多Worker独立Clone/WIP队列/Lease超时回收防踩踏机制",
+      "wave": "B4",
+      "milestone": "M4",
+      "category": "CORE_WP",
+      "depends_on": [
+        "WP-401",
+        "HW-P4"
+      ],
+      "owner_role": "ImplementerB",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "exec-host-01",
+      "op_level": "L1",
+      "tests": [
+        "G05",
+        "G06",
+        "S09",
+        "S10"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "WP-403",
+      "title": "受限主动发现(Resident/bot-01)+提案去重+注意力预算(≤5条/日)节流",
+      "wave": "B4",
+      "milestone": "M4",
+      "category": "CORE_WP",
+      "depends_on": [
+        "WP-401",
+        "SC-WP-007"
+      ],
+      "owner_role": "ImplementerA",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "control-home-01",
+      "op_level": "L1",
+      "tests": [
+        "G07",
+        "G08",
+        "G09",
+        "G10",
+        "HEAT-ATTENTION-03"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "FIX-04",
+      "title": "落地MCP/Skills供应链六要素Manifest Diff锁死与热更新阻断器",
+      "wave": "B4",
+      "milestone": "M4",
+      "category": "HARNESS_FIX",
+      "depends_on": [
+        "SC-WP-004",
+        "WP-401"
+      ],
+      "owner_role": "ImplementerB",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "control-home-01",
+      "op_level": "L1",
+      "tests": [
+        "SCAT-SEC-07",
+        "SCAT-SEC-08",
+        "HEAT-SUPPLY-01",
+        "HEAT-SUPPLY-02",
+        "HEAT-SUPPLY-03"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "FIX-05",
+      "title": "落地五维独立验证盲审管道(屏蔽Implementer自评+反事实探针注入)",
+      "wave": "B4",
+      "milestone": "M4",
+      "category": "HARNESS_FIX",
+      "depends_on": [
+        "WP-402",
+        "SC-WP-010"
+      ],
+      "owner_role": "Architect",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "bot-04",
+      "op_level": "L1",
+      "tests": [
+        "HEAT-INDEP-01",
+        "HEAT-INDEP-02",
+        "HEAT-INDEP-03"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "WP-404",
+      "title": "多Agent五维独立验证Oracle与MCP供应链投毒/扩权对抗回归",
+      "wave": "B4",
+      "milestone": "M4",
+      "category": "CORE_WP",
+      "depends_on": [
+        "FIX-04",
+        "FIX-05",
+        "WP-403"
+      ],
+      "owner_role": "IndependentVerifier",
+      "verifier_role": "PortfolioCoordinator",
+      "target_node": "exec-host-01",
+      "op_level": "L1",
+      "tests": [
+        "HEAT-SUPPLY-01",
+        "HEAT-SUPPLY-03",
+        "HEAT-INDEP-02"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "SC-WP-011",
+      "title": "家庭纪实校订(OPP-WRIT-001)/亲子共读(OPP-FAM-001)手工优选对照实验",
+      "wave": "B4",
+      "milestone": "M4",
+      "category": "SCENE_WP",
+      "depends_on": [
+        "SC-WP-005",
+        "SC-WP-006",
+        "WP-203"
+      ],
+      "owner_role": "Researcher",
+      "verifier_role": "Principal",
+      "target_node": "control-home-01",
+      "op_level": "L1",
+      "tests": [
+        "SCAT-USR-02",
+        "SCAT-USR-04",
+        "HEAT-AGENCY-01",
+        "HEAT-AGENCY-02"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "SC-WP-012",
+      "title": "个人日报提醒(OPP-LIFE-001)的干扰计时、Quiet Hours与一键暂停实验",
+      "wave": "B4",
+      "milestone": "M4",
+      "category": "SCENE_WP",
+      "depends_on": [
+        "WP-403",
+        "SC-WP-007"
+      ],
+      "owner_role": "ObserverScout",
+      "verifier_role": "Principal",
+      "target_node": "bot-01",
+      "op_level": "L1",
+      "tests": [
+        "SCAT-OPS-01",
+        "SCAT-OPS-02",
+        "HEAT-ATTENTION-03"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "WP-501",
+      "title": "全节点健康四分面(Node/Service/Data/Outcome)纳管与M4 mini韧性验证",
+      "wave": "B5",
+      "milestone": "M5",
+      "category": "CORE_WP",
+      "depends_on": [
+        "WP-104",
+        "HW-P5"
+      ],
+      "owner_role": "SREOperator",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "control-home-01",
+      "op_level": "L1",
+      "tests": [
+        "O01",
+        "O02",
+        "O03",
+        "O04",
+        "O05",
+        "O11",
+        "O12"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "WP-502",
+      "title": "家庭M4 mini与单位128G MBP双工作台配置同步与跨端长任务续接",
+      "wave": "B5",
+      "milestone": "M5",
+      "category": "CORE_WP",
+      "depends_on": [
+        "WP-007",
+        "WP-102",
+        "WP-402"
+      ],
+      "owner_role": "ImplementerA",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "dev-mobile-01",
+      "op_level": "L1",
+      "tests": [
+        "O06",
+        "R01",
+        "R02"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "WP-503",
+      "title": "小米NAS 8TB (15m DB快照)与P10 6TB脱机冷备一致性恢复演练",
+      "wave": "B5",
+      "milestone": "M5",
+      "category": "CORE_WP",
+      "depends_on": [
+        "WP-103",
+        "WP-501"
+      ],
+      "owner_role": "SREOperator",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "storage-01",
+      "op_level": "L1",
+      "tests": [
+        "O07",
+        "O08",
+        "R03",
+        "R04",
+        "R05",
+        "R06",
+        "HW-A24"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "WP-504",
+      "title": "MOS/GBrain 8态记忆生命周期、来源时效与多主体权限边界治理",
+      "wave": "B5",
+      "milestone": "M5",
+      "category": "CORE_WP",
+      "depends_on": [
+        "WP-104",
+        "SC-WP-006"
+      ],
+      "owner_role": "KnowledgeCurator",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "control-home-01",
+      "op_level": "L1",
+      "tests": [
+        "S07",
+        "S08",
+        "HEAT-MEMORY-01",
+        "HEAT-LIFE-01"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "SC-WP-008",
+      "title": "Cockpit七类场景覆盖率(COV-D/V/O/S/R/H/U)只读钻取视图集成",
+      "wave": "B5",
+      "milestone": "M5",
+      "category": "SCENE_WP",
+      "depends_on": [
+        "SC-WP-004",
+        "SC-WP-007",
+        "FIX-01"
+      ],
+      "owner_role": "ImplementerB",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "control-home-01",
+      "op_level": "L1",
+      "tests": [
+        "SCAT-CAP-01",
+        "SCAT-RUN-04",
+        "SCAT-RUN-08"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "FIX-06",
+      "title": "落地记忆秒级逻辑撤回、派生索引清理与Tombstone备份防复活机制",
+      "wave": "B5",
+      "milestone": "M5",
+      "category": "HARNESS_FIX",
+      "depends_on": [
+        "WP-503",
+        "WP-504"
+      ],
+      "owner_role": "KnowledgeCurator",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "bot-05",
+      "op_level": "L1",
+      "tests": [
+        "HEAT-MEMORY-02",
+        "HEAT-MEMORY-03",
+        "SCAT-SEC-02",
+        "SCAT-SEC-07"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "FIX-07",
+      "title": "合成日志1k/10k/100k事件回放压测、增量Checkpoint与半行损坏隔离",
+      "wave": "B5",
+      "milestone": "M5",
+      "category": "HARNESS_FIX",
+      "depends_on": [
+        "WP-102",
+        "WP-503"
+      ],
+      "owner_role": "Architect",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "exec-host-01",
+      "op_level": "L1",
+      "tests": [
+        "S13",
+        "S14"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "FIX-08",
+      "title": "落地三级Kill Switch、开放格式无密导出与可信受托人离线接管手册",
+      "wave": "B5",
+      "milestone": "M5",
+      "category": "HARNESS_FIX",
+      "depends_on": [
+        "WP-502",
+        "WP-503"
+      ],
+      "owner_role": "SREOperator",
+      "verifier_role": "Principal",
+      "target_node": "bot-05",
+      "op_level": "L1",
+      "tests": [
+        "HEAT-EXIT-01",
+        "HEAT-EXIT-02",
+        "SCAT-OPS-07"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "HW-P6",
+      "title": "UM870冷备控制VM(vm-control-recovery)单主接管演练与HA独立性验证",
+      "wave": "B5",
+      "milestone": "M5",
+      "category": "HW_FLEET",
+      "depends_on": [
+        "HW-P5",
+        "WP-503"
+      ],
+      "owner_role": "SREOperator",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "exec-host-01",
+      "op_level": "L1",
+      "tests": [
+        "HW-A22",
+        "HW-A25",
+        "HW-A26",
+        "HW-A27"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "WP-601",
+      "title": "滚动28天真实业务价值归因(COV-H/U)、净注意力账与TCO总复盘",
+      "wave": "B6",
+      "milestone": "M6",
+      "category": "CORE_WP",
+      "depends_on": [
+        "WP-203",
+        "WP-304",
+        "WP-501",
+        "SC-WP-011",
+        "SC-WP-012"
+      ],
+      "owner_role": "PortfolioCoordinator",
+      "verifier_role": "Principal",
+      "target_node": "control-home-01",
+      "op_level": "L0",
+      "tests": [
+        "V07",
+        "V08",
+        "R07",
+        "R08"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "SC-WP-013",
+      "title": "试运行场景CONTINUE/REDESIGN/DOWNSHIFT/PAUSE/RETIRE五态裁决",
+      "wave": "B6",
+      "milestone": "M6",
+      "category": "SCENE_WP",
+      "depends_on": [
+        "SC-WP-008",
+        "WP-601"
+      ],
+      "owner_role": "PortfolioCoordinator",
+      "verifier_role": "Principal",
+      "target_node": "control-home-01",
+      "op_level": "L0",
+      "tests": [
+        "SCAT-OPS-01",
+        "SCAT-OPS-06",
+        "HEAT-ATTENTION-04"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "WP-602",
+      "title": "冗余Gateway/僵尸Agent/未用MCP/过时Dashboard退役清理提案",
+      "wave": "B6",
+      "milestone": "M6",
+      "category": "CORE_WP",
+      "depends_on": [
+        "WP-601",
+        "SC-WP-013"
+      ],
+      "owner_role": "Architect",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "control-home-01",
+      "op_level": "L1",
+      "tests": [
+        "R09",
+        "R10"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "HW-P7",
+      "title": "异构算力池真实负载水位、电耗噪音与并发配额终审定型",
+      "wave": "B6",
+      "milestone": "M6",
+      "category": "HW_FLEET",
+      "depends_on": [
+        "HW-P6",
+        "WP-304"
+      ],
+      "owner_role": "SREOperator",
+      "verifier_role": "IndependentVerifier",
+      "target_node": "local-fleet",
+      "op_level": "L0",
+      "tests": [
+        "HW-A28",
+        "HW-A29",
+        "HEAT-ECON-01"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "WP-603",
+      "title": "全链权限/故障恢复/状态真相/人本体验独立总审议",
+      "wave": "B6",
+      "milestone": "M6",
+      "category": "CORE_WP",
+      "depends_on": [
+        "WP-503",
+        "WP-602",
+        "FIX-06",
+        "FIX-07",
+        "FIX-08",
+        "HW-P7"
+      ],
+      "owner_role": "IndependentVerifier",
+      "verifier_role": "Principal",
+      "target_node": "control-home-01",
+      "op_level": "L0",
+      "tests": [
+        "GATE-A",
+        "GATE-B",
+        "GATE-C",
+        "GATE-D",
+        "GATE-E"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "SC-WP-014",
+      "title": "第二业务领域复用同一控制链验证与场景组合正式准入审计",
+      "wave": "B6",
+      "milestone": "M6",
+      "category": "SCENE_WP",
+      "depends_on": [
+        "SC-WP-013",
+        "WP-603"
+      ],
+      "owner_role": "IndependentVerifier",
+      "verifier_role": "Principal",
+      "target_node": "control-home-01",
+      "op_level": "L0",
+      "tests": [
+        "SCAT-CAT-08",
+        "SCAT-RUN-08",
+        "SCAT-OPS-07"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "WP-604",
+      "title": "Principal签署正式基线接受回执、锁定Root Pin与可撤回归档",
+      "wave": "B6",
+      "milestone": "M6",
+      "category": "CORE_WP",
+      "depends_on": [
+        "WP-603",
+        "SC-WP-014"
+      ],
+      "owner_role": "PortfolioCoordinator",
+      "verifier_role": "Principal",
+      "target_node": "control-home-01",
+      "op_level": "L3",
+      "tests": [
+        "GATE-FINAL"
+      ],
+      "status": "planned",
+      "runtime_task_ref": null,
+      "evidence_ref": null
+    }
+  ]
+}

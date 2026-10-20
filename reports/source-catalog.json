@@ -1,0 +1,125 @@
+{
+  "schema": "reports-source-catalog/v1",
+  "observed_at": "2026-10-19T16:36:47.944085+00:00",
+  "scope": "材料审议与配置/功能证据索引；非生产验收",
+  "sources": [
+    {
+      "relative_path": "HOME-INVENTORY-20261020.md",
+      "classification": "document",
+      "bytes": 9569,
+      "sha256": "9b36f5a4abb66497d99ddce44939e4dacfeacb47571fa7b881ac7df7c500673a",
+      "materials_matches": [],
+      "review_status": "REVIEWED",
+      "scope": "2026-10-20 21:20 CST家庭侧点时盘点；仅审阅历史文档来源和范围，当前在线/隔离/业务状态UNKNOWN，未重新连接现场"
+    },
+    {
+      "relative_path": "REPO-SURVEY-20261020-1921.md",
+      "classification": "document",
+      "bytes": 17575,
+      "sha256": "80a27d182885d099b7fdaf474939c3a0faf869ed66ebcbd666683d37770076f7",
+      "materials_matches": [],
+      "review_status": "REVIEWED",
+      "scope": "2026-10-20 19:21 CST仓库点时审计及19:56处置补记；仅历史缺陷与整改来源，当前运行状态UNKNOWN，不授予历史改写或现场操作权限"
+    },
+    {
+      "relative_path": "UM870_AUDIT.md",
+      "classification": "document",
+      "bytes": 5745,
+      "sha256": "18c6e3b6de8e903d2324c393e3a6475b284302d125d821c05ffba74393491d26",
+      "materials_matches": [],
+      "review_status": "REVIEWED",
+      "scope": "UM870历史盘点报告；当前设备状态未重新现场验证"
+    },
+    {
+      "relative_path": "home-agent-plan-v3.zip",
+      "classification": "archive",
+      "bytes": 38592,
+      "sha256": "cd95d84c65e3cee24488da76cd0ee29a3cb7d728b43d91cbef52eb992ffd0844",
+      "materials_matches": [],
+      "review_status": "REVIEWED",
+      "scope": "家庭节点v3规划包索引与摘要审议；不是部署授权"
+    },
+    {
+      "relative_path": "织星OMOStation_v3.2.1_人本价值与场景实证强化全量包_副本.zip",
+      "classification": "archive",
+      "bytes": 7648916,
+      "sha256": "2c4c801808dcd0571f91e020c69563f0169d333ddfd1842787972198c1db91e5",
+      "materials_matches": [
+        {
+          "filename": "织星OMOStation_v3.2.1_人本价值与场景实证强化全量包_副本.zip",
+          "sha256": "2c4c801808dcd0571f91e020c69563f0169d333ddfd1842787972198c1db91e5"
+        }
+      ],
+      "review_status": "REVIEWED",
+      "scope": "织星v3.2.1候选设计包；内容审议非生产验收"
+    },
+    {
+      "relative_path": "织星OMOStation_v3.3_全景数字大脑与多Agent一键协同全量包.zip",
+      "classification": "archive",
+      "bytes": 322649,
+      "sha256": "b848e0c70e34abb915ab240db0852fc2aaba1320b125afac7f4c07711c672836",
+      "materials_matches": [
+        {
+          "filename": "织星OMOStation_v3.3_全景数字大脑与多Agent一键协同全量包.zip",
+          "sha256": "b848e0c70e34abb915ab240db0852fc2aaba1320b125afac7f4c07711c672836"
+        }
+      ],
+      "review_status": "REVIEWED",
+      "scope": "织星v3.3候选设计和参考实现；未授执行权威"
+    },
+    {
+      "relative_path": "织星v3.2.1_人本价值反向审议专册.docx",
+      "classification": "reading_docx",
+      "bytes": 56912,
+      "sha256": "bccd113ddb8a0c635d675b09a44af4916b220b7b9720497d5812a79c19f51812",
+      "materials_matches": [
+        {
+          "filename": "织星v3.2.1_人本价值反向审议专册.docx",
+          "sha256": "bccd113ddb8a0c635d675b09a44af4916b220b7b9720497d5812a79c19f51812"
+        }
+      ],
+      "review_status": "REVIEWED",
+      "scope": "人本专册正文审议；未逐页版式验收"
+    },
+    {
+      "relative_path": "织星v3.2.1_人本价值反向审议专册.pdf",
+      "classification": "reading_pdf",
+      "bytes": 820563,
+      "sha256": "eaf83033463ce9b27b79d7967773717a03a363c2d2d5badb6517fa4b14cceaa7",
+      "materials_matches": [
+        {
+          "filename": "织星v3.2.1_人本价值反向审议专册.pdf",
+          "sha256": "eaf83033463ce9b27b79d7967773717a03a363c2d2d5badb6517fa4b14cceaa7"
+        }
+      ],
+      "review_status": "REVIEWED",
+      "scope": "人本PDF沿既有文本副本语义审议；未逐页视觉验收"
+    },
+    {
+      "relative_path": "织星v3.2.1_全量整合阅读总册.pdf",
+      "classification": "reading_pdf",
+      "bytes": 2973571,
+      "sha256": "20b7529398a47500ca6875537d953cb00abc0f4b5567547072d40c04753739a7",
+      "materials_matches": [
+        {
+          "filename": "织星v3.2.1_全量整合阅读总册.pdf",
+          "sha256": "20b7529398a47500ca6875537d953cb00abc0f4b5567547072d40c04753739a7"
+        }
+      ],
+      "review_status": "REVIEWED",
+      "scope": "全量PDF沿既有文本副本语义审议；未逐页视觉验收"
+    }
+  ],
+  "local_evidence_summary": {
+    "observed_at": "2026-10-19T16:36:47.944085+00:00",
+    "count": 84,
+    "classifications": {
+      "document": 7,
+      "runtime_log": 3,
+      "structured_evidence": 57,
+      "text_evidence": 2,
+      "unknown": 15
+    },
+    "excludes": "catalog-*.json generated private manifests"
+  }
+}

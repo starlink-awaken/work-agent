@@ -1,0 +1,52 @@
+{
+  "schema": "work-agent.native-fleet-candidate/v1",
+  "generated_at": "2026-10-19T15:35:01.756868+00:00",
+  "source_repo": "mbp:~/dotfiles",
+  "source_base_sha": "f1e22939987ce92de585748f8b0349e1497fb455",
+  "native_worktree": "~/dotfiles-ops-worktrees/fleet-hardening-20261019",
+  "status": "OFFLINE_VERIFIED_NOT_DEPLOYED",
+  "scope": "N1 watch/metrics/shared helper only",
+  "deployment_enabled": false,
+  "notifications": "NOT_MIGRATED_DISABLED",
+  "port_probes": "NOT_MIGRATED_DISABLED",
+  "patch_sha256": "df1b521a658abd775d2786583e0d2004c50d0da5822d337ea24c13e014044382",
+  "files": [
+    {
+      "path": "sharedconf/ClashConfig/scripts/fleet-watch.sh",
+      "base_sha256": "5b88378c3a087f28f7850a97e37c366d135d321befbc39c7c763663384deb4ea",
+      "candidate_sha256": "cff185f59f24e8d9524163578ac5619563a05750e1e4078c99e743b43c73f005",
+      "executable": true
+    },
+    {
+      "path": "sharedconf/ClashConfig/scripts/fleet-metrics.sh",
+      "base_sha256": "2a376f2c20632fd2a7a113bec9777f2ada21d9de03616071fbc96454f96c9bc7",
+      "candidate_sha256": "3c270d4c97649805444b4051ff6825a5019183fb701cf2eb43021f113bfe4c73",
+      "executable": true
+    },
+    {
+      "path": "sharedconf/ClashConfig/scripts/fleet_native.py",
+      "base_sha256": null,
+      "candidate_sha256": "a0616e7776183dbd81e23431789e710b8bd47c84813db5882dacbf0b8bd08ba8",
+      "executable": false
+    }
+  ],
+  "independent_verification": [
+    "default_plan_zero_connection_zero_state_write",
+    "policy_dedup_legacy_digest_permissions_metrics250",
+    "strict_data_only_ssh_argv",
+    "empty_and_duplicate_policy_rejected_preserving_cache",
+    "bounded_timeout",
+    "sigterm_before_commit_preserves_cache",
+    "lock_released_after_interrupt",
+    "temporary_files_cleaned",
+    "patch_applies_to_frozen_files_and_matches_candidate_hashes"
+  ],
+  "remaining_gates": [
+    "N2 action authorization and all execution entries",
+    "N3 UNKNOWN/TTL/digest-aware readers",
+    "N4 pinned installation and explicit cron collection mode",
+    "notification and service-port migration decision",
+    "crash-window digest consistency and recovery acceptance"
+  ],
+  "interrupt_scope": "Before commit preserves old cache; signals after commit begins may allow a complete new pair before interrupted exit"
+}

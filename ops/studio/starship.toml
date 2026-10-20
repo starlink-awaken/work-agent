@@ -1,0 +1,21 @@
+add_newline = true
+command_timeout = 500
+scan_timeout = 30
+format = "$username$hostname$directory$git_branch$git_status$python$nodejs$cmd_duration$line_break$character"
+
+[hostname]
+ssh_only = true
+[directory]
+truncation_length = 4
+truncate_to_repo = true
+[git_status]
+disabled = false
+[python]
+symbol = "py "
+[nodejs]
+symbol = "node "
+[cmd_duration]
+min_time = 2000
+[character]
+success_symbol = "[❯](bold green)"
+error_symbol = "[❯](bold red)"

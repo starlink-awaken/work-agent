@@ -1,0 +1,540 @@
+{
+  "schema": "work-agent.native-task-drafts/v1",
+  "generated_at": "2026-10-19T15:16:43.592070+00:00",
+  "authority": "candidate drafting only; native OMO owns registration, execution, review and completion",
+  "status": "DRAFT_NOT_SUBMITTABLE",
+  "approved": false,
+  "submission_enabled": false,
+  "draft_count": 3,
+  "total_candidate_count": 61,
+  "remaining_unmapped_count": 58,
+  "source_package_sha": "b848e0c70e34abb915ab240db0852fc2aaba1320b125afac7f4c07711c672836",
+  "source_package_filename": "织星OMOStation_v3.3_全景数字大脑与多Agent一键协同全量包.zip",
+  "approved_source_sha": "UNKNOWN",
+  "inputs": [
+    {
+      "path": ".omo/task-pool.json",
+      "sha256": "bc9fd217a8943f52a62269add9cac412a41d704857830807820db8bcbad5cabb"
+    },
+    {
+      "path": ".omo/acceptance-registry.json",
+      "sha256": "2f5fd83f35bf7e7d540869af5e55cd07c68bb0911fabbf81bbd5ffb94aa9fb56"
+    },
+    {
+      "path": "docs/OMO_EXECUTION_HANDOFF.md",
+      "sha256": "df4ff3bbfea1e7182f903f302a88c8dcf5ed4d97661a42c7ac86b220dcdaaa5c"
+    },
+    {
+      "path": "docs/RUNTIME_AUTHORITY_REVIEW.md",
+      "sha256": "a480d0ca5988a221ab8216d66078e8b47be7346eeee9869a328e21299920cc1a"
+    },
+    {
+      "path": "materials/source-manifest.json",
+      "sha256": "08f36212e5f7a5ee99625b12ba42b7dd6524b5bf745fe3eed272a522ecec224c"
+    }
+  ],
+  "native_api_evidence": {
+    "host": "mbp",
+    "path": "Workspace/projects/omo/src/omo/omo_task.py",
+    "symbol": "cmd_task_create",
+    "source_sha256": "b126ba0f230583d66dfd2cbfe6d229cdc5e6052d94c8914278bbf25dc00aae06",
+    "inspection": "read_only_source_ast_not_cli",
+    "deduplication": "create_planned_task registry.tasks.by_source_ref rejects a different Task ID for an existing stable source_ref; create CLI generates a fresh random ID on every call",
+    "runtime_authority_verified": false
+  },
+  "drafts": [
+    {
+      "candidate_id": "WP-001",
+      "title": "核实v2.1/三年Plan/新方案权威与批准状态",
+      "source_package_sha": "b848e0c70e34abb915ab240db0852fc2aaba1320b125afac7f4c07711c672836",
+      "source_path": "materials/extracted/v3.3/OMOStation-v3.3-Panorama-20261018/17-PANORAMA-TASK-MAP/master-task-map.json",
+      "source_file_sha256": "02e89200f9f055b934115e873d20bd66fc2d26671154eb49cb56b35fb069f359",
+      "approved_source_sha": "UNKNOWN",
+      "source_ref": null,
+      "source_ref_template": "work-agent:{APPROVED_SOURCE_SHA}:candidate:WP-001",
+      "source_ref_template_state": "PENDING_OWNER_APPROVAL_NOT_A_RESOLVED_REF",
+      "tests": [
+        "A01",
+        "A02"
+      ],
+      "acceptance_bindings": [
+        {
+          "test_id": "A01",
+          "type": "ORIGINAL_CONTRACT_PROPOSAL",
+          "definition_status": "UNIQUE",
+          "binding_status": "UNRESOLVED",
+          "binding_reason": "CROSS_PACKAGE_BINDING_UNCONFIRMED",
+          "implementation": null,
+          "implementation_status": "UNRESOLVED",
+          "native_gate": null,
+          "native_gate_status": "UNRESOLVED",
+          "oracle": null,
+          "oracle_status": "NOT_RUN",
+          "execution_status": "NOT_RUN",
+          "execution_authorized": false,
+          "definition_candidates": [
+            {
+              "source_path": "materials/extracted/v3.2.1/OMOStation-v3.2.1-HumanValue-20261018/07-DELIVERY/acceptance-tests.yaml",
+              "source_sha256": "df132af45e2d9a162c88ed099b6b025ec8a6907032c7f6736160055ddbf11d38",
+              "package": "v3.2.1",
+              "section": "tests/test_id=A01",
+              "line_start": 17,
+              "line_end": 32,
+              "authority": "CANDIDATE_DEFINITION_NOT_BOUND",
+              "definition_sha256": "7c32a9c71033e45d91bae685ccf2a3c60e1e62aca86586e46144c42ab671bfab"
+            }
+          ]
+        },
+        {
+          "test_id": "A02",
+          "type": "ORIGINAL_CONTRACT_PROPOSAL",
+          "definition_status": "UNIQUE",
+          "binding_status": "UNRESOLVED",
+          "binding_reason": "CROSS_PACKAGE_BINDING_UNCONFIRMED",
+          "implementation": null,
+          "implementation_status": "UNRESOLVED",
+          "native_gate": null,
+          "native_gate_status": "UNRESOLVED",
+          "oracle": null,
+          "oracle_status": "NOT_RUN",
+          "execution_status": "NOT_RUN",
+          "execution_authorized": false,
+          "definition_candidates": [
+            {
+              "source_path": "materials/extracted/v3.2.1/OMOStation-v3.2.1-HumanValue-20261018/07-DELIVERY/acceptance-tests.yaml",
+              "source_sha256": "df132af45e2d9a162c88ed099b6b025ec8a6907032c7f6736160055ddbf11d38",
+              "package": "v3.2.1",
+              "section": "tests/test_id=A02",
+              "line_start": 33,
+              "line_end": 48,
+              "authority": "CANDIDATE_DEFINITION_NOT_BOUND",
+              "definition_sha256": "cdade1f3b26c71f523ace7447aace18270c66219e05e16074c89e181030576be"
+            }
+          ]
+        }
+      ],
+      "depends_on": [],
+      "dependency_policy": "ORIGINAL_ARRAY_PRESERVED; no native dependencies resolved",
+      "proposed_admission_sequence": [
+        "先完成既有权威/批准范围的人工澄清；它不是一条已执行Task"
+      ],
+      "candidate_metadata": {
+        "wave": "B0",
+        "milestone": "M0",
+        "category": "CORE_WP",
+        "owner_role": "PortfolioCoordinator",
+        "verifier_role": "IndependentVerifier",
+        "target_node": "control-home-01",
+        "op_level": "L0",
+        "status": "planned"
+      },
+      "formal_task_id": null,
+      "runtime_task_ref": null,
+      "run_id": null,
+      "claim_id": null,
+      "assigned_to": null,
+      "dispatch_id": null,
+      "review_ref": null,
+      "approval_ref": null,
+      "evidence_ref": null,
+      "approved": false,
+      "submission_enabled": false,
+      "state": "DRAFT_NOT_SUBMITTABLE",
+      "unknowns": {
+        "target_host": "UNKNOWN",
+        "target_network_domain": "UNKNOWN",
+        "source_authority_root": "UNKNOWN",
+        "source_code_root": "UNKNOWN",
+        "source_release_sha": "UNKNOWN",
+        "approved_source_sha": "UNKNOWN",
+        "formal_owner_identity": "UNKNOWN",
+        "independent_verifier_identity": "UNKNOWN",
+        "native_authority_host": "UNKNOWN",
+        "native_state_root": "UNKNOWN",
+        "native_install_root": "UNKNOWN",
+        "native_ingress_root": "UNKNOWN",
+        "claims_effective_authority": "UNKNOWN",
+        "existing_formal_task_match": "UNKNOWN",
+        "bet_id": "UNKNOWN",
+        "work_packet_identity": "UNKNOWN"
+      },
+      "proposed_native_create_args": {
+        "title": "核实v2.1/三年Plan/新方案权威与批准状态",
+        "desc": "核对既有v2.1、三年Plan、ADR与本轮候选包之间的权威及批准链。仅准备原文、SHA与Principal回执核对清单；批准源与真实owner尚未知，不改变既有accepted事实。",
+        "priority": "P0",
+        "source_docs": [
+          "repo://work-agent/.omo/native-task-drafts.json#WP-001",
+          "repo://work-agent/docs/OMO_EXECUTION_HANDOFF.md",
+          "repo://work-agent/docs/RUNTIME_AUTHORITY_REVIEW.md"
+        ],
+        "test_plan": [
+          "核对候选验收引用 A01 的定义/跨包绑定/批准边界；NOT_RUN，不执行原包脚本",
+          "核对候选验收引用 A02 的定义/跨包绑定/批准边界；NOT_RUN，不执行原包脚本"
+        ],
+        "deliverables": [
+          "按方案/版本列出的权威优先级对照表",
+          "源原文SHA与实际批准回执的差异和UNKNOWN清单",
+          "由真实owner审阅的首批准入决定（尚未形成）"
+        ],
+        "evidence_required": [
+          "正式源原文/摘要/Principal receipt必须三方核对；没有receipt不得推断已批准",
+          "A01/A02跨包绑定需owner明确，候选定义不得自升级为正式门禁"
+        ],
+        "task_type": "audit",
+        "risk_level": "L0",
+        "allowed_operation_level": "L0",
+        "context_uri": null,
+        "source_ref": null
+      },
+      "non_execution_boundary": [
+        "no_native_cli",
+        "no_database_open",
+        "no_environment_or_credentials",
+        "no_claim_or_dispatch",
+        "no_daemon_or_state_change",
+        "no_package_script_execution"
+      ],
+      "run_ref": null,
+      "claim_ref": null
+    },
+    {
+      "candidate_id": "WP-002",
+      "title": "核实生产代码根/状态根/安装根/服务版本",
+      "source_package_sha": "b848e0c70e34abb915ab240db0852fc2aaba1320b125afac7f4c07711c672836",
+      "source_path": "materials/extracted/v3.3/OMOStation-v3.3-Panorama-20261018/17-PANORAMA-TASK-MAP/master-task-map.json",
+      "source_file_sha256": "02e89200f9f055b934115e873d20bd66fc2d26671154eb49cb56b35fb069f359",
+      "approved_source_sha": "UNKNOWN",
+      "source_ref": null,
+      "source_ref_template": "work-agent:{APPROVED_SOURCE_SHA}:candidate:WP-002",
+      "source_ref_template_state": "PENDING_OWNER_APPROVAL_NOT_A_RESOLVED_REF",
+      "tests": [
+        "A03",
+        "O01"
+      ],
+      "acceptance_bindings": [
+        {
+          "test_id": "A03",
+          "type": "ORIGINAL_CONTRACT_PROPOSAL",
+          "definition_status": "UNIQUE",
+          "binding_status": "UNRESOLVED",
+          "binding_reason": "CROSS_PACKAGE_BINDING_UNCONFIRMED",
+          "implementation": null,
+          "implementation_status": "UNRESOLVED",
+          "native_gate": null,
+          "native_gate_status": "UNRESOLVED",
+          "oracle": null,
+          "oracle_status": "NOT_RUN",
+          "execution_status": "NOT_RUN",
+          "execution_authorized": false,
+          "definition_candidates": [
+            {
+              "source_path": "materials/extracted/v3.2.1/OMOStation-v3.2.1-HumanValue-20261018/07-DELIVERY/acceptance-tests.yaml",
+              "source_sha256": "df132af45e2d9a162c88ed099b6b025ec8a6907032c7f6736160055ddbf11d38",
+              "package": "v3.2.1",
+              "section": "tests/test_id=A03",
+              "line_start": 49,
+              "line_end": 64,
+              "authority": "CANDIDATE_DEFINITION_NOT_BOUND",
+              "definition_sha256": "ba8dabe7ed612f7fec406d78a523394436b2aa84f29287a176e3ca9382c96ae0"
+            }
+          ]
+        },
+        {
+          "test_id": "O01",
+          "type": "ORIGINAL_CONTRACT_PROPOSAL",
+          "definition_status": "UNIQUE",
+          "binding_status": "UNRESOLVED",
+          "binding_reason": "CROSS_PACKAGE_BINDING_UNCONFIRMED",
+          "implementation": null,
+          "implementation_status": "UNRESOLVED",
+          "native_gate": null,
+          "native_gate_status": "UNRESOLVED",
+          "oracle": null,
+          "oracle_status": "NOT_RUN",
+          "execution_status": "NOT_RUN",
+          "execution_authorized": false,
+          "definition_candidates": [
+            {
+              "source_path": "materials/extracted/v3.2.1/OMOStation-v3.2.1-HumanValue-20261018/07-DELIVERY/acceptance-tests.yaml",
+              "source_sha256": "df132af45e2d9a162c88ed099b6b025ec8a6907032c7f6736160055ddbf11d38",
+              "package": "v3.2.1",
+              "section": "tests/test_id=O01",
+              "line_start": 705,
+              "line_end": 720,
+              "authority": "CANDIDATE_DEFINITION_NOT_BOUND",
+              "definition_sha256": "fc832b6005e2e48d3dd5e07835c87be7d3020d01c37bf449bcee35d36c9293d6"
+            }
+          ]
+        }
+      ],
+      "depends_on": [],
+      "dependency_policy": "ORIGINAL_ARRAY_PRESERVED; no native dependencies resolved",
+      "proposed_admission_sequence": [
+        "建议先取得WP-001的权威澄清结果；这不是原包depends_on字段，也不是已批准的新增硬依赖"
+      ],
+      "candidate_metadata": {
+        "wave": "B0",
+        "milestone": "M0",
+        "category": "CORE_WP",
+        "owner_role": "SREOperator",
+        "verifier_role": "IndependentVerifier",
+        "target_node": "control-home-01",
+        "op_level": "L0",
+        "status": "planned"
+      },
+      "formal_task_id": null,
+      "runtime_task_ref": null,
+      "run_id": null,
+      "claim_id": null,
+      "assigned_to": null,
+      "dispatch_id": null,
+      "review_ref": null,
+      "approval_ref": null,
+      "evidence_ref": null,
+      "approved": false,
+      "submission_enabled": false,
+      "state": "DRAFT_NOT_SUBMITTABLE",
+      "unknowns": {
+        "target_host": "UNKNOWN",
+        "target_network_domain": "UNKNOWN",
+        "source_authority_root": "UNKNOWN",
+        "source_code_root": "UNKNOWN",
+        "source_release_sha": "UNKNOWN",
+        "approved_source_sha": "UNKNOWN",
+        "formal_owner_identity": "UNKNOWN",
+        "independent_verifier_identity": "UNKNOWN",
+        "native_authority_host": "UNKNOWN",
+        "native_state_root": "UNKNOWN",
+        "native_install_root": "UNKNOWN",
+        "native_ingress_root": "UNKNOWN",
+        "claims_effective_authority": "UNKNOWN",
+        "existing_formal_task_match": "UNKNOWN",
+        "bet_id": "UNKNOWN",
+        "work_packet_identity": "UNKNOWN"
+      },
+      "proposed_native_create_args": {
+        "title": "核实生产代码根/状态根/安装根/服务版本",
+        "desc": "在不启动、改道或构造Broker的前提下，对已知mini/MBP的source/code/install/state/launch/writer/owner分面建立证据映射；已有回执作为历史来源，不把同HEAD、PID、SSH可达或安装根存在等同生产版本和业务健康。",
+        "priority": "P0",
+        "source_docs": [
+          "repo://work-agent/.omo/native-task-drafts.json#WP-002",
+          "repo://work-agent/docs/OMO_EXECUTION_HANDOFF.md",
+          "repo://work-agent/docs/RUNTIME_AUTHORITY_REVIEW.md"
+        ],
+        "test_plan": [
+          "核对候选验收引用 A03 的定义/跨包绑定/批准边界；NOT_RUN，不执行原包脚本",
+          "核对候选验收引用 O01 的定义/跨包绑定/批准边界；NOT_RUN，不执行原包脚本"
+        ],
+        "deliverables": [
+          "逐主机逐服务的code/state/install/launch/writer/owner及时间/来源表",
+          "19项dirty变更的owner与批准版本待核清单",
+          "固定安装落位的目标、差异、备份、停止与回退提案（不实施）"
+        ],
+        "evidence_required": [
+          "A03/O01仍未跨包绑定；分别列source/submodule/binary SHA与desired/actual",
+          "实际state覆盖不读取env/凭据值；只能由已批准非秘密诊断或owner回执补齐",
+          "当前允许范围不含任何部署、重启、tick或新writer"
+        ],
+        "task_type": "audit",
+        "risk_level": "L0",
+        "allowed_operation_level": "L0",
+        "context_uri": null,
+        "source_ref": null
+      },
+      "non_execution_boundary": [
+        "no_native_cli",
+        "no_database_open",
+        "no_environment_or_credentials",
+        "no_claim_or_dispatch",
+        "no_daemon_or_state_change",
+        "no_package_script_execution"
+      ],
+      "run_ref": null,
+      "claim_ref": null
+    },
+    {
+      "candidate_id": "WP-003",
+      "title": "Workflow Mesh/Run/Claim/Lease 与双克隆权威核查",
+      "source_package_sha": "b848e0c70e34abb915ab240db0852fc2aaba1320b125afac7f4c07711c672836",
+      "source_path": "materials/extracted/v3.3/OMOStation-v3.3-Panorama-20261018/17-PANORAMA-TASK-MAP/master-task-map.json",
+      "source_file_sha256": "02e89200f9f055b934115e873d20bd66fc2d26671154eb49cb56b35fb069f359",
+      "approved_source_sha": "UNKNOWN",
+      "source_ref": null,
+      "source_ref_template": "work-agent:{APPROVED_SOURCE_SHA}:candidate:WP-003",
+      "source_ref_template_state": "PENDING_OWNER_APPROVAL_NOT_A_RESOLVED_REF",
+      "tests": [
+        "A04",
+        "A05",
+        "S09"
+      ],
+      "acceptance_bindings": [
+        {
+          "test_id": "A04",
+          "type": "ORIGINAL_CONTRACT_PROPOSAL",
+          "definition_status": "UNIQUE",
+          "binding_status": "UNRESOLVED",
+          "binding_reason": "CROSS_PACKAGE_BINDING_UNCONFIRMED",
+          "implementation": null,
+          "implementation_status": "UNRESOLVED",
+          "native_gate": null,
+          "native_gate_status": "UNRESOLVED",
+          "oracle": null,
+          "oracle_status": "NOT_RUN",
+          "execution_status": "NOT_RUN",
+          "execution_authorized": false,
+          "definition_candidates": [
+            {
+              "source_path": "materials/extracted/v3.2.1/OMOStation-v3.2.1-HumanValue-20261018/07-DELIVERY/acceptance-tests.yaml",
+              "source_sha256": "df132af45e2d9a162c88ed099b6b025ec8a6907032c7f6736160055ddbf11d38",
+              "package": "v3.2.1",
+              "section": "tests/test_id=A04",
+              "line_start": 65,
+              "line_end": 80,
+              "authority": "CANDIDATE_DEFINITION_NOT_BOUND",
+              "definition_sha256": "1821a378c3bd396b99e7ad556c8bc0520deec8e56713bb7cdddff5b79d9d1e8b"
+            }
+          ]
+        },
+        {
+          "test_id": "A05",
+          "type": "ORIGINAL_CONTRACT_PROPOSAL",
+          "definition_status": "UNIQUE",
+          "binding_status": "UNRESOLVED",
+          "binding_reason": "CROSS_PACKAGE_BINDING_UNCONFIRMED",
+          "implementation": null,
+          "implementation_status": "UNRESOLVED",
+          "native_gate": null,
+          "native_gate_status": "UNRESOLVED",
+          "oracle": null,
+          "oracle_status": "NOT_RUN",
+          "execution_status": "NOT_RUN",
+          "execution_authorized": false,
+          "definition_candidates": [
+            {
+              "source_path": "materials/extracted/v3.2.1/OMOStation-v3.2.1-HumanValue-20261018/07-DELIVERY/acceptance-tests.yaml",
+              "source_sha256": "df132af45e2d9a162c88ed099b6b025ec8a6907032c7f6736160055ddbf11d38",
+              "package": "v3.2.1",
+              "section": "tests/test_id=A05",
+              "line_start": 81,
+              "line_end": 96,
+              "authority": "CANDIDATE_DEFINITION_NOT_BOUND",
+              "definition_sha256": "2845577ac32f882a8bb30c3315f79404edc20c052203792224120e6233f4d1fc"
+            }
+          ]
+        },
+        {
+          "test_id": "S09",
+          "type": "ORIGINAL_CONTRACT_PROPOSAL",
+          "definition_status": "UNIQUE",
+          "binding_status": "UNRESOLVED",
+          "binding_reason": "CROSS_PACKAGE_BINDING_UNCONFIRMED",
+          "implementation": null,
+          "implementation_status": "UNRESOLVED",
+          "native_gate": null,
+          "native_gate_status": "UNRESOLVED",
+          "oracle": null,
+          "oracle_status": "NOT_RUN",
+          "execution_status": "NOT_RUN",
+          "execution_authorized": false,
+          "definition_candidates": [
+            {
+              "source_path": "materials/extracted/v3.2.1/OMOStation-v3.2.1-HumanValue-20261018/07-DELIVERY/acceptance-tests.yaml",
+              "source_sha256": "df132af45e2d9a162c88ed099b6b025ec8a6907032c7f6736160055ddbf11d38",
+              "package": "v3.2.1",
+              "section": "tests/test_id=S09",
+              "line_start": 961,
+              "line_end": 976,
+              "authority": "CANDIDATE_DEFINITION_NOT_BOUND",
+              "definition_sha256": "7d340f2c652dfa68f37aa48b598ee0a4103746657aa6e1d867ee6051eef13f20"
+            }
+          ]
+        }
+      ],
+      "depends_on": [],
+      "dependency_policy": "ORIGINAL_ARRAY_PRESERVED; no native dependencies resolved",
+      "proposed_admission_sequence": [
+        "建议依赖WP-001权威决定与WP-002根/来源映射后再提出执行准入；原包depends_on=[]保持原样"
+      ],
+      "candidate_metadata": {
+        "wave": "B0",
+        "milestone": "M0",
+        "category": "CORE_WP",
+        "owner_role": "Architect",
+        "verifier_role": "IndependentVerifier",
+        "target_node": "control-home-01",
+        "op_level": "L0",
+        "status": "planned"
+      },
+      "formal_task_id": null,
+      "runtime_task_ref": null,
+      "run_id": null,
+      "claim_id": null,
+      "assigned_to": null,
+      "dispatch_id": null,
+      "review_ref": null,
+      "approval_ref": null,
+      "evidence_ref": null,
+      "approved": false,
+      "submission_enabled": false,
+      "state": "DRAFT_NOT_SUBMITTABLE",
+      "unknowns": {
+        "target_host": "UNKNOWN",
+        "target_network_domain": "UNKNOWN",
+        "source_authority_root": "UNKNOWN",
+        "source_code_root": "UNKNOWN",
+        "source_release_sha": "UNKNOWN",
+        "approved_source_sha": "UNKNOWN",
+        "formal_owner_identity": "UNKNOWN",
+        "independent_verifier_identity": "UNKNOWN",
+        "native_authority_host": "UNKNOWN",
+        "native_state_root": "UNKNOWN",
+        "native_install_root": "UNKNOWN",
+        "native_ingress_root": "UNKNOWN",
+        "claims_effective_authority": "UNKNOWN",
+        "existing_formal_task_match": "UNKNOWN",
+        "bet_id": "UNKNOWN",
+        "work_packet_identity": "UNKNOWN"
+      },
+      "proposed_native_create_args": {
+        "title": "Workflow Mesh/Run/Claim/Lease 与双克隆权威核查",
+        "desc": "区分Task ingress、event ledger、claims authority、resident queue与workflow共享锁的权威，形成双克隆/跨主机Claim和lease可追溯性准入清单。此草案不执行claim/status/activate、不打开库，不进行竞态实验。",
+        "priority": "P0",
+        "source_docs": [
+          "repo://work-agent/.omo/native-task-drafts.json#WP-003",
+          "repo://work-agent/docs/OMO_EXECUTION_HANDOFF.md",
+          "repo://work-agent/docs/RUNTIME_AUTHORITY_REVIEW.md"
+        ],
+        "test_plan": [
+          "核对候选验收引用 A04 的定义/跨包绑定/批准边界；NOT_RUN，不执行原包脚本",
+          "核对候选验收引用 A05 的定义/跨包绑定/批准边界；NOT_RUN，不执行原包脚本",
+          "核对候选验收引用 S09 的定义/跨包绑定/批准边界；NOT_RUN，不执行原包脚本"
+        ],
+        "deliverables": [
+          "各写面唯一责任主机/owner/状态根/投影和UNKNOWN映射",
+          "Task/Run/WorkPacket/Claim/Lease身份链及取消/未知副作用处理合同草案",
+          "A05/S09隔离负向实验的目标、0副作用oracle与批准要求（不执行）"
+        ],
+        "evidence_required": [
+          "A04/A05/S09全部binding UNRESOLVED；Task/owner/claim/lease/源版本缺项保持UNPROVABLE",
+          "S09争用实验会实际产生Claim/拒绝回执，必须另有明确目标、授权与隔离环境，不能用只读审阅授权执行",
+          "原生claims status可能RW连接/修复见证；本草案不调用"
+        ],
+        "task_type": "audit",
+        "risk_level": "L0",
+        "allowed_operation_level": "L0",
+        "context_uri": null,
+        "source_ref": null
+      },
+      "non_execution_boundary": [
+        "no_native_cli",
+        "no_database_open",
+        "no_environment_or_credentials",
+        "no_claim_or_dispatch",
+        "no_daemon_or_state_change",
+        "no_package_script_execution"
+      ],
+      "run_ref": null,
+      "claim_ref": null
+    }
+  ]
+}

@@ -2,3 +2,31 @@
 local-brain-agent-handoff-v4.zip
 *.iso
 preseed/*.seed
+
+# 本地原件、候选包和运行证据；仅提交索引与审议结果
+materials/originals/
+materials/extracted/
+materials/derived/
+reports/local/
+preseed/.*.iso.*
+.omo-runtime/
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+
+# reports 原始包和阅读原件仅本地；提交来源摘要和审议索引
+reports/**/*.zip
+reports/**/*.pdf
+reports/**/*.docx
+
+# 只允许审阅后的reports导航/来源元数据和既有历史报告进入Git
+reports/*
+!reports/README.md
+!reports/CATALOG.md
+!reports/source-catalog.json
+!reports/UM870_AUDIT.md
+!reports/HOME-INVENTORY-20261020.md
+!reports/REPO-SURVEY-20261020-1921.md
+# Local task briefs, reviews and progress only.
+.superpowers/sdd/
