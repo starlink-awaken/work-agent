@@ -278,3 +278,32 @@ bot-05同理（选 bot-05/77.25）。
 - `iptables FORWARD` → `PVEFW-FORWARD`；`nat POSTROUTING` 仅一条 `-s 10.77.0.0/24 -o vmbr0 -j MASQUERADE`
 
 **未执行任何变更**（本轮只读 + 仓库内文档/脚本改动）；vmbr1 迁移与 WISP 切换均待批准，见 `tasks/USER-ACTIONS.md` #11。
+
+## 🏠 家庭侧只读盘点（2026-10-20 21:20，用户授权「⑩ 家庭侧盘点你来处理吧」）
+
+报告：`reports/HOME-INVENTORY-20261020.md` ｜ 方法：Tailscale SSH（mini/studio/Y7000P）+ mDNS + 家庭 LAN 邻居表 + 端口指纹，**全程只读**
+
+| 项 | 结论 |
+|---|---|
+| **M4 mini** | **M4 Pro / 24GB / macOS 27.0**（Mac16,11，序列 NJK02QWYXG）——**不是空机器**：已在跑 magpie(:3425)、cockpit-mcp、aetherforge OpenAI 网关(:4000/:9290，绑 tailnet)、omlx-embed(:18700)、ollama(:11434，4 个模型)、LM Studio(:1234)、Chrome 远程调试(:9222)；**提供 Tailscale exit node**；swap 8G 已用 6.8G |
+| **Mac Studio** | **M5 Max / 18C / 64GB**（Mac17,14）——**已部署另一套 work-agent** `releases/ededb1300e66`（studio health/snapshot/proxy/omlx）；magpie + omlx；926GB 内置 + 外接盘 |
+| **Y7000P GPU** | **NVIDIA GeForce RTX 4070 Laptop, 8188 MiB** → 台账「4060/4070 8GB 冲突」**已解决** |
+| **NAS** | **小米 NAS `minasc74188`** @ 192.168.31.180（80/443 nginx1.24 + 5000 + 445，**无 SSH**）→ 不能直接作 rsync 备份目标 |
+| **HA 盒子** | **已停机** —— 192.168.31.5 全端口关闭、无 `_home-assistant._tcp` 广播，旧 URL 失效 |
+| **家庭网关** | **小米路由器** @ 192.168.31.1；家庭 LAN 17 台设备已全表识别（见报告 §3） |
+| **三条 agent 线** | 本仓库（UM870 运维）/ MBP 的 `com.omostation.*`（40+）/ studio 的 work-agent `ededb1300e66` —— **互不感知，状态割裂** |
+
+**订正记录：** ROADMAP 原写「家庭调度 M4 mini：零：未盘点未部署 0%」「存储：NAS 未接入」「IoT/HA：未盘点」「云端：未盘点」——**四条均与实际不符**，已按实况改写。
+
+**用户决策登记：**
+- **⑨ U 盘 GRUB Autoinstall bot-04/05 项已烧入**（用户确认）→ bot-04/05 装机前置已解除
+- **⑧ git 历史改写：不做**（采纳建议）—— 泄露口令**已轮换作废**，即便从历史翻出也无法认证；私仓 + 当前版本无明文 + 改写不可逆，残留风险 ≈ 0
+- **出口方案改用「带网口的随身 WiFi + 交换机」**，360 P1 降为备选 → `docs/WISP-CUTOVER.md` 已重写（按随身 WiFi 的 LAN 段能否设为 192.168.77.1 分 A/B/C 三种情形给方案）
+
+**附带查证 —— 私钥 passphrase 是否必须：**
+> **不是必须的（优先级低）。** MBP **FileVault 已开** ✅、私钥 600 ✅、PVE 仅密钥 + 防火墙 DROP + recovery-key 灾备锚点。passphrase 真正多挡的只有「以你身份运行的恶意进程」一种。
+> 且**依赖该私钥的只有 `sync-backups.sh`(09:00)**，`daily_jobs.sh`(08:00) 与 `um870_monitor.sh`(09:30) 均为纯 curl，不受影响。
+> 若仍要做：**必须先建用户级 ssh-agent**（MBP 目前 `SSH_AUTH_SOCK` 未设置、`ssh-add -l` 连不上）→ 再 `ssh-add --apple-use-keychain` → 再加 `Host *` 的 `UseKeychain/AddKeysToAgent` → **最后**才设口令。已用一次性测试密钥实测：`BatchMode=yes` 下输出 `Offering public key: ... explicit agent`，agent 能供口令密钥、不会提示。
+
+**2FA 需不需要人在单位：不需要。** PVE 的 TOTP 只能走 Web UI（`pveum user tfa` 只有 list/unlock/delete，API 索引无 tfa 写路径），但 MBP 常年在单位且连着实验网 → 在家经 Tailscale 隧道即可：
+`ssh -L 8006:192.168.77.10:8006 xiamingxing@100.68.80.44` → 浏览器开 `http://localhost:8006`

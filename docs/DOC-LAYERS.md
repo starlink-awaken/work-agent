@@ -13,7 +13,8 @@
 |---|---|---|---|
 | **L1 活状态** | `tasks/PROGRESS.md`、`tasks/USER-ACTIONS.md`、`scripts/`、根 `AGENTS.md` | **现行施工事实与可执行脚本**，每项带证据 | 直接执行；变更前看 `docs/ROADMAP.md` 与本文 §3 |
 | **L2 活文档** | `docs/ROADMAP.md`、`docs/TASK-PROTOCOL.md`、`docs/DEPLOYMENT_PLAN.md`、`docs/NETWORK_SECURITY.md`、`docs/RECOVERY.md`、`docs/SSH_ACCESS.md`、`docs/WISP-CUTOVER.md` | 设计 + 状态混合，各文件更新频率不同 | **看文件头的「更新」日期**；日期明显早于 L1 即视为可能过期 |
-| **L3 冻结基线** | `local-brain-agent-handoff-v4/` 的 `00/02/03/04/06/08` + `runbooks/` + `archive/` | 2026-10-16 的设计稿与历史档案 | **只作背景追溯，不作施工依据**；已被取代处正文首行有 `[历史]` 标记 |
+| **L3 冻结基线** | `local-brain-agent-handoff-v4/` 的 `00/02/03/06/08` + `runbooks/` + `archive/` | 2026-10-16 的设计稿与历史档案 | **只作背景追溯，不作施工依据**；已被取代处正文首行有 `[历史]` 标记 |
+| **L3 例外：活台账** | `local-brain-agent-handoff-v4/docs/04-ASSET-INVENTORY.csv` | **资产台账是活数据，不是设计稿** | 每次实机盘点后**必须回写**（2026-10-20 已回写家庭侧与 bot 池实况） |
 
 ### 快速自检
 

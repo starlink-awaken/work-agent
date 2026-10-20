@@ -7,12 +7,12 @@
 | 域 | 愿景角色 | 现状 | 完成度 | 下一milestone |
 |---|---|---|---|---|
 | **单位实验网** (UM870) | 重型隔离执行：代码 VM + 浏览器 VM | PVE 9.2 + 双 VM + worker 闭环 + 全套安全(防火墙/密钥/Token)+ 双机每日调度 | **80%** | vmbr1 迁移（**不可信负载前必须**）；2FA |
-| **家庭调度** (M4 mini) | 主控制面：身份/任务状态/审批/模型路由 | **零：未盘点，未部署** | 0% | 用户登记硬件信息(见USER-ACTIONS #5) |
-| **推理面** (128G MBP) | 主模型服务 | **已有完整栈**：omlx:8000(OpenAI兼容) + ollama 3 模型 + LM Studio + :4000 疑似网关 —— 不重复建设 | ~60% | 模型路由与任务面打通 |
+| **家庭调度** (M4 mini / Mac Studio) | 主控制面：身份/任务状态/审批/模型路由 | **已盘点且已在运行**（2026-10-20）：M4 mini = M4 Pro/24G，跑 magpie + cockpit-mcp + aetherforge 网关 + ollama(4 模型) + omlx-embed；**Mac Studio = M5 Max/64G，已部署另一套 work-agent**（releases/ededb1300e66，studio health/snapshot/proxy/omlx） | **55%** | 三条 agent 线（本仓库 / omostation / studio-work-agent）分工收敛；主控选型定案 |
+| **推理面** (MBP / 家庭算力) | 主模型服务 | **算力主要在家庭侧**：studio M5 Max/64G + mini M4 Pro/24G(ollama 4 模型 + omlx-embed + LM Studio)；MBP 另有 omlx:8000 + ollama + LM Studio | ~70% | 模型路由与任务面打通；studio↔单位侧算力调度边界待定 |
 | **Bot 池** (5×Intel mini) | 轻量执行×5（监测/采集/预处理/测试/冷备） | **3/5 已装上线**：bot-01/02/03（77.21/22/23，Debian 13，仅密钥 SSH，纳入 TCP:22 存活巡检）；bot-03 已验证 U 盘 v2.1 全自动装机 | 60% | bot-04/05 装机（77.24/77.25）+ 角色分配 |
-| **IoT/HA** (独立盒子) | 白名单家庭自动化 | 未盘点 | 0% | 用户登记(见USER-ACTIONS #6) |
-| **存储** (NAS+外置) | 原件/归档/异地备份 | 未接入；当前异机备份=MBP | 10% | NAS 盘点后评估做第三副本 |
-| **云端** (7-10 VPS) | 公网入口/监测/回调 | 未盘点 | 0% | 用户列清单(见USER-ACTIONS #10) |
+| **IoT/HA** (独立盒子) | 白名单家庭自动化 | **HA 盒子已停机**（192.168.31.5 全端口关闭，无 mDNS 广播）；网内 IoT 实为美的设备、小爱传感器、小米音箱等 | 10% | 确认 HA 是否复启；补 IoT 清单 |
+| **存储** (NAS+外置) | 原件/归档/异地备份 | **小米 NAS `minasc74188` 在线**（192.168.31.180，80/443/5000/445，**无 SSH**）；另有 mDNS 设备 `SMARTSTORAGE` 待确认。当前异机备份仍只有 MBP 一份 | 25% | NAS 只能 Web/SMB → 不能直接 rsync，第三副本方案需改（studio 快照机制 or SMB 挂载） |
+| **云端** (7-10 VPS) | 公网入口/监测/回调 | 可从 `~/.ssh/config` 直接反查：`bwg2` `bwg3` `tencent-sh` `tencent-sv` `gcp` `aly` `bj-aly` `bd-bj` `hk-vm` 等 **9+ 台已在用** | 40% | 逐台登记用途与到期时间 |
 
 **横向：** 单位网=家庭网=云端 目前互不相通（符合合规分阶段）。跨域协作的**统一任务协议**已在架构文档定义状态机，worker 是第一个雏形节点。
 

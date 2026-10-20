@@ -13,9 +13,10 @@
 | PVE 宿主 exec-host-01 | Proxmox 9.2.2，四存储 active，防火墙 `policy_in: DROP`，`PermitRootLogin prohibit-password`，API Token 已建 |
 | VM 101 vm-code-01 / VM 102 vm-browser-01 | 已上线并闭环（worker v0.2.1，lb-task/0.1）；102 已跑通 Playwright 真实采集 |
 | 备份链 | PVE 21:00 keep-last=3 → 异机 09:00 → 巡检 09:30 新鲜度，真闭环已验证 |
-| Bot 池 | **3/5 已装上线**（bot-01/02/03 = 77.21/22/23），bot-04/05 待装 |
-| 出网 | 临时经 MBP NAT（重启即失效）；360 P1 WISP 独立出口待到货 |
-| 沙盒隔离 | `vmbr1 10.77.0.1/24` 已预建，**VM 尚未迁移** |
+| Bot 池 | **3/5 已装上线**（bot-01/02/03 = 77.21/22/23），bot-04/05 待装（U 盘 GRUB 项已就绪） |
+| 出网 | 临时经 MBP NAT（重启即失效）；计划改用「带网口的随身 WiFi + 交换机」（`docs/WISP-CUTOVER.md`） |
+| 沙盒隔离 | `vmbr1 10.77.0.1/24` 已预建，**VM 尚未迁移**；迁移 runbook 已写好（根 `docs/VMBR1-MIGRATION-RUNBOOK.md`） |
+| 家庭侧 | **已盘点**（根 `reports/HOME-INVENTORY-20261020.md`）：M4 mini = M4 Pro/24G 已在跑 magpie+ollama+omlx；**Mac Studio = M5 Max/64G 且已部署另一套 work-agent**；NAS = 小米 NAS（无 SSH）；**HA 已停机** |
 
 **当前事实的 SSOT 不在本包内**，而在仓库根目录：
 `tasks/PROGRESS.md`（施工总账，每项带证据）｜ `docs/ROADMAP.md`（完成度）｜ `docs/DEPLOYMENT_PLAN.md`（部署状态）｜ `tasks/USER-ACTIONS.md`（待你动手的事）
