@@ -1,0 +1,55 @@
+{
+  "schema_version": "work-agent.node/v1",
+  "node_id": "ai-infer-01",
+  "role": "physical-inference",
+  "verified_hardware": {
+    "model": "Mac17,14",
+    "chip": "Apple M5 Max",
+    "memory_gb": 64,
+    "observed_at": "2026-10-19"
+  },
+  "ssh_destination_env": "WORK_AGENT_STUDIO_SSH",
+  "backend_bind": "127.0.0.1",
+  "backend_port": 18080,
+  "max_heavy_inference_concurrency": 2,
+  "gateway_policy": "AetherForge only; register through existing omlxc",
+  "cloud_fallback": "disabled-unless-explicitly-authorized",
+  "production_admission": "shadow-not-registered",
+  "source_checkout_relative": "Project/work-agent",
+  "state_relative": "Library/Application Support/WorkAgent",
+  "logs_relative": "Library/Logs/WorkAgent",
+  "python_series": "3.12",
+  "node_series": "24 LTS",
+  "backend_engine": "oMLX 0.6.4",
+  "baseline_model_directory": "Qwen3.6-27B-MLX-4bit",
+  "model_provenance": "existing local library; directory name is not a verified upstream revision",
+  "model_context_limit": 16384,
+  "memory_ceiling_gb": 48,
+  "proxy": {
+    "mode": "restricted SSH tunnel to mini loopback",
+    "local_endpoint": "http://127.0.0.1:7890",
+    "managed_by": "com.local.work-agent.studio-proxy"
+  },
+  "tailscale": "installed and authenticated; SSH verified",
+  "storage_plan": "docs/STORAGE_LAYOUT.md",
+  "model_roots": [
+    {
+      "relative_to_home": ".local/share/work-agent/models",
+      "priority": 0,
+      "role": "verified internal baseline"
+    },
+    {
+      "absolute": "/Volumes/SHAREDMODEL/lmstudio",
+      "volume_uuid": "7B762734-0E1B-4E2B-92EA-D32641384578",
+      "priority": 1,
+      "role": "external library; individual model acceptance required"
+    }
+  ],
+  "applications": {
+    "lmstudio": {
+      "install_path": "/Applications/LM Studio.app",
+      "model_dir": "/Volumes/SHAREDMODEL/lmstudio",
+      "cli_relative_to_home": ".local/bin/lms"
+    }
+  }
+}

@@ -1,0 +1,85 @@
+{
+  "schema": "work-agent.native-fleet-release-candidate/v2",
+  "stage": "N4-C2",
+  "source_base_sha": "b3b6df05265ffeb2989d4e530376110c114429b3",
+  "parent_manifest_sha256": "6a60e064bfabe5fcf0ca834f54cefc5ac5ffbd830346687df0472dea8c5e4868",
+  "status": "OFFLINE_VERIFIED_NOT_DEPLOYED",
+  "deployment_enabled": false,
+  "migration_ready": false,
+  "independent_review": "APPROVED",
+  "runtime_policy": "PRIVATE_NOT_INCLUDED",
+  "files": [
+    {
+      "path": "sharedconf/ClashConfig/scripts/fleet-watch.sh",
+      "bundle_path": "files/scripts/fleet-watch.sh",
+      "source_stage": "N4",
+      "source_sha256": "09b773f108876a89a0d6df9eda2624bb4fe5e1883c8d5bb6c5c86f6a3f6148b8",
+      "candidate_sha256": "09b773f108876a89a0d6df9eda2624bb4fe5e1883c8d5bb6c5c86f6a3f6148b8",
+      "executable": true
+    },
+    {
+      "path": "sharedconf/ClashConfig/scripts/fleet-metrics.sh",
+      "bundle_path": "files/scripts/fleet-metrics.sh",
+      "source_stage": "N4",
+      "source_sha256": "e609998bb1f8bd407459a37765b74f4c0486adfb42a5d0ae96f637179da3768b",
+      "candidate_sha256": "e609998bb1f8bd407459a37765b74f4c0486adfb42a5d0ae96f637179da3768b",
+      "executable": true
+    },
+    {
+      "path": "sharedconf/ClashConfig/scripts/fleet-cmd.sh",
+      "bundle_path": "files/scripts/fleet-cmd.sh",
+      "source_stage": "N4",
+      "source_sha256": "ba84a4a099ee8c1c36984f5958bb9b729f47edd93a756be6b3828ff0e69f5a03",
+      "candidate_sha256": "ba84a4a099ee8c1c36984f5958bb9b729f47edd93a756be6b3828ff0e69f5a03",
+      "executable": true
+    },
+    {
+      "path": "sharedconf/ClashConfig/scripts/fleet_native.py",
+      "bundle_path": "files/scripts/fleet_native.py",
+      "source_stage": "N4",
+      "source_sha256": "acfc663b04950fa53caa0ce8f6dc78d5f03a8d0ac20d444c83b7fc3bcb75111f",
+      "candidate_sha256": "1fbe17b2ade992a7abb6f3b44404e3902aec4e928dc3cde0901dd050f334934c",
+      "executable": false
+    },
+    {
+      "path": "sharedconf/ClashConfig/scripts/fleet_cache.py",
+      "bundle_path": "files/scripts/fleet_cache.py",
+      "source_stage": "N4",
+      "source_sha256": "4e85221a20f7972cf8d1ae22fb3f017b8b4a56ad6b6bdbd650dae05221ca2c80",
+      "candidate_sha256": "d8892b11396f9504424780f1952ab58cea52dbc80c641941546e97c2c0f8b5c5",
+      "executable": false
+    },
+    {
+      "path": "sharedconf/ClashConfig/scripts/fleet_view.py",
+      "bundle_path": "files/scripts/fleet_view.py",
+      "source_stage": "N4",
+      "source_sha256": "64ea8d80259ae4eb8c065c44d7bca3347e7cf8092f6b06aeab61df2a72c80646",
+      "candidate_sha256": "ded113bba6ddb5c94f4ea2f578c78f85b1f170bcee5f31140e21fb8577f7d806",
+      "executable": false
+    },
+    {
+      "path": "sharedconf/ClashConfig/scripts/clash-dashboard.sh",
+      "bundle_path": "files/scripts/clash-dashboard.sh",
+      "source_stage": "N4",
+      "source_sha256": "7491e3828176d45cccae6b2aafa57f5e6bc6a961c809bbe3f1eb1fc461f5d3e6",
+      "candidate_sha256": "7491e3828176d45cccae6b2aafa57f5e6bc6a961c809bbe3f1eb1fc461f5d3e6",
+      "executable": true
+    },
+    {
+      "path": "sharedconf/ClashConfig/scripts/clash-inventory.sh",
+      "bundle_path": "files/scripts/clash-inventory.sh",
+      "source_stage": "N4",
+      "source_sha256": "2a0cdbcdb38b38d6fbbe6bc9a566717ba20f239580f11c9e4bcefb210d9a8939",
+      "candidate_sha256": "2a0cdbcdb38b38d6fbbe6bc9a566717ba20f239580f11c9e4bcefb210d9a8939",
+      "executable": true
+    },
+    {
+      "path": "sharedconf/ClashConfig/swiftbar/proxy-fleet.30s.sh",
+      "bundle_path": "files/swiftbar/proxy-fleet.30s.sh",
+      "source_stage": "N4",
+      "source_sha256": "3923950d47fdc38fe9b944f4d6811064e0bb8797678ea11f781da82629e91a79",
+      "candidate_sha256": "3923950d47fdc38fe9b944f4d6811064e0bb8797678ea11f781da82629e91a79",
+      "executable": true
+    }
+  ]
+}

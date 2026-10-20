@@ -1,0 +1,40 @@
+{
+  "import_date": "2026-10-19",
+  "sources": [
+    {
+      "filename": "织星OMOStation_v3.2.1_人本价值与场景实证强化全量包_副本.zip",
+      "bytes": 7648916,
+      "sha256": "2c4c801808dcd0571f91e020c69563f0169d333ddfd1842787972198c1db91e5",
+      "source": "user Desktop",
+      "access": "local-only"
+    },
+    {
+      "filename": "织星OMOStation_v3.3_全景数字大脑与多Agent一键协同全量包.zip",
+      "bytes": 322649,
+      "sha256": "b848e0c70e34abb915ab240db0852fc2aaba1320b125afac7f4c07711c672836",
+      "source": "user Desktop",
+      "access": "local-only"
+    },
+    {
+      "filename": "织星v3.2.1_人本价值反向审议专册.docx",
+      "bytes": 56912,
+      "sha256": "bccd113ddb8a0c635d675b09a44af4916b220b7b9720497d5812a79c19f51812",
+      "source": "user Desktop",
+      "access": "local-only"
+    },
+    {
+      "filename": "织星v3.2.1_人本价值反向审议专册.pdf",
+      "bytes": 820563,
+      "sha256": "eaf83033463ce9b27b79d7967773717a03a363c2d2d5badb6517fa4b14cceaa7",
+      "source": "user Desktop",
+      "access": "local-only"
+    },
+    {
+      "filename": "织星v3.2.1_全量整合阅读总册.pdf",
+      "bytes": 2973571,
+      "sha256": "20b7529398a47500ca6875537d953cb00abc0f4b5567547072d40c04753739a7",
+      "source": "user Desktop",
+      "access": "local-only"
+    }
+  ]
+}

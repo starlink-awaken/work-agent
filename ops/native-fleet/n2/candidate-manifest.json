@@ -1,0 +1,61 @@
+{
+  "schema": "work-agent.native-fleet-candidate/v2",
+  "stage": "N2",
+  "generated_at": "2026-10-19T16:04:16.376004+00:00",
+  "source_repo": "mbp:~/dotfiles",
+  "source_base_sha": "f1e22939987ce92de585748f8b0349e1497fb455",
+  "native_worktree": "~/dotfiles-ops-worktrees/fleet-hardening-20261019",
+  "status": "OFFLINE_VERIFIED_NOT_DEPLOYED",
+  "scope": "N2 policy/action gates and watch/metrics/cmd/shared helper",
+  "deployment_enabled": false,
+  "policy_schema": "native-fleet.policy/v2",
+  "notifications": "NOT_MIGRATED_DISABLED",
+  "port_probes": "NOT_MIGRATED_DISABLED",
+  "patch_sha256": "ada65793137acdd0f77203df2912e902ab59fb4b7b74ef68ccd97ec9af12c8b5",
+  "files": [
+    {
+      "path": "sharedconf/ClashConfig/scripts/fleet-watch.sh",
+      "base_sha256": "5b88378c3a087f28f7850a97e37c366d135d321befbc39c7c763663384deb4ea",
+      "candidate_sha256": "09b773f108876a89a0d6df9eda2624bb4fe5e1883c8d5bb6c5c86f6a3f6148b8",
+      "executable": true
+    },
+    {
+      "path": "sharedconf/ClashConfig/scripts/fleet-metrics.sh",
+      "base_sha256": "2a376f2c20632fd2a7a113bec9777f2ada21d9de03616071fbc96454f96c9bc7",
+      "candidate_sha256": "e609998bb1f8bd407459a37765b74f4c0486adfb42a5d0ae96f637179da3768b",
+      "executable": true
+    },
+    {
+      "path": "sharedconf/ClashConfig/scripts/fleet-cmd.sh",
+      "base_sha256": "de271ed52679326f3462e7ec3b467f58c83e4a0bfb1b16b15d4ce64c9cd71f4f",
+      "candidate_sha256": "ba84a4a099ee8c1c36984f5958bb9b729f47edd93a756be6b3828ff0e69f5a03",
+      "executable": true
+    },
+    {
+      "path": "sharedconf/ClashConfig/scripts/fleet_native.py",
+      "base_sha256": null,
+      "candidate_sha256": "acfc663b04950fa53caa0ce8f6dc78d5f03a8d0ac20d444c83b7fc3bcb75111f",
+      "executable": false
+    }
+  ],
+  "independent_review": "APPROVED",
+  "remaining_gates": [
+    "N3 UNKNOWN/TTL/digest-aware readers",
+    "N4 pinned installation and explicit cron collection mode",
+    "notification and service-port migration decision",
+    "crash-window digest consistency and recovery acceptance"
+  ],
+  "timeout_scope": "At most 15 seconds including cleanup per target; serial multi-target batch may exceed 15 seconds",
+  "verification_evidence": {
+    "initial_helper_sha256": "e38fef0333fa0fe916dc92e28cd2fd0b0e4d471e50b284d04cda613d254a5524",
+    "initial_synthetic_groups": 17,
+    "route_fix_helper_sha256": "acfc663b04950fa53caa0ce8f6dc78d5f03a8d0ac20d444c83b7fc3bcb75111f",
+    "route_fix_review": "APPROVED",
+    "route_blocked_configurations": 13,
+    "route_allowed_configurations": 5,
+    "actions_per_route_case": 3,
+    "policy_rejection_cases": 6,
+    "root_frozen_baseline_apply_and_four_hashes": "PASSED",
+    "review_scope": "Initial full N2 review plus I1 fix re-review; synthetic offline evidence only"
+  }
+}

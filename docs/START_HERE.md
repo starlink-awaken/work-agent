@@ -1,0 +1,36 @@
+# 织星落地筹备入口
+
+本轮目标：从 mbp 复制 `work-agent` 到 mini，整合五份织星资料、建立可维护的 GitHub 交付路径、识别缺口，形成可执行计划，并准备新 Mac Studio。
+
+本轮实物和运行结果见[交付回执](2026-10-19-DELIVERY.md)。
+
+后续范围已扩展到reports全部材料、本地与云端机器、配置、硬件及算力持续运维。从[持续落地计划](ITERATION_PLAN.md)、[报告目录](../reports/README.md)、[资产与观测机制](FLEET_OPERATIONS.md)继续；Studio日常使用见[工作站说明](STUDIO_WORKSTATION.md)。
+
+## 阅读顺序
+
+1. [资料版本与权威](../materials/README.md)：先明确什么是设计、样例和真实部署。
+2. [现状与差距](2026-10-19-GAP-ANALYSIS.md)：含可复现的参考代码问题及需要现场核实的项目。
+3. [全面实施计划](../.omo/plans/2026-10-19-landing-plan.md)：B0–B6 顺序、交付物、验收、回退与停止条件。
+4. [Studio 配置说明](../ops/studio/README.md)：已部署软件、运行方式与恢复边界。
+5. [GitHub 维护约定](GITHUB_MAINTENANCE.md)：候选工作包、Issue、PR、CI 和部署回执的关系。
+6. [任务总表](../.omo/TASK_POOL.md) 与 [状态](../.omo/STATE.md)。
+7. [存储分配建议](STORAGE_LAYOUT.md)：mini的三块物理盘、应用依赖与Studio迁移顺序。
+8. [验收来源](ACCEPTANCE_REGISTRY.md)、[原生派工交接](OMO_EXECUTION_HANDOFF.md)与[旧fleet收敛](FLEET_CONVERGENCE_PLAN.md)：后续正式执行的缺口与落位顺序。
+9. [被动运维摘要](OPS_REPORTING.md)：汇总已有回执，区分过期、维护、休眠与采集失败。
+10. [主线来源复核](AUTHORITY_SOURCE_REVIEW.md)、[首批准入草案](NATIVE_TASK_ADMISSION.md)及[云维护批次](CLOUD_OPERATIONS.md)：当前Plan/ADR证据、三项具体输入和云端待核身份/费用。
+11. [N2动作门禁候选](../ops/native-fleet/n2/README.md)、[N3离线候选](../ops/native-fleet/n3/README.md)及[读者合同](FLEET_CACHE_READER_PLAN.md)：离线实施、实际切换和活跃入口分开记录；历史N1不能单独用于部署。
+
+12. [N4完整版本候选](../ops/native-fleet/n4/README.md)、[固定启动器与验收边界](../ops/native-fleet/launch/README.md)及[安装切换计划](NATIVE_FLEET_RELEASE_PLAN.md)：非活跃准备、启动依赖和真实周期切换分别验收。
+
+13. [C2 Task1冻结快照](../ops/native-fleet/n4-c2/README.md)、[Task2A固定启动器](../ops/native-fleet/n4-c2/launch/README.md)、[端口和通知实施计划](../.omo/plans/2026-10-20-native-fleet-c2.md)及[固定启动与非活跃安装子计划](../.omo/plans/2026-10-20-native-fleet-c2-launch.md)：已审源码、固定安装与实际调度分别验收。Task1快照中的“Task2/3未实施”描述其归档阶段，当前状态以子计划为准；当前不发送通知、不切换旧周期。
+
+## 项目归属
+
+| 位置 | 职责 | 本轮边界 |
+|---|---|---|
+| `work-agent` | 舰队运维、配置、筹备、来源索引 | 本轮编辑与 GitHub 管理对象 |
+| 既有 `Workspace/projects/omo` | 正式 Mesh/Broker、任务状态 | 先做版本与 owner 对账；后续在该仓治理流程中修复 |
+| `Workspace/projects/omlxc` / `aetherforge` | 物理推理管理 / 逻辑模型网关 | Studio 作为受管推理节点接入，不新增业务网关 |
+| `Project/home-agent` | Home Assistant 与家居集成 | 独立运行；本轮不改设备与自动化 |
+
+任何“用户已采纳”“服务已切换”“备份可恢复”都需要对应实物或运行证据。旧 ROADMAP/PROGRESS 中的历史百分比仅用于定位待核项。
