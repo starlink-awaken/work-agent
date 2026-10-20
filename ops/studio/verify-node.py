@@ -10,15 +10,20 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from studio_config import base_url, declared_port, loopback_url
 
-BASE = 'http://127.0.0.1:18080'
+BASE = None
 MODEL = 'Qwen3.6-27B-MLX-4bit'
+
+
+def selected_base(explicit: str | None = None, config_path: Path | None = None) -> str:
+    return loopback_url(explicit) if explicit is not None else base_url(declared_port(config_path))
 
 
 def request(path: str, payload: dict | None = None, timeout: int = 180) -> tuple[dict, float]:
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     data = json.dumps(payload).encode() if payload is not None else None
-    req = urllib.request.Request(BASE + path, data=data,
+    req = urllib.request.Request((BASE or selected_base()) + path, data=data,
                                  headers={'Content-Type': 'application/json'})
     start = time.monotonic()
     with opener.open(req, timeout=timeout) as response:
@@ -38,7 +43,12 @@ def generate(prompt: str, model: str = MODEL) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--model', default=MODEL)
-    model = parser.parse_args().model
+    parser.add_argument('--base-url')
+    parser.add_argument('--config', type=Path)
+    args = parser.parse_args()
+    model = args.model
+    global BASE
+    BASE = selected_base(args.base_url, args.config)
     report: dict = {'schema': 'work-agent.physical-check/v1',
                     'observed_at': dt.datetime.now(dt.UTC).isoformat(),
                     'model': model, 'scope': 'synthetic physical backend only; no gateway or business acceptance',
@@ -71,7 +81,7 @@ def main() -> int:
         payload = {'model': model, 'messages': [{'role': 'user', 'content': 'Reply only OK.'}],
                    'stream': True, 'max_tokens': 16, 'temperature': 0,
                    'chat_template_kwargs': {'enable_thinking': False}}
-        req = urllib.request.Request(BASE + '/v1/chat/completions',
+        req = urllib.request.Request((BASE or selected_base()) + '/v1/chat/completions',
                                      data=json.dumps(payload).encode(),
                                      headers={'Content-Type': 'application/json'})
         done, chunks = False, []

@@ -1,35 +1,140 @@
 #!/usr/bin/env python3
-"""Install two quiet user LaunchAgents; no user notifications or cleanup policy."""
+"""Maintain selected monitors without changing installed release or unrelated jobs."""
 from __future__ import annotations
-
 import argparse
+import json
 from pathlib import Path
+import plistlib
+import re
+from agent_support import agent_present, install_agent, read_input
+from studio_config import base_url, declared_port, loopback_url
 
-from agent_support import install_agent
+
+def release_root(home: Path, script_root: Path) -> Path:
+    root = Path(script_root)
+    releases = home / '.local/share/work-agent/releases'
+    if root.resolve(strict=True) != root:
+        raise ValueError('Script root must not use symlinks')
+    parts = root.relative_to(releases).parts
+    if len(parts) != 3 or not re.fullmatch('[0-9a-f]{12,40}', parts[0]) or parts[1:] != ('ops', 'studio'):
+        raise ValueError('Explicit fixed-release ops/studio root required; checkout is not deployment')
+    return releases / parts[0]
+
+
+def plan_agent(suffix: str, *, home: Path, script_root: Path | None = None,
+               reviewed_hashes: dict | None = None, health_url: str | None = None,
+               config_path: Path | None = None) -> dict:
+    if suffix not in {'health', 'snapshot'}:
+        raise ValueError('Unknown monitor')
+    label = 'com.local.work-agent.studio-' + suffix
+    path = home / 'Library/LaunchAgents' / (label + '.plist')
+    presence = {domain: agent_present(label, domain) for domain in ('gui', 'user')}
+    if all(presence.values()):
+        raise RuntimeError('Monitor is loaded in both domains; refusing maintenance')
+    python = home / '.local/share/work-agent/venv/bin/python'
+    dependencies = []
+    observed = {}
+    original = None
+    if path.exists() or path.is_symlink():
+        original = read_input(path)
+        data = plistlib.loads(original['raw'])
+        argv = data.get('ProgramArguments', [])
+        if (data.get('Label') != label or len(argv) != 2 or argv[0] != str(python)
+                or Path(argv[1]).name != suffix + '.py'):
+            raise ValueError('Installed monitor arguments require review')
+        installed_root = Path(argv[1]).parent
+        release_root(home, installed_root)
+        if script_root is not None and Path(script_root) != installed_root:
+            raise ValueError('Maintenance does not replace the installed script root')
+        domains = [domain for domain, present in presence.items() if present]
+        if len(domains) != 1:
+            raise RuntimeError('Installed monitor is not loaded; explicit recovery required')
+        domain = domains[0]
+        session = data.get('LimitLoadToSessionType')
+        if (domain == 'user' and session != 'Background') or (domain == 'gui' and session not in (None, 'Aqua')):
+            raise ValueError('Installed session and domain disagree; explicit migration required')
+        mode = 'existing'
+        dependencies.append(Path(argv[1]))
+    else:
+        if any(presence.values()):
+            raise RuntimeError('Loaded monitor has no known installed plist')
+        if script_root is None or reviewed_hashes is None:
+            raise ValueError('Fresh installation requires --script-root and caller-reviewed source manifest')
+        script_root = Path(script_root)
+        release = release_root(home, script_root)
+        if suffix == 'health' and config_path is not None and Path(config_path) != release / 'config/studio.json':
+            raise ValueError('Fresh health config must be the reviewed release declaration')
+        required = [f'ops/studio/{suffix}.py']
+        if suffix == 'health':
+            required += ['ops/studio/studio_config.py', 'config/studio.json']
+        for relative in required:
+            source = release / relative
+            value = read_input(source)
+            expected = reviewed_hashes.get(relative)
+            if not isinstance(expected, str) or not re.fullmatch('[a-f0-9]{64}', expected) or value['sha256'] != expected:
+                raise ValueError('Caller-reviewed source manifest missing or mismatches bytes')
+            dependencies.append(source)
+            observed[source] = value
+        domain = 'user' if suffix == 'health' else 'gui'
+        logs = home / 'Library/Logs/WorkAgent'
+        data = {'Label': label, 'ProgramArguments': [str(python), str(script_root / (suffix + '.py'))],
+                'RunAtLoad': True, 'ProcessType': 'Background',
+                'StandardOutPath': str(logs / f'{suffix}.log'),
+                'StandardErrorPath': str(logs / f'{suffix}.error.log')}
+        if suffix == 'health':
+            data.update(StartInterval=900, LimitLoadToSessionType='Background')
+            config_path = config_path or release / 'config/studio.json'
+        else:
+            data['StartCalendarInterval'] = {'Hour': 3, 'Minute': 15}
+        mode = 'fresh'
+    if suffix == 'health':
+        environment = data.get('EnvironmentVariables', {})
+        if not isinstance(environment, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in environment.items()):
+            raise ValueError('Installed environment requires review')
+        endpoint = health_url if health_url is not None else environment.get('WORK_AGENT_BACKEND_HEALTH_URL')
+        if endpoint is None:
+            endpoint = base_url(declared_port(config_path)) + '/v1/models'
+        endpoint = loopback_url(endpoint, '/v1/models')
+        data['EnvironmentVariables'] = dict(environment, WORK_AGENT_BACKEND_HEALTH_URL=endpoint)
+    # Only these observed files are guarded, not every possible interpreter/import dependency.
+    dependencies += [Path(__file__).resolve(), Path(__file__).with_name('agent_support.py').resolve(),
+                     Path(__file__).with_name('studio_config.py').resolve()]
+    dependencies = list(dict.fromkeys(dependencies))
+    for source in dependencies:
+        if source not in observed:
+            observed[source] = read_input(source)
+    digests = {str(p): value['sha256'] for p, value in observed.items()}
+    return {'data': data, 'domain': domain, 'mode': mode, 'execution_inputs': observed,
+            'installed_input': original,
+            'source_digests': digests,
+            'review_scope': 'Hashes verify supplied bytes; a directory name or digest is not governance approval'}
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--replace', action='store_true')
+    parser.add_argument('--only', choices=['health', 'snapshot', 'all'], default='all')
+    parser.add_argument('--script-root', type=Path)
+    parser.add_argument('--reviewed-source-manifest', type=Path,
+                        help='Caller-reviewed JSON map of release-relative paths to SHA256')
+    parser.add_argument('--health-url')
+    parser.add_argument('--config', type=Path)
     args = parser.parse_args()
-    home = Path.home()
-    python = home / '.local/share/work-agent/venv/bin/python'
-    script_root = Path(__file__).resolve().parent
-    agents = home / 'Library/LaunchAgents'
-    agents.mkdir(exist_ok=True)
-    logs = home / 'Library/Logs/WorkAgent'
-    logs.mkdir(parents=True, exist_ok=True)
-    for suffix, script, schedule in [
-        ('health', 'health.py', {'StartInterval': 900}),
-        ('snapshot', 'snapshot.py', {'StartCalendarInterval': {'Hour': 3, 'Minute': 15}}),
-    ]:
-        label = f'com.local.work-agent.studio-{suffix}'
-        data = {'Label': label, 'ProgramArguments': [str(python), str(script_root / script)],
-                'RunAtLoad': True, 'ProcessType': 'Background',
-                'StandardOutPath': str(logs / f'{suffix}.log'),
-                'StandardErrorPath': str(logs / f'{suffix}.error.log'), **schedule}
-        install_agent(data, replace=args.replace)
-        print(f'MONITOR_INSTALLED {label}')
+    if args.only == 'snapshot' and args.health_url is not None:
+        parser.error('--health-url requires health selection')
+    reviewed = json.loads(args.reviewed_source_manifest.read_text()) if args.reviewed_source_manifest else None
+    if reviewed is not None and not isinstance(reviewed, dict):
+        parser.error('Reviewed manifest must be a path-to-SHA256 object')
+    selected = ['health', 'snapshot'] if args.only == 'all' else [args.only]
+    # Preflight only the selected jobs; no filesystem mutation before every selected plan is valid.
+    plans = [plan_agent(suffix, home=Path.home(), script_root=args.script_root, reviewed_hashes=reviewed,
+                        health_url=args.health_url, config_path=args.config) for suffix in selected]
+    for plan in plans:
+        outcome = install_agent(plan['data'], replace=args.replace, domain=plan['domain'],
+                                execution_inputs=plan['execution_inputs'], expected_plist=plan['installed_input'])
+        print(json.dumps({'monitor': plan['data']['Label'], 'mode': plan['mode'], 'domain': plan['domain'],
+                          'outcome': outcome, 'source_digests': plan['source_digests'],
+                          'review_scope': plan['review_scope']}))
 
 
 if __name__ == '__main__':
