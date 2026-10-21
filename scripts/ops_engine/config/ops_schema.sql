@@ -1,7 +1,7 @@
 -- LocalBrain Ops Engine v0.1 Schema
 -- 用于持久化监控数据、资产信息和历史趋势
 
--- 节点资产档案表 (Nodes Registry)
+-- 节点档案表 (Nodes Registry)
 CREATE TABLE IF NOT EXISTS nodes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ip TEXT UNIQUE NOT NULL,
@@ -28,10 +28,12 @@ CREATE TABLE IF NOT EXISTS metrics_history (
     node_ip TEXT REFERENCES nodes(ip),
     metric_name TEXT NOT NULL,
     value REAL NOT NULL,
-    raw_json TEXT, -- 原始采集数据快照
-    INDEX idx_timestamp (timestamp),
-    INDEX idx_node_metric (node_ip, metric_name)
+    raw_json TEXT -- 原始采集数据快照
 );
+
+-- 索引优化 (显式创建以兼容 SQLite)
+CREATE INDEX IF NOT EXISTS idx_metrics_timestamp ON metrics_history(timestamp);
+CREATE INDEX IF NOT EXISTS idx_metrics_node_metric ON metrics_history(node_ip, metric_name);
 
 -- 告警日志表 (Alerts Log)
 CREATE TABLE IF NOT EXISTS alerts_log (

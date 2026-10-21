@@ -26,6 +26,7 @@ class LocalBrainOpsEngine:
         # 初始化子系统
         db_path = os.path.expanduser(self.config['database']['path'])
         self.db_engine = OpsDatabase(db_path)
+        self.db_engine.init_db()  # 确保创建表结构
         
         self.health_checker = HealthChecker()
         self.resource_monitor = ResourceMonitor()
@@ -35,8 +36,8 @@ class LocalBrainOpsEngine:
     def _load_config(self, config_path: str = None) -> dict:
         """加载 JSON 配置文件"""
         if not config_path:
-            base_dir = os.path.join(os.path.dirname(__file__), '..', 'config')
-            config_path = os.path.join(base_dir, 'ops_config.json')
+            base_dir = os.path.dirname(os.path.abspath(__file__))
+            config_path = os.path.join(base_dir, 'config', 'ops_config.json')
             
         with open(config_path, 'r') as f:
             return json.load(f)
@@ -136,9 +137,13 @@ class LocalBrainOpsEngine:
             }
                 
         # 写入输出文件 (SwiftBar Plugin 将读取此 JSON)
-        output_path = "~/localbrain-ops/data/latest_dashboard.json"
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        output_path = os.path.join(base_dir, 'data', 'latest_dashboard.json')
+        
+        # 显式创建文件夹，解决 FileNotFoundError
         os.makedirs(os.path.dirname(output_path), exist_ok=True)
-        with open(os.path.expanduser(output_path), 'w') as f:
+        
+        with open(output_path, 'w') as f:
             json.dump(summary, f, indent=2)
             
         print("[Engine] Dashboard snapshot written to data/latest_dashboard.json")
