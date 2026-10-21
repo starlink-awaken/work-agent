@@ -504,3 +504,34 @@ $ lsof -p <engine> | grep -c ops.db   →  0     # 无句柄泄漏
 - 仓库外旧副本 `~/local-brain-ops/`（含误建的字面量 `~` 目录）与旧 DB 目录 `~/localbrain-ops/`
   已用 `mavis-trash` 可恢复归档；新状态根 `~/.localbrain/ops/` 在位。
 - `~/.localbrain-bot-expected-offline` 清空（bot-03 已恢复且实测 TCP:22 可达）。
+
+### 补测时抓出的两个真 bug（合同测试首轮即失败，2026-10-21 16:45）
+
+给引擎补离线合同测试（`tests/test_ops_engine.py`，39 例）后，**首轮跑挂 4 项**，
+其中 2 项是 v0.2 修复过程中新引入或长期存在的真问题：
+
+| # | 问题 | 机理 | 影响 |
+|---|---|---|---|
+| B1 | `get_all_nodes` SQL 绑定数不匹配 | 修「反转 bug」时把 `WHERE is_active=?` 改成 `=1`，却没删绑定参数 | 调用即抛 `sqlite3.ProgrammingError`（当前未被主流程调用，故未暴露） |
+| B2 | **告警冷却从未生效** | `alerts_log.timestamp` 用 SQLite `CURRENT_TIMESTAMP`（UTC），冷却窗口用 `datetime.now()`（本地 UTC+8）→ 截止点落在未来 → `timestamp > cutoff` 恒真 | 冷却形同虚设，同类告警会持续刷（Bark 未配置时灌库） |
+| B3 | **历史指标每周期被清空** | 同源的时区错位：`cleanup_old_data` 的截止点（本地时间）比库内 UTC 时间戳晚 8 小时 | 7 天保留完全失效，`metrics_history` 每周期被删空 |
+| B4 | 探针可执行位 | 重写脚本时丢了执行位 | `check_node` 权限拒绝 → 全部节点判离线（已改为经 `bash` 调用，不依赖该位） |
+
+B2/B3 同源，已在 `db/models.py` 引入 `now_utc()` 统一时间戳来源（与表内默认值同源），
+并把 `create_alert` / `get_trend_data` / `cleanup_old_data` 的比较基准一并改为 UTC。
+
+**修复后实测**：`metrics_history` 由 0 行稳定累积到 352 行（08:11→08:45 UTC 连续），
+日志 `[DB] Cleaned up 0 old metrics records` 现在表示「7 天内无过期数据」而非「全删」；
+告警冷却在测试中验证生效（同类型同窗口第二次返回 0）。
+
+### 服务定义进仓与合同测试接入 CI
+
+- 新增 `ops/ops-engine/com.localbrain.ops-engine.plist` 模板 —— 服务定义此前只在本机
+  `~/Library/LaunchAgents/`，换机就会丢掉「必须用系统 python3」「PATH 必须含 /sbin」这两个约束。
+- 新增 `scripts/ops_engine/install-service.sh`：渲染模板 → 写入 LaunchAgents → bootout+bootstrap 重载。
+  本机已用它重装并重载，服务指向仓库内 `main.py`，`launchctl print` 确认 `state = running`。
+- 新增 `tests/test_ops_engine.py`：39 例离线合同测试（不连节点、不发通知），
+  覆盖探针 JSON 契约、`/proc` 采集解析、在线/纳管语义分离、旧库迁移幂等、告警冷却、
+  状态根隔离、阈值语义、`--once` 单次语义、零第三方依赖、plist 约束。
+- CI 新增一步 `Validate Ops Engine contracts (offline, no hosts)`。
+  本机全套：`128 tests OK`（原 89 + 新 39），`project_check` 通过。

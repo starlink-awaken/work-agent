@@ -6,8 +6,19 @@ LocalBrain Ops Engine - Database Models Layer
 import sqlite3
 import os
 import json
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional, List, Dict
+
+
+def now_utc() -> str:
+    """统一的时间戳来源。
+
+    SQLite 的 CURRENT_TIMESTAMP 是 UTC，而 datetime.now() 是本地时间。
+    两者混用会让「最近 N 秒」类查询的截止点落到未来：
+    告警冷却因此永不触发，历史清理因此清空全部记录。
+    这里统一用 UTC，与表内默认值同源。
+    """
+    return datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')
 
 
 class OpsDatabase:
@@ -91,7 +102,7 @@ class OpsDatabase:
             node_data.get('kernel', ''),
             node_data.get('cpu_cores', 0),
             node_data.get('memory_gb', 0),
-            datetime.now().strftime('%Y-%m-%dT%H:%M:%S'),
+            now_utc(),
             1  # is_active = 已纳管资产；在线态另存 is_online
         )
         
@@ -111,7 +122,7 @@ class OpsDatabase:
         
         conn = self.get_connection()
         try:
-            cursor = conn.execute(query, [int(include_inactive)])
+            cursor = conn.execute(query)
             rows = [dict(row) for row in cursor.fetchall()]
             
             # 额外填充最近指标统计
@@ -126,7 +137,7 @@ class OpsDatabase:
     def update_node_status(self, ip: str, is_online: bool):
         """更新节点在线状态和心跳时间（只写 is_online，不动 is_active）"""
         sql = """UPDATE nodes SET is_online=?, last_heartbeat=? WHERE ip=?"""
-        now = datetime.now().strftime('%Y-%m-%dT%H:%M:%S')
+        now = now_utc()
         
         conn = self.get_connection()
         try:
@@ -195,7 +206,7 @@ class OpsDatabase:
 
     def get_trend_data(self, node_ip: str, metric_name: str, limit_hours: int = 24) -> List[dict]:
         """获取某个节点在指定时间段内的指标趋势"""
-        cutoff_time = (datetime.now() - timedelta(hours=limit_hours)).strftime('%Y-%m-%d %H:%M:%S')
+        cutoff_time = (datetime.now(timezone.utc) - timedelta(hours=limit_hours)).strftime('%Y-%m-%d %H:%M:%S')
         
         sql = """SELECT timestamp, value 
                  FROM metrics_history 
@@ -216,7 +227,7 @@ class OpsDatabase:
         conn = self.get_connection()
         try:
             # 检查最近是否有相同类型的未读告警 (Cooldown Check)
-            cutoff_time = (datetime.now() - timedelta(seconds=cooldown_sec)).strftime('%Y-%m-%d %H:%M:%S')
+            cutoff_time = (datetime.now(timezone.utc) - timedelta(seconds=cooldown_sec)).strftime('%Y-%m-%d %H:%M:%S')
             
             check_sql = """SELECT id FROM alerts_log 
                            WHERE node_ip=? AND alert_type=? AND timestamp>? AND is_acknowledged=0
@@ -266,7 +277,7 @@ class OpsDatabase:
 
     def cleanup_old_data(self, days_to_keep: int = 7):
         """清理历史指标数据，保留指定天数（用于控制 DB 体积）"""
-        cutoff_date = (datetime.now() - timedelta(days=days_to_keep)).strftime('%Y-%m-%d %H:%M:%S')
+        cutoff_date = (datetime.now(timezone.utc) - timedelta(days=days_to_keep)).strftime('%Y-%m-%d %H:%M:%S')
         
         sql = """DELETE FROM metrics_history WHERE timestamp < ?"""
         

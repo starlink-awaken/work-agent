@@ -64,18 +64,24 @@ bot 的 `free` 输出被本地化成中文（`内存：`），按英文关键字
 
 ### 注册常驻巡检进程
 
-plist：`~/Library/LaunchAgents/com.localbrain.ops-engine.plist`
+服务定义**以仓内模板为唯一来源**：`ops/ops-engine/com.localbrain.ops-engine.plist`
+（模板中的 `__REPO_ROOT__` 由安装脚本替换为本仓绝对路径）。
 
-关键项（完整文件见该路径）：
+```bash
+bash scripts/ops_engine/install-service.sh          # 渲染 + 写入 + 重载
+bash scripts/ops_engine/install-service.sh --no-reload   # 只写文件不重启
+```
+
+关键项（完整文件见模板）：
 
 ```xml
 <key>ProgramArguments</key>
 <array>
     <string>/usr/bin/python3</string>
-    <string>/Users/xiamingxing/Project/work-agent/scripts/ops_engine/main.py</string>
+    <string>__REPO_ROOT__/scripts/ops_engine/main.py</string>
 </array>
 <key>WorkingDirectory</key>
-<string>/Users/xiamingxing/Project/work-agent/scripts/ops_engine</string>
+<string>__REPO_ROOT__/scripts/ops_engine</string>
 <key>EnvironmentVariables</key>
 <dict>
     <!-- 含 /sbin 与 /usr/sbin：ping/nc 在这两处，缺失会导致全部节点误判离线 -->
@@ -86,10 +92,8 @@ plist：`~/Library/LaunchAgents/com.localbrain.ops-engine.plist`
 </dict>
 ```
 
-```bash
-launchctl bootout  gui/$(id -u)/com.localbrain.ops-engine
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.localbrain.ops-engine.plist
-```
+> 换机时只需 `bash scripts/ops_engine/install-service.sh`，
+> 不再需要手工回忆解释器与 PATH 这两个坑。
 
 ### SwiftBar 菜单接入
 
@@ -102,6 +106,22 @@ ln -sf "$HOME/Project/work-agent/scripts/ops_engine/localbrain-ops.5m.sh" \
 
 插件只读快照；快照超过 10 分钟未更新时显示「过期」并提供「立即刷新」动作项
 （执行一次 `main.py --once`）。
+
+## 🧪 合同测试
+
+```bash
+python3 -B -m unittest discover -s tests -p test_ops_engine.py -v
+```
+
+**离线合成夹具，不连接任何节点、不发送任何通知。** 覆盖：
+探针单行 JSON 契约与工具绝对定位、`/proc` 采集解析、`is_active`/`is_online` 语义分离、
+旧库迁移幂等、告警冷却、状态根与代码根隔离、每核负载比与磁盘使用率阈值、
+`--once` 单次语义、零第三方依赖、plist 模板的解释器与 PATH 约束。
+
+已接入 CI（`.github/workflows/project-check.yml`）。
+**时间戳统一用 UTC**：表内 `CURRENT_TIMESTAMP` 是 UTC，若用本地时间做「最近 N 秒」比较，
+截止点会落到未来 —— 告警冷却会永不触发、历史清理会每周期清空全部记录。
+
 
 ## ⚙️ 阈值调优
 
