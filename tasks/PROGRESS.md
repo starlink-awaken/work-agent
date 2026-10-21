@@ -535,3 +535,28 @@ B2/B3 同源，已在 `db/models.py` 引入 `now_utc()` 统一时间戳来源（
   状态根隔离、阈值语义、`--once` 单次语义、零第三方依赖、plist 约束。
 - CI 新增一步 `Validate Ops Engine contracts (offline, no hosts)`。
   本机全套：`128 tests OK`（原 89 + 新 39），`project_check` 通过。
+
+### 出口切换前置/后置核验脚本（2026-10-21 16:50，为随身 WiFi 到货准备）
+
+新增两个**只读**脚本，把 WISP 切换的前置与收口核验做成一键可跑：
+
+- `scripts/wisp-preflight.sh` —— 切换前。六组检查：候选网关就位（77.1 随身 WiFi / .254 360 P1 备选）、
+  网段冲突（是否走实验网接口 en8）、双 VM 网关与出网、PVE 出向策略（101/102/cluster 的
+  `policy_out` 与 OUT 规则数）、MBP NAT 现状（ip_forward 与 pf 规则）、备份与快照可回滚性。
+  PASS/WARN/FAIL 三态，有 FAIL 则退出码 1。
+- `scripts/wisp-verify.sh` —— 切换后。验证双 VM 网关已切到 77.1 且出网 200、
+  101/102 出向策略已解封、MBP 转发已关且 pf 规则已撤、
+  **默认出口不再走 en10（单位办公网）**、巡检与当日闭环全绿。
+
+**当前实跑结果（切换前）：** preflight `FAIL=2 WARN=7`
+（无可达网关=设备未到货；101 出向全封=本 P0）；verify `FAIL=9`，如实反映未收口状态。
+
+**同时补上 WISP 方案的硬前置缺口：** 原 `docs/WISP-CUTOVER.md` 完全没提
+`/etc/pve/firewall/101.fw` 的 `policy_out: DROP` —— 而出向被封时，**VM 无论把网关指向
+`192.168.77.2`（MBP NAT）还是 `192.168.77.1`（随身 WiFi）都出不了网**，
+原方案 §3 步骤 3 的 curl 验证必然失败。已新增 §2.1 说明这一点，
+含两个方案（A 恢复默认 / B 保留加固补白名单）与新拓扑下的候选 OUT 规则集，
+并说明 `.1` 与 `.2` 只能留其一，否则等于没封。
+
+> 该缺口与 #14 是同一件事：出向策略必须与出口切换一起定稿。
+> 2026-10-21 已决定暂缓，等随身 WiFi 到货后一并处理。

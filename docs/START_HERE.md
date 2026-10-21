@@ -24,6 +24,10 @@
 
 13. [C2 Task1冻结快照](../ops/native-fleet/n4-c2/README.md)、[Task2A固定启动器](../ops/native-fleet/n4-c2/launch/README.md)、[端口和通知实施计划](../.omo/plans/2026-10-20-native-fleet-c2.md)及[固定启动与非活跃安装子计划](../.omo/plans/2026-10-20-native-fleet-c2-launch.md)：已审源码、固定安装与实际调度分别验收。Task1快照中的“Task2/3未实施”描述其归档阶段，当前状态以子计划为准；当前不发送通知、不切换旧周期。
 
+14. [独立出口切换预案](WISP-CUTOVER.md)与[Ops Engine 运维说明](../scripts/ops_engine/README.md)：单位实验网出网路径的收口方案。
+    **随身 WiFi 到货后先跑 `bash scripts/wisp-preflight.sh`（只读，一次列清全部前置与阻断项），切换后跑 `bash scripts/wisp-verify.sh` 确认出口真的收口。**
+    §2.1 说明 `101.fw` 的 `policy_out: DROP` 是切换的硬前置：出向被封时换网关也没用。
+
 ## 项目归属
 
 | 位置 | 职责 | 本轮边界 |
