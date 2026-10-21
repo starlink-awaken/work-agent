@@ -26,7 +26,7 @@
   > ```
   > （PVE 是自签证书，浏览器会告警，点继续即可）
   > ⚠️ 别再配 **ServerChan**：脚本只认 Bark 格式（见 #3）
-- [ ] **4b. SSH 私钥设 passphrase** —— **⚠️ 2026-10-20 复核判定：不是必须的，优先级低**
+- [x] **4b. SSH 私钥设 passphrase** → ✅ **2026-10-21 归档为「不做」**（2026-10-20 已复核判定不是必须，此处正式出清，不再挂在待办里）。
   | 已有的防线 | 值 |
   |---|---|
   | MBP FileVault | **On** ✅（整机丢失时私钥是加密的） |
@@ -35,14 +35,8 @@
   | PVE 防火墙 | `policy_in: DROP` + 77.0/24 白名单 |
   | 私钥灾备 | PVE 上有 `recovery-key/id_ed25519_um870.bak` |
   | 依赖该私钥的作业 | **仅 `sync-backups.sh`（09:00）**；每日任务与巡检都是纯 curl，不受影响 |
-  > passphrase 真正多挡的只有「以你身份运行的恶意进程」一种。**若仍要做，必须按下面顺序，缺一步就会打挂备份作业：**
-  > 1. 先建**用户级 ssh-agent**（MBP 目前没有；`SSH_AUTH_SOCK` 未设置，`ssh-add -l` 连不上）—— 这个 plist 我可以直接写
-  > 2. `ssh-add --apple-use-keychain ~/.ssh/id_ed25519_um870`（口令存进钥匙串）
-  > 3. `~/.ssh/config` 加 `Host *` → `UseKeychain yes` / `AddKeysToAgent yes`（脚本用裸 IP 调，`Host um870` 段不生效）
-  > 4. **最后**才 `ssh-keygen -p -f ~/.ssh/id_ed25519_um870`
-  > 5. 验证 `~/Project/work-agent/scripts/sync-backups.sh` 仍跑通
-  > （已用一次性测试密钥实测：密钥在 agent 内时 `BatchMode=yes` 下输出 `Offering public key: ... explicit agent`，agent 能供口令密钥、不会提示）
-
+  > **归档理由：** passphrase 真正多挡的只有「以你身份运行的恶意进程」一种威胁；而它有**打挂备份作业**的实际风险（`sync-backups.sh` 依赖该私钥），风险收益比不划算。
+  > **不做就记住一条：** 私钥一旦丢失，用 PVE 上的 `recovery-key/id_ed25519_um870.bak` 恢复。若将来真的要做，顺序必须是 **先建用户级 ssh-agent → 再 `ssh-add --apple-use-keychain` → 再改 `~/.ssh/config` 的 `Host *`（脚本用裸 IP 调，单独 `Host um870` 段不生效）→ 最后才 `ssh-keygen -p` → 最后验证 `sync-backups.sh` 仍跑通**，缺一步就会打挂备份作业。（已用一次性测试密钥实测：密钥在 agent 内时 `BatchMode=yes` 下会走 `Offering public key: ... explicit agent`，不会提示口令）
 ## 🟠 需要你批准的动作（Agent 已备好方案，等你点头）
 
 - [ ] **14. VM101 出网被 PVE 防火墙全封 —— 修复方案二选一**（**P0，2026-10-21 新发现**，根因已定位，详见 `tasks/PROGRESS.md` 末节）
@@ -95,8 +89,16 @@
 - [x] **9d. 家庭主控选谁** → ✅ **2026-10-21 定案：M4 mini 做主控，Mac Studio 定位纯推理节点。**
   > 理由：mini 已在跑 magpie / cockpit-mcp / aetherforge 网关 / ollama / omlx-embed，并提供 Tailscale exit node；studio 已被 `config/studio.json` 标 `gateway_policy: "AetherForge only"` + `cloud_fallback: disabled`，改它做主控需动已审合同。
 - [ ] **9e. NAS 到底是小米 NAS 还是 `SMARTSTORAGE`？** 台账里两者是不同资产
-- [ ] **13. 家庭侧对外监听的服务是否收紧绑定**（本轮新增，低优先，不紧急）：2026-10-20 盘点与 2026-10-21 实测显示，mini / studio 上的 **magpie `:3425` / `:3430`** 与 **LM Studio `:1234`** 绑在 `*`（全接口）上，即**同一家庭网内任何设备都能调用**。家庭网内可接受；若将来开放到 tailnet 或单位侧需重新评估。
-  > 现状登记在 `config/ports.json`（magpie / lm-studio 两条）。收紧动作与 preseed-http 同型（改 launchd plist 的 bind + 验证 + 可回滚），但**需要你确认对外调用方**（是否有其他设备在调 mini 的 magpie 或 LM Studio），否则收紧会打断在用链路。
+- [x] **13. 家庭侧对外监听的服务是否收紧绑定** → ✅ **2026-10-21 实测定论：不全量收紧，只单独收 LM Studio。**
+  > **实测证据（不是推测）：**
+  > | 端口 | 服务 | 实测结果 | 判定 |
+  > |---|---|---|---|
+  > | **3425 / 3430** | magpie（**GUI 应用**监听，绑定在应用内配置、不在 plist） | **studio → mini 有 2 条活跃连接**（`100.74.244.58:3425 → 100.64.110.118:52200 / 54176`） | ❌ **收紧即断链** |
+  > | **11434** | ollama | **mini → Y7000P 有活跃调用**（`100.64.110.118:59741 → 100.64.43.36:11434`） | ❌ **不可收紧** —— ⚠️ **本项原不在清单里，新发现** |
+  > | **1234** | LM Studio（GUI 应用） | 监听 `*:1234`，**当前无任何 ESTABLISHED** | ⚠️ **唯一可单独收紧项** |
+  > **要做（零风险，5 分钟）：** LM Studio 应用内关闭「Allow LAN access」→ 1234 不再对家庭网/tailnet 暴露（防 tailnet 内任意设备无鉴权调用本地模型消耗 GPU/内存）。
+  > **不做：** magpie / ollama 的绑定收紧——会打断 studio↔mini 与 Y7000P→mini 两条在用链路。
+  > **改为登记边界：** 家庭算力服务**不得暴露到公网**；**触发条件** = tailnet 加入非自有设备时重新评估。现状已登记在 `config/ports.json`（含新增的 ollama 11434 与 3425 的链路注记）。
 
 ## 🟢 云端盘点（有账号就能查）
 
