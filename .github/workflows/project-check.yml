@@ -19,3 +19,5 @@ jobs:
         run: python3 -B -m unittest discover -s tests -p test_studio_maintenance.py -v
       - name: Validate Ops Engine contracts (offline, no hosts)
         run: python3 -B -m unittest discover -s tests -p test_ops_engine.py -v
+      - name: Validate reports source registration
+        run: python3 -B -m unittest discover -s tests -p test_reports_registry.py -v

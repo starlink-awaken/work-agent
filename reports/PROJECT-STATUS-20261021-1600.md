@@ -21,7 +21,7 @@ Ops Engine 运行态与代码走查。**未执行任何写入、部署、重启�
 | 5 | 15:53 新提交的 `docs/PROJECT_SUMMARY.md` 有 **6 条与实测冲突**的说法 | **P1** | `[已验证]` **已逐条订正，见 §9.3** |
 | 6 | `tasks/USER-ACTIONS.md` #2 已失真（bot-04/05 已上线仍写「待接」） | **P2** | `[已验证]` 已订正，见 §9.3 |
 | 7 | `.omo/STATE.md` 仍停在 2026-10-20，落后 10-21 的 7 次提交 | **P2** | `[已验证]` 已补 2026-10-21 段 |
-| 8 | 6 份织星原件不在本工作树 → `reports_catalog.py --check` **本轮之前就已失败** | **P2** | `[已验证]` 护栏已挡住 refresh，未绕过 |
+| 8 | 6 份织星原件不在本工作树 → `reports_catalog.py --check` **本轮之前就已失败** | **—（非缺陷）** | `[已验证]` `reports/README.md` 已声明原件集中在 mini，本机无原件时**本就不该**跑完整 refresh/check；护栏行为正确，本轮未绕过 |
 | 9 | 61 候选任务全部 `planned`；C2 方案 C 停在 C3（installer/readback 未实施） | — | `[已验证]` |
 
 
@@ -329,9 +329,21 @@ raise ValueError("已有来源缺失；不能在无原件副本上缩减权威�
 `materials/README.md` 规定 `originals/`、`extracted/`、`derived/` 仅本地保留并被 Git 忽略
 （`.gitignore` 亦排除 `reports/**/*.zip|pdf|docx`）——
 说明这些原件是**本机本地状态**，复制仓库时未随迁。
-因此：本报告**尚未进入** `source-catalog.json` / `CATALOG.md` 索引（`--refresh` 被护栏挡住），
-`reports/README.md` 的导航行已手工加入并注明。
-**需要决定**：是恢复本机原件存储后正常 refresh，还是显式重基线索引（属治理决策，本轮不代做）。
+
+> **订正（2026-10-21 16:40）：** 本节初稿把此事记为"待决策缺陷"，**判断有误**。
+> `reports/README.md` 末段已写明这是**既定设计**：
+> 「原件当前集中在 mini；Studio 等仅克隆 Git 的机器没有这些 ignored 原件。
+> 完整 refresh/check 应在有原件的主机或指定完整 reports-root 执行；其他主机/CI 使用
+> `python3 scripts/project_check.py` 核对脱敏索引结构。refresh 发现既有来源缺失时拒绝写入，
+> 防止无原件副本把七项索引静默缩成一项。」
+>
+> 即：本机（MBP，仅 Git 克隆）**本来就不该**跑完整 refresh/check；
+> 护栏拦住写入是**正确行为**，不是缺陷。`project_check.py` 也用 `--local-materials`
+> 可选开关表达同一意图（默认不要求本地原件）。
+> **因此本报告的处理方式**：在本机完成**与机器无关**的两步登记
+> （`reports_catalog.py` 的 REVIEWED 摘要表 + `project_check.py` 的被追踪报告白名单），
+> 而 `source-catalog.json` / `CATALOG.md` 的实际 refresh **须在 mini（有原件那台）执行**。
+> 本轮**不**改动护栏，**不**伪造原件，**不**在本机重基线索引。
 
 ---
 
