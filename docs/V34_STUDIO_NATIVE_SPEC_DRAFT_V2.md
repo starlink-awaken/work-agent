@@ -161,7 +161,7 @@ wave16 `omlx-064-public-contract/REPORT.md` 绑定官方tag v0.6.4 commit `1d782
 
 下列V1原来源pins按冻结V1继承，不表示V2重读/重核所有源或刷新运行TTL；新增V2直接读取的审查/研究/public片段pins在其后。源码SHA不是部署证明；符号为主、行号为本次定位。
 
-- `G` = `/Users/xiamingxing/Project/work-agent/OMOStation-v3.4-GoalHarness-20261020/21-GOAL-PROMPTS/01-GOAL-02-MacStudio与单位双Mini及UM870联调指令.md`：`0d5c241078c0b35d68302c36a62be4cc1aaa3856c272bdcfbdf19a1c6f7f7e3b`
+- `G` = `/Users/xiamingxing/Project/work-agent/materials/extracted/v3.4/OMOStation-v3.4-GoalHarness-20261020/21-GOAL-PROMPTS/01-GOAL-02-MacStudio与单位双Mini及UM870联调指令.md`：`0d5c241078c0b35d68302c36a62be4cc1aaa3856c272bdcfbdf19a1c6f7f7e3b`
 - `W/reports/local/v34-wave15/studio-managed-omlxc-recovery/PLAN.md`：`1286331fdc20d5f7b3d573fa20aed803b5a79e4a094d8bd6c3d1bd3e771938a3`
 - `W/reports/local/v34-wave15/studio-native-benchmark-readonly-gap/REPORT.md`：`f9d1effbb0f5b26a8adf8335a2b728faaad4af09ec47e652e0a62fd1a5b80c6a`
 - `W/reports/local/v34-wave16/studio-managed-readonly-candidate/PLAN.md`：`5d2be2eb42d09044fd5ecd325f056959884390ad35febfa5c6fe5a3b645c3b17`

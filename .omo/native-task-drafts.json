@@ -30,7 +30,7 @@
     },
     {
       "path": "materials/source-manifest.json",
-      "sha256": "08f36212e5f7a5ee99625b12ba42b7dd6524b5bf745fe3eed272a522ecec224c"
+      "sha256": "fd478d7801df0f0d7ca7dd91e301b31604b438c1853d54b31a5802f83b6303db"
     }
   ],
   "native_api_evidence": {
