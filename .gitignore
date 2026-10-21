@@ -28,5 +28,9 @@ reports/*
 !reports/UM870_AUDIT.md
 !reports/HOME-INVENTORY-20261020.md
 !reports/REPO-SURVEY-20261020-1921.md
+!reports/PROJECT-STATUS-20261021-1600.md
 # Local task briefs, reviews and progress only.
 .superpowers/sdd/
+
+# Ops Engine 运行产物：快照与数据库只写状态根 ~/.localbrain/ops/，不进代码根
+scripts/ops_engine/data/

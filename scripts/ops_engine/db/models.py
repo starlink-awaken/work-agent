@@ -14,12 +14,13 @@ class OpsDatabase:
     """Ops Engine 的数据库封装类"""
 
     def __init__(self, db_path: str):
-        # 确保目录存在
-        os.makedirs(os.path.dirname(db_path), exist_ok=True)
+        # 确保目录存在；db_path 可能是裸文件名（无目录部分），dirname 为空时不建目录
+        db_dir = os.path.dirname(os.path.abspath(db_path))
+        os.makedirs(db_dir, exist_ok=True)
         self.db_path = db_path
 
     def get_connection(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.db_path)
+        conn = sqlite3.connect(self.db_path, timeout=10)
         conn.row_factory = sqlite3.Row
         return conn
 
@@ -32,6 +33,7 @@ class OpsDatabase:
         conn = self.get_connection()
         try:
             conn.executescript(schema_sql)
+            self._migrate_nodes_columns(conn)
             conn.commit()
             print(f"[DB] Initialized database at {self.db_path}")
         except Exception as e:
@@ -40,14 +42,45 @@ class OpsDatabase:
         finally:
             conn.close()
 
+    @staticmethod
+    def _migrate_nodes_columns(conn: sqlite3.Connection):
+        """补齐历史库缺失的列。
+
+        v0.1 早期把「在线状态」写进了 is_active，导致注册态与在线态两个语义混用，
+        且历史库没有 is_online 列。此处做幂等迁移，保留既有数据。
+        """
+        existing = {row['name'] for row in conn.execute('PRAGMA table_info(nodes)')}
+        if 'is_online' in existing:
+            return  # 已是新结构，不再重复搬运，避免每次启动覆写真实在线态
+        conn.execute('ALTER TABLE nodes ADD COLUMN is_online BOOLEAN DEFAULT 0')
+        print('[DB] Migration: nodes.is_online added')
+        # 旧数据里 is_active 存的是在线态；迁移后在线态统一由 is_online 承载
+        conn.execute('UPDATE nodes SET is_online = is_active WHERE is_active IN (0, 1)')
+        conn.execute('UPDATE nodes SET is_active = 1')
+
     # ==================== Node Operations ====================
 
     def upsert_node(self, node_data: dict):
-        """更新或插入节点信息"""
-        sql = """INSERT OR REPLACE INTO nodes 
+        """登记或更新节点档案（静态描述字段）。
+
+        不写 is_online —— 在线态由 update_node_status 独占，避免两处写同一语义。
+        用 ON CONFLICT 取代 INSERT OR REPLACE：后者会删行重插、连带清空
+        last_heartbeat 与 is_online。
+        """
+        sql = """INSERT INTO nodes
                  (ip, hostname, type, name, role, os_version, kernel, cpu_cores, memory_gb, last_heartbeat, is_active)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
-        
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ON CONFLICT(ip) DO UPDATE SET
+                     hostname=excluded.hostname,
+                     type=excluded.type,
+                     name=excluded.name,
+                     role=excluded.role,
+                     os_version=excluded.os_version,
+                     kernel=excluded.kernel,
+                     cpu_cores=excluded.cpu_cores,
+                     memory_gb=excluded.memory_gb,
+                     last_heartbeat=excluded.last_heartbeat"""
+
         values = (
             node_data['ip'],
             node_data.get('hostname'),
@@ -59,7 +92,7 @@ class OpsDatabase:
             node_data.get('cpu_cores', 0),
             node_data.get('memory_gb', 0),
             datetime.now().strftime('%Y-%m-%dT%H:%M:%S'),
-            int(node_data.get('is_online', False))
+            1  # is_active = 已纳管资产；在线态另存 is_online
         )
         
         conn = self.get_connection()
@@ -74,7 +107,7 @@ class OpsDatabase:
 
     def get_all_nodes(self, include_inactive=False) -> List[dict]:
         """获取所有活跃/非活跃节点列表"""
-        query = "SELECT * FROM nodes WHERE is_active=? ORDER BY type, ip" if not include_inactive else "SELECT * FROM nodes ORDER BY type, ip"
+        query = "SELECT * FROM nodes WHERE is_active=1 ORDER BY type, ip" if not include_inactive else "SELECT * FROM nodes ORDER BY type, ip"
         
         conn = self.get_connection()
         try:
@@ -91,8 +124,8 @@ class OpsDatabase:
             conn.close()
 
     def update_node_status(self, ip: str, is_online: bool):
-        """更新节点在线状态和心跳时间"""
-        sql = """UPDATE nodes SET is_active=?, last_heartbeat=? WHERE ip=?"""
+        """更新节点在线状态和心跳时间（只写 is_online，不动 is_active）"""
+        sql = """UPDATE nodes SET is_online=?, last_heartbeat=? WHERE ip=?"""
         now = datetime.now().strftime('%Y-%m-%dT%H:%M:%S')
         
         conn = self.get_connection()
@@ -103,6 +136,26 @@ class OpsDatabase:
             conn.close()
 
     # ==================== Metrics Operations ====================
+
+    def update_node_capacity(self, ip: str, disk_total_gb: Optional[float] = None):
+        """回填节点容量基线（磁盘总量），供磁盘水位阈值计算基数"""
+        if disk_total_gb is None:
+            return
+        conn = self.get_connection()
+        try:
+            conn.execute("UPDATE nodes SET disk_total_gb=? WHERE ip=?", [float(disk_total_gb), ip])
+            conn.commit()
+        finally:
+            conn.close()
+
+    def count_online_nodes(self) -> int:
+        """统计当前在线节点数（is_online=1）"""
+        conn = self.get_connection()
+        try:
+            row = conn.execute("SELECT COUNT(*) AS n FROM nodes WHERE is_online=1").fetchone()
+            return int(row['n']) if row else 0
+        finally:
+            conn.close()
 
     def insert_metric(self, node_ip: str, metric_name: str, value: float, raw_json: Optional[str] = None):
         """存储单条指标数据"""
@@ -158,12 +211,11 @@ class OpsDatabase:
 
     # ==================== Alerts Operations ====================
 
-    def create_alert(self, node_ip: str, severity: str, alert_type: str, message: str) -> int:
+    def create_alert(self, node_ip: str, severity: str, alert_type: str, message: str, cooldown_sec: int = 600) -> int:
         """创建告警并检查是否需要推送（防抖）"""
         conn = self.get_connection()
         try:
             # 检查最近是否有相同类型的未读告警 (Cooldown Check)
-            cooldown_sec = 600  # 默认配置
             cutoff_time = (datetime.now() - timedelta(seconds=cooldown_sec)).strftime('%Y-%m-%d %H:%M:%S')
             
             check_sql = """SELECT id FROM alerts_log 
@@ -176,13 +228,13 @@ class OpsDatabase:
                 return 0  # 触发防抖，不重复创建
                 
             # 插入新告警
-            sql = """INSERT INTO alerts_log 
+            sql = """INSERT INTO alerts_log
                      (node_ip, severity, alert_type, message, is_acknowledged)
-                     VALUES (?, ?, ?, ?, ?) RETURNING id"""
-                     
-            result = conn.execute(sql, [node_ip, severity, alert_type, message, 0]).fetchone()
+                     VALUES (?, ?, ?, ?, ?)"""
+
+            cursor = conn.execute(sql, [node_ip, severity, alert_type, message, 0])
             conn.commit()
-            return result['id'] if result else -1
+            return cursor.lastrowid if cursor.lastrowid else -1
             
         finally:
             conn.close()
@@ -220,8 +272,8 @@ class OpsDatabase:
         
         conn = self.get_connection()
         try:
-            conn.execute(sql, [cutoff_date])
-            count_deleted = conn.total_changes
+            cursor = conn.execute(sql, [cutoff_date])
+            count_deleted = cursor.rowcount
             conn.commit()
             print(f"[DB] Cleaned up {count_deleted} old metrics records")
         finally:
@@ -229,6 +281,6 @@ class OpsDatabase:
 
 
 if __name__ == '__main__':
-    db = OpsDatabase('~/localbrain-ops/data/ops.db')
+    db = OpsDatabase(os.path.expanduser('~/.localbrain/ops/ops.db'))
     db.init_db()
     print("[Engine] Database initialized successfully.")

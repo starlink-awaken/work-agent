@@ -7,6 +7,7 @@ LocalBrain Ops Engine - Collector Layer
 import subprocess
 import json
 import os
+from datetime import datetime
 from typing import Dict, Optional
 
 
@@ -15,37 +16,52 @@ class HealthChecker:
 
     def __init__(self, ssh_key_path: str = None):
         self.ssh_key_path = ssh_key_path or os.path.expanduser("~/.ssh/id_ed25519_um870")
+        # 探针脚本用绝对路径定位：launchd 的 CWD 是 /，相对路径一律找不到
+        self.probe_script = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            'scripts', 'node_health.sh'
+        )
 
     def check_node(self, ip: str) -> Dict:
         """执行一次完整节点健康检查并返回结果字典"""
-        cmd = [
-            'bash', '-c', 
-            f'scripts/node_health.sh {ip} {self.ssh_key_path}'
-        ]
-        
+        if not os.path.isfile(self.probe_script):
+            return {
+                "ip": ip,
+                "ping_ok": False,
+                "ssh_port_open": False,
+                "status": "error",
+                "error": f"probe script missing: {self.probe_script}"
+            }
+
+        # 显式经 bash 调用：不依赖脚本自身的可执行位，也避免 shell 字符串插值
+        cmd = ['bash', self.probe_script, ip, self.ssh_key_path]
+
         try:
             result = subprocess.run(
-                cmd, capture_output=True, text=True, timeout=15
+                cmd, capture_output=True, text=True, timeout=20
             )
-            
-            if result.returncode == 0 and result.stdout.strip():
-                output_json = json.loads(result.stdout.strip())
-                output_json['checked_at'] = None  # Will be filled by caller
-                
+
+            stdout = (result.stdout or '').strip()
+            if result.returncode == 0 and stdout:
+                # 探针契约：stdout 只出一行 JSON
+                output_json = json.loads(stdout.splitlines()[-1])
+                output_json['checked_at'] = datetime.now().strftime('%Y-%m-%dT%H:%M:%S')
                 return output_json
-            else:
-                return {
-                    "ip": ip,
-                    "ping_ok": False,
-                    "ssh_port_open": False,
-                    "status": "offline",
-                    "error": "Script failed"
-                }
-                
+
+            return {
+                "ip": ip,
+                "ping_ok": False,
+                "ssh_port_open": False,
+                "status": "error",
+                "error": (result.stderr or 'probe failed').strip()[:200]
+            }
+
         except subprocess.TimeoutExpired:
-            return {"ip": ip, "status": "timeout", "error": "Check timed out"}
+            return {"ip": ip, "status": "timeout", "error": "check timed out"}
+        except (json.JSONDecodeError, ValueError) as e:
+            return {"ip": ip, "status": "error", "error": f"bad probe output: {e}"}
         except Exception as e:
-            return {"ip": ip, "status": "error", "message": str(e)}
+            return {"ip": ip, "status": "error", "error": str(e)}
 
     def is_node_alive(self, ip: str, timeout_sec: int = 3) -> bool:
         """简化版：仅判断是否存活（Ping + TCP 探测）"""

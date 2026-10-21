@@ -1,0 +1,14 @@
+# LocalBrain Ops Engine 依赖说明
+#
+# v0.2 起引擎只用 Python 标准库，无第三方依赖。
+#
+# 原因：macOS 本地网络隐私（TCC Local Network）按代码签名归属。
+# Homebrew 的 /opt/homebrew/bin/python3 是 ad-hoc 签名，由 launchd 拉起时
+# 它自己就是责任进程且没有本地网络授权，connect() 直接返回 EHOSTUNREACH
+# （表现为 ssh: connect to host ...: No route to host）。
+# 系统自带 /usr/bin/python3 不受此限制，故服务统一使用系统解释器。
+#
+# 标准库覆盖：sqlite3 / json / subprocess / urllib.request / shutil / argparse
+#
+# 如需扩展到 Bark 之外的通道，仍请优先用标准库；
+# 确需第三方包时，在此登记并改用虚拟环境承载（勿直接污染系统解释器）。
