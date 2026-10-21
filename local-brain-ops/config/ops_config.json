@@ -1,0 +1,77 @@
+{
+    "engine": {
+        "name": "localbrain-ops",
+        "version": "0.1.0",
+        "update_interval_sec": 300,
+        "log_file": "/tmp/localbrain-engine.log",
+        "alert_cooldown_sec": 600
+    },
+    "database": {
+        "path": "~/localbrain-ops/data/ops.db"
+    },
+    "nodes": [
+        {
+            "ip": "192.168.77.10",
+            "hostname": "UM870-PVE",
+            "type": "host",
+            "role": "pending",
+            "os_version": "Debian/Proxmox VE 9.2",
+            "cpu_cores": 4,
+            "memory_gb": 32,
+            "ssh_user": "root",
+            "key_path": "~/.ssh/id_ed25519_um870",
+            "notes": "虚拟化宿主机"
+        },
+        {
+            "ip": "192.168.77.11",
+            "hostname": "vm-code-01",
+            "type": "vm",
+            "role": "pending",
+            "os_version": "Debian 13",
+            "cpu_cores": 6,
+            "memory_gb": 12,
+            "ssh_user": "root",
+            "key_path": "~/.ssh/id_ed25519_um870",
+            "notes": "代码沙盒 + Worker 节点"
+        },
+        {
+            "ip": "192.168.77.12",
+            "hostname": "vm-browser-01",
+            "type": "vm",
+            "role": "pending",
+            "os_version": "Debian 13",
+            "cpu_cores": 4,
+            "memory_gb": 8,
+            "ssh_user": "root",
+            "key_path": "~/.ssh/id_ed25519_um870",
+            "notes": "浏览器自动化节点"
+        }
+    ],
+    "bots_fleet": [
+        {"ip": "192.168.77.21", "hostname": "bot-01", "role": "idle"},
+        {"ip": "192.168.77.22", "hostname": "bot-02", "role": "idle"},
+        {"ip": "192.168.77.23", "hostname": "bot-03", "role": "idle"},
+        {"ip": "192.168.77.24", "hostname": "bot-04", "role": "idle"},
+        {"ip": "192.168.77.25", "hostname": "bot-05", "role": "idle"}
+    ],
+    "monitoring_thresholds": {
+        "ping_timeout_ms": 1000,
+        "disk_usage_critical_pct": 85,
+        "disk_usage_warning_pct": 75,
+        "cpu_load_critical": 0.90,
+        "service_down_alert": true,
+        "backup_stale_hours": 48,
+        "heartbeat_timeout_sec": 900
+    },
+    "alerts": {
+        "bark_base_url": "",
+        "push_groups": ["critical", "warning"],
+        "cooldown_seconds": 600
+    },
+    "swiftbar": {
+        "plugin_name": "LocalBrain Ops",
+        "menu_show_status": true,
+        "menu_show_nodes": true,
+        "menu_show_alerts": true
+    }
+}
