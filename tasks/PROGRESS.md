@@ -427,3 +427,13 @@ bash -n scripts/*.sh                      → 全部 PASS
 **验证：** VM101 → `ping 192.168.77.2` 通、VM101 → `curl https://quotes.toscrape.com` 得 200、重跑 `scripts/daily_jobs.sh` 得 `3/3 ok`、巡检 exit 0。
 
 > 本轮**未执行**该修复：改 PVE 防火墙是仓库明文红线（「PVE 防火墙批量清空」「防火墙变更」需逐项批准），且 `policy_out: DROP` 是有意加固还是误配尚未澄清——选错方案会把一次误配修成一次放行。已在 `tasks/USER-ACTIONS.md` 登记为待批准项。
+
+## ✅ bot-04 上线（2026-10-21）
+
+| 项 | 值 |
+|---|---|
+| bot-04 | 2011 mini · i5-2520M · 16G · 207G · 77.24 · machine-id e3881f39 |
+| 装机方式 | U盘 Autoinstall bot-04 全自动，源问题已修 |
+| 监控 | 纳入 TCP:22 存活检测 |
+
+**Bot 池：4/5 在线（77.21~24），仅 bot-05(77.25) 待装。**
