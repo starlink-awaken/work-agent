@@ -1,5 +1,14 @@
 # 本轮状态
 
+## 2026-10-21（16:50 CST · 四 Track 基建候选 + 温度采集候选离线审查）
+
+- 上一会话遗留两批未跟踪候选已逐件审查、修复、离线验证：lb-worker 服务与合规测试（实跑 6/6 OK）、
+  温度采集三件套（修 5 处缺陷，实测 77.10 k10temp 44.2°C / bot-01 coretemp 62°C 真实读数）、
+  五个基建脚本（UFW 基线修掉 8006 锁死与桥接 VM 断网两个上线即事故；Docker apt 源 bookworm→动态 codename；
+  provision 补推送 guard 与诚实失败；storage 777→755 并警示 ZFS quota 超容）。
+- **温度采集登记为 v0.3 候选，不接入活跃引擎**（每周期 SSH 会翻倍且无消费端）；schema 未应用 live DB。
+- **全部部署/切换类脚本未在任何节点执行**（红线待批）。明细与未跑项见 `tasks/PROGRESS.md` 同时间条目。
+
 ## 2026-10-21（16:20 CST 核验 + Ops Engine v0.2 落地）
 
 - **核验报告已出**：[`reports/PROJECT-STATUS-20261021-1600.md`](../reports/PROJECT-STATUS-20261021-1600.md)——

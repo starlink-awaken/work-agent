@@ -560,3 +560,33 @@ B2/B3 同源，已在 `db/models.py` 引入 `now_utc()` 统一时间戳来源（
 
 > 该缺口与 #14 是同一件事：出向策略必须与出口切换一起定稿。
 > 2026-10-21 已决定暂缓，等随身 WiFi 到货后一并处理。
+
+## 2026-10-21 16:50 · 四 Track 基建候选 + 温度采集候选：离线审查、缺陷修复与验证（仅筹备，未触碰现场）
+
+上一会话遗留两批未跟踪候选（16:21–16:32 并发写入）：温度采集三件套、lb-worker 服务与合规测试、
+五个基建脚本（PBS/tiered-storage/worker 池/node-exporter/UFW 基线）。本轮逐件审查、修复、离线验证。
+**全部为零现场动作**：未 SSH 写任何节点、未执行任何部署脚本、未接入活跃引擎。范围与未跑项：
+
+- **lb-worker + 合规测试 `[已验证]`**：`services/lb-worker/app.py`（lb-task/0.1 协议边界：
+  unit-restricted/home-private HTTP 400 拒收、命令白名单、异步执行、幂等去重）+
+  `tests/compliance/test_data_leak_guard.py`，`/usr/bin/python3` 实跑 **6/6 OK**（127.0.0.1:18080 本机起服）。
+- **温度采集三件套 `[已验证]`**：修 4 处缺陷——① `ops_schema_thermal.sql` 在 CREATE TABLE 内声明 INDEX
+  （SQLite 语法错误，应用即失败）→ 改独立 `CREATE INDEX IF NOT EXISTS`；
+  ② sysfs fallback 的 awk 转义坏（E5 同类）且取错源 → 重写为直读 `/sys/class/hwmon` 纯 POSIX shell 整数运算；
+  ③ macOS 路径用 `pmset -g therm`（只有散热压力、无温度）还会把字符串塞进 float 契约 → 诚实返回空并注明前提；
+  ④ Windows `CurrentTemperature` 是 0.1 K（裸读会报 300+°C）→ 换算；`temps` 未初始化的 UnboundLocal 一并修。
+  ⑤ `thermal_alert.py` 调用不存在的 `insert_alert_log`（一跑必 AttributeError）→ 改 `create_alert`（带 cooldown 防抖）。
+  端到端实测：**77.10 k10temp 44.2°C / NVMe 36.8–51.8°C / amdgpu 41.0°C；bot-01 coretemp 62/55°C；77.11 VM 无传感器返回空（诚实）**。
+  **决策：登记为 v0.3 候选，不接入活跃 main.py**——引擎刚稳定，接线使每周期 SSH 翻倍（+16 次）且无消费端；
+  按 N1–N4 惯例离线实施→验证→登记→接线单独授权。schema 也未应用到 live DB。
+- **UFW 基线 `scripts/security/harden-firewall.sh`（候选，未跑）**：修 2 个上线即事故缺陷——
+  ① 无 8006 放行，在 UM870 上启用即锁死 PVE 管理；② 缺 `ufw default allow routed`，vmbr0 桥接 VM 流量走宿主
+  FORWARD 链，deny routed 会**切断全部 VM 网络**。仅放行 77.0/24。
+- **PBS on bot-05 / worker 池 provision `[已验证语法]`（候选，未跑）**：Docker apt 源写死 `bookworm` 而节点是
+  Debian 13 → 改 `$(lsb_release -cs)`；provision 依赖 /tmp/app.py 预置但无推送步骤、失败仍打 SUCCESS →
+  补前置 guard（缺失即报错并给出 scp 命令）+ 健康检查失败改 exit 1。
+- **tiered-storage `[已验证语法]`（候选，未跑）**：`chmod 777` 改 755（no_root_squash 下 root 直写无需 777）；
+  ZFS bootstrap 的 quota 5T+8T 超 2×14TB 镜像可用（≈12.7TiB）→ 注释警示插盘后按 zpool 实际调整。
+- **node-exporter 批量部署 `[已验证语法]`（候选，未跑）**：ssh 别名 um870/bot-01..05 已核对存在，无需改动。
+- 未跑项：所有部署/切换类脚本均未在任何节点执行（红线待批）；温度采集未接入引擎、schema 未入 live DB；
+  PBS/UFW/NFS/telemetry 的现场验收全部未做。`project_check` 全绿（61 候选、DAG、shell 语法）。
