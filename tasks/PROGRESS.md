@@ -385,7 +385,7 @@ bash -n scripts/*.sh                      → 全部 PASS
 
 ---
 
-## 🔴 2026-10-21 附带发现：VM101 出网被 PVE 防火墙全封（根因已定位，待批准修复）
+## 🔴 2026-10-21 附带发现：VM101 出网被 PVE 防火墙全封（根因已定位；⏸ 已决定暂缓，随出口切换一并处理）
 
 > **本条不是本轮收敛改动引起的**，是巡检修复后第一次真正暴露出来的**独立生产故障**。它在 2026-10-21 08:00 的每日任务中造成 3/3 失败。
 
@@ -428,6 +428,13 @@ bash -n scripts/*.sh                      → 全部 PASS
 
 > 本轮**未执行**该修复：改 PVE 防火墙是仓库明文红线（「PVE 防火墙批量清空」「防火墙变更」需逐项批准），且 `policy_out: DROP` 是有意加固还是误配尚未澄清——选错方案会把一次误配修成一次放行。已在 `tasks/USER-ACTIONS.md` 登记为待批准项。
 
+**⏸ 2026-10-21 后续决策（用户当次指示）：暂缓修复，等随身 WiFi 到货后与出口切换一并处理。**
+- **为何暂缓是对的（不是搁置）：** 出口切换（`docs/WISP-CUTOVER.md`）本来就要重定出向路径（撤 MBP 临时 NAT、新增随身 WiFi 出口），届时 `101.fw` 的 `policy_out` 需按新架构一次性定稿；现在改等于改两遍，且中途会开一个不属于目标架构的出向窗口。
+- **已补齐的前置分析：** `docs/WISP-CUTOVER.md` §2.1 已把本项列为出口切换的**硬前置**（网关换成 `192.168.77.1` 也一样出不了网），并给出新拓扑下的候选 OUT 规则集与两套只读核验脚本（`scripts/wisp-preflight.sh` / `scripts/wisp-verify.sh`）。
+- **复查点：** 随身 WiFi 到货并确定型号后（见 `tasks/USER-ACTIONS.md` #9b），立即回来做上表 A/B 选择。
+- **暂缓期间的已知代价（明确接受）：** 每日闭环持续 3/3 失败、巡检持续 exit 1（唯一问题项即此）；**不影响 Ops Engine 观测**——引擎读的是节点可达性与资源水位，不依赖 VM101 出网。
+- 本节上方「待批准修复」的表述以本条为准：**状态 = 已定性、暂缓、非搁置**。
+
 ## ✅ bot-04 上线（2026-10-21）
 
 | 项 | 值 |
@@ -447,3 +454,146 @@ bash -n scripts/*.sh                      → 全部 PASS
 | 监控 | 纳入 TCP:22 存活检测 |
 
 **🏁 Bot 池全满：5/5 在线！(77.21–25)**
+
+## 🔧 Ops Engine v0.2：修完 14 项缺陷并上线（2026-10-21 16:20）
+
+> 起因：[项目现状核验报告](../reports/PROJECT-STATUS-20261021-1600.md) 查出引擎自 15:10 装上后
+> **一次都没跑成功**，日志里 136 次 `[FATAL] Read-only file system: '~'`。
+> 用户当次授权：全修 + 重启服务 + 统一到仓库路径 + 装 SwiftBar 插件。
+
+### 缺陷与处置
+
+| # | 缺陷 | 处置 | 证据 |
+|---|---|---|---|
+| E1 | 探针用相对路径 `scripts/node_health.sh`，launchd CWD=/ 找不到 | 改为按 `__file__` 绝对定位 + 经 `bash` 调用（不依赖可执行位） | 8/8 在线 |
+| E2 | commit 5b54c16 把 node_health.sh / ops-menu.sh / README.md / requirements.txt **删了**而非移入 | 从 `52acb7c` 取回并归位 `scripts/ops_engine/` | `git show --stat 5b54c16` 4 行删除记录 |
+| E3 | 旧 main.py 写 dashboard 用未展开的 `~` 路径 | 改为状态根 `~/.localbrain/ops/`；`os.path.expanduser` 单一来源 | 0 次 FATAL |
+| E4 | 进程 15:15 启动、代码 15:22 才改，旧码常驻 | 重载 plist + 明确 `launchctl kickstart` 换码 | 新进程指向仓库路径 |
+| E5 | `df` 远程 awk 未转义 + 取错字段，磁盘恒 -1.0 | 改 `df -Pk` + 取 `$4/$2`；同时去 locale 依赖（`/proc/loadavg`、`/proc/meminfo`） | 磁盘 83.1/93.93 GB 等真实值 |
+| E6 | `generate_dashboard_summary` 每节点建连接不关闭 | 改用 `count_online_nodes()`，连接用完即关 | `lsof` 计数 0 |
+| E7 | `is_active` 同时被当「在线态」与「注册态」；无 `is_online` 列 | schema 增列 + 幂等迁移；`upsert_node` 改 `ON CONFLICT` 不覆盖在线态 | `nodes_online = 8/8` |
+| E8 | `cpu_load > 0.90` 与 load average 语义不符 | 改为每核比 `load/cores > 阈值` | config 语义对齐 |
+| E9 | 磁盘阈值缺基数 `disk_total_gb` | 采集自动回填 | nodes 表已回填 |
+| E10 | plist 指向仓库外副本 | 指向 `<repo>/scripts/ops_engine/main.py` | `launchctl print` 确认 |
+| E11 | `ops-menu.sh` 依赖不存在的 `--once` | `main.py` 增加 `--once`（argparse） | 插件刷新动作可用 |
+| E12 | SwiftBar 插件未安装 | 新写 `localbrain-ops.5m.sh`，软链装入 Plugins 目录 | 渲染实测 8 节点全显示 |
+| E13 | DB 路径 `localbrain-ops` 与安装目录 `local-brain-ops` 三叉 | 统一状态根 `~/.localbrain/ops/` | `ls ~/.localbrain/ops/` |
+| E14 | 运行数据 `data/latest_dashboard.json` 进了 Git | 从索引移除 + `.gitignore` | `git ls-files` 已无 |
+
+### 额外查明：更深的根因（此前被误判为代码问题）
+
+- **现象**：引擎在 launchd 下所有节点指标恒为 `None`/`-1.0`，但同一份代码在终端里跑完全正常。
+- **定位**：`launchctl submit` 组合测试逐层二分 →
+  `launchd → bash → ssh` **通**；`launchd → bash → python3 → ssh` **不通**（`ssh: connect to host …: No route to host`）。
+- **根因**：macOS 本地网络隐私（TCC Local Network）按代码签名归属。Homebrew 的
+  `/opt/homebrew/bin/python3` 是 ad-hoc 签名，由 launchd 拉起时它自己就是责任进程且无本地网络授权，
+  `connect()` 直接返回 `EHOSTUNREACH`；系统自带 `/usr/bin/python3` 不受此限。
+- **处置**：plist 改用 `/usr/bin/python3`；引擎去掉 `requests` 依赖（改标准库 `urllib`），
+  保持零第三方依赖；PATH 补入 `/sbin`、`/usr/sbin`（`ping`/`nc` 所在目录，缺失会让全部节点误判离线）。
+- **意义**：这解释了旧引擎长期全 -1.0 的真因 —— 不只是代码 bug，**服务在 launchd 下从来连不上单位实验网**。
+
+### 验收读数
+
+```
+$ /usr/bin/python3 main.py --once
+[Engine] Dashboard snapshot written to /Users/xiamingxing/.localbrain/ops/latest_dashboard.json
+--- [Cycle Complete] ---          # 8 节点全量，约 3 秒
+
+nodes_online = 8 / 8
+192.168.77.10 online=True cpu=0.07 mem=12.27% disk=83.1/93.93GB
+192.168.77.21 online=True cpu=0.00 mem= 2.42% disk=194.97/206.72GB
+… 8 行全为真实读数，无 -1.0
+$ lsof -p <engine> | grep -c ops.db   →  0     # 无句柄泄漏
+```
+
+### 归档
+
+- 仓库外旧副本 `~/local-brain-ops/`（含误建的字面量 `~` 目录）与旧 DB 目录 `~/localbrain-ops/`
+  已用 `mavis-trash` 可恢复归档；新状态根 `~/.localbrain/ops/` 在位。
+- `~/.localbrain-bot-expected-offline` 清空（bot-03 已恢复且实测 TCP:22 可达）。
+
+### 补测时抓出的两个真 bug（合同测试首轮即失败，2026-10-21 16:45）
+
+给引擎补离线合同测试（`tests/test_ops_engine.py`，39 例）后，**首轮跑挂 4 项**，
+其中 2 项是 v0.2 修复过程中新引入或长期存在的真问题：
+
+| # | 问题 | 机理 | 影响 |
+|---|---|---|---|
+| B1 | `get_all_nodes` SQL 绑定数不匹配 | 修「反转 bug」时把 `WHERE is_active=?` 改成 `=1`，却没删绑定参数 | 调用即抛 `sqlite3.ProgrammingError`（当前未被主流程调用，故未暴露） |
+| B2 | **告警冷却从未生效** | `alerts_log.timestamp` 用 SQLite `CURRENT_TIMESTAMP`（UTC），冷却窗口用 `datetime.now()`（本地 UTC+8）→ 截止点落在未来 → `timestamp > cutoff` 恒真 | 冷却形同虚设，同类告警会持续刷（Bark 未配置时灌库） |
+| B3 | **历史指标每周期被清空** | 同源的时区错位：`cleanup_old_data` 的截止点（本地时间）比库内 UTC 时间戳晚 8 小时 | 7 天保留完全失效，`metrics_history` 每周期被删空 |
+| B4 | 探针可执行位 | 重写脚本时丢了执行位 | `check_node` 权限拒绝 → 全部节点判离线（已改为经 `bash` 调用，不依赖该位） |
+
+B2/B3 同源，已在 `db/models.py` 引入 `now_utc()` 统一时间戳来源（与表内默认值同源），
+并把 `create_alert` / `get_trend_data` / `cleanup_old_data` 的比较基准一并改为 UTC。
+
+**修复后实测**：`metrics_history` 由 0 行稳定累积到 352 行（08:11→08:45 UTC 连续），
+日志 `[DB] Cleaned up 0 old metrics records` 现在表示「7 天内无过期数据」而非「全删」；
+告警冷却在测试中验证生效（同类型同窗口第二次返回 0）。
+
+### 服务定义进仓与合同测试接入 CI
+
+- 新增 `ops/ops-engine/com.localbrain.ops-engine.plist` 模板 —— 服务定义此前只在本机
+  `~/Library/LaunchAgents/`，换机就会丢掉「必须用系统 python3」「PATH 必须含 /sbin」这两个约束。
+- 新增 `scripts/ops_engine/install-service.sh`：渲染模板 → 写入 LaunchAgents → bootout+bootstrap 重载。
+  本机已用它重装并重载，服务指向仓库内 `main.py`，`launchctl print` 确认 `state = running`。
+- 新增 `tests/test_ops_engine.py`：39 例离线合同测试（不连节点、不发通知），
+  覆盖探针 JSON 契约、`/proc` 采集解析、在线/纳管语义分离、旧库迁移幂等、告警冷却、
+  状态根隔离、阈值语义、`--once` 单次语义、零第三方依赖、plist 约束。
+- CI 新增一步 `Validate Ops Engine contracts (offline, no hosts)`。
+  本机全套：`128 tests OK`（原 89 + 新 39），`project_check` 通过。
+
+### 出口切换前置/后置核验脚本（2026-10-21 16:50，为随身 WiFi 到货准备）
+
+新增两个**只读**脚本，把 WISP 切换的前置与收口核验做成一键可跑：
+
+- `scripts/wisp-preflight.sh` —— 切换前。六组检查：候选网关就位（77.1 随身 WiFi / .254 360 P1 备选）、
+  网段冲突（是否走实验网接口 en8）、双 VM 网关与出网、PVE 出向策略（101/102/cluster 的
+  `policy_out` 与 OUT 规则数）、MBP NAT 现状（ip_forward 与 pf 规则）、备份与快照可回滚性。
+  PASS/WARN/FAIL 三态，有 FAIL 则退出码 1。
+- `scripts/wisp-verify.sh` —— 切换后。验证双 VM 网关已切到 77.1 且出网 200、
+  101/102 出向策略已解封、MBP 转发已关且 pf 规则已撤、
+  **默认出口不再走 en10（单位办公网）**、巡检与当日闭环全绿。
+
+**当前实跑结果（切换前）：** preflight `FAIL=2 WARN=7`
+（无可达网关=设备未到货；101 出向全封=本 P0）；verify `FAIL=9`，如实反映未收口状态。
+
+**同时补上 WISP 方案的硬前置缺口：** 原 `docs/WISP-CUTOVER.md` 完全没提
+`/etc/pve/firewall/101.fw` 的 `policy_out: DROP` —— 而出向被封时，**VM 无论把网关指向
+`192.168.77.2`（MBP NAT）还是 `192.168.77.1`（随身 WiFi）都出不了网**，
+原方案 §3 步骤 3 的 curl 验证必然失败。已新增 §2.1 说明这一点，
+含两个方案（A 恢复默认 / B 保留加固补白名单）与新拓扑下的候选 OUT 规则集，
+并说明 `.1` 与 `.2` 只能留其一，否则等于没封。
+
+> 该缺口与 #14 是同一件事：出向策略必须与出口切换一起定稿。
+> 2026-10-21 已决定暂缓，等随身 WiFi 到货后一并处理。
+
+## 2026-10-21 16:50 · 四 Track 基建候选 + 温度采集候选：离线审查、缺陷修复与验证（仅筹备，未触碰现场）
+
+上一会话遗留两批未跟踪候选（16:21–16:32 并发写入）：温度采集三件套、lb-worker 服务与合规测试、
+五个基建脚本（PBS/tiered-storage/worker 池/node-exporter/UFW 基线）。本轮逐件审查、修复、离线验证。
+**全部为零现场动作**：未 SSH 写任何节点、未执行任何部署脚本、未接入活跃引擎。范围与未跑项：
+
+- **lb-worker + 合规测试 `[已验证]`**：`services/lb-worker/app.py`（lb-task/0.1 协议边界：
+  unit-restricted/home-private HTTP 400 拒收、命令白名单、异步执行、幂等去重）+
+  `tests/compliance/test_data_leak_guard.py`，`/usr/bin/python3` 实跑 **6/6 OK**（127.0.0.1:18080 本机起服）。
+- **温度采集三件套 `[已验证]`**：修 4 处缺陷——① `ops_schema_thermal.sql` 在 CREATE TABLE 内声明 INDEX
+  （SQLite 语法错误，应用即失败）→ 改独立 `CREATE INDEX IF NOT EXISTS`；
+  ② sysfs fallback 的 awk 转义坏（E5 同类）且取错源 → 重写为直读 `/sys/class/hwmon` 纯 POSIX shell 整数运算；
+  ③ macOS 路径用 `pmset -g therm`（只有散热压力、无温度）还会把字符串塞进 float 契约 → 诚实返回空并注明前提；
+  ④ Windows `CurrentTemperature` 是 0.1 K（裸读会报 300+°C）→ 换算；`temps` 未初始化的 UnboundLocal 一并修。
+  ⑤ `thermal_alert.py` 调用不存在的 `insert_alert_log`（一跑必 AttributeError）→ 改 `create_alert`（带 cooldown 防抖）。
+  端到端实测：**77.10 k10temp 44.2°C / NVMe 36.8–51.8°C / amdgpu 41.0°C；bot-01 coretemp 62/55°C；77.11 VM 无传感器返回空（诚实）**。
+  **决策：登记为 v0.3 候选，不接入活跃 main.py**——引擎刚稳定，接线使每周期 SSH 翻倍（+16 次）且无消费端；
+  按 N1–N4 惯例离线实施→验证→登记→接线单独授权。schema 也未应用到 live DB。
+- **UFW 基线 `scripts/security/harden-firewall.sh`（候选，未跑）**：修 2 个上线即事故缺陷——
+  ① 无 8006 放行，在 UM870 上启用即锁死 PVE 管理；② 缺 `ufw default allow routed`，vmbr0 桥接 VM 流量走宿主
+  FORWARD 链，deny routed 会**切断全部 VM 网络**。仅放行 77.0/24。
+- **PBS on bot-05 / worker 池 provision `[已验证语法]`（候选，未跑）**：Docker apt 源写死 `bookworm` 而节点是
+  Debian 13 → 改 `$(lsb_release -cs)`；provision 依赖 /tmp/app.py 预置但无推送步骤、失败仍打 SUCCESS →
+  补前置 guard（缺失即报错并给出 scp 命令）+ 健康检查失败改 exit 1。
+- **tiered-storage `[已验证语法]`（候选，未跑）**：`chmod 777` 改 755（no_root_squash 下 root 直写无需 777）；
+  ZFS bootstrap 的 quota 5T+8T 超 2×14TB 镜像可用（≈12.7TiB）→ 注释警示插盘后按 zpool 实际调整。
+- **node-exporter 批量部署 `[已验证语法]`（候选，未跑）**：ssh 别名 um870/bot-01..05 已核对存在，无需改动。
+- 未跑项：所有部署/切换类脚本均未在任何节点执行（红线待批）；温度采集未接入引擎、schema 未入 live DB；
+  PBS/UFW/NFS/telemetry 的现场验收全部未做。`project_check` 全绿（61 候选、DAG、shell 语法）。

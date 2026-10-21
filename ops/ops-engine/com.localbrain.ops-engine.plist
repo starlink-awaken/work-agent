@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  LocalBrain Ops Engine 服务定义（模板）
+
+  安装：bash scripts/ops_engine/install-service.sh
+  模板中的 __REPO_ROOT__ 由安装脚本替换为本仓绝对路径。
+
+  两个不可省略的实现约束（2026-10-21 实测）：
+
+  1. 解释器必须是 /usr/bin/python3，不能用 Homebrew 的 python3。
+     macOS 本地网络隐私（TCC Local Network）按代码签名归属：
+     Homebrew 的 /opt/homebrew/bin/python3 为 ad-hoc 签名，由 launchd 拉起时
+     它自身即责任进程且无本地网络授权，connect() 返回 EHOSTUNREACH，
+     表现为 ssh: connect to host 192.168.77.x: No route to host。
+     实测：launchd → bash → ssh 通；launchd → bash → python3 → ssh 不通。
+
+  2. PATH 必须含 /sbin 与 /usr/sbin。
+     ping 与 nc 在这两个目录；缺失时所有节点被误判为离线
+     （历史症状：nodes_online 恒 0）。
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.localbrain.ops-engine</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/python3</string>
+        <string>__REPO_ROOT__/scripts/ops_engine/main.py</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>__REPO_ROOT__/scripts/ops_engine</string>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>/tmp/localbrain-engine.log</string>
+    <key>StandardErrorPath</key>
+    <string>/tmp/localbrain-engine-error.log</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+        <!-- 无缓冲输出：stdout 逐行刷新，故障可即时看到 -->
+        <key>PYTHONUNBUFFERED</key>
+        <string>1</string>
+    </dict>
+</dict>
+</plist>

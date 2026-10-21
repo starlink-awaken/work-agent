@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+"""
+LocalBrain Worker Daemon - Extended lb-task/0.1 Implementation
+Track 2: Worker Fleet & Protocol Orchestrator (Agent Beta / Delivery Squad)
+
+Implements:
+- GET /health: Health probe
+- GET /metrics: Metric counters
+- POST /jobs: Asynchronous job submission with strict data_class guard
+- GET /jobs/<id>: Async job polling with status, stdout, stderr
+Zero third-party pip dependencies required (Python 3.8+ standard library).
+"""
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from http.server import HTTPServer, BaseHTTPRequestHandler
+from urllib.parse import urlparse
+
+# Global state
+HOSTNAME = socket.gethostname()
+START_TIME = time.time()
+JOBS = {}
+JOBS_LOCK = threading.Lock()
+METRICS = {
+    "total": 0,
+    "succeeded": 0,
+    "failed": 0,
+    "rejected": 0,
+    "by_cmd": {}
+}
+METRICS_LOCK = threading.Lock()
+
+# Security Allowlist for Commands
+ALLOWED_COMMANDS = {
+    "python3", "python", "bash", "sh", "node", "curl", "wget", "jq", "cat", "ls", "docker"
+}
+
+# Data classification policy
+ALLOWED_DATA_CLASSES = {"public", "internal"}
+FORBIDDEN_DATA_CLASSES = {"unit-restricted", "home-private"}
+
+def execute_job_async(job_id, cmd, args, timeout):
+    full_cmd = [cmd] + args
+    with JOBS_LOCK:
+        JOBS[job_id]["status"] = "running"
+        JOBS[job_id]["started_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+
+    try:
+        proc = subprocess.run(
+            full_cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout
+        )
+        exit_code = proc.returncode
+        stdout = proc.stdout[:4000]
+        stderr = proc.stderr[:2000]
+        status = "succeeded" if exit_code == 0 else "failed"
+    except subprocess.TimeoutExpired:
+        exit_code = -1
+        stdout = ""
+        stderr = f"Job timed out after {timeout} seconds"
+        status = "failed"
+    except Exception as e:
+        exit_code = -2
+        stdout = ""
+        stderr = f"Execution error: {str(e)}"
+        status = "failed"
+
+    with JOBS_LOCK:
+        JOBS[job_id]["status"] = status
+        JOBS[job_id]["exit_code"] = exit_code
+        JOBS[job_id]["stdout"] = stdout
+        JOBS[job_id]["stderr"] = stderr
+        JOBS[job_id]["completed_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+
+    with METRICS_LOCK:
+        if status == "succeeded":
+            METRICS["succeeded"] += 1
+        else:
+            METRICS["failed"] += 1
+
+
+class LBTaskHandler(BaseHTTPRequestHandler):
+    def _send_json(self, status_code, payload):
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status_code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+
+        if path == "/health":
+            self._send_json(200, {
+                "ok": True,
+                "worker_id": HOSTNAME,
+                "protocol": "lb-task/0.1",
+                "uptime_seconds": int(time.time() - START_TIME)
+            })
+            return
+
+        if path == "/metrics":
+            with METRICS_LOCK:
+                metrics_copy = dict(METRICS)
+            self._send_json(200, {
+                "worker_id": HOSTNAME,
+                "metrics": metrics_copy
+            })
+            return
+
+        if path.startswith("/jobs/"):
+            job_id = path[len("/jobs/"):]
+            with JOBS_LOCK:
+                job = JOBS.get(job_id)
+            if not job:
+                self._send_json(404, {"error": f"job not found: {job_id}"})
+                return
+            self._send_json(200, job)
+            return
+
+        self._send_json(404, {"error": "not found"})
+
+    def do_POST(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+
+        if path != "/jobs":
+            self._send_json(404, {"error": "not found"})
+            return
+
+        content_length = int(self.headers.get("Content-Length", 0))
+        if content_length <= 0 or content_length > 65536:
+            self._send_json(400, {"error": "invalid content length"})
+            return
+
+        try:
+            body = self.rfile.read(content_length).decode("utf-8")
+            data = json.loads(body)
+        except Exception as e:
+            self._send_json(400, {"error": f"invalid json: {str(e)}"})
+            return
+
+        cmd = data.get("cmd")
+        args = data.get("args", [])
+        timeout = min(int(data.get("timeout", 30)), 3600)  # max 1 hour for crawlers
+        data_class = data.get("data_class")
+        idempotency_key = data.get("idempotency_key")
+
+        # 1. Validate data classification boundary
+        if data_class in FORBIDDEN_DATA_CLASSES:
+            with METRICS_LOCK:
+                METRICS["rejected"] += 1
+            self._send_json(400, {
+                "error": f"data_class not allowed: {data_class} (protocol boundary rejection)",
+                "data_class": data_class
+            })
+            return
+
+        if data_class not in ALLOWED_DATA_CLASSES:
+            with METRICS_LOCK:
+                METRICS["rejected"] += 1
+            self._send_json(400, {
+                "error": f"unrecognized data_class: {data_class}",
+                "allowed": list(ALLOWED_DATA_CLASSES)
+            })
+            return
+
+        # 2. Validate command allowlist
+        if not cmd or cmd not in ALLOWED_COMMANDS:
+            with METRICS_LOCK:
+                METRICS["rejected"] += 1
+            self._send_json(400, {
+                "error": f"cmd not allowed: {cmd}",
+                "allowed": list(ALLOWED_COMMANDS)
+            })
+            return
+
+        # 3. Idempotency Check
+        if idempotency_key:
+            with JOBS_LOCK:
+                for jid, existing in JOBS.items():
+                    if existing.get("idempotency_key") == idempotency_key:
+                        self._send_json(200, {
+                            **existing,
+                            "deduplicated": True
+                        })
+                        return
+
+        # 4. Generate Job
+        job_id = uuid.uuid4().hex[:12]
+        job_record = {
+            "protocol": "lb-task/0.1",
+            "job_id": job_id,
+            "status": "pending",
+            "cmd": cmd,
+            "args": args,
+            "data_class": data_class,
+            "idempotency_key": idempotency_key,
+            "submitted_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            "exit_code": None,
+            "stdout": "",
+            "stderr": "",
+            "deduplicated": False
+        }
+
+        with JOBS_LOCK:
+            JOBS[job_id] = job_record
+
+        with METRICS_LOCK:
+            METRICS["total"] += 1
+            METRICS["by_cmd"][cmd] = METRICS["by_cmd"].get(cmd, 0) + 1
+
+        # Spawns async thread
+        worker_thread = threading.Thread(
+            target=execute_job_async,
+            args=(job_id, cmd, args, timeout),
+            daemon=True
+        )
+        worker_thread.start()
+
+        # Return 202 Accepted with job descriptor
+        self._send_json(202, job_record)
+
+    def log_message(self, format, *args):
+        # Concise logging
+        sys.stderr.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {format % args}\n")
+
+
+def run_server(port=8080):
+    server_address = ("0.0.0.0", port)
+    httpd = HTTPServer(server_address, LBTaskHandler)
+    sys.stderr.write(f"[LB-WORKER] Server listening on http://0.0.0.0:{port} (host={HOSTNAME})\n")
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        sys.stderr.write("\n[LB-WORKER] Stopping server...\n")
+        httpd.server_close()
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("LB_WORKER_PORT", 8080))
+    run_server(port)

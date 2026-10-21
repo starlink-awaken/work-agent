@@ -17,7 +17,8 @@ CREATE TABLE IF NOT EXISTS nodes (
     machine_id TEXT,
     first_seen TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     last_heartbeat TIMESTAMP,
-    is_active BOOLEAN DEFAULT 1
+    is_active BOOLEAN DEFAULT 1,   -- 是否纳管（静态档案）
+    is_online BOOLEAN DEFAULT 0    -- 最近一次健康检查的在线结果（动态状态）
 );
 
 -- 指标历史表 (Metrics History)

@@ -1,5 +1,38 @@
 # 本轮状态
 
+## 2026-10-21（16:50 CST · 四 Track 基建候选 + 温度采集候选离线审查）
+
+- 上一会话遗留两批未跟踪候选已逐件审查、修复、离线验证：lb-worker 服务与合规测试（实跑 6/6 OK）、
+  温度采集三件套（修 5 处缺陷，实测 77.10 k10temp 44.2°C / bot-01 coretemp 62°C 真实读数）、
+  五个基建脚本（UFW 基线修掉 8006 锁死与桥接 VM 断网两个上线即事故；Docker apt 源 bookworm→动态 codename；
+  provision 补推送 guard 与诚实失败；storage 777→755 并警示 ZFS quota 超容）。
+- **温度采集登记为 v0.3 候选，不接入活跃引擎**（每周期 SSH 会翻倍且无消费端）；schema 未应用 live DB。
+- **全部部署/切换类脚本未在任何节点执行**（红线待批）。明细与未跑项见 `tasks/PROGRESS.md` 同时间条目。
+
+## 2026-10-21（16:20 CST 核验 + Ops Engine v0.2 落地）
+
+- **核验报告已出**：[`reports/PROJECT-STATUS-20261021-1600.md`](../reports/PROJECT-STATUS-20261021-1600.md)——
+  仓库离线检查、单位实验网只读探活、Ops Engine 运行态走查。只读，未改现场。
+- **VM101 出网 P0 未修（暂缓）**：`101.fw` 的 `policy_out: DROP` + 零条 OUT 规则仍在，mtime 仍 `2026-10-21 00:20:17`。
+  **用户当次决定：等随身 WiFi 到货后与出口切换合并处理**（现在改等于改两遍）。
+  复查点写在 `tasks/USER-ACTIONS.md` #14。期间每日闭环持续 3/3 失败、巡检持续 exit 1，属已知接受代价。
+- **Ops Engine v0.2 已修完并上线**（`scripts/ops_engine/`）：
+  补回 5b54c16 误删的 4 个文件；修 `~` 未展开致每周期 EROFS、探针相对路径、磁盘解析、`is_active`/`is_online` 语义混用、SQLite 连接泄漏、阈值语义；
+  新增 `--once`、状态根 `~/.localbrain/ops/`（运行产物不再入代码根）、零第三方依赖（`urllib` 替代 `requests`）。
+  实测：8/8 在线、各项指标为真实读数、零句柄泄漏、launchd 下正常出快照。SwiftBar 插件已装（软链指向仓库）。
+- **查明更深的根因（此前一直被误判为代码问题）**：macOS 本地网络隐私（TCC Local Network）按代码签名归属，
+  Homebrew 的 `/opt/homebrew/bin/python3` 由 launchd 拉起时 `connect()` 返回 `EHOSTUNREACH`（`ssh: No route to host`）。
+  服务改用系统 `/usr/bin/python3` 后解决；plist 的 PATH 补入 `/sbin` 与 `/usr/sbin`（`ping`/`nc` 所在目录，缺失会让全部节点误判离线）。
+- **Bark 暂不配置**（用户当次决定，留在 `USER-ACTIONS.md` #3）。引擎 Bark 通道已改读既有 `.secrets/push-url`，凭据一录入即生效。
+- **文档订正**：`docs/PROJECT_SUMMARY.md` 原版 7 条说法与实测冲突（git 历史已清理、私钥位置、SwiftBar 插件路径、
+  「U 盘 node_health.sh」、引擎自动发现、磁盘阈值、bot 机柜状态），已按核验证据逐条订正。
+- **台账订正**：`USER-ACTIONS.md` #2 标记完成（bot 池 5/5）；`~/.localbrain-bot-expected-offline` 清空（bot-03 已恢复且实测可达）。
+- **并发提醒**：核验期间（15:53:54）有另一条会话提交 `04e0567`；本轮结论基于该 HEAD。
+
+---
+
+## 2026-10-20（历史基线）
+
 日期：2026-10-20。61候选工作包保持planned；资料包演示账本未导入正式系统。
 
 - 迁移完成：mbp原工程非密钥文件核对一致，原本地secret保留但不入Git；Debian ISO尺寸/散列与源一致。证据保存在本地迁移回执。

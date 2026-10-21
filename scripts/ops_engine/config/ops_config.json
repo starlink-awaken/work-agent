@@ -1,13 +1,13 @@
 {
     "engine": {
         "name": "localbrain-ops",
-        "version": "0.1.0",
+        "version": "0.2.0",
         "update_interval_sec": 300,
         "log_file": "/tmp/localbrain-engine.log",
         "alert_cooldown_sec": 600
     },
-    "database": {
-        "path": "~/localbrain-ops/data/ops.db"
+    "state": {
+        "dir": "~/.localbrain/ops"
     },
     "nodes": [
         {
@@ -48,11 +48,11 @@
         }
     ],
     "bots_fleet": [
-        {"ip": "192.168.77.21", "hostname": "bot-01", "role": "idle"},
-        {"ip": "192.168.77.22", "hostname": "bot-02", "role": "idle"},
-        {"ip": "192.168.77.23", "hostname": "bot-03", "role": "idle"},
-        {"ip": "192.168.77.24", "hostname": "bot-04", "role": "idle"},
-        {"ip": "192.168.77.25", "hostname": "bot-05", "role": "idle"}
+        {"ip": "192.168.77.21", "hostname": "bot-01", "type": "bot", "role": "idle", "cpu_cores": 4, "memory_gb": 16, "os_version": "Debian 13"},
+        {"ip": "192.168.77.22", "hostname": "bot-02", "type": "bot", "role": "idle", "cpu_cores": 4, "memory_gb": 16, "os_version": "Debian 13"},
+        {"ip": "192.168.77.23", "hostname": "bot-03", "type": "bot", "role": "idle", "cpu_cores": 4, "memory_gb": 16, "os_version": "Debian 13"},
+        {"ip": "192.168.77.24", "hostname": "bot-04", "type": "bot", "role": "idle", "cpu_cores": 4, "memory_gb": 16, "os_version": "Debian 13"},
+        {"ip": "192.168.77.25", "hostname": "bot-05", "type": "bot", "role": "idle", "cpu_cores": 4, "memory_gb": 16, "os_version": "Debian 13"}
     ],
     "monitoring_thresholds": {
         "ping_timeout_ms": 1000,

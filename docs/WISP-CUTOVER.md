@@ -47,9 +47,74 @@
 ## 2. 前置条件
 
 - [ ] §0 的 A 情形确认通过
+- [ ] **PVE 出向策略已定稿**（见 §2.1，**硬前置**）
 - [ ] 两台 VM 当前 `gw=192.168.77.2`（MBP NAT）→ 需改为 `gw=192.168.77.1`
 - [ ] MBP 临时 NAT 的撤销命令已就绪（见 §4）
 - [ ] `docs/VMBR1-MIGRATION-RUNBOOK.md` 已读过 —— **两者都改 `ipconfig0`，会互相覆盖**
+
+### 2.1 PVE 出向策略：为什么它是硬前置（2026-10-21 补）
+
+**原方案遗漏了这一项，会导致 §3 步骤 3 的验证必然失败。**
+
+`/etc/pve/firewall/101.fw` 当前为：
+
+```
+[OPTIONS]
+policy_in: DROP
+policy_out: DROP      ← 出向默认全封
+[RULES]
+IN ACCEPT ... （4 条 IN，无一条 OUT）
+```
+
+出向被封时，**VM 无论把网关指向 `192.168.77.2`（MBP NAT）还是 `192.168.77.1`（随身 WiFi）都出不了网** ——
+封的是 VM 自身的出向流量，与下一跳是谁无关。现状证据（2026-10-21 16:20 实测）：
+
+- VM101 `curl https://deb.debian.org/` → HTTP 000（超时）
+- 每日闭环 3/3 失败，`um870_monitor.sh` exit 1
+- `101.fw` mtime = `2026-10-21 00:20:17`（该次改动引入），`102.fw` 与 `cluster.fw` 未受影响
+
+**因此：出向策略必须与出口切换一起定稿，不能在切换之后再补。**
+另注：2026-10-21 已决定**暂缓**修复，等随身 WiFi 到货后与本节合并处理 ——
+因为出口网关一变，允许列表的目标准确值就变了（指向 `192.168.77.1` 还是保留 `.2`），
+先改后改都会改两遍。
+
+**两个方案（改 PVE 防火墙属红线，须逐项批准）：**
+
+| 方案 | 动作 | 适用 | 代价 |
+|---|---|---|---|
+| **A. 恢复默认** | `[OPTIONS]` 去掉 `policy_out: DROP` | 该行为**误配**（00:20 那次交互式会话误操作） | 出向不再受限，暴露面回到 10-20 之前 |
+| **B. 保留加固 + 补白名单** | 保留 `policy_out: DROP`，在 `[RULES]` 显式加 `OUT ACCEPT` | 该行为**有意加固** | 需逐条确定必要出向目标；白名单不全时任务仍会超时 |
+
+**新拓扑下的候选 OUT 规则（B 方案参考，需按实际任务出向目标核定）：**
+
+```
+# 出口网关与 DNS（新拓扑）
+OUT ACCEPT -destination 192.168.77.1 -p tcp -dport 80
+OUT ACCEPT -destination 192.168.77.1 -p tcp -dport 443
+OUT ACCEPT -destination 192.168.77.1 -p udp -dport 53
+OUT ACCEPT -destination 192.168.77.1 -p tcp -dport 53
+# 保留 MBP NAT 路径（仅当 VM 尚未切网关时）
+OUT ACCEPT -destination 192.168.77.2 -p tcp -dport 80
+OUT ACCEPT -destination 192.168.77.2 -p tcp -dport 443
+OUT ACCEPT -destination 192.168.77.2 -p udp -dport 53
+OUT ACCEPT -destination 192.168.77.2 -p tcp -dport 53
+```
+
+> ⚠️ 若 §3 步骤 3 已把 VM 网关改成 `192.168.77.1`，则**不应**再放行 `.2`；
+> 若 VM 仍走 MBP NAT，则**必须**放行 `.2`。
+> 两者只能留其一，否则等于没封。
+
+**执行前后都用脚本核验（只读）：**
+
+```bash
+bash scripts/wisp-preflight.sh    # 切换前：列全部前置项与阻断项
+bash scripts/wisp-verify.sh       # 切换后：确认出口真的收口
+```
+
+`wisp-preflight.sh` 已把 §2 的各项做成 PASS/WARN/FAIL 三态检查，
+含网关就位、网段冲突、双 VM 网关与出网、PVE 出向策略、MBP NAT 现状、备份与快照可用性。
+`wisp-verify.sh` 覆盖切换后的收口验证：双 VM 出网与网关、101/102 出向策略、
+MBP 转发已关与 pf 规则已撤、默认出口是否还经 `en10`（办公网）、巡检与当日闭环是否全绿。
 
 ---
 
