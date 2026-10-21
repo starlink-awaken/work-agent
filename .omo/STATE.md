@@ -1,5 +1,20 @@
 # 本轮状态
 
+## 2026-10-22（08:40 CST · 记忆体系密钥暴露面：复核 + 修四个静默零 + 台账订正）
+
+- **复核结论（已校正）**：mcode 自身活体面已清零（`v2/sessions` Tier1=0/Tier2=0；`v2/sqlite` Tier1=0），
+  但**活体的 agent 会话与配置面此前从未被真正扫过** —— 修好聚合面 bug 后实测：
+  `agent-sessions` **Tier1 995 处**（241,570 文件 / 38.1GB）、`agent-configs` 差集 **Tier1 65 处**（含活体配置）、
+  `local-state` 备份与隔离区 **Tier1 873 处**（9.64GB）→ **全机 Tier1 约 1,933 处**。
+- **四个静默零**（工具报「干净」但实际没扫 / 闸门没在判定）：① 文本模式扫二进制（上一会话已修）
+  ② 面路径指向单文件被 `os.walk` 跳过 ③ **逗号聚合面被 `os.path.exists(整串)` 整个跳过**（最严重：
+  `agent-sessions`/`agent-configs` 一次都没跑过）④ **登记表解析依赖 PyYAML**（只在 user site-packages，
+  CI 上失败 → Tier1 闸门结构上永不可能阻断还打印「✅ 零命中」）。四个全部已修。
+- **补面**：新增 `mavis-runtime-db`（快面）与 `local-state`（非快面，9.64GB）；面清单移除已不存在的 `~/.droid` 根。
+- **测试 11 → 19 例**，并改用自带检测器 mock（上一会话加进 CI 的那步本来必红 —— CI 机器没有 `~/local-ops/bin/secret-scan`）。
+- **未做**：未删备份、未脱敏活体、未轮换密钥、未 push、未开 PR —— 处置方式待用户拍板，
+  密钥轮换需在厂商后台操作，push/PR 按 `docs/GITHUB-MAINTENANCE.md` 须用户当次授权。
+
 ## 2026-10-21（16:50 CST · 四 Track 基建候选 + 温度采集候选离线审查）
 
 - 上一会话遗留两批未跟踪候选已逐件审查、修复、离线验证：lb-worker 服务与合规测试（实跑 6/6 OK）、
