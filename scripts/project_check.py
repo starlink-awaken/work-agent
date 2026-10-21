@@ -565,8 +565,8 @@ def check(root: Path, local_materials: bool = False) -> list[str]:
     except SyntaxError:
         errors.append('native fleet launcher: invalid Python 3.9 syntax')
     manifest = json.loads((root / 'materials/source-manifest.json').read_text())
-    if len(manifest['sources']) != 5:
-        errors.append('expected five original materials')
+    if len(manifest['sources']) != 6:
+        errors.append('expected six original materials')
     for item in manifest['sources']:
         if not re.fullmatch(r'[a-f0-9]{64}', item['sha256']):
             errors.append('invalid original source digest')

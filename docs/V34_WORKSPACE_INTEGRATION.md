@@ -464,7 +464,7 @@ PR1首审发现CI缺少tracked seed显式拒绝(P2)及新索引顶层旧时间(P
 | 隔离执行、浏览器与 VM | UM870 / 原生 Runtime | 先核实隔离和恢复，再接不可信负载 |
 | 材料及七字段回执 | reports/README.md | 原件保留；新回执引用旧证据，不覆盖或伪造历史 |
 
-原包路径：`work-agent/OMOStation-v3.4-GoalHarness-20261020`。包内 `.omo-harness` 已有 11:45:07 UTC 生成的 31 个任务包，均为 `HARNESS_PREPARED_AWAITING_AGENT`，不是本轮执行回执，也未验证为原生 claim。其签名和示例密钥不接入生产。保留这些原件，不重复 prepare 覆盖。
+原包路径：`materials/extracted/v3.4/OMOStation-v3.4-GoalHarness-20261020`。包内 `.omo-harness` 已有 11:45:07 UTC 生成的 31 个任务包，均为 `HARNESS_PREPARED_AWAITING_AGENT`，不是本轮执行回执，也未验证为原生 claim。其签名和示例密钥不接入生产。保留这些原件，不重复 prepare 覆盖。
 
 ## 本轮已执行与真实边界
 

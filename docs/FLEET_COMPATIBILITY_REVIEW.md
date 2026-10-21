@@ -1,7 +1,7 @@
 # 原生fleet调用者与legacy兼容审阅
 
 
-接续状态（2026-10-20）：本页保留原始活跃链审阅事实；[N3离线候选](../ops/native-fleet/n3/README.md)已完成三读者缺数/TTL/配对修正及独立复审，尚未部署。下面源码行号针对原基线，不代表候选行号；活跃链切换仍属N4。
+接续状态（2026-10-20）：本页保留原始活跃链审阅事实；[N3离线候选](../ops/native-fleet/n3/README.md)已完成三读者缺数/TTL/配对修正及独立复审，尚未部署。10月20日现场还确认SwiftBar进程在运行，但舰队插件未加载，两个C2 reasons sidecar缺失，详见[Studio/SwiftBar现场核验](2026-10-20-STUDIO-SWIFTBAR-STATUS.md)。下面源码行号针对原基线，不代表候选行号；活跃链切换仍属N4。
 日期：2026-10-19。范围：MBP `~/dotfiles` 基线 `f1e22939987ce92de585748f8b0349e1497fb455` 与其隔离目录 `~/dotfiles-ops-worktrees/fleet-hardening-20261019`，以及mini既有安装入口元数据。仅只读脚本结构、指定调用引用、用户cron相关行的安全元数据和文件摘要；未运行原生CLI、采集、通知、端口探测或控制API；未读取fleet端点配置、实际凭据、订阅或账户值。
 
 来源计划为主树 `docs/FLEET_CONVERGENCE_PLAN.md`，其N0→N4顺序仍成立。本文不是部署回执，不修改原报告或任何调用入口。
