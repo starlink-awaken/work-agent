@@ -1,0 +1,24 @@
+[Unit]
+Description=LocalBrain lb-task/0.1 Worker Daemon
+After=network.target network-online.target nfs-client.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/lb-worker
+ExecStart=/usr/bin/python3 /opt/lb-worker/app.py
+Restart=always
+RestartSec=5s
+
+# Resource Guards (cgroups)
+CPUQuota=150%
+MemoryMax=4G
+TasksMax=100
+
+# Environment
+Environment=LB_WORKER_PORT=8080
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target
