@@ -295,7 +295,7 @@ bot-05同理（选 bot-05/77.25）。
 | **NAS** | **小米 NAS `minasc74188`** @ 192.168.31.180（80/443 nginx1.24 + 5000 + 445，**无 SSH**）→ 不能直接作 rsync 备份目标 |
 | **HA 盒子** | **已停机** —— 192.168.31.5 全端口关闭、无 `_home-assistant._tcp` 广播，旧 URL 失效 |
 | **家庭网关** | **小米路由器** @ 192.168.31.1；家庭 LAN 17 台设备已全表识别（见报告 §3） |
-| **三条 agent 线** | 本仓库（UM870 运维）/ MBP 的 `com.omostation.*`（40+）/ studio 的 work-agent `ededb1300e66` —— **互不感知，状态割裂** |
+| **三条 agent 线** | 本仓库（UM870 运维，`origin/main`）/ omostation（`~/Workspace`）/ studio 的 work-agent `ededb1300e66` —— **2026-10-21 已定分工**（原状态：互不感知、状态割裂）：本仓库 = 舰队运维中枢（资产注册表 + 只读观测 + 证据回执）；omostation = **被治理对象**，正式任务状态仍由其 Broker 管理；studio = 部署目标 / 纯推理节点。共享契约见 `docs/DOC-LAYERS.md` §4.3 |
 
 **订正记录：** ROADMAP 原写「家庭调度 M4 mini：零：未盘点未部署 0%」「存储：NAS 未接入」「IoT/HA：未盘点」「云端：未盘点」——**四条均与实际不符**，已按实况改写。
 
@@ -311,3 +311,119 @@ bot-05同理（选 bot-05/77.25）。
 
 **2FA 需不需要人在单位：不需要。** PVE 的 TOTP 只能走 Web UI（`pveum user tfa` 只有 list/unlock/delete，API 索引无 tfa 写路径），但 MBP 常年在单位且连着实验网 → 在家经 Tailscale 隧道即可：
 `ssh -L 8006:192.168.77.10:8006 xiamingxing@100.68.80.44` → 浏览器开 `http://localhost:8006`
+
+---
+
+## 🔀 2026-10-21 三条 agent 线收敛 + 分支治理 + preseed 暴露收口
+
+**执行者：** Infrastructure Agent（MBP 本机） ｜ **授权：** 用户「按照你的建议，我给你授权」
+**范围：** 仓库治理与分支/本地服务面；未连接单位实验网现场，未触碰 `~/Workspace`（改用只读引用）。
+
+### A. 远端分支治理（已执行，SHA 留证）
+
+| 分支 | 处置 | 依据 |
+|---|---|---|
+| `feat/studio-maintenance-reviewed-20261021` (`a2d3ac4`) | **已删** | patch-id ≡ main `310d998`，已 squash 合入，纯冗余 |
+| `feat/unit-egress-reviewed-20261021` (`2fde917`) | **已删** | patch-id ≡ main `6c72666`，已 squash 合入，纯冗余 |
+| `feat/c2-active-ancestors` (`64a913d`) | **已删** | 相对 main 无独有文件，仅多 2 个含明文口令的 `preseed/*.seed`；其 launcher 演进 `64a913d` 已被 `.omo/plans/2026-10-20-native-fleet-c2-path-contract.md` 判定为共享集合过宽的**初始候选**，取代它的修订版 `6b23da6` 已在 main 上 |
+| `prep/omo-studio-20261019` (`a991efa`) | **保留** | main 的上游历史（`6b23da6` / `792f4f9` 的 SHA 可达性），且 CI 覆盖 `prep/**` |
+
+**删除后远端分支只剩：** `main` (`310d998`) + `prep/omo-studio-20261019`。
+
+### B. 历史明文口令披露登记（只记 SHA，不抄明文）
+
+> **[已验证]** `main` 历史提交 `561cac9` 与 `4d388a9` 曾把 `preseed/bot.seed`、`preseed/bot-02.seed` 提交入库，其中含**明文 root/user 口令**（预置口令；**其明文值与可推导的格式模式均不在本文件复述**，需查证请直接读上述两个提交对象）。
+> **现行处置：** 该组口令已于 2026-10-20 全量轮换作废（5 台 bot 各 24 位独立随机口令），**当前有效口令不在历史中**；不改写历史（私仓 + 改写不可逆 + 实际残余风险≈0）。
+> **本次订正上一轮的表述：** 上一轮称「明文口令全仓零残留」——那只覆盖**工作树**；**git 历史仍可检出**。
+> **实测边界：** 删除分支**不能**消除暴露面 —— `git fetch origin 64a913d` 在删分支后**仍然成功**（GitHub 允许按 SHA 拉取未引用对象，至 GC 前有效）。安全前提是**口令已作废**，不是分支已删。
+
+### C. preseed-http 暴露收口（P0，**本轮新发现**）
+
+> **[已验证]** `com.localbrain.preseed-http` 以 `--bind 0.0.0.0` 提供 `preseed/` 目录下载，其中含 5 个 `.seed` 与 822MB Debian ISO。实测**四个接口全部可达**：127.0.0.1 / 家庭办公网 192.168.17.248 / 单位实验网 192.168.77.2 / **Tailscale tailnet 100.68.80.44**，且 HTTP 根路径直接给出**目录列表**。
+> **[已验证]** 逐文件哈希比对：5 个 `.seed` 内的 root 口令与 `.secrets/bot-passwords.txt` 当前 5 条口令**全部不匹配** → 暴露的是**已作废**的旧预置口令，**当前有效口令未泄露**。
+> **[已验证]** 但风险为**时间敏感**：bot-04/05 装机后，`.seed` 内的预置口令若重新生效，即构成真实凭据暴露。
+
+**已执行的收紧**（新增 `scripts/preseed-http-bind.sh`，幂等 + 自动备份 + 自动回滚 + 自验证）：
+
+```text
+bind 0.0.0.0 → 192.168.77.2
+VERIFY OK: 127.0.0.1:8088     → down (http 000)
+VERIFY OK: 192.168.77.2:8088  → up   (http 200)   ← bot 装机路径保持可用
+VERIFY OK: 100.68.80.44:8088  → down (http 000)   ← tailnet 已断
+VERIFY OK: 192.168.17.248:8088→ down (http 000)   ← 办公网已断
+```
+
+- 备份：`~/.local/state/preseed-http-bind/com.localbrain.preseed-http.plist.<stamp>.bak`（0600）
+- 回滚：`bash scripts/preseed-http-bind.sh --rollback`
+- 过程中的两个真 bug（已修）：① `launchctl bootout` 异步、旧进程未退 → 新进程端口占用启动失败（加入「等端口释放 15s」+「等服务就绪 15s」）；② 验证期望值把 127.0.0.1 误判为应可达（绑定单位接口后 loopback 理应不可达）。
+
+### D. 收敛载体落地（本仓内）
+
+| 产物 | 动作 | 验证 |
+|---|---|---|
+| `config/assets.json` | 顶层新增 `coverage` 段，显式声明单位实验网（`work_lab`）**不纳入本表观测与采集**；um870/vm101/vm102 的 `role` 补「本表不裁决单位域可达性」，`reachability` 保持 `UNKNOWN` | `python3 scripts/fleet_observe.py --check-registry` → `REGISTRY_OK: 23 assets; no connections made` |
+| `config/ports.json` | 新建跨线端口索引（12 条），逐条给同名异服消歧结论 | JSON 合法；`project_check.py` 全绿 |
+| `docs/DOC-LAYERS.md` | 新增 §4「跨线资产与两域 SSOT 边界」：两域不自动同步、单位域事实由单位域自身回执裁决 | — |
+| `docs/ALERT-ROUTING.md` | 新建告警出口统一契约：cockpit 作唯一看板，①③ 作事件生产者，**文件契约不是服务**（不新建 dispatcher） | — |
+| `docs/ROADMAP.md` | 家庭调度 55% → **70%**；主控选型定案 | — |
+
+### E. 决策与边界
+
+- **家庭主控 = M4 mini，Mac Studio 定位纯推理节点**：mini 已跑 magpie / cockpit-mcp / aetherforge 网关 / ollama / omlx-embed 并提供 Tailscale exit node；studio 已被 `config/studio.json` 标 `gateway_policy: "AetherForge only"` + `cloud_fallback: disabled`，改其做主控需动已审合同。
+- **端口索引不并入 omostation 注册表**：`~/Workspace/protocols/port-registry.yaml` 治理域是 eCOS 体系自身；实验室与家庭端口不属于该域。改为本仓 `config/ports.json` 覆盖全部 fleet 资产，对 omostation 注册表**只读引用 + 消歧**。原计划的跨仓写入已取消（`~/Workspace` 工作区为只读，其 AGENTS.md §0 强制 worktree 隔离）。
+- **本仓不另建 dispatcher / 生产任务库 / 模型网关**（承接根 `AGENTS.md` 工程边界）；正式 OMO 任务状态仍由 `~/Workspace` 的 Broker 管理。
+
+### F. 本轮终检
+
+```text
+python3 scripts/project_check.py          → PROJECT_CHECK_PASSED: 61 candidate tasks, DAG, sources, documents, shell syntax
+python3 -B -m unittest discover -s tests -p test_unit_egress_guard.py   → Ran 61 tests OK
+python3 -B -m unittest discover -s tests -p test_studio_maintenance.py  → Ran 28 tests OK
+scripts/fleet_observe.py --check-registry  → REGISTRY_OK: 23 assets; no connections made
+bash -n scripts/*.sh                      → 全部 PASS
+```
+
+---
+
+## 🔴 2026-10-21 附带发现：VM101 出网被 PVE 防火墙全封（根因已定位，待批准修复）
+
+> **本条不是本轮收敛改动引起的**，是巡检修复后第一次真正暴露出来的**独立生产故障**。它在 2026-10-21 08:00 的每日任务中造成 3/3 失败。
+
+### 现象与证据
+
+| 观测 | 结果 |
+|---|---|
+| 巡检 | `issues=[ daily-jobs-failed:3/3(2026-10-21);] daily=2026-10-21 0/3 ok w101{tot=2 ok=0 fail=2 rej=0} w102{tot=1 ok=0 fail=1 rej=0}` → exit 1 |
+| 三份结果 JSON | 全部 `status: failed`，错误均为**出网超时**：`page.goto: net::ERR_TIMED_OUT at https://quotes.toscrape.com/`、`timeout`、`timeout` |
+| VM101 连通性 | ARP 正常（192.168.77.2 `REACHABLE`）但 **ICMP/TCP 出向全 FAIL**（连同网段的 .10 PVE 也 FAIL） |
+| VM101 自身 | iptables filter/nat 策略全 `ACCEPT`；uptime 仅 17:47（10-20 下午重启） |
+| MBP 自身出网 | 正常（`quotes.toscrape.com → HTTP 200`，走 en10 → 192.168.17.254） |
+| **PVE `/etc/pve/firewall/101.fw`** | **`policy_out: DROP`**，而 `[RULES]` 中**只有 4 条 IN 规则、没有一条 OUT 规则** → VM101 出向被全封 |
+| `102.fw` | 无 `[OPTIONS]` → **不受影响**（只有 101 被封） |
+| 改动时间 | `101.fw` mtime = **2026-10-21 00:20:17**（`cluster.fw` 10-19 17:35、`102.fw` 10-19 10:26，均未动） |
+| 改动来源 | PVE 日志：`Oct 21 00:19:56 sshd-session[157584]: Accepted publickey for root from 192.168.77.2` → **从 MBP 发起**，21 秒后落盘 |
+| 密钥指纹 | 该会话使用 **`SHA256:xJJvohciNgadBRqo1akA0zewqPnH5h+6yUGg0Lu2UI0` = `local-brain-um870`（`~/.ssh/id_ed25519_um870`）** —— 本线专用运维密钥，非外部入侵 |
+| 触发方式 | MBP 上无 00:19 的 cron/LaunchAgent（`com.localbrain.*` 为 08:00/09:00/09:30；crontab 全为 omostation 的 03:00–07:00 任务）→ **是一次交互式会话** |
+
+**时间线自洽：** 10-20 08:00 每日任务 3/3 成功（policy_out 生效前）→ 10-20 下午 VM101 重启 → **10-21 00:20 改 `101.fw` 加 `policy_out: DROP`** → 10-21 08:00 每日任务 3/3 全失败。
+
+**两条独立证据互相印证：**
+1. 巡检「只把 `succeeded` 算通过、其余计入失败」+「读 `~/Results/localbrain/<日期>/*.json`」的修复，让这次失败**第一次没有静默**（此前 `daily_jobs.sh` 恒 exit 0，本故障会完全不可见）。
+2. 但**告警只到 macOS 本地通知**（`.secrets/push-url` 至今未配置），所以故障从 00:20 存在到 08:00 任务跑完才被看见，中间约 7.7 小时无人知晓。
+
+### 与三条线收敛的直接关系
+
+**这是「三线已经互相影响」的实证。** 用**本线专用密钥**从 MBP 发起、改的是**本线负责的 PVE 实验网**，结果把**本线的 VM 执行面**封死；另一条线（omostation 的 orca 编排线在 MBP 上活跃运行，见 `~/.bash_history` 大量 `orca orchestration send` 记录）是否有份、或是否为用户在另一会话中的人工操作，**待用户确认**。无论来源如何，都印证了收敛的必要性：三条线对同一批资产的操作**没有统一的变更登记与准入闸门**。
+
+### 修复方案（**改 PVE 防火墙属红线，待用户逐项批准**）
+
+| 方案 | 动作 | 代价 | 适用 |
+|---|---|---|---|
+| **A. 恢复现状** | `101.fw` 的 `[OPTIONS]` 去掉 `policy_out: DROP`（回到默认 ACCEPT） | 恢复 10-20 之前的行为；出网仍经 MBP 临时 NAT（NETWORK_SECURITY.md 的单独批准例外） | `policy_out: DROP` 属**误配**时 |
+| **B. 保留封禁 + 补白名单** | 保留 `policy_out: DROP`，在 `[RULES]` 显式加 `OUT ACCEPT`（到 MBP NAT 路径 + DNS 53/udp+tcp） | 更贴近目标架构；但需逐条确定必要出向目标 | `policy_out: DROP` 属**有意加固**时 |
+
+**执行前必做：** `cp /etc/pve/firewall/101.fw /etc/pve/firewall/101.fw.bak-<stamp>`（PVE 防火墙文件由 pmxcfs 管理，备份须在同目录外或用 `cp -a` 保留属性）。
+**回滚：** 还原备份 → `pve-firewall reload`（或 `pvesh set /cluster/firewall/options`）。
+**验证：** VM101 → `ping 192.168.77.2` 通、VM101 → `curl https://quotes.toscrape.com` 得 200、重跑 `scripts/daily_jobs.sh` 得 `3/3 ok`、巡检 exit 0。
+
+> 本轮**未执行**该修复：改 PVE 防火墙是仓库明文红线（「PVE 防火墙批量清空」「防火墙变更」需逐项批准），且 `policy_out: DROP` 是有意加固还是误配尚未澄清——选错方案会把一次误配修成一次放行。已在 `tasks/USER-ACTIONS.md` 登记为待批准项。

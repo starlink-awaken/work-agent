@@ -7,6 +7,7 @@
 - [ ] **1. 确认带网口随身 WiFi 型号与 LAN 地址能力**（见 #9b）：2026-10-20 用户已改选「随身 WiFi + 交换机」，360 P1 降为备选。独立出口、撤 MBP 临时 NAT 与 WISP 切换按 `docs/WISP-CUTOVER.md` 核准窗口、影响和回退后执行。
 - [ ] **2. bot-04/05 接线与装机窗口**：保留单位实验网的腾达交换机口 4–8 接线来源，先核实端口与目标设备，不把历史接线建议作为家庭接线指令；其余已登记节点不重复要求盘点。
   > **进度：** bot-01/02/03 已装上线（77.21/22/23）；**仅剩 bot-04(77.24) / bot-05(77.25) 待接**
+  > ⚠️ **2026-10-21 变更（已执行，见 `tasks/PROGRESS.md` §C）：** preseed 预置文件 HTTP 服务已从 `--bind 0.0.0.0` 收紧到 **192.168.77.2**（单位实验网接口），tailnet / 家庭办公网 / loopback 均已断开（实测 000）。**装机必须从单位实验网内的机器下载预置文件**；若装机改在别处进行，需先 `bash scripts/preseed-http-bind.sh --rollback` 临时放开，装完再收紧。
 - [ ] **3. 手机推送配置（Bark）**：2026-10-20 核实 `.secrets/push-url` 未配置；当时巡检告警、每日简报及备份告警只覆盖 macOS 本地通知，手机推送尚无成功回执。
   > `scripts/push_alert.sh` 当前采用 `URL/标题/内容` 的 Bark 格式；ServerChan 的 `?title=&desp=` 不能直接替换。先明确通知对象、目的、频率和发送授权，再由本人在本机安全录入 `.secrets/push-url`（权限 600）；不要求在聊天或报告中提供推送凭据。本次合流不发送测试消息。
 
@@ -39,12 +40,20 @@
 
 ## 🟠 需要你批准的动作（Agent 已备好方案，等你点头）
 
+- [ ] **14. VM101 出网被 PVE 防火墙全封 —— 修复方案二选一**（**P0，2026-10-21 新发现**，根因已定位，详见 `tasks/PROGRESS.md` 末节）
+  > **现象：** 今日 08:00 每日任务 3/3 全失败，三个错误都是出网超时。根因是 PVE 的 `/etc/pve/firewall/101.fw` 里有 **`policy_out: DROP`** 而 `[RULES]` 中**一条 OUT 规则都没有** → VM101（77.11）出向流量被全封（ARP 正常、入向 SSH 正常、出向 ICMP/TCP 全断）。`102.fw` 未受影响。
+  > **改动来源：** 该文件 mtime = **2026-10-21 00:20:17**；PVE 日志显示 **00:19:56 有一次从 MBP(192.168.77.2) 发起的公钥 SSH 登录**，用的正是本线密钥 `local-brain-um870`。MBP 上**没有** 00:19 的定时任务 → 是一次交互式会话。**是不是你或另一条线在那个时间点做的？请确认** —— 这直接决定选哪个方案。
+  > **方案 A（若 `policy_out: DROP` 是误配）：** 去掉 `101.fw` `[OPTIONS]` 里的 `policy_out: DROP`，恢复 10-20 之前的行为。
+  > **方案 B（若是有意加固）：** 保留 `policy_out: DROP`，在 `[RULES]` 显式补 `OUT ACCEPT`（到 MBP NAT 路径 + DNS 53）。
+  > **两个方案的回滚与验证相同：** 先 `cp -a /etc/pve/firewall/101.fw /root/101.fw.bak-<stamp>` → 改 → `pve-firewall reload` → 验证 VM101 `ping 192.168.77.2` 通、`curl https://quotes.toscrape.com` 得 200、重跑 `scripts/daily_jobs.sh` 得 3/3 ok、巡检 exit 0 → 回滚则还原备份再 reload。
+  > ⚠️ 改 PVE 防火墙是仓库明文红线，**未获你逐项批准前我不执行**。另外：本故障暴露了「巡检能发现但告警只到本机通知」的问题（`.secrets/push-url` 未配置，故障从 00:20 潜伏到 08:00），与 #3 的 Bark 配置是同一件事的两面。
 - [ ] **11. vmbr1 沙盒网迁移**（把两台执行 VM 从管理网挪到隔离沙盒网）—— 步骤已写完：`docs/VMBR1-MIGRATION-RUNBOOK.md`
   > 动 `/etc/network/interfaces`、PVE 防火墙、VM 网卡与地址，属 **R3 高风险**，按 `docs/06-SECURITY-APPROVAL.md` 必须逐项批准。
   > 三个阻断项已查明（详见 runbook §2）：ipset 写死旧 IP / VM 级 .fw 放行源 / **MBP 缺静态路由导致流量走单位办公网网关**。
   > ⏸ 与出口切换的合并方案**待出口设备定下来再定**（见 #9b）—— 原计划的 360 P1 可能不用了
 - [x] **12. git 历史改写** → **2026-10-20 决策：不做。** 理由：①仓库是私有的 ②泄露的那条口令**已轮换作废**（连同 5 台共用的那个），即便从历史里翻出来也无法认证任何机器 ③`origin/main` 当前版本已无明文 ④改写要 `git filter-repo` 动全部 SHA + force push，不可逆且可能影响你其他克隆
-  > 残留风险评估 ≈ 0。留档即可，无需再动。
+  > **2026-10-21 实测订正（结论不变，理由更准）：** ①历史提交 `561cac9` / `4d388a9` **确实含明文预置口令**（上一轮「零残留」只覆盖工作树，git 历史仍可检出）；②**删除远端分支不能消除暴露**——删分支后 `git fetch origin 64a913d` **仍然成功**（GitHub 允许按 SHA 拉取未引用对象，至 GC 前有效），本次已删除的 3 个分支即属此类；③安全前提因此是「**口令已作废**」而非「分支已删」或「历史干净」，该前提成立（5 台 bot 已各自 24 位独立随机口令，5 个 `.seed` 内的旧口令哈希与当前口令**逐条不匹配**）。
+  > **残留风险：低但非零** —— 暴露的是已作废口令；唯一实际危害是旧口令格式可被猜测并复用于**未来新装机**的设备，故 `.seed` 必须在装机后作废或重写。留档即可，无需再动。
 
 ## 🟢 家庭侧盘点（2026-10-20 已由 Agent 只读完成，见 `reports/HOME-INVENTORY-20261020.md`）
 
@@ -56,9 +65,13 @@
 
 **仍需你回答：**
 - [ ] **9b. 随身 WiFi 的型号** —— 台账记「无 RJ45 LAN」，你说「带网口的」，两者矛盾；出口方案（`docs/WISP-CUTOVER.md`）取决于此
-- [ ] **9c. 三条 agent 线要不要收敛** —— 本仓库（UM870 运维）/ MBP 的 `com.omostation.*`（40+）/ studio 的 work-agent `ededb1300e66`，目前各干各的、互不感知
-- [ ] **9d. 家庭主控选谁** —— M4 mini(24G) 还是 Mac Studio(M5 Max/64G)？后者已有 work-agent 基础设施
+- [x] **9c. 三条 agent 线要不要收敛** → ✅ **2026-10-21 已定并落地**（本仓库 / omostation / studio work-agent）：
+  > **不合并代码，收敛到「一个中枢 + 一份事实 + 三个契约」。** 本仓库 = 舰队运维中枢（资产注册表 `config/assets.json` + 跨线端口索引 `config/ports.json` + 只读观测 + 证据回执）；omostation = **被治理对象**，正式任务状态仍由其 Broker 管理；studio = 部署目标 / 纯推理节点。共享契约与两域 SSOT 边界见 `docs/DOC-LAYERS.md` §4，告警出口见 `docs/ALERT-ROUTING.md`。
+- [x] **9d. 家庭主控选谁** → ✅ **2026-10-21 定案：M4 mini 做主控，Mac Studio 定位纯推理节点。**
+  > 理由：mini 已在跑 magpie / cockpit-mcp / aetherforge 网关 / ollama / omlx-embed，并提供 Tailscale exit node；studio 已被 `config/studio.json` 标 `gateway_policy: "AetherForge only"` + `cloud_fallback: disabled`，改它做主控需动已审合同。
 - [ ] **9e. NAS 到底是小米 NAS 还是 `SMARTSTORAGE`？** 台账里两者是不同资产
+- [ ] **13. 家庭侧对外监听的服务是否收紧绑定**（本轮新增，低优先，不紧急）：2026-10-20 盘点与 2026-10-21 实测显示，mini / studio 上的 **magpie `:3425` / `:3430`** 与 **LM Studio `:1234`** 绑在 `*`（全接口）上，即**同一家庭网内任何设备都能调用**。家庭网内可接受；若将来开放到 tailnet 或单位侧需重新评估。
+  > 现状登记在 `config/ports.json`（magpie / lm-studio 两条）。收紧动作与 preseed-http 同型（改 launchd plist 的 bind + 验证 + 可回滚），但**需要你确认对外调用方**（是否有其他设备在调 mini 的 magpie 或 LM Studio），否则收紧会打断在用链路。
 
 ## 🟢 云端盘点（有账号就能查）
 

@@ -7,7 +7,7 @@
 | 域 | 愿景角色 | 现状 | 完成度 | 下一milestone |
 |---|---|---|---|---|
 | **单位实验网** (UM870) | 重型隔离执行：代码 VM + 浏览器 VM | PVE 9.2 + 双 VM + worker 闭环 + 全套安全(防火墙/密钥/Token)+ 双机每日调度 | **80%** | vmbr1 迁移（**不可信负载前必须**）；2FA |
-| **家庭调度** (M4 mini / Mac Studio) | 主控制面：身份/任务状态/审批/模型路由 | **已盘点且已在运行**（2026-10-20）：M4 mini = M4 Pro/24G，跑 magpie + cockpit-mcp + aetherforge 网关 + ollama(4 模型) + omlx-embed；**Mac Studio = M5 Max/64G，已部署另一套 work-agent**（releases/ededb1300e66，studio health/snapshot/proxy/omlx） | **55%** | 三条 agent 线（本仓库 / omostation / studio-work-agent）分工收敛；主控选型定案 |
+| **家庭调度** (M4 mini / Mac Studio) | 主控制面：身份/任务状态/审批/模型路由 | **已盘点且已在运行**（2026-10-20）：M4 mini = M4 Pro/24G，跑 magpie + cockpit-mcp + aetherforge 网关 + ollama(4 模型) + omlx-embed，并提供 Tailscale exit node；**Mac Studio = M5 Max/64G，已部署另一套 work-agent**（releases/ededb1300e66，studio health/snapshot/proxy/omlx） | **70%** | 三条 agent 线分工已收敛（2026-10-21）：**主控 = M4 mini，Mac Studio 定位纯推理节点**；待办转为统一告警出口与端口注册表消歧 |
 | **推理面** (MBP / 家庭算力) | 主模型服务 | **算力主要在家庭侧**：studio M5 Max/64G + mini M4 Pro/24G(ollama 4 模型 + omlx-embed + LM Studio)；MBP 另有 omlx:8000 + ollama + LM Studio | ~70% | 模型路由与任务面打通；studio↔单位侧算力调度边界待定 |
 | **Bot 池** (5×Intel mini) | 轻量执行×5（监测/采集/预处理/测试/冷备） | **3/5 已装上线**：bot-01/02/03（77.21/22/23，Debian 13，仅密钥 SSH，纳入 TCP:22 存活巡检）；bot-03 已验证 U 盘 v2.1 全自动装机 | 60% | bot-04/05 装机（77.24/77.25）+ 角色分配 |
 | **IoT/HA** (独立盒子) | 白名单家庭自动化 | **HA 盒子已停机**（192.168.31.5 全端口关闭，无 mDNS 广播）；网内 IoT 实为美的设备、小爱传感器、小米音箱等 | 10% | 确认 HA 是否复启；补 IoT 清单 |
