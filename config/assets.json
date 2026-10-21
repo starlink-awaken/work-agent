@@ -80,9 +80,9 @@
         "memory_gib": 64,
         "cpu_count": 18,
         "os": "macOS 27.0",
-        "root_available_gib": 812
+        "root_available_gib": 809
       },
-      "observed_at": "2026-10-19T14:26:09Z",
+      "observed_at": "2026-10-20T11:18:53Z",
       "reachability": "SSH_VERIFIED",
       "control": "UNKNOWN",
       "billing": "UNKNOWN",

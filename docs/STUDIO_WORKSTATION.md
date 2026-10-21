@@ -60,3 +60,7 @@ python3 ~/Project/work-agent/ops/studio/configure-workstation.py --apply
 - 微信、腾讯会议、ChatGPT、Claude、Cursor、GitHub等账户由用户在各App登录；不以软件安装证明账户已登录。
 - 原生隐私授权不能由SSH预先授予；Rectangle的窗口控制和会议设备使用须实际授权后验证。
 - macOS重启更新、FileVault冷启动、整机/异地恢复仍按[交付记录](2026-10-19-DELIVERY.md)单列，不影响本轮软件基线交付。
+
+## 2026-10-20现场复核
+
+最新的设备、应用、服务与模型目录状态集中记录在[Studio/SwiftBar现场核验](2026-10-20-STUDIO-SWIFTBAR-STATUS.md)。Studio 当前仍由 oMLX 提供仅 loopback 的物理后端；LM Studio、Cursor、iTerm、VS Code 和 Claude 均已核对，SwiftBar 则运行在 MBP。Claude 已更新到 Brewfile 当前版本。模型目录 API 本次返回41项，但名称与时间记录在本地忽略文件中，避免把易变目录当成稳定配置。

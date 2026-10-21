@@ -6,7 +6,7 @@
     "model": "Mac17,14",
     "chip": "Apple M5 Max",
     "memory_gb": 64,
-    "observed_at": "2026-10-19"
+    "observed_at": "2026-10-20"
   },
   "ssh_destination_env": "WORK_AGENT_STUDIO_SSH",
   "backend_bind": "127.0.0.1",

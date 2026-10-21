@@ -1,6 +1,6 @@
 # C2方案C：文件路径访问与保护视图修订
 
-状态：LAUNCHER_SOURCE_REVIEWED / INSTALL_CONTRACT_PENDING / NOT_DEPLOYABLE。用户已要求继续方案C；本计划承接[Task2B](2026-10-20-native-fleet-c2-launch.md)，不另建正式任务队列。
+状态：LAUNCHER_SOURCE_REVIEWED / INSTALL_DATA_IMPLEMENTATION / NOT_DEPLOYABLE。用户已要求继续方案C；本计划承接[Task2B](2026-10-20-native-fleet-c2-launch.md)，不另建正式任务队列。
 
 ## 事实与当前缺口
 
@@ -42,6 +42,30 @@
 - [ ] 修改request/baseline/receipt的保护视图版本与解释，使原始观察、共享祖先投影、严格目录及命名对象集合可以独立核对；精确字段和schema版本在实现前冻结。
 - [ ] installer所有新建和发布操作使用对应目录锚点，保持排他创建、完整artifacts、原子不覆盖发布和COMMIT_OUTCOME_UNKNOWN协议；失败保留新材料，不清理或复用路径。
 - [ ] 独立readback用独立实现核同一版本保护视图、新树完整集合/权限/pins、模式日志与19字段回执的继承或显式升级。原installer的49项发布/失败测试与新增读取约束一起验收。
+
+#### C3设计复审与当前实施范围
+
+一次独立静态审查发现四项Important：必需审计材料缺传输通道、旧来源与差异集合不闭合、安装准入拒绝规则与reader当前漂移分类冲突、attempt及reader输入未定义。修订在设计层补齐四项及三项Minor，定点复审允许受限T1a实施；真实来源与平台、运行行为尚未验收，生产安装合同未冻结。
+
+当前采用的候选接口如下。表中省略`work-agent.native-fleet-c2-`前缀，数量仅帮助审查；实际准入仍逐字段、集合和摘要关系核对。
+
+| 接口 | 版本 / exact字段数 | 语义边界 |
+|---|---|---|
+| install-request / install-bundle | v3 / 12；v3 / 8 | bundle新增materials exact4，承载retained inventory、legacy extract、approval及能力证据原字节；canonical与原字节摘要分别核对 |
+| protection-scope / preflight / observation / protected-view | v1 / 10；v3 / 9；v1 / 7；v2 / 7 | raw完整八字段/names保留；精确H/S共享、其他严格、三父目录单孩子增量；首写前父目录仍核完整stamp |
+| baseline-reconciliation / retained-inventory / legacy-extract / reconciliation-approval | v2 / 10；v2 / 7；v1 / 7；v1 / 6 | 本机adapter与root负责逐原件提取和批准，remote/reader独立核冻结派生物，不声称读过未传输原件 |
+| fd-capabilities / capability-evidence | v2 / 9；v1 / 6 | 必需能力全部true，双Python覆盖三个父目录的唯一文件系统集合；Mini合成证据不替代MBP |
+| stage | v3 / 20 | 显式升级旧19字段动态回执，新增protection；launcher18/static15/inputs12保持原接口 |
+| attempt / transport-summary / install-envelope | v1 / 14；v1 / 8；v1 / 3 | 传输前排他保存一次性marker，明确失败与UNKNOWN；程序body摘要不含已审driver注入的数据前缀 |
+| readback-config / readback-input / current-observation / readback-result | v3 / 12；v1 / 7；v1 / 8；v3 / 12 | 独立Git来源与一次attempt绑定；当前Fact union可记录确定漂移，不放宽安装准入；读取不确定保持UNKNOWN |
+
+首批T1a-1已在独立worktree开始实现严格JSON、scope、安装raw observation、保护投影和首写前/写后比较；当前未有实现验收结果。后续继续材料与跨pin校验、T1b逐原件adapter对账、T1c交接、T2安装器、T3独立reader及T4完整验收。空新增/零差异的静态样例不覆盖非空子树、absent派生、NOT_CAPTURED或实际reader状态行为；这些项目需在各自实现中验证。旧49项、launcher27组及Mini API结果不重复计为本批通过。
+
+T1a-1首轮候选源码SHA为`7f38b0b0a4feec0c1fe07354e2fc828c928fca075935da8d30ac9d110b9aad52`，双Python各19项测试通过；独立审查仍发现1I/2M：根路径整树声明未核全部后代、targets上下文缺字节上限、子树覆盖目标父目录时拒绝合法AFTER。原候选未获验收，三项在全新私有候选中修复，原代码/测试/失败输出保留。独审报告SHA为`4700680932c50d21be8b0dc25cf755bad9e3b8e7fa7510daeaefa0623ab596cf`；测试全绿没有覆盖这三项，不能据此跳过修复复审。
+
+absent的两个域保持分明：安装raw与protected-view的Object仍为`{exists:false}`；T1b对账事实原子才按`exists=false`派生`OBJECT.type=absent`，不向原始Object增造字段。该作用域解释经独立审阅者核对原条款，尚不代表T1b派生已实现。
+
+固定设计输入为ignored的`c2-c3-contract-design-20261020/REPORT.md`与`c2-c3-contract-v2-20261020/REPORT.md`，原字节SHA分别为`45ba6ade41b11983852cfa3a62cad4d01509709bfc944b139c45fd26c9fc9606`、`ae8aa1b1c8008cd9a3c6d398106af8c402d81db7e8a1e023f53919e07e39d076`；前缀为`.superpowers/sdd/`。独立复审`c2-c3-contract-review-20261020/REVIEW-V2.md`的SHA为`6bda5a7ddfed34c16f9263873c59d713504b405c35fa4c96d3964c4d6b742e30`。这些是本批设计来源，未改变任何真实基线、安装目录或正式任务状态。
 
 ### C4 冻结与一次非活跃交付
 
