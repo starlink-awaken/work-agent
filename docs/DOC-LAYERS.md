@@ -93,7 +93,7 @@ shasum -a 256 -c SHA256SUMS.txt
 | 域 | SSOT | 巡检/回执 | 写回方式 |
 |---|---|---|---|
 | 家庭 + 云端 | `config/assets.json` | `scripts/fleet_observe.py`、`scripts/ops_digest.py` | 只读采集，人工裁决后登记 |
-| 单位实验网 | `reports/UM870_AUDIT.md` + `tasks/PROGRESS.md` | `scripts/um870_monitor.sh`、`scripts/daily_jobs.sh` | 实机回执写入总账 |
+| 单位实验网 | `reports/UM870_AUDIT.md` + `tasks/PROGRESS.md` | `scripts/um870_monitor.sh`、`scripts/daily_jobs.sh`、`scripts/ops_engine/`（只读资源与可达性观测） | 实机回执写入总账 |
 
 **两域不做自动同步。** 单位域事实要进入共享注册表，必须先经单位域自己的回执裁决，再由人工登记（保留 `observed_at` 与来源）；反向亦然。任何一侧发现另一侧的表述与自己的回执冲突，**以该域自己的 L1 总账为准**，并把对方登记为待更新。
 
@@ -104,11 +104,35 @@ shasum -a 256 -c SHA256SUMS.txt
 | 资产注册表 | `config/assets.json` | 23 项资产 + 覆盖边界声明 | ✅ 已生效（2026-10-21 补 `coverage` 段） |
 | 跨线端口索引 | `config/ports.json` | fleet 资产端口 + 同名异服消歧 | ✅ 已生效（2026-10-21 新建） |
 | omostation 端口注册表 | `~/Workspace/protocols/port-registry.yaml` | eCOS 体系自身端口 | ⚠️ 只读引用（`reference-only`）；实验室与家庭端口**不写进**其域内声明 |
-| 健康/巡检契约 | `scripts/um870_monitor.sh`、`ops/studio/health.py`、`scripts/fleet_observe.py` | `/health`、`/metrics`、只读采集 | ✅ 各自可用，未接入统一看板 |
+| 健康/巡检契约 | `scripts/um870_monitor.sh`、`scripts/ops_engine/`、`ops/studio/health.py`、`scripts/fleet_observe.py` | `/health`、`/metrics`、只读采集 | ✅ 各自可用，未接入统一看板 |
 
 **为什么端口索引不并入 omostation 注册表**：`port-registry.yaml` 的治理域是 eCOS 体系自身（cockpit / aetherforge / omo / kairon / runtime）。单位实验网与家庭节点的端口不属于该域；把它们写进去会污染 omostation 的域边界，而 omostation 自身对 `~/Project/` 与实验网**完全没有引用**。因此改为：本仓维护 `config/ports.json` 覆盖全部 fleet 资产，对 omostation 注册表只做**只读引用 + 消歧结论**。两者重叠项（8000 / 8088 / 9290 / 9222 等）按**服务名 + 主机**分别消歧，不按端口号互推。
 
 本仓**不另建 dispatcher、生产任务库或模型网关**（见根 `AGENTS.md` 工程边界）；正式 OMO 任务状态仍由 `~/Workspace` 的 Broker 管理。本仓只做运维事实、只读观测与证据回执。
+
+### 4.4 Ops Engine 的节点清单归属（2026-10-21 补，防误并表）
+
+`scripts/ops_engine/` 是单位域的**第四个只读观测面**（launchd 常驻，5 分钟一周期），
+其节点清单在 **`scripts/ops_engine/config/ops_config.json`**（8 项：UM870 / 两台执行 VM / 5 台 bot）。
+
+**它与 `config/assets.json` 是两个域的清单，不应合并：**
+
+| | `config/assets.json` | `scripts/ops_engine/config/ops_config.json` |
+|---|---|---|
+| 覆盖域 | `home` + `cloud` | `work_lab`（单位实验网） |
+| 性质 | 资产登记 + 观测授权边界 | 只读采集目标清单 |
+| 单位域三项 | **登记而不观测**（`collection_policy: skip_pending_authorization`） | 实际采集（已获单位域授权） |
+| 冲突裁决 | `reports/UM870_AUDIT.md` + `tasks/PROGRESS.md` | 同左 |
+
+**若有人提议"把两边的节点列表统一成一张表"，先读 §4.1 的 `out_of_scope_note`：**
+那会把单位域塞进家庭域的观测管道，使授权边界在一个文件里变得模糊 ——
+登记不等于采集授权。引擎的清单是**采集目标**，不是资产权威。
+
+引擎的三个实现约束（详见 `scripts/ops_engine/README.md`）：
+必须用系统 `/usr/bin/python3`（macOS 本地网络隐私按代码签名归属）、
+plist 的 PATH 必须含 `/sbin` 与 `/usr/sbin`（`ping`/`nc` 所在目录）、
+远端采集走 `/proc` 而非 `free`（bot 的 `free` 输出被本地化成中文）。
+
 
 ---
 
