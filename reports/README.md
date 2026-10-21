@@ -6,6 +6,7 @@
 
 - [资料清单](CATALOG.md)：五份织星资料、新增家庭节点v3包及历史报告。
 - [家庭侧点时盘点](HOME-INVENTORY-20261020.md)（2026-10-20 21:20 CST）与[仓库点时审计](REPO-SURVEY-20261020-1921.md)（2026-10-20 19:21 CST，含19:56补记）：保留主线历史证据；当前在线、运行及业务验收为 UNKNOWN，本次合流未重新连接现场。
+- [项目现状核验](PROJECT-STATUS-20261021-1600.md)（2026-10-21 16:00 CST，HEAD `04e0567`；16:20 追加 v0.2 修复与验收）：仓库离线检查、单位实验网只读探活与 Ops Engine 运行态走查；含 VM101 出网被封根因复核、引擎 14 项缺陷清单、`docs/PROJECT_SUMMARY.md` 逐条核对，以及 v0.2 修复前后对照与 TCC 本地网络权限根因。
 - [机器可读来源索引](source-catalog.json)：相对路径、类型、大小、SHA、与materials同摘要关系、审阅状态和scope。
 - [版本与权威](../materials/README.md)：v3.2.1合同与v3.3候选代码关系。
 - [审计报告](../docs/REPORTS_AUDIT_REVIEW.md)：覆盖、冲突、缺失验收和后续建议。

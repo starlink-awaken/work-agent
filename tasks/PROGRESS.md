@@ -447,3 +447,60 @@ bash -n scripts/*.sh                      → 全部 PASS
 | 监控 | 纳入 TCP:22 存活检测 |
 
 **🏁 Bot 池全满：5/5 在线！(77.21–25)**
+
+## 🔧 Ops Engine v0.2：修完 14 项缺陷并上线（2026-10-21 16:20）
+
+> 起因：[项目现状核验报告](../reports/PROJECT-STATUS-20261021-1600.md) 查出引擎自 15:10 装上后
+> **一次都没跑成功**，日志里 136 次 `[FATAL] Read-only file system: '~'`。
+> 用户当次授权：全修 + 重启服务 + 统一到仓库路径 + 装 SwiftBar 插件。
+
+### 缺陷与处置
+
+| # | 缺陷 | 处置 | 证据 |
+|---|---|---|---|
+| E1 | 探针用相对路径 `scripts/node_health.sh`，launchd CWD=/ 找不到 | 改为按 `__file__` 绝对定位 + 经 `bash` 调用（不依赖可执行位） | 8/8 在线 |
+| E2 | commit 5b54c16 把 node_health.sh / ops-menu.sh / README.md / requirements.txt **删了**而非移入 | 从 `52acb7c` 取回并归位 `scripts/ops_engine/` | `git show --stat 5b54c16` 4 行删除记录 |
+| E3 | 旧 main.py 写 dashboard 用未展开的 `~` 路径 | 改为状态根 `~/.localbrain/ops/`；`os.path.expanduser` 单一来源 | 0 次 FATAL |
+| E4 | 进程 15:15 启动、代码 15:22 才改，旧码常驻 | 重载 plist + 明确 `launchctl kickstart` 换码 | 新进程指向仓库路径 |
+| E5 | `df` 远程 awk 未转义 + 取错字段，磁盘恒 -1.0 | 改 `df -Pk` + 取 `$4/$2`；同时去 locale 依赖（`/proc/loadavg`、`/proc/meminfo`） | 磁盘 83.1/93.93 GB 等真实值 |
+| E6 | `generate_dashboard_summary` 每节点建连接不关闭 | 改用 `count_online_nodes()`，连接用完即关 | `lsof` 计数 0 |
+| E7 | `is_active` 同时被当「在线态」与「注册态」；无 `is_online` 列 | schema 增列 + 幂等迁移；`upsert_node` 改 `ON CONFLICT` 不覆盖在线态 | `nodes_online = 8/8` |
+| E8 | `cpu_load > 0.90` 与 load average 语义不符 | 改为每核比 `load/cores > 阈值` | config 语义对齐 |
+| E9 | 磁盘阈值缺基数 `disk_total_gb` | 采集自动回填 | nodes 表已回填 |
+| E10 | plist 指向仓库外副本 | 指向 `<repo>/scripts/ops_engine/main.py` | `launchctl print` 确认 |
+| E11 | `ops-menu.sh` 依赖不存在的 `--once` | `main.py` 增加 `--once`（argparse） | 插件刷新动作可用 |
+| E12 | SwiftBar 插件未安装 | 新写 `localbrain-ops.5m.sh`，软链装入 Plugins 目录 | 渲染实测 8 节点全显示 |
+| E13 | DB 路径 `localbrain-ops` 与安装目录 `local-brain-ops` 三叉 | 统一状态根 `~/.localbrain/ops/` | `ls ~/.localbrain/ops/` |
+| E14 | 运行数据 `data/latest_dashboard.json` 进了 Git | 从索引移除 + `.gitignore` | `git ls-files` 已无 |
+
+### 额外查明：更深的根因（此前被误判为代码问题）
+
+- **现象**：引擎在 launchd 下所有节点指标恒为 `None`/`-1.0`，但同一份代码在终端里跑完全正常。
+- **定位**：`launchctl submit` 组合测试逐层二分 →
+  `launchd → bash → ssh` **通**；`launchd → bash → python3 → ssh` **不通**（`ssh: connect to host …: No route to host`）。
+- **根因**：macOS 本地网络隐私（TCC Local Network）按代码签名归属。Homebrew 的
+  `/opt/homebrew/bin/python3` 是 ad-hoc 签名，由 launchd 拉起时它自己就是责任进程且无本地网络授权，
+  `connect()` 直接返回 `EHOSTUNREACH`；系统自带 `/usr/bin/python3` 不受此限。
+- **处置**：plist 改用 `/usr/bin/python3`；引擎去掉 `requests` 依赖（改标准库 `urllib`），
+  保持零第三方依赖；PATH 补入 `/sbin`、`/usr/sbin`（`ping`/`nc` 所在目录，缺失会让全部节点误判离线）。
+- **意义**：这解释了旧引擎长期全 -1.0 的真因 —— 不只是代码 bug，**服务在 launchd 下从来连不上单位实验网**。
+
+### 验收读数
+
+```
+$ /usr/bin/python3 main.py --once
+[Engine] Dashboard snapshot written to /Users/xiamingxing/.localbrain/ops/latest_dashboard.json
+--- [Cycle Complete] ---          # 8 节点全量，约 3 秒
+
+nodes_online = 8 / 8
+192.168.77.10 online=True cpu=0.07 mem=12.27% disk=83.1/93.93GB
+192.168.77.21 online=True cpu=0.00 mem= 2.42% disk=194.97/206.72GB
+… 8 行全为真实读数，无 -1.0
+$ lsof -p <engine> | grep -c ops.db   →  0     # 无句柄泄漏
+```
+
+### 归档
+
+- 仓库外旧副本 `~/local-brain-ops/`（含误建的字面量 `~` 目录）与旧 DB 目录 `~/localbrain-ops/`
+  已用 `mavis-trash` 可恢复归档；新状态根 `~/.localbrain/ops/` 在位。
+- `~/.localbrain-bot-expected-offline` 清空（bot-03 已恢复且实测 TCP:22 可达）。
