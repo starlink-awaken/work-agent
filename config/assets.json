@@ -1,11 +1,19 @@
 {
   "schema_version": "work-agent.assets/v1",
-  "updated_at": "2026-10-19",
+  "updated_at": "2026-10-21",
   "purpose": "资产事实与只读观测注册，不是正式Broker任务状态或生产Writer",
   "authority_roots": {
     "work-agent": "repository root",
     "local-ops": "~/local-ops",
     "local:ssh-config-alias": "~/.ssh/config; endpoint and login metadata remain local-only"
+  },
+  "coverage": {
+    "in_scope_domains": ["home", "cloud"],
+    "out_of_scope_domains": ["work_lab"],
+    "out_of_scope_note": "单位实验网（work_lab）不纳入本注册表的观测与采集范围；其可达性、在线状态与授权由单位域自己的台账与巡检回执裁决，登记在本表仅为跨线寻址与消歧，不代表当前在线状态。",
+    "out_of_scope_registry": "reports/UM870_AUDIT.md",
+    "reconciliation": "两域物理隔离，不做自动同步；单位域事实回写只经各自 SSOT 人工裁决后登记，避免双源漂移。",
+    "boundary_doc": "docs/DOC-LAYERS.md"
   },
   "observation_ttl_hours": 24,
   "assets": [
@@ -125,7 +133,7 @@
       "asset_id": "um870",
       "kind": "physical",
       "domain": "work_lab",
-      "role": "实验虚拟化宿主，单位实验域隔离",
+      "role": "实验虚拟化宿主，单位实验域隔离；本表不覆盖单位域可达性，单位域 SSOT 见 authority_path",
       "ssh_alias": null,
       "authority_path": "reports/UM870_AUDIT.md",
       "observed_specs": {
@@ -445,7 +453,7 @@
       "asset_id": "um870-vm101",
       "kind": "vm",
       "domain": "work_lab",
-      "role": "实验执行虚拟机，父宿主um870；单位实验域隔离",
+      "role": "实验执行虚拟机，父宿主um870；单位实验域隔离；本表不覆盖单位域可达性，单位域 SSOT 见 authority_path",
       "ssh_alias": null,
       "authority_path": "reports/UM870_AUDIT.md",
       "observed_specs": {
@@ -467,7 +475,7 @@
       "asset_id": "um870-vm102",
       "kind": "vm",
       "domain": "work_lab",
-      "role": "实验执行虚拟机，父宿主um870；单位实验域隔离",
+      "role": "实验执行虚拟机，父宿主um870；单位实验域隔离；本表不覆盖单位域可达性，单位域 SSOT 见 authority_path",
       "ssh_alias": null,
       "authority_path": "reports/UM870_AUDIT.md",
       "observed_specs": {

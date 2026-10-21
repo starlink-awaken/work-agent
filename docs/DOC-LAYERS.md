@@ -71,7 +71,48 @@ shasum -a 256 -c SHA256SUMS.txt
 
 ---
 
-## 4. 给新接手的人 / 新 Agent
+## 4. 跨线资产与两域 SSOT 边界（2026-10-21 补充）
+
+本仓是**舰队运维仓**，与 `~/Workspace`（omostation / eCOS v6 体系）、studio 上的 work-agent 部署共同组成三条 agent 线。三条线**不合并代码**，收敛靠三份共享契约；其中资产这一份的权威归属必须先说清楚，否则极易出现双源漂移。
+
+### 4.1 资产注册表的覆盖范围
+
+`config/assets.json`（schema `work-agent.assets/v1`）登记 23 项资产，但**只覆盖 `home` 与 `cloud` 两个域**。`work_lab`（单位实验网）的 `um870` / `um870-vm101` / `um870-vm102` 三项**登记而不观测**：
+
+| 字段 | 单位实验网三项的取值 | 含义 |
+|---|---|---|
+| `domain` | `work_lab` | 物理域标记，契约要求此类资产 `allowed_actions` 必须为空 |
+| `collection_policy` | `skip_pending_authorization` | 未经授权不采集；`fleet_observe.py` 对其零连接 |
+| `reachability` | `UNKNOWN` | **本表不裁决单位域在线状态**，保持未知而非填观测值 |
+| `authority_path` | `reports/UM870_AUDIT.md` | 单位域台账的实际所在 |
+
+**为什么不用一份表统管全部**：单位实验网是独立物理域，与家庭网之间有 `cluster.fw` / `vmbr1` 隔离和「单位业务数据不进本体系」的硬红线。资产登记本就不等于采集授权，把单位域塞进家庭域的观测管道会让授权边界在一个文件里变得模糊。
+
+### 4.2 两域事实的裁决路径
+
+| 域 | SSOT | 巡检/回执 | 写回方式 |
+|---|---|---|---|
+| 家庭 + 云端 | `config/assets.json` | `scripts/fleet_observe.py`、`scripts/ops_digest.py` | 只读采集，人工裁决后登记 |
+| 单位实验网 | `reports/UM870_AUDIT.md` + `tasks/PROGRESS.md` | `scripts/um870_monitor.sh`、`scripts/daily_jobs.sh` | 实机回执写入总账 |
+
+**两域不做自动同步。** 单位域事实要进入共享注册表，必须先经单位域自己的回执裁决，再由人工登记（保留 `observed_at` 与来源）；反向亦然。任何一侧发现另一侧的表述与自己的回执冲突，**以该域自己的 L1 总账为准**，并把对方登记为待更新。
+
+### 4.3 三条线的收敛载体
+
+| 载体 | 位置 | 覆盖范围 | 当前状态 |
+|---|---|---|---|
+| 资产注册表 | `config/assets.json` | 23 项资产 + 覆盖边界声明 | ✅ 已生效（2026-10-21 补 `coverage` 段） |
+| 跨线端口索引 | `config/ports.json` | fleet 资产端口 + 同名异服消歧 | ✅ 已生效（2026-10-21 新建） |
+| omostation 端口注册表 | `~/Workspace/protocols/port-registry.yaml` | eCOS 体系自身端口 | ⚠️ 只读引用（`reference-only`）；实验室与家庭端口**不写进**其域内声明 |
+| 健康/巡检契约 | `scripts/um870_monitor.sh`、`ops/studio/health.py`、`scripts/fleet_observe.py` | `/health`、`/metrics`、只读采集 | ✅ 各自可用，未接入统一看板 |
+
+**为什么端口索引不并入 omostation 注册表**：`port-registry.yaml` 的治理域是 eCOS 体系自身（cockpit / aetherforge / omo / kairon / runtime）。单位实验网与家庭节点的端口不属于该域；把它们写进去会污染 omostation 的域边界，而 omostation 自身对 `~/Project/` 与实验网**完全没有引用**。因此改为：本仓维护 `config/ports.json` 覆盖全部 fleet 资产，对 omostation 注册表只做**只读引用 + 消歧结论**。两者重叠项（8000 / 8088 / 9290 / 9222 等）按**服务名 + 主机**分别消歧，不按端口号互推。
+
+本仓**不另建 dispatcher、生产任务库或模型网关**（见根 `AGENTS.md` 工程边界）；正式 OMO 任务状态仍由 `~/Workspace` 的 Broker 管理。本仓只做运维事实、只读观测与证据回执。
+
+---
+
+## 5. 给新接手的人 / 新 Agent
 
 1. 读根目录 `AGENTS.md`（执行规约、命令、风格、红线）。
 2. 读本文（知道哪些资料能信）。
