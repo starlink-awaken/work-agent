@@ -6,6 +6,12 @@
 
 **更新：** 2026-10-19 ｜ 执行者：Infrastructure Agent（MBP 本机，SSH 密钥通道）
 
+### 2026-10-22 增量：GOAL-04 Parser PR 合入
+
+| # | 事项 | 证据 |
+|---|---|---|
+| 16 | GOAL-04 共享 Parser（`scene_card_document` + 三入口适配层 + 15 测试）已 squash 合入 main | PR [#16](https://github.com/starlink-awaken/work-agent/pull/16)，merge commit `b22baa6`，CI 通过；目标接线依赖 `~/Workspace` 同步，仍阻塞 |
+
 ## ✅ 已完成（全部有实际命令输出为证）
 
 | # | 事项 | 证据 |
