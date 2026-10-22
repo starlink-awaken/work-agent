@@ -1,0 +1,452 @@
+"""治理层只读探针的合同测试（§4.9 环 II 闭合标志「通道数下降」）。
+
+⚠ **这些测试同时是这一波的判据** —— 每一组都在钉住一个**具体的陷阱**：
+
+  · **口径要能复现**：声明的通道数与实测逐项对
+  · **兜底不算失败**：被 `try/except ImportError` 包住的
+    `from datetime import UTC` **在 3.9 上是好的**
+  · **锚定首格**：方案里**多行**提到「通道数」，
+    只按「含通道数」找会抓到**第一处**而不是**声明处**
+  · **解释器必须归位判**：`uv run` 自带解释器，不受排程 PATH 影响
+  · **无扩展名的脚本**也算脚本（local-ops 的 `bin/todo-sync`）
+"""
+import contextlib
+import io
+import json
+import os
+import stat
+import tempfile
+import unittest
+
+from scripts import channel_probe as PROBE
+
+
+SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                       'scripts', 'channel_probe.py')
+
+PLAN = """# 方案
+
+## 5.26 里的验收问题表
+
+| Y1Q4 | 六项冗余清零 + 保护量 | ❌ 没有（通道数 38 launchd + 812 bin） |
+| B4 | 第 0 号 agent cell | A3 + S1 |
+
+## 7. 度量
+
+| 指标 | 方向 | 现在 | 来源 | 说明 |
+|---|---|---|---|---|
+| **通道数** | ↓ | 38 launchd + 812 bin + 9 调度器 + **2 网关** | 上轮实测 | 环 II 的闭合标志 |
+| **决策通道数** | ↓ | 38 + 5 + 9 | 上轮实测 | A2 的收敛清单 |
+"""
+
+UNGUARDED = '''#!/usr/bin/env python3
+from datetime import UTC, datetime
+print(datetime.now(UTC))
+'''
+
+GUARDED = '''#!/usr/bin/env python3
+from datetime import datetime, timezone
+try:
+    from datetime import UTC
+except ImportError:  # cron 下 python3 可能是 3.9
+    from datetime import timezone as _timezone
+    UTC = _timezone.utc
+print(datetime.now(UTC))
+'''
+
+PLAIN = '''#!/usr/bin/env python3
+print("hello")
+'''
+
+
+def _write(path, content):
+    with open(path, 'w', encoding='utf-8') as handle:
+        handle.write(content)
+    return path
+
+
+def _fake_python(directory, version='Python 3.9.6', compile_rc=0):
+    """造一个只回 `-V` 的假解释器 —— 让测试**不依赖本机**。"""
+    os.makedirs(directory, exist_ok=True)
+    path = os.path.join(directory, 'python3')
+    with open(path, 'w', encoding='utf-8') as handle:
+        handle.write('#!/bin/sh\n'
+                     'if [ "$1" = "-V" ]; then echo "%s"; exit 0; fi\n'
+                     'exit %s\n' % (version, compile_rc))
+    os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
+    return path
+
+
+class TestDeclaredParsing(unittest.TestCase):
+    """声明值要从**声明处**读，不是从第一处提到它的地方读。"""
+
+    def test_parses_declared_channels(self):
+        parsed = PROBE.parse_declared_channels(PLAN)
+        self.assertEqual(parsed['declared'],
+                         {'launchd': 38, 'bin': 812, '调度器': 9})
+
+    def test_ignores_rows_that_merely_mention_channel_count(self):
+        # 方案里 §5.26 那行也写了「通道数 38 launchd + 812 bin」，
+        # 但它**没有**「9 调度器」⇒ 抓到它就会漏掉一个分项。
+        parsed = PROBE.parse_declared_channels(PLAN)
+        self.assertIn('调度器', parsed['declared'])
+
+    def test_none_when_no_declared_row(self):
+        self.assertIsNone(PROBE.parse_declared_channels('# 只有标题\n'))
+        self.assertIsNone(PROBE.parse_declared_channels(None))
+
+
+class TestCountChannels(unittest.TestCase):
+    """每个分项按**多种口径**数一遍。"""
+
+    def test_count_launchd_separates_dirs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            one = os.path.join(tmp, 'one')
+            two = os.path.join(tmp, 'two')
+            os.makedirs(one)
+            os.makedirs(two)
+            _write(os.path.join(one, 'a.plist'),
+                   '<key>StartCalendarInterval</key><dict/>')
+            _write(os.path.join(one, 'b.plist'), '<string>x</string>')
+            counts = PROBE.count_launchd([one, two, os.path.join(tmp, 'none')])
+            self.assertEqual(counts[one]['total'], 2)
+            self.assertEqual(counts[one]['scheduled'], 1)
+            self.assertEqual(counts[two]['total'], 0)
+            self.assertIsNone(counts[os.path.join(tmp, 'none')])
+
+    def test_count_bin_multiple_calibers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _write(os.path.join(tmp, 'a.py'), 'x')
+            _write(os.path.join(tmp, 'b.sh'), 'x')
+            _write(os.path.join(tmp, 'c.txt'), 'x')
+            counts = PROBE.count_bin(tmp)
+            self.assertEqual(counts['all_files'], 3)
+            self.assertEqual(counts['scripts'], 2)
+            self.assertEqual(counts['py'], 1)
+            self.assertEqual(counts['sh'], 1)
+
+    def test_count_bin_none_when_missing(self):
+        counts = PROBE.count_bin('/definitely/not/here')
+        self.assertIsNone(counts['all_files'])
+        self.assertIsNone(counts['scripts'])
+
+    def test_crontab_entries_parsed(self):
+        text = ('# 0 1 * * * cd /x && python3 commented.py\n'
+                '*/5 * * * * cd /x && python3 a.py >> /tmp/a.log 2>&1\n'
+                '\n'
+                '0 3 * * * cd /y && make thing\n')
+        entries = PROBE.parse_crontab_entries(text)
+        self.assertEqual(len(entries), 2)
+        self.assertEqual(entries[0]['schedule'], '*/5 * * * *')
+
+
+class TestInterpreterResolution(unittest.TestCase):
+    """排程里的 PATH ≠ 交互 shell 的 PATH。"""
+
+    def test_bare_resolved_by_given_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _fake_python(tmp)
+            self.assertEqual(
+                PROBE.resolve_interpreter('python3', tmp),
+                os.path.join(tmp, 'python3'))
+
+    def test_absolute_kept(self):
+        self.assertEqual(PROBE.resolve_interpreter('/opt/homebrew/bin/python3',
+                                                    '/nowhere'),
+                         '/opt/homebrew/bin/python3')
+
+    def test_unresolvable_returns_none(self):
+        self.assertIsNone(PROBE.resolve_interpreter('python3',
+                                                    '/definitely/not/here'))
+
+    def test_python_version_reads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _fake_python(tmp, version='Python 3.9.6')
+            self.assertEqual(PROBE.python_version(path), (3, 9))
+
+
+class TestUnguardedDetection(unittest.TestCase):
+    """⚠ **判据要问「有没有被兜住」**（推广规则第二十三版）。"""
+
+    def test_unguarded_datetime_utc_detected(self):
+        hits = PROBE.unguarded_datetime_utc(UNGUARDED)
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0]['requires'], (3, 11))
+
+    def test_guarded_datetime_utc_not_flagged(self):
+        # 被 try/except ImportError 包住 ⇒ 在 3.9 上是**好的**
+        self.assertEqual(PROBE.unguarded_datetime_utc(GUARDED), [])
+
+    def test_plain_script_no_hits(self):
+        self.assertEqual(PROBE.unguarded_datetime_utc(PLAIN), [])
+
+    def test_syntax_error_returns_empty(self):
+        self.assertEqual(PROBE.unguarded_datetime_utc('def (:\n'), [])
+
+    def test_none_text_returns_empty(self):
+        self.assertEqual(PROBE.unguarded_datetime_utc(None), [])
+
+
+class TestScriptCandidates(unittest.TestCase):
+    """无扩展名的脚本**也算**脚本。"""
+
+    def test_extensionless_script_found(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = _write(os.path.join(tmp, 'todo-sync'), '#!/bin/sh\n')
+            candidates = PROBE.script_candidates(
+                '/opt/homebrew/bin/python3 %s >> /tmp/x.log 2>&1' % target, tmp)
+            self.assertTrue(any(os.path.exists(item) for item in candidates))
+
+    def test_py_script_found(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = _write(os.path.join(tmp, 'a.py'), 'x')
+            candidates = PROBE.script_candidates('python3 %s' % target, tmp)
+            self.assertIn(target, candidates)
+
+
+class TestSelfProvidedInterpreter(unittest.TestCase):
+    """`uv run` 自带解释器 ⇒ 不受排程 PATH 影响。"""
+
+    def test_uv_run_detected(self):
+        self.assertTrue(PROBE.self_provided_interpreter(
+            'cd /x && uv run --directory projects/omo python -m omo.cli signals'))
+
+    def test_normal_command_not_uv(self):
+        self.assertFalse(PROBE.self_provided_interpreter(
+            'cd /x && python3 bin/a.py'))
+
+
+class TestAuditCronEntry(unittest.TestCase):
+    """一条 cron 条目到底能不能真跑。"""
+
+    def _entry(self, command):
+        return {'schedule': '0 3 * * *', 'command': command}
+
+    def test_interpreter_too_old_verdict(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = _write(os.path.join(tmp, 'a.py'), UNGUARDED)
+            bindir = os.path.join(tmp, 'bin')
+            _fake_python(bindir, version='Python 3.9.6')
+            result = PROBE.audit_cron_entry(
+                self._entry('cd %s && python3 %s' % (tmp, script)), tmp,
+                cron_path=bindir)
+            self.assertEqual(result['verdict'], 'INTERPRETER_TOO_OLD')
+            self.assertEqual(result['requires']['minor'], 11)
+            self.assertIn('3.9', result['reason'])
+
+    def test_guarded_script_is_ok(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = _write(os.path.join(tmp, 'a.py'), GUARDED)
+            bindir = os.path.join(tmp, 'bin')
+            _fake_python(bindir, version='Python 3.9.6')
+            result = PROBE.audit_cron_entry(
+                self._entry('cd %s && python3 %s' % (tmp, script)), tmp,
+                cron_path=bindir)
+            self.assertEqual(result['verdict'], 'OK')
+
+    def test_new_interpreter_is_ok(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = _write(os.path.join(tmp, 'a.py'), UNGUARDED)
+            bindir = os.path.join(tmp, 'bin')
+            _fake_python(bindir, version='Python 3.15.0')
+            result = PROBE.audit_cron_entry(
+                self._entry('cd %s && python3 %s' % (tmp, script)), tmp,
+                cron_path=bindir)
+            self.assertEqual(result['verdict'], 'OK')
+
+    def test_uv_run_not_judged_by_system_python(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = _write(os.path.join(tmp, 'a.py'), UNGUARDED)
+            bindir = os.path.join(tmp, 'bin')
+            _fake_python(bindir, version='Python 3.9.6')
+            result = PROBE.audit_cron_entry(
+                self._entry('cd %s && uv run --directory %s python %s'
+                            % (tmp, tmp, script)), tmp, cron_path=bindir)
+            self.assertEqual(result['verdict'], 'SELF_PROVIDED_INTERPRETER')
+
+    def test_missing_script_verdict(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bindir = os.path.join(tmp, 'bin')
+            _fake_python(bindir)
+            result = PROBE.audit_cron_entry(
+                self._entry('cd %s && python3 %s/nope.py' % (tmp, tmp)), tmp,
+                cron_path=bindir)
+            self.assertEqual(result['verdict'], 'SCRIPT_MISSING')
+
+    def test_not_a_python_job(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = PROBE.audit_cron_entry(
+                self._entry('cd %s && make hygiene' % tmp), tmp)
+            self.assertEqual(result['verdict'], 'NOT_A_PYTHON_JOB')
+
+
+class TestCompileCheck(unittest.TestCase):
+    """「只编译不执行」能抓出**语法版本**不够（datetime.UTC 是运行期错，抓不到）。"""
+
+    def test_syntax_too_old_verdict(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # match 语句是 3.10+ 语法 ⇒ 在 3.9 上**编译都过不了**
+            script = _write(os.path.join(tmp, 'a.py'),
+                            'def f(x):\n    match x:\n        case 1:\n'
+                            '            return True\n    return False\n')
+            bindir = os.path.join(tmp, 'bin')
+            _fake_python(bindir, version='Python 3.9.6', compile_rc=1)
+            result = PROBE.audit_cron_entry(
+                {'schedule': '0 3 * * *',
+                 'command': 'cd %s && python3 %s' % (tmp, script)}, tmp,
+                cron_path=bindir)
+            self.assertEqual(result['verdict'], 'SYNTAX_TOO_OLD')
+
+
+class TestReachabilityTotals(unittest.TestCase):
+    """「静态不可达」的**计数**必须是真的。"""
+
+    def test_dead_entries_counted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = _write(os.path.join(tmp, 'a.py'), UNGUARDED)
+            bindir = os.path.join(tmp, 'bin')
+            _fake_python(bindir, version='Python 3.9.6')
+            crontab = ('0 3 * * * cd %s && python3 %s\n'
+                       '0 4 * * * cd %s && make thing\n' % (tmp, script, tmp))
+            launchd_dir = os.path.join(tmp, 'LaunchAgents')
+            os.makedirs(launchd_dir, exist_ok=True)
+            reach = PROBE.audit_reachability(tmp, crontab, launchd_dir)
+            self.assertEqual(reach['entry_count'], 2)
+            self.assertEqual(reach['statically_dead_count'], 1)
+            self.assertEqual(reach['alive_by_reachability'], 1)
+            self.assertEqual(reach['verdict_counts']['INTERPRETER_TOO_OLD'], 1)
+
+
+class TestAuditLaunchdJob(unittest.TestCase):
+    """LaunchAgent 侧：已装的都用绝对路径 ⇒ 应当干净。"""
+
+    def test_absolute_interpreter_is_ok(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = _write(os.path.join(tmp, 'a.py'), UNGUARDED)
+            interp = _fake_python(os.path.join(tmp, 'bin'), version='Python 3.15.0')
+            job = {'name': 'x.plist', 'args': [interp, script],
+                   'has_schedule': True, 'env_path': None}
+            result = PROBE.audit_launchd_job(job, tmp)
+            self.assertEqual(result['verdict'], 'OK')
+
+    def test_launchd_too_old_detected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = _write(os.path.join(tmp, 'a.py'), UNGUARDED)
+            interp = _fake_python(os.path.join(tmp, 'bin'), version='Python 3.9.6')
+            job = {'name': 'x.plist', 'args': [interp, script],
+                   'has_schedule': True, 'env_path': None}
+            result = PROBE.audit_launchd_job(job, tmp)
+            self.assertEqual(result['verdict'], 'INTERPRETER_TOO_OLD')
+
+
+class TestReconcile(unittest.TestCase):
+    """声明 vs 实测 —— 判「这个闭合标志能不能被客观验证」。"""
+
+    def _measured(self, bin_all=2003, cron=35, launchd_scheduled=25):
+        return {
+            'launchd': {'/u': {'total': 38, 'scheduled': launchd_scheduled}},
+            'launchd_user_key': '/u',
+            'launchd_user_total': 38,
+            'launchd_system_total': 14,
+            'bin': {'all_files': bin_all, 'scripts': 924, 'py': 857, 'sh': 67,
+                    'executable': 610, 'executable_scripts': 569},
+        }
+
+    def _reach(self, cron=35, launchd_scheduled=25):
+        return {'cron_entries': cron, 'launchd_scheduled': launchd_scheduled}
+
+    def test_not_reproducible_when_bin_mismatch(self):
+        declared = {'declared': {'launchd': 38, 'bin': 812, '调度器': 9},
+                    'raw': '38 launchd + 812 bin + 9 调度器'}
+        result = PROBE.reconcile_criterion(declared, self._measured(), self._reach())
+        self.assertEqual(result['verdict'], 'NOT_REPRODUCIBLE')
+        items = {item['item']: item for item in result['items']}
+        self.assertTrue(items['launchd']['reproducible'])
+        self.assertFalse(items['bin']['reproducible'])
+        self.assertFalse(items['调度器']['reproducible'])
+
+    def test_reproducible_when_all_match(self):
+        declared = {'declared': {'launchd': 38, 'bin': 812, '调度器': 9},
+                    'raw': ''}
+        measured = self._measured(bin_all=812)
+        reach = self._reach(cron=9, launchd_scheduled=0)
+        result = PROBE.reconcile_criterion(declared, measured, reach)
+        self.assertEqual(result['verdict'], 'REPRODUCIBLE')
+
+    def test_bin_reproducible_when_matches_another_caliber(self):
+        # 声明的 bin = 924（py/sh 口径）⇒ **换个口径就对上了** ⇒ 可复现
+        declared = {'declared': {'launchd': 38, 'bin': 924, '调度器': 35},
+                    'raw': ''}
+        result = PROBE.reconcile_criterion(declared, self._measured(),
+                                           self._reach())
+        items = {item['item']: item for item in result['items']}
+        self.assertTrue(items['bin']['reproducible'])
+        self.assertTrue(items['调度器']['reproducible'])
+        self.assertEqual(result['verdict'], 'REPRODUCIBLE')
+
+    def test_missing_declared_is_unknown(self):
+        result = PROBE.reconcile_criterion(None, self._measured(), self._reach())
+        self.assertEqual(result['verdict'], 'UNKNOWN')
+        self.assertFalse(result['readable'])
+
+
+class TestReadOnlyContract(unittest.TestCase):
+    """探针必须只读：不写文件、不改配置、不执行被检查的脚本。"""
+
+    def test_running_the_probe_creates_no_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = _write(os.path.join(tmp, 'plan.md'), PLAN)
+            script = _write(os.path.join(tmp, 'a.py'), PLAIN)
+            crontab = _write(os.path.join(tmp, 'crontab.txt'),
+                             '0 3 * * * cd %s && python3 %s\n' % (tmp, script))
+            bindir = os.path.join(tmp, 'bin')
+            _fake_python(bindir)
+            before = sorted(os.listdir(tmp))
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                PROBE.main([
+                    '--mode', 'all', '--workspace', tmp, '--plan', plan,
+                    '--bin-root', tmp, '--launchd-dir', tmp,
+                    '--crontab-file', crontab])
+            after = sorted(os.listdir(tmp))
+            self.assertEqual(before, after)
+
+    def test_source_contains_no_write_operations(self):
+        with open(SCRIPT, 'r', encoding='utf-8') as handle:
+            text = handle.read()
+        for forbidden in ('shutil.', 'os.remove', 'os.rename', 'os.makedirs'):
+            self.assertNotIn(forbidden, text,
+                             '探针不得包含写操作：%s' % forbidden)
+        for line in text.split('\n'):
+            if 'open(' in line and "encoding='utf-8'" in line:
+                self.assertIn("'r'", line,
+                              '探针只能以只读模式打开文件：%s' % line.strip())
+
+    def test_json_output_is_machine_readable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = _write(os.path.join(tmp, 'plan.md'), PLAN)
+            crontab = _write(os.path.join(tmp, 'crontab.txt'), '')
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                PROBE.main([
+                    '--mode', 'all', '--workspace', tmp, '--plan', plan,
+                    '--bin-root', tmp, '--launchd-dir', tmp,
+                    '--crontab-file', crontab, '--json'])
+            payload = json.loads(buffer.getvalue())
+            self.assertIn('inventory', payload)
+            self.assertIn('reachability', payload)
+            self.assertIn('criterion', payload)
+            self.assertIn('meta', payload)
+
+    def test_render_has_all_sections(self):
+        report = PROBE.build_report(
+            workspace='/tmp', plan_path=None, launchd_dir=None,
+            bin_root=None, crontab_text='')
+        text = PROBE.render(report)
+        self.assertIn('通道数', text)
+        self.assertIn('活通道普查', text)
+        self.assertIn('口径对账', text)
+
+
+if __name__ == '__main__':
+    unittest.main()
