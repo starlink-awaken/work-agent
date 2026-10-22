@@ -151,11 +151,15 @@
   - `--fail-on-stale` 快照过期退出码 2 / `--fail-on-gate-alert` 门禁告警退出码 3 / `--fail-on-stale-control` 控制面停更退出码 4（CI 用）
 - 卡片记录只读探针（**不写文件、不跑 `cards migrate`、只读 frontmatter 不读正文**）：
   - `python3 scripts/card_records_probe.py` —— **A3 主环（周回顾）的燃料**读数：可见卡片数 ＋ 唯一 id ＋ status 分布 ＋ 最新 mtime，**＋ 与 SSOT 库（`~/Workspace/data/cards/cards.db`）是否一致**
-  - 实测：可见 **408** 张（唯一 id **392**，7 个 id 重复）、最新 mtime 停在 **2026-09-17**、SSOT 只有 **2** 行 → **392 张孤儿记录**（卡片头自报 SSOT 在库里，但已不在）
+  - 实测：可见 **408** 张（唯一 id **392**，**7 个 id 重复 ＝ 16 张重复副本**）、最新 mtime 停在 **2026-09-17**、SSOT 只有 **2** 行 → **392 张孤儿记录**（卡片头自报 SSOT 在库里，但已不在）
   - SQLite 以 `mode=ro&immutable=1` 打开 —— 绝不写库，也不生成 `-wal`/`-shm`
   - `--fail-on-ssot-divergence` 退出码 2（可见记录与 SSOT 不一致）/ `--fail-on-stale` 退出码 3（超过阈值天数没有新增）
   - `--fail-on-no-scheduler` 退出码 4（**产出链两侧都没有 cron/launchd 条目** —— 实测：发布侧与创建侧**都没有**调度，卡片不会自己更新）；并检查**代码声明的 SSOT 路径**与审计工具的候选路径是否一致（实测**不一致** → 卡片审计从未跑成过）
   - `--crontab-file` / `--agents-dir` 可注入调度表（复核备份与门禁测试用）
+  - **周回顾批次**（`review_batch` 段）：`status ∈ {active,in_progress}` → 类型范围 → 剔除 `DEBT-ENFORCE-*` → **两级去重**（确定同项＝归一化标题全同；疑似同项＝公共子串 ≥6 字且覆盖率 ≥50% 且非纯数字，**只报告不合并**）
+    - 实测：状态集合内 **15** 张 → 默认口径类型范围内 **10** 张 → **合并后 6 件事**；含 `habits` **12 张 → 7 件事**；全类型 **15 张 → 10 件事**（**口径不同数字不同**，别把任何一个当唯一基线）
+    - ⚠ **卡片类型有两个互不认账的字段**：目录名**复数**（`tasks`/`debts`）vs frontmatter `type` **单数**（`task`/`debt`），且 `_manual/` 是**来源标记不是类型**（实测住着 4 张 `type: task` 的卡）→ 探针按 `resolve_type()` 判定：**目录优先、`_manual` 回落到 frontmatter**；只按一个字段过滤会**丢卡或得到假 0**
+    - `--review-statuses` / `--review-types`（`all`＝不限）/ `--dedup-min-chars` / `--dedup-min-coverage` 可调；`--fail-on-empty-review` 退出码 5（**读不到**与**真的是 0 件事**分开报错，两者都判红）
 - 手机推送：`scripts/push_alert.sh "标题" "内容"`（未配 `.secrets/push-url` 则自动跳过）
 
 ## Project layout
