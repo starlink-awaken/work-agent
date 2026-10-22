@@ -133,6 +133,26 @@ TOP_NUMBERED_RE = re.compile(r'^(\d+)\.\s', re.M)
 # §9 的刷新说明块 ＝ 标题后**第一个 blockquote 块**（声明处，不是散文）
 SECTION9_RE = re.compile(r'^##\s+9\..*?(?=^##\s+10\.)', re.M | re.S)
 
+# ── §7 度量表 / §8 负向清单 ───────────────────────────────────────
+# §7 是**度量的当前口径区**，§8 是**负向清单** —— 两者此前**都没有机检**：
+# §0.1 / §2 / §6 / §9 都接上了，唯独这两页还是纯手写（§5.35 实测）。
+#
+# ⚠ **本段刻意不查「数字对不对」** —— 那得拿探针实测值来比，而 CI runner 上
+#   那些读数**必然不同**（路径 / 主机 / 环境都不一样）⇒ 那是恒红，
+#   不是检查（推广规则第三十四版：恒真的判据不是检查，是安慰）。
+#   ⇒ 只查**结构与出处**：这一行能不能追到一个**真实存在的**权威。
+# §7 的行数声明：「本表 **22 行**」
+METRICS_ROWCOUNT_RE = re.compile(r'本表[^。\n]{0,24}?(\d+)\s*\**\s*行')
+# §7 负向指标的五个词 —— 每个都必须能在 §8 找到对应的**禁止条款**
+#   （否则负向指标就是**空的**：没人约束 ⇒ 它连「零」都算不上）
+NEGATIVE_METRIC_TERMS = ('文档', 'ADR', '台账', 'bet', '治理表格')
+# 「不做」列必须是否定句 —— 写反了就成了一条**要做的**事
+NEGATION_RE = re.compile(r'^\s*\**\s*(不|勿|别|禁|拒绝)')
+# 仓库里的文档锚点（`DOC-LAYERS.md` / `AGENTS.md`）
+DOC_ANCHOR_RE = re.compile(r'(?<![\w-])([A-Za-z0-9_\-]+\.md)\b')
+# 方案章节锚点：`§4.4` / `§10` / `§5.27`
+PLAN_SECTION_REF_RE = re.compile(r'§\s*(\d+(?:\.\d+)*)')
+
 
 def _now():
     return dt.datetime.now(dt.timezone.utc)
@@ -657,6 +677,335 @@ def audit_action_page(text, ua_text, plan_basename, angle_count):
     return out
 
 
+def _table_rows(body):
+    """表格的**数据行**（去掉表头与分隔行）。"""
+    rows = []
+    for line in (body or '').split('\n'):
+        s = line.strip()
+        if not s.startswith('|'):
+            continue
+        if re.match(r'^\|[\s\-|:]+\|$', s):   # 分隔行 `|---|---|`
+            continue
+        rows.append(s)
+    return rows
+
+
+def _split_cells(row):
+    """一行 markdown 表格 → 单元格列表（去掉首尾两个空壳）。"""
+    parts = row.split('|')
+    if parts and not parts[0].strip():
+        parts = parts[1:]
+    if parts and not parts[-1].strip():
+        parts = parts[:-1]
+    return [p.strip() for p in parts]
+
+
+def _plain(text):
+    """去掉 markdown 强调与反引号 —— 只留**字面名**（用于比较与报告）。"""
+    return re.sub(r'[`*]', '', text or '').strip()
+
+
+def _section_exists(text, num):
+    """方案文档里有没有这个章节。
+
+    ⚠ `10` 必须**不**匹配到 `10.5` —— 那是另一个章节。
+    """
+    pat = re.compile(r'^#{2,4}\s*' + re.escape(num)
+                     + r'(?!\d)(?=\s|\.(?=\s)|、|$)', re.M)
+    return pat.search(text or '') is not None
+
+
+def _doc_exists(root, name):
+    """仓库里有没有这个文档（根目录 / docs/ 下都算）。"""
+    for rel in (name, os.path.join('docs', name)):
+        if os.path.exists(os.path.join(root, rel)):
+            return True
+    return False
+
+
+def _blockquote_blocks(body):
+    """正文里连续的 `>` 块（每个块是一段**声明**）。"""
+    blocks, cur = [], []
+    for line in (body or '').split('\n'):
+        s = line.strip()
+        if s.startswith('>'):
+            cur.append(s)
+            continue
+        if cur:
+            blocks.append('\n'.join(cur))
+            cur = []
+    if cur:
+        blocks.append('\n'.join(cur))
+    return blocks
+
+
+def _resolve_anchors(src, text, root):
+    """一段文字里的锚点 → (**解析成功**的锚点数, 不可达列表）。
+
+    三类锚点：
+      * **探针** —— `channel_probe` ⇒ `scripts/<name>.py` 必须存在
+      * **章节** —— `§5.27` ⇒ 方案文档里必须有这个章节
+      * **文档** —— `DOC-LAYERS.md` ⇒ 仓库里必须有这个文件
+
+    ⚠ 返回的是**解析成功**的个数，不是**提到**的个数 ——
+    「提到一个不存在的锚点」必须**进不可达列表**，
+    否则它会被算成「有出处」⇒ **假绿**（推广规则第三十三版的同族问题）。
+    """
+    missing = []
+    resolved = 0
+    probes = set(PROBE_NAME_RE.findall(src or ''))
+    sections = set(PLAN_SECTION_REF_RE.findall(src or ''))
+    docs = set(DOC_ANCHOR_RE.findall(src or ''))
+    for p in sorted(probes):
+        if os.path.exists(os.path.join(root, 'scripts', p + '.py')):
+            resolved += 1
+        else:
+            missing.append({'kind': 'probe', 'ref': p})
+    for s in sorted(sections):
+        if _section_exists(text, s):
+            resolved += 1
+        else:
+            missing.append({'kind': 'section', 'ref': '§' + s})
+    for d in sorted(docs):
+        if _doc_exists(root, d):
+            resolved += 1
+        else:
+            missing.append({'kind': 'doc', 'ref': d})
+    return resolved, missing
+
+
+def _sep_pipes(line):
+    """**单元格分隔符**管道的个数（两侧带空格，或行尾带空格）。
+
+    ⚠ 不能只数 `|` —— 路径里的 glob（`<a|b|c>`）不是分隔符。
+    """
+    return len(re.findall(r'(?:\s\|\s|\s\|$)', line))
+
+
+def _orphan_rows(body):
+    """**掉出表格**的行：像表格行，却没以 `|` 开头。
+
+    ⚠ 一旦有一行掉出表格，markdown 会**在那里把表格截断** ——
+       后面的行全部渲染成正文 ⇒ **表格看起来是对的，实际少了一半**。
+    ⚠ **缩进行不算**（列表里的嵌套表是合法 markdown）；
+       代码块里的行也不算。
+    """
+    out = []
+    in_fence = False
+    for i, line in enumerate((body or '').split('\n')):
+        s = line.rstrip()
+        if s.lstrip().startswith('```'):
+            in_fence = not in_fence
+            continue
+        if in_fence or not s.strip() or s.startswith('|'):
+            continue
+        if s.startswith('>'):
+            continue          # blockquote 是散文
+        if s[:1].isspace():
+            continue
+        if _sep_pipes(s) >= 2:
+            out.append({'line': i + 1, 'text': s[:80]})
+    return out
+
+
+def audit_metrics_page(text, root):
+    """§7 度量表 与 §8 负向清单 的对账（§5.35）。
+
+    这两页是**当前口径区**里最后两块没接机检的：
+    §0.1 底片（§5.29）· §2/§6 假设层（§5.31）· §9 行动页（§5.32）都接了，
+    **§7 与 §8 仍是纯手写** —— 实测 §7 有一行**两个指标挤在一起**（列数 17 ≠ 5），
+    §8 的 **17 行里有 14 行没有出处**（凭空的负向约束 = 没人能核的话）。
+
+    判据（全部只查**结构与出处**，不查数字 —— 见常量处的理由）：
+      §7 ① **表格结构** —— 每行列数必须等于表头列数
+      §7 ② **指标名唯一** —— 否则「22 行」里有两个同一件事，度量会被重复计
+      §7 ③ **方向非空** —— 没有方向的指标 ⇒ 无法判断有没有变好
+      §7 ④ **出处可达** —— 来源列的探针 / 章节 / 文档必须真实存在
+      §7 ⑤ **行数对账** —— §7 自己声明的行数必须等于实际行数
+      §7 ⑥ **负向指标五词齐备** —— 且每个词都要在 §8 有对应禁止条款
+      §8 ⑦ **每行有出处** —— 负向约束必须能追到权威（AGENTS.md / 边界文档 / 章节）
+      §8 ⑧ **是否定句** —— 「不做」列写成肯定句 = 一条要做的���
+      §8 ⑨ **表格结构** —— 同 §7 ①
+    """
+    out = {
+        'metrics_rows': 0, 'metrics_cols': 0,
+        'structure_broken': [], 'duplicate_metrics': [],
+        'missing_direction': [], 'unreachable_sources': [],
+        'rows_without_source': [], 'declared_only_rows': [],
+        'rowcount_claimed': None, 'rowcount_mismatched': False,
+        'negative_metrics': {}, 'negative_terms_uncovered': [],
+        'prohibitions_rows': 0,
+        'prohibitions_structure_broken': [],
+        'prohibitions_without_source': [], 'non_prohibitions': [],
+        'prohibitions_unreachable_sources': [],
+        'orphan_rows': [],
+        'verdict': 'UNKNOWN', 'detail': '',
+    }
+
+    body7 = slice_between(text, r'^##\s+7\.', r'^##\s+8\.')
+    body8 = slice_between(text, r'^##\s+8\.', r'^##\s+9\.')
+    if not body7 or not body7.strip():
+        out['verdict'] = 'NO_METRICS_PAGE'
+        out['detail'] = '方案里**没有 §7 度量表**'
+        return out
+    if not body8 or not body8.strip():
+        out['verdict'] = 'NO_PROHIBITIONS_PAGE'
+        out['detail'] = '方案里**没有 §8 负向清单**'
+        return out
+
+    # ── 掉出表格的行（两页都要查） ──
+    for label, body in (('§7', body7), ('§8', body8)):
+        for o in _orphan_rows(body):
+            o['zone'] = label
+            out['orphan_rows'].append(o)
+
+    # ── §7 ──
+    rows7 = _table_rows(body7)
+    data7 = rows7[1:] if rows7 else []
+    out['metrics_rows'] = len(data7)
+    header_cells = _split_cells(rows7[0]) if rows7 else []
+    out['metrics_cols'] = len(header_cells)
+    ncols = len(header_cells)
+
+    names = []
+    for idx, row in enumerate(data7):
+        cells = _split_cells(row)
+        name = _plain(cells[0]) if cells else ''
+        names.append(name)
+        if ncols and len(cells) != ncols:
+            out['structure_broken'].append({
+                'row': idx + 1, 'cols': len(cells), 'expected': ncols,
+                'name': name})
+    seen = set()
+    for name in names:
+        if name and name in seen:
+            out['duplicate_metrics'].append(name)
+        seen.add(name)
+
+    for idx, row in enumerate(data7):
+        cells = _split_cells(row)
+        if len(cells) < 4:
+            continue
+        name = _plain(cells[0])
+        direction = _plain(cells[1])
+        source = cells[3]
+        if not direction or not any(ch in direction for ch in '↑↓—'):
+            out['missing_direction'].append(name)
+        reachable, missing = _resolve_anchors(source, text, root)
+        for m in missing:
+            m['metric'] = name
+            out['unreachable_sources'].append(m)
+        if not missing and reachable == 0:
+            # 「上轮实测」/「本轮计时」＝ **诚实的声明**，不是缺口
+            if re.search(r'上轮实测|本轮计时|未复测', source):
+                out['declared_only_rows'].append(name)
+            else:
+                out['rows_without_source'].append(name)
+
+    m = METRICS_ROWCOUNT_RE.search(body7)
+    if m:
+        out['rowcount_claimed'] = int(m.group(1))
+        out['rowcount_mismatched'] = out['rowcount_claimed'] != out['metrics_rows']
+
+    # §7 末尾的负向指标段
+    neg_block = ''
+    for blk in _blockquote_blocks(body7):
+        if '负向指标' in blk:
+            neg_block = blk
+            break
+    missing_terms = [t for t in NEGATIVE_METRIC_TERMS if t not in neg_block]
+    out['negative_metrics'] = {
+        'block_found': bool(neg_block),
+        'terms': list(NEGATIVE_METRIC_TERMS),
+        'missing_terms': missing_terms,
+    }
+
+    # ── §8 ──
+    rows8 = _table_rows(body8)
+    data8 = rows8[1:] if rows8 else []
+    out['prohibitions_rows'] = len(data8)
+    header8 = _split_cells(rows8[0]) if rows8 else []
+    ncols8 = len(header8)
+    covered = set()
+    for idx, row in enumerate(data8):
+        cells = _split_cells(row)
+        if ncols8 and len(cells) != ncols8:
+            out['prohibitions_structure_broken'].append({
+                'row': idx + 1, 'cols': len(cells), 'expected': ncols8,
+                'name': _plain(cells[0]) if cells else ''})
+            continue
+        if not cells:
+            continue
+        name = _plain(cells[0])
+        reason = cells[-1]
+        if not NEGATION_RE.match(cells[0]):
+            out['non_prohibitions'].append(name)
+        reachable, missing = _resolve_anchors(reason, text, root)
+        for m in missing:
+            m['prohibition'] = name
+            out['prohibitions_unreachable_sources'].append(m)
+        if not missing and reachable == 0:
+            out['prohibitions_without_source'].append(name)
+        for t in NEGATIVE_METRIC_TERMS:
+            if t in cells[0] or t in reason:
+                covered.add(t)
+    out['negative_terms_uncovered'] = sorted(
+        t for t in NEGATIVE_METRIC_TERMS if t not in covered)
+
+    bad = bool(out['structure_broken'] or out['duplicate_metrics']
+               or out['missing_direction'] or out['unreachable_sources']
+               or out['rows_without_source'] or out['rowcount_mismatched']
+               or out['negative_metrics'].get('missing_terms')
+               or out['prohibitions_structure_broken']
+               or out['prohibitions_without_source'] or out['non_prohibitions']
+               or out['prohibitions_unreachable_sources']
+               or out['orphan_rows']
+               or out['negative_terms_uncovered'])
+    if bad:
+        out['verdict'] = 'DRIFTED'
+        parts = []
+        if out['structure_broken']:
+            parts.append('§7 %d 行列数不对' % len(out['structure_broken']))
+        if out['duplicate_metrics']:
+            parts.append('§7 %d 个指标重名' % len(out['duplicate_metrics']))
+        if out['missing_direction']:
+            parts.append('§7 %d 行没方向' % len(out['missing_direction']))
+        if out['unreachable_sources']:
+            parts.append('§7 %d 个出处不可达' % len(out['unreachable_sources']))
+        if out['rows_without_source']:
+            parts.append('§7 %d 行追不到出处' % len(out['rows_without_source']))
+        if out['rowcount_mismatched']:
+            parts.append('§7 声明 %s 行、实际 %d 行'
+                         % (out['rowcount_claimed'], out['metrics_rows']))
+        if out['negative_metrics'].get('missing_terms'):
+            parts.append('负向指标缺 %s'
+                         % '、'.join(out['negative_metrics']['missing_terms']))
+        if out['prohibitions_structure_broken']:
+            parts.append('§8 %d 行列数不对'
+                         % len(out['prohibitions_structure_broken']))
+        if out['prohibitions_without_source']:
+            parts.append('§8 %d 行追不到出处'
+                         % len(out['prohibitions_without_source']))
+        if out['prohibitions_unreachable_sources']:
+            parts.append('§8 %d 个出处不可达'
+                         % len(out['prohibitions_unreachable_sources']))
+        if out['non_prohibitions']:
+            parts.append('§8 %d 行不是否定句' % len(out['non_prohibitions']))
+        if out['negative_terms_uncovered']:
+            parts.append('负向指标 %s 在 §8 没有对应禁止条款'
+                         % '、'.join(out['negative_terms_uncovered']))
+        if out['orphan_rows']:
+            parts.append('%d 行掉出表格' % len(out['orphan_rows']))
+        out['detail'] = '；'.join(parts)
+    else:
+        out['verdict'] = 'CONSISTENT'
+        out['detail'] = ('§7 %d 行结构齐 · 出处全可达 · %d 行声明无即时锚点 · '
+                         '§8 %d 行都有出处 · 负向指标五词都有对应禁止条款'
+                         % (out['metrics_rows'], len(out['declared_only_rows']),
+                            out['prohibitions_rows']))
+    return out
+
+
 def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
           actions_doc=ACTIONS_DOC):
     out = {
@@ -790,6 +1139,10 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
         out['action_page'] = audit_action_page(
             plan_text, ua_text, os.path.basename(plan_doc), len(out['angles']))
 
+    # ── ⑨ §7 度量表 / §8 负向清单：当前口径区最后两块（§5.35） ──
+    if plan_text is not None:
+        out['metrics_page'] = audit_metrics_page(plan_text, root)
+
     # ── 汇总 ──
     # 「当前口径」= 该探针在登记处声明的**最大**项数
     # （历史小节可能声明过更小的值 —— 那是过程记录，不是当前基线）
@@ -821,6 +1174,8 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
     layers_bad = bool(layers.get('verdict') == 'DRIFTED')
     action = out.get('action_page') or {}
     action_bad = bool(action.get('verdict') == 'DRIFTED')
+    metrics = out.get('metrics_page') or {}
+    metrics_bad = bool(metrics.get('verdict') == 'DRIFTED')
     out['summary'] = {
         'probes_in_repo': len(out['probe_inventory']),
         'references_checked': len(out['references']),
@@ -853,11 +1208,28 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
             action.get('angle_count_mismatched', [])),
         'action_page_heading_count_mismatched': bool(
             action.get('heading_count_mismatched')),
+        'metrics_page_verdict': metrics.get('verdict'),
+        'metrics_rows': metrics.get('metrics_rows'),
+        'metrics_structure_broken': len(metrics.get('structure_broken', [])),
+        'metrics_rows_without_source': len(
+            metrics.get('rows_without_source', [])),
+        'metrics_unreachable_sources': len(
+            metrics.get('unreachable_sources', [])),
+        'metrics_declared_only_rows': len(
+            metrics.get('declared_only_rows', [])),
+        'prohibitions_rows': metrics.get('prohibitions_rows'),
+        'prohibitions_without_source': len(
+            metrics.get('prohibitions_without_source', [])),
+        'prohibitions_unreachable_sources': len(
+            metrics.get('prohibitions_unreachable_sources', [])),
+        'negative_terms_uncovered': len(
+            metrics.get('negative_terms_uncovered', [])),
+        'orphan_rows': len(metrics.get('orphan_rows', [])),
         'drifted': bool(out['missing_references'] or out['unregistered_probes']
                         or overstated or exit_mismatch
                         or out['current_claim_mismatches']
                         or probes_without_test or sheet_bad or layers_bad
-                        or action_bad),
+                        or action_bad or metrics_bad),
     }
     return out
 
@@ -946,6 +1318,45 @@ def render(data):
     if action.get('done_listed'):
         lines.append(f"    · 报告（**不判红**）：§9 仍列着已完成条目 "
                      f"{'、'.join('#' + i for i in action.get('done_listed'))}")
+    metrics = data.get('metrics_page') or {}
+    lines.append(f"  §7 度量表 / §8 负向清单: **{metrics.get('verdict')}** —— "
+                 f"{metrics.get('detail')}")
+    for b in metrics.get('structure_broken') or []:
+        lines.append(f"    ✗ §7 第 {b['row']} 行有 **{b['cols']} 列**"
+                     f"（表头 {b['expected']} 列）—— {b['name']}")
+    for m in metrics.get('unreachable_sources') or []:
+        lines.append(f"    ✗ §7 的 **{m.get('metric')}** 的出处"
+                     f"「{m['ref']}」({m['kind']})**追不到**")
+    for name in metrics.get('rows_without_source') or []:
+        lines.append(f"    ✗ §7 的 **{name}** 这一行**追不到出处**")
+    for name in metrics.get('missing_direction') or []:
+        lines.append(f"    ✗ §7 的 **{name}** 没有方向（不知道变好还是变坏）")
+    for name in metrics.get('duplicate_metrics') or []:
+        lines.append(f"    ✗ §7 的 **{name}** 出现了不止一次（会被重复计）")
+    if metrics.get('rowcount_mismatched'):
+        lines.append(f"    ✗ §7 声明 **{metrics.get('rowcount_claimed')}** 行"
+                     f" / 实际 **{metrics.get('metrics_rows')}** 行")
+    for t in metrics.get('negative_terms_uncovered') or []:
+        lines.append(f"    ✗ 负向指标「**{t}**」在 §8 **没有对应的禁止条款**"
+                     f"（负向指标是空的）")
+    for name in metrics.get('prohibitions_without_source') or []:
+        lines.append(f"    ✗ §8 的 **{name}** 追不到出处（凭空的负向约束）")
+    for m in metrics.get('prohibitions_unreachable_sources') or []:
+        lines.append(f"    ✗ §8 的 **{m.get('prohibition')}** 的出处"
+                     f"「{m['ref']}」({m['kind']})**追不到**")
+    for name in metrics.get('non_prohibitions') or []:
+        lines.append(f"    ✗ §8 的 **{name}** 不是否定句（它其实是一条要做的事）")
+    for o in metrics.get('orphan_rows') or []:
+        lines.append(f"    ✗ {o['zone']} 第 {o['line']} 行**掉出表格**"
+                     f"（markdown 会在那里截断表格）—— {o['text']}")
+    for b in metrics.get('prohibitions_structure_broken') or []:
+        lines.append(f"    ✗ §8 第 {b['row']} 行有 **{b['cols']} 列**"
+                     f"（表头 {b['expected']} 列）")
+    if metrics.get('declared_only_rows'):
+        lines.append(f"    · 报告（**不判红**）：§7 有 "
+                     f"{len(metrics.get('declared_only_rows'))} 行声明无即时锚点"
+                     f"（{'、'.join(metrics.get('declared_only_rows'))}）"
+                     f"—— 这些格子的数字**会腐**")
     lines.append(f"  判定: {'**有漂移**' if s['drifted'] else '✓ 无漂移'}")
     return "\n".join(lines)
 
@@ -975,7 +1386,8 @@ def main(argv=None):
               f"退出码对不上 {s['exit_code_claims_mismatched']} 条 / "
               f"说多了 {s['count_claims_overstated']} 条 / "
               f"行动页漏 {s['action_page_missing']} 条 · "
-              f"幽灵编号 {s['action_page_ghost']} 个 —— "
+              f"幽灵编号 {s['action_page_ghost']} 个 · "
+              f"§7/§8 结构或出处 {s['metrics_page_verdict']} —— "
               f"文档与实物已经对不上了", file=sys.stderr)
         return 2
     return 0
