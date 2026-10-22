@@ -92,7 +92,9 @@ class Fixture(unittest.TestCase):
                         'status TEXT, title TEXT, domain TEXT, priority TEXT, '
                         'created_at TEXT, updated_at TEXT)')
             con.execute('CREATE TABLE card_history (id INTEGER PRIMARY KEY, '
-                        'card_id TEXT)')
+                        'card_id TEXT, old_status TEXT, new_status TEXT, '
+                        'changed_at TEXT, changed_by TEXT DEFAULT \'cli\', '
+                        'note TEXT DEFAULT \'\')')
             for r in rows:
                 con.execute('INSERT INTO cards (id, type, status, title, domain, '
                             'priority, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)',
@@ -114,8 +116,9 @@ class Fixture(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         argv = ['--cards-dir', str(self.cards), '--ssot-db', str(self.db),
                 '--crontab-file', str(self.crontab),
-                '--agents-dir', str(self.base / 'none')]
-        argv += ['--workspace', str(workspace)] if workspace else []
+                '--agents-dir', str(self.base / 'none'),
+                # **默认工作区也隔离** —— 合同测试不许读本机真实 `~/Workspace`
+                '--workspace', str(workspace if workspace else self.base / 'none')]
         argv += list(extra)
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc = PROBE.main(argv)
@@ -128,6 +131,164 @@ class Fixture(unittest.TestCase):
                 st = p.stat()
                 out[str(p.relative_to(self.base))] = (st.st_size, st.st_mtime_ns)
         return out
+
+
+class ReceiptChainTests(Fixture):
+    """回执链：写 / 存 / 读 / 辨 —— 四处都要通。
+
+    W1 验收线要「一条可机读回执」，载体是 SSOT 的 `card_history` 表。
+    **只查「表里 0 行」是不够的** —— 表本来就是 0 行，因为写方绕过了它。
+    """
+
+    def make_ws(self, files):
+        ws = self.base / 'ws'
+        for rel, text in files.items():
+            p = ws / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text, encoding='utf-8')
+        return ws
+
+    def test_writer_that_bypasses_receipt_is_detected(self):
+        ws = self.make_ws({'projects/eco/tool.py':
+                           'conn.execute("INSERT INTO cards (id) VALUES (?)", (x,))'})
+        r = PROBE.scan_receipt_chain(str(ws))
+        self.assertEqual(len(r['writers']), 1)
+        self.assertEqual(r['writers_without_receipt'], 1)
+        self.assertFalse(r['writers'][0]['records_receipt'])
+
+    def test_writer_using_record_history_is_not_flagged(self):
+        ws = self.make_ws({'projects/omo/c.py':
+                           'conn.execute("INSERT INTO cards (id) VALUES (?)", (x,))\n'
+                           '_record_history(conn, cid, None, "active", "created")\n'})
+        r = PROBE.scan_receipt_chain(str(ws))
+        self.assertEqual(r['writers_without_receipt'], 0)
+        self.assertTrue(r['writers'][0]['records_receipt'])
+
+    def test_writer_inserting_history_directly_is_not_flagged(self):
+        ws = self.make_ws({'projects/omo/c.py':
+                           'conn.execute("INSERT INTO cards (id) VALUES (?)", (x,))\n'
+                           'conn.execute("INSERT INTO card_history (card_id) VALUES (?)", (y,))\n'})
+        r = PROBE.scan_receipt_chain(str(ws))
+        self.assertEqual(r['writers_without_receipt'], 0)
+
+    def test_import_is_not_treated_as_a_call(self):
+        """`from x import _record_history` 是导入，不是调用 —— 不能因此认为它记了回执。"""
+        ws = self.make_ws({'projects/omo/c.py':
+                           'from .omo_cards import _record_history\n'
+                           'conn.execute("INSERT INTO cards (id) VALUES (?)", (x,))\n'})
+        r = PROBE.scan_receipt_chain(str(ws))
+        self.assertEqual(r['writers_without_receipt'], 1)
+
+    def test_commented_out_call_is_not_a_call(self):
+        """注释掉的 `_record_history(` 不是调用 —— 注释代码不能算「记了回执」。"""
+        ws = self.make_ws({'projects/omo/c.py':
+                           'conn.execute("INSERT INTO cards (id) VALUES (?)", (x,))\n'
+                           '# _record_history(conn, cid, None, "active", "created")\n'})
+        r = PROBE.scan_receipt_chain(str(ws))
+        self.assertEqual(r['writers_without_receipt'], 1)
+
+    def test_test_files_are_not_writers(self):
+        """测试里的 INSERT 不算生产写方。"""
+        ws = self.make_ws({'projects/omo/tests/test_x.py':
+                           'conn.execute("INSERT INTO cards (id) VALUES (?)", (x,))',
+                           'projects/omo/src/omo/test_thing.py':
+                           'conn.execute("INSERT INTO cards (id) VALUES (?)", (x,))'})
+        r = PROBE.scan_receipt_chain(str(ws))
+        self.assertEqual(len(r['writers']), 0)
+        self.assertEqual(r['writers_without_receipt'], 0)
+
+    def test_reader_is_found(self):
+        ws = self.make_ws({'projects/omo/src/omo/omo_cards.py':
+                           'cur.execute("SELECT * FROM card_history WHERE card_id = ?")'})
+        r = PROBE.scan_receipt_chain(str(ws))
+        self.assertEqual(len(r['receipt_read_sites']), 1)
+        self.assertTrue(r['receipt_read_sites'][0]['effective'])
+
+    def test_audit_reader_is_dead_when_it_cannot_find_the_db(self):
+        """审计工具找不到库时，它的回执读数**恒为「读不到」** → 死读方。"""
+        ws = self.make_ws({'projects/omo/src/omo/omo_audit_cards.py':
+                           'cur.execute("SELECT COUNT(*) FROM card_history")'})
+        dead = PROBE.scan_receipt_chain(str(ws), audit_can_find_ssot=False)
+        self.assertEqual(dead['dead_readers'], 1)
+        alive = PROBE.scan_receipt_chain(str(ws), audit_can_find_ssot=True)
+        self.assertEqual(alive['dead_readers'], 0)
+        self.assertEqual(len(alive['receipt_read_sites']), 1)
+
+    def test_changed_by_is_detected_when_written(self):
+        ws = self.make_ws({'projects/omo/src/omo/omo_cards.py':
+                           'conn.execute("INSERT INTO card_history '
+                           '(card_id, changed_by) VALUES (?, ?)", (a, b))'})
+        r = PROBE.scan_receipt_chain(str(ws))
+        self.assertTrue(r['changed_by_written'])
+
+    def test_changed_by_absent_when_not_written(self):
+        ws = self.make_ws({'projects/omo/src/omo/omo_cards.py':
+                           'conn.execute("INSERT INTO card_history '
+                           '(card_id, note) VALUES (?, ?)", (a, b))'})
+        r = PROBE.scan_receipt_chain(str(ws))
+        # **必须断言是 False 而不是「假值」** —— assertFalse(None) 也会通过，
+        # 那样「没扫到」与「确实没写」就分不开了
+        self.assertIs(r['changed_by_written'], False)
+
+    def test_unscanned_is_not_a_claim(self):
+        """**「读不到」不等于「真的没有」** —— 扫不到源码时不得说「changed_by 没写」。"""
+        r = PROBE.scan_receipt_chain(str(self.base / 'nope'))
+        self.assertEqual(r['error'], '找不到源码根目录')
+        self.assertIsNone(r['changed_by_written'])
+
+    def test_history_columns_come_from_the_ssot(self):
+        self.make_db(rows=[('D1', 'debt', 'active', 't', 'meta', 'P2',
+                            '2026-06-05', '2026-06-05')], history=1)
+        ssot = PROBE.read_ssot(str(self.db))
+        self.assertIn('changed_by', ssot['history_columns'])
+        self.assertEqual(ssot['history_rows'], 1)
+
+    def test_collect_surfaces_the_receipt_numbers(self):
+        ws = self.make_ws({'projects/eco/tool.py':
+                           'conn.execute("INSERT INTO cards (id) VALUES (?)", (x,))'})
+        r = PROBE.collect(str(self.cards), str(self.db), 30, workspace=str(ws))
+        self.assertEqual(r['summary']['receipt_writers'], 1)
+        self.assertEqual(r['summary']['receipt_writers_without_receipt'], 1)
+        self.assertTrue(r['summary']['receipt_chain_broken'])
+
+
+class BrokenReceiptGateTests(Fixture):
+    """回执链断必须能被判红。"""
+
+    def make_ws(self, files):
+        ws = self.base / 'ws'
+        for rel, text in files.items():
+            p = ws / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text, encoding='utf-8')
+        return ws
+
+    def test_gate_returns_6_when_a_writer_bypasses(self):
+        ws = self.make_ws({'projects/eco/tool.py':
+                           'conn.execute("INSERT INTO cards (id) VALUES (?)", (x,))'})
+        rc, _o, err = self.run_cli(['--fail-on-broken-receipt'], workspace=ws)
+        self.assertEqual(rc, 6)
+        self.assertIn('绕过回执', err)
+
+    def test_gate_returns_0_when_every_writer_records(self):
+        ws = self.make_ws({'projects/omo/c.py':
+                           'conn.execute("INSERT INTO cards (id) VALUES (?)", (x,))\n'
+                           '_record_history(conn, cid, None, "active", "created")\n'})
+        rc, _o, _e = self.run_cli(['--fail-on-broken-receipt'], workspace=ws)
+        self.assertEqual(rc, 0)
+
+    def test_gate_does_not_fire_when_there_is_no_source_to_scan(self):
+        """扫不到源码 = 读不到链 —— **不能**据此说「链断了」。"""
+        ws = self.base / 'empty'
+        ws.mkdir()
+        rc, _o, _e = self.run_cli(['--fail-on-broken-receipt'], workspace=ws)
+        self.assertEqual(rc, 0)
+
+    def test_unscanned_chain_is_not_a_claim(self):
+        """`collect(workspace=None)` → 没扫 → 不是「链断」。"""
+        r = PROBE.collect(str(self.cards), str(self.db), 30, workspace=None)
+        self.assertIsNone(r['receipt_chain'])
+        self.assertFalse(r['summary']['receipt_chain_broken'])
 
 
 def _rec(cid, title, status='active', type_dir='tasks', fm_type='task'):

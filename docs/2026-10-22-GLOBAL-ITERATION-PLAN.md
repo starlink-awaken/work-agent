@@ -285,6 +285,7 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 | **A3 主环转向 + 卡片燃料探针** | **已完成**（只读；拍板为超时自动采纳的工作假设） | **A3 = 以卡片记录为主环（周回顾）**；**单位域维持严格边界**（知识摄入带 `data_class`，单位域默认不进主环）—— 问卷超时自动采纳推荐项，按 §2 的规矩记为**工作假设**。新增 `scripts/card_records_probe.py`（只读，25 项合同测试，**变异 13/13 抓住**，已接 CI）＋ 方案 §5.9：**选完当场发现燃料本身坏了** —— 可见卡片 **408** 张（唯一 id **392**、7 个 id 重复）但最新 mtime 停在 **2026-09-17**（产出侧停 35 天），而卡片头自报的 SSOT `~/Workspace/data/cards/cards.db` **只有 2 行** → **392 张孤儿记录**；修复杠杆是 `omo_cards_migrate.py` 的 `cmd_migrate`（**写 SSOT，需你点头**）。W1 第一步因此多出**第 4 个前置** |
 | **W0-7** mini 内存止血 ＋ omlx 僵尸 pid | **阻塞** | 运行时变更，**需用户当次授权**（实测空闲 135 MiB / swap 4.6 G） |
 | **周回顾首批口径实测化** | **已完成**（只读） | `scripts/card_records_probe.py` 加**周回顾批次**（三道滤网 ＋ 两级去重 ＋ 新门禁 `--fail-on-empty-review` 退出码 5）；合同测试 36 → **84 项**、**变异 20/20 抓住**（含 3 个边界变异，前版逃逸后补测）。方案 §5.11 留痕：**「15 张卡 = 10 件事」这句话是错的** —— 默认口径下 15 张 → 类型范围内 10 张 → **合并后 6 件事**；全类型口径是 **15 → 10**，含 habits 是 **12 → 7**。另查出**卡片类型有两个互不认账的字段**（目录复数 vs frontmatter 单数，`_manual/` 是来源标记不是类型）—— 只按其中一个过滤会**丢卡或得到假 0** |
+| **周回顾「可机读回执」实测化** | **已完成**（只读） | 探针加 **`receipt_chain` 段**（写/存/读/辨四处）＋ 新门禁 `--fail-on-broken-receipt`（退出码 6）；合同测试 84 → **101 项**、**变异 32/32 抓住**（新增 12 个回执链变异点，其中 2 个第一版逃逸：断言写松了 `assertFalse(None)` ＋ 一条等价变异）。方案 §5.12 留痕：**`card_history` 0 行不是因为「还没裁决」，而是因为 6 个生产写方里 4 个绕过回执**（`mof-enforce` / `mof-audit` / `audit_unified` / `opc-product-pipeline` 全是裸 `INSERT INTO cards`）—— **卡库里最吵的那批债卡，恰恰是最没回执的一批**；读方 5 处里 1 处是**死读方**（审计工具找不到库）；`changed_by` **从未被写入**。教训（第十四例）＋ 推广规则第九版：**查「计数为 0」之前，先查「谁负责让它非 0」** |
 
 **W0-6 的两个产出（只读，零批准）**：
 ① 台账采样主机已订正 —— 用**同一个探针在两台机器上跑出决定性对照**：同一份台账，
@@ -913,6 +914,84 @@ W1 第 ① 步写的是「`~/Documents` 中本周新增/变更的 **N** 个文�
 但这是**你的裁决**，我不替你定；探针默认值先保持 A（与既有声明一致），
 你点头后我改默认值并把 §5.11 的表格按你的选择收敛。
 
+### 5.12 W1 的第三段验收线：一条可机读回执 —— 回执链断在「写」（2026-10-23）
+
+§5.11 回答了「本周有**几件事**」。这一轮接着查 W1 验收线的**第三段**：
+**裁决之后，那条裁决能不能被机器读回**（「一条可机读回执」）。
+
+**回执的载体是现成的** —— 卡片 SSOT 的 `card_history` 表：
+
+```sql
+CREATE TABLE card_history (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    card_id     TEXT NOT NULL REFERENCES cards(id),
+    old_status  TEXT,
+    new_status  TEXT NOT NULL,
+    changed_at  TEXT NOT NULL,
+    changed_by  TEXT DEFAULT 'cli',
+    note        TEXT DEFAULT ''
+)
+```
+
+**但这条链要四处同时通才算通** —— 而实测**四处全断**：
+
+| 处 | 实测 `[已验证]` | 断在哪 |
+|---|---|---|
+| **写**（改状态要不要记回执） | **6 个生产写方，4 个绕过** | 只有 `omo_cards.py`（`cmd_create`）与 `omo_cards_migrate.py`（`cmd_migrate`）走 `_record_history`；**`mof-enforce.py:266`、`mof-audit.py:173`、`audit_unified.py:239`、`opc-product-pipeline.py:40` 全是裸 `INSERT INTO cards`** |
+| **存**（表里有没有行） | `card_history` **0 行** | SSOT 里那 2 张卡是 `mof-enforce` 写的 —— 它**从不记回执** |
+| **读**（有没有生产代码读） | 5 处读方，**1 处是死读方** | `omo_audit_cards.py:88` 读 history —— 但**审计工具找不到库**（§5.10 已实测）→ 它的回执读数**恒为「读不到」**；`mof-trail.py:45,47` 读回执但**无调度** |
+| **辨**（能不能分清人裁决与自动） | **`changed_by` 从未被写入** | `_record_history` 的 INSERT 只写 5 列（`card_id, old_status, new_status, changed_at, note`）→ `changed_by` **永远取默认 `'cli'`** |
+
+**最要紧的一句**：`card_history` 0 行**不等于「还没裁决过」**，
+**而是「写方绕过了它」**。两者在读数上长得一模一样。
+而绕过的 4 个写方里有 **3 个正是自动造债的审计/执行器**
+（`mof-enforce` / `mof-audit` / `audit_unified`）——
+**它们的产物就是那 318 张 `DEBT-ENFORCE-*` 债卡**。
+也就是说：**这张卡库里最吵的那批东西，恰恰是最没有回执的一批**。
+
+**探针新增 `receipt_chain` 段**（`scripts/card_records_probe.py`，只读源码文本，不执行任何被扫的脚本）：
+
+- **写**：谁往 `cards` 写、其中几个绕过回执（逐个列文件与行号）
+- **存**：回执表行数与列名
+- **读**：读方清单 ＋ **死读方**（指向「找不到库的审计工具」的读方）
+- **辨**：`changed_by` 有没有被真正写入
+- **新门禁 `--fail-on-broken-receipt`（退出码 6）**：有写方绕过回执 → 判红
+- ⚠ **只扫生产代码**（跳过 `tests/` 与 `test_*.py`）—— 测试里的 INSERT 不算写方
+- ⚠ **扫不到源码时不得说「`changed_by` 没写」** —— `changed_by_written` 保持 `None`（读不到），
+  与「扫过了确实没写」（`False`）分开
+
+合同测试 **84 → 101 项**，变异 **32/32 全部被抓住**（新增 12 个回执链变异点，
+其中 2 个第一版**逃逸**：一个是我把断言写松了（`assertFalse(None)` 也会通过 ——
+「读不到」与「真的没有」就分不开了），一个是**等价变异**
+（Python 的 import 语法不可能出现「名字紧跟左括号」，所以那条 guard 其实是死代码 ——
+已改成判注释行，并把「注释掉的调用」也变成有效变异点）。
+全量 **455 项全绿**，`project_check.py` 通过。
+
+> **教训（第十四例）**：**「计数为 0」有两种截然不同的成因，必须分开查。**
+> `card_history` 是 0 行 —— 可能因为**还没裁决过**（正常），
+> 也可能因为**写方绕过了它**（链路断）。
+> **光看这张表，永远分不出来**；必须同时查「**谁负责让它非 0**」。
+> **推广规则的第九版**：
+> **检查一个「计数为 0」的读数时，必须同时检查「谁负责让它非 0」** ——
+> 也就是：**查 0 之前先查写方**。查不到写方时，结论只能是「**读不到**」，
+> **不能**是「**真的是 0**」。
+> —— 这条规则把 §5.6 的「跑过但停更 ≠ 从来没有」再推进一步：
+> **「空」也要问「谁该往里写」。**
+
+> **因此 W1 第一步的前置从 4 个变成 5 个**：
+> ① verifier 读数链路（§5.8，已通）② Workspace 回到干净 main（W0-5，阻塞）
+> ③ 产出链两侧调度（§5.10，待点头）④ **SSOT 回灌**（§5.9/§5.10，待点头）
+> ⑤ **回执链**（本节，待点头）——
+> **没有第 5 项，第一次周回顾就算做出裁决，也留不下可机读回执**，
+> W1 的第三段验收线**永远过不去**。
+
+**待你决定的两件事**（已登记为 `tasks/USER-ACTIONS.md` **#20**）：
+
+| # | 动作 | 风险 | 归属 |
+|---|---|---|---|
+| 1 | **让 4 个绕过回执的写方改走 `_record_history`** | 改 omostation 仓（3 个文件） | 该仓当前 39 条 dirty、落后 114 commit → **需与另一条会话协调** |
+| 2 | **`changed_by` 要不要真的署名**（表已有列，`_record_history` 没写） | 改 `omo_cards.py` 的 INSERT ＋ 加一个 `--changed-by` 参数 | 同上；若要署名，还要定义「周回顾裁决人」写成什么 |
+
 ### W0 · 止血（1 周 · 除 W0-7 外零风险零批准 · 单仓内可闭环）
 
 > 目标：**让文档不再说谎、让门禁重新有效、让通道数开始下降、让这台机器不再濒临换页**。除 W0-7 外全部 Agent 可自主完成。
@@ -1170,6 +1249,9 @@ W1 第 ① 步写的是「`~/Documents` 中本周新增/变更的 **N** 个文�
 | 卡片类型**两个字段互不认账**（目录复数 vs frontmatter 单数；`_manual/` 是来源标记） | 全库交叉表：`debts×debt=320`、`debts×(空)=31`、`_manual×task=4`、`_manual×habit=1`（本轮实测） |
 | 31 张卡既无 `type` 也无 `status` —— **全部**是 `DEBT-ENFORCE-*` | `scan_cards` 的 `records_missing_type=31` ＋ `status_counts['(无 status)']=31` ＋ 318 张 `DEBT-ENFORCE-*` 的 status 分布（`identified` 287 ＋ 无 status 31） |
 | 周回顾首批三个口径 | `scripts/card_records_probe.py --review-types {debts,tasks,deliverys | +habits | all}`（本轮实测：10/12/15 张 → 6/7/10 件事） |
+| 卡片回执链**断在「写」**：6 个生产写方里 4 个绕过回执 | `mof-enforce.py:266`、`mof-audit.py:173`、`audit_unified.py:239`、`opc-product-pipeline.py:40` 全是裸 `INSERT INTO cards`（**无 `_record_history`**）；只有 `omo_cards.py:202`（`cmd_create`）与 `omo_cards_migrate.py:76`（`cmd_migrate`）记回执 |
+| `card_history` **0 行** ＋ 回执表有 `changed_by` 列但**从未被写入** | `~/Workspace/data/cards/cards.db`（只读 `mode=ro&immutable=1`）；`_record_history` 的 INSERT 只写 5 列，不含 `changed_by` |
+| 回执读方 5 处，**1 处是死读方** | `omo_audit_cards.py:88`（审计候选路径里没有真 SSOT → 恒为「读不到」）；`mof-trail.py:45,47` 无调度；`omo_cards.py:311`（人工交互）、`omo_cards.py:664`（导出到 `@驾驶舱/生成/`，无调度） |
 | B0–B6 阶段与工程边界 | 本仓 `.omo/plans/2026-10-19-landing-plan.md`、根 `AGENTS.md` |
 | 运行契约幽灵 | 本仓 `AGENTS.md:41,45-49,90` ＋ 本轮实测 |
 | 调度/门禁/备份漂移 | `local-ops/README.md`、`~/.local/log/test-all.log`、`~/.local/share/local-ops/test-all/latest.json` |

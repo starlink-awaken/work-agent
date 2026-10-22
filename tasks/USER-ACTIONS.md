@@ -223,6 +223,34 @@
   > 「双架构统一并入 Workspace P53」与「双架构模型统一路线图」多半是同一件事，
   > 但公共子串只有「双架构」3 字 ⇒ **探针判不出**。**疑似同项只能当线索，不能当结论。**
 
+- [ ] **20. 卡片回执链：让 4 个写方记回执 ＋ `changed_by` 要不要署名**（2026-10-23 实测发现，是 W1「一条可机读回执」这条验收线的**前提**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.12）
+  > **实测结论 `[已验证]`**：回执的载体是现成的 —— SSOT 的 `card_history` 表
+  > （`old_status → new_status` ＋ `changed_at` ＋ `changed_by` ＋ `note`）。
+  > 但这条链**四处全断**：
+  > ① **写**：**6 个生产写方里 4 个绕过回执** —— `mof-enforce.py:266` / `mof-audit.py:173` /
+  >    `audit_unified.py:239` / `opc-product-pipeline.py:40` 全是裸 `INSERT INTO cards`；
+  >    只有 `cmd_create` 与 `cmd_migrate` 走 `_record_history`；
+  > ② **存**：`card_history` **0 行**；
+  > ③ **读**：5 处读方，**1 处是死读方**（`omo_audit_cards.py` 找不到库 —— §5.10）；
+  > ④ **辨**：`changed_by` **从未被写入**（`_record_history` 的 INSERT 只写 5 列）→ 永远取默认 `'cli'`。
+  >
+  > **要紧的一句**：`card_history` 0 行**不是「还没裁决过」，是「写方绕过了它」** ——
+  > 两者在读数上长得一模一样。而绕过的 4 个里有 **3 个正是自动造债的**
+  > （`mof-enforce` / `mof-audit` / `audit_unified`）——
+  > **卡库里最吵的那批债卡，恰恰是最没有回执的一批。**
+  >
+  > **需要你拍板两件事**：
+  > 1. **要不要让这 4 个写方改走 `_record_history`？** —— 改 **omostation 仓**（3 个文件 ＋
+  >    1 个脚本），那边当前 **39 条 dirty、落后 origin/main 114 commit** → **需与另一条会话协调**。
+  > 2. **`changed_by` 要不要真的署名？** —— 表里**已经有这一列**，只是没人写。
+  >    若要署名，还要定「周回顾裁决人」写成什么（人名？`weekly-review`？）。
+  >    ⚠ 署名会牵出**谁有权改卡片状态**的问题 —— 这一条我建议**先只加参数、默认仍写 `cli`**，
+  >    把口径留到你第一次真跑周回顾时再定。
+  >
+  > **Agent 可立刻做、零授权**：只读体检已做完（`scripts/card_records_probe.py` 的
+  > `receipt_chain` 段 ＋ `--fail-on-broken-receipt` 退出码 6；101 项合同测试、
+  > 变异 32/32 抓住、已接 CI）。**在你点头前不会改 omostation 仓的任何文件。**
+
 ## 🟢 家庭侧盘点（2026-10-20 已由 Agent 只读完成，见 `reports/HOME-INVENTORY-20261020.md`）
 
 - [x] **5. M4 mini** → ✅ **M4 Pro / 24GB / macOS 27.0**，**已在运行** magpie + cockpit-mcp + aetherforge 网关 + ollama(4 模型) + omlx-embed。**不是空机器**（原记录「未盘点未部署」有误）。⚠️ swap 已用 6.8G/8G
