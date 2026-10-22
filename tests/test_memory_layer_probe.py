@@ -361,5 +361,267 @@ class ReadOnlyContract(unittest.TestCase):
             self.assertIn('summary', payload['inventory'])
 
 
+class RecallExecutionProofContract(unittest.TestCase):
+    """记忆召回「默认可执行性」这一段的合同。
+
+    它要把 §7 里「记忆侧 recall live 仍 `unmeasured`」这句**没有信息量**的话
+    变成一个**可判**的读数，而且要守住四个最容易骗自己的地方：
+
+      * **观测文件不存在 ≠ 读不到** —— 这个 seam **只在真实执行时才写**，
+        所以「文件不存在」是**实测为 0**，不是「不知道」
+      * **omostation 仓不在 ≠ 从没执行过** —— 那是**不可判**
+      * **有真实执行 ≠ 默认 env 下有** —— `default_env=false` 的记录不算
+      * **过期读数 ≠ 现状** —— 有记录但太旧，只能判「过期」
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name) / 'omostation'
+        (self.root / 'runtime' / 'mos').mkdir(parents=True)
+        self.launchd = Path(self._tmp.name) / 'LaunchAgents'
+        self.launchd.mkdir(parents=True)
+
+    # ── 工具 ──────────────────────────────────────────────────────
+    def write_seam(self, records):
+        path = self.root / 'runtime' / 'mos' / 'observations.jsonl'
+        with open(path, 'w', encoding='utf-8') as handle:
+            for rec in records:
+                handle.write(json.dumps(rec, ensure_ascii=False) + '\n')
+        return path
+
+    def write_gate(self, text=None):
+        gate = self.root / 'bin' / 'gac' / 'check-memory-os-surfaces.py'
+        gate.parent.mkdir(parents=True, exist_ok=True)
+        with open(gate, 'w', encoding='utf-8') as handle:
+            handle.write(text if text is not None else (
+                'seam = state_root() / "runtime" / "mos" / "observations.jsonl"\n'
+                'if not any(r.get("default_env") is True for r in real):\n'
+                '    # ADVISORY — promote to ERROR once a baseline record exists.\n'))
+        return gate
+
+    def report(self, **kw):
+        kw.setdefault('root', str(self.root))
+        kw.setdefault('environ', {})
+        kw.setdefault('launchd_dir', str(self.launchd))
+        kw.setdefault('crontab_text', '')
+        return PROBE.build_recall_report(**kw)
+
+    # ── 观测文件 ──────────────────────────────────────────────────
+    def test_absent_seam_file_means_never_executed_not_unreadable(self):
+        r = self.report()
+        self.assertEqual(r['verdict'], 'NEVER_EXECUTED')
+        self.assertEqual(r['observations']['state'], 'ABSENT')
+        self.assertEqual(r['observations']['records_default_env'], 0)
+
+    def test_missing_omostation_root_is_undecided_not_never(self):
+        r = PROBE.build_recall_report(root='/nonexistent/omostation',
+                                       environ={}, launchd_dir=str(self.launchd),
+                                       crontab_text='')
+        self.assertEqual(r['verdict'], 'UNDECIDED')
+        self.assertIn('不可判', r['detail'])
+
+    def test_default_env_record_is_proven_fresh(self):
+        self.write_seam([{'kind': 'mos.real_execution',
+                          'ts': '2026-10-22T10:00:00Z', 'data_mode': 'live',
+                          'live_backends': ['kos'], 'default_env': True,
+                          'source': 'recall'}])
+        r = self.report(now=PROBE.datetime(2026, 10, 23,
+                                            tzinfo=PROBE.timezone.utc))
+        self.assertEqual(r['verdict'], 'PROVEN_FRESH')
+        self.assertEqual(r['observations']['records_default_env'], 1)
+        self.assertIsNotNone(r['age_days'])
+
+    def test_stale_record_is_stale_not_current(self):
+        self.write_seam([{'ts': '2026-01-01T00:00:00Z', 'data_mode': 'live',
+                          'default_env': True}])
+        r = self.report(now=PROBE.datetime(2026, 10, 23,
+                                            tzinfo=PROBE.timezone.utc))
+        self.assertEqual(r['verdict'], 'PROVEN_STALE')
+        self.assertGreater(r['age_days'], r['freshness_days'])
+
+    def test_live_only_under_override_is_not_default_env_proof(self):
+        self.write_seam([{'ts': '2026-10-22T10:00:00Z', 'data_mode': 'live',
+                          'default_env': False}])
+        r = self.report(now=PROBE.datetime(2026, 10, 23,
+                                            tzinfo=PROBE.timezone.utc))
+        self.assertEqual(r['verdict'], 'LIVE_ONLY_UNDER_OVERRIDE')
+        self.assertEqual(r['observations']['records_real'], 1)
+        self.assertEqual(r['observations']['records_default_env'], 0)
+
+    def test_file_present_but_no_real_execution(self):
+        self.write_seam([{'ts': '2026-10-22T10:00:00Z', 'data_mode': 'fixture'}])
+        r = self.report()
+        self.assertEqual(r['verdict'], 'NO_REAL_EXECUTION')
+
+    def test_undated_record_is_proven_undated(self):
+        self.write_seam([{'data_mode': 'live', 'default_env': True}])
+        r = self.report()
+        self.assertEqual(r['verdict'], 'PROVEN_UNDATED')
+        self.assertIsNone(r['age_days'])
+
+    def test_missing_timestamp_age_is_none_not_zero(self):
+        """读不到时间 ⇒ `None`，**不是 0**（0 会被当成「刚刚发生过」）。"""
+        self.assertIsNone(PROBE._age_days(None))
+        self.assertIsNone(PROBE._age_days('not-a-timestamp'))
+
+    def test_latest_record_is_the_newest_not_the_first(self):
+        """「最新一条」必须真的取**最新**，不是第一条。"""
+        self.write_seam([
+            {'ts': '2026-10-20T10:00:00Z', 'data_mode': 'live',
+             'default_env': True},
+            {'ts': '2026-10-22T10:00:00Z', 'data_mode': 'live',
+             'default_env': True},
+            {'ts': '2026-10-21T10:00:00Z', 'data_mode': 'live',
+             'default_env': True},
+        ])
+        r = self.report()
+        self.assertEqual(r['observations']['latest_default_env_ts'],
+                         '2026-10-22T10:00:00Z')
+        self.assertEqual(r['observations']['latest_real_ts'],
+                         '2026-10-22T10:00:00Z')
+
+    def test_unreadable_seam_file_is_not_zero_records(self):
+        """观测文件里有坏行 ⇒ 不可判，**不是**「0 条记录」。"""
+        seam = self.root / 'runtime' / 'mos' / 'observations.jsonl'
+        with open(seam, 'w', encoding='utf-8') as handle:
+            handle.write('{not json\n')
+        r = self.report()
+        self.assertEqual(r['observations']['state'], 'UNREADABLE')
+        self.assertEqual(r['verdict'], 'UNDECIDED')
+        self.assertEqual(r['observations']['records_total'], 0)
+
+    def test_broken_seam_layout_is_not_never_executed(self):
+        """路径在、不是普通文件 ⇒ **布局坏了**，**不是**「从未执行过」。"""
+        seam = self.root / 'runtime' / 'mos' / 'observations.jsonl'
+        seam.mkdir(parents=True, exist_ok=True)
+        r = self.report()
+        self.assertNotEqual(r['verdict'], 'NEVER_EXECUTED')
+        self.assertEqual(r['observations']['records_total'], 0)
+
+    def test_proof_is_not_a_per_call_rate(self):
+        """口径：这一段证明的是「有没有被证明过」，**不是** per-call 比例。"""
+        self.write_seam([{'ts': '2026-10-22T10:00:00Z', 'data_mode': 'live',
+                          'default_env': True}])
+        r = self.report(now=PROBE.datetime(2026, 10, 23,
+                                            tzinfo=PROBE.timezone.utc))
+        self.assertNotIn('live_rate', r)
+        self.assertNotIn('per_call_rate', r)
+
+    # ── 判据 ──────────────────────────────────────────────────────
+    def test_criterion_is_detected_in_gate_source(self):
+        self.write_gate()
+        r = self.report()
+        self.assertTrue(r['criterion']['reads_seam'])
+        self.assertTrue(r['criterion']['distinguishes_default_env'])
+        self.assertTrue(r['criterion']['promotion_path_documented'])
+
+    def test_absent_gate_is_undecided_not_absent_criterion(self):
+        r = self.report()
+        self.assertEqual(r['criterion']['state'], 'ABSENT')
+        self.assertFalse(r['criterion']['reads_seam'])
+
+    def test_registered_as_gate_is_detected(self):
+        self.write_gate()
+        registry = self.root / '.omo' / '_truth' / 'registry' / 'ci-surfaces.yaml'
+        registry.parent.mkdir(parents=True, exist_ok=True)
+        with open(registry, 'w', encoding='utf-8') as handle:
+            handle.write('- id: bin-gac-check-memory-os-surfaces-py\n'
+                         '  tool: bin/gac/check-memory-os-surfaces.py\n')
+        r = self.report()
+        self.assertTrue(r['criterion']['registered_as_gate'])
+
+    # ── 谁负责让它非 0 ────────────────────────────────────────────
+    def test_nobody_sets_the_live_flags(self):
+        r = self.report()
+        self.assertEqual(r['owners']['flag_setter_count'], 0)
+        self.assertFalse(r['owners']['default_env_live'])
+
+    def test_launchd_flag_setter_is_found(self):
+        plist = self.launchd / 'com.example.gate.plist'
+        with open(plist, 'w', encoding='utf-8') as handle:
+            handle.write('<dict><key>MOS_LIVE_KOS</key><string>1</string></dict>')
+        r = self.report()
+        self.assertEqual(r['owners']['flag_setter_count'], 1)
+        self.assertIn('MOS_LIVE_KOS', r['owners']['flag_setters'][0]['flags'])
+
+    def test_crontab_flag_setter_is_found(self):
+        r = self.report(crontab_text='0 3 * * * cd ~/Workspace && MOS_LIVE_GBRAIN=1 x\n')
+        self.assertEqual(r['owners']['flag_setter_count'], 1)
+
+    def test_scheduled_mos_caller_is_found(self):
+        r = self.report(crontab_text=(
+            '17 4 * * * cd ~/Workspace/projects/kairon && '
+            '.venv/bin/python -m minerva.cli memory\n'))
+        self.assertEqual(r['owners']['scheduled_mos_caller_count'], 1)
+
+    def test_env_flag_counts_as_live(self):
+        r = self.report(environ={'MOS_LIVE_KOS': '1'})
+        self.assertTrue(r['owners']['default_env_live'])
+
+    # ── 落点解析 ──────────────────────────────────────────────────
+    def test_explicit_path_wins(self):
+        path, source = PROBE.resolve_seam_path('/tmp/x.jsonl', environ={})
+        self.assertEqual(path, '/tmp/x.jsonl')
+        self.assertEqual(source, 'EXPLICIT')
+
+    def test_env_override_beats_marker_walk(self):
+        path, source = PROBE.resolve_seam_path(
+            None, environ={'MOS_OBSERVATIONS_PATH': '/tmp/y.jsonl'},
+            root=str(self.root))
+        self.assertEqual(path, '/tmp/y.jsonl')
+        self.assertEqual(source, 'OBSERVATIONS_PATH')
+
+    def test_marker_walk_finds_state_root(self):
+        marker = self.root / 'docs'
+        marker.mkdir(parents=True, exist_ok=True)
+        (marker / 'project-registry.yaml').write_text('x: 1\n', encoding='utf-8')
+        path, source = PROBE.resolve_seam_path(None, environ={},
+                                               root=str(self.root))
+        self.assertEqual(source, 'MARKER_WALK')
+        self.assertTrue(path.endswith(os.path.join('runtime', 'mos',
+                                                   'observations.jsonl')))
+
+    def test_unresolvable_path_is_none_not_a_guess(self):
+        path, source = PROBE.resolve_seam_path(None, environ={},
+                                               root='/nonexistent/omostation')
+        self.assertIsNone(path)
+        self.assertEqual(source, 'UNRESOLVED')
+
+
+class RecallCliContract(unittest.TestCase):
+    def test_recall_mode_emits_machine_readable_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                PROBE.main(['--mode', 'recall', '--omostation-dir', tmp,
+                            '--json'])
+            payload = json.loads(buffer.getvalue())
+            self.assertIn('recall', payload)
+            self.assertIn('verdict', payload['recall'])
+            self.assertIn('observations', payload['recall'])
+
+    def test_recall_section_is_read_only(self):
+        """这一段不许写任何文件 —— 尤其不许写观测 seam。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'omostation'
+            (root / 'runtime' / 'mos').mkdir(parents=True)
+            before = sorted(str(p) for p in root.rglob('*'))
+            with mock.patch.object(PROBE, 'read_crontab', return_value=''):
+                buffer = io.StringIO()
+                with contextlib.redirect_stdout(buffer):
+                    PROBE.build_recall_report(root=str(root), environ={},
+                                              launchd_dir=str(tmp),
+                                              crontab_text='')
+            after = sorted(str(p) for p in root.rglob('*'))
+            self.assertEqual(before, after)
+
+    def test_source_has_no_write_operations(self):
+        source = SCRIPT.read_text(encoding='utf-8')
+        for forbidden in ("shutil.", "os.remove", "os.rename", "os.makedirs"):
+            self.assertNotIn(forbidden, source,
+                             '探针不得包含写操作：%s' % forbidden)
+
+
 if __name__ == '__main__':
     unittest.main()

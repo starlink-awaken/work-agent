@@ -421,6 +421,45 @@
   > **Agent 可立刻做、零授权**：这条读数已做成**可复跑**（探针 `placement_verification` 段，
   > 合同测试 **98 项**、变异 **40/40 全被抓住**）。**在你点头前，Agent 不改路由表、不加载模型。**
 
+- [ ] **26. 记忆侧「默认可执行率」实测是 0%：开关没人设、排程没有、包不在默认解释器上**（2026-10-23 实测发现，是 B3 记忆侧试点的落地点，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.20）
+  > **实测结论 `[已验证]`**（`python3 scripts/memory_layer_probe.py --mode recall`，只读）：
+  > **§7 里那句「记忆侧 recall live 仍 `unmeasured`」是没有信息量的** ——
+  > 判据、门禁、观测面**三样早就齐了**：
+  > `bin/gac/check-memory-os-surfaces.py` 的 `check_default_execution_seam()`
+  > （读 `<state-root>/runtime/mos/observations.jsonl`，**已进 CI surfaces 注册表**）。
+  > 那个观测文件**只在真实（非 fixture）执行被证明时才写** ⇒
+  > **文件不存在 = 实测 0 次**（**不是「读不到」**）。
+  >
+  > **实测：默认 env 下的真实召回执行 = 0 次。**「谁负责让它非 0」三问答完：
+  >
+  > | 问 | 实测答案 |
+  > |---|---|
+  > | 谁设 `MOS_LIVE_*`？ | **没有人** —— launchd **0 处**、crontab **0 处**、当前 env 全关 |
+  > | 谁在排程里跑 MOS？ | **没有任何排程** —— crontab 里 **0 条**碰 MOS |
+  > | 默认解释器能 import `mos` 吗？ | **不能** —— 只装在 `projects/kairon/.venv`（`ModuleNotFoundError: No module named 'mos'`） |
+  >
+  > ⚠ **连带一条静默失败链**：omostation 的 `minerva` CLI 里
+  > `from mos.service import MemoryOS` 被包在 `except Exception` 里 ⇒
+  > 用**默认解释器**跑时它抛 ImportError，**被就地吞掉、只打印一行「mos 跳过」** ——
+  > **失败不会变成错误，只会被降级。**
+  >
+  > **需要你点头的四件事**（**全部落在 omostation 仓，需你给窗口；且前三条里两条是运行时变更**）：
+  > 1. **默认 env 要不要真的开 `MOS_LIVE_KOS=1` / `MOS_LIVE_GBRAIN=1`** ——
+  >    默认惰性是 **ADR-0464 的设计**（不硬失败），改它要有理由；
+  >    且开了就**每次真实召回都吃 KOS/gbrain 的延迟**。
+  > 2. **`mos` 怎么进默认解释器** —— 装进系统 python / 让所有调用方走 `kairon/.venv` /
+  >    或改 `minerva` 那个 `except Exception`（**至少让它别静默**：失败要变成一条可见的告警）。
+  > 3. **「默认 env 下有没有真实执行」要不要升级成硬门禁** ——
+  >    门禁自己的注释写明了前置条件：**「先在生产里观察到一条基线记录、
+  >    并作为该 BET 的证据提交」** ⇒ **顺序不能颠倒**：
+  >    **先有第 1/2 条，才谈得上把 WARN 翻成 ERROR。**
+  > 4. **4 个记忆 MCP（kos / gbrain / cockpit / funes）要不要收进统一召回** ——
+  >    §7 的「统一召回入口数 4 ⇒ 1」，和 B3/B4 是同一件事。
+  >
+  > **Agent 可立刻做、零授权**：这条读数已做成**可复跑**（探针 `--mode recall` 段，
+  > 合同测试 **62 项**、变异 **25/25 全被抓住** —— 这个探针此前**没有**变异验证，本轮补上）。
+  > **在你点头前，Agent 不改 omostation 仓、不开开关、不装包。**
+
 ## 🟢 家庭侧盘点（2026-10-20 已由 Agent 只读完成，见 `reports/HOME-INVENTORY-20261020.md`）
 
 - [x] **5. M4 mini** → ✅ **M4 Pro / 24GB / macOS 27.0**，**已在运行** magpie + cockpit-mcp + aetherforge 网关 + ollama(4 模型) + omlx-embed。**不是空机器**（原记录「未盘点未部署」有误）。⚠️ swap 已用 6.8G/8G

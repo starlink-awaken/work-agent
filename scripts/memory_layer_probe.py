@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""记忆层只读探针：知识摄入边界 ＋ 记忆台账跨机对照。
+"""记忆层只读探针：知识摄入边界 ＋ 记忆台账跨机对照 ＋ 召回可执行性。
 
-两个模式（对应全局方案 v2 的 W0-6）：
+三个模式（对应全局方案 v2 的 W0-6 ＋ v2.4 的 §5.20）：
 
   --mode ingest     知识摄入边界：哪些组件在读 `~/Documents`、覆盖了哪些 `@域`、
                     其中哪些属于单位域（`unit-restricted`）与家庭域（`home-private`）。
   --mode inventory  台账跨机对照：`docs/MEMORY-INVENTORY.md` 声明的每条路径，
                     在**本机**是否存在、实测体量多少。
-  --mode all        两个都跑（默认）。
+  --mode recall     召回可执行性：默认 env 下有没有**被证明**的真实（非 fixture）
+                    召回执行 —— 读 omostation 自己写的只追加观测文件
+                    `<state-root>/runtime/mos/observations.jsonl`；
+                    外加**判据存不存在**与**谁负责让它非 0**。
+  --mode all        三个都跑（默认）。
 
 **只读**：本脚本不写任何文件、不改任何配置、不触碰记忆面、不调用任何索引或服务。
 **无 PyYAML 依赖**：域注册表用极简行解析器读 —— PyYAML 只装在 user site-packages，
@@ -17,6 +21,7 @@
 用法：
     python3 scripts/memory_layer_probe.py --mode ingest
     python3 scripts/memory_layer_probe.py --mode inventory
+    python3 scripts/memory_layer_probe.py --mode recall
     python3 scripts/memory_layer_probe.py --mode all --json
     python3 scripts/memory_layer_probe.py --mode ingest --fail-on-unit-exposure   # CI 用
 
@@ -32,7 +37,9 @@ import os
 import platform
 import re
 import socket
+import subprocess
 import sys
+from datetime import datetime, timezone
 
 # 四级分级取自本仓 docs/TASK-PROTOCOL.md §4（协议层对 unit-restricted / home-private 拒收）。
 DATA_CLASSES = ('public', 'internal', 'unit-restricted', 'home-private')
@@ -738,10 +745,382 @@ def print_inventory(report):
 
 
 # --------------------------------------------------------------------------
+# 记忆召回「默认可执行性」：默认 env 下有没有**被证明**的真实执行
+# --------------------------------------------------------------------------
+#
+# 判据（**量的口径与数的来源写在同一句话里**）：
+# **分子**＝观测文件里 `data_mode ∈ {live, mixed}` 且 `default_env is True`
+# 的记录条数 —— 也就是「**默认 env 下被证明跑过真实（非 fixture）召回**」的次数；
+# **分母**＝观测文件的记录总条数。
+#
+# 数据来源是 omostation 自己写的**只追加观测文件**
+# `<state-root>/runtime/mos/observations.jsonl`
+# （`mos.observations.record_real_execution` —— **只在真实执行被证明时才写**，
+#  `data_mode == "fixture"` 一条都不写）。
+# ⇒ **文件不存在 = 一次都没发生过**（**不是**「读不到」—— 这是本段的关键分辨）。
+#
+# ⚠ **它证明的是「有没有发生过」，不是「每次调用都是 live」的比例** ——
+# 观测文件按 `MOS_SEAM_MIN_INTERVAL`（默认 300 秒）限流，
+# **per-call 比例它给不出来**。§7 的「默认 recall 返回 live 的比例」
+# 仍然需要一个它之外的计数器（**当前没有**）。
+
+DEFAULT_SEAM_RELPATH = os.path.join('runtime', 'mos', 'observations.jsonl')
+DEFAULT_FRESHNESS_DAYS = 7
+LIVE_FLAGS = ('MOS_LIVE_KOS', 'MOS_LIVE_GBRAIN', 'MOS_LIVE_GBRAIN_WRITE')
+LIVE_DATA_MODES = ('live', 'mixed')
+#: 排程里可能拉起 MOS 的**写法** —— 调用方**不一定叫 mos**。
+MOS_CALLER_MARKERS = ('kairon/.venv', 'minerva', 'memory-os', 'memory_os',
+                      'mos.service', 'packages/mos', 'mos recall',
+                      'observations.jsonl')
+
+
+def resolve_omostation_root(explicit=None, environ=None):
+    """omostation 仓根 —— 门禁源码、venv、观测文件都在它下面。"""
+    environ = os.environ if environ is None else environ
+    if explicit:
+        return os.path.abspath(os.path.expanduser(explicit))
+    for var in ('OMOSTATION_STATE_ROOT', 'ECOS_WORKSPACE', 'WORKSPACE_ROOT'):
+        val = environ.get(var)
+        if val:
+            return os.path.abspath(os.path.expanduser(val))
+    return os.path.abspath(os.path.expanduser(os.path.join('~', 'Workspace')))
+
+
+def _marker_walk(start):
+    """从 `start` 向上找 `docs/project-registry.yaml` —— omostation 的 state root 标记。
+
+    （与 omostation `bin/lib/repo_root.py` / `observations.py` 同一套标记。）
+    """
+    current = os.path.abspath(os.path.expanduser(start))
+    while True:
+        if os.path.isfile(os.path.join(current, 'docs', 'project-registry.yaml')):
+            return current
+        parent = os.path.dirname(current)
+        if parent == current:
+            return None
+        current = parent
+
+
+def resolve_seam_path(explicit=None, environ=None, root=None):
+    """观测文件落点 —— 与 omostation `observations.py:observation_path()` **同一套优先级**。
+
+      1. `MOS_OBSERVATIONS_PATH`（显式覆盖）
+      2. `OMOSTATION_STATE_ROOT` → `<root>/runtime/mos/observations.jsonl`
+      3. `ECOS_WORKSPACE` / `WORKSPACE_ROOT` → 同上
+      4. 从 omostation 根**向上走 marker**（`docs/project-registry.yaml`）
+      5. 兜底：omostation 根 + 相对路径（**标记没找到**，来源标注为 `FALLBACK_ROOT`）
+
+    返回 `(路径, 来源标记)` —— 来源必须能被读数看见，
+    否则「这个数字是从哪来的」又变成一个说不清的东西。
+    """
+    environ = os.environ if environ is None else environ
+    if explicit:
+        return os.path.abspath(os.path.expanduser(explicit)), 'EXPLICIT'
+    override = environ.get('MOS_OBSERVATIONS_PATH')
+    if override:
+        return os.path.abspath(os.path.expanduser(override)), 'OBSERVATIONS_PATH'
+    for var in ('OMOSTATION_STATE_ROOT', 'ECOS_WORKSPACE', 'WORKSPACE_ROOT'):
+        val = environ.get(var)
+        if val:
+            base = os.path.abspath(os.path.expanduser(val))
+            return os.path.join(base, DEFAULT_SEAM_RELPATH), 'ENV:%s' % var
+    base = root or resolve_omostation_root(None, environ)
+    found = _marker_walk(base) if base else None
+    if found:
+        return os.path.join(found, DEFAULT_SEAM_RELPATH), 'MARKER_WALK'
+    if base and os.path.isdir(base):
+        return os.path.join(base, DEFAULT_SEAM_RELPATH), 'FALLBACK_ROOT'
+    return None, 'UNRESOLVED'
+
+
+def _latest_ts(records):
+    """最新一条的 `ts`（ISO-8601 UTC，**字典序即时间序**）。"""
+    stamps = [str(r.get('ts')) for r in records
+              if isinstance(r, dict) and r.get('ts')]
+    return max(stamps) if stamps else None
+
+
+def _age_days(ts, now=None):
+    """距今多少天 —— 读不到 ⇒ `None`（**不是 0**，0 会被当成「刚刚发生过」）。"""
+    if not ts:
+        return None
+    try:
+        stamp = datetime.strptime(str(ts), '%Y-%m-%dT%H:%M:%SZ')
+    except ValueError:
+        return None
+    stamp = stamp.replace(tzinfo=timezone.utc)
+    now = now or datetime.now(timezone.utc)
+    return round((now - stamp).total_seconds() / 86400.0, 2)
+
+
+def read_observations(seam_path):
+    """读观测文件 ⇒ 「被证明的真实执行」有几条。"""
+    out = {'state': 'UNRESOLVABLE', 'path': seam_path, 'records_total': 0,
+           'records_real': 0, 'records_default_env': 0,
+           'latest_real_ts': None, 'latest_default_env_ts': None,
+           'detail': ''}
+    if not seam_path:
+        out['detail'] = '解析不出观测文件落点 ⇒ **不可判**'
+        return out
+    if not os.path.exists(seam_path):
+        out['state'] = 'ABSENT'
+        out['detail'] = ('观测文件**不存在** ⇒ **一次真实执行都没被证明过**'
+                         '（不是「读不到」—— 这个 seam 只在真实执行时才写）')
+        return out
+    if not os.path.isfile(seam_path):
+        # 路径在、但不是普通文件（目录 / 设备 / 符号链接指错）⇒ **布局坏了**，
+        # **不是**「从未执行过」—— 两者混在一起会把故障读成 0。
+        out['state'] = 'BROKEN'
+        out['detail'] = '观测路径存在但不是普通文件 ⇒ **布局坏了**，不可判'
+        return out
+    try:
+        with open(seam_path, 'r', encoding='utf-8') as handle:
+            lines = [ln for ln in handle.read().splitlines() if ln.strip()]
+        records = [json.loads(ln) for ln in lines]
+    except (OSError, ValueError) as exc:
+        out['state'] = 'UNREADABLE'
+        out['detail'] = '观测文件读不了：%s' % type(exc).__name__
+        return out
+    real = [r for r in records if isinstance(r, dict)
+            and r.get('data_mode') in LIVE_DATA_MODES]
+    default_env = [r for r in real if r.get('default_env') is True]
+    out['state'] = 'READ'
+    out['records_total'] = len(records)
+    out['records_real'] = len(real)
+    out['records_default_env'] = len(default_env)
+    out['latest_real_ts'] = _latest_ts(real)
+    out['latest_default_env_ts'] = _latest_ts(default_env)
+    out['detail'] = ('%d 条记录 · 真实执行 %d · **默认 env 下 %d**'
+                     % (out['records_total'], out['records_real'],
+                        out['records_default_env']))
+    return out
+
+
+def find_criterion(root):
+    """**判据存在吗？判据有门禁登记吗？** —— 「有指标、无判据」是本仓的老毛病。
+
+    三级台阶：**有指标** → **有判据**（门禁源码里真的在读 seam 并区分 `default_env`）
+    → **有门禁登记**（进了 CI surfaces 注册表）→ **有排程**（真的有人在跑）。
+    """
+    gate = os.path.join(root, 'bin', 'gac', 'check-memory-os-surfaces.py')
+    registry = os.path.join(root, '.omo', '_truth', 'registry', 'ci-surfaces.yaml')
+    out = {'gate_path': gate, 'state': 'ABSENT', 'reads_seam': False,
+           'distinguishes_default_env': False,
+           'promotion_path_documented': False,
+           'registered_as_gate': False, 'detail': ''}
+    if not os.path.isfile(gate):
+        out['detail'] = '找不到门禁源码 ⇒ 判据是否存在**不可判**'
+        return out
+    try:
+        with open(gate, 'r', encoding='utf-8') as handle:
+            text = handle.read()
+    except OSError as exc:
+        out['state'] = 'UNREADABLE'
+        out['detail'] = '门禁源码读不了：%s' % type(exc).__name__
+        return out
+    out['state'] = 'READ'
+    out['reads_seam'] = 'observations.jsonl' in text
+    out['distinguishes_default_env'] = 'default_env' in text
+    out['promotion_path_documented'] = 'promote to ERROR' in text
+    if os.path.isfile(registry):
+        try:
+            with open(registry, 'r', encoding='utf-8') as handle:
+                out['registered_as_gate'] = 'check-memory-os-surfaces' in handle.read()
+        except OSError:
+            pass
+    out['detail'] = ('门禁源码在 · 读 seam %s · 区分 default_env %s · '
+                      '升级路径写在注释里 %s · 进了 CI surfaces 注册表 %s'
+                      % (out['reads_seam'], out['distinguishes_default_env'],
+                         out['promotion_path_documented'],
+                         out['registered_as_gate']))
+    return out
+
+
+def read_crontab():
+    """读本机 crontab —— **只读**，没有 crontab 时返回空串而不是报错。"""
+    try:
+        proc = subprocess.run(['crontab', '-l'], capture_output=True,
+                              text=True, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return ''
+    return proc.stdout or ''
+
+
+def find_live_flag_owners(environ=None, launchd_dir=None, crontab_text=None):
+    """**谁负责让它非 0**（推广规则第九版：查「计数为 0」之前先查「谁负责让它非 0」）。
+
+    三问：
+      ① 谁设了 `MOS_LIVE_*`（launchd plist / crontab / 当前 env）
+      ② 谁在排程里真的跑 MOS
+      ③ 默认 env 下这些开关是不是开着
+    """
+    environ = os.environ if environ is None else environ
+    launchd_dir = launchd_dir or os.path.expanduser(
+        os.path.join('~', 'Library', 'LaunchAgents'))
+    crontab_text = read_crontab() if crontab_text is None else crontab_text
+
+    flag_setters = []
+    for name in sorted(os.listdir(launchd_dir)) if os.path.isdir(launchd_dir) else []:
+        if not name.endswith('.plist'):
+            continue
+        path = os.path.join(launchd_dir, name)
+        try:
+            with open(path, 'r', encoding='utf-8', errors='replace') as handle:
+                text = handle.read()
+        except OSError:
+            continue
+        if 'MOS_LIVE_' in text:
+            flag_setters.append({'where': 'launchd:%s' % name,
+                                  'flags': sorted(set(re.findall(r'MOS_LIVE_\w+', text)))})
+    for idx, line in enumerate(crontab_text.splitlines(), 1):
+        if 'MOS_LIVE_' in line:
+            flag_setters.append({'where': 'crontab:%d' % idx,
+                                  'flags': sorted(set(re.findall(r'MOS_LIVE_\w+', line)))})
+
+    scheduled = []
+    for idx, line in enumerate(crontab_text.splitlines(), 1):
+        low = line.lower()
+        # ⚠ **不能只找字面量 "mos"** —— 调用方常常**不叫 mos**
+        # （`minerva` / `memory-os` / `kairon/.venv` 都可能拉起它）。
+        if not any(marker in low for marker in MOS_CALLER_MARKERS) \
+                and not re.search(r'\bmos\b', low):
+            continue
+        scheduled.append({'where': 'crontab:%d' % idx, 'line': line.strip()[:160]})
+
+    default_env = {name: bool((environ.get(name) or '').strip()
+                               and (environ.get(name) or '').strip().lower()
+                               not in ('0', 'false', 'off', 'no'))
+                   for name in LIVE_FLAGS}
+    return {
+        'flag_setters': flag_setters,
+        'flag_setter_count': len(flag_setters),
+        'scheduled_mos_callers': scheduled,
+        'scheduled_mos_caller_count': len(scheduled),
+        'default_env_flags': default_env,
+        'default_env_live': any(default_env.values()),
+        'detail': ('谁设 `MOS_LIVE_*`：%d 处 · 谁在排程里跑 MOS：%d 处 · '
+                   '当前 env 里开关开着：%s'
+                   % (len(flag_setters), len(scheduled),
+                      '是' if any(default_env.values()) else '否')),
+    }
+
+
+def build_recall_report(root=None, seam_path=None, environ=None,
+                         launchd_dir=None, crontab_text=None,
+                         freshness_days=DEFAULT_FRESHNESS_DAYS, now=None):
+    """记忆召回的「默认可执行性」读数。"""
+    environ = os.environ if environ is None else environ
+    root = root or resolve_omostation_root(None, environ)
+    seam, seam_source = resolve_seam_path(seam_path, environ, root)
+
+    out = {
+        'root': root, 'seam_path': seam, 'seam_source': seam_source,
+        'freshness_days': freshness_days,
+        'observations': {}, 'criterion': {}, 'owners': {},
+        'proof_state': 'UNDECIDED', 'verdict': 'UNDECIDED',
+        'age_days': None, 'detail': '',
+    }
+    if not os.path.isdir(root):
+        out['detail'] = ('找不到 omostation 仓（%s）⇒ **不可判**'
+                         '（不是「没有真实执行」）' % root)
+        out['observations'] = read_observations(None)
+        out['criterion'] = find_criterion(root)
+        out['owners'] = {'flag_setters': [], 'flag_setter_count': 0,
+                         'scheduled_mos_callers': [],
+                         'scheduled_mos_caller_count': 0,
+                         'default_env_flags': {}, 'default_env_live': False,
+                         'detail': 'omostation 仓不在 ⇒ 不扫'}
+        return out
+
+    obs = read_observations(seam)
+    crit = find_criterion(root)
+    owners = find_live_flag_owners(environ, launchd_dir, crontab_text)
+    out['observations'] = obs
+    out['criterion'] = crit
+    out['owners'] = owners
+
+    age = _age_days(obs.get('latest_default_env_ts'), now)
+    out['age_days'] = age
+    if obs['state'] == 'ABSENT':
+        out['proof_state'] = 'NEVER_EXECUTED'
+        out['verdict'] = 'NEVER_EXECUTED'
+        out['detail'] = ('**默认 env 下从未有过被证明的真实召回执行**'
+                         '（观测文件不存在 —— 这不是「读不到」）')
+    elif obs['state'] in ('BROKEN', 'UNRESOLVABLE'):
+        out['proof_state'] = 'UNDECIDED'
+        out['verdict'] = 'UNDECIDED'
+        out['detail'] = obs.get('detail') or '观测读不到 ⇒ 不可判'
+    elif obs['state'] != 'READ':
+        out['proof_state'] = 'UNDECIDED'
+        out['verdict'] = 'UNDECIDED'
+        out['detail'] = obs.get('detail') or '观测读不到 ⇒ 不可判'
+    elif obs['records_default_env'] == 0 and obs['records_real'] > 0:
+        out['proof_state'] = 'LIVE_ONLY_UNDER_OVERRIDE'
+        out['verdict'] = 'LIVE_ONLY_UNDER_OVERRIDE'
+        out['detail'] = ('有 %d 次真实执行，但**全部是显式开开关后**的'
+                         '（default_env=false）⇒ 默认 env 仍未被证明'
+                         % obs['records_real'])
+    elif obs['records_default_env'] == 0:
+        out['proof_state'] = 'NO_REAL_EXECUTION'
+        out['verdict'] = 'NO_REAL_EXECUTION'
+        out['detail'] = '观测文件在，但没有一次真实（非 fixture）执行'
+    elif age is None:
+        out['proof_state'] = 'PROVEN_UNDATED'
+        out['verdict'] = 'PROVEN_UNDATED'
+        out['detail'] = '有默认 env 下的真实执行记录，但**读不出时间戳** ⇒ 新鲜度不可判'
+    elif age > freshness_days:
+        out['proof_state'] = 'PROVEN_STALE'
+        out['verdict'] = 'PROVEN_STALE'
+        out['detail'] = ('默认 env 下的真实执行存在，但最新一条已经 %.1f 天前'
+                         '（新鲜度窗口 %d 天）⇒ **过期读数不算现状**'
+                         % (age, freshness_days))
+    else:
+        out['proof_state'] = 'PROVEN_FRESH'
+        out['verdict'] = 'PROVEN_FRESH'
+        out['detail'] = ('默认 env 下有 %d 次被证明的真实召回执行，'
+                         '最新一条 %.1f 天前' % (obs['records_default_env'], age))
+    return out
+
+
+def print_recall(report):
+    """打印召回可执行性读数。"""
+    print('记忆召回「默认可执行性」（默认 env 下有没有被证明的真实执行）')
+    obs = report.get('observations') or {}
+    crit = report.get('criterion') or {}
+    owners = report.get('owners') or {}
+    print('  判定: **%s** —— %s' % (report.get('verdict'), report.get('detail')))
+    print('  观测文件: %s（状态 %s，来源 %s）'
+          % (report.get('seam_path') or '**解析不出**', obs.get('state'),
+             report.get('seam_source')))
+    print('    记录 %s · 真实执行 %s · **默认 env 下 %s**'
+          % (obs.get('records_total'), obs.get('records_real'),
+             obs.get('records_default_env')))
+    if report.get('age_days') is not None:
+        print('    最新一条默认 env 记录距今 **%.1f 天**（新鲜度窗口 %d 天）'
+              % (report['age_days'], report.get('freshness_days', 0)))
+    print('  判据: %s' % crit.get('detail', '—'))
+    print('  谁负责让它非 0: %s' % owners.get('detail', '—'))
+    if owners.get('flag_setter_count'):
+        for f in owners['flag_setters'][:6]:
+            print('    · %s → %s' % (f.get('where'), ','.join(f.get('flags') or [])))
+    else:
+        print('    · **没有任何人设 `MOS_LIVE_*`**（launchd / crontab / 当前 env 都没有）')
+    if owners.get('scheduled_mos_caller_count'):
+        for s in owners['scheduled_mos_callers'][:4]:
+            print('    · 排程里在跑 MOS：%s' % s.get('line'))
+    else:
+        print('    · **没有任何排程在跑 MOS**')
+    print('  ⚠ 本段证明的是「**有没有被证明过**」，**不是**「每次调用都是 live」的比例'
+          ' —— 观测文件按 %s 限流，per-call 比例它给不出来。' % 'MOS_SEAM_MIN_INTERVAL')
+
+
+# --------------------------------------------------------------------------
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description='记忆层只读探针：知识摄入边界 + 台账跨机对照')
-    parser.add_argument('--mode', choices=('ingest', 'inventory', 'all'), default='all',
+        description='记忆层只读探针：知识摄入边界 + 台账跨机对照 + 召回可执行性')
+    parser.add_argument('--mode',
+                        choices=('ingest', 'inventory', 'recall', 'all'),
+                        default='all',
                         help='探针模式（默认 all）')
     parser.add_argument('--json', action='store_true', help='机读输出')
     parser.add_argument('--no-sizes', dest='sizes', action='store_false',
@@ -750,6 +1129,12 @@ def main(argv=None):
                         help='域注册表路径（默认从 MCP 配置解析，回落 @公共/_control）')
     parser.add_argument('--ledger', default=None,
                         help='记忆台账路径（默认 docs/MEMORY-INVENTORY.md）')
+    parser.add_argument('--omostation-dir', default=None,
+                        help='omostation 仓根（默认从环境变量解析，回落 ~/Workspace）')
+    parser.add_argument('--seam', default=None,
+                        help='执行观测文件路径（默认 <state-root>/runtime/mos/observations.jsonl）')
+    parser.add_argument('--freshness-days', type=int, default=DEFAULT_FRESHNESS_DAYS,
+                        help='新鲜度窗口（天）—— 超过就判「过期读数不算现状」')
     parser.add_argument('--fail-on-unit-exposure', action='store_true',
                         help='检出单位域暴露时以退出码 2 结束（CI 用）')
     args = parser.parse_args(argv)
@@ -775,6 +1160,10 @@ def main(argv=None):
         payload['ingest'] = build_ingest_report(registry, mcp_envs, os.environ, args.sizes)
     if args.mode in ('inventory', 'all'):
         payload['inventory'] = build_inventory_report(ledger, args.sizes)
+    if args.mode in ('recall', 'all'):
+        payload['recall'] = build_recall_report(
+            root=args.omostation_dir, seam_path=args.seam,
+            environ=os.environ, freshness_days=args.freshness_days)
 
     if args.json:
         print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True))
@@ -784,6 +1173,9 @@ def main(argv=None):
             print()
         if 'inventory' in payload:
             print_inventory(payload['inventory'])
+            print()
+        if 'recall' in payload:
+            print_recall(payload['recall'])
 
     if args.fail_on_unit_exposure and payload.get('ingest', {}).get('unit_exposed'):
         print('\n! 检出单位域资料落在个人检索层覆盖范围内（退出码 2）')
