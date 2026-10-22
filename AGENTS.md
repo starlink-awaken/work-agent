@@ -209,9 +209,11 @@
   - 实测：**北极星 6 处声明完全一致（0 漂移）**，三元组 = `2027-12-31` / `12 周` / `3 条`；环 I 闭合标志 **NOT_ESTABLISHED** —— 署名产出 **8** → 本人裁决 **0** → 据裁决改进 **0** ⇒ **合格记录 0**；连续达标周数 **0 / 12**
   - ⚠ **闭合标志永远测不出来**：仪表 `bin/bc-os/weekly-value-report.py` 找 `signal_event` / `outcome_event` / `events` 三张表，而事件台账**只有一张 `event_log`**（`event_type='Outcome.Human.v1'`）⇒ 仪表恒为 `unmeasured`，「连续 12 周」的计数器**从来没启动过**
   - ⚠ **判据不重新发明**：采纳率/状态公式**复用** `BET-Y1Q4-T4-03` 已有的仪表设计（`docs/superpowers/specs/2026-09-05-weekly-adoption-meter-design.md`），探针只回答「它今天测得出来吗」
+  - ⚠ **仪表不止一个** —— 探针**普查** `bin/bc-os/` 下所有候选仪表并逐个对账，三态分类：**`READS_LEDGER_OK`**（读的是真实 schema）／**`SCHEMA_DRIFT`**（要的表从没有被写过）／**`NO_LEDGER`**（根本不碰事件台账，不是闭合标志的仪表）。实测 4 个候选里**只有 `north_star_meter_v2.py` 对得上** —— 而**设计文档点名的是对不上的那个**
+  - ⚠ **权威采纳口径＝合格个人 episode**（Decision ＋ **Evidence** ＋ Outcome 三者齐备），**不是**「裁决事件条数」；判据**从 omostation 源码推导**（`personal_episode.py` 的常量与门槛），源码读不到时用**带标注的默认值**
   - ⚠ **矛盾判红、缺口不判红**：蓝图/台账/快照链**读不到**是**缺口**；声明处数值不一致 / 仪表 schema 对不上 / 台账样本数与实测不符 / bet 引用的路径在实物里不存在 ⇒ **矛盾**
   - `--fail-on-vision-drift` 退出码 2（声明处数值不一致，**或本方案擅自改了愿景**）／`--fail-on-ledger-drift` 退出码 3（台账样本数 ≠ 实测）／`--fail-on-meter-drift` 退出码 4（仪表与台账 schema 对不上）／`--fail-on-claim-drift` 退出码 5（bet 引用的路径在实物里不存在）
-  - **登记**（可机检）：合同测试 **78 项** · 退出码 2 / 3 / 4 / 5
+  - **登记**（可机检）：合同测试 **91 项** · 退出码 2 / 3 / 4 / 5
 - 手机推送：`scripts/push_alert.sh "标题" "内容"`（未配 `.secrets/push-url` 则自动跳过）
 
 ## Project layout

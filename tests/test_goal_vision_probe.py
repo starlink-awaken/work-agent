@@ -788,6 +788,194 @@ class TestClaimAudit(Fixture):
 
 # ── ⑩ 汇总与门禁 ──
 
+class TestMeterCensus(Fixture):
+    """仪表**不止一个** —— 只查第一个会得出「没有任何仪表能测」的错误结论。"""
+
+    def setUp(self):
+        super().setUp()
+        # 普查用例自带夹具 —— 先清掉默认那份仪表，避免互相干扰
+        default = self.ws / 'bin/bc-os/weekly-value-report.py'
+        if default.exists():
+            default.unlink()
+
+    def _write_meter(self, name, body):
+        p = self.ws / 'bin/bc-os' / name
+        p.write_text(body, encoding='utf-8')
+        return p
+
+    def test_only_meter_named_files_are_censused(self):
+        self._write_meter('weekly-value-report.py',
+                          'cur.execute("SELECT COUNT(*) FROM outcome_event")\n')
+        self._write_meter('evolution_engine.py', 'print("not a meter")\n')
+        self._write_meter('policy_radar.py', 'print("not a meter")\n')
+        c = PROBE.audit_meter_census(
+            str(self.ws), 'bin/bc-os',
+            str(self.ws / 'runtime/omo/event-ledger.sqlite3'))
+        self.assertEqual(c['meter_count'], 1)
+        self.assertEqual(c['meters'][0]['meter'], 'weekly-value-report.py')
+
+    def test_meter_reading_real_schema_is_ok(self):
+        self._write_meter(
+            'north_star_meter_v2.py',
+            '# reads Outcome.Human.v1 from the causal event ledger\n')
+        c = PROBE.audit_meter_census(
+            str(self.ws), 'bin/bc-os',
+            str(self.ws / 'runtime/omo/event-ledger.sqlite3'))
+        self.assertEqual(c['schema_ok'], ['north_star_meter_v2.py'])
+        self.assertEqual(c['schema_drift'], [])
+
+    def test_meter_wanting_missing_table_is_drift(self):
+        self._write_meter('weekly-value-report.py',
+                          'cur.execute("SELECT COUNT(*) FROM outcome_event")\n')
+        c = PROBE.audit_meter_census(
+            str(self.ws), 'bin/bc-os',
+            str(self.ws / 'runtime/omo/event-ledger.sqlite3'))
+        self.assertEqual(c['schema_drift'], ['weekly-value-report.py'])
+        self.assertIn('outcome_event', c['meters'][0]['missing_tables'])
+
+    def test_meter_not_touching_ledger_is_no_ledger(self):
+        self._write_meter('north_star_meter_v4.py',
+                          'print("reads the bet ledger, not the event ledger")\n')
+        c = PROBE.audit_meter_census(
+            str(self.ws), 'bin/bc-os',
+            str(self.ws / 'runtime/omo/event-ledger.sqlite3'))
+        self.assertEqual(c['no_ledger'], ['north_star_meter_v4.py'])
+        self.assertEqual(c['schema_ok'], [])
+        self.assertEqual(c['schema_drift'], [])
+
+    def test_missing_meter_dir_is_gap(self):
+        c = PROBE.audit_meter_census(
+            str(self.ws), 'no/such/dir',
+            str(self.ws / 'runtime/omo/event-ledger.sqlite3'))
+        self.assertFalse(c['readable'])
+        self.assertEqual(c['meters'], [])
+
+
+# ⚠ 夹具里的常量**故意与探针的默认值不同** ——
+#   否则「从源码推导」与「用默认值回退」读起来一模一样 ⇒ 推导逻辑验不出来。
+EPISODE_SRC = '''"""个人 episode 判据（夹具）。"""
+PERSONAL_EPISODE_PRODUCER = "omo-personal-episode-v9"
+EVT_EPISODE_DECISION = "Episode.Decision.v9"
+EVT_EVIDENCE_LOCAL_DRAFT = "Evidence.V9.v1"
+EVT_EVIDENCE_RECORDED = "EvidenceRecordedV9.v1"
+EVT_OUTCOME_HUMAN = "Outcome.Human.v9"
+QUALIFYING_EPISODE_TARGET = 42
+'''
+
+
+class TestEpisodeAudit(Fixture):
+    """**权威**的采纳口径 ＝ 合格个人 episode（不是「裁决事件条数」）。"""
+
+    def setUp(self):
+        super().setUp()
+        src = self.ws / 'projects/omo/src/omo'
+        src.mkdir(parents=True)
+        (src / 'personal_episode.py').write_text(EPISODE_SRC, encoding='utf-8')
+
+    def _ledger_with(self, rows):
+        p = self.ws / 'runtime/omo/event-ledger.sqlite3'
+        if p.exists():
+            p.unlink()
+        con = sqlite3.connect(str(p))
+        con.execute(
+            'CREATE TABLE event_log (sequence INTEGER PRIMARY KEY AUTOINCREMENT,'
+            ' event_id TEXT, event_type TEXT, episode_id TEXT, principal_id TEXT,'
+            ' producer TEXT, occurred_at TEXT, payload_json TEXT)')
+        for i, (etype, eid, pid, prod) in enumerate(rows):
+            con.execute(
+                'INSERT INTO event_log (event_id, event_type, episode_id,'
+                ' principal_id, producer, occurred_at, payload_json)'
+                ' VALUES (?,?,?,?,?,?,?)',
+                ('e%d' % i, etype, eid, pid, prod, '2026-10-01T00:00:00Z', '{}'))
+        con.commit()
+        con.close()
+
+    def _audit(self):
+        return PROBE.audit_episodes(
+            str(self.ws), str(self.ws / 'runtime/omo/event-ledger.sqlite3'),
+            'projects/omo/src/omo/personal_episode.py')
+
+    def test_constants_are_derived_from_source(self):
+        self._ledger_with([])
+        a = self._audit()
+        self.assertEqual(a['constants_source'], '源码推导')
+        self.assertEqual(a['producer'], 'omo-personal-episode-v9')
+        self.assertEqual(a['decision_event'], 'Episode.Decision.v9')
+        self.assertEqual(a['target'], 42)
+        self.assertEqual(a['evidence_events'],
+                         ['Evidence.V9.v1', 'EvidenceRecordedV9.v1'])
+
+    def test_missing_source_falls_back_to_labelled_defaults(self):
+        self._ledger_with([])
+        a = PROBE.audit_episodes(
+            str(self.ws), str(self.ws / 'runtime/omo/event-ledger.sqlite3'),
+            'no/such/source.py')
+        self.assertIn('需核', a['constants_source'])
+        # 回退值 ≠ 源码值 ⇒ 证明这是「回退」而不是「推导」
+        self.assertEqual(a['target'], 30)
+        self.assertEqual(a['producer'], 'omo-personal-episode')
+
+    def test_episode_with_decision_evidence_outcome_is_qualifying(self):
+        self._ledger_with([
+            ('Episode.Decision.v9', 'ep1', 'principal:x', 'omo-personal-episode-v9'),
+            ('Evidence.V9.v1', 'ep1', 'principal:x',
+             'omo-personal-episode-v9'),
+            ('Outcome.Human.v9', 'ep1', 'principal:x', 'omo-personal-episode-v9'),
+        ])
+        a = self._audit()
+        self.assertEqual(a['episodes_total'], 1)
+        self.assertEqual(a['episodes_qualifying'], 1)
+        self.assertEqual(a['episode_gaps'], [])
+
+    def test_episode_without_evidence_is_not_qualifying(self):
+        self._ledger_with([
+            ('Episode.Decision.v9', 'ep1', 'principal:x', 'omo-personal-episode-v9'),
+            ('Outcome.Human.v9', 'ep1', 'principal:x', 'omo-personal-episode-v9'),
+        ])
+        a = self._audit()
+        self.assertEqual(a['episodes_qualifying'], 0)
+        self.assertEqual(a['episode_gaps'][0]['missing'], ['evidence'])
+
+    def test_episode_without_outcome_is_not_qualifying(self):
+        self._ledger_with([
+            ('Episode.Decision.v9', 'ep1', 'principal:x', 'omo-personal-episode-v9'),
+            ('Evidence.V9.v1', 'ep1', 'principal:x',
+             'omo-personal-episode-v9'),
+        ])
+        a = self._audit()
+        self.assertEqual(a['episodes_qualifying'], 0)
+        self.assertEqual(a['episode_gaps'][0]['missing'], ['outcome'])
+
+    def test_decision_from_other_producer_is_not_an_episode(self):
+        self._ledger_with([
+            ('Episode.Decision.v9', 'ep1', 'principal:x', 'omo-something-else'),
+            ('Evidence.V9.v1', 'ep1', 'principal:x',
+             'omo-personal-episode-v9'),
+            ('Outcome.Human.v9', 'ep1', 'principal:x', 'omo-personal-episode-v9'),
+        ])
+        a = self._audit()
+        self.assertEqual(a['episodes_total'], 0)
+        self.assertEqual(a['episodes_qualifying'], 0)
+        self.assertEqual(a['episodes_qualifying'], 0)
+
+    def test_remaining_to_target(self):
+        self._ledger_with([
+            ('Episode.Decision.v9', 'ep1', 'principal:x', 'omo-personal-episode-v9'),
+            ('Evidence.V9.v1', 'ep1', 'principal:x',
+             'omo-personal-episode-v9'),
+            ('Outcome.Human.v9', 'ep1', 'principal:x', 'omo-personal-episode-v9'),
+        ])
+        a = self._audit()
+        self.assertEqual(a['remaining_to_target'], 41)
+
+    def test_missing_ledger_is_gap_not_zero(self):
+        a = PROBE.audit_episodes(
+            str(self.ws), '/nonexistent/ledger.sqlite3',
+            'projects/omo/src/omo/personal_episode.py')
+        self.assertIsNone(a['episodes_total'])
+        self.assertIsNone(a['episodes_qualifying'])
+
+
 class TestAuditSummary(Fixture):
 
     def test_summary_shape(self):
