@@ -89,6 +89,22 @@ CN_DIGITS = {'一': 1, '二': 2, '三': 3, '四': 4, '五': 5,
 SHEET_ANGLES = ('4.1', '4.2', '4.3', '4.4', '4.5',
                  '4.6', '4.7', '4.8', '4.9', '4.10')
 
+# ── §2 拍板层 / §6 bet 层 ────────────────────────────────────────
+# §0.1 之外，方案里还有两层「当前口径区」：
+# **§2 的四项拍板**（工作假设）与 **§6 的五个 bet**（验收判据）。
+# ⚠ 它们同样会腐 —— §5.27/§5.28 已经推翻了其中几条（见 §5.31）。
+ASSUMPTION_ROW_RE = re.compile(r'^\|\s*\*\*(A\d+)\*\*\s*\|(.*)$', re.M)
+BET_ROW_RE = re.compile(r'^\|\s*\*\*(B\d+)\*\*\s*\|(.*)$', re.M)
+ANGLE_COUNT_RE = re.compile(
+    r'([0-9]+|[一二三四五六七八九十]+)\s*(?:个)?\s*角度')
+CURRENT_ZONES = (
+    ('§0.1', r'^###\s+0\.1\b', r'^##\s'),
+    ('§2', r'^##\s+2\.', r'^##\s+3\.'),
+    ('§6', r'^##\s+6\.', r'^##\s+7\.'),
+    ('§7', r'^##\s+7\.', r'^##\s+8\.'),
+    ('§10', r'^##\s+10\.', r'^##\s+11\.'),
+)
+
 
 def _now():
     return dt.datetime.now(dt.timezone.utc)
@@ -357,6 +373,80 @@ def audit_sheet(text, probe_count):
                          % (len(SHEET_ANGLES), probe_count))
     return out
 
+def structured_lines(body):
+    """只取**结构化行**（标题行 与 表格行）—— 散文不参与核对。
+
+    ⚠ 理由：散文里的数字常常是**历史叙述**（「当时有九个角度」），
+    拿它当现状核对会报出**假警报**（推广规则第二十四版的同族问题）。
+    ⇒ 现状声明只认**标题与表格** —— 那里放的是**当前口径**，不是回忆。
+    """
+    out = []
+    for line in (body or '').split('\n'):
+        s = line.strip()
+        if s.startswith('#') or s.startswith('|'):
+            out.append(s)
+    return out
+
+
+def audit_layers(text, angle_count):
+    """§2 拍板层 与 §6 bet 层的两项对账。
+
+    ① **每个条目都要能追到出处** —— §2 的四项是「工作假设」，
+       §6 的五个是「验收判据」；两者都**必须**指向验证或推翻它的那一波（§5.x）。
+       ⚠ 没有出处的条目 = 一句没人能核的话。
+    ② **「角度个数」的声明必须一致** —— §0.1 / §2 / §6 / §7 / §10 里
+       写着几个角度，**必须等于** §4 里实际的几个（**从标题推导，不写死**）。
+       ⚠ 这是 §5.29 的同族问题：加了一个角度，那几处数字就少了。
+    """
+    out = {'assumptions': [], 'bets': [], 'rows_without_source': [],
+           'angle_count_claims': [], 'angle_count_mismatched': [],
+           'verdict': 'UNKNOWN', 'detail': ''}
+
+    body2 = slice_between(text, r'^##\s+2\.', r'^##\s+3\.')
+    for m in ASSUMPTION_ROW_RE.finditer(body2 or ''):
+        refs = sorted(set(SECTION5_REF_RE.findall(m.group(2))))
+        out['assumptions'].append({'id': m.group(1), 'refs': refs})
+    body6 = slice_between(text, r'^##\s+6\.', r'^##\s+7\.')
+    for m in BET_ROW_RE.finditer(body6 or ''):
+        refs = sorted(set(SECTION5_REF_RE.findall(m.group(2))))
+        out['bets'].append({'id': m.group(1), 'refs': refs})
+
+    for item in out['assumptions'] + out['bets']:
+        if not item['refs']:
+            out['rows_without_source'].append(item['id'])
+
+    for label, s, e in CURRENT_ZONES:
+        body = slice_between(text, s, e)
+        for line in structured_lines(body):
+            for m in ANGLE_COUNT_RE.finditer(line):
+                claimed = cn_to_int(m.group(1))
+                if claimed is None:
+                    continue
+                out['angle_count_claims'].append({
+                    'zone': label, 'claimed': claimed,
+                    'actual': angle_count, 'matches': claimed == angle_count,
+                    'text': m.group(0).strip()})
+    out['angle_count_mismatched'] = [
+        c for c in out['angle_count_claims'] if not c['matches']]
+
+    bad = bool(out['rows_without_source'] or out['angle_count_mismatched'])
+    if bad:
+        out['verdict'] = 'DRIFTED'
+        parts = []
+        if out['rows_without_source']:
+            parts.append('%d 条追不到出处' % len(out['rows_without_source']))
+        if out['angle_count_mismatched']:
+            parts.append('%d 处角度个数声明对不上'
+                         % len(out['angle_count_mismatched']))
+        out['detail'] = '；'.join(parts)
+    else:
+        out['verdict'] = 'CONSISTENT'
+        out['detail'] = ('%d 项拍板 ＋ %d 个 bet 都追得到出处 · 角度个数 %d 一致'
+                         % (len(out['assumptions']), len(out['bets']),
+                            angle_count))
+    return out
+
+
 def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC):
     out = {
         'generated_at': _now().isoformat(timespec='seconds'),
@@ -477,6 +567,10 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC):
     if plan_text is not None:
         out['sheet'] = audit_sheet(plan_text, len(probes))
 
+    # ── ⑦ §2 拍板层 / §6 bet 层：出处 + 角度个数一致性 ──
+    if plan_text is not None:
+        out['layers'] = audit_layers(plan_text, len(out['angles']))
+
     # ── 汇总 ──
     # 「当前口径」= 该探针在登记处声明的**最大**项数
     # （历史小节可能声明过更小的值 —— 那是过程记录，不是当前基线）
@@ -504,6 +598,8 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC):
     out['probes_without_test'] = probes_without_test
     sheet = out.get('sheet') or {}
     sheet_bad = bool(sheet.get('verdict') == 'DRIFTED')
+    layers = out.get('layers') or {}
+    layers_bad = bool(layers.get('verdict') == 'DRIFTED')
     out['summary'] = {
         'probes_in_repo': len(out['probe_inventory']),
         'references_checked': len(out['references']),
@@ -524,10 +620,14 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC):
         'sheet_missing_angles': len(sheet.get('missing_angles', [])),
         'sheet_trace_mismatched': len(sheet.get('trace_mismatches', [])),
         'sheet_rows_without_trace': len(sheet.get('rows_without_trace', [])),
+        'layers_verdict': layers.get('verdict'),
+        'layers_rows_without_source': len(layers.get('rows_without_source', [])),
+        'layers_angle_count_mismatched': len(
+            layers.get('angle_count_mismatched', [])),
         'drifted': bool(out['missing_references'] or out['unregistered_probes']
                         or overstated or exit_mismatch
                         or out['current_claim_mismatches']
-                        or probes_without_test or sheet_bad),
+                        or probes_without_test or sheet_bad or layers_bad),
     }
     return out
 
@@ -586,6 +686,14 @@ def render(data):
                      f"（那是 §{m['owner']} 的读数）—— **角度串味**")
     for a in sheet.get('rows_without_trace') or []:
         lines.append(f"    ✗ §{a} 的行**追不到属于自己的 §5.x 出处**")
+    layers = data.get('layers') or {}
+    lines.append(f"  §2/§6 假设层与 bet 层: **{layers.get('verdict')}** —— "
+                 f"{layers.get('detail')}")
+    for rid in layers.get('rows_without_source') or []:
+        lines.append(f"    ✗ **{rid}** 这一条**追不到出处**（§5.x）")
+    for c in layers.get('angle_count_mismatched') or []:
+        lines.append(f"    ✗ {c['zone']}: 声明 **{c['claimed']}** 个角度"
+                     f" / 实际 **{c['actual']}** 个（{c['text']}）")
     lines.append(f"  判定: {'**有漂移**' if s['drifted'] else '✓ 无漂移'}")
     return "\n".join(lines)
 
