@@ -1,5 +1,29 @@
 # 本轮状态
 
+## 2026-10-23（接手执行 · W0-7 运行时止血 + W0-5 只读复核留痕）
+
+- **W0-7 已获当次授权并执行**（mini `100.74.244.58`）：
+  先 `lms unload swift-1.5-qwen3.8-27b-splash`，确认该模型未驻留、无内存释放；
+  再 `lms unload qwen3.6-35b-a3b-splash`，释放约 **26.8 GB RAM**，free pages 由约 **1.6M 升到约 2.7M**；
+  最后 `launchctl kickstart -k` 重启 `omlx-server`，旧 PID **12527 → 新 PID 96432**，`127.0.0.1:8000` 恢复监听。
+  **前后实测**：swap 由 **4.6 GB 降至 1.0 GB**，free RAM 约 **54 GB**；`lms ps` 返回 `[]`（零模型驻留）。
+  LM Studio app（PID 1166）仍运行但 server 状态 OFF；本次未删除任何 pid 文件、未改判活逻辑。
+  ⇒ 已消除 W1 Broker 宿主的即时换页风险；「路由表端点可连率 > 0」与探端口判活改造仍属后续验收。
+- **W0-5 只读复核已执行**（权威 `~/Workspace`，未写入）：
+  HEAD 仍为 **`4602ddb9`**，dirty 实测 **43 条**（41 个常规路径 + 2 条 submodule），无 `index.lock`，
+  全 Git 引用仍未发现 accepted Parser Spec 文件名；`origin/main` 落后 **126 commits**。
+  结论与既往写入阻塞记录一致：不执行 sync/reset/选择性复制，不启动 Broker claim；
+  仍需 owner 收尾与 integration 维护者核定整仓同步窗口。
+- **五件口径类（#19/#33/#34/#35/#36）**：方案 §5.33 已把「代拍板」与「执行/进度」分离，
+  `tasks/USER-ACTIONS.md` 对应勾选框按其规则继续保持 `- [ ]`，不因拍板完成而勾选。
+- **W0-3 / W0-4 本轮已确认完成**（local-ops）：双轨事实表写入与门禁有效性已复核。
+  全量 pytest 发现的 9 个失败为 `tests/test_secret_guard.py` 顶层污染 `HOME` 导致的测试缺陷；
+  已在 secret-guard 模块加载后恢复原 `HOME`。最小改动只落在该测试文件，不改业务代码。
+  实测：全量 pytest **885 passed / 12 skipped**（另 579 subtests passed），
+  生产门禁 `bin/test-all` **26/26 green**，快照 `~/.local/share/local-ops/test-all/latest.json` 已更新。
+- **W0-8 零授权部分本轮确认完成**（work-agent）：daily jobs 预算自洽，payload 120s ≥
+  weather 声明 100s，curl timeout 180s > 120s；相关脚本与测试文件均已存在并已纳入方案 §5.3。
+
 ## 2026-10-22（22:20 CST · W0-1 + W0-2 落地：AGENTS.md 运行契约登记 + 资产注册表对账）
 
 - **W0-1 已完成**：`AGENTS.md` 加「本文描述的是哪台机器」双机对照表 ＋ 新增 `## 运行契约登记` 表（**18 条**，
