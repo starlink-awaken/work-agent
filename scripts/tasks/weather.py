@@ -1,4 +1,6 @@
 import json, time, urllib.request
+# budget-seconds: 100  (回退链最坏 = 25 + sleep2 + 25 + sleep2 + 40 = 94 + 余量；
+#   worker 的 payload timeout 必须 ≥ 它，否则任务拿到数据也会被中途杀掉)
 
 def fetch(url, timeout=25):
     return json.load(urllib.request.urlopen(url, timeout=timeout))

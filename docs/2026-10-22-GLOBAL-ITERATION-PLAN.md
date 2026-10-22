@@ -273,7 +273,8 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 | **W0-2** 资产注册表对账 + 引用方向修正 | **已完成**（按 §5.1 订正后执行） | `config/assets.json`：`y7000p` / `nas` 补实测规格与 `reachability`、`intel-mini-01..05` 去掉循环引用；`docs/ROADMAP.md` 的 NAS 与 Bot 池两行改为引用注册表；`python3 scripts/fleet_observe.py` → `REGISTRY_OK: 23 assets` |
 | **W0-6** 记忆台账跨机标注 ＋ 知识摄入边界只读探针 | **已完成** | `scripts/memory_layer_probe.py`（只读，两个模式）＋ `tests/test_memory_layer_probe.py`（35 项合同测试，**已接 CI**）＋ `docs/MEMORY-INVENTORY.md` §9 订正采样主机 |
 | **W0-3** 恢复 local-ops 门禁有效性 | **已完成**（按 §5.2 订正后执行） | local-ops PR #7 → `8450f5c`：`KNOWN_RED` **保持为空**；门禁解释器装 `pytest` 9.1.1 + `cryptography` 50.0.2；内核改三条执行路径并**堵死「收集 0 个用例判绿」的假绿**；合同测试 7 → 18 项、变异 7/7 全被抓住；**全量门禁 26 模块全绿 · 0 new_red · 0 known_red · 0 flaky**（框架分布 pytest 4 · script 1 · unittest 21） |
-| W0-4 / W0-8 | 未开始 | 零批准、可自主推进，待排期（W0-4 在 local-ops 仓；W0-8 是每日闭环的 fx / weather 两个失败任务） |
+| **W0-8** 每日闭环 fx / weather 回绿 | **部分完成**（零批准那一半已做） | 真实根因是 **VM101 出向被 PVE 防火墙全封**（`/etc/pve/firewall/101.fw` 的 `policy_out: DROP`，无 OUT 规则），与 `tasks/USER-ACTIONS.md` **#14 同源**，且你已明确暂缓 → 回绿需 **WISP 切换 ＋ 定稿 `101.fw`**（危险动作，需你当次批准）。本轮零批准部分已完成：修 `weather.py` 的**超时预算缺陷**（回退链最坏 94s 而 payload timeout 只有 60s —— **出网恢复后依然会失败**）＋ 三层预算改为显式声明并机器校验（`tests/test_daily_jobs_budget.py`，6 项，变异 5/5 抓住，已接 CI） |
+| W0-4 | 未开始 | 零批准、可自主推进，待排期（在 local-ops 仓） |
 | **W0-5** Panorama 读数修复 | **阻塞** | 需与另一条会话协调 `~/Workspace`（43 条 dirty），等用户给窗口 |
 | **W0-7** mini 内存止血 ＋ omlx 僵尸 pid | **阻塞** | 运行时变更，**需用户当次授权**（实测空闲 135 MiB / swap 4.6 G） |
 
@@ -328,6 +329,35 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 2. **MBP 的 `local-ops` 仓与 mini 不是同一个状态** —— MBP 上 HEAD 是本地 commit `b82878a`（**不在 `origin/main` 的线性历史上**），且有 **54 个未提交改动**（含 `lib/magpie_recovery.py` / `README.md` / `bin/magpie-recovery` —— 与本轮 W0-3 的改动**正面重叠**）。**本轮未触碰**：对它做 pull 会同时撞上历史分叉与文件冲突。mini 侧同仓只有 2 条未提交改动（`.gitignore`、`bin/magpie-quota-patrol.py`），已按纪律用独立 worktree 避开。
 3. **门禁只跑在 mini 上** —— mini 的 crontab 有 `test-all`（07:23，用 `/opt/homebrew/bin/python3`），MBP 的 crontab **无** local-ops 条目；MBP 上还留着一份 2026-10-16 的旧门禁快照（24 模块 / 5 new_red），属**过期读数**，无人刷新。
 
+### 5.3 W0-8 的订正（2026-10-22 执行时发现方案把「设计中的封锁」当成了「待修的缺陷」）
+
+执行 W0-8 时先去了 MBP，读每日闭环的**真实产物**，而不是只信方案里的描述。四个来源对上了：
+
+| 证据 | 内容 |
+|---|---|
+| MBP `~/Results/localbrain/2026-10-22/fx.json` | `{"status":"failed","exit_code":null,"stdout":"","stderr":"timeout"}` —— worker **接单了，但执行超时** |
+| MBP `~/Results/localbrain/2026-10-22/102-browser-check.json` | `{"status":"succeeded","stdout":"{…\"quote_count\":10,\"first_author\":\"Albert Einstein\"…}"}` —— **真实数据，不是假绿** |
+| MBP 自身 `curl` 三个数据源 | 全部 `http=200`（1.5–3.7s）—— **源没挂** |
+| `docs/PROJECT-SUMMARY.md` §2 | VM101（`vm-code-01`）的**出向**被 `/etc/pve/firewall/101.fw` 的 `policy_out: DROP` 封死（`[RULES]` 无 OUT 规则）`[已验证]` |
+
+于是结论与 v2 原文**完全不同**：
+
+| # | v2 原始写法 | 为什么不行 | 订正后 |
+|---|---|---|---|
+| 1 | 归属 `local-ops` | fx / weather 的调度脚本是 **work-agent** 的 `scripts/daily_jobs.sh`，与 local-ops 无关 | 改为 work-agent |
+| 2 | §5.0 表里标「零批准、可自主推进」 | 修出网要改 **PVE 防火墙**（危险动作，需你逐项批准），且你已在 `tasks/USER-ACTIONS.md` **#14 明确暂缓**，并接受「每日闭环持续 3/3 失败、巡检持续 exit 1」的代价 | 降级为「**只有一半**可自主推进」：只做超时预算 |
+| 3 | 「修 fx / weather 两个失败任务，让 `FAILED_TASKS` 从 2 → 0」 | 它们**没有坏**：101 无出网是**设计中的封锁**，不是缺陷。任务该失败就失败 | 明确「回绿待 WISP 切换 ＋ 定稿 `101.fw`」；本轮只修另一个**真实缺陷** |
+
+**本轮修的真实缺陷（与出网无关 —— 出网恢复后它依然存在）**：`weather.py` 的回退链最坏 `25 + sleep(2) + 25 + sleep(2) + 40 = 94s`，而 `daily_jobs.sh` 给 python 任务的 payload timeout 是 `60s` —— **即便 VM101 出网恢复，weather 仍会被 worker 在 60s 杀掉**，对外表现 `status=failed / stderr=timeout`，与「真的失败」**无法区分**。三层预算原本端到端不自洽：
+
+```
+任务内最坏 94s   >   payload timeout 60s   <   curl --max-time 120s
+```
+
+修法不是「把数字调大」，而是**把预算变成显式声明并机器校验**：任务文件声明 `budget-seconds`，新增 `tests/test_daily_jobs_budget.py` 校验「源码超时总和 ≤ 声明 ≤ payload timeout < curl `--max-time`」，**漏声明即失败**。落地值：payload timeout `60 → 120`、curl `--max-time` `120 → 180`、声明 fx `45` / weather `100` / browser-check `60`。6 项合同测试，**变异 5/5 全被抓住**，已接 CI。
+
+> **教训**：方案把一个**设计中的封锁**（PVE 防火墙封出网，等硬件到货一并处理）写成了「待修的缺陷」，又把一件**用户已明确暂缓**的事写成了「零批准可自主推进」。**动手前先读产物** —— worker 返回的 JSON、日志、快照；不要只读方案的描述，描述会骗人，产物不会。
+
 ### W0 · 止血（1 周 · 除 W0-7 外零风险零批准 · 单仓内可闭环）
 
 > 目标：**让文档不再说谎、让门禁重新有效、让通道数开始下降、让这台机器不再濒临换页**。除 W0-7 外全部 Agent 可自主完成。
@@ -341,7 +371,7 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 | **W0-5** | **Panorama 读数修复**：刷新 `runtime/dashboard/agent-brief.json`（停更一个月）并解决它与实时 `bet-ledger` 的 441/438 vs 544/534 矛盾；把「日历真实进度」列为独立读数（承 A1） | omostation（**需与另一条会话协调，只读复核先行**） | Agent Brief 新鲜度 < 24h；两处读数口径一致且互相注明 |
 | **W0-6** | **记忆台账跨机标注 + 知识摄入边界只读探针**（v2 新增）：① `docs/MEMORY-INVENTORY.md` 增加「采样主机 / 采样时间」抬头，把 MBP 的数字**显式标注为「非本机」**，本机数字单列；② 在 work-agent 增加一个**纯只读**探针脚本，列出 `KOS_L4_ROOT` / `L4_DOCUMENTS_ROOT` 覆盖了哪些 `@域`、其中哪些是单位域（`@工作文档`）与家庭域（`@家庭生活`），并输出「当前会被个人检索层摄入的单位域体量」 | work-agent | 台账不再跨机失真；探针输出可复现，**不写任何记忆面**（守不变量 ③） |
 | **W0-7** | **mini 内存止血 + omlx 僵尸态清理**（v2 新增 · **需你点头**）：① 卸载与 MBP 重复的 2 个 splash 模型（释放约 20 GB）；② 退役 mini 的 18 个残留 `run/*.pid` 与其死端口集；③ 把判活逻辑从「读 pid 文件」改为「探端口」 | 本机运行时（**运行时变更，需你当次批准**） | mini 空闲内存 > 2 GiB 且 swap 使用归零；路由表声明的端点可连率 > 0 |
-| **W0-8** | **每日闭环回绿**（v2 新增）：修 `daily-jobs` 的 fx / weather 两个失败任务，让 `FAILED_TASKS` 从 2 → 0；`monitor` exit 1 一并解决 | local-ops | `/tmp/localbrain-daily-cron.log` 无 `failed`；`daily-jobs` 与 `monitor` exit 0 |
+| **W0-8** | **每日闭环回绿**（**v2.2 订正后执行**，见 §5.3）：**真实根因不是任务坏了 —— 是 VM101 的出向被 PVE 防火墙全封**（`/etc/pve/firewall/101.fw` 为 `policy_in: DROP` ＋ `policy_out: DROP`，`[RULES]` 无任何 OUT 规则，`docs/PROJECT_SUMMARY.md` §2 已标注 `[已验证]`）。这与 `tasks/USER-ACTIONS.md` **#14 是同一件事**，且你已于 2026-10-21 明确指示**暂缓**（等随身 WiFi 到货后与出口切换一并处理），并明确接受代价「每日闭环持续 3/3 失败、巡检持续 exit 1」。**故 W0-8 不是「零批准可自主推进」项** —— 修出网要改 PVE 防火墙（危险动作，需你逐项批准），且已被你暂缓。本轮只做**不需要授权的那一半**：① 修 `weather.py` 的**超时预算缺陷** —— 回退链最坏 `25+2+25+2+40 = 94s`，而 payload timeout 只有 `60s`，**即便出网恢复也会被 worker 在 60s 杀掉**，且对外表现是 `status=failed / stderr=timeout`，与「真的失败」无法区分；② 把三层超时预算（任务内 → worker payload → curl `--max-time`）变成**显式声明 ＋ 机器校验**（`tests/test_daily_jobs_budget.py`，6 项，变异 5/5 抓住，已接 CI）；③ 订正本项的归属（原写 local-ops，实为 work-agent）与授权等级 | **work-agent**（不是 local-ops） | ① 端到端自洽且被合同测试锁住：`payload timeout 120 ≥ weather 声明 100 ≥ 源码超时总和 69`，`curl --max-time 180 > 120`；② **fx / weather 回绿仍待 WISP 切换 ＋ 定稿 `101.fw`**（需你当次批准 ＋ 明天硬件到货）；③ 在此之前，`FAILED_TASKS=2` 是**已知且已接受**的状态，不是待修的缺陷 |
 
 > **W0 之外我明确不做**：不改任何节点配置、不动 PVE 防火墙、不重跑 install.sh（会改 `~/.local/bin` 入口，**需你批准**）、不充值/不切换外部账户（**需你批准**）、不动 omostation 的 43 条 dirty、**不处置 14 TB 盘的 NTFS（会毁数据）**、**不擅自做 bot 物理散热处置**。
 

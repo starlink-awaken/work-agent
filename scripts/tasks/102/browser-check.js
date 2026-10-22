@@ -1,4 +1,5 @@
 // 浏览器面每日自检：真实页面加载 + 结构化抓取，验证 Chromium 长期稳定
+// budget-seconds: 60  (page.goto timeout 45s + 余量；worker 的 payload timeout 必须 ≥ 它)
 const { chromium } = require("playwright");
 (async () => {
   const b = await chromium.launch();

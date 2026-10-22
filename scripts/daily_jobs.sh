@@ -10,7 +10,7 @@ SUMMARY=""
 FAIL=0
 submit() { # $1=worker_url $2=token $3=name $4=payload_json $5=outfile
   local resp st
-  resp=$(curl -s --max-time 120 -X POST "$1/jobs" -H "Content-Type: application/json" \
+  resp=$(curl -s --max-time 180 -X POST "$1/jobs" -H "Content-Type: application/json" \
          -H "X-Token: $2" -d "$4")
   echo "$resp" > "$5"
   st=$(echo "$resp" | python3 -c "import json,sys;print(json.load(sys.stdin).get('status','parse-err'))" 2>/dev/null || echo curl-fail)
@@ -24,6 +24,11 @@ W101="http://192.168.77.11:8080"
 W102="http://192.168.77.12:8080"
 
 # —— 101 python 任务 ——
+# 三层超时预算必须端到端自洽（tests/test_daily_jobs_budget.py 机器校验）：
+#   任务内最坏耗时  ≤  任务文件里的 budget-seconds  ≤  payload timeout  <  curl --max-time
+# 2026-10-22 订正：payload timeout 原为 60，而 weather.py 的回退链最坏是
+#   25 + sleep(2) + 25 + sleep(2) + 40 = 94s —— 预算被打破，任务即使拿到数据也会被
+#   worker 在 60s 杀掉（表现为 status=failed / stderr=timeout，与「真的失败」无法区分）。
 for task in "$BASE"/scripts/tasks/*.py; do
   [ -e "$task" ] || continue
   name=$(basename "$task" .py)
@@ -31,7 +36,7 @@ for task in "$BASE"/scripts/tasks/*.py; do
   payload=$(python3 - "$name" "$script" << 'PY'
 import json, sys
 name, script = sys.argv[1], sys.argv[2]
-print(json.dumps({"cmd": "python3", "args": ["-c", script], "timeout": 60,
+print(json.dumps({"cmd": "python3", "args": ["-c", script], "timeout": 120,
                   "data_class": "public"}))
 PY
 )
