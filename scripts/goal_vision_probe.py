@@ -116,6 +116,10 @@ VALUE_EVIDENCE_REL = '.omo/_delivery/ingress/value-evidence.jsonl'
 EVENT_LEDGER_REL = 'runtime/omo/event-ledger.sqlite3'
 METER_SCRIPT_REL = 'bin/bc-os/weekly-value-report.py'
 SNAPSHOT_LOG_REL = 'docs/reports/weekly-value-snapshots.jsonl'
+# 候选仪表目录 —— §4.8 的仪表**不止一个**，探针不能只查第一个
+METER_DIR_REL = 'bin/bc-os'
+# 权威「本人采纳」口径的源码位置（个人 episode 的判据在这里）
+PERSONAL_EPISODE_SRC_REL = 'projects/omo/src/omo/personal_episode.py'
 
 # 北极星（证伪条件）的声明处 —— 同一组数字被重写了好几遍
 DEFAULT_VISION_SITES = (
@@ -462,6 +466,198 @@ def _ledger_tables_and_types(path):
     finally:
         con.close()
     return tables, types
+
+
+# ── ④b 仪表普查：§4.8 的仪表**不止一个** ──
+
+def _derive_constants(src_text, names):
+    """从源码里取模块级常量（字符串 / 整数）。"""
+    out = {}
+    for m in re.finditer(r'^\s*([A-Z][A-Z0-9_]{2,})\s*=\s*(.+?)\s*$',
+                         src_text or '', re.M):
+        name, raw = m.group(1), m.group(2)
+        if name not in names:
+            continue
+        raw = raw.split('#')[0].strip().rstrip(',')
+        if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in '"\'':
+            out[name] = raw[1:-1]
+        elif re.fullmatch(r'-?\d+', raw):
+            out[name] = int(raw)
+    return out
+
+
+# 候选仪表的文件名特征 —— 目录里还有一堆**不是仪表**的脚本（evolution_engine 等），
+# 普查它们只会制造噪声
+_METER_FILE_RE = re.compile(r'(meter|value|weekly)', re.I)
+
+
+def audit_meter_census(workspace, meter_dir, event_ledger_path):
+    """普查**所有**候选仪表 —— 「**有几处声明**」也是读数的一部分。
+
+    为什么必须普查：设计文档点名的仪表可能**测不出来**，
+    而**没被点名**的那个反而 schema 是对的（本轮实测：4 个候选仪表里
+    只有 1 个读的是真实 schema，其余 2 个要的表**从没有被写过**，
+    还有 1 个根本不碰事件台账）。
+    ⇒ 只查第一个 ⇒ 会得出「没有任何仪表能测」的错误结论。
+
+    三态分类（**不是**两态）：
+    * `READS_LEDGER_OK` —— 读的是真实 schema，且它要的东西都存在；
+    * `SCHEMA_DRIFT` —— 要的表/事件类型在台账里**不存在**；
+    * `NO_LEDGER` —— **根本不碰事件台账**（读的是别的账）⇒ 不是闭合标志的仪表。
+
+    `reads_real_schema` 是**源码文本启发式**：源码里出现真实 schema 的
+    标识符（`Outcome.Human.v1` / `event_log`）就算读的是真的。
+    """
+    actual_tables, actual_types = _ledger_tables_and_types(event_ledger_path)
+    d = os.path.join(workspace, meter_dir)
+    if not os.path.isdir(d):
+        return {'readable': False, 'meters': [], 'schema_ok': [],
+                'schema_drift': [], 'no_ledger': [],
+                'note': '仪表目录读不到（缺口，不判红）'}
+    meters = []
+    for fn in sorted(os.listdir(d)):
+        if not fn.endswith('.py') or not _METER_FILE_RE.search(fn):
+            continue
+        src = _read_text(os.path.join(d, fn))
+        if src is None:
+            continue
+        tables = sorted({m.group(1) for m in _METER_TABLE_RE.finditer(src)})
+        types = sorted({m.group(1) for m in _METER_TYPE_RE.finditer(src)}
+                       - _SQL_LITERAL_TYPES)
+        real_schema = ('Outcome.Human.v1' in src) or ('event_log' in src)
+        missing_tables = [t for t in tables
+                          if t not in actual_tables and not t.startswith('sqlite_')]
+        missing_types = [t for t in types if t not in actual_types]
+        if not tables and not types and not real_schema:
+            verdict = 'NO_LEDGER'
+        elif real_schema and not missing_tables and not missing_types:
+            verdict = 'READS_LEDGER_OK'
+        else:
+            verdict = 'SCHEMA_DRIFT'
+        meters.append({
+            'meter': fn,
+            'verdict': verdict,
+            'reads_real_schema': real_schema,
+            'expected_tables': tables,
+            'expected_event_types': types,
+            'missing_tables': missing_tables,
+            'missing_event_types': missing_types,
+            'schema_ok': verdict == 'READS_LEDGER_OK',
+        })
+    return {
+        'readable': True,
+        'dir': meter_dir,
+        'meters': meters,
+        'meter_count': len(meters),
+        'schema_ok': [m['meter'] for m in meters if m['verdict'] == 'READS_LEDGER_OK'],
+        'schema_drift': [m['meter'] for m in meters if m['verdict'] == 'SCHEMA_DRIFT'],
+        'no_ledger': [m['meter'] for m in meters if m['verdict'] == 'NO_LEDGER'],
+        'note': '',
+    }
+
+
+# ── ④c 权威采纳口径：合格个人 episode（不是「裁决事件条数」） ──
+
+def audit_episodes(workspace, event_ledger_path, src_rel):
+    """**权威**的「本人采纳」口径 ＝ **合格个人 episode**。
+
+    ⚠ 「事件台账里有多少条 `Outcome.Human.v1`」**不是**采纳数 ——
+    那是「裁决事件条数」，量的是另一个东西（推广规则第十五版）。
+    权威口径来自 omostation 的 `personal_episode.py`：
+    一个 episode 要**同时**有 Decision ＋ **Evidence** ＋ Outcome 才算合格。
+
+    判据**从源码推导**（不硬编码）：producer / 事件类型常量 / 门槛
+    都取自 `personal_episode.py`；源码读不到时用**带标注的默认值**。
+    """
+    src = _read_text(os.path.join(workspace, src_rel))
+    wanted = ('PERSONAL_EPISODE_PRODUCER', 'EVT_EPISODE_DECISION',
+              'EVT_EVIDENCE_LOCAL_DRAFT', 'EVT_EVIDENCE_RECORDED',
+              'EVT_OUTCOME_HUMAN', 'QUALIFYING_EPISODE_TARGET')
+    consts = _derive_constants(src, wanted) if src else {}
+    evidence_types = sorted(v for k, v in consts.items()
+                            if k.startswith('EVT_EVIDENCE'))
+    out = {
+        'readable': src is not None,
+        'constants': consts,
+        'constants_source': '源码推导' if consts else '**源码读不到，用默认值（需核）**',
+        'producer': consts.get('PERSONAL_EPISODE_PRODUCER',
+                               'omo-personal-episode'),
+        'decision_event': consts.get('EVT_EPISODE_DECISION',
+                                     'Episode.Decision.v1'),
+        'outcome_event': consts.get('EVT_OUTCOME_HUMAN', 'Outcome.Human.v1'),
+        'evidence_events': evidence_types or ['Evidence.LocalDraft.v1',
+                                              'EvidenceRecorded.v1'],
+        'target': consts.get('QUALIFYING_EPISODE_TARGET', 30),
+        'decision_events': None, 'outcome_events': None,
+        'evidence_events_count': None, 'mandate_events': None,
+        'episodes_total': None, 'episodes_qualifying': None,
+        'episode_gaps': [], 'chain_verified': None, 'note': '',
+    }
+    if not os.path.exists(event_ledger_path or ''):
+        out['note'] = '事件台账读不到（缺口，不判红）'
+        return out
+    try:
+        con = sqlite3.connect(
+            'file:%s?mode=ro&immutable=1' % event_ledger_path, uri=True)
+    except sqlite3.Error:
+        out['note'] = '事件台账打不开（缺口，不判红）'
+        return out
+    try:
+        rows = list(con.execute(
+            'SELECT event_type, producer, principal_id, episode_id, occurred_at'
+            ' FROM event_log'))
+    except sqlite3.Error:
+        rows = []
+    finally:
+        con.close()
+
+    prod = out['producer']
+    mine = [r for r in rows if r[1] == prod]
+    principal = None
+    if mine:
+        principals = [r[2] for r in mine if r[2]]
+        if principals:
+            principal = max(set(principals), key=principals.count)
+    decisions = [r for r in mine if r[0] == out['decision_event']]
+    outcomes = [r for r in mine if r[0] == out['outcome_event']]
+    evidence = [r for r in rows if r[0] in out['evidence_events']]
+    mandates = [r for r in rows if r[0] == 'Mandate.Granted.v1']
+
+    episodes = {}
+    for r in decisions:
+        episodes.setdefault(r[3], []).append(r)
+    qualifying = []
+    gaps = []
+    for eid in sorted(episodes, key=lambda x: str(x)):
+        has_evidence = any(e[3] == eid for e in evidence)
+        has_outcome = any(o[3] == eid for o in outcomes)
+        if has_evidence and has_outcome:
+            qualifying.append(eid)
+        else:
+            missing = []
+            if not has_evidence:
+                missing.append('evidence')
+            if not has_outcome:
+                missing.append('outcome')
+            gaps.append({'episode_id': eid, 'missing': missing})
+
+    out.update({
+        'principal': principal,
+        'decision_events': len(decisions),
+        'outcome_events': len(outcomes),
+        'evidence_events_count': len(evidence),
+        'mandate_events': len(mandates),
+        'episodes_total': len(episodes),
+        'episodes_qualifying': len(qualifying),
+        'qualifying_episode_ids': qualifying,
+        'episode_gaps': gaps,
+        'remaining_to_target': (out['target'] - len(qualifying)
+                                if isinstance(out['target'], int) else None),
+        'chain_verified': None,
+    })
+    out['note'] = ('链哈希完整性需 omo 环境（`uv run --project projects/omo`）'
+                   '才能验 —— 探针只读 SQLite，验不了 ⇒ 标「未验」')
+    return out
 
 
 def audit_snapshots(path):
@@ -921,11 +1117,16 @@ def _path_exists(workspace, rel):
 def audit(root, workspace, blueprint_rel, site_rels, ledger_path,
           scene_outcomes_path, value_evidence_path, event_ledger_path,
           meter_path, snapshot_log_path, plan_path, target_bet, target_scene,
-          crontab_path, agents_dir):
+          crontab_path, agents_dir, meter_dir=None, episode_src=None):
     vision = audit_vision(workspace, blueprint_rel, site_rels)
     bp_text = _read_text(os.path.join(workspace, blueprint_rel))
     plan = audit_plan_vision(plan_path, workspace, bp_text)
     meter = audit_meter(meter_path, event_ledger_path)
+    census = audit_meter_census(
+        workspace, meter_dir or os.path.dirname(meter_path), event_ledger_path)
+    episodes = audit_episodes(
+        workspace, event_ledger_path,
+        episode_src or PERSONAL_EPISODE_SRC_REL)
     snapshots = audit_snapshots(snapshot_log_path)
     scheduler = audit_scheduler(crontab_path, agents_dir)
     closure = audit_closure(scene_outcomes_path, value_evidence_path,
@@ -951,6 +1152,8 @@ def audit(root, workspace, blueprint_rel, site_rels, ledger_path,
             'detail': '仪表要的表/事件类型在事件台账里不存在',
             'missing_tables': meter['missing_tables'],
             'missing_event_types': meter['missing_event_types'],
+            'census_ok': census.get('schema_ok'),
+            'census_drift': census.get('schema_drift'),
         })
     if claims.get('missing'):
         drift.append({
@@ -970,6 +1173,12 @@ def audit(root, workspace, blueprint_rel, site_rels, ledger_path,
         gaps.append({'kind': 'bets_without_evidence', 'detail':
                      '%d 个 bet 没有任何 completion_evidence（缺口，不判红）' % (
                          ledger['bets_without_evidence'])})
+    if episodes.get('episodes_qualifying') is not None and \
+            episodes['episodes_qualifying'] < (episodes.get('target') or 0):
+        gaps.append({'kind': 'no_qualifying_episodes', 'detail':
+                     '合格个人 episode %s 条，距门槛 %s 还差 %s 条'
+                     % (episodes['episodes_qualifying'], episodes.get('target'),
+                        episodes.get('remaining_to_target'))})
 
     return {
         'generated_at': _now().isoformat(timespec='seconds'),
@@ -978,6 +1187,8 @@ def audit(root, workspace, blueprint_rel, site_rels, ledger_path,
         'vision': vision,
         'plan_vision': plan,
         'meter': meter,
+        'meter_census': census,
+        'episodes': episodes,
         'snapshots': snapshots,
         'scheduler': scheduler,
         'closure': closure,
@@ -993,6 +1204,13 @@ def audit(root, workspace, blueprint_rel, site_rels, ledger_path,
             'closure_verdict': closure['verdict'],
             'missing_links': closure.get('missing_links', []),
             'meter_schema_drift': meter['schema_drift'],
+            'meter_count': census.get('meter_count'),
+            'meters_schema_ok': census.get('schema_ok'),
+            'meters_schema_drift': census.get('schema_drift'),
+            'episodes_total': episodes.get('episodes_total'),
+            'episodes_qualifying': episodes.get('episodes_qualifying'),
+            'episode_target': episodes.get('target'),
+            'evidence_events_count': episodes.get('evidence_events_count'),
             'snapshot_total': snapshots['total'],
             'snapshot_stale_days': snapshots['stale_days'],
             'consecutive_qualifying_weeks': closure['adoption'].get(
@@ -1059,6 +1277,35 @@ def render(data):
         if m['missing_event_types']:
             lines.append('    ⚠ 缺事件类型: %s' % m['missing_event_types'])
 
+    cen = data['meter_census']
+    if cen.get('readable'):
+        lines.append('  仪表普查: %d 个候选 · **schema 对得上 %s** · 对不上 %s · 不碰台账 %s' % (
+            cen.get('meter_count', 0), cen.get('schema_ok') or '（无）',
+            cen.get('schema_drift') or '（无）', cen.get('no_ledger') or '（无）'))
+        for mm in cen.get('meters') or []:
+            if mm['verdict'] == 'READS_LEDGER_OK':
+                lines.append('    ✓ %s —— 读的是真实 schema' % mm['meter'])
+            elif mm['verdict'] == 'NO_LEDGER':
+                lines.append('    · %s —— 不碰事件台账（不是闭合标志的仪表）' % mm['meter'])
+            else:
+                lines.append('    ⚠ %s —— 缺表 %s / 缺事件 %s' % (
+                    mm['meter'], mm['missing_tables'] or '—',
+                    mm['missing_event_types'] or '—'))
+
+    ep = data['episodes']
+    if ep.get('episodes_total') is not None:
+        lines.append('  权威采纳口径（合格个人 episode）: '
+                     '**%s / 门槛 %s**（决策 %s · 证据 %s · 结果 %s）' % (
+                         ep['episodes_qualifying'], ep.get('target'),
+                         ep.get('decision_events'), ep.get('evidence_events_count'),
+                         ep.get('outcome_events')))
+        if ep.get('episode_gaps'):
+            for g in ep['episode_gaps']:
+                lines.append('    · %s 缺 %s' % (g['episode_id'],
+                                                '/'.join(g['missing'])))
+        lines.append('    判据来源: %s（%s）' % (
+            ep.get('constants_source'), ep.get('producer')))
+
     sn = data['snapshots']
     lines.append('  快照链: %s 条 · 最新周 %s · 连续达标 %s · 距上次 %s 天' % (
         sn['total'], sn['latest_week'] or '—',
@@ -1123,6 +1370,10 @@ def main(argv=None):
                     help='事件台账相对路径（相对 workspace）')
     ap.add_argument('--meter-script', default=METER_SCRIPT_REL,
                     help='周采纳仪表源码相对路径（相对 workspace）')
+    ap.add_argument('--meter-dir', default=METER_DIR_REL,
+                    help='候选仪表目录（相对 workspace）—— 普查用')
+    ap.add_argument('--episode-src', default=PERSONAL_EPISODE_SRC_REL,
+                    help='个人 episode 判据的源码路径（相对 workspace）')
     ap.add_argument('--snapshot-log', default=SNAPSHOT_LOG_REL,
                     help='周采纳快照链相对路径（相对 workspace）')
     ap.add_argument('--plan', default=None,
@@ -1155,7 +1406,8 @@ def main(argv=None):
         w(args.scene_outcomes), w(args.value_evidence), w(args.event_ledger),
         w(args.meter_script), w(args.snapshot_log), plan_path,
         args.target_bet, args.target_scene,
-        args.crontab_file, args.agents_dir)
+        args.crontab_file, args.agents_dir,
+        meter_dir=args.meter_dir, episode_src=args.episode_src)
 
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True,
@@ -1178,6 +1430,9 @@ def main(argv=None):
     if args.fail_on_meter_drift and 'meter_schema_drift' in drift_kinds:
         d = next(d for d in data['drift'] if d['kind'] == 'meter_schema_drift')
         print('仪表 schema 漂移: %s' % d['detail'], file=sys.stderr)
+        if d.get('census_ok'):
+            print('  普查: schema 对得上的仪表 = %s；对不上的 = %s' % (
+                d['census_ok'], d.get('census_drift')), file=sys.stderr)
         return 4
     if args.fail_on_claim_drift and 'claim_path_missing' in drift_kinds:
         d = next(d for d in data['drift'] if d['kind'] == 'claim_path_missing')

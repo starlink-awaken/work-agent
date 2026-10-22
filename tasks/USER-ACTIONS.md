@@ -341,38 +341,50 @@
   > 未授权的 11 项**一个都不碰**，探针还自查、碰了即退出码 3）。
   > **在你拍板前，Agent 不会改任何注册表、不会开任何采集授权。**
 
-- [ ] **24. 闭合标志的仪表与事件台账 **schema 对不上** ⇒ 愿景证伪永远测不出来**（2026-10-23 实测发现，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.17）
-  > **实测结论 `[已验证]`**（`scripts/goal_vision_probe.py`）：
-  > **判据、仪表、快照链、回执 —— 一个都不缺**，但仪表读的数据源**早就不存在了**：
+- [ ] **24. 闭合标志：判据在、能用的仪表也在，但「一次真裁决」缺两环 ⇒ 愿景证伪永远测不出来**（2026-10-23 实测发现，**§5.17 的建议已被 §5.18 推翻**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.17/§5.18）
+  > **实测结论 `[已验证]`**（`scripts/goal_vision_probe.py`，只读）：
+  > **① 候选仪表有 4 个，只有 1 个读的是真实 schema —— 而设计文档点名的那个恰好是坏的：**
   >
-  > | | 仪表 `bin/bc-os/weekly-value-report.py` 要的 | 事件台账实际有的 |
+  > | 仪表 | 读什么 | 判定 |
   > |---|---|---|
-  > | 表 | `signal_event` / `outcome_event` / `events` | **`event_log`**（单表，`event_type` 判别） |
-  > | 事件类型 | `signal.ingested` / `outcome.resolved` | **`Outcome.Human.v1`**（+ `Episode.Decision.v1` 等 6 种） |
+  > | `bin/bc-os/weekly-value-report.py`（**设计文档与 bet `BET-Y1Q4-T4-03` 点名的**） | `signal_event`/`outcome_event`/`events` ＋ `signal.ingested`/`outcome.resolved` | **`SCHEMA_DRIFT`** —— 这 3 张表与 2 个事件类型**全工作区从无写入方** |
+  > | `bin/bc-os/north_star_meter_v2.py` | **`Outcome.Human.v1`**（`LedgerBroker` ＋ `PersonalEpisodeService`，校验链哈希） | **`READS_LEDGER_OK`** —— **唯一能跑的** |
+  > | `bin/bc-os/north_star_meter_v3.py` | 同上，另 JOIN `journey_instance` | `SCHEMA_DRIFT` |
+  > | `bin/bc-os/north_star_meter_v4.py` | 读 **bet 台账**（shell 调 `bet-ledger.py status`） | `NO_LEDGER` —— 不是闭合标志的仪表 |
   >
-  > ⇒ 仪表实测输出 `blockers: ["ledger-no-signal-table","ledger-no-outcome-table"]`
-  > ⇒ 状态**恒为 `unmeasured`** ⇒ 蓝图 §0 的证伪条件
-  > 「到 2027-12-31 **连续 12 周**每周 ≥ 3 条被本人采纳」**的计数器从来没启动过**。
+  > **② v2 能跑，但要用对命令**：`python3 …v2.py --json` 报 `observer_unavailable`
+  > （= 缺 `pydantic`，**看起来像「没数据」**）；用文档写的
+  > `uv run --project projects/omo python bin/bc-os/north_star_meter_v2.py --json` 跑 ⇒
+  > `status: not_ready`、`integrity.ok: true`、`tip_hash` 与探针读到的最后事件**逐字一致**，
+  > 且**未写入任何文件**（台账 md5 前后一致）。
+  >
+  > **③ 权威口径「合格个人 episode」＝ 0 / 门槛 30**：一个 episode 要 Decision ＋ **Evidence** ＋ Outcome
+  > 三环齐备（判据从 `projects/omo/src/omo/personal_episode.py` 推导，门槛 `QUALIFYING_EPISODE_TARGET = 30`）。
+  > 事件台账实测 **Decision 3 · Evidence 0 · Outcome 2 · Mandate 1** ⇒ **三环一个都凑不齐**。
+  > ⇒ **证据那一环（`Evidence.LocalDraft.v1` / `EvidenceRecorded.v1`）今天一条都没有**。
   > 快照链 `docs/reports/weekly-value-snapshots.jsonl` 停在 `2026-W36`（2 条，2026-09-05），
-  > **47 天没动**，且**没有任何调度**在跑它。
+  > **47 天没动**，且**没有任何调度**。
   >
-  > **环 I 三段链的实测**：署名产出 **8** → 本人裁决 **0**（8 条全是 `journey-auto-complete` 自动 actor）
-  > → 据裁决改进 **0**（`revision_diff` 全空）⇒ **合格记录 0**。
-  > 那 8 条还集中在 **2026-09-23 的 6 秒窗口**内 —— 是 1 次批量写入，不是 8 次裁决。
-  >
-  > **需要你点头的三件事**（**全部落在 omostation 仓，`~/Workspace` 39 条 dirty ＋ 落后 114 commit，需你给窗口**）：
-  > 1. **修仪表与台账的 schema 对齐** —— 二选一：改仪表去读 `event_log`（推荐，**不动台账**），
-  >    或给台账补回 `signal_event`/`outcome_event` 两张表（动台账，代价大）。
-  >    ⚠ **改仪表**还要顺带解决 `binding=true` 这个字段 —— 真实事件里**根本没有** `binding`。
-  > 2. **给周采纳快照补调度** —— 没有调度，周数永远不会自己往前走。
-  > 3. **订正 `BET-Y1Q4-T7-01` 的登记处** —— 它的 `verify` 命令指向
-  >    `docs/scene-cards/v2/document-review.yaml`（**真身无 `v2/` 层**）⇒ 那条「测试计划」**永远返回 0**；
+  > **需要你点头的四件事**（**全部落在 omostation 仓，`~/Workspace` 39 条 dirty ＋ 落后 114 commit，需你给窗口**）：
+  > 1. **换用 `north_star_meter_v2.py` 当权威仪表**（**不用改事件台账**，成本 ≈ 0）——
+  >    并把设计文档/bet 里指向 `weekly-value-report.py` 的**声明**改成它。
+  > 2. **让一次真实裁决产出「三环齐备」的个人 episode** —— Decision 与 Outcome 已有，
+  >    **缺的是 Evidence 那一环**（裁决的证据对象）。这才是「接通一次真实裁决链」的**真正落点**。
+  > 3. **定义并生产「信号面」** —— `signal.ingested` **从无写入方** ⇒ `signals_count` 恒 0 ⇒
+  >    状态仍会是 `not_ready`。**信号从哪来是产品决定**，不是改几行代码。
+  > 4. **给周采纳快照补调度** ＋ **订正 `BET-Y1Q4-T7-01` 的登记处**（`verify` 命令指向
+  >    **不存在**的 `docs/scene-cards/v2/document-review.yaml` ⇒ 那条「测试计划」永远返回 0；
   >    `done_note` 声称交付的 `docs/operations/document-review-outcome-tracking.md`
-  >    已被搬进 `.omo/_archive/operations-2026H1/`。**回执（7 个 `receipt://`）全在，只剩路径过期。**
+  >    已被搬进 `.omo/_archive/operations-2026H1/`；**7 个 `receipt://` 回执全在**）。
+  >
+  > ⚠ **另有一个口径分歧要你拍板**：蓝图 §0 的证伪线是「连续 **12** 周每周 ≥3 条」，
+  > 而 v2 的门槛是「**30** 个合格 episode ＋ 连续 **4** 周每周 ≥3」—— **两者不是同一个**（v2 更松）。
+  > **用哪个当验收线？**
   >
   > **Agent 可立刻做、零授权**：把这条读数保持成**可复跑门禁**
   > （探针已就绪：`--fail-on-meter-drift` 退出码 4 / `--fail-on-ledger-drift` 退出码 3 /
-  > `--fail-on-claim-drift` 退出码 5）。**在你点头前，Agent 不改 omostation 仓的任何文件。**
+  > `--fail-on-claim-drift` 退出码 5；新增**仪表普查**与**权威采纳口径**两段）。
+  > **在你点头前，Agent 不改 omostation 仓的任何文件。**
 
 ## 🟢 家庭侧盘点（2026-10-20 已由 Agent 只读完成，见 `reports/HOME-INVENTORY-20261020.md`）
 
