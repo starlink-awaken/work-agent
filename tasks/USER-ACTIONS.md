@@ -400,11 +400,11 @@
   >    ⇒ 附带解掉两件事：① 逐机身份**从此可核到 machine-id 那一层**（声明侧 CSV 也在本仓）；
   >    ② 「分不清 bot-05 是没装还是装了没起」—— **它压根不是 worker**。
   >
-  > ⚠ **登记改动生效还差一步（运行时动作，等点头）**：ops engine **在启动时**才读配置
-  > ⇒ 需在 MBP 上 `launchctl kickstart -k gui/$(id -u)/com.localbrain.ops-engine`
-  > （launchd 托管、会自动拉起；`dry_run: true` ⇒ **期间不会真断电**）。
-  > ⚠ **不急**：`dry_run: true` ⇒ 「备份服务器先死」目前只是**潜在**隐患，
-  > 要等有人把 dry_run 关掉才会变真。
+  > ✅ **登记改动已生效（2026-10-23 07:58）**：ops engine **在启动时**才读配置 ⇒ 已重启它
+  > （MBP，launchd 托管 `RunAtLoad`+`KeepAlive`）：
+  > `launchctl kickstart -k gui/$(id -u)/com.localbrain.ops-engine`
+  > ⇒ 实测 **PID 69188 → 74033**、**错误日志为空**、仪表里 **bot-05 的 `role` 已是 `pbs`**
+  > 且**仍在监控覆盖内**（**64 °C**）⇒ **仓库与运行中系统不再有缝隙**。
   >
   > **Agent 可立刻做、零授权**：把「派工端有没有送出过工单」保持成**可复跑读数**
   > （探针已就绪，`--mode fleet --ssh mbp`）；**在你就上面三件事拍板前，
