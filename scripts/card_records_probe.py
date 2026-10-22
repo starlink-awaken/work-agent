@@ -881,7 +881,8 @@ def collect(cards_dir, db_path, stale_days, workspace=None,
             review_statuses=REVIEW_STATUSES,
             review_types=REVIEW_TYPES,
             dedup_min_chars=DEFAULT_DEDUP_MIN_CHARS,
-            dedup_min_coverage=DEFAULT_DEDUP_MIN_COVERAGE):
+            dedup_min_coverage=DEFAULT_DEDUP_MIN_COVERAGE,
+            migrate_src=None):
     cards = scan_cards(cards_dir)
     ssot = read_ssot(db_path)
     md_count = cards.get('total') or 0
@@ -916,6 +917,11 @@ def collect(cards_dir, db_path, stale_days, workspace=None,
         receipt = scan_receipt_chain(
             workspace, ssot, (paths or {}).get('audit_can_find_ssot'))
     fuel = collect_adjudication_fuel(workspace, ssot, batch) if workspace else None
+    # §5.34 回灌影响面 —— **只读**：源码推导 ＋ 只读扫卡 ＋ 只读读库，不执行回灌
+    impact = None
+    if workspace:
+        impact = collect_migration_impact(workspace, cards_dir, ssot, batch,
+                                          migrate_src)
     return {
         'generated_at': _now().isoformat(timespec='seconds'),
         'cards': cards,
@@ -924,6 +930,7 @@ def collect(cards_dir, db_path, stale_days, workspace=None,
         'ssot_path_consistency': paths,
         'receipt_chain': receipt,
         'adjudication_fuel': fuel,
+        'migration_impact': impact,
         'review_types': list(REVIEW_TYPES),
         'review_batch': batch,
         'review_batch_all_types': batch_all,
@@ -962,6 +969,25 @@ def collect(cards_dir, db_path, stale_days, workspace=None,
             'review_work_items_all_types': batch_all['work_items'],
             'review_work_items_if_merged_all_types':
                 batch_all['work_items_if_merged'],
+            'migration_verdict': (impact or {}).get('verdict'),
+            'migration_flags': list((impact or {}).get('flags') or []),
+            'migration_would_import': (impact or {}).get('would_import'),
+            'migration_skipped_duplicate': (impact or {}).get(
+                'skipped_duplicate_rows'),
+            'migration_overwrites_existing': (impact or {}).get(
+                'overwrites_existing'),
+            'migration_updated_at_import_time': (impact or {}).get(
+                'updated_at_all_import_time'),
+            'migration_history_rows_added': (impact or {}).get(
+                'history_rows_added'),
+            'migration_fields_dropped': list((impact or {}).get(
+                'fields_dropped') or []),
+            'migration_review_reachable_after': (impact or {}).get(
+                'review_batch_reachable_after'),
+            'migration_review_visible_before': (impact or {}).get(
+                'review_batch_visible_before'),
+            'migration_review_visible_after': (impact or {}).get(
+                'review_batch_visible_after'),
             'receipt_rows': (receipt or {}).get('history_rows'),
             'receipt_writers': len((receipt or {}).get('writers') or []),
             'receipt_writers_without_receipt':
@@ -1075,6 +1101,40 @@ def render(data):
         if pc.get('audit_can_find_ssot') is False:
             lines.append('    ⚠ **审计工具的候选路径里没有真正的 SSOT** —— '
                          '卡片审计永远只能报「找不到库」，从未真正审计过')
+    mi = data.get('migration_impact') or {}
+    if mi:
+        bh = mi.get('behavior') or {}
+        sc = mi.get('scan') or {}
+        lines.append(f"  回灌影响面（§5.34 · **只读推导，不执行回灌**）: "
+                     f"**{mi.get('verdict')}** —— {mi.get('detail')}")
+        lines.append(f"    回灌器源码: {bh.get('source')}"
+                     f"{'' if bh.get('source_present') else '（**读不到 ⇒ 不可判**）'}")
+        lines.append(f"    扫卡（按回灌器自己的遍历）: md {sc.get('total_md')} 个 → "
+                     f"README 跳过 {sc.get('skipped_readme')} · 无 frontmatter "
+                     f"{sc.get('no_frontmatter')} · 无 id {sc.get('no_id')} · "
+                     f"有 id {sc.get('with_id')}")
+        lines.append(f"    冲突键 = `{bh.get('conflict_key')}`（**只按这一个键判重**）"
+                     f" · 与现有 {mi.get('ssot_rows')} 行 id 交集 = "
+                     f"{len(mi.get('id_intersection') or [])}"
+                     f"{'（**会覆盖**）' if mi.get('overwrites_existing') else '（纯新增）'}")
+        lines.append(f"    实际会导入 **{mi.get('would_import')}** 张"
+                     f"（重复 id 跳过 {mi.get('skipped_duplicate_rows')} 行）")
+        if mi.get('updated_at_all_import_time'):
+            lines.append('    ⚠ **`updated_at` 写成「导入时刻」** —— 回灌后所有卡'
+                         '看起来都是新的，实际是陈旧卡（**假新鲜**）')
+        if mi.get('history_rows_added'):
+            lines.append(f"    ⚠ **`card_history` 会 +{mi.get('history_rows_added')} 行**，"
+                         f"note 全是 `{mi.get('history_note')}` —— "
+                         f"**批量导入不是裁决回执**（假绿）")
+        if mi.get('fields_dropped'):
+            lines.append(f"    ⚠ **被丢掉的 frontmatter 字段**: "
+                         f"{'、'.join(mi.get('fields_dropped') or [])}"
+                         f"（回灌器不写这些列）")
+        if mi.get('review_batch_reachable_after') is not None:
+            lines.append(f"    周回顾批次裁决可达: **回灌前 "
+                         f"{mi.get('review_batch_visible_before')} 张可见 → 回灌后 "
+                         f"{mi.get('review_batch_visible_after')} 张可见**"
+                         f"（{'可裁决' if mi.get('review_batch_reachable_after') else '仍不可达'}）")
     rc = data.get('receipt_chain') or {}
     if rc:
         lines.append('  回执链（周回顾裁决的「可机读回执」，四处都要通）:')
@@ -1131,6 +1191,8 @@ def main(argv=None):
                     help='读这个文件代替 `crontab -l`（便于复核备份或做门禁测试）')
     ap.add_argument('--agents-dir', default=None,
                     help='读这个目录代替 ~/Library/LaunchAgents（便于复核与测试）')
+    ap.add_argument('--migrate-src', default=None,
+                    help='回灌器源码路径（默认从 workspace 推导；只读解析，不执行）')
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--fail-on-ssot-divergence', action='store_true')
     ap.add_argument('--fail-on-stale', action='store_true')
@@ -1163,7 +1225,8 @@ def main(argv=None):
             return 1
     data = collect(cards_dir, db_path, args.max_stale_days, args.workspace,
                    crontab_output, args.agents_dir, review_statuses,
-                   review_types, args.dedup_min_chars, args.dedup_min_coverage)
+                   review_types, args.dedup_min_chars, args.dedup_min_coverage,
+                   args.migrate_src)
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))
     else:
@@ -1211,6 +1274,329 @@ def main(argv=None):
                     print(f"    绕过回执: {w['file']}", file=sys.stderr)
             return 6
     return 0
+
+
+
+# ── §5.34「回灌影响面」：把孤儿卡导回 SSOT 会发生什么（**只读，不执行**） ──
+#
+# ⚠ **不执行回灌** —— 那是写 SSOT，要用户点头（#18）。
+# 这一段只回答「**点头之后会发生什么**」，判据全部从**回灌器自己的源码**推导。
+MIGRATE_SOURCE_RELPATH = os.path.join('projects', 'omo', 'src', 'omo',
+                                      'omo_cards_migrate.py')
+# 跳过分支的源码标记（**从源码文本判定，不执行**）
+MIGRATE_SKIP_MARKERS = (
+    ('readme', 'md_file.name == "README.md"'),
+    ('no_frontmatter', 'no frontmatter'),
+    ('no_id', 'no id'),
+    ('already_exists', 'already exists'),
+)
+# 值元组里的「导入时刻」裸标记
+MIGRATE_NOW_EXPR = 'now'
+# 只读文件开头的上限（与 `_read_head` 的默认一致）——
+# ⚠ 回灌器自己是 `read_text()`（读全文）⇒ 这个上限**与被检查的代码不一致**，
+#   所以必须**报出**可能截断的文件数，而不是假装两边一样。
+_HEAD_LIMIT = 4096
+
+
+def _split_top_level(text):
+    """按**顶层逗号**切分（嵌套括号与引号里的逗号不算）。"""
+    parts, buf, depth, quote = [], [], 0, None
+    for ch in text:
+        if quote:
+            buf.append(ch)
+            if ch == quote:
+                quote = None
+            continue
+        if ch in '"\'':
+            quote = ch
+            buf.append(ch)
+            continue
+        if ch in '([{':
+            depth += 1
+        elif ch in ')]}':
+            depth -= 1
+        if ch == ',' and depth == 0:
+            parts.append(''.join(buf).strip())
+            buf = []
+            continue
+        buf.append(ch)
+    tail = ''.join(buf).strip()
+    if tail:
+        parts.append(tail)
+    return parts
+
+
+def _parse_frontmatter_like_migrate(text):
+    """**按回灌器自己的口径**解析 frontmatter（flat `key: value`，不剥引号）。
+
+    ⚠ 不能直接用 `parse_frontmatter` —— 那个更精细（剥引号、跳注释），
+    而**被检查的代码**用的是最朴素的 flat 解析 ⇒ **判据必须按它的口径**。
+    返回 None ＝ 没有可解析的 frontmatter（**不是**「字段为空」）。
+    """
+    if not text.startswith('---'):
+        return None
+    parts = text.split('---', 2)
+    if len(parts) < 3:
+        return None
+    fm = {}
+    for raw in parts[1].strip().split('\n'):
+        line = raw.strip()
+        if ':' in line:
+            key, _, val = line.partition(':')
+            fm[key.strip()] = val.strip()
+    return fm
+
+
+def derive_migrate_behavior(workspace, migrate_src=None):
+    """**回灌器会做什么** —— 全部从源码推导（**不写死、不执行**）。
+
+    判据来源：`cmd_migrate` 的源码文本
+      · 跳过分支（README / 无 frontmatter / 无 id / 已存在）
+      · 冲突键（`SELECT <key> FROM cards WHERE <key> = ?` ⇒ **只按一个键判重**）
+      · INSERT 的列清单 与 值元组（**位置一一对应** ⇒ 哪个列写的是「导入时刻」）
+      · 每个列的默认值（`fm.get(key, default)`）
+      · 回执那一行（`_record_history(...)` 的最后一个参数 ＝ 固定 note）
+    """
+    src = migrate_src or os.path.join(workspace, MIGRATE_SOURCE_RELPATH)
+    out = {
+        'source': src,
+        'source_present': os.path.isfile(src),
+        'error': None,
+        'skip_reasons': {},
+        'conflict_key': None,
+        'columns': [],
+        'values': [],
+        'columns_values_aligned': None,
+        'defaults': {},
+        'written_keys': [],
+        'read_keys': [],
+        'column_keys': {},
+        'import_time_columns': [],
+        'frontmatter_time_columns': [],
+        'history_note': None,
+        'writes_history': False,
+    }
+    if not out['source_present']:
+        out['error'] = '回灌器源码不在（读不到 ⇒ 不可判）'
+        return out
+    text = _read_text(src) or ''
+    fn = re.search(r'^def cmd_migrate\(.*?(?=^def |\Z)', text, re.M | re.S)
+    if not fn:
+        out['error'] = '源码里找不到 cmd_migrate（读不懂 ⇒ 不可判）'
+        return out
+    block = fn.group(0)
+    for name, marker in MIGRATE_SKIP_MARKERS:
+        out['skip_reasons'][name] = marker in block
+    sel = re.search(r'SELECT\s+(\w+)\s+FROM\s+cards\s+WHERE\s+(\w+)\s*=\s*\?',
+                    block, re.I)
+    if sel:
+        out['conflict_key'] = sel.group(1)
+    cols = re.search(r'INSERT\s+INTO\s+cards\s*\(([^)]*)\)', block, re.S)
+    vals = re.search(r'VALUES\s*\([^)]*\)\s*"""\s*,\s*\((.*?)\n\s*\)\s*,',
+                     block, re.S)
+    if not cols or not vals:
+        out['error'] = '源码里找不到 INSERT 的列/值对应（读不懂 ⇒ 不可判）'
+        return out
+    out['columns'] = [c.strip() for c in cols.group(1).split(',')]
+    out['values'] = _split_top_level(vals.group(1))
+    out['columns_values_aligned'] = len(out['columns']) == len(out['values'])
+    for col, expr in zip(out['columns'], out['values']):
+        # ⚠ 默认值**不一定是字符串字面量**（`fm.get("title", md_file.stem)`），
+        #   也可能**没有默认值**（`fm.get("parent")`）⇒ 只认「键名」，
+        #   别用「默认值是字符串」当匹配条件（第一版就栽在这儿）。
+        m = re.match(r'fm\.get\(\s*"([^"]+)"', expr)
+        if m:
+            out['column_keys'][col] = m.group(1)
+            d = re.match(r'fm\.get\(\s*"([^"]+)"\s*,\s*"([^"]*)"\s*\)$', expr)
+            if d:
+                out['defaults'][m.group(1)] = d.group(2)
+            n = re.match(r'fm\.get\(\s*"([^"]+)"\s*,\s*now\s*\)$', expr)
+            if n:
+                out['frontmatter_time_columns'].append(col)
+                out['defaults'].setdefault(m.group(1), MIGRATE_NOW_EXPR)
+            continue
+        if expr == MIGRATE_NOW_EXPR:
+            out['import_time_columns'].append(col)
+    # 「回灌器读了哪些 frontmatter 字段」—— **整个函数体**都要看：
+    # 有些键是在 tuple **之外**读的（`tags`、`extra` 里的 severity/task_type），
+    # 只扫值元组会把它们误报成「被丢弃」。
+    out['read_keys'] = sorted(set(re.findall(r'fm\.get\(\s*"([^"]+)"', block)))
+    out['written_keys'] = sorted(set(out['read_keys']))
+    hist = re.search(r'_record_history\s*\((.*)\)\s*$', block, re.M)
+    if hist:
+        out['writes_history'] = True
+        args = _split_top_level(hist.group(1))
+        if args:
+            note = args[-1].strip()
+            if len(note) >= 2 and note[0] == note[-1] and note[0] in '"\'':
+                out['history_note'] = note[1:-1]
+    return out
+
+
+def scan_cards_for_migration(cards_dir):
+    """按**回灌器自己的遍历方式**扫卡（`rglob('*.md')` ＋ 按文件名跳过 README）。
+
+    ⚠ **不能复用 `scan_cards`** —— 它走的是**类型目录**，
+    而 `cmd_migrate` 走 `rglob` ⇒ 两个「卡数」**不是同一个口径**。
+    ⚠ 只读文件**开头**（`_read_head`）—— 与回灌器的 `read_text()` 不同，
+    所以**必须报出**「frontmatter 可能被截断」的文件数，而不是假装一致。
+    """
+    out = {'cards_dir': cards_dir, 'exists': os.path.isdir(cards_dir),
+           'total_md': 0, 'skipped_readme': 0, 'no_frontmatter': 0,
+           'no_id': 0, 'with_id': 0, 'ids': [], 'fm_keys': [],
+           'frontmatter_truncated_possible': 0, 'records': []}
+    if not out['exists']:
+        return out
+    keys = set()
+    for root, _dirs, files in os.walk(cards_dir):
+        for fn in sorted(files):
+            if not fn.endswith('.md'):
+                continue
+            out['total_md'] += 1
+            if fn == 'README.md':
+                out['skipped_readme'] += 1
+                continue
+            full = os.path.join(root, fn)
+            text = _read_head(full)
+            if text is None:
+                continue
+            fm = _parse_frontmatter_like_migrate(text)
+            if fm is None:
+                out['no_frontmatter'] += 1
+                try:
+                    if os.path.getsize(full) > _HEAD_LIMIT:
+                        out['frontmatter_truncated_possible'] += 1
+                except OSError:
+                    pass
+                continue
+            cid = fm.get('id', '')
+            if not cid:
+                out['no_id'] += 1
+                continue
+            out['with_id'] += 1
+            out['ids'].append(cid)
+            keys.update(fm.keys())
+            out['records'].append({'id': cid, 'type': fm.get('type', ''),
+                                   'status': fm.get('status', ''),
+                                   'domain': fm.get('domain', '')})
+    out['fm_keys'] = sorted(keys)
+    return out
+
+
+def collect_migration_impact(workspace, cards_dir, ssot=None, batch=None,
+                             migrate_src=None):
+    """**回灌影响面**：把孤儿卡导回 SSOT，会发生什么。
+
+    只读 —— 源码文本 ＋ 只读扫卡 ＋ 只读读库，**不执行回灌**。
+    """
+    behavior = derive_migrate_behavior(workspace, migrate_src)
+    out = {
+        'verdict': 'UNKNOWN', 'flags': [], 'detail': '',
+        'behavior': behavior, 'scan': None, 'ssot_rows': None,
+        'would_import': None, 'skipped_duplicate_rows': None,
+        'skipped_already_in_ssot': None, 'id_intersection': [],
+        'overwrites_existing': None,
+        'post_status_counts': {}, 'post_type_counts': {},
+        'post_domain_counts': {},
+        'fields_dropped': [], 'updated_at_all_import_time': None,
+        'history_rows_added': None, 'history_note': None,
+        'review_batch_reachable_after': None,
+        'review_batch_visible_before': None,
+        'review_batch_visible_after': None,
+        'frontmatter_truncated_possible': 0,
+    }
+    if behavior.get('error'):
+        out['verdict'] = 'UNRESOLVABLE'
+        out['detail'] = behavior['error']
+        return out
+    # ⚠ **回灌器行为派生出来的读数，与卡在不在无关** ⇒ 必须先算出来。
+    #   早退（卡目录读不到）不该把「updated_at 会被写成导入时刻」一起吞掉。
+    out['updated_at_all_import_time'] = 'updated_at' in (
+        behavior.get('import_time_columns') or [])
+    out['history_note'] = behavior.get('history_note')
+    flags = []
+    if out['updated_at_all_import_time']:
+        flags.append('STALENESS_MASKED')
+    if behavior.get('writes_history'):
+        flags.append('HISTORY_INUNDATED')
+    scan = scan_cards_for_migration(cards_dir)
+    out['scan'] = scan
+    out['frontmatter_truncated_possible'] = scan.get(
+        'frontmatter_truncated_possible', 0)
+    if not scan.get('exists'):
+        out['flags'] = flags
+        out['verdict'] = 'UNRESOLVABLE'
+        out['detail'] = '卡片目录读不到 ⇒ 不可判（≠ 没有卡）'
+        return out
+    ssot = ssot or {}
+    ssot_ids = set(ssot.get('ids') or [])
+    out['ssot_rows'] = ssot.get('rows')
+    seen, dup_rows = set(), 0
+    for cid in scan['ids']:
+        if cid in seen:
+            dup_rows += 1
+        else:
+            seen.add(cid)
+    existing = seen & ssot_ids
+    out['id_intersection'] = sorted(existing)
+    out['skipped_duplicate_rows'] = dup_rows
+    out['skipped_already_in_ssot'] = len(existing)
+    import_ids = seen - ssot_ids
+    out['would_import'] = len(import_ids)
+    out['overwrites_existing'] = bool(existing)
+    defaults = behavior.get('defaults') or {}
+    for field, target in (('status', 'post_status_counts'),
+                           ('type', 'post_type_counts'),
+                           ('domain', 'post_domain_counts')):
+        counts = {}
+        for rec in scan['records']:
+            if rec['id'] not in import_ids:
+                continue
+            val = rec.get(field) or defaults.get(field) or '(无)'
+            counts[val] = counts.get(val, 0) + 1
+        out[target] = counts
+    # 「回灌器压根没读」⇒ 这些字段**必然**丢（读了但没进列的，是另一类问题）
+    read = set(behavior.get('read_keys') or [])
+    out['fields_dropped'] = sorted(
+        set(scan.get('fm_keys') or []) - read - {'id'})
+    out['history_rows_added'] = (out['would_import']
+                                 if behavior.get('writes_history') else 0)
+    if batch:
+        batch_ids = set()
+        for item in (batch.get('items') or []):
+            for card in (item.get('cards') or []):
+                if card.get('id'):
+                    batch_ids.add(card['id'])
+        if batch_ids:
+            # ⚠ **before / after 必须成对报** —— 单报「回灌后可达 = 100%」是
+            #   **恒真**的（批次里的卡全是 md 里的卡，md 里的卡全会被导入）
+            #   ⇒ 那个数没有信息量；有信息量的是**对比**。
+            before = batch_ids & ssot_ids
+            after = batch_ids & (ssot_ids | import_ids)
+            out['review_batch_visible_before'] = len(before)
+            out['review_batch_visible_after'] = len(after)
+            out['review_batch_reachable_after'] = bool(
+                batch_ids <= (ssot_ids | import_ids))
+    if out['overwrites_existing']:
+        flags.append('WOULD_OVERWRITE')
+    if out['fields_dropped']:
+        flags.append('FIELDS_DROPPED')
+    if out['frontmatter_truncated_possible']:
+        flags.append('HEAD_LIMIT_RISK')
+    out['flags'] = flags
+    out['verdict'] = 'IMPACT' if flags else 'CLEAN'
+    parts = ['会导入 %d 张' % out['would_import']]
+    if out['skipped_already_in_ssot']:
+        parts.append('与现有 %d 行 id 冲突（会覆盖）' % out['skipped_already_in_ssot'])
+    if out['updated_at_all_import_time']:
+        parts.append('updated_at 写成导入时刻')
+    if out['history_rows_added']:
+        parts.append('card_history +%d 行（note 全是 %r）'
+                     % (out['history_rows_added'], out['history_note']))
+    if out['fields_dropped']:
+        parts.append('丢弃字段 %s' % '、'.join(out['fields_dropped']))
+    out['detail'] = '；'.join(parts)
+    return out
 
 
 if __name__ == '__main__':

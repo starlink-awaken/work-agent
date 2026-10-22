@@ -832,6 +832,317 @@ class ExitCodeTests(Fixture):
         self.assertIn('ssot', data)
 
 
+
+# 回灌器源码的**结构替身**（与 `projects/omo/src/omo/omo_cards_migrate.py` 同形）。
+# ⚠ 合同测试必须 **hermetic** —— 不能读本机 `~/Workspace`。
+#   真实源码的形状由探针在真机上跑的那次实测兜底（§5.34）。
+MIGRATE_SRC = '''#!/usr/bin/env python3
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from .omo_cards import _get_db, _now, _record_history
+
+
+def cmd_migrate(args):
+    """Import v1 CARDS/*.md files into SQLite."""
+    cards_dir = Path(args.source)
+    if not cards_dir.exists():
+        print("Source directory not found")
+        return 1
+
+    conn = _get_db()
+    imported = 0
+    skipped = 0
+
+    for md_file in sorted(cards_dir.rglob("*.md")):
+        if md_file.name == "README.md":
+            continue
+
+        text = md_file.read_text(encoding="utf-8")
+
+        if text.startswith("---"):
+            parts = text.split("---", 2)
+            if len(parts) >= 3:
+                frontmatter_text = parts[1]
+                body = parts[2].strip()
+            else:
+                print("malformed frontmatter")
+                skipped += 1
+                continue
+        else:
+            print("no frontmatter")
+            skipped += 1
+            continue
+
+        fm = {}
+        for line in frontmatter_text.strip().split("\\n"):
+            line = line.strip()
+            if ":" in line:
+                key, _, val = line.partition(":")
+                fm[key.strip()] = val.strip()
+
+        card_id = fm.get("id", "")
+        if not card_id:
+            print("no id")
+            skipped += 1
+            continue
+
+        existing = conn.execute("SELECT id FROM cards WHERE id = ?", (card_id,)).fetchone()
+        if existing:
+            print("already exists")
+            skipped += 1
+            continue
+
+        now = _now()
+        tags = json.dumps([t.strip() for t in fm.get("tags", "").strip("[]").split(",") if t.strip()])
+        extra = json.dumps(
+            {
+                "severity": fm.get("severity", ""),
+                "task_type": fm.get("task_type", ""),
+            }
+            if fm.get("severity") or fm.get("task_type")
+            else {}
+        )
+
+        conn.execute(
+            """INSERT INTO cards (id, type, status, title, domain, priority, summary, content, parent_id, created_at, updated_at, deadline, review_due, tags, extra)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                card_id,
+                fm.get("type", "task"),
+                fm.get("status", "planned"),
+                fm.get("title", md_file.stem),
+                fm.get("domain", "meta"),
+                fm.get("priority", "P2"),
+                fm.get("summary", ""),
+                body,
+                fm.get("parent") or None,
+                fm.get("created", now),
+                now,
+                fm.get("deadline") or None,
+                fm.get("review_due") or None,
+                tags,
+                extra,
+            ),
+        )
+        _record_history(conn, card_id, None, fm.get("status", "planned"), "imported from v1")
+        imported += 1
+
+    conn.commit()
+    conn.close()
+    print("Imported cards")
+    return 0
+'''
+
+
+class MigrationImpactTests(Fixture):
+    """§5.34 回灌影响面 —— **点头之前**先把「点头之后会发生什么」算清。
+
+    ⚠ 这一段只回答「回灌会做什么」，**不执行回灌**（写 SSOT 要用户点头）。
+    判据全部从**回灌器自己的源码**推导 —— 不写死、不执行。
+    """
+
+    def make_ws(self, src=None):
+        ws = self.base / 'ws'
+        p = ws / 'projects' / 'omo' / 'src' / 'omo' / 'omo_cards_migrate.py'
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(MIGRATE_SRC if src is None else src, encoding='utf-8')
+        return ws
+
+    def impact(self, ws=None, **kw):
+        ws = ws if ws is not None else self.make_ws()
+        r = PROBE.collect(str(self.cards), str(self.db), 30, workspace=str(ws),
+                          crontab_output='', agents_dir=str(self.base / 'none'),
+                          **kw)
+        return r['migration_impact']
+
+    # —— ① 会导入几张 ——
+
+    def test_would_import_counts_unique_ids(self):
+        self.make_card('debts', 'D1')
+        self.make_card('tasks', 'T1')
+        out = self.impact()
+        self.assertEqual(out['verdict'], 'IMPACT')
+        self.assertEqual(out['would_import'], 2)
+        self.assertEqual(out['skipped_already_in_ssot'], 0)
+
+    def test_duplicate_id_rows_are_skipped(self):
+        """同一 id 的第二张会被 `already exists` 跳过（同一连接里能看见未提交的 INSERT）。"""
+        self.make_card('debts', 'D1')
+        self.make_card('tasks', 'D1')
+        out = self.impact()
+        self.assertEqual(out['would_import'], 1)
+        self.assertEqual(out['skipped_duplicate_rows'], 1)
+
+    def test_card_without_id_is_skipped(self):
+        p = self.cards / 'debts' / 'NOID.md'
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text('---\ntitle: 无 id\n---\n\n正文\n', encoding='utf-8')
+        out = self.impact()
+        self.assertEqual(out['scan']['no_id'], 1)
+        self.assertEqual(out['would_import'], 0)
+
+    def test_readme_is_skipped(self):
+        p = self.cards / 'README.md'
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text('# 说明\n', encoding='utf-8')
+        out = self.impact()
+        self.assertEqual(out['scan']['skipped_readme'], 1)
+        self.assertEqual(out['would_import'], 0)
+
+    def test_traversal_follows_the_migrator_not_the_type_dirs(self):
+        """⚠ **口径必须跟着被检查的代码走** —— 回灌器走 `rglob`，
+        而探针自己的 `scan_cards` 走**类型目录** ⇒ 根目录下的 md 只被回灌器看见。"""
+        p = self.cards / 'ROOT.md'
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text('---\nid: R1\ntype: task\nstatus: identified\n---\n\n正文\n',
+                     encoding='utf-8')
+        out = self.impact()
+        self.assertEqual(out['scan']['with_id'], 1)
+        self.assertEqual(out['would_import'], 1)
+
+    # —— ② 会不会覆盖现有行 ——
+
+    def test_no_overwrite_when_ids_differ(self):
+        self.make_card('debts', 'D1')
+        self.make_db(rows=[('DEBT-ENFORCE-X', 'debt', 'identified', 't', 'meta',
+                            'P2', '2026-06-05', '2026-06-05')])
+        out = self.impact()
+        self.assertFalse(out['overwrites_existing'])
+        self.assertEqual(out['id_intersection'], [])
+
+    def test_overwrite_is_detected_when_id_matches(self):
+        self.make_card('debts', 'D1')
+        self.make_db(rows=[('D1', 'debt', 'identified', 't', 'meta', 'P2',
+                            '2026-06-05', '2026-06-05')])
+        out = self.impact()
+        self.assertTrue(out['overwrites_existing'])
+        self.assertEqual(out['id_intersection'], ['D1'])
+        self.assertEqual(out['skipped_already_in_ssot'], 1)
+        self.assertEqual(out['would_import'], 0)
+        self.assertIn('WOULD_OVERWRITE', out['flags'])
+
+    def test_conflict_key_is_derived_from_source(self):
+        """冲突键从源码的 `SELECT <key> FROM cards WHERE <key> = ?` 推导 —— 不写死。"""
+        out = self.impact()
+        self.assertEqual(out['behavior']['conflict_key'], 'id')
+
+    # —— ③ 时间戳：假新鲜 ——
+
+    def test_updated_at_is_import_time(self):
+        """⚠ **`updated_at` 写成导入时刻** ⇒ 回灌后所有卡看起来都是新的。"""
+        out = self.impact()
+        self.assertTrue(out['updated_at_all_import_time'])
+        self.assertIn('updated_at', out['behavior']['import_time_columns'])
+        self.assertIn('STALENESS_MASKED', out['flags'])
+
+    def test_created_at_comes_from_frontmatter(self):
+        out = self.impact()
+        self.assertIn('created_at', out['behavior']['frontmatter_time_columns'])
+
+    def test_columns_and_values_are_aligned(self):
+        out = self.impact()
+        self.assertTrue(out['behavior']['columns_values_aligned'])
+
+    # —— ④ 回执：假绿 ——
+
+    def test_history_note_is_derived_and_rows_counted(self):
+        out = self.impact()
+        self.make_card('debts', 'D1')
+        out = self.impact()
+        self.assertEqual(out['behavior']['history_note'], 'imported from v1')
+        self.assertEqual(out['history_rows_added'], out['would_import'])
+        self.assertIn('HISTORY_INUNDATED', out['flags'])
+
+    # —— ⑤ 字段：哪些会丢 ——
+
+    def test_fields_dropped_excludes_keys_the_migrator_reads(self):
+        """⚠ 「被丢弃」＝ **回灌器压根没读**这个字段。
+        `title` / `tags` 都被读了（默认值不是字符串字面量、或在值元组之外读）
+        ⇒ **不能**把它们报成丢弃（第一版就是这么错的）。"""
+        self.make_card('debts', 'D1')
+        out = self.impact()
+        self.assertNotIn('title', out['fields_dropped'])
+        self.assertNotIn('tags', out['fields_dropped'])
+        self.assertNotIn('status', out['fields_dropped'])
+        self.assertIn('owner', out['fields_dropped'])
+
+    def test_fields_read_outside_the_values_tuple_are_not_dropped(self):
+        """⚠ `tags` / `severity` / `task_type` 是**在值元组之外**读的
+        （`tags` 变量、`extra` 字典）⇒ 只扫元组会把它们误报成丢弃。"""
+        p = self.cards / 'debts' / 'TAGGED.md'
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text('---\nid: TG1\ntype: debt\nstatus: identified\n'
+                     'tags: [a, b]\nseverity: high\ntask_type: fix\n'
+                     '---\n\n正文\n', encoding='utf-8')
+        out = self.impact()
+        self.assertNotIn('tags', out['fields_dropped'])
+        self.assertNotIn('severity', out['fields_dropped'])
+        self.assertNotIn('task_type', out['fields_dropped'])
+
+    def test_defaults_come_from_source(self):
+        """默认值从源码推导 —— 没有 status 的卡会被写成源码里的默认值。"""
+        p = self.cards / 'debts' / 'NOSTATUS.md'
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text('---\nid: NS1\ntype: debt\n---\n\n正文\n', encoding='utf-8')
+        out = self.impact()
+        self.assertEqual(out['behavior']['defaults'].get('status'), 'planned')
+        self.assertEqual(out['post_status_counts'].get('planned'), 1)
+
+    # —— ⑥ 读不到 ≠ 没有 ——
+
+    def test_missing_source_is_unresolvable(self):
+        ws = self.base / 'empty-ws'
+        ws.mkdir()
+        out = self.impact(ws=ws)
+        self.assertEqual(out['verdict'], 'UNRESOLVABLE')
+        self.assertEqual(out['would_import'], None)
+
+    def test_missing_cards_dir_is_unresolvable(self):
+        ws = self.make_ws()
+        r = PROBE.collect(str(self.base / 'no-cards'), str(self.db), 30,
+                          workspace=str(ws), crontab_output='',
+                          agents_dir=str(self.base / 'none'))
+        self.assertEqual(r['migration_impact']['verdict'], 'UNRESOLVABLE')
+
+    # —— ⑦ 回灌后裁决可达 ——
+
+    def test_review_batch_reachable_after_migration(self):
+        """回灌后，周回顾批次里的卡裁决写方**看得见**了（今天交集是 0）。
+
+        ⚠ **before / after 必须成对** —— 单报「after = 100%」是**恒真**的
+        （批次里的卡全是 md 里的卡，md 里的卡全会被导入）⇒ 有信息量的是**对比**。
+        """
+        self.make_card('tasks', 'T1', status='active')
+        out = self.impact()
+        self.assertIsNotNone(out['review_batch_reachable_after'])
+        self.assertTrue(out['review_batch_reachable_after'])
+        self.assertEqual(out['review_batch_visible_before'], 0)
+        self.assertEqual(out['review_batch_visible_after'], 1)
+
+    # —— ⑧ 只读 ——
+
+    def test_probe_never_executes_the_migrator(self):
+        src = SCRIPT.read_text(encoding='utf-8')
+        # ⚠ `subprocess` 不在黑名单里 —— 探针里那**唯一**的外部命令调用是
+        #   只读的 `crontab -l`（既有的 ReadOnlyTests 已单独断言它是哪一个）。
+        for forbidden in ('os.system', 'os.popen', 'runpy',
+                          'import omo_cards_migrate'):
+            self.assertNotIn(forbidden, src,
+                             f'探针出现了执行回灌的手段: {forbidden}')
+
+    def test_json_carries_the_migration_impact(self):
+        self.make_card('debts', 'D1')
+        ws = self.make_ws()
+        _rc, out, _e = self.run_cli(['--json', '--workspace', str(ws)])
+        data = json.loads(out)
+        self.assertIn('migration_impact', data)
+        self.assertEqual(data['migration_impact']['verdict'], 'IMPACT')
+        self.assertIn('migration_would_import', data['summary'])
+
+
 class ReadOnlyTests(Fixture):
     def test_probe_writes_nothing(self):
         self.make_card('debts', 'D1')
