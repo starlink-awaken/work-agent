@@ -1097,3 +1097,76 @@ local 证据 7 → 131 —— mini 上真实数量）与 `reports/CATALOG.md`（
 未执行任何部署/切换类脚本；未改 PVE 防火墙 / MBP NAT / LaunchAgent / 引擎运行参数；未触碰权威 `~/Workspace`、未启动 Broker claim；未发通知；未改写 git 历史；**MBP 那条分支只提交推送、未合入 main**。
 
 复盘与下一步计划全文：[`docs/2026-10-22-SYNC-RETROSPECTIVE.md`](../docs/2026-10-22-SYNC-RETROSPECTIVE.md)（P0 六项需用户动作 / P1 七项本仓可自主推进 / P2 观察项）。
+
+## 2026-10-22 20:20 · P1 批次：解释器版本守卫 + compliance 契约修复 + 分支收口
+
+**执行者**：基础设施 Agent（mini 本机）｜**授权**：用户当次指示「随身 WiFi 明天处理，其他的你来、推送吧」
+**范围**：仓库测试契约与解释器要求；**未触碰任何节点配置、未执行部署/切换脚本、未触碰权威 `~/Workspace`**
+
+### 一、MBP 分支收口（PR #23 → `5527a42`）
+
+- `fix/memory-secret-scan-surfaces`（`d3c289f` 密钥扫描器四个静默零修复 + `ffb77b2` Ops Engine v0.3）经 [PR #23](https://github.com/starlink-awaken/work-agent/pull/23) squash 合入 main，CI 全绿。
+- 合并冲突 2 处（`.omo/STATE.md` 顶部追加 / `tasks/PROGRESS.md` 尾部追加），按时间轴拼接，无覆盖丢失。
+- 分支已删（留证 `1ef1d73`）；远端分支回到 `main` + `prep/omo-studio-20261019`。
+- MBP 本地 `main` 已快进到 `5527a42` = origin/main，`project_check` 全绿，工作区干净。
+
+### 二、三处「测试结论不可信」的根因与处置 `[已验证]`
+
+| # | 现象 | 根因 | 处置 |
+|---|---|---|---|
+| 1 | `test_studio_native_benchmark` 在 python3.9 下 3 failures + 3 errors | **不在测试**：`benchmark-native-route.py:275` 用 `asyncio.timeout()`（3.11+），3.9.6 上抛 `AttributeError`，被 `:299` 的兜底 `except Exception` 吞成 `STREAM_FAILED` | 模块加**早失败**版本闸；测试加 `skipUnless` → 3.9 干净跳过 15 项、3.13 照跑 10 项 |
+| 2 | `ops/studio/` 4 文件 7 处 `dt.UTC`（3.11+） | 同类 | 归一化为 `dt.timezone.utc`（与已合入的 `configure-omlx.py` 同款；`datetime.UTC` 即 `timezone.utc`） |
+| 3 | `tests/compliance` 6 个「404 != 400」 | 硬编码 `cwd=/Users/xiamingxing/Project/work-agent` + 端口 **18080**（mini 上是到 Studio oMLX 的 SSH 隧道）+ 启动错误丢进 `DEVNULL` → lb-worker bind 失败，测试对 **oMLX** 发请求 | 仓库根从 `__file__` 推导、端口取空闲回环端口、测试实例只绑 `127.0.0.1`、启动失败或身份不符**显式跳过**；修后 mini 上**真正跑起来 6/6 通过** |
+| 4 | `test_memory_secret_scan` 在 mini 假红 | 面清单是**跨机共享的并集**，mini 与 MBP 装的 agent 不同 | 判据改为「该 agent 在本机**确有会话落盘**却缺清单根」才算清单过期 |
+
+**契约「牙齿」校验**（三种合成场景）：家族确有会话目录而清单根缺失 → **仍报错**；家族本机未安装 → 不报错；家族装了但不落盘会话 → 不报错。
+
+### 三、生产路径核实（结论：未受影响）
+
+- Studio `~/.local/share/work-agent/venv` 实测 **Python 3.12.15**；`studio-health` / `studio-snapshot` 两个 plist 的 `ProgramArguments` 都指向该 venv → `dt.UTC` 在真机可用。
+- Studio 非交互 shell 的 `python3` = `~/.local/bin/python3`（3.12.15）；只有**交互登录 shell** 才落到 `/usr/bin/python3`（3.9.6）。
+- `lb-worker` 生产监听仍为 `0.0.0.0`（面向实验网，由 PVE 防火墙与协议层把关）；本次只给**测试实例**加了 `LB_WORKER_HOST=127.0.0.1` 回环开关，生产默认不变。
+
+### 四、mini 上全量回归（两个解释器各跑一遍）
+
+| 套件 | 3.9.6 | 3.13.16 |
+|---|---|---|
+| test_memory_secret_scan | OK | OK (skipped=1，缺 PyYAML) |
+| test_thermal_guard / test_node_alerts | OK | OK |
+| test_ops_engine | OK (skipped=1) | OK (skipped=1) |
+| test_studio_maintenance / test_unit_egress_guard / test_reports_registry | OK | OK |
+| test_studio_native_benchmark | OK (skipped=15) | OK (skipped=6) |
+| compliance | **OK 6/6** | OK 6/6 |
+
+`project_check` 全绿；benchmark 脚本在 3.9 下立即给出可执行的版本报错。
+
+### 五、待办核实结果
+
+- **P1-6 已自然满足**：`~/.localbrain-bot-expected-offline` 今天已被清成只剩注释行（`# bot 均在线，无有意关机项（2026-10-22 散热维护已结束）`），过期的 bot-03 行不在了，无需再动。
+- **P1-2 密钥暴露面处置**：不删备份、不动厂商侧；本批次只做**只读扫描**与**轮换清单**（见下条）。
+- **随身 WiFi（P0-1/2/3）**：按用户指示**推迟到明天**，本批次未触碰。
+
+### 六、密钥暴露面只读扫描（mini，快面）`[已验证]`
+
+**扫描读数**（`python3 scripts/memory_secret_scan.py --quick --json`，只读）：
+扫过 **29,572 文件 / 10.47 GB**；Tier1 **71** 处 + Tier2 **1157** 处（**不含真源面**）。
+真源面（`magpie-config`，现行配置本就该持有现行密钥）单列：Tier1 128 / Tier2 250 处。
+
+**轮换清单**（新脚本 `scripts/secret_rotation_checklist.py`，只给指纹与元数据，不给明文）：
+
+| provider | 轮换入口 | Tier1 处 |
+|---|---|---|
+| **Zhipu GLM**（两把钥匙） | https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys | **64** |
+| **GitHub CLI OAuth token(gh)** | https://github.com/settings/applications | **7** |
+
+- 登记表 33 条中命中 **3 条 / 2 个 provider**；另有 **485 个未登记指纹**（Tier2 形态命中，需人工分诊，可能含会话令牌或测试夹具）。
+- 清单存本地 `~/local-ops/config/secrets/rotation-checklist-2026-10-22.md`（**不入 Git**，已给 local-ops 仓加 ignore）。
+- **首轮清单曾把真源面也算成暴露面**（误报 Tavily / Brave / Firecrawl / OpenRouter 等 10 个 provider），
+  根因是忽略了扫描器的 `if not is_source:` 语义 —— 真源面持有的是**现行密钥本身**，不是副本。
+  已修正脚本（真源面单列不计），并补 2 项合同测试锁住该行为。
+- **未删任何备份、未脱敏、未轮换**：轮换须在各自厂商后台操作，清单已给出入口。
+- **全量扫描（含 `agent-sessions` 3GB、`local-state`、funes、orca-vault）仍在跑**，本节数字仅覆盖快面。
+
+### 本批次未做（不声称完成）
+
+未执行任何部署/切换类脚本；未改 PVE 防火墙 / MBP NAT / LaunchAgent / 引擎运行参数；未触碰权威 `~/Workspace`、未启动 Broker claim；未发通知；未删任何备份、未轮换任何密钥（轮换须在各自厂商后台操作）；未改写 git 历史。

@@ -165,15 +165,15 @@ Ops Engine **0.2.0 → 0.3.0**，不是杂散改动：
 
 ### P1 — 本仓可自主推进（无需等用户）
 
-| # | 事项 | 说明 |
+| # | 事项 | 状态（截至 2026-10-22 20:40） |
 |---|---|---|
-| P1-1 | **MBP 分支评审合入 main** | `fix/memory-secret-scan-surfaces`（`9b3addd`，CI 绿）含 Ops Engine v0.3 + 密钥扫描器修复两项；建议开 PR → CI → 合入 |
-| P1-2 | **密钥暴露面处置拍板** | 备份删除 / 移出本机 / 先轮换现行密钥，三选一；**轮换须在各厂商后台操作**，Agent 代不了 |
-| P1-3 | **测试版本守卫**（§3.1） | 给 `test_studio_native_benchmark` 加 `skipIf(<3.11)`，或在 `AGENTS.md` 写明全量测试需 Python 3.13 |
-| P1-4 | **密钥扫描器台账订正** | 该分支此前明确「未 push、未开 PR（须当次授权）」；本轮已获授权，可一并收口 |
-| P1-5 | **Bark 推送**（#3） | 用户在机录入 `.secrets/push-url`（600）；Ops Engine 通道**凭据一录入即生效，无需改代码**。代价已确认接受：故障从 00:20 潜伏到 08:00 |
-| P1-6 | **`~/.localbrain-bot-expected-offline` 过期行** | bot-03 那行已过期（该机现已可达），留着会让真掉线不被告警 |
-| P1-7 | **GOAL-04 三入口接线** | 仍阻塞于权威 `~/Workspace`（HEAD `4602ddb9…`、43 dirty、无 accepted Parser Spec）；须等 owner 收尾 WIP 与整仓同步窗口，**Agent 不强行解锁** |
+| P1-1 | **MBP 分支评审合入 main** | ✅ 已完成 —— [PR #23](https://github.com/starlink-awaken/work-agent/pull/23) → `5527a42`，CI 全绿，分支已删（留证 `1ef1d73`） |
+| P1-2 | **密钥暴露面处置拍板** | 🔶 **清单已出**（见 §6.4）—— 真正暴露的只有 2 个 provider / 3 把钥匙；**轮换与删备份仍待用户**（轮换须在厂商后台） |
+| P1-3 | **测试版本守卫**（§3.1） | ✅ 已完成 —— 根因不在测试而是模块静默降级；版本闸 + 跳过守卫 + `dt.UTC` 归一化 + 文档声明（§6.2） |
+| P1-4 | **密钥扫描器台账订正** | ✅ 已完成 —— 随 #23 一并合入；另新增 `scripts/secret_rotation_checklist.py` 把读数对回轮换入口 |
+| P1-5 | **Bark 推送**（#3） | ⏳ 待用户录入 `.secrets/push-url`（600）；Ops Engine 通道**凭据一录入即生效，无需改代码**。代价已确认接受：故障从 00:20 潜伏到 08:00 |
+| P1-6 | **`~/.localbrain-bot-expected-offline` 过期行** | ✅ 已自然满足 —— 今天已被清成只剩注释行，过期 bot-03 行不在了 |
+| P1-7 | **GOAL-04 三入口接线** | ⏳ 仍阻塞于权威 `~/Workspace`（HEAD `4602ddb9…`、43 dirty、无 accepted Parser Spec）；须等 owner 收尾 WIP 与整仓同步窗口，**Agent 不强行解锁** |
 
 ### P2 — 观察项 / 低优先
 
@@ -191,6 +191,85 @@ Ops Engine **0.2.0 → 0.3.0**，不是杂散改动：
 - **未改任何运行态配置**：PVE 防火墙、MBP NAT、LaunchAgent、Ops Engine 运行参数均未动
 - **未触碰权威 `~/Workspace`**：未 sync/reset/选择性复制，未启动任何 Broker claim
 - **未开 PR 合入 MBP 那条分支**：只提交并推送（`ffb77b2` + 合并 `9b3addd`），**合入决定留给评审**
+  > **2026-10-22 20:20 订正**：用户随后当次授权（「其他的，你来吧，我给你授权，推送吧」），该分支已经 [PR #23](https://github.com/starlink-awaken/work-agent/pull/23) 合入 main（`5527a42`，CI 全绿），分支已删（留证 `1ef1d73`）。详见 §6.1。
 - **未发任何通知**：Bark 未配置，未发送测试消息
 - **未改 `test_studio_native_benchmark` 的测试契约**（§3.1 登记为待办）
+  > **2026-10-22 20:20 订正**：已修，且**根因不在测试** —— 是模块在 3.9 上静默降级。详见 §6.2。
 - **未改写任何 git 历史**：既有决策仍成立（口令已作废 + 私仓 + 不改写）
+
+---
+
+## 6. 追加批次（19:45–20:40）：P1 收口与三处「假结论」修复
+
+用户当次指示：**随身 WiFi 明天处理；其余的你来，我给你授权，推送吧。**
+本批次因此只做「仓库与契约」面，**不碰任何节点配置**。
+
+### 6.1 分支收口
+
+`fix/memory-secret-scan-surfaces`（密钥扫描器四个静默零修复 + Ops Engine v0.3）经
+[PR #23](https://github.com/starlink-awaken/work-agent/pull/23) squash 合入 main（`5527a42`，CI 全绿），
+两处台账冲突按时间轴拼接；分支已删（留证 `1ef1d73`）。**远端分支回到 2 个**（`main` + `prep/omo-studio-20261019`）。
+
+### 6.2 三处「测试结论不可信」——根因都不在表面
+
+| # | 现象 | 根因 | 处置 |
+|---|---|---|---|
+| 1 | `test_studio_native_benchmark` 在 3.9 下 3 failures + 3 errors | **不在测试**：脚本用 `asyncio.timeout()`（3.11+），3.9.6 抛 `AttributeError` 被兜底 `except Exception` 吞成 `STREAM_FAILED` | 模块加**早失败**版本闸；测试加 `skipUnless` → 3.9 干净跳过 15 项、3.13 照跑 10 项 |
+| 2 | `ops/studio/` 4 文件 7 处 `dt.UTC`（3.11+） | 同类 | 归一化为 `dt.timezone.utc`（与已合入的 `configure-omlx.py` 同款，语义等价） |
+| 3 | `tests/compliance` 6 个「404 != 400」 | 硬编码 `cwd` 绝对路径 + 端口 **18080**（mini 上是到 Studio oMLX 的 SSH 隧道）+ 启动错误丢进 `DEVNULL` → lb-worker bind 失败后**对着 oMLX 断言** | 仓库根从 `__file__` 推导、端口取空闲回环端口、测试实例只绑 `127.0.0.1`、启动失败或身份不符**显式跳过**；修后 mini 上**真正跑起来 6/6 通过** |
+| 4 | `test_memory_secret_scan` 在 mini 假红 | 面清单是**跨机共享的并集**，mini 与 MBP 装的 agent 不同 | 判据改为「该 agent 在本机**确有会话落盘**却缺清单根」才算清单过期；三种合成场景校验过仍有牙齿 |
+
+> 第 3 条最值得记住：测试**看起来在跑、实际上在测别人**。它报的 6 个失败不是「协议被违反」，
+> 是「端口上有别人」。这种假红比真红更贵 —— 真红会停下来，假红会让人以为已经查过了。
+
+### 6.3 生产路径核实（结论：未受影响）
+
+- Studio `~/.local/share/work-agent/venv` 实测 **Python 3.12.15**，`studio-health` / `studio-snapshot`
+  两个 plist 的 `ProgramArguments` 都指向该 venv → `dt.UTC` 在真机可用。
+- Studio 非交互 shell 的 `python3` = `~/.local/bin/python3`（3.12.15）；只有**交互登录 shell**
+  才落到 `/usr/bin/python3`（3.9.6）。
+- `lb-worker` 生产监听仍为 `0.0.0.0`（面向实验网，由 PVE 防火墙与协议层把关）；
+  本次只给**测试实例**加 `LB_WORKER_HOST=127.0.0.1` 回环开关，生产默认不变。
+
+### 6.4 密钥暴露面：从「读数」推进到「轮换清单」
+
+扫描器只给「指纹 + 计数」，看不出该找谁换。新增 `scripts/secret_rotation_checklist.py`
+把指纹对回登记表的 `id / provider / rotate_url / exposed / present`，直接回答：
+哪些密钥在暴露面被命中、轮换入口在哪、哪些已轮换但明文副本仍在盘上。
+配套 10 项合同测试并接入 CI（登记表解析用内置极简解析器，不依赖 PyYAML）。
+
+**mini 快面只读扫描的真实读数**（29,572 文件 / 10.47 GB，Tier1 71 + Tier2 1157，不含真源面）：
+
+| provider | 轮换入口 | Tier1 处 |
+|---|---|---|
+| **Zhipu GLM**（两把钥匙） | https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys | **64** |
+| **GitHub CLI OAuth token(gh)** | https://github.com/settings/applications | **7** |
+
+另有 **485 个未登记指纹**（Tier2 形态命中，需人工分诊）。全量扫描（含 `agent-sessions` 3GB、
+`local-state`、funes、orca-vault）在本批结束时仍在跑，上表仅覆盖快面。
+
+> **首轮清单差点给出错误结论**：第一版把真源面（`magpie-config`，magpie 现行配置）
+> 也算成了暴露面，于是误报出 Tavily / Brave / Firecrawl / OpenRouter 等 10 个 provider「需轮换」。
+> 根因是忽略了扫描器 `if not is_source:` 的语义 —— **真源面持有的是现行密钥本身，不是明文副本**，
+> 扫描器自己也把它们排除在总账外。已修正（真源面单列不计）并补合同测试锁住该行为。
+> 这条与 §6.2 是同一个教训：**数字必须先确认语义，再决定怎么解释**。
+
+**处置边界（本批次未做、也不应由 Agent 代做）**：
+- **未删任何备份**、**未脱敏活体**、**未轮换任何密钥** —— 轮换须在各自厂商后台操作；
+- 清单给出 provider 与 `rotate_url`，**由用户按自己节奏执行轮换**；
+- 清单（含指纹）存本地 `~/local-ops/config/secrets/rotation-checklist-2026-10-22.md`，
+  **不入 Git**（已给 local-ops 仓加 ignore 规则）。
+
+### 6.5 待办核实结果
+
+- **P1-6 已自然满足**：`~/.localbrain-bot-expected-offline` 今天已被清成只剩注释行
+  （`# bot 均在线，无有意关机项（2026-10-22 散热维护已结束）`），过期的 bot-03 行不在了，无需再动。
+- **随身 WiFi（P0-1/2/3）按用户指示推迟到明天**，本批次未触碰；明天的第一动作仍是
+  **只读** `bash scripts/wisp-preflight.sh`。
+- **GOAL-04 三入口接线**仍阻塞于权威 `~/Workspace`，不强行解锁。
+
+### 6.6 本批次未做（不声称完成）
+
+未执行任何部署/切换类脚本；未改 PVE 防火墙 / MBP NAT / LaunchAgent / 引擎运行参数；
+未触碰权威 `~/Workspace`、未启动 Broker claim；未发通知；未删备份、未脱敏、未轮换密钥；
+未改写 git 历史；未合入任何未经用户当次授权的分支。

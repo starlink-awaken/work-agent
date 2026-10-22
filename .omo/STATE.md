@@ -1,5 +1,15 @@
 # 本轮状态
 
+## 2026-10-22（20:20 CST · P1 批次：解释器版本守卫 + compliance 契约修复 + 分支收口）
+
+- **PR #23 已合入 main（`5527a42`）**：MBP 的 `fix/memory-secret-scan-surfaces`（密钥扫描器四个静默零修复 + Ops Engine v0.3 温度监控与物理过温安全闸）经 [PR #23](https://github.com/starlink-awaken/work-agent/pull/23) squash 合入，两处台账冲突按时间轴拼接，CI 全绿；分支已删（留证 `1ef1d73`）。远端分支回到 `main` + `prep/omo-studio-20261019` 两个。
+- **P1-3 解释器版本假红已修 —— 根因不在测试**：`ops/studio/benchmark-native-route.py` 用 `asyncio.timeout()`（3.11+），在 macOS 默认 `/usr/bin/python3`（3.9.6）下抛 `AttributeError` 并被兜底 `except Exception` 吞成 `STREAM_FAILED`，于是每个用例都假红。处置：模块加**早失败**版本闸（不再静默产出错误基准）、测试加 `skipUnless`（3.9 下干净跳过 15 项，3.13 下 10 项照常跑）、`ops/studio/` 4 文件 7 处 `dt.UTC` 归一化为 `dt.timezone.utc`、AGENTS.md 与 `ops/studio/README.md` 写明解释器要求。
+- **Studio 侧核实无崩**：venv 实测 Python **3.12.15**，health/snapshot 的 plist 都指向该 venv → `dt.UTC` 在真机可用，**生产路径未受影响**；非交互 shell 的 `python3` 亦为 3.12.15，只有交互登录 shell 才落到 3.9.6。
+- **compliance 此前一直在「对着 oMLX 断言」**：硬编码 `cwd` 绝对路径 + 端口 18080（mini 上是到 Studio oMLX 的 SSH 隧道）+ 启动错误丢进 `DEVNULL` → lb-worker bind 失败后测试对 oMLX 发请求，产出 6 个「404 != 400」假结论。处置：仓库根从 `__file__` 推导、端口取空闲回环端口、测试实例只绑 `127.0.0.1`（不把可执行作业的服务暴露到所有网卡）、启动失败或身份不符**显式跳过**而非冒充通过。修后 mini 上**真正跑起来 6/6 通过**。
+- **密钥扫描面契约判据订正**：面清单是**跨机共享的并集**，mini 与 MBP 装的 agent 不同（mini 无 `.kimi-code`/`.prime`，`.reasonix` 只装 skills 无会话落盘）→ 原「每个根都必须存在」只在策展机成立。判据改为「该 agent 在本机**确有会话落盘**却缺清单根」才算清单过期；三种合成场景校验过仍有牙齿。
+- **P1-6 已自然满足**：`~/.localbrain-bot-expected-offline` 今天已被清成只剩注释行（散热维护结束），过期的 bot-03 行不在了。
+- **随身 WiFi 相关（P0-1/2/3）按用户指示推迟到明天**，本批次未触碰。
+
 ## 2026-10-22（19:40 CST · 双机仓库同步 + 分支合并 + 复盘）
 
 - **mini 与 MBP 的 `work-agent` 已同步到同一 main（`ffe25cf`）**；MBP 本地 `main` 此前落后 8 个提交，现已快进对齐。复盘全文见 [`docs/2026-10-22-SYNC-RETROSPECTIVE.md`](../../docs/2026-10-22-SYNC-RETROSPECTIVE.md)。

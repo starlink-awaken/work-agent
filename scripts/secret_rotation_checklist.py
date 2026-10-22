@@ -66,19 +66,27 @@ def parse_registry(text):
 
 
 def scan_hits(payload):
-    """从扫描器 JSON 里取 {fingerprint: {'tier': n, 'count': n}}。"""
+    """从扫描器 JSON 里取 {fingerprint: {'tier': n, 'count': n}}。
+
+    **真源面（source=true，如 magpie 现行配置）单独统计**：那里本来就持有现行密钥，
+    命中是设计如此，不是「明文副本」—— 扫描器自己也把它们排除在 tier1_total/tier2_total 之外
+    （见 scripts/memory_secret_scan.py 的 `if not is_source:`）。
+    混进来会把「现行密钥」误报成「需轮换的暴露副本」。
+    """
     hits = {}
+    source_hits = {}
     for surface in payload.get('surfaces', []):
+        target = source_hits if surface.get('source') else hits
         for tier in ('tier1', 'tier2'):
             for fingerprint, count in (surface.get(tier) or {}).items():
-                bucket = hits.setdefault(fingerprint, {'tier1': 0, 'tier2': 0})
+                bucket = target.setdefault(fingerprint, {'tier1': 0, 'tier2': 0})
                 bucket[tier] += count
-    return hits
+    return hits, source_hits
 
 
 def build(registry_text, payload):
     entries = parse_registry(registry_text)
-    hits = scan_hits(payload)
+    hits, source_hits = scan_hits(payload)
     rows = []
     for entry in entries:
         matched = [(fp, hits[fp]) for fp in entry['fingerprints'] if fp in hits]
@@ -96,12 +104,14 @@ def build(registry_text, payload):
         })
     orphan = {fp: v for fp, v in hits.items()
               if not any(fp in entry['fingerprints'] for entry in entries)}
-    return rows, orphan
+    return rows, orphan, source_hits
 
 
-def render_markdown(rows, orphan):
+def render_markdown(rows, orphan, source_hits):
     hit_rows = [r for r in rows if r['tier1_hits'] or r['tier2_hits']]
     stale = [r for r in rows if r['present'].lower() == 'false']
+    source_t1 = sum(b['tier1'] for b in source_hits.values())
+    source_t2 = sum(b['tier2'] for b in source_hits.values())
     lines = ['# 密钥暴露面 · 轮换清单', '']
     lines.append(f'- 登记表条目：**{len(rows)}**')
     lines.append(f'- 扫描命中条目的密钥：**{len(hit_rows)}**')
@@ -109,6 +119,8 @@ def render_markdown(rows, orphan):
     lines.append(f'- 其中 Tier2（未登记的密钥形态）：**{sum(r["tier2_hits"] for r in rows)}** 处')
     lines.append(f'- 已标记 `present: false` 但仍在盘上：**{len(stale)}** 条（该删不该留）')
     lines.append(f'- 扫描命中但**不在登记表**的指纹：**{len(orphan)}** 个（Tier2，按形态报告）')
+    lines.append(f'- **真源面命中（单列，不算暴露副本）：Tier1 {source_t1} / Tier2 {source_t2} 处**'
+                 ' —— 那是工具本来就持有的现行密钥，轮换由 `secretctl` 负责')
     lines.append('')
     lines.append('## 需要轮换的条目')
     lines.append('')
@@ -171,12 +183,13 @@ def main() -> int:
         sys.stderr.write(f'读取登记表失败: {error}\n')
         return 1
 
-    rows, orphan = build(registry_text, payload)
+    rows, orphan, source_hits = build(registry_text, payload)
     if args.json:
-        print(json.dumps({'entries': rows, 'orphan_fingerprints': orphan},
+        print(json.dumps({'entries': rows, 'orphan_fingerprints': orphan,
+                          'source_surface_hits': source_hits},
                          ensure_ascii=False, indent=2))
     else:
-        print(render_markdown(rows, orphan))
+        print(render_markdown(rows, orphan, source_hits))
     return 0
 
 
