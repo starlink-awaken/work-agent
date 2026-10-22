@@ -595,17 +595,25 @@ def audit_episodes(workspace, event_ledger_path, src_rel):
     }
     if not os.path.exists(event_ledger_path or ''):
         out['note'] = '事件台账读不到（缺口，不判红）'
+        out['adjudication'] = {'readable': False, 'outcome_events': None,
+                               'human_verified': None, 'machine_authored': None,
+                               'human_verified_rate': None, 'reason_counts': {},
+                               'items': [], 'note': '台账读不到 ⇒ 不可判（缺口，不判红）'}
         return out
     try:
         con = sqlite3.connect(
             'file:%s?mode=ro&immutable=1' % event_ledger_path, uri=True)
     except sqlite3.Error:
         out['note'] = '事件台账打不开（缺口，不判红）'
+        out['adjudication'] = {'readable': False, 'outcome_events': None,
+                               'human_verified': None, 'machine_authored': None,
+                               'human_verified_rate': None, 'reason_counts': {},
+                               'items': [], 'note': '台账打不开 ⇒ 不可判（缺口，不判红）'}
         return out
     try:
         rows = list(con.execute(
-            'SELECT event_type, producer, principal_id, episode_id, occurred_at'
-            ' FROM event_log'))
+            'SELECT event_type, producer, principal_id, episode_id, occurred_at,'
+            ' sequence, payload_json FROM event_log'))
     except sqlite3.Error:
         rows = []
     finally:
@@ -655,8 +663,153 @@ def audit_episodes(workspace, event_ledger_path, src_rel):
                                 if isinstance(out['target'], int) else None),
         'chain_verified': None,
     })
+    # ── 裁决「是不是人做的」：名字写着 Human ≠ 人做的 ───────────────
+    out['adjudication'] = audit_adjudication_authorship(
+        rows, out['decision_event'], out['outcome_event'])
     out['note'] = ('链哈希完整性需 omo 环境（`uv run --project projects/omo`）'
                    '才能验 —— 探针只读 SQLite，验不了 ⇒ 标「未验」')
+    return out
+
+
+# ── 裁决「是不是人做的」：事件类型名写着 Human ≠ 人做的 ──────────────
+#
+# ⚠ `Outcome.Human.v1` 这个**事件类型名**写着「Human」，
+# 但**名字是声明，不是事实**（推广规则第十二版）。
+# 实测台账里那 2 条 `Outcome.Human.v1`：
+#   · 一条 Decision 的 `why_now` 明写「**测试**北极星 v2 因果事件流」，
+#     且 Decision→Outcome **相隔 1.62 毫秒**（人做不到），
+#     载荷里却填着 `review_duration_seconds: 45.0`（**编的复核时长**）；
+#   · 一条来自**自动桥** `scene-outcome-bridge`，
+#     `verdict` **硬编码** `accept`、`review_duration_seconds: null`。
+# ⇒ **「本人裁决」的真实计数是 0** —— 不是「三环不齐所以不算」，
+#   而是**那两条本身就名不副实**。
+#
+# 判据（**四条全部可机检**，都能从台账行本身读出来）：
+#   ① `review_duration_seconds` **有值** ⇒ 记录过一次真实复核时长
+#   ② payload 里**没有自动桥标记**（`source` 字段指向机器桥）
+#   ③ Decision → Outcome 的**时间差** ≥ 人类反应下限（默认 1 秒）
+#   ④ Decision 的 `why_now` / `request_id` **不是测试**标记
+#
+# ⚠ 第 ③ 条是**启发式**（阈值可调）—— 它单独用会误判「秒回」的真人，
+# 所以它只作**辅证**，① ② ④ 是硬判据。
+
+#: 人类反应下限（秒）—— Decision 与 Outcome 之间的最短可信间隔。
+HUMAN_REACTION_FLOOR_SECONDS = 1.0
+#: 自动桥 / 测试的载荷标记
+MACHINE_SOURCE_KEY = 'source'
+TEST_MARKERS = ('测试', 'test', 'TEST')
+
+
+def _parse_ts(value):
+    """ISO-8601 → 时间戳（`Z` 与 `+00:00` 都要认）；读不懂 ⇒ `None`。"""
+    if not value:
+        return None
+    text = str(value).strip()
+    if text.endswith('Z'):
+        text = text[:-1] + '+00:00'
+    try:
+        stamp = dt.datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=dt.timezone.utc)
+    return stamp
+
+
+def _payload_of(raw):
+    """台账行的 `payload_json` → dict（读不懂 ⇒ `{}`，**不是 None**）。"""
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+    except (ValueError, TypeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def audit_adjudication_authorship(rows, decision_event, outcome_event,
+                                  floor_seconds=HUMAN_REACTION_FLOOR_SECONDS):
+    """**逐条裁决事件**判「是不是人做的」。
+
+    口径（**量的口径与数的来源写在同一句话里**）：
+    **分母**＝台账里 `Outcome.Human.v1` 的条数；
+    **分子**＝其中**通过四条判据**（有复核时长 / 无自动桥标记 /
+    Decision→Outcome 间隔 ≥ 人类反应下限 / Decision 不是测试）的条数。
+
+    ⚠ 这一段**不是**「采纳数」—— 采纳数是**合格个人 episode** 数
+    （三环齐备，见 `audit_episodes`）。这一段是**采纳数的过滤网**：
+    先把「名字写着 Human、实际机器写的」剔掉，再谈三环齐不齐。
+    """
+    out = {
+        'readable': True,
+        'outcome_events': 0,
+        'human_verified': 0,
+        'machine_authored': 0,
+        'human_verified_rate': None,
+        'reason_counts': {},
+        'items': [],
+        'floor_seconds': floor_seconds,
+        'note': '',
+    }
+    # ── 索引：每个 episode 的 Decision 行 ─────────────────────────
+    decisions = {}
+    for r in rows:
+        if r[0] == decision_event:
+            decisions.setdefault(r[3], []).append(r)
+
+    outcomes = [r for r in rows if r[0] == outcome_event]
+    out['outcome_events'] = len(outcomes)
+    if not outcomes:
+        out['note'] = ('台账里没有裁决事件 ⇒ 分子分母都是 0（**是已知的 0，不是未知**）；'
+                       '比率**无定义**（0/0）')
+        return out
+
+    for r in outcomes:
+        eid = r[3]
+        payload = _payload_of(r[6] if len(r) > 6 else None)
+        reasons = []
+        # ① 复核时长
+        duration = payload.get('review_duration_seconds')
+        if duration is None:
+            reasons.append('no_review_duration')
+        # ② 自动桥标记
+        source = payload.get(MACHINE_SOURCE_KEY)
+        if source:
+            reasons.append('machine_source:%s' % source)
+        # ③ Decision → Outcome 间隔
+        gap = None
+        dec_rows = decisions.get(eid) or []
+        if dec_rows:
+            d_ts = _parse_ts(dec_rows[0][4])
+            o_ts = _parse_ts(r[4])
+            if d_ts and o_ts:
+                gap = (o_ts - d_ts).total_seconds()
+                if gap < floor_seconds:
+                    reasons.append('decision_outcome_gap_too_short:%.4fs' % gap)
+            dec_payload = _payload_of(dec_rows[0][6] if len(dec_rows[0]) > 6 else None)
+            # ④ 测试标记
+            blob = ' '.join(str(dec_payload.get(k) or '')
+                            for k in ('why_now', 'request_id', 'summary'))
+            if any(marker in blob for marker in TEST_MARKERS):
+                reasons.append('decision_marked_as_test')
+        verdict = 'HUMAN_VERIFIED' if not reasons else 'NOT_HUMAN'
+        if verdict == 'HUMAN_VERIFIED':
+            out['human_verified'] += 1
+        else:
+            out['machine_authored'] += 1
+        for reason in reasons:
+            key = reason.split(':')[0]
+            out['reason_counts'][key] = out['reason_counts'].get(key, 0) + 1
+        out['items'].append({
+            'episode_id': eid, 'verdict': verdict, 'reasons': reasons,
+            'decision_outcome_gap_seconds': gap,
+            'review_duration_seconds': duration,
+            'source': source, 'verdict_field': payload.get('verdict'),
+        })
+    out['human_verified_rate'] = round(out['human_verified'] / float(
+        out['outcome_events']), 4)
+    out['note'] = ('%d 条裁决事件里，**通过「是人做的」四条判据的只有 %d 条**'
+                   % (out['outcome_events'], out['human_verified']))
     return out
 
 
@@ -1211,6 +1364,12 @@ def audit(root, workspace, blueprint_rel, site_rels, ledger_path,
             'episodes_qualifying': episodes.get('episodes_qualifying'),
             'episode_target': episodes.get('target'),
             'evidence_events_count': episodes.get('evidence_events_count'),
+            'adjudication_outcome_events': (episodes.get('adjudication') or {}).get(
+                'outcome_events'),
+            'adjudication_human_verified': (episodes.get('adjudication') or {}).get(
+                'human_verified'),
+            'adjudication_machine_authored': (episodes.get('adjudication') or {}).get(
+                'machine_authored'),
             'snapshot_total': snapshots['total'],
             'snapshot_stale_days': snapshots['stale_days'],
             'consecutive_qualifying_weeks': closure['adoption'].get(
@@ -1305,6 +1464,23 @@ def render(data):
                                                 '/'.join(g['missing'])))
         lines.append('    判据来源: %s（%s）' % (
             ep.get('constants_source'), ep.get('producer')))
+
+    adj = ep.get('adjudication') or {}
+    if adj.get('outcome_events') is not None:
+        lines.append('  裁决「是不是人做的」: 裁决事件 %s 条 · **通过判据 %s 条** · '
+                     '**机器写的 %s 条**' % (
+                         adj.get('outcome_events'), adj.get('human_verified'),
+                         adj.get('machine_authored')))
+        if adj.get('machine_authored'):
+            lines.append('    ⚠ **事件类型名写着 `Human`，实际 %s 条都不是人做的**'
+                         % adj.get('machine_authored'))
+            for it in (adj.get('items') or [])[:4]:
+                if it.get('verdict') == 'NOT_HUMAN':
+                    lines.append('      · %s ← %s' % (
+                        it.get('episode_id'), '、'.join(it.get('reasons') or [])))
+        if adj.get('reason_counts'):
+            lines.append('    理由分布: %s' % ' · '.join(
+                '%s×%s' % (k, v) for k, v in sorted(adj['reason_counts'].items())))
 
     sn = data['snapshots']
     lines.append('  快照链: %s 条 · 最新周 %s · 连续达标 %s · 距上次 %s 天' % (

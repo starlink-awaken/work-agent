@@ -1103,5 +1103,215 @@ class TestReadOnly(Fixture):
             capture_output=True, text=True, env=env, cwd=str(ROOT))
 
 
+class TestAdjudicationAuthorship(unittest.TestCase):
+    """**裁决「是不是人做的」** —— 事件类型名写着 `Human` ≠ 人做的。
+
+    这一组测试守的是四个最容易骗自己的地方：
+      * `Outcome.Human.v1` 出现了 ≠ 本人裁决过
+      * 载荷里填了 `review_duration_seconds` ≠ 真复核过（可能是编的）
+      * `verdict: accept` ≠ 人给的（自动桥会硬编码）
+      * Decision→Outcome 间隔 < 1 秒 ⇒ 人做不到（**辅证**，不是唯一判据）
+    """
+
+    @staticmethod
+    def _row(etype, eid, occurred, payload=None, producer='omo-personal-episode'):
+        return (etype, producer, 'principal:xiamingxing', eid, occurred,
+                1, json.dumps(payload or {}, ensure_ascii=False))
+
+    def _audit(self, rows, floor=None):
+        kw = {}
+        if floor is not None:
+            kw['floor_seconds'] = floor
+        return PROBE.audit_adjudication_authorship(
+            rows, 'Episode.Decision.v1', 'Outcome.Human.v1', **kw)
+
+    def test_machine_bridge_outcome_is_not_human_verified(self):
+        """自动桥写的 `verdict: accept` **不是**人裁决。"""
+        rows = [
+            self._row('Episode.Decision.v1', 'ep1', '2026-10-09T14:52:25.290192Z',
+                      {'decision': 'closeout', 'source': 'scene-outcome-bridge'}),
+            self._row('Outcome.Human.v1', 'ep1', '2026-10-09T14:52:25.291343Z',
+                      {'verdict': 'accept', 'source': 'scene-outcome-bridge',
+                       'review_duration_seconds': None}),
+        ]
+        r = self._audit(rows)
+        self.assertEqual(r['outcome_events'], 1)
+        self.assertEqual(r['human_verified'], 0)
+        self.assertEqual(r['machine_authored'], 1)
+        self.assertIn('machine_source', r['reason_counts'])
+
+    def test_test_marked_decision_is_not_human_verified(self):
+        """Decision 标着「测试」⇒ 那条裁决不是业务裁决。"""
+        rows = [
+            self._row('Episode.Decision.v1', 'ep2', '2026-08-20T11:02:41.177706Z',
+                      {'why_now': '测试北极星 v2 因果事件流'}),
+            self._row('Outcome.Human.v1', 'ep2', '2026-08-20T11:02:41.179327Z',
+                      {'verdict': 'accept', 'review_duration_seconds': 45.0}),
+        ]
+        r = self._audit(rows)
+        self.assertEqual(r['human_verified'], 0)
+        self.assertIn('decision_marked_as_test', r['reason_counts'])
+
+    def test_fabricated_review_duration_does_not_prove_human(self):
+        """**编的** `review_duration_seconds` 骗不过间隔判据。"""
+        rows = [
+            self._row('Episode.Decision.v1', 'ep3', '2026-08-20T11:02:41.177706Z',
+                      {'why_now': '真实业务触发'}),
+            self._row('Outcome.Human.v1', 'ep3', '2026-08-20T11:02:41.179327Z',
+                      {'verdict': 'accept', 'review_duration_seconds': 45.0}),
+        ]
+        r = self._audit(rows)
+        self.assertEqual(r['human_verified'], 0)
+        self.assertIn('decision_outcome_gap_too_short', r['reason_counts'])
+
+    def test_real_human_outcome_is_verified(self):
+        """有复核时长、无自动桥、间隔够长 ⇒ 算人做的。"""
+        rows = [
+            self._row('Episode.Decision.v1', 'ep4', '2026-10-20T09:00:00Z',
+                      {'why_now': '真实业务触发'}),
+            self._row('Outcome.Human.v1', 'ep4', '2026-10-20T09:12:30Z',
+                      {'verdict': 'accept', 'review_duration_seconds': 210.0,
+                       'feedback_id': 'fb-1'}),
+        ]
+        r = self._audit(rows)
+        self.assertEqual(r['human_verified'], 1)
+        self.assertEqual(r['machine_authored'], 0)
+        self.assertEqual(r['human_verified_rate'], 1.0)
+
+    def test_missing_review_duration_is_a_reason(self):
+        rows = [
+            self._row('Episode.Decision.v1', 'ep5', '2026-10-20T09:00:00Z',
+                      {'why_now': '真实业务触发'}),
+            self._row('Outcome.Human.v1', 'ep5', '2026-10-20T09:12:30Z',
+                      {'verdict': 'accept'}),
+        ]
+        r = self._audit(rows)
+        self.assertEqual(r['human_verified'], 0)
+        self.assertIn('no_review_duration', r['reason_counts'])
+
+    def test_no_outcome_events_is_zero_not_unknown(self):
+        r = self._audit([])
+        self.assertEqual(r['outcome_events'], 0)
+        self.assertEqual(r['human_verified'], 0)
+        # 比率是 0/0 ⇒ **无定义**，但两个计数都是**已知的 0**（不是未知）
+        self.assertIsNone(r['human_verified_rate'])
+        self.assertIn('已知的 0', r['note'])
+
+    def test_rate_denominator_is_outcome_events(self):
+        rows = [
+            self._row('Episode.Decision.v1', 'epA', '2026-10-20T09:00:00Z',
+                      {'why_now': '真实业务触发'}),
+            self._row('Outcome.Human.v1', 'epA', '2026-10-20T09:12:30Z',
+                      {'verdict': 'accept', 'review_duration_seconds': 210.0}),
+            self._row('Episode.Decision.v1', 'epB', '2026-10-20T10:00:00Z',
+                      {'why_now': '测试'}),
+            self._row('Outcome.Human.v1', 'epB', '2026-10-20T10:00:00.1Z',
+                      {'verdict': 'accept'}),
+        ]
+        r = self._audit(rows)
+        self.assertEqual(r['outcome_events'], 2)
+        self.assertEqual(r['human_verified'], 1)
+        self.assertEqual(r['human_verified_rate'], 0.5)
+
+    def test_floor_is_configurable(self):
+        rows = [
+            self._row('Episode.Decision.v1', 'epC', '2026-10-20T09:00:00Z',
+                      {'why_now': '真实业务触发'}),
+            self._row('Outcome.Human.v1', 'epC', '2026-10-20T09:00:00.5Z',
+                      {'verdict': 'accept', 'review_duration_seconds': 30.0}),
+        ]
+        self.assertEqual(self._audit(rows)['human_verified'], 0)
+        self.assertEqual(self._audit(rows, floor=0.1)['human_verified'], 1)
+
+    def test_machine_source_is_caught_even_when_the_gap_is_long(self):
+        """间隔够长时，**载荷里的自动桥标记**仍要抓住它
+        （否则「载荷没读到」这条退化路径就没人守）。"""
+        rows = [
+            self._row('Episode.Decision.v1', 'epF', '2026-10-20T09:00:00Z',
+                      {'why_now': '真实业务触发'}),
+            self._row('Outcome.Human.v1', 'epF', '2026-10-20T09:30:00Z',
+                      {'verdict': 'accept', 'source': 'scene-outcome-bridge',
+                       'review_duration_seconds': 120.0}),
+        ]
+        r = self._audit(rows)
+        self.assertEqual(r['human_verified'], 0)
+        self.assertIn('machine_source', r['reason_counts'])
+
+    def test_bad_payload_json_does_not_crash(self):
+        rows = [('Outcome.Human.v1', 'p', 'principal:x', 'epD',
+                 '2026-10-20T09:00:00Z', 1, '{not json')]
+        r = self._audit(rows)
+        self.assertEqual(r['outcome_events'], 1)
+        self.assertEqual(r['human_verified'], 0)
+
+    def test_parse_ts_accepts_z_and_offset(self):
+        self.assertIsNotNone(PROBE._parse_ts('2026-10-20T09:00:00Z'))
+        self.assertIsNotNone(PROBE._parse_ts('2026-10-20T09:00:00+00:00'))
+        self.assertIsNone(PROBE._parse_ts('not-a-timestamp'))
+        self.assertIsNone(PROBE._parse_ts(None))
+
+    def test_payload_of_bad_json_is_empty_dict(self):
+        self.assertEqual(PROBE._payload_of('{bad'), {})
+        self.assertEqual(PROBE._payload_of(None), {})
+        self.assertEqual(PROBE._payload_of('[]'), {})
+
+
+class TestAdjudicationIntegration(Fixture):
+    """`audit_episodes` 这一层要真的把「是不是人做的」带出来。"""
+
+    def setUp(self):
+        super().setUp()
+        src = self.ws / 'projects/omo/src/omo'
+        src.mkdir(parents=True)
+        (src / 'personal_episode.py').write_text(EPISODE_SRC, encoding='utf-8')
+        self.ledger = self.ws / 'runtime/omo/event-ledger.sqlite3'
+        self.ledger.parent.mkdir(parents=True, exist_ok=True)
+        if self.ledger.exists():
+            self.ledger.unlink()      # 夹具里已有一份，先清掉
+        con = sqlite3.connect(str(self.ledger))
+        con.execute(
+            'CREATE TABLE event_log (sequence INTEGER PRIMARY KEY AUTOINCREMENT,'
+            ' event_id TEXT, event_type TEXT, episode_id TEXT, principal_id TEXT,'
+            ' producer TEXT, occurred_at TEXT, payload_json TEXT)')
+        con.execute(
+            'INSERT INTO event_log (event_id, event_type, episode_id, principal_id,'
+            ' producer, occurred_at, payload_json) VALUES (?,?,?,?,?,?,?)',
+            ('d1', 'Episode.Decision.v9', 'epX', 'principal:xiamingxing',
+             'omo-personal-episode-v9', '2026-10-09T09:00:00Z',
+             json.dumps({'why_now': '真实业务触发'})))
+        con.execute(
+            'INSERT INTO event_log (event_id, event_type, episode_id, principal_id,'
+            ' producer, occurred_at, payload_json) VALUES (?,?,?,?,?,?,?)',
+            ('o1', 'Outcome.Human.v9', 'epX', 'principal:xiamingxing',
+             'omo-personal-episode-v9', '2026-10-09T09:30:00Z',
+             json.dumps({'verdict': 'accept', 'source': 'scene-outcome-bridge',
+                         'review_duration_seconds': 120.0})))
+        con.commit()
+        con.close()
+
+    def test_audit_episodes_exposes_adjudication(self):
+        a = PROBE.audit_episodes(
+            str(self.ws), str(self.ledger),
+            'projects/omo/src/omo/personal_episode.py')
+        adj = a['adjudication']
+        self.assertEqual(adj['outcome_events'], 1)
+        self.assertEqual(adj['human_verified'], 0)
+        self.assertEqual(adj['machine_authored'], 1)
+        # ⚠ 这里**故意**把间隔拉到 30 分钟 ⇒ 间隔判据不触发，
+        # **载荷是唯一的判据来源** —— 「载荷没从台账读出来」这条退化路径
+        # 必须被这一条断言抓住。
+        self.assertIn('machine_source', adj['reason_counts'])
+        self.assertNotIn('no_review_duration', adj['reason_counts'])
+
+    def test_unreadable_ledger_leaves_adjudication_undecided(self):
+        a = PROBE.audit_episodes(
+            str(self.ws), str(self.ws / 'runtime/omo/nope.sqlite3'),
+            'projects/omo/src/omo/personal_episode.py')
+        self.assertFalse(a['adjudication']['readable'])
+        self.assertIsNone(a['adjudication']['human_verified'])
+        # ⚠ **读不到 ≠ 0** —— 连分母都必须是「未知」，不能报 0
+        self.assertIsNone(a['adjudication']['outcome_events'])
+
+
 if __name__ == '__main__':
     unittest.main()
