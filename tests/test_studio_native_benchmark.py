@@ -15,6 +15,11 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'ops/studio/benchmark-native-route.py'
 
+# benchmark-native-route.py 依赖 asyncio.timeout（Python 3.11+）。
+# 低于该版本时整个候选不可用：明确跳过，而不是让每个用例落到误导性的失败结论。
+PYTHON_311 = sys.version_info >= (3, 11)
+PY311_REASON = 'benchmark-native-route 需要 Python 3.11+（依赖 asyncio.timeout）'
+
 
 def load_runner():
     spec = importlib.util.spec_from_file_location('studio_native_benchmark', SCRIPT)
@@ -30,6 +35,7 @@ class CandidateExists(unittest.TestCase):
 
 
 @unittest.skipUnless(SCRIPT.is_file(), 'candidate missing')
+@unittest.skipUnless(PYTHON_311, PY311_REASON)
 class PureContracts(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.m = load_runner()
@@ -202,6 +208,7 @@ class PureContracts(unittest.IsolatedAsyncioTestCase):
 
 
 @unittest.skipUnless(SCRIPT.is_file() and os.environ.get('STUDIO_BENCH_WORKSPACE'), 'native fixture not selected')
+@unittest.skipUnless(PYTHON_311, PY311_REASON)
 class NativeFixtures(unittest.IsolatedAsyncioTestCase):
     @classmethod
     def setUpClass(cls):

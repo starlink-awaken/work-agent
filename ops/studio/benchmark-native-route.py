@@ -26,6 +26,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 
+# asyncio.timeout() 自 Python 3.11 引入。低于该版本时不做降级：早失败并说明原因，
+# 否则每个流都会落进兜底分支报 STREAM_FAILED，产出看似正常的错误基准。
+if sys.version_info < (3, 11):
+    raise RuntimeError(
+        'benchmark-native-route 需要 Python 3.11+（依赖 asyncio.timeout）；当前 '
+        + '.'.join(str(part) for part in sys.version_info[:3])
+        + '。请按 ops/studio/README.md 记录的 3.13 依赖环境运行。'
+    )
+
 BACKEND = 'studio-bench-backend'
 PLACEMENT = 'studio-bench-placement'
 NODE = 'ai-infer-01'

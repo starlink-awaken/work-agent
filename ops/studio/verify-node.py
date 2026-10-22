@@ -50,7 +50,7 @@ def main() -> int:
     global BASE
     BASE = selected_base(args.base_url, args.config)
     report: dict = {'schema': 'work-agent.physical-check/v1',
-                    'observed_at': dt.datetime.now(dt.UTC).isoformat(),
+                    'observed_at': dt.datetime.now(dt.timezone.utc).isoformat(),
                     'model': model, 'scope': 'synthetic physical backend only; no gateway or business acceptance',
                     'checks': {}}
     code = 0
@@ -119,7 +119,7 @@ def main() -> int:
     root.mkdir(parents=True, exist_ok=True)
     output = root / 'physical-check-latest.json'
     content = json.dumps(report, ensure_ascii=False, indent=2) + '\n'
-    stamp = dt.datetime.now(dt.UTC).strftime('%Y%m%dT%H%M%S.%fZ')
+    stamp = dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
     archive = root / f'physical-check-{stamp}.json'
     archive.write_text(content)
     archive.chmod(0o600)
