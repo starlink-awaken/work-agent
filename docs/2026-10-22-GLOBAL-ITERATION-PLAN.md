@@ -272,7 +272,9 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 | **W0-1** `AGENTS.md` 幽灵运行契约 | **已完成** | 新增「本文描述的是哪台机器」双机对照表 ＋ `## 运行契约登记` 表（18 条，逐条带主机归属）＋ `scripts/mini_inventory.sh` 扩展（输出 LaunchAgent / cron / 契约标记 / SSH 可达性）＋ `tests/test_agents_md_contracts.py`（10 项合同测试，**已接 CI**，5 个变异全部被抓） |
 | **W0-2** 资产注册表对账 + 引用方向修正 | **已完成**（按 §5.1 订正后执行） | `config/assets.json`：`y7000p` / `nas` 补实测规格与 `reachability`、`intel-mini-01..05` 去掉循环引用；`docs/ROADMAP.md` 的 NAS 与 Bot 池两行改为引用注册表；`python3 scripts/fleet_observe.py` → `REGISTRY_OK: 23 assets` |
 | **W0-6** 记忆台账跨机标注 ＋ 知识摄入边界只读探针 | **已完成** | `scripts/memory_layer_probe.py`（只读，两个模式）＋ `tests/test_memory_layer_probe.py`（35 项合同测试，**已接 CI**）＋ `docs/MEMORY-INVENTORY.md` §9 订正采样主机 |
-| W0-3 / W0-4 / W0-8 | 未开始 | 零批准、可自主推进，待排期（W0-3/W0-4 在 local-ops 仓；W0-8 是每日闭环的 fx / weather 两个失败任务） |
+| **W0-3** 恢复 local-ops 门禁有效性 | **已完成**（按 §5.2 订正后执行） | local-ops PR #7 → `8450f5c`：`KNOWN_RED` **保持为空**；门禁解释器装 `pytest` 9.1.1 + `cryptography` 50.0.2；内核改三条执行路径并**堵死「收集 0 个用例判绿」的假绿**；合同测试 7 → 18 项、变异 7/7 全被抓住；**全量门禁 26 模块全绿 · 0 new_red · 0 known_red · 0 flaky**（框架分布 pytest 4 · script 1 · unittest 21） |
+| **W0-8** 每日闭环 fx / weather 回绿 | **部分完成**（零批准那一半已做） | 真实根因是 **VM101 出向被 PVE 防火墙全封**（`/etc/pve/firewall/101.fw` 的 `policy_out: DROP`，无 OUT 规则），与 `tasks/USER-ACTIONS.md` **#14 同源**，且你已明确暂缓 → 回绿需 **WISP 切换 ＋ 定稿 `101.fw`**（危险动作，需你当次批准）。本轮零批准部分已完成：修 `weather.py` 的**超时预算缺陷**（回退链最坏 94s 而 payload timeout 只有 60s —— **出网恢复后依然会失败**）＋ 三层预算改为显式声明并机器校验（`tests/test_daily_jobs_budget.py`，6 项，变异 5/5 抓住，已接 CI） |
+| W0-4 | **已完成**（按 W0 波次表里的三层错位订正后执行） | local-ops PR #8：`README.md` 增「运行态事实表」—— 12 个声明 / 1 个装了 / 8 个仓内无声明 / 5 条 crontab 调度 ＋ 三处「声明与执行不符」；**刻意不写快照**，附三条可复现的自查命令 |
 | **W0-5** Panorama 读数修复 | **阻塞** | 需与另一条会话协调 `~/Workspace`（43 条 dirty），等用户给窗口 |
 | **W0-7** mini 内存止血 ＋ omlx 僵尸 pid | **阻塞** | 运行时变更，**需用户当次授权**（实测空闲 135 MiB / swap 4.6 G） |
 
@@ -283,6 +285,16 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 ② 摄入边界已量化 —— `KOS_L4_ROOT` 与 cockpit `L4_DOCUMENTS_ROOT` 双双覆盖 `~/Documents`，
 其中**单位域 `work-docs` 19.1 GiB / 19,679 文件**与**家庭域 `family` 8.3 GiB / 3,536 文件**
 落在个人检索层覆盖范围内（嵌套子域已去重，不重复计数）。
+
+**W0-3 的三个产出（本地环境 ＋ 单仓内闭环）**：
+① **门禁重新有效，而且比「全绿」更强** —— 旧实现的假绿漏洞（unittest 收 0 个用例 → 判绿）
+已堵死；快照新增 `styles` 字段，由 `run_module` 上报**实际**执行器，不靠静态猜。
+② **环境缺口的根因被修，而不是被登记** —— 补 `pytest` / `cryptography` 后，
+`test_magpie_recovery`（127 项）与 `test_magpie_backup_prune`（30 项）直接转绿；
+顺带确认 `cryptography` 缺失时 `lib/magpie_recovery.py` 的加密恢复路径**在生产上也是坏的**，
+不只是测试挂。
+③ **白名单保持为空** —— `KNOWN_RED` 仍是 `{}`。门禁现在是「26 个模块**全部真跑且全绿**」，
+不是「7 个已知挂起 ＋ 19 个绿」。
 
 ### 5.1 W0-2 的订正（2026-10-22 执行时发现方案本身写错三处）
 
@@ -296,6 +308,56 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 
 > **教训**：方案文档本身也会说谎。写下「该怎么做」之后，必须去读那段代码的**校验规则**，否则写出来的指令可能一执行就违反仓库既有裁决。**这正是「声明与执行的缝隙」在文档层的同一形状。**
 
+### 5.2 W0-3 的订正（2026-10-22 执行时发现方案本身写错四处）
+
+执行 W0-3 时逐条复跑了 local-ops 门禁报出的 7 个 `new_red`，发现**本文 v2 的 W0-3 原始写法会把环境缺口固化成「已知的坏」**，而且漏掉了一个**比红更隐蔽**的问题。已订正后执行，此处留痕：
+
+| # | v2 原始写法 | 为什么不行 | 订正后 |
+|---|---|---|---|
+| 1 | 「7 个 `new_red` **全部登记进 `KNOWN_RED`** 并写原因」 | 7 个里**没有一个是代码坏了**：4 个缺 `pytest`（且都是 pytest 风格）、2 个缺 `cryptography`、1 个（`test_magpie_menu`）是**过期快照读数**（单独跑 62 项全绿）。把环境缺口登记成白名单 = 从此没人再看；**白名单会比它要防的病更坏** | `KNOWN_RED` **保持为空**；先补环境（`pytest` 9.1.1 + `cryptography` 50.0.2 装到门禁解释器的用户 site-packages），补完 6 个直接转绿 |
+| 2 | 完成判据 `known_red ≥ 7` 且新红为 0 | 这条判据**要求**把 7 个登记进白名单，等于把错误做法写成验收标准 | `known_red == 0` 且 `new_red == 0`，且**每个模块都被真正执行过**（不是「收集 0 个用例也算绿」） |
+| 3 | 「门禁红从『17 failures + 51 errors』变为 0」 | 数字错：那 17 failures + 51 errors 是 **`test_magpie_recovery` 单个模块**的数字（127 项），不是整道门禁的数字（门禁整体是 7 个文件红）；且根因就是缺 `cryptography` | 补依赖后 `test_magpie_recovery`（127 项）与 `test_magpie_backup_prune`（30 项）**直接转绿**，全量门禁 **26/26 绿** |
+| 4 | （v2 原文未提） | **漏了假绿**：旧 `run_module` 在 unittest 收集到 0 个用例时回退「直接执行脚本」。对自带 `main` 的脚本式测试是对的，但 **pytest 风格的模块直接跑不执行任何用例，退出码 0 → 门禁判绿**。补上 pytest 之后这 4 个模块会「显示全绿而一个断言都没跑」—— **红是显性的，假绿是隐性的，后者更糟** | 门禁内核改为三条路径（unittest / pytest 风格 / 脚本式），**收集到 0 个用例一律判红**；缺 pytest 报成环境缺口并判红；`run_module` 额外上报**实际**执行器，快照 `styles` 字段记事实 |
+
+**顺带修掉的一个「声明≠执行」实例**：第一版实现里快照的 `styles` 用源码静态判定，把 `tests/test_test_all.py` 误判成 pytest 风格（因为它内嵌了含 `import pytest` 的源码字符串），而它实际走的是 unittest —— 静态启发式把「猜的」写成了「记的」。改为由 `run_module` 上报实际执行器后，实测分布为 **pytest 4 · script 1 · unittest 21**（26 = 4+1+21）。
+
+> **教训（接 §5.1 的同一条）**：原文写的是「让门禁重新有效」，但门禁当时最严重的问题**不是红，而是假绿**。只照原文做（登记白名单）不仅修不好，还会把「已知挂起 7 个」变成新的常态。**照着方案动手之前，先去看真实读数。**
+
+**执行 W0-3 时顺带确认的三条双机事实（影响后续所有 W0 项）**：
+
+1. **本轮执行机是 Mac mini，不是 MBP** —— `hostname=Mac-mini`、tailnet `100.64.110.118`；MBP（`macbook-pro-brew` / `100.68.80.44`）是**远端对等机**。此前多轮「双机同步」记录里的「mini 已同步」，指的就是本机自己。
+2. **MBP 的 `local-ops` 仓与 mini 不是同一个状态** —— MBP 上 HEAD 是本地 commit `b82878a`（**不在 `origin/main` 的线性历史上**），且有 **54 个未提交改动**（含 `lib/magpie_recovery.py` / `README.md` / `bin/magpie-recovery` —— 与本轮 W0-3 的改动**正面重叠**）。**本轮未触碰**：对它做 pull 会同时撞上历史分叉与文件冲突。mini 侧同仓只有 2 条未提交改动（`.gitignore`、`bin/magpie-quota-patrol.py`），已按纪律用独立 worktree 避开。
+3. **门禁只跑在 mini 上** —— mini 的 crontab 有 `test-all`（07:23，用 `/opt/homebrew/bin/python3`），MBP 的 crontab **无** local-ops 条目；MBP 上还留着一份 2026-10-16 的旧门禁快照（24 模块 / 5 new_red），属**过期读数**，无人刷新。
+
+### 5.3 W0-8 的订正（2026-10-22 执行时发现方案把「设计中的封锁」当成了「待修的缺陷」）
+
+执行 W0-8 时先去了 MBP，读每日闭环的**真实产物**，而不是只信方案里的描述。四个来源对上了：
+
+| 证据 | 内容 |
+|---|---|
+| MBP `~/Results/localbrain/2026-10-22/fx.json` | `{"status":"failed","exit_code":null,"stdout":"","stderr":"timeout"}` —— worker **接单了，但执行超时** |
+| MBP `~/Results/localbrain/2026-10-22/102-browser-check.json` | `{"status":"succeeded","stdout":"{…\"quote_count\":10,\"first_author\":\"Albert Einstein\"…}"}` —— **真实数据，不是假绿** |
+| MBP 自身 `curl` 三个数据源 | 全部 `http=200`（1.5–3.7s）—— **源没挂** |
+| `docs/PROJECT-SUMMARY.md` §2 | VM101（`vm-code-01`）的**出向**被 `/etc/pve/firewall/101.fw` 的 `policy_out: DROP` 封死（`[RULES]` 无 OUT 规则）`[已验证]` |
+
+于是结论与 v2 原文**完全不同**：
+
+| # | v2 原始写法 | 为什么不行 | 订正后 |
+|---|---|---|---|
+| 1 | 归属 `local-ops` | fx / weather 的调度脚本是 **work-agent** 的 `scripts/daily_jobs.sh`，与 local-ops 无关 | 改为 work-agent |
+| 2 | §5.0 表里标「零批准、可自主推进」 | 修出网要改 **PVE 防火墙**（危险动作，需你逐项批准），且你已在 `tasks/USER-ACTIONS.md` **#14 明确暂缓**，并接受「每日闭环持续 3/3 失败、巡检持续 exit 1」的代价 | 降级为「**只有一半**可自主推进」：只做超时预算 |
+| 3 | 「修 fx / weather 两个失败任务，让 `FAILED_TASKS` 从 2 → 0」 | 它们**没有坏**：101 无出网是**设计中的封锁**，不是缺陷。任务该失败就失败 | 明确「回绿待 WISP 切换 ＋ 定稿 `101.fw`」；本轮只修另一个**真实缺陷** |
+
+**本轮修的真实缺陷（与出网无关 —— 出网恢复后它依然存在）**：`weather.py` 的回退链最坏 `25 + sleep(2) + 25 + sleep(2) + 40 = 94s`，而 `daily_jobs.sh` 给 python 任务的 payload timeout 是 `60s` —— **即便 VM101 出网恢复，weather 仍会被 worker 在 60s 杀掉**，对外表现 `status=failed / stderr=timeout`，与「真的失败」**无法区分**。三层预算原本端到端不自洽：
+
+```
+任务内最坏 94s   >   payload timeout 60s   <   curl --max-time 120s
+```
+
+修法不是「把数字调大」，而是**把预算变成显式声明并机器校验**：任务文件声明 `budget-seconds`，新增 `tests/test_daily_jobs_budget.py` 校验「源码超时总和 ≤ 声明 ≤ payload timeout < curl `--max-time`」，**漏声明即失败**。落地值：payload timeout `60 → 120`、curl `--max-time` `120 → 180`、声明 fx `45` / weather `100` / browser-check `60`。6 项合同测试，**变异 5/5 全被抓住**，已接 CI。
+
+> **教训**：方案把一个**设计中的封锁**（PVE 防火墙封出网，等硬件到货一并处理）写成了「待修的缺陷」，又把一件**用户已明确暂缓**的事写成了「零批准可自主推进」。**动手前先读产物** —— worker 返回的 JSON、日志、快照；不要只读方案的描述，描述会骗人，产物不会。
+
 ### W0 · 止血（1 周 · 除 W0-7 外零风险零批准 · 单仓内可闭环）
 
 > 目标：**让文档不再说谎、让门禁重新有效、让通道数开始下降、让这台机器不再濒临换页**。除 W0-7 外全部 Agent 可自主完成。
@@ -304,12 +366,12 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 |---|---|---|---|
 | **W0-1** | 修 `work-agent/AGENTS.md` 的**幽灵运行契约**：4 个 `com.localbrain.*`、`/tmp/localbrain-*.log`、`um870` 别名、`~/Results/localbrain/` 整段标注为「历史环境（MBP 原址），本机未安装」，并新增「本机实际运行态」小节（9 个 `com.local.*` 归属表 + 5 条 cron + 38 个 launchd 的真实清单）；**同时修 `.secrets/bot-passwords.txt` 的格式声明**（实为「名称 空格 密码」，`AGENTS.md` 声明「名称=值」）。**v2.1 实际执行时改为更耐腐的形式**：不再在正文写快照，而是落一份 `## 运行契约登记` 表（路径 → 主机归属 → 本机是否存在），正文每个路径 token 都必须登记，并由 `tests/test_agents_md_contracts.py` 校验 | work-agent | 任何人照 AGENTS.md 操作不再指向不存在的路径；格式声明与实物一致；**新增路径没进契约表 → CI 失败** |
 | **W0-2** | **资产注册表对账 + 引用方向修正**（**v2.1 订正后执行**，见 §5.1）：① `y7000p` 补实测规格（GPU / 显存 8188 MiB）与 `reachability=SSH_VERIFIED`；② `nas` 补实测规格（小米 NAS `minasc74188`、服务 80/443/5000/445、**无 SSH**）与 `reachability=HTTP_VERIFIED`，`authority_path` 从循环引用改为 `reports/HOME-INVENTORY-20261020.md`；③ `intel-mini-01..05` 的 `role` 明确「逐机身份未确认、与单位实验网 bot 池是否同一批未确认」，`authority_path` 改指 `scripts/ops_engine/config/ops_config.json`；④ `ROADMAP.md` 的 **NAS 与 Bot 池**两行改为**引用注册表**、不再重复登记规格 | work-agent | `python3 scripts/fleet_observe.py` 输出 `REGISTRY_OK: 23 assets`；`assets.json` 与 `ROADMAP.md` 对同一资产零矛盾；无循环引用 |
-| **W0-3** | **恢复 local-ops 门禁有效性**：7 个 `new_red` 全部登记进 `KNOWN_RED` 并写原因（README:27 已有机制未执行）；`test-all` cron 的解释器与 pytest 依赖对齐（与本仓 3.9/3.13 教训同源） | local-ops | `known_red ≥ 7` 且新红为 0；门禁红从「17 failures + 51 errors」变为 0 |
-| **W0-4** | **消解 local-ops 调度双轨**：在 `local-ops/README.md` 增「运行态事实表」——声明位置（launchd 12 个）vs 实际位置（crontab 5 条）双列，并登记 crontab 区块由 **omostation `scheduler-compile.py` 生成**这一事实 | local-ops | 任何人能一眼看出「哪条调度真的在跑、谁生成的」 |
+| **W0-3** | **恢复 local-ops 门禁有效性**（**v2.2 订正后执行**，见 §5.2）：① `KNOWN_RED` **保持为空** —— 7 个 `new_red` 里 6 个是环境缺口（缺 `pytest` / 缺 `cryptography`）、1 个是过期快照读数，先补环境而不是登记白名单；② 门禁解释器（cron 写死的 `/opt/homebrew/bin/python3`）装 `pytest` 9.1.1 + `cryptography` 50.0.2（用户 site-packages，不动系统区）；③ **修门禁内核的假绿漏洞** —— 三条执行路径（unittest / pytest 风格 / 脚本式），**收集到 0 个用例一律判红**，`run_module` 上报**实际**执行器，快照 `styles` 记事实；④ README 记「门禁前置依赖」与装法 | local-ops | `known_red == 0` 且 `new_red == 0`；26 模块全绿且**每个模块真被执行过**（不是「收集 0 个用例也算绿」）；合同测试 7 → 18 项，变异 7/7 全被抓住 |
+| **W0-4** | **消解 local-ops 调度双轨**（**v2.2 订正后执行**）：在 `local-ops/README.md` 增「运行态事实表」。**实测比原文多两层** —— 原文只说「launchd 12 个 vs crontab 5 条 双列」，实际是**三层错位**：① 本仓 `launchd/` 声明 12 个 plist，本机**只装上 1 个**（11 个未安装）—— 真正在跑的 `magpie-webdav` 来自 `launchd/mini/`，而 `install.sh` 只软链**顶层** 12 个、**不含 `launchd/mini/`**；② 另有 **8 个**已加载的 local 相关 LaunchAgent **本仓完全没有声明**（来自 dotfiles 仓等外部来源）；③ 每天在跑的 5 条 local-ops 调度**全在 crontab**，由 omostation 的 `~/Workspace/bin/scheduler-compile.py` 生成，**不由本仓生成**。另记三处「声明与执行不符」：install.sh 的软链范围与实际在跑那份不重合；crontab 头部声明「整份由 `scheduler-compile.py` 生成」、尾部却有**手写 Clash 段落**（会不会被下次生成覆盖 —— 未验证）；`magpie-quota-patrol` 那条 cron 指向 `bin/magpie-quota-patrol.py`，而该文件在本机**未跟踪未入库** —— **crontab 声明了一个仓里没有的脚本**，换机 clone 即失败。**刻意不写快照**（同 W0-1 的 AGENTS.md 修法：快照必腐），改为附三条自查命令供当场刷新 | local-ops | 任何人能一眼看出「哪条调度真的在跑、谁生成的」，且**不必信本文** —— 三条自查命令可复现，输出已逐行核对：11 个未装、8 个仓内无声明、5 条 crontab 调度 |
 | **W0-5** | **Panorama 读数修复**：刷新 `runtime/dashboard/agent-brief.json`（停更一个月）并解决它与实时 `bet-ledger` 的 441/438 vs 544/534 矛盾；把「日历真实进度」列为独立读数（承 A1） | omostation（**需与另一条会话协调，只读复核先行**） | Agent Brief 新鲜度 < 24h；两处读数口径一致且互相注明 |
 | **W0-6** | **记忆台账跨机标注 + 知识摄入边界只读探针**（v2 新增）：① `docs/MEMORY-INVENTORY.md` 增加「采样主机 / 采样时间」抬头，把 MBP 的数字**显式标注为「非本机」**，本机数字单列；② 在 work-agent 增加一个**纯只读**探针脚本，列出 `KOS_L4_ROOT` / `L4_DOCUMENTS_ROOT` 覆盖了哪些 `@域`、其中哪些是单位域（`@工作文档`）与家庭域（`@家庭生活`），并输出「当前会被个人检索层摄入的单位域体量」 | work-agent | 台账不再跨机失真；探针输出可复现，**不写任何记忆面**（守不变量 ③） |
 | **W0-7** | **mini 内存止血 + omlx 僵尸态清理**（v2 新增 · **需你点头**）：① 卸载与 MBP 重复的 2 个 splash 模型（释放约 20 GB）；② 退役 mini 的 18 个残留 `run/*.pid` 与其死端口集；③ 把判活逻辑从「读 pid 文件」改为「探端口」 | 本机运行时（**运行时变更，需你当次批准**） | mini 空闲内存 > 2 GiB 且 swap 使用归零；路由表声明的端点可连率 > 0 |
-| **W0-8** | **每日闭环回绿**（v2 新增）：修 `daily-jobs` 的 fx / weather 两个失败任务，让 `FAILED_TASKS` 从 2 → 0；`monitor` exit 1 一并解决 | local-ops | `/tmp/localbrain-daily-cron.log` 无 `failed`；`daily-jobs` 与 `monitor` exit 0 |
+| **W0-8** | **每日闭环回绿**（**v2.2 订正后执行**，见 §5.3）：**真实根因不是任务坏了 —— 是 VM101 的出向被 PVE 防火墙全封**（`/etc/pve/firewall/101.fw` 为 `policy_in: DROP` ＋ `policy_out: DROP`，`[RULES]` 无任何 OUT 规则，`docs/PROJECT_SUMMARY.md` §2 已标注 `[已验证]`）。这与 `tasks/USER-ACTIONS.md` **#14 是同一件事**，且你已于 2026-10-21 明确指示**暂缓**（等随身 WiFi 到货后与出口切换一并处理），并明确接受代价「每日闭环持续 3/3 失败、巡检持续 exit 1」。**故 W0-8 不是「零批准可自主推进」项** —— 修出网要改 PVE 防火墙（危险动作，需你逐项批准），且已被你暂缓。本轮只做**不需要授权的那一半**：① 修 `weather.py` 的**超时预算缺陷** —— 回退链最坏 `25+2+25+2+40 = 94s`，而 payload timeout 只有 `60s`，**即便出网恢复也会被 worker 在 60s 杀掉**，且对外表现是 `status=failed / stderr=timeout`，与「真的失败」无法区分；② 把三层超时预算（任务内 → worker payload → curl `--max-time`）变成**显式声明 ＋ 机器校验**（`tests/test_daily_jobs_budget.py`，6 项，变异 5/5 抓住，已接 CI）；③ 订正本项的归属（原写 local-ops，实为 work-agent）与授权等级 | **work-agent**（不是 local-ops） | ① 端到端自洽且被合同测试锁住：`payload timeout 120 ≥ weather 声明 100 ≥ 源码超时总和 69`，`curl --max-time 180 > 120`；② **fx / weather 回绿仍待 WISP 切换 ＋ 定稿 `101.fw`**（需你当次批准 ＋ 明天硬件到货）；③ 在此之前，`FAILED_TASKS=2` 是**已知且已接受**的状态，不是待修的缺陷 |
 
 > **W0 之外我明确不做**：不改任何节点配置、不动 PVE 防火墙、不重跑 install.sh（会改 `~/.local/bin` 入口，**需你批准**）、不充值/不切换外部账户（**需你批准**）、不动 omostation 的 43 条 dirty、**不处置 14 TB 盘的 NTFS（会毁数据）**、**不擅自做 bot 物理散热处置**。
 
