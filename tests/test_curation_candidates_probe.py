@@ -231,6 +231,156 @@ class DefaultIncludeTests(Fixture):
         self.assertEqual(s['excluded_unit_candidates'], 1)
 
 
+class ProvenanceLayerTests(Fixture):
+    """来源分层 —— 分层语义来自域内权威模型，不是探针自己发明的。"""
+
+    def test_layer_map_follows_domain_meta_model(self):
+        cases = {
+            ('_control',): 'control',
+            ('_entities',): 'facts',
+            ('_knowledge',): 'knowledge',
+            ('_archive',): 'archive',
+            ('_generated',): 'transient',
+            ('_outputs',): 'transient',
+            ('_external',): 'transient',
+            ('_gates',): 'transient',
+            ('_inbox',): 'inbox',
+            ('_storage', 'inbox'): 'inbox',
+            ('_storage', '01-Inbox'): 'inbox',
+            ('_storage', '资料库'): 'material',
+            ('_storage', '05-交付区'): 'deliverable',
+            ('_storage', '交付区'): 'deliverable',
+            ('CARDS', 'debts'): 'working',
+        }
+        for parts, expected in cases.items():
+            self.assertEqual(PROBE.classify_provenance(parts), expected,
+                             f"{parts} 判成了 {PROBE.classify_provenance(parts)}")
+
+    def test_taxonomy_is_cited(self):
+        """分层依据必须写明出处 —— 否则它就成了探针的私货。"""
+        r = self.report()
+        self.assertIn('DOMAIN-META-MODEL', r['summary']['provenance_taxonomy'])
+
+    def test_self_reference_layers_cover_pipe_outputs(self):
+        for layer in ('control', 'facts', 'knowledge', 'transient', 'deliverable'):
+            self.assertIn(layer, PROBE.SELF_REFERENCE_LAYERS)
+
+    def test_fuel_layers_are_disjoint_from_self_reference(self):
+        """燃料层与自指层不得重叠 —— 否则「无燃料」永远判不出来。"""
+        self.assertFalse(set(PROBE.DOCUMENT_FUEL_LAYERS) & set(PROBE.SELF_REFERENCE_LAYERS))
+        self.assertFalse(set(PROBE.RECORD_FUEL_LAYERS) & set(PROBE.SELF_REFERENCE_LAYERS))
+
+
+class ProvenanceReportingTests(Fixture):
+    """候选按来源层归类，自指率与燃料量可机读。"""
+
+    def test_control_plane_file_counts_as_self_reference(self):
+        self.make('@个人/_control/TIMELINE.md')
+        r = self.report(days=(7,))
+        s = r['summary']
+        self.assertEqual(s['self_reference_by_window']['7'], 1)
+        self.assertEqual(s['document_fuel_by_window']['7'], 0)
+
+    def test_material_file_counts_as_document_fuel(self):
+        self.make('@个人/_storage/资料库/a.docx')
+        r = self.report(days=(7,))
+        s = r['summary']
+        self.assertEqual(s['document_fuel_by_window']['7'], 1)
+        self.assertEqual(s['self_reference_by_window']['7'], 0)
+
+    def test_inbox_file_counts_as_document_fuel(self):
+        self.make('@个人/_storage/inbox/b.docx')
+        r = self.report(days=(7,))
+        self.assertEqual(r['summary']['document_fuel_by_window']['7'], 1)
+
+    def test_deliverable_counts_as_self_reference(self):
+        self.make('@个人/_storage/05-交付区/报告.md')
+        r = self.report(days=(7,))
+        self.assertEqual(r['summary']['self_reference_by_window']['7'], 1)
+
+    def test_working_record_is_not_document_fuel(self):
+        """cockpit 的 CARDS 卡片是工作记录，不是待策展资料 —— 两者不得混算。"""
+        self.make('@个人/CARDS/debts/DEBT-1.md')
+        r = self.report(days=(7,))
+        s = r['summary']
+        self.assertEqual(s['record_fuel_by_window']['7'], 1)
+        self.assertEqual(s['document_fuel_by_window']['7'], 0)
+        self.assertEqual(s['self_reference_by_window']['7'], 0)
+
+    def test_ratio_is_none_when_no_candidates(self):
+        """没有候选时不得给出比例 —— 0/0 不能当成 0。"""
+        r = self.report(days=(7,))
+        self.assertIsNone(r['summary']['self_reference_ratio_by_window']['7'])
+
+    def test_ratio_is_100_percent_when_all_self_reference(self):
+        self.make('@个人/_control/TIMELINE.md')
+        self.make('@个人/_knowledge/x.md')
+        r = self.report(days=(7,))
+        self.assertEqual(r['summary']['self_reference_ratio_by_window']['7'], 1.0)
+
+    def test_exclude_layers_removes_them_from_candidates(self):
+        self.make('@个人/_control/TIMELINE.md')
+        self.make('@个人/_storage/资料库/a.docx')
+        r = PROBE.build_report(str(self.root), str(self.registry), (7,), ('docx', 'md'),
+                                ('public', 'internal'), 10, ('control',))
+        s = r['summary']
+        self.assertEqual(s['self_reference_by_window']['7'], 0)
+        self.assertEqual(s['document_fuel_by_window']['7'], 1)
+        self.assertEqual(s['effective_candidates_by_window']['7'], 1)
+
+    def test_candidate_entries_carry_provenance(self):
+        self.make('@个人/_storage/资料库/a.docx')
+        r = PROBE.build_report(str(self.root), str(self.registry), (7,), ('docx',),
+                                ('public', 'internal'), 5)
+        c = self.by_id(r, 'personal')['candidates'][0]
+        self.assertEqual(c['provenance'], 'material')
+
+
+class NoFuelGateTests(Fixture):
+    """主环「没有燃料」必须能被机器判红。"""
+
+    def _run(self, extra):
+        out, err = io.StringIO(), io.StringIO()
+        argv = ['--root', str(self.root), '--registry', str(self.registry)] + extra
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = PROBE.main(argv)
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_all_self_reference_returns_4(self):
+        self.make('@个人/_control/TIMELINE.md')
+        rc, _o, err = self._run(['--fail-on-no-fuel'])
+        self.assertEqual(rc, 4)
+        self.assertIn('无燃料', err)
+
+    def test_material_present_returns_0(self):
+        self.make('@个人/_storage/资料库/a.docx')
+        rc, _o, _e = self._run(['--fail-on-no-fuel'])
+        self.assertEqual(rc, 0)
+
+    def test_no_candidates_at_all_returns_0(self):
+        """没有候选 ≠ 没有燃料 —— 不能把「空」判成「缺燃料」。"""
+        rc, _o, _e = self._run(['--fail-on-no-fuel'])
+        self.assertEqual(rc, 0)
+
+    def test_self_reference_gate_returns_3(self):
+        self.make('@个人/_control/TIMELINE.md')
+        rc, _o, err = self._run(['--fail-on-self-reference'])
+        self.assertEqual(rc, 3)
+        self.assertIn('自指', err)
+
+    def test_unknown_layer_is_rejected(self):
+        rc, _o, err = self._run(['--exclude-layers', 'not-a-layer'])
+        self.assertEqual(rc, 1)
+        self.assertIn('未知层', err)
+
+    def test_render_shows_provenance_breakdown(self):
+        self.make('@个人/_control/TIMELINE.md')
+        rc, out, _e = self._run([])
+        self.assertEqual(rc, 0)
+        self.assertIn('自指', out)
+        self.assertIn('文档燃料', out)
+
+
 class ExitCodeTests(Fixture):
     def _run(self, extra):
         out, err = io.StringIO(), io.StringIO()

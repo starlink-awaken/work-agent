@@ -18,7 +18,11 @@
   * 域与 data_class 的判定**直接复用** `scripts/memory_layer_probe.py` 的解析函数
     —— 域注册表 `L4-DOMAIN-REGISTRY.yaml` 是唯一 SSOT，不在这里重写一遍；
   * 默认纳入集 = `public` + `internal`；`unit-restricted`（单位域）**一律排除**，
-    `home-private`（家庭域）单独统计、默认不纳入（家庭资料走独立管道）。
+    `home-private`（家庭域）单独统计、默认不纳入（家庭资料走独立管道）；
+  * **来源分层（provenance）** —— 按域内权威分层模型
+    （`~/Documents/@公共/_control/DOMAIN-META-MODEL.md` §3）判定每条候选来自哪一层，
+    从而回答一个决定主环生死的问题：**捞出来的候选里，有多少是管道自己的产物？**
+    全是的话，主环就在自转（实测：纳入集近 14 天 **108 条候选，自指 100%，文档燃料 0**）。
 
 **只读**：不写任何文件、不改任何配置、不移动/读取文件内容（只看路径与 mtime）、
 不碰记忆面。
@@ -27,10 +31,13 @@
     python3 scripts/curation_candidates_probe.py
     python3 scripts/curation_candidates_probe.py --json
     python3 scripts/curation_candidates_probe.py --days 7 --types docx,pdf,md
+    python3 scripts/curation_candidates_probe.py --exclude-layers control,facts,knowledge,transient,deliverable
     python3 scripts/curation_candidates_probe.py --fail-on-unit-exposure   # CI 用
+    python3 scripts/curation_candidates_probe.py --fail-on-no-fuel         # 主环没燃料 → 退出码 4
 
-退出码：0 = 正常；1 = 用法或输入错误；2 = 仅当 `--fail-on-unit-exposure`
-且单位域候选出现在纳入集里。
+退出码：0 = 正常；1 = 用法或输入错误；2 = `--fail-on-unit-exposure` 命中
+（单位域候选出现在纳入集里）；3 = `--fail-on-self-reference` 命中（自指率超阈值）；
+4 = `--fail-on-no-fuel` 命中（有候选但可策展的原始资料 = 0）。
 """
 from __future__ import annotations
 
@@ -54,6 +61,73 @@ DEFAULT_INCLUDE = ('public', 'internal')
 # 走查时跳过的隐藏目录（.git / .Trash / …）—— 只为提速，不影响域内文件计数口径
 SKIP_DIR_PREFIX = ('.',)
 
+# --------------------------------------------------------------------------
+# 来源分层（provenance）
+#
+# 分层语义**不是这里发明的** —— 它来自域内权威模型
+# `~/Documents/@公共/_control/DOMAIN-META-MODEL.md` §3：
+#   §3.1 控制面 `_control/`   §3.2 事实面 `_entities/`
+#   §3.3 知识面 `_knowledge/`  §3.4 资料面 `_storage/`（`inbox/` = 新到待处理）
+#   §3.5 归档 `_archive/` / 活跃层 `_inbox/`；MOF 瞬时域 T = `_inbox/` `_archive/` `_generated/`
+#
+# 分层不是为了好看 —— 它回答一个会决定主环生死的问题：
+# **捞出来的候选里，有多少是管道自己的产物？** 全是的话，主环就在自转。
+# --------------------------------------------------------------------------
+LAYER_CONTROL = 'control'      # _control/    —— 状态机与队列（管道自己的记账）
+LAYER_FACTS = 'facts'          # _entities/   —— 事实面（派生断言）
+LAYER_KNOWLEDGE = 'knowledge'  # _knowledge/  —— 知识面（已加工产物）
+LAYER_TRANSIENT = 'transient'  # _generated/ _outputs/ _external/ _gates/ —— 机器输出
+LAYER_DELIVERABLE = 'deliverable'  # _storage/交付区|_storage/05-交付区 —— 管道交付物
+LAYER_INBOX = 'inbox'          # _storage/inbox/ _storage/01-Inbox/ _inbox/ —— 新到待处理
+LAYER_MATERIAL = 'material'    # _storage/资料库/ 等 —— 资料面（原始资料）
+LAYER_ARCHIVE = 'archive'      # _archive/    —— 历史归档
+LAYER_WORKING = 'working'      # 域根其他（cockpit 的 CARDS/ 等）—— 工作记录
+
+# 管道自己的产物（自指层）—— 主环若全靠这些，就是在自转
+SELF_REFERENCE_LAYERS = (LAYER_CONTROL, LAYER_FACTS, LAYER_KNOWLEDGE,
+                         LAYER_TRANSIENT, LAYER_DELIVERABLE)
+# 文档类燃料（策展对象）
+DOCUMENT_FUEL_LAYERS = (LAYER_INBOX, LAYER_MATERIAL)
+# 记录类燃料（周回顾对象）
+RECORD_FUEL_LAYERS = (LAYER_WORKING,)
+
+_DELIVERABLE_DIRS = ('交付区', '05-交付区')
+_INBOX_DIRS = ('inbox', '01-inbox')
+_TRANSIENT_DIRS = ('_generated', '_outputs', '_external', '_gates')
+
+
+def classify_provenance(parts):
+    """按域内权威分层模型判定一个文件属于哪一层。
+
+    `parts` = 相对域根的路径分段（不含文件名）。只认**第一层**目录
+    （`_control/` `_knowledge/` …）与 `_storage/` 下的第二层。
+    """
+    if not parts:
+        return LAYER_WORKING
+    seg = parts[0]
+    if seg == '_control':
+        return LAYER_CONTROL
+    if seg == '_entities':
+        return LAYER_FACTS
+    if seg == '_knowledge':
+        return LAYER_KNOWLEDGE
+    if seg == '_archive':
+        return LAYER_ARCHIVE
+    if seg in _TRANSIENT_DIRS:
+        return LAYER_TRANSIENT
+    if seg == '_inbox':
+        return LAYER_INBOX
+    if seg == '_storage':
+        if len(parts) > 1:
+            sub = parts[1]
+            if sub.lower() in _INBOX_DIRS:
+                return LAYER_INBOX
+            if sub in _DELIVERABLE_DIRS:
+                return LAYER_DELIVERABLE
+        return LAYER_MATERIAL
+    return LAYER_WORKING
+
+
 
 def _now():
     return dt.datetime.now(dt.timezone.utc)
@@ -67,14 +141,18 @@ def _matches_type(name, types):
 
 
 def scan_domain(domain_dir, windows, types, now_ts):
-    """扫一个域目录，返回 (总文件数, {窗口天数: [(mtime, path, size)]})。
+    """扫一个域目录，返回 (总文件数, {窗口天数: [(mtime, path, size, layer)]})。
 
     只 stat，不读内容。类型不匹配的文件**也计数**（total_files），
     但不进任何窗口 —— 这样「类型限制砍掉了多少」看得见。
+
+    每条候选带一个 **来源层**（provenance）—— 用来分清
+    「管道自己的产物」与「真正的待策展资料」。
     """
     total = 0
     matched = {w: [] for w in windows}
     cutoffs = {w: now_ts - w * 86400.0 for w in windows}
+    base = os.path.abspath(domain_dir)
     for root, dirs, files in os.walk(domain_dir):
         dirs[:] = [d for d in dirs if not d.startswith(SKIP_DIR_PREFIX)]
         for fn in files:
@@ -85,9 +163,13 @@ def scan_domain(domain_dir, windows, types, now_ts):
                 st = os.stat(os.path.join(root, fn))
             except OSError:
                 continue
+            full = os.path.join(root, fn)
+            rel = os.path.relpath(os.path.abspath(full), base)
+            layer = classify_provenance(os.path.dirname(rel).split(os.sep)
+                                       if os.path.dirname(rel) not in ('', '.') else [])
             for w, cutoff in cutoffs.items():
                 if st.st_mtime >= cutoff:
-                    matched[w].append((st.st_mtime, os.path.join(root, fn), st.st_size))
+                    matched[w].append((st.st_mtime, full, st.st_size, layer))
     return total, matched
 
 
@@ -122,8 +204,10 @@ def collect(root, registry, windows, types, include):
     return rows
 
 
-def build_report(root, registry, windows, types, include, max_per_domain):
+def build_report(root, registry, windows, types, include, max_per_domain,
+                 exclude_layers=()):
     rows = collect(root, registry, windows, types, include)
+    exclude_layers = tuple(exclude_layers)
     summary = {
         'windows': list(windows),
         'types': list(types),
@@ -138,6 +222,16 @@ def build_report(root, registry, windows, types, include, max_per_domain):
         'excluded_unit_candidates': 0,
         'excluded_home_candidates': 0,
         'unit_exposure': [],
+        # 来源分层：主环自不自转，看这三个数
+        'provenance_by_window': {},
+        'self_reference_by_window': {},
+        'self_reference_ratio_by_window': {},
+        'document_fuel_by_window': {},
+        'record_fuel_by_window': {},
+        'excluded_layers': list(exclude_layers),
+        'effective_candidates_by_window': {},
+        'provenance_taxonomy': (
+            '~/Documents/@公共/_control/DOMAIN-META-MODEL.md §3（域内权威分层模型）'),
     }
     for row in rows:
         matched = row.pop('_matched', {})
@@ -156,9 +250,29 @@ def build_report(root, registry, windows, types, include, max_per_domain):
                 summary['excluded_unit_by_window'].get(key, 0)
             summary['excluded_home_by_window'][key] = \
                 summary['excluded_home_by_window'].get(key, 0)
+            summary['provenance_by_window'][key] = \
+                summary['provenance_by_window'].get(key, {})
+            summary['self_reference_by_window'][key] = \
+                summary['self_reference_by_window'].get(key, 0)
+            summary['document_fuel_by_window'][key] = \
+                summary['document_fuel_by_window'].get(key, 0)
+            summary['record_fuel_by_window'][key] = \
+                summary['record_fuel_by_window'].get(key, 0)
             n = counts.get(key, 0)
             if row['included']:
                 summary['included_by_window'][key] += n
+                # 来源分层只统计**纳入集** —— 自指率是对主环燃料说的
+                by_layer = summary['provenance_by_window'][key]
+                for _m, _p, _s, layer in matched.get(w, []):
+                    by_layer[layer] = by_layer.get(layer, 0) + 1
+                    if layer in exclude_layers:
+                        continue
+                    if layer in SELF_REFERENCE_LAYERS:
+                        summary['self_reference_by_window'][key] += 1
+                    elif layer in DOCUMENT_FUEL_LAYERS:
+                        summary['document_fuel_by_window'][key] += 1
+                    elif layer in RECORD_FUEL_LAYERS:
+                        summary['record_fuel_by_window'][key] += 1
             elif cls == 'unit-restricted':
                 summary['excluded_unit_by_window'][key] += n
                 if n:
@@ -174,8 +288,10 @@ def build_report(root, registry, windows, types, include, max_per_domain):
             items = sorted(matched.get(biggest, []), key=lambda t: t[0], reverse=True)
             row['candidates'] = [
                 {'path': p, 'mtime': dt.datetime.fromtimestamp(
-                    m, dt.timezone.utc).isoformat(timespec='seconds'), 'size': s}
-                for m, p, s in items[:max_per_domain]
+                    m, dt.timezone.utc).isoformat(timespec='seconds'), 'size': s,
+                 'provenance': layer}
+                for m, p, s, layer in items[:max_per_domain]
+                if layer not in exclude_layers
             ]
 
     # 「先窄后宽」的依据：各窗口的候选数，配合人工每周裁决量倒推
@@ -184,6 +300,19 @@ def build_report(root, registry, windows, types, include, max_per_domain):
     summary['total_candidates_included'] = summary['included_by_window'].get(widest, 0)
     summary['excluded_unit_candidates'] = summary['excluded_unit_by_window'].get(widest, 0)
     summary['excluded_home_candidates'] = summary['excluded_home_by_window'].get(widest, 0)
+
+    # 自指率：候选里有多少是管道自己的产物
+    for w in windows:
+        key = str(w)
+        total = summary['included_by_window'].get(key, 0)
+        self_ref = summary['self_reference_by_window'].get(key, 0)
+        # 排除层生效后，总数也要相应扣掉 —— 否则比例的分母是错的
+        by_layer = summary['provenance_by_window'].get(key, {})
+        dropped = sum(c for lay, c in by_layer.items() if lay in exclude_layers)
+        eff_total = total - dropped
+        summary['self_reference_ratio_by_window'][key] = \
+            (self_ref / eff_total) if eff_total else None
+        summary['effective_candidates_by_window'][key] = eff_total
 
     return {
         'generated_at': _now().isoformat(timespec='seconds'),
@@ -221,6 +350,23 @@ def render(report):
                      f"总 {d['total_files']:>7}  {counts}")
     lines.append(f"  最宽窗口（{s['widest_window']} 天）内被排除: 单位域 "
                  f"{s['excluded_unit_candidates']}   家庭域 {s['excluded_home_candidates']}")
+    lines.append('  来源分层（纳入集 · 按域内权威分层模型判定）:')
+    for w in s['windows']:
+        key = str(w)
+        by_layer = s['provenance_by_window'].get(key, {})
+        if not by_layer:
+            continue
+        ratio = s['self_reference_ratio_by_window'].get(key)
+        ratio_txt = f"{ratio * 100:.0f}%" if ratio is not None else '—'
+        parts = '  '.join(f"{k}={v}" for k, v in sorted(by_layer.items(), key=lambda kv: -kv[1]))
+        lines.append(f"    近 {w:>3} 天 → 自指 {s['self_reference_by_window'].get(key, 0)}"
+                     f"（{ratio_txt}）  文档燃料 {s['document_fuel_by_window'].get(key, 0)}"
+                     f"  记录燃料 {s['record_fuel_by_window'].get(key, 0)}")
+        lines.append(f"            {parts}")
+    fuel = s['document_fuel_by_window'].get(s['widest_window'], 0)
+    if fuel == 0:
+        lines.append('  ⚠ 最宽窗口内**文档燃料 = 0** —— 捞到的全是管道自己的产物，'
+                     '主环会自转（先用 --exclude-layers 看去掉自指层后还剩什么）')
     lines.append('  口径: total_files 跳过 `.` 前缀隐藏目录（策展候选口径）；'
                  'W0-6 探针的 files 含隐藏目录（入库体量口径）—— 两者语义不同，不是打架')
     if s['unit_exposure']:
@@ -242,6 +388,15 @@ def main(argv=None):
     ap.add_argument('--include-data-class', default=','.join(DEFAULT_INCLUDE))
     ap.add_argument('--max-per-domain', type=int, default=0,
                     help='每个域输出多少条候选清单（0 = 不输出）')
+    ap.add_argument('--exclude-layers', default='',
+                    help='按来源层排除候选（逗号分隔），如 '
+                         'control,facts,knowledge,transient,deliverable')
+    ap.add_argument('--fail-on-self-reference', action='store_true',
+                    help='纳入集候选里「管道自己的产物」占比**达到或超过**阈值即退出码 3（CI 用）')
+    ap.add_argument('--fail-on-no-fuel', action='store_true',
+                    help='最宽窗口内**文档燃料 = 0**（有候选但没有可策展的原始资料）→ 退出码 4')
+    ap.add_argument('--self-reference-threshold', type=float, default=1.0,
+                    help='自指率阈值（0–1，默认 1.0 = 全是自指产物才判红）')
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--fail-on-unit-exposure', action='store_true')
     args = ap.parse_args(argv)
@@ -264,8 +419,17 @@ def main(argv=None):
 
     types = tuple(t.strip().lstrip('.').lower() for t in args.types.split(',') if t.strip())
     include = tuple(c.strip() for c in args.include_data_class.split(',') if c.strip())
+    exclude_layers = tuple(c.strip() for c in args.exclude_layers.split(',') if c.strip())
+    unknown_layers = [l for l in exclude_layers
+                      if l not in (LAYER_CONTROL, LAYER_FACTS, LAYER_KNOWLEDGE,
+                                   LAYER_TRANSIENT, LAYER_DELIVERABLE, LAYER_INBOX,
+                                   LAYER_MATERIAL, LAYER_ARCHIVE, LAYER_WORKING)]
+    if unknown_layers:
+        print(f"--exclude-layers 含未知层: {unknown_layers}", file=sys.stderr)
+        return 1
 
-    report = build_report(root, registry, windows, types, include, args.max_per_domain)
+    report = build_report(root, registry, windows, types, include, args.max_per_domain,
+                          exclude_layers)
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
     else:
@@ -278,6 +442,23 @@ def main(argv=None):
                 print(f"单位域暴露: {u['domain']} 近 {u['window_days']} 天 {u['candidates']} 个候选",
                       file=sys.stderr)
             return 2
+    if args.fail_on_self_reference:
+        key = report['summary']['widest_window']
+        ratio = report['summary']['self_reference_ratio_by_window'].get(key)
+        if ratio is not None and ratio >= args.self_reference_threshold:
+            print(f"主环自指: 最宽窗口（{key} 天）纳入集候选自指率 "
+                  f"{ratio * 100:.0f}% > 阈值 {args.self_reference_threshold * 100:.0f}%",
+                  file=sys.stderr)
+            return 3
+    if args.fail_on_no_fuel:
+        key = report['summary']['widest_window']
+        fuel = report['summary']['document_fuel_by_window'].get(key, 0)
+        total = report['summary']['effective_candidates_by_window'].get(key, 0)
+        if fuel == 0 and total > 0:
+            print(f"主环无燃料: 最宽窗口（{key} 天）有 {total} 个候选，"
+                  f"但可策展的原始资料（文档燃料）= 0 —— 捞到的全是管道自己的产物",
+                  file=sys.stderr)
+            return 4
     return 0
 
 
