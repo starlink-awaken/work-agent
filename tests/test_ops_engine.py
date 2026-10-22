@@ -501,5 +501,153 @@ class ServiceDefinitionContract(unittest.TestCase):
         self.assertIn('/sbin', data['EnvironmentVariables']['PATH'])
 
 
+class FleetRegistrationContract(unittest.TestCase):
+    """舰队登记必须与**实物**对得上，物理保护闸必须覆盖每一种机器（§5.39）。
+
+    ⚠ **2026-10-23 经 MBP 只读实测**：bot-05 是 **PBS 备份宿主**
+    （跑 `proxmox-backup-api` / `proxmox-backup-proxy`，监听 `:8007`），
+    `/opt/lb-worker/` **不存在** ⇒ 它**不是 worker**。
+    ⚠ 而它此前登记成 `type: bot` ⇒ 物理绝对上限保护闸会把它当成
+    **可牺牲的执行池第一个断电** —— 备份服务器比执行池先死。
+    ⇒ 这组测试守的是「**登记的类型 ⇒ 必须有对应的保护参数**」：
+    少配一个阈值，该类型在保护闸里就是**不设防**的。
+    """
+
+    def setUp(self):
+        self.config = json.loads(
+            (ENGINE / 'config' / 'ops_config.json').read_text(encoding='utf-8'))
+
+    def _all(self):
+        return self.config.get('nodes', []) + self.config.get('bots_fleet', [])
+
+    def test_bots_fleet_contains_only_bot_type(self):
+        for b in self.config.get('bots_fleet', []):
+            self.assertEqual(b.get('type'), 'bot',
+                             '%s 在 worker 舰队里却不是 bot 类型' % b.get('ip'))
+
+    def test_no_machine_is_in_both_nodes_and_fleet(self):
+        """一台机器不得既是执行池成员、又是被单独登记的节点。"""
+        node_ips = {n['ip'] for n in self.config.get('nodes', [])}
+        fleet_ips = {b['ip'] for b in self.config.get('bots_fleet', [])}
+        self.assertEqual(node_ips & fleet_ips, set())
+
+    def test_no_duplicate_ip_within_one_list(self):
+        """⚠ 同一张表里登记两次 ⇒ **舰队台数与探针次数都会多算**。"""
+        for label in ('nodes', 'bots_fleet'):
+            ips = [n.get('ip') for n in self.config.get(label) or []]
+            self.assertEqual(len(ips), len(set(ips)),
+                             '%s 里有重复 IP' % label)
+
+    def test_every_declared_type_has_thermal_thresholds(self):
+        """⚠ 缺阈值 ⇒ 该类型**不设防**（`thresholds.get(type, {})` 为空 ⇒ 不告警）。"""
+        thresholds = self.config['thermal']['thresholds']
+        for node in self._all():
+            self.assertIn(node.get('type'), thresholds,
+                          '%s（type=%s）缺温度阈值'
+                          % (node.get('ip'), node.get('type')))
+
+    def test_every_declared_type_has_absolute_shutdown_limit(self):
+        """⚠ 缺 `shutdown_c` ⇒ 绝对保护闸里被**直接跳过**（该机器永不关机）。"""
+        limits = self.config['thermal']['absolute']['shutdown_c']
+        for node in self._all():
+            self.assertIn(node.get('type'), limits,
+                          '%s（type=%s）缺绝对关机阈值 ⇒ 过温保护对它不设防'
+                          % (node.get('ip'), node.get('type')))
+
+    def test_criticality_rank_covers_every_declared_type(self):
+        """⚠ 排序表必须覆盖全部类型 ⇒ 否则「谁先断电」不可预期。"""
+        rank = engine_main.LocalBrainOpsEngine.CRITICALITY_RANK
+        for node in self._all():
+            self.assertIn(node.get('type'), rank,
+                          'CRITICALITY_RANK 缺 %s' % node.get('type'))
+
+    def test_infra_is_shut_down_after_host(self):
+        """⚠ 备份存储守着**唯一一份备份**（无异地副本）⇒ 最后才动它。"""
+        rank = engine_main.LocalBrainOpsEngine.CRITICALITY_RANK
+        self.assertGreater(rank['infra'], rank['host'])
+        self.assertGreater(rank['infra'], rank['vm'])
+        self.assertGreater(rank['infra'], rank['bot'])
+
+    def test_pbs_host_is_not_in_the_worker_fleet(self):
+        """⚠ bot-05 是 PBS 宿主 ⇒ 它**不在 worker 舰队里**（它是 infra）。"""
+        fleet_ips = {b['ip'] for b in self.config.get('bots_fleet', [])}
+        self.assertNotIn('192.168.77.25', fleet_ips)
+        infra = [n for n in self.config.get('nodes', [])
+                 if n.get('ip') == '192.168.77.25']
+        self.assertEqual(len(infra), 1)
+        self.assertEqual(infra[0].get('type'), 'infra')
+        self.assertEqual(infra[0].get('role'), 'pbs')
+
+    def test_pbs_host_is_still_monitored(self):
+        """⚠ 移出舰队**不等于移出监控** —— 它仍是 `nodes` 的一员（健康＋温度）。"""
+        ips = {n['ip'] for n in self.config.get('nodes', [])}
+        self.assertIn('192.168.77.25', ips)
+
+
+class ThermalShutdownOrderTests(unittest.TestCase):
+    """物理绝对上限保护闸的**顺序与路径**（§5.39）。
+
+    ⚠ 只走 dry_run 分支 ⇒ 不发任何关机命令、不发任何通知。
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.state = Path(self._tmp.name)
+
+    def _engine(self):
+        return engine_main.LocalBrainOpsEngine(state_dir=str(self.state))
+
+    def test_infra_shutdown_does_not_unload_unrelated_vms(self):
+        """⚠ `infra` 机器上**没有 VM** ⇒ 它的过温处理不能牵连别的宿主上的 VM。"""
+        eng = self._engine()
+        eng.config = {'nodes': [
+            {'ip': '192.0.2.11', 'type': 'vm', 'is_online': True},
+            {'ip': '192.0.2.12', 'type': 'vm', 'is_online': True},
+        ]}
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            eng._progressive_shutdown('192.0.2.25', 'infra', 93, dry_run=True)
+        out = buf.getvalue()
+        self.assertIn('192.0.2.25', out)
+        self.assertNotIn('192.0.2.11', out)
+        self.assertNotIn('192.0.2.12', out)
+
+    def test_host_shutdown_still_unloads_its_vms_first(self):
+        """⚠ 宿主的既有行为不许被改掉：先优雅退掉 VM，再关宿主。"""
+        eng = self._engine()
+        eng.config = {'nodes': [
+            {'ip': '192.0.2.11', 'type': 'vm', 'is_online': True},
+        ]}
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            eng._progressive_shutdown('192.0.2.10', 'host', 98, dry_run=True)
+        out = buf.getvalue()
+        self.assertIn('192.0.2.11', out)
+
+    def test_absolute_guard_shuts_down_in_criticality_order(self):
+        """⚠ 同时超限 ⇒ **先关执行池，最后关备份存储**。"""
+        eng = self._engine()
+        nodes = [
+            {'ip': '192.0.2.21', 'type': 'bot', 'hostname': 'bot-x',
+             'is_online': True},
+            {'ip': '192.0.2.25', 'type': 'infra', 'hostname': 'pbs-x',
+             'is_online': True},
+            {'ip': '192.0.2.10', 'type': 'host', 'hostname': 'pve-x',
+             'is_online': True},
+        ]
+        snapshot = {'192.0.2.21': {'cpu': 95}, '192.0.2.25': {'cpu': 95},
+                    '192.0.2.10': {'cpu': 99}}
+        eng.config = {'nodes': nodes}
+        buf = io.StringIO()
+        with patch.object(eng, '_confirm_over_limit', return_value=True), \
+                patch.object(eng, '_notify_local'), \
+                contextlib.redirect_stdout(buf):
+            eng._thermal_absolute_guard(snapshot, nodes)
+        out = buf.getvalue()
+        self.assertLess(out.index('192.0.2.21'), out.index('192.0.2.25'))
+        self.assertLess(out.index('192.0.2.10'), out.index('192.0.2.25'))
+
+
 if __name__ == '__main__':
     unittest.main()

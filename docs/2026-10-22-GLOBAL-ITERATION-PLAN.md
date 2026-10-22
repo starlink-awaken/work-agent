@@ -14,7 +14,7 @@
 
 ## 0. 一句话
 
-**你已经造出了一套罕见的、架构正确、治理完备的「数字大脑」；它现在的问题不是缺能力，而是**没有任何一个部件在**默认配置**下**真的为你在跑**。大脑侧 11 个门禁 8 个红、0 个 agent cell、0 个持久角色；记忆侧 25 万原始件加工成 438 篇（**加工率 0.2%**）、统一召回入口是**四个并列 MCP**；算力侧 20 核/80 GiB 的 bot 池 load 0.00、43 个模型的目录 RSS 94MB、mini 的 24 GiB 内存只剩 135 MiB 空闲（已 swap 4.6 GB）。
+**你已经造出了一套罕见的、架构正确、治理完备的「数字大脑」；它现在的问题不是缺能力，而是**没有任何一个部件在**默认配置**下**真的为你在跑**。大脑侧 11 个门禁 8 个红、0 个 agent cell、0 个持久角色；记忆侧 25 万原始件加工成 438 篇（**加工率 0.2%**）、统一召回入口是**四个并列 MCP**；算力侧 **执行池 16 核/64 GiB**（另 1 台 PBS 宿主不算派工容量）load 0.00、43 个模型的目录 RSS 94MB、mini 的 24 GiB 内存只剩 135 MiB 空闲（已 swap 4.6 GB）。
 
 **本方案的主张只有一条：先打通一条真实闭环（环 I），再谈扩能力。** 其余九个角度（模型 / agent / 记忆 / 算力 / 集群 / 任务 / 规划 / 目标 / 愿景）都是为这一条服务的子系统，不单独优化。
 
@@ -40,7 +40,7 @@
 | **§4.2 Agent** | **§5.22** —— `agent_cells` / `persistent_roles` = **`UNREADABLE`（不是 0）** · `semantic_lifecycle` = `EMPTY` · **「真在跑的 agent cell」= 0**（写方 `cell_states.json` **存在且为空对象** ⇒ **真 0**，不是未知）· 读方那 1 个 cell ＋ 2 条 role **全是冒烟产物**（`agent-cell-smoke-*`，receipt `value_claim: NOT_PROVEN`）· 写方 `memory-network/` 是**单元测试写进生产状态目录的** | 读数产物**过期**（机制活着，读数死了）＋ **看着有东西、实际是 0**（§5.22） |
 | **§4.3 记忆** | **§5.20 / §5.24** —— 台账 70 条路径 · 本机**存在 38（57.6%）** · 声明 **44.2 GB** / 实测 **5.7 GB（12.8%）** · 单位域 **20.5 GB / 19,679 文件**落在个人检索层覆盖内 · **默认 env 下的真实召回执行 = 0 次**（观测文件不存在 ⇒ **实测 0，不是未知**）· **开关没人设 / 排程没有 / 包不在默认解释器上** · ⚠ **索引链是「同一个病」的第四例**：**mini 上是空壳**（`~/.kos` 73 KB、**连 `documents` 表都没有 ⇒ 0 篇**、37 个实体全是 `bos://` 注册），**MBP 上却是 29,682 篇** —— **同一路径两个世界**；**两处索引并存互不一致**（29,682 vs 13,588 篇、差 8 天）⇒ **「哪份是权威」从没定过**；**三处索引声明里两个不存在**；`kos-index.yaml` 自称 `schedule: manual` ＋ `bridge.status: provisioned`（**Agora 尚未实现聚合**） | 台账**跨机失真**（采样机＝MBP）＋ **单位域边界未闭** ＋ **记忆侧默认可执行性实测为 0** ＋ **两端交集也是 0**（源在、中间件不在、内容空、执行 0） |
 | **§4.4 算力** | **§5.16** —— 能力表**不是三处是五处** · 声明 23 台 · **16 台只在一处出现** · 授权面 **12 可测 / 11 不测** · 声明矛盾 **0 处** | 「能用」≠「已授权」；**差集才是真缺口** |
-| **§4.5 集群 bot** | **§5.14 / §5.28** —— 5 台声明 · **4 台在听 / 1 台拒绝** · **工单总数实测真的是 0**（`rejected:0` ⇒ **从未被 POST 过**，不是「发了被拒」）· 派工目标里 **0 个 bot** · 声明↔实物 **DRIFT 1 / UNDECIDED 1** · ⚠ **派工端其实早就在跑**（`scripts/daily_jobs.sh` ＋ MBP 的 launchd）—— **缺的不是派工端，是目标与 bot 的身份** · **全工作区零个 `lb-task` 客户端**（扫 **9,999** 个代码文件；找到的 `dispatcher.py` 讲的是 **compute_mesh，与 `lb-task` 不是同一个协议**）· **身份 `PAIRED`，但舰队 5 台 ⇒ worker token 缺口 3**（且那 2 个是 VM 的、**bot 一台都没有**）· 协议层**拒收** `unit-restricted`/`home-private` ⇒ **bot 池实际只能接 `public`** | 算力买了，**派工端不缺、接线缺**；⚠ **接 bot 进目标清单有 5 个真实前置**（token 配对 / bot-05 登录 ＋ 散热 / `data_class` 边界 / **目标是写死常量** / 派工端必须在 MBP）｜⚠ **2026-10-23 复算订正（§5.35）**：**「bot-05 登录」这一条不是前置**（MBP 的 um870 公钥 **5 台全通**），bot-05 拒连的真因是**它压根没装 worker**（`/opt/lb-worker/` 不存在）且它**是 PVE/PBS 宿主**；bot-02/03/04 空载 **74–81 °C**（**bot-02 已越 80 °C 告警线**） |
+| **§4.5 集群 bot** | **§5.14 / §5.28** —— **执行池 4 台声明**（另 **1 台 PBS 宿主**已移出舰队）· **4 台全在听** · **工单总数实测真的是 0**（`rejected:0` ⇒ **从未被 POST 过**，不是「发了被拒」）· 派工目标里 **0 个 bot** · 声明↔实物 **DRIFT 1 / UNDECIDED 1** · ⚠ **派工端其实早就在跑**（`scripts/daily_jobs.sh` ＋ MBP 的 launchd）—— **缺的不是派工端，是目标与 bot 的身份** · **全工作区零个 `lb-task` 客户端**（扫 **9,999** 个代码文件；找到的 `dispatcher.py` 讲的是 **compute_mesh，与 `lb-task` 不是同一个协议**）· **身份 `PAIRED`，但舰队 4 台 ⇒ worker token 缺口 2**（且那 2 个是 VM 的、**bot 一台都没有**）· 协议层**拒收** `unit-restricted`/`home-private` ⇒ **bot 池实际只能接 `public`** | 算力买了，**派工端不缺、接线缺**；⚠ **接 bot 进目标清单的真实前置**（token 配对 / **散热（bot-02/03/04）** / `data_class` 边界 / **目标是写死常量** / 派工端必须在 MBP）｜⚠ **2026-10-23 复算订正（§5.35）**：**「bot-05 登录」这一条不是前置**（MBP 的 um870 公钥 **5 台全通**），bot-05 拒连的真因是**它压根没装 worker**（`/opt/lb-worker/` 不存在）且它**是 PVE/PBS 宿主**；bot-02/03/04 空载 **74–81 °C**（**bot-02 已越 80 °C 告警线**）｜⚠ **2026-10-23 二次订正（§5.39）**：bot-05 **实测是 PBS 宿主**（跑 `proxmox-backup-api`/`proxmox-backup-proxy`、监听 **:8007**、**无 `/opt/lb-worker/`**）⇒ **已从执行池移出**，登记为 `type: infra`；⚠ 它此前登记成 `bot` ⇒ **物理保护闸会把它当可牺牲的执行池第一个断电** —— 备份服务器比执行池先死 |
 | **§4.6 任务** | **§5.11 / §5.23** —— 可见卡 **408** / 唯一 id **392**（**7 个 id 重复**）· 最新 mtime **35 天前** · SSOT **只有 2 行** ⇒ **孤儿 392** · **两侧都无调度** · ⚠ **周回顾选的 10 张卡，裁决写方一张也看不到**（读 md 视图 vs 写 SQLite SSOT，**交集 = 0**）⇒ **裁决这一步现在必然失败**；✅ **但「点头之后会怎样」已算清（§5.34）**：回灌 **392** 张 ⇒ 批次可见 **0 → 10 张**，且**不会覆盖**现有 2 行 ⇒ **代价是三处假读数（假新鲜 / 假绿 / 丢 6 字段）** | 燃料**本身是坏的**；且**读的卡与写的卡不是同一批**（§5.23） |
 | **§4.7 规划** | **§5.7 / §5.26** —— 选取规则：14 天候选 **108** 条，**文档燃料 0**（全是管道自己的产物）· 单位域 505 / 家庭域 13 **已被正确排除** · ⚠ **规划层本身是坏的**：**日历 = 蓝图里一张 markdown 表**（蓝图自标 `DESYNCED`）· 三个读数**只有一个是活的**（`ONE_LIVE_TWO_STATIC`：台账 544/534 vs 快照 441/438，**互相矛盾**）· **日历还没到的 Y1Q2–Y1Q4 共 355 条已被记成 done**（时间作弊）· **台账机读出口 `list --json` 必崩**（364 条 `done_at` 是 date）· **入口页停更 31 天**，根因两层：**写的是别的文件** ＋ **cron 解释器 3.9.6 < 需要 3.11** | 规则会让**主环自转**；⚠ **日历表自带「唯一验收问题」列，而三个读数没有一个在回答它** |
 | **§4.8 目标 / 愿景** | **§5.17 / §5.18 / §5.21 / §5.25** —— 北极星 **6 处声明一致（0 漂移）** · 环 I **NOT_ESTABLISHED**（产出 8 → 本人裁决 **0** → 据裁决改进 **0**）· 候选仪表 **4 个，只有 1 个读的是真实 schema**（设计文档点名的那个恰好坏的）· **权威口径「合格个人 episode」= 0 / 门槛 30**（Decision 3 · **Evidence 0** · Outcome 2）· **那 2 条 `Outcome.Human.v1` 一条都不是人做的**（**通过判据 0 条**）· ⚠ **「合格」的真正判据是规范链 12 段 —— 台账里一段都没有**（`CANONICAL_CHAIN_EMPTY`）⇒ **§5.18 那个「决策 3 条」按规范链算是 0 条** · 快照链 **47 天没动、无调度** · value 轴 **363 未证 / 29 已证（7.4%）** | **判据在，读数链路断**；⚠ **数一下 `event_type` 会得到「本人裁决 2 次」这个错误结论**；⚠ **「合格」有两个都对的口径**（legacy 3 条 vs 规范链 0 条）—— **差别不在数，在定义** |
@@ -56,7 +56,7 @@
    三段的共同点是：**不是「没有能力」，是「没人 / 没有调度让它非 0」**。
 2. **算力买了，但接线缺。**（**2026-10-23 订正**：原写「**没有派工端**」—— §5.28 查清
    **派工端早就在跑**，缺的是**目标与 bot 的身份**。）
-   §4.5 bot 池 4 台在听却**工单 0**、派工目标 **0 个 bot**、**worker token 缺口 3**、
+   §4.5 执行池 4 台在听却**工单 0**、派工目标 **0 个 bot**、**worker token 缺口 2**、
    **全工作区零个 `lb-task` 客户端**；§4.1 双网关**共用一把 key**；
    §4.4 能力表 5 处声明、**16 台只在一处出现**。
    ⇒ 这批资源**现在是纯成本**（bot 20 核 / 80 GiB load 0.00–0.16 ＋ 8 台云近零负载）。
@@ -137,7 +137,7 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 **所以：不要新建架构。** 你的分层（eCOS v6 的 5+4+1+1）、你的治理（GaC 门禁、SSOT watcher、三轴证据矩阵）、你的账本（3 年 bet × 三轴证据）**都是对的**，蓝图对愿景/代码分层的判定是 `VALID` / `SOUND`。**唯一要改的是：让它们跑起来，并且只让一条通道跑。**
 
 > **v2 的一个重要降本结论**：你担心的两件最贵的事，其实**比想象的便宜**——
-> ① **bot 池不用建**：`lb-task/0.1` 扩展（含 `data_class` 硬拒）**已经部署在 5 台 bot 上**，监听 `:8080`；VM101/102 也都在跑标准 `lb-task/0.1`，`/health` 200。**缺的只是一个派工端。**
+> ① **bot 池不用建**：`lb-task/0.1` 扩展（含 `data_class` 硬拒）**已经部署在 4 台 bot 上**（bot-05 是 PBS 宿主、不是 worker），监听 `:8080`；VM101/102 也都在跑标准 `lb-task/0.1`，`/health` 200。**缺的只是一个派工端。**
 > ② **统一召回不用建网关**：`MOS` 的 `routing.py` 已有 8 intent → backend 映射、RRF(k=60, limit=20)、2500 ms 预算。**缺的是接线与 data_class，不是新组件。**
 > 这两条把 W1 的执行面与记忆面从「建设」降级为「接线」，是本方案能压进三个波次的前提。
 
@@ -196,7 +196,7 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 
 | 事实 | 现状（副本数 / 分裂面） | 收口后 | 动作 |
 |---|---|---|---|
-| 资产与可达性 | `assets.json`（23 条，8 条 specs 空、7 条 `observed_at` 为 null、**全表超过 24 h TTL**）＋ `ROADMAP.md`（实测）＋ `ops_config.json`（采集清单）＋ home-agent `reports/`；**5 台 bot 已登记在 `ops_config.json` 的 `bots_fleet`（单位域只读采集清单）** —— 不是缺失；而 `assets.json` 的 `intel-mini-01..05` 是**家庭域待接入候选**，与 bot 池是否同一批设备**未确认** | **注册表 = 声明态**（`assets.json` 补 `observed_at`/specs）；**ROADMAP 只写完成度 + 引用注册表**（不再重复登记规格）；采集清单保持独立 | 补观测值 + 修引用方向（`assets.json` 曾把权威指回 ROADMAP，形成循环引用） |
+| 资产与可达性 | `assets.json`（23 条，8 条 specs 空、7 条 `observed_at` 为 null、**全表超过 24 h TTL**）＋ `ROADMAP.md`（实测）＋ `ops_config.json`（采集清单）＋ home-agent `reports/`；**4 台 bot 已登记在 `ops_config.json` 的 `bots_fleet`**（另 1 台 PBS 宿主在 `nodes`，`type: infra`） —— 不是缺失；而 `assets.json` 的 `intel-mini-01..05` 是**家庭域待接入候选**，与 bot 池是否同一批设备**未确认** | **注册表 = 声明态**（`assets.json` 补 `observed_at`/specs）；**ROADMAP 只写完成度 + 引用注册表**（不再重复登记规格）；采集清单保持独立 | 补观测值 + 修引用方向（`assets.json` 曾把权威指回 ROADMAP，形成循环引用） |
 | 端口 | `ports.json`（12）＋ `port-registry.yaml`（omostation 域内）＋ `services.yaml`（local-ops） | **不合并**；但 work-agent 的 `ports.json` 须补**重叠项消歧列**（8088/8000/9290/9222/4000 三处重叠） | 消歧表落地即可 |
 | 密钥 | `registry.yaml`（唯一权威）＋ 固化进 Markdown 的轮换清单（会静默过期）＋ dotfiles 明文 ＋ **`.secrets/bot-passwords.txt` 明文 5 台 bot 密码** ＋ **`AETHERFORGE_API_KEY` 双机共用且明文在 `magpie/providers.json`** ＋ **PVE API Token 已 401 失效** | **登记表唯一可写**；轮换清单**每次动态重算**（已有 `scripts/secret_rotation_checklist.py`），Markdown 只作快照并标注生成时间 | 快照加 `generated_at` ＋ 指纹校验；dotfiles/双机共用 key/PVE token 并入统一轮换清单 |
 | **模型网关与端点**（v2 新增） | aetherforge **×2**（mini + MBP，**同一把 key**，`OMLX_MODE` 分别 `legacy`/`shadow`）＋ magpie **×3**（mini/MBP/Studio `:3425`，且 mini 的 `studio-m5max` 指向 Studio 的 `:3425` ⇒ 嵌套两层）＋ oMLX **×3**（mini 全死）＋ LM Studio **×4** | **一个网关宿主 + 一把一机一 key**；magpie 单层（去掉 mini→Studio 嵌套）；oMLX 只保留活着的那套 | 定唯一网关宿主；**换 key**；解嵌套；清僵尸 pid |
@@ -292,7 +292,7 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 
 **八条关键判断**：
 
-1. **真正承载推理的只有 3 台 Mac + 1 台 Y7000P。** 80% 的算力是死的：bot 池 80 GiB/20 核 ＋ VM 20 GiB/10 核 ＋ 8 台云主机全空转。
+1. **真正承载推理的只有 3 台 Mac + 1 台 Y7000P。** 80% 的算力是死的：执行池 64 GiB/16 核（＋1 台 PBS 宿主 16 GiB/4 核，不算派工容量）＋ VM 20 GiB/10 核 ＋ 8 台云主机全空转。
 2. **GPU 算力几乎为零**：全网唯一独显 8 GB 4070，显存只用了 1.4 GB，其余全靠 Apple 统一内存。
 3. **瓶颈不是算力，是内存与调度**：mini 24 GiB 同时常驻 2 个 splash → swap 4.6 G、空闲 135 MiB；而 Studio 63 G/64 G 已用，CPU load 却只有 0.87。**「内存紧张」和「CPU 闲置」是同一个错配的两面。**
 4. **模型在磁盘上，不在内存里**：Ollama 4 模型 43 GB **0 加载**；Studio oMLX 43 模型目录 RSS 94 MB；mini oMLX 33 条声明端口只活 1 个。**「有模型」≠「模型在跑」。**
@@ -322,11 +322,11 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
   **派工端早就在跑**（`scripts/daily_jobs.sh`，MBP 上的 launchd
   `com.localbrain.daily-jobs.plist`，已入 `origin/main` commit `7c25b54`）。
   它缺的只是 **① 目标**（写死指向两台 PVE VM，**bot 0 个**）**与 ② bot 的身份**
-  （`.secrets/` 只有 2 个 worker token，**是 VM 的、不是 bot 的**；舰队 5 台 ⇒ **缺口 3**）。
+  （`.secrets/` 只有 2 个 worker token，**是 VM 的、不是 bot 的**；**执行池 4 台** ⇒ **缺口 2**）。
   ⚠ 同时订正收口动作：**不是「让 OMO Broker 去派工」**（那会撞「不新建 dispatcher」边界），
   **是「给现役派工端补目标与身份」** —— 这是一个**配置问题**，不是架构问题。
 
-- **在被端已就绪** `[已验证]`：5 台 bot（`192.168.77.21–25`）**全部**跑 `/opt/lb-worker/app.py`，监听 `0.0.0.0:8080`，实现标注 "Extended lb-task/0.1 Implementation"：`POST /jobs` + `GET /jobs/<id>` + **`data_class` 硬拒（`unit-restricted`/`home-private`）**。VM101/102 跑标准 `/opt/worker/app.py`（`PROTOCOL = "lb-task/0.1"`，`LEDGER=/tmp/jobs.jsonl`，同样有 `data_class` 白名单拒收），两侧 `/health` 均 **200 `{"ok":true}`**。
+- **在被端已就绪** `[已验证]`：**4 台 bot**（`192.168.77.21–24`）**全部**跑 `/opt/lb-worker/app.py`，监听 `0.0.0.0:8080`，实现标注 "Extended lb-task/0.1 Implementation"：`POST /jobs` + `GET /jobs/<id>` + **`data_class` 硬拒（`unit-restricted`/`home-private`）**。VM101/102 跑标准 `/opt/worker/app.py`（`PROTOCOL = "lb-task/0.1"`，`LEDGER=/tmp/jobs.jsonl`，同样有 `data_class` 白名单拒收），两侧 `/health` 均 **200 `{"ok":true}`**。
 - **但从未接过工**：`/opt/lb-worker/` 下**只有 `app.py` 一个文件，无 `jobs.jsonl`、无 ledger** ⇒ 零历史任务记录。`scripts/daily_jobs.sh` 的目标只有 `W101=http://192.168.77.11:8080` 与 `W102=http://192.168.77.12:8080` —— **bot 从未被派过工**。
   ⚠ **【§5.28 补充】** 实测 bot 的 `/metrics` 是 `rejected: 0` ⇒ **从未被 POST 过**
   （不是「发了被拒」）；且 `/metrics` **顶层多一个 `worker_id` 字段**（协议文档漂移）。
@@ -340,7 +340,7 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
   只是它不经过 Broker）。**正确形态：派工端保持 `daily_jobs.sh`（或抽成配置），
   由 OMO Broker **投递任务**给它**，而不是由 Broker 直接发 `lb-task`。**
   - ⚠ **接 bot 进目标清单有 5 个真实前置**（见 §5.28 ⑥）：造 bot token ＋ 配对、
-    bot-05 登录通道 ＋ bot-02/03/04 物理散热、`data_class` 边界、
+    bot-02/03/04 物理散热、`data_class` 边界、
     **目标是写死常量（加 bot 是改代码不是改配置）**、派工端必须落在 MBP。
   - ⚠ **派工端必须落在 MBP**：mini 直连 `192.168.77.0/24` **全失败**（ping 与 22 均不通），MBP 经 `en8` 全通。**这是结构性约束**，直接决定 Broker 与派工端的部署位置。
   - W1 里的用法：知识策展链的**重活**（解析/批处理/只读抽样）放 bot 池，**推理**放 Studio/Y7000P，**编排**在 mini 的 Broker，**派工**在 MBP。
@@ -3534,7 +3534,7 @@ PID 12527→96432 等数字。**本机复算（只读）逐项对不上**：
 > 而第 67 / 100 / 127 / 130 行仍写「**W0-7 阻塞**（需用户当次授权）」
 > ⇒ **同一份文件里两句话打架**，且都已在仓里 ⇒ **只能由执行方裁决**，不由本方案代裁。
 
-#### ⑤ 教训与推广规则
+#### ⑥ 教训与推广规则
 
 - 教训（**第四十三例**）：**「当前口径区」有五块，不是一块** —— §0.1 / §2·§6 / §9 接了机检，
   **§7 / §8 漏了**；而这两块恰好是「怎么确认这次和以往不同」与「不做什么」的落点。
@@ -3786,6 +3786,101 @@ PID 12527→96432 等数字。**本机复算（只读）逐项对不上**：
 - ⚠ **未新增任何文档 / ADR / 台账 / bet / 门禁 / 退出码**；
   只给**既有的** `--fail-on-plan-drift` 添了**第七段**。
 
+### 5.39 bot-05 定位订正：**它不是 worker，是 PBS 备份宿主** —— 且**保护闸会先杀它**（2026-10-23）
+
+§4.5 一直把 bot-05 当「5 台 bot 里掉线的那台」⇒ #16/#22/#32 都挂在它身上。
+⚠ 本轮**只读复算**（经 MBP，用 um870 key）把它的身份查实了 —— 结果比「掉线」严重得多。
+
+#### ① 只读实测（2026-10-23，经 MBP）
+
+| 对象 | `/opt/lb-worker/` | 监听 | 跑什么 | 判定 |
+|---|---|---|---|---|
+| `192.168.77.21`（bot-01） | **有** `app.py` | **`:8080`** | lb-task worker | **worker** |
+| `192.168.77.25`（bot-05） | **没有** | `:8007` ＋ `127.0.0.1:82` | **`proxmox-backup-api` / `proxmox-backup-proxy`**（runsv 托管） | **PBS 备份宿主** |
+
+⚠ `:8007` 是 **PBS** 的 API（**PVE 的 8006 没在听**）⇒ 它**只**是备份服务器。
+⚠ **本机实测**：ops engine **正在 MBP 上跑**（PID 69188，`scripts/ops_engine/main.py`），
+读的就是这份 `ops_config.json` ⇒ **保护闸是活的**（`dry_run: true` ⇒ 目前只演练不断电）。
+
+#### ② ⚠ 真正的缺陷不是「登记错」，是**「保护闸的牺牲顺序错」**
+
+`ops_engine/main.py` 的绝对上限保护闸按 `CRITICALITY_RANK` 排序关机：
+
+```
+旧：{'bot': 0, 'vm': 1, 'host': 2}        # bot 先死、宿主最后
+```
+
+⚠ **bot-05 登记的是 `type: bot`** ⇒ 过温时它**排第一** ⇒ **备份服务器比执行池先死**；
+而真正的 PVE 宿主（`.10`）反而受优待（先卸 VM、再复测）。
+⚠ 方案自己写着「**存储是全局最脆弱环节**」「**无任何异地副本**」⇒ **最不该先死的就是它**。
+⚠ 而 `type: host` 也不对 —— `host` 的关机分支会**先卸掉全部 VM 节点**（`.11`/`.12`，在 PVE 宿主上）
+⇒ 那台 PBS 机上**没有 VM**，用它会把**别的宿主上的 VM 牵连进来**。
+
+⇒ **缺的是第三种机器类型**：「长期运行的基础设施服务机」。
+
+#### ③ 改了什么（**登记 + 保护参数 + 一条排序**）
+
+| 位置 | 改动 |
+|---|---|
+| `ops_config.json` | bot-05 **从 `bots_fleet` 移出**（执行池 **5 → 4** 台）→ 进 `nodes`，`type: infra`、`role: pbs`（**仍在监控覆盖内**：健康＋温度照常） |
+| `ops_config.json` | `thermal.thresholds.infra` = {warning 80, critical 90} ＋ `thermal.absolute.shutdown_c.infra` = 93（**同物理等级**：它也是 2011 mini） |
+| `ops_engine/main.py` | `CRITICALITY_RANK` ＝ `{'bot': 0, 'vm': 1, 'host': 2, 'infra': 3}` ⇒ **备份存储最后才动**（它守着唯一一份备份） |
+| `compute_capability_probe.py` | **两视图分开**：**执行池**（`type == 'bot'`，＝ 可派工容量）／**认识的机器**（`nodes` ＋ `bots_fleet`）⇒ 否则被移出执行池的机器会变成「别处没人知道它」的**假差集** |
+
+⚠ **§0.1 / §7 / §9 / §10 / §11 的「5 台」逐处订正**为「**执行池 4 台**（另 1 台 PBS 宿主）」；
+⚠ 方案里那处**假的 `[已验证]`**（§4.5「5 台 bot **全部**跑 `/opt/lb-worker/app.py`」）
+——它与 §5.35 的实测**自相矛盾** —— **已订正**。
+
+⚠ **改动生效还差一步（运行时动作，备好命令、等点头）**：ops engine **在启动时**才读配置
+⇒ 登记改完**必须重启它**才生效。MBP 上它由 launchd 托管 ⇒
+`launchctl kickstart -k gui/$(id -u)/com.localbrain.ops-engine`（自动拉起；`dry_run: true`
+⇒ 期间**不会真断电**）。⚠ **当前不急**：`dry_run: true` ⇒ 那个「备份服务器先死」的隐患
+**目前只是潜在的**，要等有人把 dry_run 关掉才会变真。
+
+#### ④ 顺带修掉探针的**测法问题**：machine-id 的 SSH 通道**没断**，是**用错了 key**
+
+⚠ `bot_dispatch_probe` 读 machine-id 时 `ssh root@<ip>` **不指定 key** ⇒ ssh 拿**默认 key**
+⇒ `Permission denied (publickey,password)` ⇒ 探针报「通道断」，方案与 USER-ACTIONS #16/#22
+都据此写了「**登录通道断了**」。
+
+⇒ **实测**：单位实验网用的是 **`~/.ssh/id_ed25519_um870`**（**仅存 MBP**）⇒
+**5 台 machine-id 全部 READ**（`.21` `8fab20ec…`、`.22` `99bb80bb…`、`.23` `f0bdb31f…`、
+`.24` `e3881f39…`、`.25` `da1a4197…`）⇒ **逐机身份对账从此可做实**
+（⚠ 声明侧 CSV **就在本仓**：`local-brain-agent-handoff-v4/docs/04-ASSET-INVENTORY.csv`）。
+
+| 位置 | 改动 |
+|---|---|
+| `bot_dispatch_probe.py` | 新增 `--identity`（默认 `~/.ssh/id_ed25519_um870`）⇒ **文件不存在就不加 `-i`**（不因本机没这个 key 而报错）；`audit()` 把 identity **透传**到 machine-id 探测 |
+| 探针文档 | 「通道目前是断的」「SSH 通道断」等旧说法**已删**（它们是**测法问题**，不是事实） |
+
+⚠ **在 MBP 上端到端复跑（只读）**：修正后的探针 → **5 台 machine-id 全部 READ**、
+**声明冲突 0 台** ⇒ 「逐机身份」这一层**从「核不到」变成「核到了且一致」**。
+
+#### ⑤ 守卫不是注释：合同测试 **+20** 项 ＋ 变异 **13/13** 全部被抓住
+
+新增判据（`tests/test_ops_engine.py` ＋ `tests/test_compute_capability_probe.py`）：
+
+- **每种 `type` 必须同时有 `thermal.thresholds` 与 `thermal.absolute.shutdown_c`**
+  ⇒ 缺一个 ⇒ 该类型在保护闸里**不设防**（`limits.get(type)` 为 None ⇒ **直接跳过 ⇒ 永不关机**）。
+- **`CRITICALITY_RANK` 必须覆盖全部 `type`** ⇒ 否则「谁先断电」不可预期。
+- **`infra` 必须排在 `host` 之后**（备份存储最后才动）。
+- **`infra` 的过温处理不得牵连别的宿主上的 VM**（`host` 才会先卸 VM）。
+- **`bots_fleet` 只能是 `type: bot`；同一台机器不得同时在 `nodes` 与 `bots_fleet`**；
+  **同一张表里不得登记两次**（⇒ 舰队台数与探针次数都会多算）。
+- **machine-id 探测必须带对 identity**；identity 文件不存在时**不加 `-i`**（不因本机没这个 key 而报错）。
+- **「执行池」与「认识的机器」是两视图** ⇒ 被移出执行池的机器不产生假差集。
+
+#### ⑤ 教训与推广规则
+
+- 推广规则**第四十五版**：**一台机器的「身份」不是登记字段，是它的实物职责** ——
+  登记成什么，决定了**它在故障时被谁牺牲**（本例：备份服务器被登记成可丢弃的执行池）。
+- 推广规则**第四十六版**：**保护机制要有「覆盖完整性」判据** ——
+  新增一种机器类型时，**必须同时补上它的阈值与排序**，否则它在保护闸里**静默不设防**。
+- 推广规则**第四十七版**：**「谁的容量」与「谁认识它」是两个视图** ——
+  拿容量视图当认知视图，会凭空造出**假差集**（本轮实测造出来过一次，已堵）。
+- ⚠ **未新增任何文档 / ADR / 台账 / bet / 门禁 / 退出码**；
+  只改了**一份登记**＋**一条排序**＋**一个探针的两视图**。
+
 ## 6. 只开 5 个 bet（蓝图的防复发条款）
 
 > 「只开能对上日历验收问题的项，总数仍宜 ≤ 5。」以下 5 个直接对应 A1–A4 与 §5。
@@ -3837,12 +3932,12 @@ PID 12527→96432 等数字。**本机复算（只读）逐项对不上**：
 | **规划层：日历 / 三个读数 / 入口**（v2.7 新增） | — | **日历 = 蓝图里一张 markdown 表**（蓝图自标 `DESYNCED`）· 今天在 **Y1Q1** · A1 重同步 **NOT_RESYNCED**（台账把日历还没到的 **Y1Q2/Y1Q3/Y1Q4 = 355 条**记成 done）· **三个读数只有一个是活的**（`ONE_LIVE_TWO_STATIC`：活 1 / 静态 2）· 台账 **544/534** vs 快照 **441/438**（矛盾）· **台账机读出口 `list --json` 必崩**（364 条 `done_at` 是 date）· 入口页停更 **31 天**，根因两层：**写的是别的文件** ＋ **cron 解释器 3.9.6 < 需要 3.11** | `planning_probe`（**§5.26**） | ⚠ **日历表自带「唯一验收问题」列，而三个读数没有一个在回答它** —— 规划层缺的不是「再收一个数」，是「让读数回答日历问的那个问题」；⚠ **日历还没到的窗口被记成 done**（蓝图 §2.2「时间作弊」）；⚠ **日志 mtime / 日志在不在都不是「cron 死没死」的判据**（第二十二版） |
 | **单位域条目进个人索引数** | ↓ | **20.5 GB / 19,679 文件**（`@工作文档` 及其嵌套子域，去重后） | `memory_layer_probe`（§5.1） | 目标 0（对应第 6 条不变量） |
 | **bot 池工单数 / 回执率** | ↑ | **0（实测真的是 0**，4 台在听）＋ 派工目标里 **0 个 bot** ＋ 接线 `POOL_LEVEL_ONLY` | `bot_dispatch_probe`（§5.14） | 协议已部署，看的是有没有真活 |
-| **派工链：协议客户端 / 身份覆盖**（v2.8 新增） | — | **协议客户端 = 0**（扫 9,999 个代码文件，**零个**讲 `lb-task`）＋ **`dispatcher.py` 讲的是 compute_mesh，不是同一个协议** ｜ **身份 = `PAIRED`**（派工端要的 2 个 worker token 都在）**但舰队 5 台 ⇒ 缺口 3**（且那 2 个是 VM 的、**bot 一个都没有**） ｜ 派工端**存在**（`daily_jobs.sh`，MBP launchd）**但目标是写死常量 ⇒ bot 0 个** ｜ `data_class` 协议层拒收 `unit-restricted`/`home-private` | `bot_dispatch_probe`（**§5.28**） | ⚠ **§4.5「缺的只是派工端」已订正** —— 派工端早就在跑，缺的是**目标与 bot 的身份**；⚠ **接 bot 有 5 个真实前置**（token 配对 / bot-05 登录 ＋ 散热 / `data_class` 边界 / 目标写死 / 派工端必须在 MBP）；⚠ **「找到了派工器代码」≠「派工端可用」**（第二十六版） |
+| **派工链：协议客户端 / 身份覆盖**（v2.8 新增） | — | **协议客户端 = 0**（扫 9,999 个代码文件，**零个**讲 `lb-task`）＋ **`dispatcher.py` 讲的是 compute_mesh，不是同一个协议** ｜ **身份 = `PAIRED`**（派工端要的 2 个 worker token 都在）**但执行池 4 台 ⇒ 缺口 2**（且那 2 个是 VM 的、**bot 一个都没有**） ｜ 派工端**存在**（`daily_jobs.sh`，MBP launchd）**但目标是写死常量 ⇒ bot 0 个** ｜ `data_class` 协议层拒收 `unit-restricted`/`home-private` | `bot_dispatch_probe`（**§5.28**） | ⚠ **§4.5「缺的只是派工端」已订正** —— 派工端早就在跑，缺的是**目标与 bot 的身份**；⚠ **接 bot 的真实前置**（token 配对 / 散热 / `data_class` 边界 / 目标写死 / 派工端必须在 MBP）；⚠ **「找到了派工器代码」≠「派工端可用」**（第二十六版） |
 | **每日闭环红任务数** | ↓ | 2（fx / weather failed） | 上轮实测 | 日常闭环当前是红的（根因＝PVE 防火墙，#14） |
 | **重算成本** | ↓ | **13 个探针全量 ≈ 24.4 秒/轮**（三轮中位数；memory_layer ＋ curation_candidates ＋ goal_vision ＋ bot_dispatch ＋ card_records ＋ channel ＋ 其余 < 0.3）；**加 fleet 形态**（SSH 到 MBP 实测）**≈ 28 秒** | 本轮计时 | 每个读数每周重算需多少分钟/多少 token —— **不是「未知」了** |
 | **总览页与明细的同步度**（v2.9 新增） | — | **0 处落后** —— §0.1 **十角度齐备** · **每行追得到自己的 §5.x** · 探针数 **13** 对得上 （**本波之前：8 处探针数声明过期 ＋ 6 行追不到出处 ＋ 3 处判定已被推翻**） | `plan_coverage_probe` 的「§0.1 一页底片」段（**§5.29**） | ⚠ **总览页与明细页会以不同速度腐** —— 明细每波留痕、总览没人回头看 ⇒ 落后三波而**全程无信号**；⚠ **§5.x 是过程记录，不算漂移**（否则历史会被追着改） |
 | **家庭域接线度**（v2.10 新增） | ↑ | **0 / 3** —— 版本控制 ❌（`home-agent` **不是 git 仓**）· 调度 ❌（本机 **0 条**）· 设备 ❌（HA 盒子离线，**对照组通 ⇒ 真的离线**）｜✅ **知识面是干净的**：7 实例 / 13 边 / 14 facts / 3 模型 / **零老化**（声明与实物逐项对上）｜⚠ `_knowledge` **8.2 GB / 2,923 文件**（占家庭域 99.5%），近 30 天动过 **10** 个 ｜ ⚠ **恢复点是单点**：上次备份 10-14、**下次计划 10-21 已过期**，唯一副本加密后**只在本机** | `home_domain_probe`（**§5.30**） | ⚠ **不是「坏了」，是「卡住 ＋ 单点 ＋ 没人看」**；⚠ **家庭域是否纳入本轮建设**是口径裁决（#34）—— 探针**本轮不接门禁** |
-| **闲置算力** | ↓ | bot **20 核 / 80 GiB，load 0.00–0.16，工单 0** ＋ VM 20 GiB ＋ 云 8 台近零负载（`gcp` 仍 `CONNECT_TIMEOUT`） | `bot_dispatch_probe` ＋ `compute_capability_probe` | 有工单流才算在用 |
+| **闲置算力** | ↓ | 执行池 **16 核 / 64 GiB，load 0.00–0.16，工单 0** ＋ VM 20 GiB ＋ 云 8 台近零负载（`gcp` 仍 `CONNECT_TIMEOUT`） | `bot_dispatch_probe` ＋ `compute_capability_probe` | 有工单流才算在用 |
 | **决策通道数** | ↓ | 38 + 5 + 9 + 4 CLI agent + 2 网关 + 3 magpie | 上轮实测 | A2 的收敛清单 |
 | **北极星声明一致性**（v2.4 新增） | — | **6 处声明处一致，0 漂移**（`2027-12-31` / `12 周` / `3 条`） | `goal_vision_probe`（§5.17） | **愿景本身没问题**；问题全在读数链路 |
 | **价值轴达成率**（v2.4 新增） | ↑ | **7.4%**（`NOT_PROVEN` 363 / `ACCEPTED` 29，共 392 个有 value 轴的 bet）；工程轴 **383 VERIFIED**、运行轴 **383 PROVEN** | `goal_vision_probe`（**§5.17** ＋ **§5.18**；本轮实测 `value_axis = {ACCEPTED 29, NOT_PROVEN 363}` · `value_accepted_ratio = 0.074`） | **只有价值轴红** —— 工程完成 ≠ 价值达成 |
@@ -3907,8 +4002,8 @@ PID 12527→96432 等数字。**本机复算（只读）逐项对不上**：
      `/opt/lb-worker/app.py` 配对 —— 而**目标是写死常量 ⇒ 加 bot 是改代码不是改配置**）。
      ✅ **口径已落定（§5.33）**：**派工端保持现役形态**，加 bot ＝ 改 `daily_jobs.sh` 的目标常量，
      **不是新建 dispatcher**（§8 不动）—— 与 **#35（A2 只澄清不翻案）** 一致。
-     ⚠ **#16（bot-05 掉线原因待查）属于这一格**：§5.28 实测 **bot-05 worker 未监听 ＋ 登录通道断**
-     （`Permission denied (publickey,password)`）⇒ 它是 **#22 的前置之一**，已按 #36 的口径提到本页。
+     ⚠ **#16（bot-05 掉线原因待查）已结案（§5.39）**：bot-05 **实测是 PBS 宿主**（跑 `proxmox-backup-api`/`proxmox-backup-proxy`、监听 **:8007**、**无 `/opt/lb-worker/`**）
+     ⇒ 它**从来不是 worker**，**已从执行池移出**（登记为 `type: infra`）⇒ **不是这一格的前置**。
    - **③ 修读数链，不是加读数**（仪表对齐 `event_log` ＋ 补快照调度 ＋ 台账标采样主机 ＋ agent cell 读数恢复新鲜）
      → **B1 + B3** ＋ **#17 / #24** ＋ **W0-5 窗口**。
      ⚠ **§5.6 早就指出这一格少了一块**：**蒸馏链无调度**（crontab 35 条里 0 条跑它，
@@ -4052,7 +4147,7 @@ v0 同步、**只有 `succeeded` 才算通过**、`FAILED_TASKS=$FAIL` ⇒ exit 
 **全工作区零个 `lb-task` 客户端**（扫 **9,999** 个代码文件、零命中）——
 找到的 `dispatcher.py` 讲的是 **compute_mesh**、**无 daemon 在跑**，
 **与 `lb-task` 不是同一个协议**；
-**身份：派工端要的 2 个 worker token 都在（`PAIRED`）**，但**舰队 5 台 ⇒ 缺口 3**，
+**身份：派工端要的 2 个 worker token 都在（`PAIRED`）**，但**执行池 4 台 ⇒ 缺口 2**，
 且**那 2 个是 VM 的、bot 一台都没有**；
 **`data_class` 协议层拒收 `unit-restricted` / `home-private`** ⇒ bot 池实际只能接 `public`。
 
@@ -4064,6 +4159,7 @@ v0 同步、**只有 `succeeded` 才算通过**、`FAILED_TASKS=$FAIL` ⇒ exit 
 
 | 结论 | 出处 |
 |---|---|
+| **bot-05 是 PBS 备份宿主、不是 worker**（2026-10-23 只读实测） | 经 MBP 的 um870 key ⇒ bot-05：`/opt/lb-worker/` **不存在**、监听 **`:8007`**、跑 **`proxmox-backup-api`/`proxmox-backup-proxy`**；bot-01 对照：`/opt/lb-worker/app.py` ＋ **`:8080`**（§5.39 ①） |
 | 门禁 8 红 / 0 cell / EMPTY lifecycle / 3-11 通过 | `~/Workspace/runtime/dashboard/agent-brief.json` → `health` |
 | 目标覆盖 10 项、`BUSINESS_VALUE=NOT_PROVEN` | 同上 → `objective_coverage` |
 | bet 台账实时口径 544/534 | `bin/plan/bet-ledger.py status` |
@@ -4149,7 +4245,7 @@ v0 同步、**只有 `succeeded` 才算通过**、`FAILED_TASKS=$FAIL` ⇒ exit 
 | **现役派工端存在**（§5.28） | `scripts/daily_jobs.sh`（**已入 `origin/main`**，commit `7c25b54`）＋ MBP 的 launchd `com.localbrain.daily-jobs.plist`；`curl -X POST "$1/jobs" -H "X-Token: $2"`、payload `data_class:"public"`、v0 同步、**只有 `succeeded` 才算通过**、`FAILED_TASKS=$FAIL` ⇒ exit 1 |
 | **全工作区零个 `lb-task` 客户端**（§5.28） | 扫 `~/Workspace` 下 `projects/ packages/ bin/ scripts/` 的 `.py/.sh/.js/.ts` ⇒ **9,999 个代码文件、零个命中**；`find_protocol_client` 段（**`.md` 不算客户端** ⇒ 协议文档存在 ≠ 实现存在） |
 | **找到的 `dispatcher.py` 不是同一个协议**（§5.28） | `~/Workspace/projects/aetherforge/packages/mesh/src/compute_mesh/worker/dispatcher.py` ＋ agora 副本 ⇒ 讲 **compute_mesh provider**、**无 daemon 在跑**；bot 池讲 `lb-task/0.1` |
-| **身份覆盖：派工端要的配齐了，bot 一台都没有**（§5.28） | `.secrets/` 只数**文件名与存在性**：`worker-token-101` / `worker-token-102`（**是 VM 的**）；派工端要的**正是这 2 个** ⇒ `PAIRED`；**舰队 5 台 ⇒ 缺口 3**（`scripts/ops_engine/config/ops_config.json` 的 `bots_fleet`） |
+| **身份覆盖：派工端要的配齐了，bot 一台都没有**（§5.28） | `.secrets/` 只数**文件名与存在性**：`worker-token-101` / `worker-token-102`（**是 VM 的**）；派工端要的**正是这 2 个** ⇒ `PAIRED`；**执行池 4 台 ⇒ 缺口 2**（`scripts/ops_engine/config/ops_config.json` 的 `bots_fleet`） |
 | **bot 的 `/metrics` 比协议文档多一个字段**（§5.28） | 实测 `{"worker_id":"bot-01","metrics":{…,"rejected":0,"by_cmd":{}}}` vs `docs/TASK-PROTOCOL.md` 的 `{total,succeeded,failed,rejected,by_cmd}`；⚠ `rejected:0` ⇒ **从未被 POST 过**（不是「发了被拒」） |
 | **家庭域接线三读数**（§5.30） | `home_domain_probe`（`--mode offline`）：仓**不在版本控制下**（70 文件 / 2.8 MB，**零版本历史**）· 报告 **30 份、最新 8.3 天前**（2026-10-14 22:01）· **0 条**家庭域调度（crontab ＋ launchd 用户级 ＋ 系统级）· `_knowledge` **2,923 文件 / 8.2 GB（99.5%）**、近 30 天动 **10** 个（全域 35 个）|
 | **HA 地址一致性 + 设备可达性**（§5.30） | 地址从 `ha_health.py` 的 `HA_ORIGIN` **源码推导** ＝ `192.168.31.5`；**提到该端口的行里 24 处都是它** ⇒ `ALIGNED`（**不是文档漂移**）；设备探测**绕过本机代理**（`curl --noproxy '*'` 等价）⇒ 不通；**对照组**（网关 `192.168.31.1` ＋ NAS `192.168.31.180`，从 `reports/HOME-INVENTORY-20261020.md` **标记为在线的行**推导）**80 口都通** ⇒ **`DEVICE_OFFLINE`**（**真的离线，不是「读不到」**）|

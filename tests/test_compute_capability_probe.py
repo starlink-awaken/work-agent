@@ -161,11 +161,13 @@ class Fixture(unittest.TestCase):
         }
         self.write('config/assets.json', json.dumps(data, ensure_ascii=False))
 
-    def write_pool(self):
+    def write_pool(self, extra=None, nodes=None):
         bots = [{'ip': '192.168.77.%d' % (20 + i), 'hostname': 'bot-%02d' % i,
                  'type': 'bot', 'role': 'idle'} for i in range(1, 6)]
+        bots += list(extra or [])
         self.write('scripts/ops_engine/config/ops_config.json',
-                   json.dumps({'bots_fleet': bots}, ensure_ascii=False))
+                   json.dumps({'bots_fleet': bots, 'nodes': list(nodes or [])},
+                              ensure_ascii=False))
 
     def audit(self, **kw):
         kw.setdefault('root', str(self.repo))
@@ -361,6 +363,40 @@ class TestIdentityAndCoverage(Fixture):
         rc, _o, err = self.run_cli(['--fail-on-coverage-gap'])
         self.assertEqual(rc, 4)
         self.assertIn('覆盖差集', err)
+
+    def test_pool_capacity_counts_only_worker_type(self):
+        """⚠ **执行池**＝ `type == 'bot'` 的那些 ⇒ 基础设施机不占派工容量。"""
+        self.write_pool(extra=[{'ip': '192.168.77.25', 'hostname': 'pbs-05',
+                                'type': 'infra', 'role': 'pbs'}])
+        pool = PROBE.load_authorized_pool(str(self.repo))
+        self.assertEqual(pool['count'], 5)
+        self.assertNotIn('pbs-05', [b.get('hostname') for b in pool['bots']])
+
+    def test_pool_known_covers_nodes_and_fleet(self):
+        """⚠ 「这份权威文件认识的机器」＝ `nodes` ＋ `bots_fleet`（两视图分开）。"""
+        self.write_pool(nodes=[{'ip': '192.168.77.25', 'hostname': 'pbs-05',
+                                'type': 'infra', 'role': 'pbs'}])
+        pool = PROBE.load_authorized_pool(str(self.repo))
+        names = [b.get('hostname') for b in pool['known']]
+        self.assertIn('pbs-05', names)
+        self.assertIn('bot-01', names)
+
+    def test_a_machine_moved_out_of_the_fleet_is_not_a_false_gap(self):
+        """⚠ 机器被移出**执行池**（成了基础设施机）⇒ **不能**因此变成
+        「别处没人知道它」的假差集 —— 权威文件仍然认识它。"""
+        extra_asset = {'asset_id': 'pbs-05', 'kind': 'physical',
+                       'domain': 'work_lab', 'ssh_alias': None,
+                       'reachability': 'UNKNOWN',
+                       'collection_policy': 'skip_pending_authorization',
+                       'allowed_actions': [], 'observed_specs': {},
+                       'observed_at': None, 'control': 'UNKNOWN',
+                       'billing': 'UNKNOWN', 'backup': 'UNKNOWN'}
+        self.write_assets(assets=list(ASSETS) + [extra_asset])
+        self.write_pool(nodes=[{'ip': '192.168.77.25', 'hostname': 'pbs-05',
+                                'type': 'infra', 'role': 'pbs'}])
+        data = self.audit()
+        gaps = data['coverage_gaps']['work-agent_assets']['only_here']
+        self.assertNotIn('pbs-05', gaps)
 
     def test_normalise_strips_prefix_and_domain(self):
         self.assertEqual(PROBE.normalise('engine-omlx-local'),

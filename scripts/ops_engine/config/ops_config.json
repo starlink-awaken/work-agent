@@ -45,14 +45,25 @@
             "ssh_user": "root",
             "key_path": "~/.ssh/id_ed25519_um870",
             "notes": "浏览器自动化节点"
+        },
+        {
+            "ip": "192.168.77.25",
+            "hostname": "bot-05",
+            "type": "infra",
+            "role": "pbs",
+            "os_version": "Debian 13",
+            "cpu_cores": 4,
+            "memory_gb": 16,
+            "ssh_user": "root",
+            "key_path": "~/.ssh/id_ed25519_um870",
+            "notes": "Proxmox Backup Server 宿主（跑 proxmox-backup-api / proxmox-backup-proxy，监听 :8007）；**不是 worker** —— 2026-10-23 经 MBP 只读实测：/opt/lb-worker/ 不存在、无 :8080"
         }
     ],
     "bots_fleet": [
         {"ip": "192.168.77.21", "hostname": "bot-01", "type": "bot", "role": "idle", "cpu_cores": 4, "memory_gb": 16, "os_version": "Debian 13"},
         {"ip": "192.168.77.22", "hostname": "bot-02", "type": "bot", "role": "idle", "cpu_cores": 4, "memory_gb": 16, "os_version": "Debian 13"},
         {"ip": "192.168.77.23", "hostname": "bot-03", "type": "bot", "role": "idle", "cpu_cores": 4, "memory_gb": 16, "os_version": "Debian 13"},
-        {"ip": "192.168.77.24", "hostname": "bot-04", "type": "bot", "role": "idle", "cpu_cores": 4, "memory_gb": 16, "os_version": "Debian 13"},
-        {"ip": "192.168.77.25", "hostname": "bot-05", "type": "bot", "role": "idle", "cpu_cores": 4, "memory_gb": 16, "os_version": "Debian 13"}
+        {"ip": "192.168.77.24", "hostname": "bot-04", "type": "bot", "role": "idle", "cpu_cores": 4, "memory_gb": 16, "os_version": "Debian 13"}
     ],
     "monitoring_thresholds": {
         "ping_timeout_ms": 1000,
@@ -70,11 +81,12 @@
         "thresholds": {
             "host": {"warning": 85, "critical": 95},
             "vm": {"warning": 80, "critical": 90},
-            "bot": {"warning": 80, "critical": 90}
+            "bot": {"warning": 80, "critical": 90},
+            "infra": {"warning": 80, "critical": 90}
         },
         "absolute": {
             "enabled": true,
-            "shutdown_c": {"host": 98, "vm": 93, "bot": 93},
+            "shutdown_c": {"host": 98, "vm": 93, "bot": 93, "infra": 93},
             "sensor_sanity_max_c": 125,
             "host_recheck_wait_sec": 20,
             "dry_run": true

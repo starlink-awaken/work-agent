@@ -215,17 +215,28 @@ def load_authorized_pool(root, rel=OPS_CONFIG):
     它与 `assets.json` 的 `intel-mini-0N` 是**编号对应但逐机无线**的两套叫法
     （§5.14 实测：连线强度只有**池级**）⇒ 探针把两处都列出来，
     让「一台机器两个名字」这件事**看得见**。
+
+    ⚠ **两视图分开**（§5.39）：
+      * `bots` / `count` ＝ **执行池**（`type == 'bot'`）⇒ 这是**可派工容量**；
+      * `known` ＝ 这份权威文件**认识的全部机器**（`nodes` ＋ `bots_fleet`）
+        ⇒ 这是「**哪几处声明认识这台机器**」。
+    ⚠ 两者必须分开：只拿执行池当「认识的机器」⇒ 一台**被移出执行池**的机器
+      （如 bot-05：PBS 宿主）会凭空变成「别处没人知道它」的**假差集**。
     """
     text = _read(os.path.join(root, rel))
     if text is None:
-        return {'state': 'UNREADABLE', 'source': rel, 'bots': [], 'count': None}
+        return {'state': 'UNREADABLE', 'source': rel, 'bots': [], 'known': [],
+                'count': None}
     try:
         data = json.loads(text)
     except ValueError as exc:
         return {'state': 'READ_ERROR', 'error': str(exc), 'source': rel,
-                'bots': [], 'count': None}
-    bots = data.get('bots_fleet') or []
-    return {'state': 'READ', 'source': rel, 'bots': bots, 'count': len(bots)}
+                'bots': [], 'known': [], 'count': None}
+    bots = [b for b in (data.get('bots_fleet') or [])
+            if (b.get('type') or 'bot') == 'bot']
+    known = list(data.get('nodes') or []) + list(data.get('bots_fleet') or [])
+    return {'state': 'READ', 'source': rel, 'bots': bots,
+            'known': known, 'count': len(bots)}
 
 
 # ── 声明处 ②③：omostation / local-ops（YAML，多文档） ───────────────
@@ -501,8 +512,8 @@ def audit(root, probe_usability_flag=False, timeout=8,
          'names': list((lo_services.get('nodes') or {}).keys())},
         {'key': 'omlxcd_backends',
          'names': [b.get('node_id') for b in omlxc.get('backends') or []]},
-        {'key': 'ops_config_bots',
-         'names': [b.get('hostname') for b in pool.get('bots') or []]},
+        {'key': 'ops_config',
+         'names': [b.get('hostname') for b in pool.get('known') or []]},
     ])
     identity = identity_matrix(names)
     gaps = coverage_gaps(names)
