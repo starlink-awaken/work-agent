@@ -1,5 +1,23 @@
 # 本轮状态
 
+## 2026-10-22（15:30 CST · Ops Engine v0.3 温度监控接入）
+
+- 用户授权接入：温度采集已进巡检周期、落 `thermal_history`、进快照与 SwiftBar 菜单栏（`🌡75.0°C`，≥80°C 换 🔥）。
+  实测散热维护后全舰队最高温 75.0°C（bot-02），周期 3s→7.7s，服务已重启并由服务自身产出带温度快照。
+- **过温/空闲休眠策略已实现但门闸关闭**：`on_critical=notify`（`sleep` 未启用）、`idle_sleep_enabled=false`。
+  原因：bot 池当前无派工器，「无任务」恒成立 → 自动休眠等于整池睡死；且 WoL 魔术包唤醒未实测
+  （网卡 `wakeup=enabled` 已核、ethtool 未装）。已交付 `bot_sleep.sh` / `bot_wake.sh` 手工能力，
+  「睡一台、醒一台」验证通过后才允许切 `sleep`。未挂起任何节点。
+- 验证：39/39 引擎合同测试、6/6 合规测试、`project_check` 全绿；版本 0.2.0→0.3.0，README 补温度章节。
+- 追加「物理绝对上限」硬件安全闸：bot/vm 93°C、host 98°C 触发 → 本机弹通知 + 逐步关机
+  （bot→vm→宿主；宿主先关 VM 卸载负载再复测）。三重防误杀（异常读数判传感器故障、关机前复测、dry_run）。
+  **当前 `dry_run=true`，不会真关机**；转实战需改 `thermal.absolute.dry_run=false`。单测 12/12。
+  明细见 `tasks/PROGRESS.md` 同时间条目。
+- P0/P1 收尾：bot-05 掉线 9h 定性为二层无响应（用户手动重启恢复，根因待定）；用户决定暂不配 Bark（接受在场保护）。
+  新增掉线翻转告警（`node_offline`/`node_recovered`，真机验证）与日志时间戳；全量 169/169。P2（引擎迁离 MBP、校准 93°C）待用户决策。
+- P2 落定：引擎留 MBP（AC `sleep` 已为 0；合盖仍睡眠，彻底禁睡需用户 `sudo pmset -c disablesleep 1`，未代跑）；
+  不迁 PVE（会失去 osascript 唯一通知通道且需私钥落 PVE）。阈值维持经验值 93/98。
+
 ## 2026-10-22（08:40 CST · 记忆体系密钥暴露面：复核 + 修四个静默零 + 台账订正）
 
 - **复核结论（已校正）**：mcode 自身活体面已清零（`v2/sessions` Tier1=0/Tier2=0；`v2/sqlite` Tier1=0），

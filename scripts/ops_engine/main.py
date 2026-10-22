@@ -15,11 +15,14 @@ import sys
 import time
 import json
 import argparse
+import subprocess
 from datetime import datetime
 from db.models import OpsDatabase
 from collectors.health_check import HealthChecker
 from collectors.resource_monitor import ResourceMonitor
+from collectors.temp_sensor import thermal_collector
 from alerts.bark_push import check_and_send_alert
+from alerts.thermal_alert import ThermalAlertManager
 
 
 class LocalBrainOpsEngine:
@@ -40,6 +43,9 @@ class LocalBrainOpsEngine:
 
         self.health_checker = HealthChecker()
         self.resource_monitor = ResourceMonitor()
+        self.thermal_collector = thermal_collector
+        self.thermal_manager = ThermalAlertManager(engine=self)
+        self.thermal_cfg = self.config.get('thermal', {})
 
         print(f"[Engine] Initialized. state_dir={self.state_dir}", flush=True)
 
@@ -63,6 +69,8 @@ class LocalBrainOpsEngine:
             all_nodes.append(b)
 
         online_count = 0
+        # 记录上一周期的在线态，用于检测「掉线/恢复」翻转（掉线必须告警，不能静默）
+        prev_online = self.db_engine.get_online_states()
 
         for node in all_nodes:
             ip = node.get('ip')
@@ -73,6 +81,9 @@ class LocalBrainOpsEngine:
                 status_data = self.health_checker.check_node(ip)
                 is_online = bool(status_data.get('ping_ok')) and bool(status_data.get('ssh_port_open'))
                 node.update({'is_online': is_online})
+                was_online = prev_online.get(ip)
+                if was_online is not None and was_online != is_online:
+                    self._node_transition_alert(node, ip, was_online, is_online)
                 if is_online:
                     online_count += 1
 
@@ -95,16 +106,45 @@ class LocalBrainOpsEngine:
             if m.get('disk_total_gb') is not None:
                 self.db_engine.update_node_capacity(ip, m['disk_total_gb'])
 
+        # 温度采集（仅在线节点；VM 无 hwmon 传感器时返回空属正常）
+        thermal_snapshot = {}
+        if self.thermal_cfg.get('enabled', True):
+            online_nodes = [n for n in all_nodes if n.get('is_online')]
+            thermal_snapshot = self.thermal_collector.collect_all_nodes(online_nodes)
+            thresholds = self.thermal_cfg.get('thresholds', {})
+            type_by_ip = {n['ip']: n.get('type') for n in online_nodes}
+            for node in online_nodes:
+                th = thresholds.get(node.get('type'), {})
+                if th:
+                    self.thermal_manager.set_threshold(node['ip'], th['warning'], th['critical'])
+            for ip, sensors in thermal_snapshot.items():
+                node_th = thresholds.get(type_by_ip.get(ip), {})
+                for sensor, value in sensors.items():
+                    severity, _ = self.thermal_manager.check_temperature(ip, sensor, value)
+                    try:
+                        self.db_engine.insert_thermal(ip, sensor, value,
+                                                      threshold_warning=node_th.get('warning'),
+                                                      threshold_critical=node_th.get('critical'),
+                                                      status=severity or 'normal',
+                                                      raw_json=json.dumps(sensors))
+                    except Exception as e:
+                        print(f"[Thermal] insert failed {ip}/{sensor}: {e}", flush=True)
+            for a in self.thermal_manager.process_thermal_data(thermal_snapshot, online_nodes):
+                if a['severity'] == 'critical':
+                    self._thermal_critical_action(a)
+            # 物理绝对上限保护（独立于 on_critical 策略门控）
+            self._thermal_absolute_guard(thermal_snapshot, online_nodes)
+
         # 清理旧数据
         self.db_engine.cleanup_old_data(days_to_keep=7)
 
         # 生成快照
-        output_data = self.generate_dashboard_summary(all_nodes, metrics_snapshot)
+        output_data = self.generate_dashboard_summary(all_nodes, metrics_snapshot, thermal_snapshot)
 
         print("--- [Cycle Complete] ---", flush=True)
         return output_data
 
-    def generate_dashboard_summary(self, nodes: list, metrics: dict) -> dict:
+    def generate_dashboard_summary(self, nodes: list, metrics: dict, thermal: dict = None) -> dict:
         """生成面向 SwiftBar UI 的扁平化快照"""
         thresholds = self.config.get('monitoring_thresholds', {})
         alert_cfg = self.config.get('alerts', {})
@@ -121,6 +161,9 @@ class LocalBrainOpsEngine:
 
         # 提取最新未处理告警
         summary['latest_alerts'] = self.db_engine.get_recent_unack_alerts(limit=5)
+
+        thermal = thermal or {}
+        fleet_max_temp = None
 
         for node in nodes:
             ip = node['ip']
@@ -183,6 +226,19 @@ class LocalBrainOpsEngine:
                 }
             }
 
+            # 温度（有读数时附加，并参与全局最高温统计）
+            node_temps = thermal.get(ip, {})
+            if node_temps:
+                node_max = max(node_temps.values())
+                summary['node_details'][ip]['metrics']['max_temp_c'] = round(node_max, 1)
+                summary['node_details'][ip]['metrics']['temp_sensors'] = {
+                    k: round(v, 1) for k, v in sorted(node_temps.items(), key=lambda kv: -kv[1])[:3]
+                }
+                if fleet_max_temp is None or node_max > fleet_max_temp:
+                    fleet_max_temp = node_max
+
+        summary['max_temp_c'] = round(fleet_max_temp, 1) if fleet_max_temp is not None else None
+
         # 写入状态根下的快照（SwiftBar 插件读取此文件）
         output_path = os.path.join(self.state_dir, 'latest_dashboard.json')
         with open(output_path, 'w') as f:
@@ -192,12 +248,214 @@ class LocalBrainOpsEngine:
         return summary
 
 
+    def _thermal_critical_action(self, alert: dict):
+        """过温危急动作。策略默认 notify（只告警）。
+        'sleep' 会 SSH 让节点 systemctl suspend；在 WoL 唤醒路径验证通过并显式
+        配置前，on_critical 保持 notify，本函数不会执行任何动作
+        （见 ops_config.json thermal.on_critical）。"""
+        if self.thermal_cfg.get('on_critical', 'notify') != 'sleep':
+            return
+        ip = alert['node_ip']
+        print(f"[ThermalPolicy] CRITICAL {ip} -> systemctl suspend", flush=True)
+        try:
+            subprocess.run(
+                ['ssh', '-o', 'ConnectTimeout=5', '-i', os.path.expanduser('~/.ssh/id_ed25519_um870'),
+                 f'root@{ip}', 'systemctl suspend -i'],
+                capture_output=True, text=True, timeout=15)
+        except Exception as e:
+            print(f"[ThermalPolicy] suspend failed {ip}: {e}", flush=True)
+
+
+    def _node_transition_alert(self, node: dict, ip: str, was_online: bool, is_online: bool):
+        """节点在线态翻转告警。掉线=critical：保护机制的前提是观测得到，
+        掉线静默等于保护失效（bot-05 曾掉线 9 小时无任何告警）。恢复=warning。"""
+        host = node.get('hostname') or ip
+        if is_online:
+            msg = f"{host}({ip}) 恢复在线"
+            self.db_engine.create_alert(ip, 'warning', 'node_recovered', msg)
+        else:
+            msg = f"{host}({ip}) 掉线：ping 或 SSH 端口不通"
+            self.db_engine.create_alert(ip, 'critical', 'node_offline', msg)
+        self._notify_local(msg, "LocalBrain 节点状态")
+
+    # ==================== 物理绝对上限保护（硬件安全闸） ====================
+
+    # 卸载顺序：先牺牲执行池，再退 VM，宿主机最后
+    CRITICALITY_RANK = {'bot': 0, 'vm': 1, 'host': 2}
+
+    def _thermal_absolute_guard(self, thermal_snapshot: dict, online_nodes: list):
+        """超过物理绝对上限 → 通知 + 逐步关机。
+
+        与预警/危急阈值的区别：这是硬件保护的最后一道闸，不受 thermal.on_critical 门控。
+        三重防误杀：
+          1. 读数超出物理合理区间（sensor_sanity_max_c）→ 判为传感器故障，只告警不关机；
+          2. 动作前对同一节点做一次独立复测，复测仍超限才执行（防单次毛刺）；
+          3. dry_run=true 时只打印将执行的命令，不真正关机（供验证）。
+        多节点同时超限时按 CRITICALITY_RANK 从低到高处理，即「逐步卸载」。
+        """
+        cfg = self.thermal_cfg.get('absolute', {})
+        if not cfg.get('enabled', False):
+            return
+        limits = cfg.get('shutdown_c', {})
+        sanity_max = float(cfg.get('sensor_sanity_max_c', 125))
+        dry_run = bool(cfg.get('dry_run', False))
+        node_by_ip = {n['ip']: n for n in online_nodes}
+
+        breaches = []
+        for ip, sensors in thermal_snapshot.items():
+            node = node_by_ip.get(ip)
+            if not node:
+                continue
+            ntype = node.get('type')
+            limit = limits.get(ntype)
+            if limit is None:
+                continue
+            for sensor, value in sensors.items():
+                if value >= float(limit):
+                    breaches.append((ip, ntype, sensor, value, float(limit)))
+
+        if not breaches:
+            return
+
+        breaches.sort(key=lambda b: self.CRITICALITY_RANK.get(b[1], 9))
+
+        for ip, ntype, sensor, value, limit in breaches:
+            host = node_by_ip[ip].get('hostname') or ip
+
+            # 防误杀 1：物理上不可能的读数 = 传感器故障
+            if value > sanity_max:
+                msg = (f"{host}({ip}) {sensor} 读数 {value}°C 超出物理上限 {sanity_max}°C，"
+                       f"判定传感器故障，不执行关机")
+                self._notify_local(msg, "LocalBrain 温度传感器故障")
+                self.db_engine.create_alert(ip, 'critical', 'thermal_sensor_invalid', msg)
+                continue
+
+            # 防误杀 2：独立复测
+            confirmed = self._confirm_over_limit(ip, limit)
+            if confirmed is None:
+                msg = f"{host}({ip}) {sensor} {value}°C 超限，但复测取不到读数，未执行关机"
+                self._notify_local(msg, "LocalBrain 过温复测失败")
+                self.db_engine.create_alert(ip, 'critical', 'thermal_recheck_failed', msg)
+                continue
+            if not confirmed:
+                print(f"[ThermalGuard] {ip} 复测已回落到 {limit}°C 以下，取消关机", flush=True)
+                continue
+
+            action = '演练关机（dry_run）' if dry_run else '关机'
+            msg = f"{host}({ip}) {sensor} 复测确认 ≥{limit}°C（实测 {value}°C），执行{action}保护"
+            self._notify_local(msg, "LocalBrain 过温保护")
+            self.db_engine.create_alert(ip, 'critical', 'thermal_absolute_shutdown', msg)
+            self._progressive_shutdown(ip, ntype, limit, dry_run)
+
+    def _confirm_over_limit(self, ip: str, limit: float):
+        """独立复测一次。返回 True(仍超限) / False(已回落) / None(取不到读数)"""
+        temps = self.thermal_collector.collect_linux_temps(ip)
+        if not temps:
+            return None
+        return max(temps.values()) >= limit
+
+    def _progressive_shutdown(self, ip: str, ntype: str, limit: float, dry_run: bool):
+        """按类型执行关机。宿主机特殊：先优雅退掉全部 VM 卸载负载，复测后仍超限才关宿主。"""
+        key = os.path.expanduser('~/.ssh/id_ed25519_um870')
+
+        def ssh_poweroff(target: str, dry: bool) -> bool:
+            cmd = ['ssh', '-o', 'ConnectTimeout=5', '-i', key, f'root@{target}',
+                   'systemctl poweroff -i']
+            if dry:
+                print(f"[ThermalGuard][DRY_RUN] would run: {' '.join(cmd)}", flush=True)
+                return True
+            print(f"[ThermalGuard] poweroff -> {target}", flush=True)
+            try:
+                subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+                return True
+            except Exception as e:
+                # 关机过程中 SSH 断开属正常，不当失败处理
+                print(f"[ThermalGuard] poweroff {target} 返回异常（可能为断连）: {e}", flush=True)
+                return True
+
+        if ntype != 'host':
+            ssh_poweroff(ip, dry_run)
+            return
+
+        # 宿主机：第一步卸载 VM
+        vms = [n for n in self.config.get('nodes', []) if n.get('type') == 'vm']
+        for vm in vms:
+            if vm.get('is_online'):
+                ssh_poweroff(vm['ip'], dry_run)
+
+        wait_sec = int(self.thermal_cfg.get('absolute', {}).get('host_recheck_wait_sec', 20))
+        if dry_run:
+            print(f"[ThermalGuard][DRY_RUN] 等待 {wait_sec}s 后复测宿主机；仍 ≥{limit}°C 则关宿主", flush=True)
+            print(f"[ThermalGuard][DRY_RUN] would run: ssh root@{ip} shutdown now", flush=True)
+            return
+
+        time.sleep(wait_sec)
+        still_hot = self._confirm_over_limit(ip, limit)
+        if still_hot:
+            self._notify_local(f"{ip} 卸载 VM 后仍 ≥{limit}°C，关闭宿主机（舰队将全部离线）",
+                               "LocalBrain 过温保护")
+            try:
+                subprocess.run(['ssh', '-o', 'ConnectTimeout=5', '-i', key, f'root@{ip}',
+                                'shutdown now'], capture_output=True, text=True, timeout=20)
+            except Exception as e:
+                print(f"[ThermalGuard] host shutdown 异常: {e}", flush=True)
+        else:
+            self._notify_local(f"{ip} 卸载 VM 后温度已回落到 {limit}°C 以下，暂不关闭宿主机",
+                               "LocalBrain 过温保护")
+
+    def _notify_local(self, message: str, title: str = "LocalBrain 告警"):
+        """本机通知兜底（Bark 未配置时这是唯一能到达用户的通道）。失败不影响主流程。"""
+        safe = message.replace('"', "'")
+        try:
+            subprocess.run(
+                ['osascript', '-e',
+                 f'display notification "{safe}" with title "{title}" sound name "Basso"'],
+                capture_output=True, timeout=10)
+        except Exception as e:
+            print(f"[Notify] osascript failed: {e}", flush=True)
+        print(f"[Notify] {title}: {message}", flush=True)
+
+
+class _TimestampedStdout:
+    """给引擎 stdout 每行加时间戳。
+
+    日志文件（/tmp/localbrain-engine.log）本身不记录时间，出事后无法回答
+    「什么时候开始的」。在源头补上，覆盖所有 print 输出。
+    """
+
+    def __init__(self, stream):
+        self._s = stream
+        self._buf = ''
+
+    def write(self, data):
+        if not data:
+            return 0
+        self._buf += data
+        out = []
+        while '\n' in self._buf:
+            line, self._buf = self._buf.split('\n', 1)
+            out.append(time.strftime('[%Y-%m-%d %H:%M:%S] ') + line + '\n')
+        if out:
+            self._s.write(''.join(out))
+        return len(data)
+
+    def flush(self):
+        if self._buf:
+            self._s.write(time.strftime('[%Y-%m-%d %H:%M:%S] ') + self._buf)
+            self._buf = ''
+        self._s.flush()
+
+    def __getattr__(self, name):
+        return getattr(self._s, name)
+
+
 def main():
     parser = argparse.ArgumentParser(description='LocalBrain Ops Engine')
     parser.add_argument('--once', action='store_true',
                         help='只跑一个巡检周期后退出（供 SwiftBar 插件与人工核验使用）')
     parser.add_argument('--config', default=None, help='指定配置文件路径')
     args = parser.parse_args()
+    sys.stdout = _TimestampedStdout(sys.stdout)
 
     engine = LocalBrainOpsEngine(config_path=args.config)
 

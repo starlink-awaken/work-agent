@@ -20,26 +20,28 @@ class ThermalCollector:
     # ==================== Linux 平台采集 ====================
 
     def collect_linux_temps(self, host_ip: str) -> Dict[str, float]:
-        """通过 lm-sensors 采集 Linux 节点温度 (PVE & Bot-Pool)"""
+        """采集 Linux 节点温度 (PVE & Bot-Pool)。
+        优先直读 hwmon：fleet 节点均未装 lm-sensors，sensors 路径必然失败；
+        hwmon 无读数时再试 lm-sensors（若日后安装，命名更友好）。"""
+        temps = self._collect_linux_sysfs(host_ip)
+        if temps:
+            return temps
+
         cmd = [
             'ssh', '-o', 'StrictHostKeyChecking=no',
             '-i', self.ssh_key_path, f'root@{host_ip}',
             "sensors --json 2>/dev/null | python3 -c \"import sys,json; d=json.load(sys.stdin); result={}; [result.update({k.split()[0].rstrip(':'):v[0]['value'] if isinstance(v,list) and len(v)>0 else v}) for k,v in d.items() if any(x in k.lower() for x in ['core','tctl','tdie','package','thermal_zone'])]; print(json.dumps(result, indent=2))\""
         ]
-        
+
         try:
             result = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
-            
+
             if result.returncode == 0 and result.stdout.strip():
                 temps_json = json.loads(result.stdout.strip())
                 return {f"temp_{k}": v for k, v in temps_json.items() if isinstance(v, (int, float)) and v > -20}
-            else:
-                # fallback: 尝试读取/sys/class/thermal
-                return self._collect_linux_sysfs(host_ip)
-                
         except Exception as e:
             print(f"[Thermal] Error collecting linux temps for {host_ip}: {e}")
-            return {}
+        return {}
 
     def _collect_linux_sysfs(self, host_ip: str) -> Dict[str, float]:
         """备用方案: 直读 /sys/class/hwmon（Linux 内核真实温度源，k10temp/coretemp/nvme 等）。
@@ -161,8 +163,13 @@ class ThermalCollector:
             ip = node.get('ip')
             if not ip:
                 continue
-                
-            os_type = self.detect_os_type(ip)
+
+            # 配置里已标明 Linux 的节点免探测，省一次 SSH
+            os_hint = f"{node.get('os_version') or ''} {node.get('type') or ''}".lower()
+            if 'debian' in os_hint or 'linux' in os_hint or 'pve' in os_hint:
+                os_type = 'linux'
+            else:
+                os_type = self.detect_os_type(ip)
             
             try:
                 if os_type == 'linux':

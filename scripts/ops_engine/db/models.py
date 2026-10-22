@@ -44,6 +44,11 @@ class OpsDatabase:
         conn = self.get_connection()
         try:
             conn.executescript(schema_sql)
+            # 附加 schema（全为 IF NOT EXISTS，幂等，可重复迁移）
+            thermal_path = os.path.join(os.path.dirname(__file__), '..', 'config', 'ops_schema_thermal.sql')
+            if os.path.exists(thermal_path):
+                with open(thermal_path, 'r') as f:
+                    conn.executescript(f.read())
             self._migrate_nodes_columns(conn)
             conn.commit()
             print(f"[DB] Initialized database at {self.db_path}")
@@ -146,6 +151,15 @@ class OpsDatabase:
         finally:
             conn.close()
 
+    def get_online_states(self) -> dict:
+        """返回 {ip: bool(is_online)}，供主循环做「在线态翻转」检测"""
+        conn = self.get_connection()
+        try:
+            rows = conn.execute("SELECT ip, is_online FROM nodes").fetchall()
+            return {r[0]: bool(r[1]) for r in rows}
+        finally:
+            conn.close()
+
     # ==================== Metrics Operations ====================
 
     def update_node_capacity(self, ip: str, disk_total_gb: Optional[float] = None):
@@ -177,6 +191,23 @@ class OpsDatabase:
         conn = self.get_connection()
         try:
             conn.execute(sql, (node_ip, metric_name, value, raw_json))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def insert_thermal(self, node_ip: str, sensor_name: str, temperature_c: float,
+                       threshold_warning: Optional[float] = None,
+                       threshold_critical: Optional[float] = None,
+                       status: str = 'normal', raw_json: Optional[str] = None):
+        """存储一条温度读数（thermal_history）"""
+        sql = """INSERT INTO thermal_history
+                 (node_ip, sensor_name, temperature_c, threshold_warning, threshold_critical, status, raw_data)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)"""
+
+        conn = self.get_connection()
+        try:
+            conn.execute(sql, (node_ip, sensor_name, temperature_c,
+                               threshold_warning, threshold_critical, status, raw_json))
             conn.commit()
         finally:
             conn.close()
@@ -285,8 +316,10 @@ class OpsDatabase:
         try:
             cursor = conn.execute(sql, [cutoff_date])
             count_deleted = cursor.rowcount
+            thermal_deleted = conn.execute(
+                "DELETE FROM thermal_history WHERE timestamp < ?", (cutoff_date,)).rowcount
             conn.commit()
-            print(f"[DB] Cleaned up {count_deleted} old metrics records")
+            print(f"[DB] Cleaned up {count_deleted} old metrics / {thermal_deleted} thermal records")
         finally:
             conn.close()
 

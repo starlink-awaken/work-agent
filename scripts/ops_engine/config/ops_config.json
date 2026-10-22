@@ -1,7 +1,7 @@
 {
     "engine": {
         "name": "localbrain-ops",
-        "version": "0.2.0",
+        "version": "0.3.0",
         "update_interval_sec": 300,
         "log_file": "/tmp/localbrain-engine.log",
         "alert_cooldown_sec": 600
@@ -62,6 +62,23 @@
         "service_down_alert": true,
         "backup_stale_hours": 48,
         "heartbeat_timeout_sec": 900
+    },
+    "thermal": {
+        "enabled": true,
+        "on_critical": "notify",
+        "idle_sleep_enabled": false,
+        "thresholds": {
+            "host": {"warning": 85, "critical": 95},
+            "vm": {"warning": 80, "critical": 90},
+            "bot": {"warning": 80, "critical": 90}
+        },
+        "absolute": {
+            "enabled": true,
+            "shutdown_c": {"host": 98, "vm": 93, "bot": 93},
+            "sensor_sanity_max_c": 125,
+            "host_recheck_wait_sec": 20,
+            "dry_run": true
+        }
     },
     "alerts": {
         "bark_base_url": "",
