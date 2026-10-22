@@ -117,6 +117,7 @@
 | `~/.localbrain-*` | MBP | 否 | `~/.localbrain-bot-expected-offline` 与 `~/.localbrain-last-restore` 的通配写法 |
 | `~/.kems-pilot/` | mini | 是 | kems 蒸馏链的**数据面**（`domains/<域>/instances.yaml` ＋ `evidence/`）；**只在 mini 上存在**（MBP 无此目录），且**无调度**（crontab 35 条里 0 条跑它） |
 | `/etc/machine-id` | bot | 否 | 逐机身份的**地面真值**；bot 派工端探针 `--probe-ssh` 只读它（**默认关** —— bot 的登录通道当前是断的） |
+| `~/.config/omlxc/config.toml` | MBP | 否 | omlxc 守护进程的**路由表**（模型→落点→后端）；**只在 MBP 上**（mini 没有 omlxc），是模型层「声明的表」 |
 <!-- contract-table:end -->
 
 ## 常用命令
@@ -185,6 +186,15 @@
   - `--fail-on-registry-drift` 退出码 2（**声明自相矛盾**）／`--fail-on-worker-down` 退出码 7／`--fail-on-identity-mismatch` 退出码 8／`--fail-on-unwired-dispatch` 退出码 9
   - **矛盾判红、缺口不判红**：「逐机还没连线」是**已登记的缺口**（`config/assets.json` 自己写着「尚未确认」），进 `registry_gaps` 不进 `registry_drift`
   - **登记**（可机检）：合同测试 **71 项** · 退出码 2 / 7 / 8 / 9
+- 模型/网关层只读探针（**不写文件、不改配置、输出里只有 key 指纹没有明文**）：
+  - `python3 scripts/model_gateway_probe.py` —— §4.1 模型角度的**第一个读数**：双网关清单（进程/端口/launchd/guard）、**key 指纹对账**、路由表（`~/.config/omlxc/config.toml` 的模型/落点/后端 ＋ **多落点模型**）、各推理端点的模型清单
+  - **key 只出指纹**（sha256 前 16 位 ＋ 长度），**绝不输出明文**；判据取**运行进程 env**，**不取 Keychain** —— Keychain 锁着时读不到（实测 MBP 就是这样），只看它会得出「MBP 没有 key」的**错误结论**
+  - ⚠ **三处「读不到 ≠ 没有」分开**：Keychain `UNREADABLE` ≠ 没有 key；没测对机 ⇒ `UNDECIDED`（**不是**「各有一把」）；路由表读不到 ⇒ **不是**「0 个模型」
+  - ⚠ **端点必须归位测**：`127.0.0.1` 的端点只在**它所属的宿主**上测；在 mini 上测 `127.0.0.1` 量的是 mini 自己
+  - `--mode offline`（默认，**CI 跑这个**：runner 上既没有网关进程也没有 omlxc 路由表）／`--mode fleet` 加测端点／`--peer mbp` 加测对机
+  - `--fail-on-config-drift` 退出码 2（**声明与实测自相矛盾**）／`--fail-on-shared-key` 退出码 3（**共用同一把 key**，安全项）／`--fail-on-route-ambiguity` 退出码 4
+  - **矛盾判红、缺口不判红**：「共用 key」是**安全项**（单独判定），**不是**声明漂移
+  - **登记**（可机检）：合同测试 **66 项** · 退出码 2 / 3 / 4
 - 手机推送：`scripts/push_alert.sh "标题" "内容"`（未配 `.secrets/push-url` 则自动跳过）
 
 ## Project layout

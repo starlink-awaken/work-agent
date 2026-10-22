@@ -1,0 +1,802 @@
+"""模型/网关层只读探针的合同测试。
+
+这个探针回答的是「同一个模型名到底落到哪台物理机」——
+它自己的合同测试必须守住**这一轮反复出现的那几条**：
+
+  * **读不到 ≠ 没有** —— Keychain 锁着读不到，**不许**判成「不共用」
+  * **未测 ≠ 判定** —— 没测对机 ⇒ `UNDECIDED`，不许判成 `DISTINCT`
+  * **指纹 ≠ 明文** —— 输出里**绝不能**出现 key 明文
+  * **位置即读数** —— `127.0.0.1` 的端点必须在**它所属的宿主**上测
+  * **矛盾 ≠ 缺口** —— 「共用 key」是**安全项**（单独判定），不是声明漂移
+  * **只读** —— 离线模式**不发任何网络请求**、**不写任何文件**
+"""
+from __future__ import annotations
+
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / 'scripts' / 'model_gateway_probe.py'
+
+
+def load_module():
+    spec = importlib.util.spec_from_file_location('model_gateway_probe', SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+PROBE = load_module()
+
+
+ROUTE_READ = {
+    'state': 'READ', 'path': '~/.config/omlxc/config.toml',
+    'models': 28, 'placements': 33, 'backends': 6,
+    'placements_per_backend': {'mbp|127.0.0.1:1234': 12},
+    'multi_placement_models': {'embedding': ['a', 'b']},
+    'multi_placement_count': 1,
+    'backend_endpoints': ['http://127.0.0.1:1234'],
+    'backend_list': [{'id': 'a', 'node_id': 'mbp',
+                      'base_url': 'http://127.0.0.1:1234'}],
+}
+
+
+def fp(value, n=16):
+    import hashlib
+    s = '' if value is None else str(value)
+    return {'fingerprint_sha256_%d' % n: hashlib.sha256(s.encode()).hexdigest()[:n],
+            'length': len(s), 'empty': s == ''}
+
+
+def collected(host='mini', key=None, key_state='READ', keychain_state='READ',
+              route_state='READ', mode='shadow', hardcoded=False,
+              procs=None, declared_mode=None):
+    """造一份「采集结果」，形状与真机采集脚本的输出**完全一致**。"""
+    key = key if key is not None else 'k' * 64
+    if procs is None:
+        procs = [{'pid': 1412, 'cmd': 'python -m llm_gateway.openai_proxy',
+                  'listen_ports': [4000, 9290]}]
+    kf = {'process_env': fp(key), 'keychain': fp(key)}
+    kf['process_env']['state'] = key_state
+    kf['keychain']['state'] = keychain_state
+    route = {'state': route_state, 'path': '~/.config/omlxc/config.toml'}
+    if route_state == 'READ':
+        route.update({
+            'models': 28, 'placements': 33, 'backends': 6,
+            'placements_per_backend': {'mbp|127.0.0.1:1234': 12},
+            'multi_placement_models': {'embedding': ['a', 'b']},
+            'multi_placement_count': 1,
+            'backend_endpoints': ['http://127.0.0.1:1234'],
+            'backend_list': [{'id': 'a', 'node_id': 'mbp',
+                              'base_url': 'http://127.0.0.1:1234'}],
+        })
+    return {
+        'host': host,
+        'launchd': {'state': 'READ', 'label': 'com.aetherforge.gateway',
+                    'program_arguments': ['/bin/bash', 'guard'],
+                    'env': {'AETHERFORGE_OMLXC_MODE': mode}},
+        'guard': {'state': 'READ', 'path': 'guard', 'hardcoded_key': hardcoded,
+                  'keychain_backed': not hardcoded,
+                  'keychain_services': ['aetherforge-gateway']},
+        'gateway_processes': procs,
+        'key_fingerprints': kf,
+        'omlx_mode': {'declared': declared_mode if declared_mode is not None else mode,
+                      'actual': mode},
+        'route_table': route,
+    }
+
+
+class Fixture(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.repo = Path(self._tmp.name) / 'repo'
+        (self.repo / 'config').mkdir(parents=True)
+        self.write_ports()
+        # ── 默认 hermetic：一律不碰真实主机 ──
+        # 不默认 mock 的话，套件里每个用例都会真连一次 mbp（ssh + 远端脚本），
+        # 19 个变异各跑一遍 ⇒ 十几分钟，而且**测试会碰真机器**。
+        self._real_read_route_table = PROBE.read_route_table
+        self._real_pick_remote_python = PROBE.pick_remote_python
+        self.mock_collect(local=collected())
+        self.mock_route(default={'state': 'ABSENT'})
+        self.mock_endpoints([])
+        original_pick = PROBE.pick_remote_python
+        PROBE.pick_remote_python = lambda alias: 'python3'
+        self.addCleanup(lambda: setattr(PROBE, 'pick_remote_python',
+                                        original_pick))
+
+    def write(self, rel, text):
+        p = self.repo / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding='utf-8')
+        return p
+
+    def write_ports(self, entries=None):
+        ports = entries if entries is not None else [
+            {'port': 4000, 'service': 'aetherforge 网关',
+             'note': 'aetherforge OpenAI 兼容网关；同进程另监听 9290。'},
+            {'port': 9290, 'service': 'LLM 网关', 'note': 'LLM 网关；同进程另监听 4000。'},
+            {'port': 1234, 'service': 'LM Studio', 'note': '家庭 LM Studio'},
+        ]
+        self.write('config/ports.json', json.dumps({'ports': ports},
+                                                   ensure_ascii=False))
+
+    def restore_real(self, name):
+        """把某个函数恢复成**真实实现**（默认 mock 挡住了要测真身的用例）。"""
+        original = getattr(PROBE, name)
+        setattr(PROBE, name, original)
+        return original
+
+    def mock_collect(self, local=None, peer=None):
+        """把 `collect_host` 换成固定结果（不发网络请求）。"""
+        def fake(alias=None, timeout=120):
+            data = peer if (alias and peer is not None) else local
+            if data is None:
+                return {'measured': False, 'error': '未注入', 'data': None,
+                        'host': alias or 'localhost'}
+            return {'measured': True, 'error': None, 'data': data,
+                    'host': (alias or 'localhost')}
+        original = PROBE.collect_host
+        PROBE.collect_host = fake
+        self.addCleanup(lambda: setattr(PROBE, 'collect_host', original))
+        return fake
+
+    def mock_route(self, by_alias=None, default=None):
+        """路由表现在走**独立脚本**（`read_route_table`）—— mock 掉它。"""
+        def fake(path=None, ssh_alias=None, timeout=120):
+            if ssh_alias and by_alias and ssh_alias in by_alias:
+                return by_alias[ssh_alias]
+            if default is not None:
+                return default
+            return {'state': 'ABSENT', 'path': path}
+        original = PROBE.read_route_table
+        PROBE.read_route_table = fake
+        self.addCleanup(lambda: setattr(PROBE, 'read_route_table', original))
+        return fake
+
+    def mock_endpoints(self, result):
+        """按**请求的 URL** 返回对应结果 —— 端点探测分两批（归位），不能两次都返回同一批。"""
+        table = result if isinstance(result, list) else [result]
+        by_url = {r['url']: r for r in table if isinstance(r, dict) and 'url' in r}
+
+        def fake(urls, ssh_alias=None, timeout=120):
+            out = []
+            for u in urls:
+                rec = by_url.get(u)
+                if rec is None:
+                    out.append({'url': u, 'state': 'UNREADABLE',
+                                'models': None, 'model_ids': []})
+                else:
+                    out.append(dict(rec))
+            return out
+        original = PROBE.probe_endpoints
+        PROBE.probe_endpoints = fake
+        self.addCleanup(lambda: setattr(PROBE, 'probe_endpoints', original))
+
+    def audit(self, **kw):
+        kw.setdefault('root', str(self.repo))
+        return PROBE.audit(**kw)
+
+    def run_cli(self, argv):
+        buf_out, buf_err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(buf_out), \
+                contextlib.redirect_stderr(buf_err):
+            rc = PROBE.main(['--root', str(self.repo)] + list(argv))
+        return rc, buf_out.getvalue(), buf_err.getvalue()
+
+
+# ── key 共用判定（安全项） ─────────────────────────────────────────
+
+class TestKeySharing(Fixture):
+    def test_same_fingerprint_is_shared(self):
+        self.mock_collect(local=collected(), peer=collected(host='mbp'))
+        data = self.audit(peer='mbp')
+        self.assertEqual(data['keys']['verdict'], 'SHARED')
+        self.assertTrue(data['summary']['key_shared'])
+
+    def test_different_fingerprint_is_distinct(self):
+        self.mock_collect(local=collected(key='a' * 64),
+                          peer=collected(host='mbp', key='b' * 64))
+        data = self.audit(peer='mbp')
+        self.assertEqual(data['keys']['verdict'], 'DISTINCT')
+        self.assertFalse(data['summary']['key_shared'])
+
+    def test_keychain_unreadable_is_not_no_key(self):
+        """**Keychain 读不到 ≠ 没有 key** —— 判定必须看进程 env。"""
+        self.mock_collect(local=collected(keychain_state='UNREADABLE'),
+                          peer=collected(host='mbp', keychain_state='UNREADABLE'))
+        data = self.audit(peer='mbp')
+        self.assertEqual(data['keys']['verdict'], 'SHARED')
+
+    def test_process_env_unreadable_is_undecided(self):
+        """进程 env 读不到 ⇒ **无法判定**，不许判成「不共用」。"""
+        self.mock_collect(local=collected(key_state='UNREADABLE'),
+                          peer=collected(host='mbp', key_state='UNREADABLE'))
+        data = self.audit(peer='mbp')
+        self.assertEqual(data['keys']['verdict'], 'UNDECIDED')
+        self.assertFalse(data['summary']['key_shared'])
+
+    def test_no_peer_is_undecided_not_distinct(self):
+        """没测对机 ⇒ `UNDECIDED`，**不是** `DISTINCT`。"""
+        data = self.audit()
+        self.assertEqual(data['keys']['verdict'], 'UNDECIDED')
+        self.assertIn('没测对机', data['keys']['detail'])
+
+    def test_never_outputs_plaintext_key(self):
+        """输出里**绝不能**出现 key 明文。"""
+        secret = 'SECRETKEY-' + 'x' * 52
+        self.mock_collect(local=collected(key=secret),
+                          peer=collected(host='mbp', key=secret))
+        data = self.audit(peer='mbp')
+        blob = json.dumps(data, ensure_ascii=False)
+        self.assertNotIn(secret, blob)
+        self.assertNotIn(secret, PROBE.render(data))
+
+    def test_fingerprint_helper_is_one_way(self):
+        rec = PROBE._fingerprint('abc')
+        self.assertEqual(rec['length'], 3)
+        self.assertNotIn('abc', json.dumps(rec))
+
+
+# ── 只读性 ─────────────────────────────────────────────────────────
+
+class TestReadOnly(Fixture):
+    def test_offline_mode_opens_no_socket(self):
+        def boom(*a, **k):
+            raise AssertionError('离线模式不许发网络请求')
+        original = socket.socket
+        socket.socket = boom
+        self.addCleanup(lambda: setattr(socket, 'socket', original))
+        self.audit(mode='offline')
+
+    def test_offline_mode_opens_no_ssh(self):
+        """离线模式**不许走网络** —— 本机采集要跑 ps/lsof，那是只读的进程表，不是网络。"""
+        original = subprocess.run
+
+        def fake(cmd, **kw):
+            if any('ssh' in str(c) for c in cmd):
+                raise AssertionError('离线模式不许 ssh')
+            return original(cmd, **kw)
+        subprocess.run = fake
+        self.addCleanup(lambda: setattr(subprocess, 'run', original))
+        self.audit(mode='offline')
+
+    def test_probe_writes_no_file(self):
+        before = {p: p.read_bytes() for p in self.repo.rglob('*')
+                  if p.is_file()}
+        self.audit(mode='offline')
+        after = {p: p.read_bytes() for p in self.repo.rglob('*')
+                 if p.is_file()}
+        self.assertEqual(before, after)
+
+    def test_collect_script_never_prints_key_value(self):
+        """采集脚本里 key 只经过 `fp()`，不裸出。"""
+        body = PROBE.COLLECT_SCRIPT
+        self.assertIn('hashlib.sha256', body)
+        self.assertNotIn('print(api_key', body)
+        self.assertNotIn('print(value', body)
+
+    def test_endpoint_script_only_gets(self):
+        self.assertNotIn('POST', PROBE.ENDPOINT_SCRIPT)
+        self.assertNotIn('data=', PROBE.ENDPOINT_SCRIPT)
+
+    def test_collect_script_uses_get_only(self):
+        self.assertNotIn('urlopen(url, data', PROBE.COLLECT_SCRIPT)
+
+
+# ── 声明 vs 实测 ───────────────────────────────────────────────────
+
+class TestDeclarationVsMeasured(Fixture):
+    def test_omlx_mode_mismatch_is_drift(self):
+        rec = collected()
+        rec['omlx_mode'] = {'declared': 'legacy', 'actual': 'shadow'}
+        self.mock_collect(local=rec)
+        data = self.audit()
+        self.assertTrue(any(d['kind'] == 'omlx_mode_mismatch'
+                            for d in data['config_drift']))
+
+    def test_hardcoded_key_in_guard_is_drift(self):
+        self.mock_collect(local=collected(hardcoded=True))
+        data = self.audit()
+        self.assertTrue(any(d['kind'] == 'hardcoded_api_key'
+                            for d in data['config_drift']))
+
+    def test_listening_without_key_is_drift(self):
+        rec = collected(key_state='UNREADABLE')
+        self.mock_collect(local=rec)
+        data = self.audit()
+        self.assertTrue(any(d['kind'] == 'listening_without_key'
+                            for d in data['config_drift']))
+
+    def test_shared_key_is_not_config_drift(self):
+        """共用 key 是**安全项**（单独判定），**不是**声明漂移。"""
+        self.mock_collect(local=collected(), peer=collected(host='mbp'))
+        data = self.audit(peer='mbp')
+        self.assertEqual(data['summary']['config_drift'], 0)
+        self.assertTrue(data['summary']['key_shared'])
+
+    def test_clean_host_has_no_drift(self):
+        self.mock_collect(local=collected())
+        data = self.audit()
+        self.assertEqual(data['config_drift'], [])
+
+    def test_peer_drift_is_also_caught(self):
+        rec = collected(host='mbp')
+        rec['omlx_mode'] = {'declared': 'legacy', 'actual': 'shadow'}
+        self.mock_collect(local=collected(), peer=rec)
+        data = self.audit(peer='mbp')
+        self.assertTrue(any(d['kind'] == 'omlx_mode_mismatch'
+                            for d in data['config_drift']))
+
+
+# ── 路由歧义 ───────────────────────────────────────────────────────
+
+class TestRouteAmbiguity(Fixture):
+    def test_multi_placement_is_flagged(self):
+        self.mock_route(by_alias={'mbp': ROUTE_READ})
+        data = self.audit(peer='mbp')
+        self.assertEqual(data['summary']['multi_placement_models'], 1)
+        self.assertTrue(data['summary']['route_ambiguous'])
+
+    def test_unreadable_route_table_is_not_zero_models(self):
+        """路由表读不到 ⇒ **不是**「0 个模型」。"""
+        self.mock_route(default={'state': 'READ_ERROR', 'error': 'X'})
+        data = self.audit(peer='mbp')
+        self.assertEqual(data['route_table']['state'], 'UNREADABLE')
+        self.assertIsNone(data['summary']['route_models'])
+
+    def test_route_table_prefers_peer_when_read(self):
+        self.mock_route(by_alias={'mbp': ROUTE_READ},
+                        default={'state': 'ABSENT'})
+        data = self.audit(peer='mbp')
+        self.assertEqual(data['route_table']['state'], 'READ')
+        self.assertEqual(data['route_table_host'], 'mbp')
+
+    def test_route_table_falls_back_to_local(self):
+        self.mock_route(by_alias={'mbp': {'state': 'ABSENT'}},
+                        default=ROUTE_READ)
+        data = self.audit(peer='mbp')
+        self.assertEqual(data['route_table']['state'], 'READ')
+        self.assertEqual(data['route_table_host'], 'localhost')
+
+    def test_both_unreadable_reports_unreadable(self):
+        self.mock_route(default={'state': 'READ_ERROR', 'error': 'X'})
+        data = self.audit(peer='mbp')
+        self.assertEqual(data['route_table']['state'], 'UNREADABLE')
+        self.assertIn('READ_ERROR', data['route_table']['detail'])
+
+
+# ── 端点归位（位置即读数） ─────────────────────────────────────────
+
+class TestEndpointPlacement(Fixture):
+    def test_loopback_endpoint_is_measured_on_route_table_host(self):
+        calls = []
+
+        def fake(urls, ssh_alias=None, timeout=120):
+            calls.append((list(urls), ssh_alias))
+            return [{'url': u, 'state': 'READ', 'models': 1,
+                     'model_ids': ['m']} for u in urls]
+        original = PROBE.probe_endpoints
+        PROBE.probe_endpoints = fake
+        self.addCleanup(lambda: setattr(PROBE, 'probe_endpoints', original))
+        self.mock_route(by_alias={'mbp': ROUTE_READ})
+        self.mock_collect(local=collected(route_state='ABSENT'),
+                          peer=collected(host='mbp'))
+        self.audit(peer='mbp', mode='fleet')
+        loopback_calls = [c for c in calls
+                          if any('127.0.0.1' in u for u in c[0])]
+        self.assertTrue(loopback_calls)
+        self.assertEqual(loopback_calls[0][1], 'mbp')
+
+    def test_tailnet_endpoint_is_measured_locally(self):
+        calls = []
+
+        def fake(urls, ssh_alias=None, timeout=120):
+            calls.append((list(urls), ssh_alias))
+            return [{'url': u, 'state': 'READ', 'models': 1,
+                     'model_ids': ['m']} for u in urls]
+        original = PROBE.probe_endpoints
+        PROBE.probe_endpoints = fake
+        self.addCleanup(lambda: setattr(PROBE, 'probe_endpoints', original))
+        peer_route = dict(ROUTE_READ)
+        peer_route['backend_endpoints'] = [
+            'http://127.0.0.1:1234', 'http://100.64.110.118:1234']
+        self.mock_route(by_alias={'mbp': peer_route})
+        self.mock_collect(local=collected(route_state='ABSENT'),
+                          peer=collected(host='mbp'))
+        self.audit(peer='mbp', mode='fleet')
+        remote_calls = [c for c in calls
+                        if any('100.64' in u for u in c[0])]
+        self.assertTrue(remote_calls)
+        self.assertIsNone(remote_calls[0][1])
+
+    def test_shared_model_names_are_counted(self):
+        peer_route = dict(ROUTE_READ)
+        peer_route['backend_endpoints'] = ['http://a', 'http://b']
+        self.mock_route(by_alias={'mbp': peer_route})
+        self.mock_collect(local=collected(route_state='ABSENT'),
+                          peer=collected(host='mbp'))
+        self.mock_endpoints([
+            {'url': 'http://a', 'state': 'READ', 'models': 2,
+             'model_ids': ['x', 'y']},
+            {'url': 'http://b', 'state': 'READ', 'models': 2,
+             'model_ids': ['x', 'z']},
+        ])
+        data = self.audit(peer='mbp', mode='fleet')
+        self.assertEqual(data['endpoint_ambiguity']['shared_model_names'], 1)
+        self.assertEqual(data['summary']['shared_model_names'], 1)
+        self.assertEqual(data['endpoint_ambiguity']['distinct_model_names'], 3)
+
+    def test_unreachable_endpoint_is_not_zero_models(self):
+        """端点读不到 ⇒ 模型数 **None**，**不是 0**。"""
+        self.mock_route(by_alias={'mbp': ROUTE_READ})
+        self.mock_collect(local=collected(route_state='ABSENT'),
+                          peer=collected(host='mbp'))
+        self.mock_endpoints([{'url': 'http://a', 'state': 'UNREACHABLE',
+                              'models': None, 'model_ids': []}])
+        data = self.audit(peer='mbp', mode='fleet')
+        self.assertEqual(data['endpoint_ambiguity']['distinct_model_names'], 0)
+        self.assertIsNone(data['endpoints'][0]['models'])
+
+    def test_measured_from_marks_loopback_as_peer(self):
+        peer_route = dict(ROUTE_READ)
+        peer_route['backend_endpoints'] = [
+            'http://127.0.0.1:1234', 'http://100.64.110.118:1234']
+        self.mock_route(by_alias={'mbp': peer_route})
+        self.mock_collect(local=collected(route_state='ABSENT'),
+                          peer=collected(host='mbp'))
+        self.mock_endpoints([
+            {'url': 'http://127.0.0.1:1234', 'state': 'READ', 'models': 1,
+             'model_ids': ['m']},
+            {'url': 'http://100.64.110.118:1234', 'state': 'READ', 'models': 1,
+             'model_ids': ['m']},
+        ])
+        data = self.audit(peer='mbp', mode='fleet')
+        by_url = {e['url']: e.get('measured_from') for e in data['endpoints']}
+        self.assertEqual(by_url['http://127.0.0.1:1234'], 'mbp')
+        self.assertEqual(by_url['http://100.64.110.118:1234'], 'local')
+
+    def test_offline_mode_probes_no_endpoint(self):
+        def boom(*a, **k):
+            raise AssertionError('离线模式不许探端点')
+        original = PROBE.probe_endpoints
+        PROBE.probe_endpoints = boom
+        self.addCleanup(lambda: setattr(PROBE, 'probe_endpoints', original))
+        self.mock_collect(local=collected(route_state='ABSENT'),
+                          peer=collected(host='mbp'))
+        data = self.audit(peer='mbp', mode='offline')
+        self.assertEqual(data['endpoints'], [])
+
+
+# ── 退出码 ─────────────────────────────────────────────────────────
+
+class TestExitCodes(Fixture):
+    def test_config_drift_gate_returns_2(self):
+        rec = collected()
+        rec['omlx_mode'] = {'declared': 'legacy', 'actual': 'shadow'}
+        self.mock_collect(local=rec)
+        rc, _o, err = self.run_cli(['--fail-on-config-drift'])
+        self.assertEqual(rc, 2)
+        self.assertIn('声明漂移', err)
+
+    def test_config_drift_gate_is_quiet_when_clean(self):
+        self.mock_collect(local=collected())
+        rc, _o, _e = self.run_cli(['--fail-on-config-drift'])
+        self.assertEqual(rc, 0)
+
+    def test_shared_key_gate_returns_3(self):
+        self.mock_collect(local=collected(), peer=collected(host='mbp'))
+        rc, _o, err = self.run_cli(['--peer', 'mbp', '--fail-on-shared-key'])
+        self.assertEqual(rc, 3)
+        self.assertIn('共用同一把 key', err)
+
+    def test_shared_key_gate_is_quiet_when_distinct(self):
+        self.mock_collect(local=collected(key='a' * 64),
+                          peer=collected(host='mbp', key='b' * 64))
+        rc, _o, _e = self.run_cli(['--peer', 'mbp', '--fail-on-shared-key'])
+        self.assertEqual(rc, 0)
+
+    def test_shared_key_gate_quiet_when_undecided(self):
+        """**读不到不许判红** —— UNDECIDED 时门禁必须放行。"""
+        self.mock_collect(local=collected(key_state='UNREADABLE'),
+                          peer=collected(host='mbp', key_state='UNREADABLE'))
+        rc, _o, _e = self.run_cli(['--peer', 'mbp', '--fail-on-shared-key'])
+        self.assertEqual(rc, 0)
+
+    def test_route_ambiguity_gate_returns_4(self):
+        self.mock_route(by_alias={'mbp': ROUTE_READ})
+        self.mock_collect(local=collected(route_state='ABSENT'),
+                          peer=collected(host='mbp'))
+        rc, _o, err = self.run_cli(['--peer', 'mbp',
+                                    '--fail-on-route-ambiguity'])
+        self.assertEqual(rc, 4)
+        self.assertIn('路由歧义', err)
+
+    def test_gates_are_off_by_default(self):
+        self.mock_collect(local=collected(), peer=collected(host='mbp'))
+        rc, _o, _e = self.run_cli(['--peer', 'mbp'])
+        self.assertEqual(rc, 0)
+
+    def test_bad_mode_is_usage_error(self):
+        with self.assertRaises(SystemExit):
+            self.run_cli(['--mode', 'nope'])
+
+
+# ── 输出 ───────────────────────────────────────────────────────────
+
+class TestOutput(Fixture):
+    def test_json_is_machine_readable(self):
+        self.mock_collect(local=collected())
+        rc, out, _e = self.run_cli(['--json'])
+        self.assertEqual(rc, 0)
+        data = json.loads(out)
+        self.assertIn('summary', data)
+        self.assertIn('keys', data)
+
+    def test_render_shows_key_verdict(self):
+        self.mock_collect(local=collected(), peer=collected(host='mbp'))
+        data = self.audit(peer='mbp')
+        text = PROBE.render(data)
+        self.assertIn('SHARED', text)
+
+    def test_render_marks_undecided(self):
+        data = self.audit()
+        text = PROBE.render(data)
+        self.assertIn('未判定', text)
+        self.assertNotIn('✓ 各有一把 key', text)
+
+    def test_render_reports_collect_failure(self):
+        self.mock_collect(local=None)
+        data = self.audit()
+        text = PROBE.render(data)
+        self.assertIn('采集**失败**', text)
+
+    def test_render_offline_says_endpoints_unmeasured(self):
+        self.mock_collect(local=collected())
+        data = self.audit(mode='offline')
+        text = PROBE.render(data)
+        self.assertIn('未测', text)
+
+
+# ── 本仓端口登记处 ─────────────────────────────────────────────────
+
+class TestPortRegistry(Fixture):
+    def test_gateway_ports_are_found(self):
+        reg = PROBE.load_port_registry(str(self.repo))
+        ports = {p['port'] for p in reg['ports']}
+        self.assertIn(4000, ports)
+        self.assertIn(9290, ports)
+
+    def test_missing_registry_is_error_not_empty(self):
+        os.remove(self.repo / 'config' / 'ports.json')
+        reg = PROBE.load_port_registry(str(self.repo))
+        self.assertIsNotNone(reg['error'])
+        self.assertEqual(reg['ports'], [])
+
+    def test_broken_json_is_error(self):
+        self.write('config/ports.json', '{not json')
+        reg = PROBE.load_port_registry(str(self.repo))
+        self.assertIsNotNone(reg['error'])
+
+    def test_unrelated_ports_are_not_counted(self):
+        self.write_ports([{'port': 22, 'service': 'ssh', 'note': 'SSH'}])
+        reg = PROBE.load_port_registry(str(self.repo))
+        self.assertEqual(reg['ports'], [])
+
+
+# ── 端点脚本（真跑，不 mock） ─────────────────────────────────────
+
+class TestEndpointScriptReal(Fixture):
+    """端点脚本的**内部逻辑**必须被真跑过 —— 否则它的变异抓不住。"""
+
+    def _run(self, urls):
+        script = PROBE.ENDPOINT_SCRIPT.replace('__URLS__', json.dumps(urls))
+        proc = subprocess.run([sys.executable, '-'], input=script,
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr[:400])
+        return json.loads(proc.stdout.strip().splitlines()[-1])
+
+    def test_unreachable_endpoint_is_not_zero_models(self):
+        """连不上 ⇒ `UNREACHABLE` ＋ 模型数 **None**（**不是 0**）。"""
+        rec = self._run(['http://127.0.0.1:9'])[0]
+        self.assertEqual(rec['state'], 'UNREACHABLE')
+        self.assertIsNone(rec['models'])
+        self.assertEqual(rec['model_ids'], [])
+
+    def test_reachable_endpoint_returns_model_ids(self):
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = json.dumps({'data': [{'id': 'm1'}, {'id': 'm2'}]}).encode()
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        srv = HTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        url = 'http://127.0.0.1:%d' % srv.server_address[1]
+        rec = self._run([url])[0]
+        self.assertEqual(rec['state'], 'READ')
+        self.assertEqual(rec['models'], 2)
+        self.assertEqual(rec['model_ids'], ['m1', 'm2'])
+
+
+# ── 路由表解析（独立脚本，可单测） ────────────────────────────────
+
+ROUTE_FIXTURE = """schema_version = 1
+
+[[backends]]
+id = "mbp-lms"
+node_id = "mbp"
+base_url = "http://127.0.0.1:1234"
+
+[[backends]]
+id = "mini-lms"
+node_id = "mini"
+base_url = "http://100.64.110.118:1234"
+
+[[models]]
+id = "m1"
+
+[[models]]
+id = "m2"
+
+[[placements]]
+id = "p1"
+model_id = "m1"
+backend_id = "mbp-lms"
+
+[[placements]]
+id = "p2"
+model_id = "m1"
+backend_id = "mini-lms"
+
+[[placements]]
+id = "p3"
+model_id = "m2"
+backend_id = "mbp-lms"
+"""
+
+
+class TestRouteTableParsing(Fixture):
+    def setUp(self):
+        super().setUp()
+        # 这里要**真实现**（默认 mock 会挡住）
+        PROBE.read_route_table = self._real_read_route_table
+        self.toml = self.repo / 'config.toml'
+        self.toml.write_text(ROUTE_FIXTURE, encoding='utf-8')
+
+    def test_counts(self):
+        r = PROBE.read_route_table(path=str(self.toml))
+        self.assertEqual(r['state'], 'READ')
+        self.assertEqual(r['models'], 2)
+        self.assertEqual(r['placements'], 3)
+        self.assertEqual(r['backends'], 2)
+
+    def test_multi_placement_model_is_detected(self):
+        r = PROBE.read_route_table(path=str(self.toml))
+        self.assertEqual(r['multi_placement_count'], 1)
+        self.assertEqual(r['multi_placement_models'],
+                         {'m1': ['mbp-lms', 'mini-lms']})
+
+    def test_single_placement_model_is_not_flagged(self):
+        r = PROBE.read_route_table(path=str(self.toml))
+        self.assertNotIn('m2', r['multi_placement_models'])
+
+    def test_placements_per_backend(self):
+        r = PROBE.read_route_table(path=str(self.toml))
+        self.assertEqual(r['placements_per_backend'],
+                         {'mbp|http://127.0.0.1:1234': 2,
+                          'mini|http://100.64.110.118:1234': 1})
+
+    def test_backend_endpoints_are_listed(self):
+        r = PROBE.read_route_table(path=str(self.toml))
+        self.assertEqual(r['backend_endpoints'],
+                         ['http://100.64.110.118:1234',
+                          'http://127.0.0.1:1234'])
+
+    def test_missing_file_is_absent_not_empty(self):
+        r = PROBE.read_route_table(path=str(self.repo / 'nope.toml'))
+        self.assertEqual(r['state'], 'ABSENT')
+        self.assertNotIn('models', r)
+
+    def test_broken_toml_is_read_error(self):
+        self.toml.write_text('this is not = valid = toml [[[', encoding='utf-8')
+        r = PROBE.read_route_table(path=str(self.toml))
+        self.assertEqual(r['state'], 'READ_ERROR')
+
+    def test_route_script_has_no_placeholders_left(self):
+        script = PROBE.ROUTE_SCRIPT.replace('__PATH__', "'x'")
+        self.assertNotIn('__PATH__', script)
+
+
+# ── 采集脚本本身 ───────────────────────────────────────────────────
+
+class TestCollectScript(Fixture):
+    def test_script_has_no_placeholders_left(self):
+        script = PROBE.COLLECT_SCRIPT.replace('GATEWAY_HINT', 'x') \
+                                      .replace('KEYCHAIN_SERVICE', 'y') \
+                                      .replace('FINGERPRINT', '16')
+        self.assertNotIn('GATEWAY_HINT', script)
+        self.assertNotIn('KEYCHAIN_SERVICE', script)
+        self.assertNotIn('FINGERPRINT', script)
+
+    def test_endpoint_script_has_no_placeholders_left(self):
+        script = PROBE.ENDPOINT_SCRIPT.replace('__URLS__', '[]')
+        self.assertNotIn('__URLS__', script)
+
+    def test_endpoint_script_takes_urls_from_body(self):
+        """URL 走脚本体 —— `python3 -` 的 stdin 是程序本身。"""
+        self.assertIn('URLS = __URLS__', PROBE.ENDPOINT_SCRIPT)
+        self.assertNotIn('sys.stdin.read', PROBE.ENDPOINT_SCRIPT)
+
+    def test_collect_script_uses_json_literal_not_loads(self):
+        """`json.loads(列表)` 会炸 —— 必须是字面量。"""
+        self.assertNotIn('json.loads(__IPS__)', PROBE.COLLECT_SCRIPT)
+        self.assertNotIn('json.loads(__URLS__)', PROBE.ENDPOINT_SCRIPT)
+
+    def test_python_picker_prefers_tomllib_capable(self):
+        self.assertIn('import tomllib', PROBE.PICK_PYTHON)
+
+    def test_pick_remote_python_is_cached(self):
+        PROBE.pick_remote_python = self._real_pick_remote_python
+        PROBE._PYTHON_CACHE.clear()
+        original = subprocess.run
+
+        def fake(cmd, **kw):
+            return subprocess.CompletedProcess(cmd, 0, '/opt/homebrew/bin/python3\n',
+                                               '')
+        subprocess.run = fake
+        self.addCleanup(lambda: setattr(subprocess, 'run', original))
+        self.assertEqual(PROBE.pick_remote_python('x'),
+                         '/opt/homebrew/bin/python3')
+        self.assertEqual(PROBE.pick_remote_python('x'),
+                         '/opt/homebrew/bin/python3')
+        self.assertEqual(PROBE._PYTHON_CACHE['x'], '/opt/homebrew/bin/python3')
+
+    def test_pick_remote_python_falls_back(self):
+        PROBE.pick_remote_python = self._real_pick_remote_python
+        PROBE._PYTHON_CACHE.clear()
+        original = subprocess.run
+
+        def fake(cmd, **kw):
+            return subprocess.CompletedProcess(cmd, 1, '', 'boom')
+        subprocess.run = fake
+        self.addCleanup(lambda: setattr(subprocess, 'run', original))
+        self.assertEqual(PROBE.pick_remote_python('y'), 'python3')
+
+
+# ── 采集脚本的守卫逻辑（纯函数级） ─────────────────────────────────
+
+class TestGuardParsing(Fixture):
+    def test_guard_detects_keychain_backed(self):
+        rec = collected()
+        self.assertFalse(rec['guard']['hardcoded_key'])
+        self.assertTrue(rec['guard']['keychain_backed'])
+
+    def test_guard_flag_is_read(self):
+        rec = collected(hardcoded=True)
+        self.assertTrue(rec['guard']['hardcoded_key'])
+
+
+if __name__ == '__main__':
+    unittest.main()
