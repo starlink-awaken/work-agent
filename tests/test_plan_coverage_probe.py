@@ -16,6 +16,8 @@ import importlib.util
 import io
 import json
 import os
+import re
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -1500,6 +1502,269 @@ class ActionsFileTests(Fixture):
                           '- [ ] **14. 标题一**：正文\n')
         _rc, out, _e = self.run_cli([])
         self.assertIn('出现了不止一次', out)
+
+
+class ConvergenceTests(Fixture):
+    """§0.1 ↔ §9「三件事」收敛数对账（§5.38）。
+
+    ⚠ §0.1（**底片**，给人整页读）与 §9（**行动页**，给人照着做）
+    都自称「三件事」，却**从来没有对过账** ⇒ 改了一页，另一页照样
+    「看着完整」，而**没有一处会变红**。
+
+    ⚠ 这一组要守的不变量：**每一处声明都要被核对** ——
+    §0.1 里有**三处**声明同一件事（散文行 / 收敛标题 / 收敛表标题），
+    只查第一处 ⇒ **把声明改掉反而测不出来**（本轮实测踩过）。
+    """
+
+    SHEET = (
+        '### 0.1 一页底片\n\n'
+        '> 这一页给你读：**每个角度各一句读数**，然后**收敛成三件事**。\n\n'
+        '#### 十个角度收敛成**三件事**\n\n'
+        '正文\n\n'
+        '#### 于是：只做这三件（对应 §6 的 bet）\n\n'
+        '| # | 动作 | 解开哪些角度 | 对应 bet / 需你点头 |\n'
+        '|---|---|---|---|\n'
+        '| **①** | **接通一次真实裁决链** | §4.6 §4.7 §4.8 | **B4** ＋ #18 / #19 |\n'
+        '| **②** | **给 bot 池接一个派工目标** | §4.5 §4.4 | **B5** ＋ #22 |\n'
+        '| **③** | **修读数链与判据** | §4.2 §4.3 | **B1 + B3** ＋ #24 |\n'
+        '\n'
+        '## 1. 别的章节\n\n正文\n\n'
+    )
+
+    ACTION = (
+        '## 9. 需要你现在就做的四件事\n\n'
+        '> **2026-10-23 刷新**（依据 §0.1 的十个角度底片）。\n\n'
+        '1. **点头「只做这三件」**（§0.1）—— 这是最高杠杆的一次点头：\n'
+        '   - ✅ **口径已落定**：**「这三件事」就是本轮收敛**。\n'
+        '   - **① 接通一次真实裁决链**（回灌卡片 SSOT → 补两侧调度）\n'
+        '     → **B4** ＋ **#18 / #19**（✅ **#19 已落定取 B**）。\n'
+        '   - **② 给 bot 池接一个派工目标**（先接 1 台）\n'
+        '     → **B5** ＋ **#22**。\n'
+        '   - **③ 修读数链与判据**（仪表对齐 ＋ 补调度）\n'
+        '     → **B1 + B3** ＋ **#24**。\n'
+        '   - 另有**两项安全件**可同批点头：**#21**。\n'
+        '2. **裁决 W0-7 的真实状态**\n'
+        '3. **给 W0-5 一个窗口**\n'
+        '4. **明天随身 WiFi 到货后的第一动作**\n'
+        '\n'
+        '## 10. 证据\n\n正文\n\n'
+    )
+
+    def _write(self, sheet=None, action=None):
+        text = ((sheet if sheet is not None else self.SHEET)
+                + (action if action is not None else self.ACTION))
+        self.write('docs/2026-10-22-GLOBAL-ITERATION-PLAN.md', text)
+        return text
+
+    def _audit_convergence(self, sheet=None, action=None):
+        text = self._write(sheet, action)
+        return PROBE.audit_convergence(text)
+
+    # ── 基线 ──
+
+    def test_consistent_when_both_pages_agree(self):
+        r = self._audit_convergence()
+        self.assertEqual(r['verdict'], 'CONSISTENT')
+        self.assertEqual(r['declared'], 3)
+        self.assertEqual(r['sheet_rows'], 3)
+        self.assertEqual(r['action_items'], 3)
+        self.assertEqual(r['sheet_labels'], ['①', '②', '③'])
+        self.assertEqual(r['action_labels'], ['①', '②', '③'])
+
+    def test_all_three_declarations_are_checked(self):
+        """⚠ §0.1 里有**三处**声明 —— 一处都不能漏。"""
+        r = self._audit_convergence()
+        self.assertEqual(len(r['claims']), 3)
+
+    # ── 声明漂移（每一处都要被抓）──
+
+    def test_prose_declaration_mismatch_is_drift(self):
+        r = self._audit_convergence(
+            sheet=self.SHEET.replace('**收敛成三件事**', '**收敛成四件事**'))
+        self.assertEqual(r['verdict'], 'DRIFTED')
+        self.assertTrue(r['count_mismatched'])
+
+    def test_heading_declaration_mismatch_is_drift(self):
+        r = self._audit_convergence(
+            sheet=self.SHEET.replace('收敛成**三件事**', '收敛成**四件事**'))
+        self.assertEqual(r['verdict'], 'DRIFTED')
+        self.assertTrue(r['count_mismatched'])
+
+    def test_table_heading_declaration_mismatch_is_drift(self):
+        r = self._audit_convergence(
+            sheet=self.SHEET.replace('于是：只做这三件', '于是：只做这四件'))
+        self.assertEqual(r['verdict'], 'DRIFTED')
+        self.assertTrue(r['count_mismatched'])
+
+    def test_missing_declaration_is_drift(self):
+        """⚠ **声明缺失也判红** —— 删掉一句声明不能让检查变空转。"""
+        r = self._audit_convergence(
+            sheet=self.SHEET.replace('**收敛成三件事**', '**收敛成若干件事**')
+                            .replace('收敛成**三件事**', '收敛成**若干件事**')
+                            .replace('于是：只做这三件', '于是：只做若干件'))
+        self.assertEqual(r['verdict'], 'DRIFTED')
+        self.assertTrue(r['declared_missing'])
+
+    # ── 两页对不上 ──
+
+    def test_sheet_row_dropped_is_drift(self):
+        r = self._audit_convergence(
+            sheet=self.SHEET.replace(
+                '| **③** | **修读数链与判据** | §4.2 §4.3 | **B1 + B3** ＋ #24 |\n',
+                ''))
+        self.assertEqual(r['verdict'], 'DRIFTED')
+
+    def test_action_item_dropped_is_drift(self):
+        r = self._audit_convergence(
+            action=self.ACTION.replace(
+                '   - **③ 修读数链与判据**（仪表对齐 ＋ 补调度）\n'
+                '     → **B1 + B3** ＋ **#24**。\n', ''))
+        self.assertEqual(r['verdict'], 'DRIFTED')
+
+    def test_label_sequence_mismatch_is_drift(self):
+        """⚠ 编号必须**一一对应**（①②③），不是「只要有 3 个就行」。"""
+        r = self._audit_convergence(
+            action=self.ACTION.replace('- **① 接通一次真实裁决链**',
+                                       '- **④ 接通一次真实裁决链**'))
+        self.assertEqual(r['verdict'], 'DRIFTED')
+        self.assertTrue(r['label_mismatched'])
+
+    def test_action_page_without_sheet_reference_is_drift(self):
+        """⚠ §9 第 1 项必须引用 §0.1 —— 否则两页之间**没有连线**。"""
+        r = self._audit_convergence(
+            action=self.ACTION.replace('**点头「只做这三件」**（§0.1）',
+                                       '**点头「只做这三件」**'))
+        self.assertEqual(r['verdict'], 'DRIFTED')
+        self.assertTrue(r['sheet_ref_missing'])
+
+    def test_sheet_has_convergence_but_action_page_does_not_is_drift(self):
+        """⚠ **一页有、一页无** —— §0.1 收敛了，§9 却没这一项 ⇒ 两页各说各话。"""
+        action = self.ACTION.replace('点头「只做这三件」', '点头别的事')
+        for line in ('   - **① 接通一次真实裁决链**（回灌卡片 SSOT → 补两侧调度）\n'
+                     '     → **B4** ＋ **#18 / #19**（✅ **#19 已落定取 B**）。\n',
+                     '   - **② 给 bot 池接一个派工目标**（先接 1 台）\n'
+                     '     → **B5** ＋ **#22**。\n',
+                     '   - **③ 修读数链与判据**（仪表对齐 ＋ 补调度）\n'
+                     '     → **B1 + B3** ＋ **#24**。\n'):
+            action = action.replace(line, '')
+        r = self._audit_convergence(action=action)
+        self.assertEqual(r['verdict'], 'DRIFTED')
+        self.assertTrue(r['sheet_side'])
+        self.assertFalse(r['action_side'])
+
+    def test_neither_page_claims_convergence_is_not_applicable(self):
+        """⚠ 两侧都没声称 ⇒ **不适用**（不是「没问题」，是「这一份方案没这个结构」）。"""
+        sheet = ('### 0.1 一页底片\n\n正文\n\n## 1. 别的章节\n\n正文\n\n')
+        action = ('## 9. 需要你现在就做的四件事\n\n'
+                  '> 依据 §0.1 的底片。\n\n'
+                  '1. 甲\n2. 乙\n3. 丙\n4. 丁\n\n'
+                  '## 10. 证据\n\n正文\n\n')
+        r = self._audit_convergence(sheet=sheet, action=action)
+        self.assertEqual(r['verdict'], 'NOT_APPLICABLE')
+
+    # ── bet 对账 ──
+
+    def test_bet_changed_in_action_page_is_drift(self):
+        r = self._audit_convergence(
+            action=self.ACTION.replace('→ **B1 + B3** ＋ **#24**。',
+                                       '→ **B9 + B3** ＋ **#24**。'))
+        self.assertEqual(r['verdict'], 'DRIFTED')
+        self.assertTrue(r['bet_mismatched'])
+        self.assertEqual(r['bet_mismatched'][0]['missing'], ['B1'])
+
+    def test_bet_changed_in_sheet_is_drift(self):
+        r = self._audit_convergence(
+            sheet=self.SHEET.replace('**B1 + B3** ＋ #24', '**B9 + B3** ＋ #24'))
+        self.assertEqual(r['verdict'], 'DRIFTED')
+        self.assertTrue(r['bet_mismatched'])
+
+    def test_bet_in_a_later_bullet_does_not_rescue_the_item(self):
+        """⚠ 条目的**块**到下一个同级 bullet 为止 ——
+        后面那条 bullet 提到 B1，**不能**替 ③ 圆场。"""
+        action = self.ACTION.replace('→ **B1 + B3** ＋ **#24**。',
+                                     '→ **B3** ＋ **#24**。')
+        action = action.replace(
+            '   - 另有**两项安全件**可同批点头：**#21**。',
+            '   - 另有**两项安全件**可同批点头：**B1**。')
+        r = self._audit_convergence(action=action)
+        self.assertEqual(r['verdict'], 'DRIFTED')
+        self.assertEqual(r['bet_mismatched'][0]['missing'], ['B1'])
+
+    def test_bullet_block_stops_at_the_next_bullet(self):
+        blocks = PROBE._bullet_blocks(
+            '   - **③ 甲**\n     → **B1**\n'
+            '   - 另有**别的事**：**B1**\n')
+        self.assertEqual(len(blocks), 2)
+        self.assertNotIn('另有', blocks[0]['text'])
+
+    # ── 接线 ──
+
+    def test_no_sheet_is_not_applicable(self):
+        """⚠ 没有 §0.1 底片 ⇒ 两侧都没声称 ⇒ **不适用**（不是「没问题」）。"""
+        r = PROBE.audit_convergence('## 1. 别的章节\n\n正文\n')
+        self.assertEqual(r['verdict'], 'NOT_APPLICABLE')
+
+    def test_action_page_claims_convergence_without_a_sheet_is_drift(self):
+        """⚠ §9 声称「只做这三件事」，但方案里**没有 §0.1 底片** ⇒ 漂移。"""
+        r = PROBE.audit_convergence(
+            '## 9. 需要你现在就做的四件事\n\n'
+            '1. **点头「只做这三件」**（§0.1）\n'
+            '   - **① 甲**\n   - **② 乙**\n   - **③ 丙**\n'
+            '2. 乙\n3. 丙\n4. 丁\n\n## 10. 证据\n\n正文\n')
+        self.assertEqual(r['verdict'], 'DRIFTED')
+        self.assertFalse(r['sheet_side'])
+        self.assertTrue(r['action_side'])
+
+    def test_summary_flags_convergence_drift(self):
+        """⚠ 收敛漂移必须**进得了门禁**（否则这一段只是一句报告）。
+
+        ⇒ 用**真实仓库的副本**做隔离：真实仓库本身是自洽的，
+          只破坏收敛这一处 ⇒ 红的**只可能**是收敛段。
+        """
+        repo = self.base / 'real'
+        for rel in ('scripts', 'tests', 'docs', 'tasks', 'config'):
+            shutil.copytree(ROOT / rel, repo / rel)
+        shutil.copy2(ROOT / 'AGENTS.md', repo / 'AGENTS.md')
+        plan = repo / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md'
+
+        # ⚠ 副本里 AGENTS.md 声明的**测试项数**必然与实际对不上
+        #   （这一波正在加测试）⇒ 只把**本探针**的声明同步到实际值，
+        #   免得无关的漂移污染「收敛漂移能不能进得了门禁」这个断言。
+        agents = repo / 'AGENTS.md'
+        atext = agents.read_text(encoding='utf-8')
+        actual = PROBE.count_tests(
+            repo / 'tests' / 'test_plan_coverage_probe.py')
+        for blk in PROBE.parse_bullet_blocks(atext):
+            if PROBE.block_probe(blk) != 'plan_coverage_probe':
+                continue
+            patched = re.sub(
+                r'(合同测试\s*\**\s*)(\d+)(\s*\**\s*项)',
+                lambda m: '%s%d%s' % (m.group(1), actual, m.group(3)),
+                blk['text'])
+            atext = atext.replace(blk['text'], patched)
+        agents.write_text(atext, encoding='utf-8')
+
+        # 基线：真实仓库自洽 ⇒ 门禁绿
+        base = PROBE.audit(str(repo))
+        self.assertFalse(base['summary']['drifted'],
+                         base['summary'].get('convergence_verdict'))
+
+        # 只破坏 §0.1 的收敛声明 ⇒ 只有收敛段漂移
+        text = plan.read_text(encoding='utf-8')
+        plan.write_text(text.replace('十个角度收敛成**三件事**',
+                                      '十个角度收敛成**四件事**'),
+                        encoding='utf-8')
+        data = PROBE.audit(str(repo))
+        self.assertEqual(data['summary']['convergence_verdict'], 'DRIFTED')
+        self.assertTrue(data['summary']['drifted'])
+
+    def test_render_shows_the_convergence_line(self):
+        self.make_probe('x_probe')
+        self.make_agents('- 条目：\n  - `python3 scripts/x_probe.py` —— 说明\n')
+        self.write('docs/2026-10-22-GLOBAL-ITERATION-PLAN.md',
+                   self.SHEET + self.ACTION)
+        _rc, out, _e = self.run_cli([])
+        self.assertIn('三件事收敛', out)
 
 
 if __name__ == '__main__':

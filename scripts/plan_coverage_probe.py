@@ -153,6 +153,33 @@ DOC_ANCHOR_RE = re.compile(r'(?<![\w-])([A-Za-z0-9_\-]+\.md)\b')
 # 方案章节锚点：`§4.4` / `§10` / `§5.27`
 PLAN_SECTION_REF_RE = re.compile(r'§\s*(\d+(?:\.\d+)*)')
 
+# ── §0.1 ↔ §9「三件事」收敛对账（§5.38）──────────────────────────────
+# §0.1 说「十个角度收敛成三件事」，并给出「于是：只做这三件」的表；
+# §9 第 1 项说「点头只做这三件」，并列出 ①②③。
+# ⚠ 这两处**从来没有对过账** —— §5.32 的 §9 段只查「§9 引用了哪些编号」，
+#   不查「§0.1 的收敛数与 §9 列出的条数是不是同一批」。
+# ⇒ 改了 §0.1 的表却忘了改 §9（或者反过来）＝ **两页各说各话，而两页都「看着完整」**。
+# §0.1 的收敛声明：`十个角度收敛成**三件事**`
+CONVERGE_DECL_RE = re.compile(r'收敛成\**\s*([一二三四五六七八九十0-9]+)\s*\**\s*件事')
+# §0.1 的收敛表标题：`#### 于是：只做这三件（…）`
+CONVERGE_TABLE_HEAD_RE = re.compile(
+    r'^####\s+于是：只做这([一二三四五六七八九十0-9]+)件', re.M)
+# §0.1 收敛表的数据行：`| **①** | 动作 | 角度 | 对应 bet / 需你点头 |`
+CONVERGE_ROW_RE = re.compile(
+    r'^\|\s*\*\*(①|②|③|④|⑤|⑥|⑦|⑧|⑨|⑩)\*\*\s*\|(.*)$', re.M)
+# §9 第 1 项里的嵌套条目：`- **① 标题**`
+CONVERGE_ITEM_RE = re.compile(
+    r'^(\s+)-\s+\*\*(①|②|③|④|⑤|⑥|⑦|⑧|⑨|⑩)\s')
+# 任意 bullet 行（用来给一个条目划定它的**块**边界）
+BULLET_LINE_RE = re.compile(r'^(\s*)- ', re.M)
+# bet 名（B1–B9）—— 只认**独立**的字母数字串，避免 `B4` 嵌在别的词里
+BET_NAME_RE = re.compile(r'(?<![A-Za-z0-9])(B[1-9])(?![0-9])')
+# §9 第 1 项的**收敛声称**：标题行里说「只做这三件」之类
+CONVERGE_ACTION_CLAIM_RE = re.compile(
+    r'(只做这?[一二三四五六七八九十0-9]+件|收敛成[一二三四五六七八九十0-9]+件)')
+# 圈号 → 序号
+CIRCLED_ORDER = ('①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩')
+
 # ── `tasks/USER-ACTIONS.md` 自身 ──────────────────────────────────
 # ⚠ **只查本仓自有前缀** —— `tasks/` `scripts/` `config/` `tests/`。
 #   `projects/` `bin/` `docs/` 是**跨仓**（omostation / local-ops 也有），
@@ -683,6 +710,183 @@ def audit_action_page(text, ua_text, plan_basename, angle_count):
                          % (len(pending_plan), len(declared), angle_count,
                             out['heading_count_claimed'],
                             out['heading_count_actual']))
+    return out
+
+
+def _bullet_blocks(text):
+    """按 bullet 切块：每个 bullet ＋ 它下面**更深缩进**的行。
+
+    ⚠ 边界取「下一个**同级或更浅**的 bullet」⇒ 一个条目的正文不会
+      混进下一个条目（§9 的 ①②③ 之间夹着别的 bullet 时尤其重要）。
+    """
+    bullets = [(m.start(), len(m.group(1)))
+               for m in BULLET_LINE_RE.finditer(text or '')]
+    blocks = []
+    for i, (start, indent) in enumerate(bullets):
+        stop = len(text or '')
+        for s2, ind2 in bullets[i + 1:]:
+            if ind2 <= indent:
+                stop = s2
+                break
+        blocks.append({'start': start, 'indent': indent,
+                       'text': (text or '')[start:stop]})
+    return blocks
+
+
+def audit_convergence(text):
+    """§0.1 与 §9 的「三件事」收敛数对账（§5.38）。
+
+    §0.1 是**给人整页读的底片**，§9 是**给人照着做的入口** ——
+    两页都自称「三件事」，却**从来没有对过账** ⇒ 改了其中一页，
+    另一页照样「看着完整」，而**没有一处会变红**。
+
+    五条判据：
+      ① **声明在** —— §0.1 必须声明收敛成几件事（**声明缺失也判红**）
+      ② **§0.1 收敛表的行数 == 声明的件数**
+      ③ **§9 第 1 项的嵌套条目数 == 声明的件数**
+      ④ **两边的编号序列一致**（①②③ 一一对应、顺序相同）
+      ⑤ **bet 对账** —— §0.1 每一行承诺的 bet，§9 对应的条目里必须都提到
+
+    ⚠ **只查结构与出处，不查数字对不对** —— 与 §5.35 同一条边界。
+    ⚠ **散文不参与核对**：§0.1 侧只看**表行**，§9 侧只看**结构化 bullet**。
+    ⚠ §9 的第 1 项**必须引用 §0.1** —— 否则两页之间没有连线，
+      「收敛」就只是两个各自完整的页面。
+    """
+    out = {'declared': None, 'declared_missing': True, 'claims': [],
+           'sheet_rows': 0, 'sheet_labels': [],
+           'action_items': 0, 'action_labels': [],
+           'sheet_side': False, 'action_side': False,
+           'count_mismatched': [], 'label_mismatched': False,
+           'bet_mismatched': [], 'sheet_ref_missing': False,
+           'verdict': 'UNKNOWN', 'detail': ''}
+
+    sheet = slice_between(text, SHEET_HEADING_RE.pattern, r'^##\s')
+    sheet_text = sheet or ''
+
+    # ── ① 收敛声明（**全部**声明处都要对得上，不只看第一处）──
+    # ⚠ §0.1 里有**三处**声明同一件事：散文行「收敛成三件事」＋
+    #   收敛标题「收敛成**三件事**」＋ 收敛表标题「于是：只做这三件」。
+    #   ⚠ 只取第一处 ⇒ **把声明改掉反而测不出来**（本轮实测踩过）。
+    for m in CONVERGE_DECL_RE.finditer(sheet_text):
+        out['claims'].append({'where': '§0.1 收敛声明',
+                              'claimed': cn_to_int(m.group(1)),
+                              'text': m.group(0)})
+    hm = CONVERGE_TABLE_HEAD_RE.search(sheet_text)
+    if hm:
+        out['claims'].append({'where': '§0.1 收敛表标题',
+                              'claimed': cn_to_int(hm.group(1)),
+                              'text': hm.group(0)})
+    out['declared_missing'] = (not out['claims']
+                                or any(c['claimed'] is None for c in out['claims']))
+
+    # ── ② §0.1 收敛表的数据行（**实物**＝ ground truth）──
+    rows = []
+    if hm:
+        for line in sheet_text[hm.end():].split('\n'):
+            stripped = line.lstrip()
+            if not stripped.startswith('|'):
+                if rows:
+                    break
+                continue
+            rm = CONVERGE_ROW_RE.match(stripped)
+            if rm:
+                rows.append({'label': rm.group(1),
+                             'cells': _split_cells(rm.group(2))})
+    out['sheet_rows'] = len(rows)
+    out['sheet_labels'] = [r['label'] for r in rows]
+    out['declared'] = out['sheet_rows']
+
+    # ── ③④ §9 第 1 项的嵌套条目 ──
+    labels, blocks = [], []
+    action_claim = False
+    m9 = SECTION9_RE.search(text or '')
+    if m9:
+        body9 = '\n'.join(m9.group(0).split('\n')[1:])
+        m1 = re.search(r'^1\.\s.*?(?=^\d+\.\s)', body9, re.M | re.S)
+        if m1:
+            item1 = m1.group(0)
+            out['sheet_ref_missing'] = '§0.1' not in item1
+            action_claim = bool(CONVERGE_ACTION_CLAIM_RE.search(
+                item1.split('\n')[0]))
+            for blk in _bullet_blocks(item1):
+                im = CONVERGE_ITEM_RE.match(blk['text'])
+                if not im:
+                    continue
+                labels.append(im.group(2))
+                blocks.append(blk['text'])
+    out['action_items'] = len(labels)
+    out['action_labels'] = labels
+
+    # ── 两侧**是否都声称了收敛** ──
+    # ⚠ 判据由「**谁声称了收敛**」驱动，而不是「必须都有」——
+    #   否则一份**根本不用收敛结构**的方案文档会被判红（假警报）。
+    sheet_side = bool(out['claims']) or out['sheet_rows'] > 0
+    action_side = out['action_items'] > 0 or action_claim
+    out['sheet_side'] = sheet_side
+    out['action_side'] = action_side
+    if not sheet_side and not action_side:
+        out['verdict'] = 'NOT_APPLICABLE'
+        out['detail'] = ('两侧都**没有声称**「收敛成几件事」这个结构 ⇒ '
+                         '**不适用**（读不到 ≠ 有问题）')
+        return out
+    # ⚠ **「一页有、一页无」不再单独判红** —— 它已被「编号序列对不上」覆盖
+    #   （§0.1 有 3 行、§9 有 0 条 ⇒ 序列必然对不上）⇒
+    #   单开一条判据就是**冗余条件**（等价变异＝无效变异）⇒ 只在报告里说清。
+
+    declared = out['declared']
+    for c in out['claims']:
+        if c['claimed'] is not None and c['claimed'] != declared:
+            out['count_mismatched'].append(
+                {'where': c['where'], 'claimed': c['claimed'],
+                 'actual': declared, 'text': c['text']})
+    if out['sheet_labels'] != out['action_labels']:
+        out['label_mismatched'] = True
+
+    # ── ⑤ bet 对账 ──
+    for i, row in enumerate(rows):
+        if i >= len(blocks):
+            break
+        cell = row['cells'][-1] if row['cells'] else ''
+        sheet_bets = set(BET_NAME_RE.findall(cell))
+        action_bets = set(BET_NAME_RE.findall(blocks[i]))
+        missing = sorted(sheet_bets - action_bets)
+        if missing:
+            out['bet_mismatched'].append({
+                'label': row['label'], 'missing': missing,
+                'sheet_bets': sorted(sheet_bets),
+                'action_bets': sorted(action_bets)})
+
+    bad = bool(out['declared_missing'] or out['count_mismatched']
+               or out['label_mismatched'] or out['bet_mismatched']
+               or out['sheet_ref_missing'])
+    if bad:
+        out['verdict'] = 'DRIFTED'
+        parts = []
+        if out['declared_missing']:
+            parts.append('§0.1 没声明收敛成几件事')
+        for c in out['count_mismatched']:
+            parts.append('%s 说 %d 件、实际 %d 件'
+                         % (c['where'], c['claimed'], c['actual']))
+        if out['label_mismatched']:
+            parts.append('两边的编号序列对不上（§0.1 %s / §9 %s）'
+                         % ('、'.join(out['sheet_labels']),
+                            '、'.join(out['action_labels'])))
+            if out['sheet_side'] != out['action_side']:
+                parts.append('**一页声称收敛、另一页没有**（§0.1 %s / §9 %s）'
+                             % ('有' if out['sheet_side'] else '没有',
+                                '有' if out['action_side'] else '没有'))
+        for b in out['bet_mismatched']:
+            parts.append('%s 承诺的 %s 在 §9 里没提到'
+                         % (b['label'], '、'.join(b['missing'])))
+        if out['sheet_ref_missing']:
+            parts.append('§9 第 1 项没有引用 §0.1（两页之间没有连线）')
+        out['detail'] = '；'.join(parts)
+    else:
+        out['verdict'] = 'CONSISTENT'
+        out['detail'] = ('收敛成 %d 件 · %d 处声明全对得上 · §0.1 表 %d 行 · '
+                         '§9 第 1 项 %d 条 · 编号序列一致 · bet 逐行对得上'
+                         % (declared or 0, len(out['claims']),
+                            out['sheet_rows'], out['action_items']))
     return out
 
 
@@ -1234,6 +1438,10 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
     # ── ⑩ USER-ACTIONS 清单自身（§5.36） ──
     out['actions_file'] = audit_actions_file(ua_text, root)
 
+    # ── ⑪ §0.1 ↔ §9「三件事」收敛对账（§5.38） ──
+    if plan_text is not None:
+        out['convergence'] = audit_convergence(plan_text)
+
     # ── 汇总 ──
     # 「当前口径」= 该探针在登记处声明的**最大**项数
     # （历史小节可能声明过更小的值 —— 那是过程记录，不是当前基线）
@@ -1269,6 +1477,8 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
     metrics_bad = bool(metrics.get('verdict') == 'DRIFTED')
     actions_file = out.get('actions_file') or {}
     actions_bad = bool(actions_file.get('verdict') == 'DRIFTED')
+    conv = out.get('convergence') or {}
+    conv_bad = bool(conv.get('verdict') == 'DRIFTED')
     out['summary'] = {
         'probes_in_repo': len(out['probe_inventory']),
         'references_checked': len(out['references']),
@@ -1325,11 +1535,18 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
             actions_file.get('dangling_refs', [])),
         'actions_file_missing_paths': len(
             actions_file.get('missing_paths', [])),
+        'convergence_verdict': conv.get('verdict'),
+        'convergence_declared': conv.get('declared'),
+        'convergence_count_mismatched': len(conv.get('count_mismatched', [])),
+        'convergence_label_mismatched': bool(conv.get('label_mismatched')),
+        'convergence_bet_mismatched': len(conv.get('bet_mismatched', [])),
+        'convergence_sheet_ref_missing': bool(conv.get('sheet_ref_missing')),
         'drifted': bool(out['missing_references'] or out['unregistered_probes']
                         or overstated or exit_mismatch
                         or out['current_claim_mismatches']
                         or probes_without_test or sheet_bad or layers_bad
-                        or action_bad or metrics_bad or actions_bad),
+                        or action_bad or metrics_bad or actions_bad
+                        or conv_bad),
     }
     return out
 
@@ -1466,6 +1683,23 @@ def render(data):
                      f"**不存在**（本仓路径）")
     for num in af.get('empty_items') or []:
         lines.append(f"    ✗ **#{num}** 编号之后**没有内容**")
+    conv = data.get('convergence') or {}
+    lines.append(f"  §0.1 ↔ §9 三件事收敛: **{conv.get('verdict')}** —— "
+                 f"{conv.get('detail')}")
+    if conv.get('declared_missing'):
+        lines.append("    ✗ §0.1 **没有声明**收敛成几件事（无法核对）")
+    for c in conv.get('count_mismatched') or []:
+        lines.append(f"    ✗ {c['where']} 说 **{c['claimed']}** 件事"
+                     f" / 实际 **{c['actual']}** 件")
+    if conv.get('label_mismatched'):
+        lines.append(f"    ✗ 两边的编号序列对不上（§0.1 "
+                     f"{'、'.join(conv.get('sheet_labels') or [])} / §9 "
+                     f"{'、'.join(conv.get('action_labels') or [])}）")
+    for b in conv.get('bet_mismatched') or []:
+        lines.append(f"    ✗ §0.1 的 **{b['label']}** 承诺的 bet "
+                     f"**{'、'.join(b['missing'])}** 在 §9 对应条目里**没提到**")
+    if conv.get('sheet_ref_missing'):
+        lines.append("    ✗ §9 第 1 项**没有引用 §0.1**（两页之间没有连线）")
     if metrics.get('declared_only_rows'):
         lines.append(f"    · 报告（**不判红**）：§7 有 "
                      f"{len(metrics.get('declared_only_rows'))} 行声明无即时锚点"
