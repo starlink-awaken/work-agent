@@ -1,0 +1,919 @@
+"""目标与愿景只读探针的合同测试。
+
+这个探针回答的是「**北极星 + 一条闭合标志今天成立吗**」——
+它自己的合同测试必须守住**这一轮反复出现的那几条**：
+
+  * **读不到 ≠ 0** —— 蓝图 / 台账 / 快照链读不到时，报数是 `None` 而不是「0」
+  * **矛盾判红、缺口不判红** —— 声明处之间数值不一致、仪表与台账 schema 对不上、
+    台账样本数与实测不符 ⇒ **矛盾**；读不到、没调度 ⇒ **缺口**
+  * **同句才算一次声明** —— 行级抽取会把同一行里别的日期/别的周数算进来（假阳性）
+  * **合格记录 = 产出 ∩ 本人裁决 ∩ 据裁决改进** —— 三段缺一不可
+  * **只读** —— 不写任何文件；不执行被扫的脚本
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / 'scripts' / 'goal_vision_probe.py'
+
+
+def load_module():
+    spec = importlib.util.spec_from_file_location('goal_vision_probe', SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+PROBE = load_module()
+
+BLUEPRINT = 'docs/plans/blueprint.md'
+BLUEPRINT_TEXT = """---
+title: 蓝图
+---
+
+# 蓝图
+
+| 维度 | 判定 |
+|---|---|
+| 愿景 | `VALID`。北极星与 2027-12-31 证伪条件不改 |
+
+## 6. 控制论
+
+```
+环 I  价值环（现在是断的）
+  闭合标志：修订率开始有基线（S1），并在 Y2 下降。
+```
+
+证伪条件仍是 Plan §0.3：到 2027-12-31 未能连续 12 周每周 ≥ 3 条被本人采纳的建议，
+定位转为纯知识管理或关停。Y1 总门在更早的 **2027-07**：每周 ≥ 3 条采纳 + 采纳率 ≥ 30%。
+"""
+
+STRATEGY_TEXT = """# 战略
+
+若到 2027-12-31 未能连续 12 周每周产出 ≥3 条被本人采纳的建议，则本定位被证伪。
+"""
+
+METER_TEXT = '''#!/usr/bin/env python3
+"""周采纳仪表。"""
+def _query_event_ledger(path, start, end):
+    cur.execute("SELECT COUNT(*) FROM signal_event WHERE timestamp >= ?", (start,))
+    cur.execute("SELECT COUNT(*) FROM outcome_event WHERE verdict='accept' AND binding=1")
+    cur.execute("SELECT name FROM sqlite_master WHERE type='table'")
+'''
+
+LEDGER_YAML = """bets:
+- id: BET-X-01
+  title: 演示 bet
+  status: done
+  done_note: '交付: docs/ops/protocol.md + 场景卡。'
+  verify:
+  - cmd: "grep -c 'lifecycle: assisted' docs/scene-cards/v2/doc-review.yaml"
+    expect: ">= 1"
+  write_surfaces:
+  - docs/scene-cards/**
+  completion_evidence:
+    overall_state: delivery_accepted
+    axes:
+      engineering:
+        status: VERIFIED
+        evidence:
+          diff:
+            ref: receipt://.omo/_knowledge/retros/BET-X-01.md
+      operational:
+        status: PROVEN
+        evidence:
+          cleanup:
+            ref: receipt://.omo/_knowledge/retros/BET-X-01.md
+      value:
+        status: NOT_PROVEN
+        evidence: {}
+  gatekeeping:
+    calibration_overall: 1.0
+    current_samples: 0
+    lifecycle: shadow (maintained)
+    threshold_samples: 30
+- id: BET-X-02
+  title: 另一个 bet
+  status: done
+  completion_evidence:
+    overall_state: delivery_accepted
+    axes:
+      engineering:
+        status: VERIFIED
+        evidence: {}
+      operational:
+        status: PROVEN
+        evidence: {}
+      value:
+        status: ACCEPTED
+        evidence:
+          user_acceptance:
+            ref: receipt://.omo/_knowledge/retros/BET-X-02.md
+- id: BET-X-03
+  title: 还没有任何证据的 bet
+  status: open
+"""
+
+
+def make_ledger(path, current_samples=0):
+    path.write_text(LEDGER_YAML.replace(
+        'current_samples: 0', 'current_samples: %d' % current_samples),
+        encoding='utf-8')
+
+
+def make_event_ledger(path, outcomes=(), signal_events=0):
+    """建一个和真实台账同构的事件台账（单表 `event_log` + `event_type` 判别）。"""
+    if path.exists():
+        path.unlink()
+    con = sqlite3.connect(str(path))
+    con.execute(
+        'CREATE TABLE event_log (sequence INTEGER PRIMARY KEY AUTOINCREMENT,'
+        ' event_id TEXT, event_type TEXT, occurred_at TEXT,'
+        ' payload_json TEXT)')
+    for i in range(signal_events):
+        con.execute(
+            'INSERT INTO event_log (event_id, event_type, occurred_at,'
+            ' payload_json) VALUES (?,?,?,?)',
+            ('evt-s%d' % i, 'signal.ingested', '2026-10-01T00:00:00Z', '{}'))
+    for i, (ts, payload) in enumerate(outcomes):
+        con.execute(
+            'INSERT INTO event_log (event_id, event_type, occurred_at,'
+            ' payload_json) VALUES (?,?,?,?)',
+            ('evt-o%d' % i, 'Outcome.Human.v1', ts, json.dumps(payload)))
+    con.commit()
+    con.close()
+
+
+class Fixture(unittest.TestCase):
+    """每个用例一份独立的工作区夹具 —— 绝不碰真实的 ~/Workspace。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.ws = Path(self._tmp.name) / 'ws'
+        (self.ws / 'docs/plans').mkdir(parents=True)
+        (self.ws / 'docs/scene-cards').mkdir(parents=True)
+        (self.ws / 'docs/ops').mkdir(parents=True)
+        (self.ws / 'docs/reports').mkdir(parents=True)
+        (self.ws / '.omo/_knowledge/workflow-mesh').mkdir(parents=True)
+        (self.ws / '.omo/_delivery/ingress').mkdir(parents=True)
+        (self.ws / '.omo/_knowledge/retros').mkdir(parents=True)
+        (self.ws / 'bin/bc-os').mkdir(parents=True)
+        (self.ws / 'runtime/omo').mkdir(parents=True)
+
+        (self.ws / BLUEPRINT).write_text(BLUEPRINT_TEXT, encoding='utf-8')
+        (self.ws / 'docs/STRATEGY.md').write_text(STRATEGY_TEXT, encoding='utf-8')
+        (self.ws / 'bin/bc-os/weekly-value-report.py').write_text(
+            METER_TEXT, encoding='utf-8')
+        (self.ws / 'docs/scene-cards/doc-review.yaml').write_text(
+            'lifecycle: shadow\n', encoding='utf-8')
+        (self.ws / 'docs/ops/protocol.md').write_text('x\n', encoding='utf-8')
+        (self.ws / '.omo/_knowledge/retros/BET-X-01.md').write_text(
+            'retro\n', encoding='utf-8')
+        (self.ws / '.omo/_knowledge/retros/BET-X-02.md').write_text(
+            'retro\n', encoding='utf-8')
+        make_ledger(self.ws / 'docs/plans/3y-bet-ledger.yaml')
+        make_event_ledger(self.ws / 'runtime/omo/event-ledger.sqlite3')
+        self.scene = self.ws / '.omo/_knowledge/workflow-mesh/scene-outcomes.jsonl'
+        self.value = self.ws / '.omo/_delivery/ingress/value-evidence.jsonl'
+        self.snaps = self.ws / 'docs/reports/weekly-value-snapshots.jsonl'
+        self.plan = Path(self._tmp.name) / 'plan.md'
+        self.plan.write_text(
+            '# 方案\n\n### 4.8 目标与愿景\n\n'
+            '- **北极星**：沿用蓝图「愿景 VALID，北极星与 2027-12-31 证伪条件不改」\n'
+            '- **闭合标志**：修订率开始有基线（S1），并在 Y2 下降\n\n'
+            '### 4.9 治理\n\n结尾\n', encoding='utf-8')
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    # ── 便捷写法 ──
+    def write_scene(self, rows):
+        self.scene.write_text(
+            ''.join(json.dumps(r) + '\n' for r in rows), encoding='utf-8')
+
+    def write_value(self, rows):
+        self.value.write_text(
+            ''.join(json.dumps(r) + '\n' for r in rows), encoding='utf-8')
+
+    def write_snaps(self, rows):
+        self.snaps.write_text(
+            ''.join(json.dumps(r) + '\n' for r in rows), encoding='utf-8')
+
+    def audit(self, **kw):
+        params = dict(
+            root=str(ROOT), workspace=str(self.ws), blueprint_rel=BLUEPRINT,
+            site_rels=[BLUEPRINT, 'docs/STRATEGY.md'],
+            ledger_path=str(self.ws / 'docs/plans/3y-bet-ledger.yaml'),
+            scene_outcomes_path=str(self.scene),
+            value_evidence_path=str(self.value),
+            event_ledger_path=str(self.ws / 'runtime/omo/event-ledger.sqlite3'),
+            meter_path=str(self.ws / 'bin/bc-os/weekly-value-report.py'),
+            snapshot_log_path=str(self.snaps),
+            plan_path=str(self.plan),
+            target_bet='BET-X-01', target_scene='document-review',
+            crontab_path=None, agents_dir=None)
+        params.update(kw)
+        return PROBE.audit(**params)
+
+
+# ── ① 北极星三元组抽取 ──
+
+class TestVisionExtraction(unittest.TestCase):
+
+    def test_chinese_order_tuple(self):
+        text = '证伪条件：若到 2027-12-31 未能连续 12 周每周产出 ≥3 条被本人采纳的建议。'
+        self.assertEqual(PROBE.extract_vision_tuples(text),
+                         [('2027-12-31', '12', '3')])
+
+    def test_english_order_tuple(self):
+        text = ('VISION-2029 falsification condition: **≥3 principal-accepted '
+                'suggestions/week for 12 consecutive weeks by 2027-12-31**.')
+        self.assertEqual(PROBE.extract_vision_tuples(text),
+                         [('2027-12-31', '12', '3')])
+
+    def test_english_bare_accepted(self):
+        text = '(≥3 accepted suggestions/week for 12 consecutive weeks by 2027-12-31)'
+        self.assertEqual(PROBE.extract_vision_tuples(text),
+                         [('2027-12-31', '12', '3')])
+
+    def test_unrelated_date_in_same_line_is_not_a_tuple(self):
+        """行级抽取的假阳性：同一行里别的日期不能被算进来。"""
+        text = ('2026-06-12 发布的文档里写着：若到 2027-12-31 未能连续 12 周'
+                '每周产出 ≥3 条被本人采纳的建议，则被证伪。')
+        self.assertEqual(PROBE.extract_vision_tuples(text),
+                         [('2027-12-31', '12', '3')])
+
+    def test_unrelated_week_number_is_not_a_tuple(self):
+        text = ('每 4 周复盘一次。证伪条件：若到 2027-12-31 未能连续 12 周'
+                '每周产出 ≥3 条被本人采纳的建议。')
+        self.assertEqual(PROBE.extract_vision_tuples(text),
+                         [('2027-12-31', '12', '3')])
+
+    def test_incomplete_statement_yields_no_tuple(self):
+        text = '证伪条件：若到 2027-12-31 未能连续 12 周达成，则被证伪。'
+        self.assertEqual(PROBE.extract_vision_tuples(text), [])
+
+    def test_different_week_count_is_a_different_tuple(self):
+        text = '若到 2027-12-31 未能连续 24 周每周产出 ≥3 条被本人采纳的建议。'
+        self.assertEqual(PROBE.extract_vision_tuples(text),
+                         [('2027-12-31', '24', '3')])
+
+    def test_far_apart_numbers_do_not_pair_up(self):
+        """三个数离得太远就不算同一次声明（同句但跨度过大）。"""
+        text = ('证伪条件：2027-12-31' + '补充材料' * 30
+                + '必须连续 12 周每周 ≥3 条建议。')
+        self.assertEqual(PROBE.extract_vision_tuples(text), [])
+
+    def test_dedup_preserves_order(self):
+        text = ('若到 2027-12-31 未能连续 12 周每周产出 ≥3 条建议。'
+                '若到 2027-12-31 未能连续 12 周每周产出 ≥3 条建议。')
+        self.assertEqual(len(PROBE.extract_vision_tuples(text)), 1)
+
+
+# ── ② 声明处对账 ──
+
+class TestVisionAudit(Fixture):
+
+    def test_consistent_sites_have_no_drift(self):
+        v = PROBE.audit_vision(str(self.ws), BLUEPRINT,
+                                [BLUEPRINT, 'docs/STRATEGY.md'])
+        self.assertEqual(v['drift'], [])
+        self.assertEqual(v['reference'], ['2027-12-31', '12', '3'])
+        self.assertEqual(v['readable_sites'], 2)
+
+    def test_inconsistent_site_is_drift(self):
+        (self.ws / 'docs/DRIFT.md').write_text(
+            '证伪条件：若到 2027-12-31 未能连续 24 周每周产出 ≥3 条建议。\n',
+            encoding='utf-8')
+        v = PROBE.audit_vision(str(self.ws), BLUEPRINT,
+                                [BLUEPRINT, 'docs/DRIFT.md'])
+        self.assertEqual(len(v['drift']), 1)
+        self.assertEqual(v['drift'][0]['declared'], ['2027-12-31', '24', '3'])
+
+    def test_unreadable_site_is_gap_not_drift(self):
+        v = PROBE.audit_vision(str(self.ws), BLUEPRINT,
+                                [BLUEPRINT, 'docs/MISSING.md'])
+        self.assertEqual(v['drift'], [])
+        self.assertEqual([g['kind'] for g in v['gaps']], ['site_unreadable'])
+
+    def test_site_without_complete_tuple_is_gap(self):
+        (self.ws / 'docs/PARTIAL.md').write_text(
+            '证伪条件：2027-12-31 之前必须达成某个条件。\n', encoding='utf-8')
+        v = PROBE.audit_vision(str(self.ws), BLUEPRINT,
+                                [BLUEPRINT, 'docs/PARTIAL.md'])
+        self.assertEqual(v['drift'], [])
+        self.assertIn('no_complete_tuple', [g['kind'] for g in v['gaps']])
+
+    def test_missing_reference_blocks_comparison(self):
+        v = PROBE.audit_vision(str(self.ws), 'docs/MISSING.md',
+                                ['docs/MISSING.md', 'docs/STRATEGY.md'])
+        self.assertEqual(v['drift'], [])
+        self.assertEqual(v['reference'], None)
+
+
+# ── ③ 方案侧对账（本方案只许引用北极星） ──
+
+class TestPlanVisionAudit(Fixture):
+
+    def test_plan_referencing_blueprint_is_clean(self):
+        r = PROBE.audit_plan_vision(str(self.plan), str(self.ws),
+                                    BLUEPRINT_TEXT)
+        self.assertEqual(r['drift'], [])
+        self.assertTrue(r['section_found'])
+
+    def test_plan_with_new_date_is_drift(self):
+        self.plan.write_text(
+            '# 方案\n\n### 4.8 目标与愿景\n\n'
+            '- 北极星：证伪条件改为 2028-01-01 连续 12 周每周 ≥ 3 条。\n',
+            encoding='utf-8')
+        r = PROBE.audit_plan_vision(str(self.plan), str(self.ws),
+                                    BLUEPRINT_TEXT)
+        self.assertEqual(len(r['drift']), 1)
+        self.assertEqual(r['drift'][0]['kind'], 'date')
+
+    def test_plan_with_new_percent_is_drift(self):
+        self.plan.write_text(
+            '# 方案\n\n### 4.8 目标与愿景\n\n- 愿景的采纳率目标 45%。\n',
+            encoding='utf-8')
+        r = PROBE.audit_plan_vision(str(self.plan), str(self.ws),
+                                    BLUEPRINT_TEXT)
+        self.assertEqual(len(r['drift']), 1)
+        self.assertEqual(r['drift'][0]['kind'], 'percent')
+
+    def test_unreadable_blueprint_skips_plan_comparison(self):
+        """蓝图读不到 ⇒ 没有可比对的面 —— 缺口，不是矛盾。"""
+        r = PROBE.audit_plan_vision(str(self.plan), str(self.ws), None)
+        self.assertEqual(r['drift'], [])
+        self.assertIn('蓝图读不到', r['note'])
+
+    def test_missing_plan_is_gap(self):
+        r = PROBE.audit_plan_vision(str(self.ws / 'nope.md'), str(self.ws),
+                                    BLUEPRINT_TEXT)
+        self.assertFalse(r['readable'])
+        self.assertEqual(r['drift'], [])
+
+    def test_missing_section_is_gap(self):
+        self.plan.write_text('# 方案\n\n## 1. 其他\n', encoding='utf-8')
+        r = PROBE.audit_plan_vision(str(self.plan), str(self.ws),
+                                    BLUEPRINT_TEXT)
+        self.assertFalse(r['section_found'])
+        self.assertEqual(r['drift'], [])
+
+
+# ── ④ 仪表与事件台账的 schema 对账 ──
+
+class TestMeterAudit(Fixture):
+
+    def test_missing_tables_is_schema_drift(self):
+        m = PROBE.audit_meter(
+            str(self.ws / 'bin/bc-os/weekly-value-report.py'),
+            str(self.ws / 'runtime/omo/event-ledger.sqlite3'))
+        self.assertTrue(m['schema_drift'])
+        self.assertIn('signal_event', m['missing_tables'])
+        self.assertIn('outcome_event', m['missing_tables'])
+
+    def test_sqlite_master_type_literal_is_not_an_event_type(self):
+        """`WHERE type='table'` 是列值，不是事件类型。"""
+        m = PROBE.audit_meter(
+            str(self.ws / 'bin/bc-os/weekly-value-report.py'),
+            str(self.ws / 'runtime/omo/event-ledger.sqlite3'))
+        self.assertNotIn('table', m['expected_event_types'])
+
+    def test_matching_schema_has_no_drift(self):
+        (self.ws / 'bin/bc-os/weekly-value-report.py').write_text(
+            'cur.execute("SELECT COUNT(*) FROM event_log WHERE event_type '
+            '= \'signal.ingested\'")\n', encoding='utf-8')
+        make_event_ledger(self.ws / 'runtime/omo/event-ledger.sqlite3',
+                          signal_events=1)
+        m = PROBE.audit_meter(
+            str(self.ws / 'bin/bc-os/weekly-value-report.py'),
+            str(self.ws / 'runtime/omo/event-ledger.sqlite3'))
+        self.assertFalse(m['schema_drift'])
+        self.assertEqual(m['missing_tables'], [])
+        self.assertEqual(m['missing_event_types'], [])
+
+    def test_unreadable_meter_is_gap_not_drift(self):
+        m = PROBE.audit_meter('/nonexistent/meter.py',
+                              str(self.ws / 'runtime/omo/event-ledger.sqlite3'))
+        self.assertFalse(m['readable'])
+        self.assertFalse(m['schema_drift'])
+
+
+# ── ⑤ 合格记录 = 产出 ∩ 本人裁决 ∩ 据裁决改进 ──
+
+class TestActorClassification(unittest.TestCase):
+
+    def test_auto_actor(self):
+        self.assertEqual(PROBE.classify_actor('journey-auto-complete'), 'auto')
+
+    def test_human_actor(self):
+        self.assertEqual(PROBE.classify_actor('human'), 'human')
+        self.assertEqual(PROBE.classify_actor('owner'), 'human')
+
+    def test_unknown_actor_is_three_state(self):
+        self.assertEqual(PROBE.classify_actor('xiamingxing'), 'unknown')
+
+    def test_none_actor_is_unknown(self):
+        self.assertEqual(PROBE.classify_actor(None), 'unknown')
+
+
+class TestClosureChain(Fixture):
+
+    def test_all_auto_actor_means_no_qualifying_record(self):
+        self.write_scene([
+            {'scene_id': 'document-review', 'actor': 'journey-auto-complete',
+             'adjudication': 'accepted', 'revision_diff': '', 'ts':
+             '2026-09-23T13:02:14Z'},
+        ])
+        c = PROBE.audit_closure(
+            str(self.scene), str(self.value),
+            str(self.ws / 'runtime/omo/event-ledger.sqlite3'), 'document-review')
+        self.assertEqual(c['chain']['curation_output'], 1)
+        self.assertEqual(c['chain']['human_adjudication'], 0)
+        self.assertEqual(c['chain']['qualifying_records'], 0)
+        self.assertFalse(c['closure_established'])
+
+    def test_human_actor_without_revision_is_not_qualifying(self):
+        self.write_scene([
+            {'scene_id': 'document-review', 'actor': 'human',
+             'adjudication': 'accepted', 'revision_diff': '', 'ts':
+             '2026-09-23T13:02:14Z'},
+        ])
+        c = PROBE.audit_closure(
+            str(self.scene), str(self.value),
+            str(self.ws / 'runtime/omo/event-ledger.sqlite3'), 'document-review')
+        self.assertEqual(c['chain']['human_adjudication'], 1)
+        self.assertEqual(c['chain']['revised_by_adjudication'], 0)
+        self.assertEqual(c['chain']['qualifying_records'], 0)
+
+    def test_human_actor_with_revision_is_qualifying(self):
+        self.write_scene([
+            {'scene_id': 'document-review', 'actor': 'human',
+             'adjudication': 'revised', 'revision_diff': '改了措辞', 'ts':
+             '2026-09-23T13:02:14Z'},
+        ])
+        c = PROBE.audit_closure(
+            str(self.scene), str(self.value),
+            str(self.ws / 'runtime/omo/event-ledger.sqlite3'), 'document-review')
+        self.assertEqual(c['chain']['qualifying_records'], 1)
+
+    def test_target_scene_samples_are_counted(self):
+        self.write_scene([
+            {'scene_id': 'document-review', 'actor': 'human',
+             'adjudication': 'accepted', 'revision_diff': 'x', 'ts':
+             '2026-10-01T00:00:00Z'},
+            {'scene_id': 'other', 'actor': 'human', 'adjudication': 'accepted',
+             'revision_diff': 'x', 'ts': '2026-10-01T00:00:00Z'},
+        ])
+        c = PROBE.audit_closure(
+            str(self.scene), str(self.value),
+            str(self.ws / 'runtime/omo/event-ledger.sqlite3'), 'document-review')
+        self.assertEqual(c['chain']['target_scene_samples'], 1)
+
+    def test_two_weeks_needed_for_baseline(self):
+        self.write_scene([
+            {'scene_id': 'document-review', 'actor': 'human',
+             'adjudication': 'revised', 'revision_diff': 'x', 'ts':
+             '2026-09-23T13:02:14Z'},
+            {'scene_id': 'document-review', 'actor': 'human',
+             'adjudication': 'revised', 'revision_diff': 'y', 'ts':
+             '2026-10-01T00:00:00Z'},
+        ])
+        c = PROBE.audit_closure(
+            str(self.scene), str(self.value),
+            str(self.ws / 'runtime/omo/event-ledger.sqlite3'), 'document-review')
+        self.assertTrue(c['conditions']['baseline_has_two_weeks'])
+        self.assertTrue(c['closure_established'])
+
+    def test_single_week_is_not_a_baseline(self):
+        self.write_scene([
+            {'scene_id': 'document-review', 'actor': 'human',
+             'adjudication': 'revised', 'revision_diff': 'x', 'ts':
+             '2026-09-23T13:02:14Z'},
+        ])
+        c = PROBE.audit_closure(
+            str(self.scene), str(self.value),
+            str(self.ws / 'runtime/omo/event-ledger.sqlite3'), 'document-review')
+        self.assertFalse(c['conditions']['baseline_has_two_weeks'])
+
+    def test_missing_links_are_reported(self):
+        self.write_scene([])
+        c = PROBE.audit_closure(
+            str(self.scene), str(self.value),
+            str(self.ws / 'runtime/omo/event-ledger.sqlite3'), 'document-review')
+        self.assertIn('signed_output_exists', c['missing_links'])
+        self.assertEqual(c['verdict'], 'NOT_ESTABLISHED')
+
+    def test_unreadable_surface_reports_none_not_zero(self):
+        c = PROBE.audit_closure(
+            '/nonexistent/scene.jsonl', str(self.value),
+            str(self.ws / 'runtime/omo/event-ledger.sqlite3'), 'document-review')
+        self.assertIsNone(c['chain'].get('curation_output'))
+        self.assertFalse(c['scene_outcomes_readable'])
+
+
+# ── ⑥ 采纳读数（事件台账 = 权威面） ──
+
+class TestAdoptionReading(Fixture):
+
+    def test_qualifying_requires_saved_greater_than_review(self):
+        make_event_ledger(
+            self.ws / 'runtime/omo/event-ledger.sqlite3',
+            outcomes=[('2026-08-20T11:02:41Z',
+                       {'verdict': 'accept', 'estimated_time_saved_seconds': 120.0,
+                        'review_duration_seconds': 45.0})])
+        c = PROBE.audit_closure(
+            str(self.scene), str(self.value),
+            str(self.ws / 'runtime/omo/event-ledger.sqlite3'), 'document-review')
+        ad = c['adoption']
+        self.assertEqual(ad['principal_outcomes'], 1)
+        self.assertEqual(ad['qualifying_records'], 1)
+
+    def test_saved_equal_to_review_is_not_qualifying(self):
+        make_event_ledger(
+            self.ws / 'runtime/omo/event-ledger.sqlite3',
+            outcomes=[('2026-08-20T11:02:41Z',
+                       {'verdict': 'accept', 'estimated_time_saved_seconds': 45.0,
+                        'review_duration_seconds': 45.0})])
+        c = PROBE.audit_closure(
+            str(self.scene), str(self.value),
+            str(self.ws / 'runtime/omo/event-ledger.sqlite3'), 'document-review')
+        self.assertEqual(c['adoption']['qualifying_records'], 0)
+
+    def test_weeks_meeting_minimum_is_counted(self):
+        outcomes = [('2026-10-05T00:00:00Z', {'verdict': 'accept'})
+                    for _ in range(3)]
+        outcomes += [('2026-10-12T00:00:00Z', {'verdict': 'accept'})
+                     for _ in range(3)]
+        make_event_ledger(self.ws / 'runtime/omo/event-ledger.sqlite3',
+                          outcomes=outcomes)
+        c = PROBE.audit_closure(
+            str(self.scene), str(self.value),
+            str(self.ws / 'runtime/omo/event-ledger.sqlite3'), 'document-review')
+        self.assertEqual(c['adoption']['weeks_meeting_min'], 2)
+        self.assertEqual(c['adoption']['consecutive_qualifying_weeks'], 2)
+
+    def test_consecutive_weeks_counts_backwards(self):
+        """连续周数从**最近一周**往回数 —— 最近一周不达标就归零。"""
+        self.assertEqual(
+            PROBE._consecutive_weeks(
+                {'2026-W40': 3, '2026-W41': 3, '2026-W42': 3}, 3), 3)
+        self.assertEqual(
+            PROBE._consecutive_weeks({'2026-W40': 3, '2026-W41': 3}, 3), 2)
+        self.assertEqual(
+            PROBE._consecutive_weeks({'2026-W40': 3, '2026-W41': 1}, 3), 0)
+        self.assertEqual(PROBE._consecutive_weeks({}, 3), 0)
+
+    def test_meter_status_formula(self):
+        self.assertEqual(PROBE._meter_status(0, 0), 'unmeasured')
+        self.assertEqual(PROBE._meter_status(5, 0), 'red')
+        self.assertEqual(PROBE._meter_status(5, 2), 'amber')
+        self.assertEqual(PROBE._meter_status(5, 3), 'green')
+
+    def test_zero_signals_is_unmeasured_even_with_accepts(self):
+        make_event_ledger(
+            self.ws / 'runtime/omo/event-ledger.sqlite3',
+            outcomes=[('2026-08-20T11:02:41Z', {'verdict': 'accept'})])
+        c = PROBE.audit_closure(
+            str(self.scene), str(self.value),
+            str(self.ws / 'runtime/omo/event-ledger.sqlite3'), 'document-review')
+        self.assertEqual(c['adoption']['meter_status'], 'unmeasured')
+        self.assertIsNone(c['adoption']['adoption_rate'])
+
+    def test_event_type_distribution_is_reported(self):
+        make_event_ledger(self.ws / 'runtime/omo/event-ledger.sqlite3',
+                          signal_events=4)
+        c = PROBE.audit_closure(
+            str(self.scene), str(self.value),
+            str(self.ws / 'runtime/omo/event-ledger.sqlite3'), 'document-review')
+        self.assertEqual(c['adoption']['signal_events'], 4)
+
+    def test_week_with_one_outcome_does_not_meet_minimum(self):
+        """只有 1 条的那一周**不算**达标周（阈值是 3，不是 1）。"""
+        outcomes = [('2026-10-05T00:00:00Z', {'verdict': 'accept'})
+                    for _ in range(3)]
+        outcomes.append(('2026-10-12T00:00:00Z', {'verdict': 'accept'}))
+        make_event_ledger(self.ws / 'runtime/omo/event-ledger.sqlite3',
+                          outcomes=outcomes)
+        c = PROBE.audit_closure(
+            str(self.scene), str(self.value),
+            str(self.ws / 'runtime/omo/event-ledger.sqlite3'), 'document-review')
+        self.assertEqual(c['adoption']['weeks_meeting_min'], 1)
+        self.assertEqual(c['adoption']['consecutive_qualifying_weeks'], 0)
+
+    def test_missing_event_ledger_is_not_zero(self):
+        c = PROBE.audit_closure(
+            str(self.scene), str(self.value), '/nonexistent/ledger.sqlite3',
+            'document-review')
+        self.assertFalse(c['adoption']['readable'])
+        self.assertIsNone(c['adoption']['principal_outcomes'])
+
+
+# ── ⑦ 快照链与调度 ──
+
+class TestSnapshotsAndScheduler(Fixture):
+
+    def test_snapshot_log_reading(self):
+        self.write_snaps([
+            {'week_iso': '2026-W36', 'observed_at': '2026-09-05T08:00:08Z',
+             'consecutive_qualifying_weeks': 0, 'status': 'unmeasured'},
+            {'week_iso': '2026-W37', 'observed_at': '2026-09-12T08:00:08Z',
+             'consecutive_qualifying_weeks': 1, 'status': 'amber'},
+        ])
+        s = PROBE.audit_snapshots(str(self.snaps))
+        self.assertTrue(s['readable'])
+        self.assertEqual(s['total'], 2)
+        self.assertEqual(s['latest_week'], '2026-W37')
+        self.assertEqual(s['consecutive_qualifying_weeks'], 1)
+        self.assertEqual(s['distinct_weeks'], 2)
+
+    def test_missing_snapshot_log_is_none_not_zero(self):
+        s = PROBE.audit_snapshots('/nonexistent/snaps.jsonl')
+        self.assertFalse(s['readable'])
+        self.assertEqual(s['total'], 0)
+        self.assertIsNone(s['latest_week'])
+
+    def test_scheduler_detects_crontab_entry(self):
+        cron = self.ws / 'crontab.txt'
+        cron.write_text('0 8 * * 1 python3 bin/bc-os/weekly-value-report.py\n',
+                        encoding='utf-8')
+        sch = PROBE.audit_scheduler(str(cron), None)
+        self.assertTrue(sch['scheduled'])
+
+    def test_scheduler_reports_absence(self):
+        cron = self.ws / 'crontab.txt'
+        cron.write_text('0 8 * * * /usr/bin/true\n', encoding='utf-8')
+        sch = PROBE.audit_scheduler(str(cron), None)
+        self.assertFalse(sch['scheduled'])
+
+    def test_scheduler_scans_launchd_dir(self):
+        agents = self.ws / 'agents'
+        agents.mkdir(exist_ok=True)
+        (agents / 'com.example.job.plist').write_text(
+            '<string>weekly-value-report.py</string>\n', encoding='utf-8')
+        sch = PROBE.audit_scheduler(None, str(agents))
+        self.assertTrue(sch['scheduled'])
+
+
+# ── ⑧ bet 台账层 ──
+
+class TestLedgerAudit(Fixture):
+
+    def test_axes_distribution(self):
+        lg = PROBE.audit_ledger(
+            str(self.ws / 'docs/plans/3y-bet-ledger.yaml'), 'BET-X-01',
+            'document-review', 0)
+        self.assertTrue(lg['readable'])
+        self.assertEqual(lg['total_bets'], 3)
+        self.assertEqual(lg['value_axis'], {'NOT_PROVEN': 1, 'ACCEPTED': 1})
+        self.assertEqual(lg['engineering_axis'], {'VERIFIED': 2})
+        self.assertEqual(lg['bets_without_evidence'], 1)
+
+    def test_value_ratio_denominator_is_axes_not_total_bets(self):
+        """达成率的分母是「有 value 轴的 bet 数」，不是「bet 总数」。"""
+        lg = PROBE.audit_ledger(
+            str(self.ws / 'docs/plans/3y-bet-ledger.yaml'), 'BET-X-01',
+            'document-review', 0)
+        # 3 个 bet，但只有 2 个有 value 轴 ⇒ 1/2，而不是 1/3
+        self.assertEqual(lg['value_accepted_ratio'], 0.5)
+
+    def test_sample_shortfall_is_threshold_minus_measured(self):
+        lg = PROBE.audit_ledger(
+            str(self.ws / 'docs/plans/3y-bet-ledger.yaml'), 'BET-X-01',
+            'document-review', 3)
+        self.assertEqual(lg['target']['sample_shortfall'], 27)
+
+    def test_sample_drift_detected(self):
+        lg = PROBE.audit_ledger(
+            str(self.ws / 'docs/plans/3y-bet-ledger.yaml'), 'BET-X-01',
+            'document-review', 3)
+        self.assertTrue(lg['sample_drift']['drift'])
+        self.assertEqual(lg['sample_drift']['declared'], 0)
+        self.assertEqual(lg['sample_drift']['measured'], 3)
+
+    def test_no_drift_when_counts_match(self):
+        make_ledger(self.ws / 'docs/plans/3y-bet-ledger.yaml', current_samples=3)
+        lg = PROBE.audit_ledger(
+            str(self.ws / 'docs/plans/3y-bet-ledger.yaml'), 'BET-X-01',
+            'document-review', 3)
+        self.assertFalse(lg['sample_drift']['drift'])
+
+    def test_missing_ledger_is_gap(self):
+        lg = PROBE.audit_ledger('/nonexistent/ledger.yaml', 'BET-X-01',
+                                'document-review', 0)
+        self.assertFalse(lg['readable'])
+        self.assertIsNone(lg['total_bets'])
+        self.assertIsNone(lg['sample_drift'])
+
+    def test_missing_target_bet(self):
+        lg = PROBE.audit_ledger(
+            str(self.ws / 'docs/plans/3y-bet-ledger.yaml'), 'BET-NOPE',
+            'document-review', 0)
+        self.assertFalse(lg['target']['found'])
+
+    def test_value_axis_evidence_empty_is_flagged(self):
+        lg = PROBE.audit_ledger(
+            str(self.ws / 'docs/plans/3y-bet-ledger.yaml'), 'BET-X-01',
+            'document-review', 0)
+        self.assertTrue(lg['target']['value_evidence_empty'])
+        self.assertEqual(lg['target']['value_status'], 'NOT_PROVEN')
+
+
+# ── ⑨ 登记处与实物对账 ──
+
+class TestClaimAudit(Fixture):
+
+    def test_missing_paths_are_found(self):
+        cl = PROBE.audit_claims(
+            str(self.ws / 'docs/plans/3y-bet-ledger.yaml'), 'BET-X-01',
+            str(self.ws))
+        self.assertTrue(cl['readable'])
+        self.assertIn('docs/scene-cards/v2/doc-review.yaml', cl['missing'])
+
+    def test_existing_doc_path_is_not_missing(self):
+        cl = PROBE.audit_claims(
+            str(self.ws / 'docs/plans/3y-bet-ledger.yaml'), 'BET-X-01',
+            str(self.ws))
+        self.assertNotIn('docs/ops/protocol.md', cl['missing'])
+        self.assertEqual(cl['kinds']['doc']['total'], 1)
+
+    def test_removed_deliverable_is_flagged(self):
+        """bet 声称交付的文件被搬走 ⇒ 登记处 ≠ 实物。"""
+        (self.ws / 'docs/ops/protocol.md').unlink()
+        cl = PROBE.audit_claims(
+            str(self.ws / 'docs/plans/3y-bet-ledger.yaml'), 'BET-X-01',
+            str(self.ws))
+        self.assertIn('docs/ops/protocol.md', cl['missing'])
+        self.assertEqual(cl['kinds']['doc']['missing'], 1)
+
+    def test_existing_paths_are_not_missing(self):
+        (self.ws / 'docs/scene-cards/v2').mkdir(parents=True, exist_ok=True)
+        (self.ws / 'docs/scene-cards/v2/doc-review.yaml').write_text(
+            'lifecycle: assisted\n', encoding='utf-8')
+        cl = PROBE.audit_claims(
+            str(self.ws / 'docs/plans/3y-bet-ledger.yaml'), 'BET-X-01',
+            str(self.ws))
+        self.assertNotIn('docs/scene-cards/v2/doc-review.yaml', cl['missing'])
+
+    def test_receipt_refs_are_checked(self):
+        cl = PROBE.audit_claims(
+            str(self.ws / 'docs/plans/3y-bet-ledger.yaml'), 'BET-X-01',
+            str(self.ws))
+        kinds = cl['kinds']
+        self.assertIn('receipt', kinds)
+        self.assertEqual(kinds['receipt']['missing'], 0)
+
+    def test_write_surface_glob_is_checked(self):
+        cl = PROBE.audit_claims(
+            str(self.ws / 'docs/plans/3y-bet-ledger.yaml'), 'BET-X-01',
+            str(self.ws))
+        self.assertIn('write_surface', cl['kinds'])
+        self.assertEqual(cl['kinds']['write_surface']['missing'], 0)
+
+    def test_missing_ledger_is_gap(self):
+        cl = PROBE.audit_claims('/nonexistent/ledger.yaml', 'BET-X-01',
+                                 str(self.ws))
+        self.assertFalse(cl['readable'])
+        self.assertEqual(cl['missing'], [])
+
+
+# ── ⑩ 汇总与门禁 ──
+
+class TestAuditSummary(Fixture):
+
+    def test_summary_shape(self):
+        d = self.audit()
+        for key in ('vision', 'closure', 'ledger', 'claims', 'meter',
+                    'snapshots', 'scheduler', 'drift', 'gaps', 'summary'):
+            self.assertIn(key, d)
+
+    def test_render_runs(self):
+        d = self.audit()
+        text = PROBE.render(d)
+        self.assertIn('北极星', text)
+        self.assertIn('闭合标志', text)
+
+    def test_json_serialisable(self):
+        d = self.audit()
+        json.dumps(d, ensure_ascii=False, default=str)
+
+
+class TestGates(Fixture):
+    """门禁退出码 —— CI 用「路径全不存在」的形态必须永远是 0。"""
+
+    def _run(self, extra):
+        env = dict(os.environ)
+        env['PYTHONPATH'] = str(ROOT)
+        return subprocess.run(
+            [sys.executable, str(SCRIPT)] + extra,
+            capture_output=True, text=True, env=env, cwd=str(ROOT))
+
+    def test_ci_shape_all_gates_exit_zero(self):
+        r = self._run([
+            '--workspace', '/nonexistent',
+            '--fail-on-vision-drift', '--fail-on-ledger-drift',
+            '--fail-on-meter-drift', '--fail-on-claim-drift'])
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_vision_drift_gate_exits_2(self):
+        (self.ws / 'docs/DRIFT.md').write_text(
+            '证伪条件：若到 2027-12-31 未能连续 24 周每周产出 ≥3 条建议。\n',
+            encoding='utf-8')
+        r = self._run([
+            '--workspace', str(self.ws),
+            '--blueprint', BLUEPRINT,
+            '--vision-site', BLUEPRINT, '--vision-site', 'docs/DRIFT.md',
+            '--fail-on-vision-drift'])
+        self.assertEqual(r.returncode, 2, r.stderr)
+
+    def test_ledger_drift_gate_exits_3(self):
+        """台账声明 0 条，实测 1 条 ⇒ 漂移。"""
+        self.write_scene([
+            {'scene_id': 'document-review', 'actor': 'journey-auto-complete',
+             'adjudication': 'accepted', 'revision_diff': '', 'ts':
+             '2026-09-23T13:02:14Z'},
+        ])
+        r = self._run([
+            '--workspace', str(self.ws), '--target-bet', 'BET-X-01',
+            '--fail-on-ledger-drift'])
+        self.assertEqual(r.returncode, 3, r.stderr)
+
+    def test_ledger_drift_gate_is_green_when_counts_match(self):
+        self.write_scene([
+            {'scene_id': 'document-review', 'actor': 'journey-auto-complete',
+             'adjudication': 'accepted', 'revision_diff': '', 'ts':
+             '2026-09-23T13:02:14Z'},
+        ])
+        make_ledger(self.ws / 'docs/plans/3y-bet-ledger.yaml', current_samples=1)
+        r = self._run([
+            '--workspace', str(self.ws), '--target-bet', 'BET-X-01',
+            '--fail-on-ledger-drift'])
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_ledger_drift_gate_is_green_when_surface_unreadable(self):
+        """读不到 ≠ 漂移 —— 快照面读不到时门禁必须放行。"""
+        r = self._run([
+            '--workspace', str(self.ws), '--target-bet', 'BET-X-01',
+            '--fail-on-ledger-drift'])
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_meter_drift_gate_exits_4(self):
+        r = self._run([
+            '--workspace', str(self.ws), '--fail-on-meter-drift'])
+        self.assertEqual(r.returncode, 4, r.stderr)
+
+    def test_claim_drift_gate_exits_5(self):
+        r = self._run([
+            '--workspace', str(self.ws), '--target-bet', 'BET-X-01',
+            '--fail-on-claim-drift'])
+        self.assertEqual(r.returncode, 5, r.stderr)
+
+    def test_no_gate_flags_means_exit_zero(self):
+        r = self._run(['--workspace', str(self.ws)])
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+
+class TestReadOnly(Fixture):
+    """只读契约 —— 跑一遍探针，工作区不能被改动。"""
+
+    def test_probe_does_not_write(self):
+        before = {}
+        for p in sorted(self.ws.rglob('*')):
+            if p.is_file():
+                st = p.stat()
+                before[str(p)] = (st.st_mtime_ns, st.st_size)
+        self._run_probe()
+        after = {}
+        for p in sorted(self.ws.rglob('*')):
+            if p.is_file():
+                st = p.stat()
+                after[str(p)] = (st.st_mtime_ns, st.st_size)
+        self.assertEqual(before, after)
+
+    def test_probe_does_not_create_sidecar_files(self):
+        self._run_probe()
+        for p in self.ws.rglob('*-wal'):
+            self.fail('探针不该留下 WAL 旁文件: %s' % p)
+        for p in self.ws.rglob('*-shm'):
+            self.fail('探针不该留下 SHM 旁文件: %s' % p)
+
+    def _run_probe(self):
+        env = dict(os.environ)
+        env['PYTHONPATH'] = str(ROOT)
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), '--workspace', str(self.ws),
+             '--json'],
+            capture_output=True, text=True, env=env, cwd=str(ROOT))
+
+
+if __name__ == '__main__':
+    unittest.main()

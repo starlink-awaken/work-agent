@@ -1,0 +1,1190 @@
+#!/usr/bin/env python3
+"""目标与愿景只读探针：把「北极星 ＋ 一条闭合标志」从文字变成可判读数。
+
+**这是 §4.8 目标与愿景角度的第一个只读探针** —— 该角度此前**一个读数都没有**
+（§5.13 方案自审实测出的 4 个真缺口里的最后一个）。
+
+§4.8 的收口动作是「**一个北极星 ＋ 一条闭合标志**」：
+
+* **北极星** —— 沿用蓝图 §0「愿景 `VALID`，北极星与 2027-12-31 证伪条件不改」
+  （本方案**不改**愿景，只改进度读数）；
+* **闭合标志** —— 蓝图 §6 环 I「修订率开始有基线（S1），并在 Y2 下降」。
+
+这两句话此前**没有任何读数能回答「今天成立吗」**。本探针做五件事：
+
+## ① 北极星声明处对账 —— 不是「有没有写」，是「几处写得一样」
+
+证伪条件**不是一处声明**，而是**若干处**：蓝图、3 年规划、战略索引、
+收敛总纲、计量器设计、证伪基线报告 —— 每处都把同一组数字重写一遍。
+探针把每一处都读一遍，抽出**三元组**（日期 / 连续周数 / 每周条数），
+**互相比对**：
+
+* **数值不一致 ⇒ 漂移**（真矛盾，判红）；
+* **某处没写出某个数 ⇒ 缺口**（只报，**不判红** —— 见下方「矛盾判红、缺口不判红」）。
+
+⚠ 本方案**只许引用、不许改写**愿景 —— 所以探针还要看**本方案自己的 §4.8**：
+若方案 §4.8 写出了蓝图里没有的日期或百分比 ⇒ 方案擅自改了北极星 ⇒ 判红。
+
+## ② 闭合标志的判据**早就有**，探针不重新发明
+
+`BET-Y1Q4-T4-03`（2026-09-05）已经把 VISION-2029 的证伪条件做成了仪表
+（`docs/superpowers/specs/2026-09-05-weekly-adoption-meter-design.md`）：
+
+```
+weekly_adoption_rate = accepted_by_principal / signals_count
+status = green（accepted>=3 且连续周数>=12） / amber / red / unmeasured
+```
+
+**仪表 `bin/bc-os/weekly-value-report.py` 在**，快照链
+`docs/reports/weekly-value-snapshots.jsonl` 也在。
+所以本探针**不造新指标**，只回答两个问题：
+
+* **仪表今天测得出来吗** —— 探针从**仪表源码**推导它要的表名与事件类型，
+  再与**事件台账实际有的**对账（**从源码推导，不写死**，同 `agent_cell_probe`）；
+* **快照链走到哪了** —— 行数、最新周、最新 `consecutive_qualifying_weeks`、新鲜度。
+
+## ③ 「据裁决改进」这一环有没有发生过
+
+环 I 的链是「外部信号 → inbox → 脊柱 → **署名产出** → **裁决** →
+**decision_outcome** → **下周更好的建议**」。三段里最容易凭空消失的是第三段
+（**据裁决改进**）。探针按 §4.8 的定义数**合格记录**：
+
+```
+合格记录 = 策展产出 ∩ 真实裁决 ∩ 据裁决改进
+```
+
+「据裁决改进」的机器判据是 `revision_diff` 非空；
+「真实裁决」的机器判据是 **actor 是人**（不是 `*-auto-*`）。
+
+⚠ **「计数为 0」之前先查「谁负责让它非 0」**（推广规则第九版）：
+探针同时读**三处**记录面（scene-outcomes / value-evidence / 事件台账），
+把「各面各的数字」并排报出来 —— **差集才是真缺口**（第十二版）。
+
+## ④ bet 台账层：三轴证据矩阵 + 30 样本门槛
+
+全台账的 `value` 轴分布（544 个 bet）＋ 唯一带 `gatekeeping.threshold_samples`
+的 bet 的 `current_samples` vs 实测样本数 —— **声明≠实测**就是漂移。
+
+## ⑤ 登记处与实物对账（第十五例）
+
+目标 bet 的 `test_plan` / `done_note` / `source_docs` 里提到的路径，
+**在实物里还在不在** —— bet 声称交付的文件被搬进归档区、场景卡路径多了一层
+`v2/`，会让它的「测试计划」**永远返回 0**。
+
+**只读**：只读文件、只读 SQLite（`mode=ro&immutable=1`，绝不生成 `-wal`/`-shm`）、
+**只读源码文本**（推导仪表要什么，**不执行被扫的脚本**）、**不写任何文件**、
+**不碰任何卡片正文**。
+
+用法：
+    python3 scripts/goal_vision_probe.py
+    python3 scripts/goal_vision_probe.py --json
+    python3 scripts/goal_vision_probe.py --fail-on-vision-drift   # 退出码 2
+    python3 scripts/goal_vision_probe.py --fail-on-ledger-drift    # 退出码 3
+    python3 scripts/goal_vision_probe.py --fail-on-meter-drift     # 退出码 4
+    python3 scripts/goal_vision_probe.py --fail-on-claim-drift     # 退出码 5
+
+退出码：0 = 正常；1 = 用法或输入错误；
+2 = `--fail-on-vision-drift` 且北极星声明处之间数值不一致（或方案擅自改了愿景）；
+3 = `--fail-on-ledger-drift` 且 bet 台账声明的样本数与实测不符；
+4 = `--fail-on-meter-drift` 且闭合标志仪表与事件台账的 schema 对不上（**测不出来**）；
+5 = `--fail-on-claim-drift` 且目标 bet 引用的文件在实物里不存在。
+
+⚠ **矛盾判红、缺口不判红**：读不到（文件不存在 / 台账缺失）**不是**矛盾，
+一律**只报不判红**，退出码仍是 0（CI 在没有这些文件的 runner 上必须绿）。
+"""
+from __future__ import annotations
+
+import argparse
+import collections
+import datetime as dt
+import glob
+import json
+import os
+import re
+import sqlite3
+import sys
+from pathlib import Path
+
+DEFAULT_WORKSPACE = os.path.expanduser('~/Workspace')
+DEFAULT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# ── 相对 workspace 的默认路径（全部可注入，便于复跑与 CI） ──
+BLUEPRINT_REL = 'docs/plans/2026-08-25-y1-value-loop-phase.md'
+BET_LEDGER_REL = 'docs/plans/3y-bet-ledger.yaml'
+SCENE_OUTCOMES_REL = '.omo/_knowledge/workflow-mesh/scene-outcomes.jsonl'
+VALUE_EVIDENCE_REL = '.omo/_delivery/ingress/value-evidence.jsonl'
+EVENT_LEDGER_REL = 'runtime/omo/event-ledger.sqlite3'
+METER_SCRIPT_REL = 'bin/bc-os/weekly-value-report.py'
+SNAPSHOT_LOG_REL = 'docs/reports/weekly-value-snapshots.jsonl'
+
+# 北极星（证伪条件）的声明处 —— 同一组数字被重写了好几遍
+DEFAULT_VISION_SITES = (
+    BLUEPRINT_REL,
+    'docs/STRATEGY-3YEAR-PLAN-2026H2-2029.md',
+    'docs/STRATEGY-INDEX.md',
+    'docs/STRATEGY-CONVERGENCE-MASTER-2026-08.md',
+    'docs/superpowers/specs/2026-09-05-weekly-adoption-meter-design.md',
+    'docs/reports/2026-09-05-weekly-adoption-falsification-baseline.md',
+)
+
+# ── 三元组抽取 ──
+# 声明处把同一组数字重写了好几遍；只有**同句里三个数一起出现**才算一次声明。
+# ⚠ 行级抽取会造假阳性（同一行里别的日期、别的周数都会被算进来）——
+#   所以这里用「日期 + 连续周数 + 每周条数」必须**挨在一起**的组合式。
+_VISION_KEYWORDS = (
+    '证伪', 'falsif', 'VISION-2029', '愿景', '北极星', 'north-star', 'North-star',
+)
+_DATE_RE = re.compile(r'(20\d{2}-\d{2}-\d{2})')
+# 中文语序：连续 N 周 → 每周 ≥ N 条（日期**向前**找最近的）
+_WEEKS_MIN_RE = re.compile(
+    r'(?:连续\s*(?P<weeks>\d+)\s*周|(?P<weeks_en>\d+)\s*consecutive\s+weeks)'
+    r'(?:(?![。；\n]).){0,90}?'
+    r'[≥>=]\s*(?P<min>\d+)\s*(?:条|principal-accepted|accepted)')
+# 英语语序：≥N accepted → N consecutive weeks（日期**向后**找）
+_MIN_WEEKS_RE = re.compile(
+    r'[≥>=]\s*(?P<min>\d+)\s*(?:principal-accepted|accepted)'
+    r'(?:(?![。；\n]).){0,90}?'
+    r'(?P<weeks>\d+)\s*consecutive\s+weeks')
+_PCT_RE = re.compile(r'(\d+(?:\.\d+)?)\s*%')
+# 三元组的三个数之间的最大跨度（同句内）
+_TUPLE_SPAN = 90
+
+# ── actor 判定（三态：人 / 自动 / 未知） ──
+_AUTO_ACTOR_RE = re.compile(r'auto|bot|journey-|scheduler|system', re.I)
+_HUMAN_ACTOR_RE = re.compile(r'human|owner|principal|user|本人|人工', re.I)
+
+# ── 仪表（从源码推导它要什么） ──
+_METER_TABLE_RE = re.compile(r'FROM\s+([A-Za-z_][A-Za-z0-9_]*)')
+_METER_TYPE_RE = re.compile(r"type\s*=\s*'([^']+)'")
+_METER_VERDICT_RE = re.compile(r"verdict\s*=\s*'([^']+)'")
+_METER_BINDING_RE = re.compile(r'binding\s*=\s*(\d+)')
+# `WHERE type='table'` 是 sqlite_master 的**列值**，不是事件类型 —— 别当成缺事件
+_SQL_LITERAL_TYPES = frozenset(('table', 'view', 'index', 'trigger'))
+# 事件台账里「本人采纳」的事件类型
+OUTCOME_HUMAN_EVENT = 'Outcome.Human.v1'
+# 「外部信号」的事件类型前缀（仪表找的是 'signal.ingested'）
+_SIGNAL_PREFIX_RE = re.compile(r'^signal', re.I)
+
+# bet 的「测试计划」里提到的路径形态
+_BET_PATH_RE = re.compile(
+    r'(?:docs|bin|scripts|config|\.omo|data|runtime|reports|src)/[A-Za-z0-9_./\-]+')
+
+
+def _now():
+    return dt.datetime.now(dt.timezone.utc)
+
+
+def _iso_week(ts):
+    """ISO 周标签（`2026-W36`）；解析不了返回 None。"""
+    if not ts:
+        return None
+    try:
+        d = dt.datetime.fromisoformat(str(ts).replace('Z', '+00:00'))
+    except (ValueError, TypeError):
+        return None
+    y, w, _ = d.isocalendar()
+    return '%d-W%02d' % (y, w)
+
+
+def _read_text(path):
+    try:
+        with open(path, 'r', encoding='utf-8', errors='replace') as fh:
+            return fh.read()
+    except OSError:
+        return None
+
+
+def _read_jsonl(path):
+    rows = []
+    text = _read_text(path)
+    if text is None:
+        return None
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            rows.append(json.loads(line))
+        except ValueError:
+            continue
+    return rows
+
+
+def _first_match(res_list, text):
+    """在多个正则里取**位置最靠前**的那个匹配（同一处出现两次也要稳定）。"""
+    best = None
+    for rx in res_list:
+        m = rx.search(text)
+        if m and (best is None or m.start() < best[1]):
+            best = (m.group(1), m.start())
+    return best[0] if best else None
+
+
+# ── ① 北极星声明处 ──
+
+def _nearest_date_before(text, pos):
+    """在 `pos` 之前**最近**的一个日期（不跨句子）。
+
+    ⚠ 为什么不用「取第一个日期」：一句里可能先提到别的日期
+    （"2026-06-12 发布的文档里写着：若到 2027-12-31 ……"），
+    取第一个会把日期配错 —— 那正是行级抽取的假阳性。
+    """
+    window = text[max(0, pos - _TUPLE_SPAN):pos]
+    for sep in ('。', '；', '\n'):
+        idx = window.rfind(sep)
+        if idx != -1:
+            window = window[idx + 1:]
+    matches = list(_DATE_RE.finditer(window))
+    return matches[-1].group(1) if matches else None
+
+
+def _nearest_date_after(text, pos):
+    """在 `pos` 之后**最近**的一个日期（不跨句子）。"""
+    window = text[pos:pos + _TUPLE_SPAN]
+    for sep in ('。', '；', '\n'):
+        idx = window.find(sep)
+        if idx != -1:
+            window = window[:idx]
+    m = _DATE_RE.search(window)
+    return m.group(1) if m else None
+
+
+def extract_vision_tuples(text):
+    """抽出声明处写的三元组（日期, 连续周数, 每周条数）。
+
+    只认**同句里三个数一起出现**的写法 —— 行级抽取会把同一行里
+    别的日期/别的周数也算进来（假阳性），那正是本探针要避免的。
+    """
+    out = []
+    text = text or ''
+    for m in _WEEKS_MIN_RE.finditer(text):
+        weeks = m.group('weeks') or m.group('weeks_en')
+        mini = m.group('min')
+        date = _nearest_date_before(text, m.start())
+        if date and weeks and mini:
+            out.append((date, str(weeks), str(mini)))
+    for m in _MIN_WEEKS_RE.finditer(text):
+        date = _nearest_date_after(text, m.end())
+        if date and m.group('weeks') and m.group('min'):
+            out.append((date, str(m.group('weeks')), str(m.group('min'))))
+    # 去重但保持出现顺序
+    seen = set()
+    uniq = []
+    for t in out:
+        if t not in seen:
+            seen.add(t)
+            uniq.append(t)
+    return uniq
+
+
+def vision_lines(text):
+    return [ln for ln in (text or '').splitlines()
+            if any(k in ln for k in _VISION_KEYWORDS)]
+
+
+def audit_vision(workspace, blueprint_rel, site_rels):
+    """把每一处北极星声明读一遍，抽三元组并互相比对。"""
+    sites = []
+    for rel in site_rels:
+        path = os.path.join(workspace, rel)
+        text = _read_text(path)
+        if text is None:
+            sites.append({
+                'site': rel, 'readable': False, 'tuples': [],
+                'note': '读不到（不算矛盾，只算缺口）',
+            })
+            continue
+        tuples = extract_vision_tuples(text)
+        lines = vision_lines(text)
+        sites.append({
+            'site': rel, 'readable': True, 'tuples': [list(t) for t in tuples],
+            'vision_lines': len(lines),
+            'dates': sorted({t[0] for t in tuples}),
+            'vision_line_dates': sorted({
+                d for ln in lines for d in _DATE_RE.findall(ln)}),
+        })
+
+    # ── 参考面 = 蓝图；它自己必须把三个数都说清楚 ──
+    ref = next((s for s in sites if s['site'] == blueprint_rel), None)
+    reference = None
+    if ref and ref['readable'] and ref['tuples']:
+        reference = tuple(ref['tuples'][0])
+
+    drift = []
+    gaps = []
+    for s in sites:
+        if not s['readable']:
+            gaps.append({'site': s['site'], 'kind': 'site_unreadable',
+                         'detail': '声明处读不到'})
+            continue
+        if not s['tuples']:
+            gaps.append({'site': s['site'], 'kind': 'no_complete_tuple',
+                         'detail': '该处没有把「日期 + 连续周数 + 每周条数」写在同一句里'})
+            continue
+        if reference is None:
+            gaps.append({'site': s['site'], 'kind': 'reference_missing',
+                         'detail': '参考面抽不出完整三元组，无法比对'})
+            continue
+        uniq = sorted({tuple(t) for t in s['tuples']})
+        for t in uniq:
+            if t != reference:
+                drift.append({
+                    'site': s['site'], 'field': 'tuple',
+                    'declared': list(t), 'reference': list(reference),
+                    'detail': '声明处写的（%s / %s 周 / %s 条）与参考面（%s / %s 周 / %s 条）不一致' % (
+                        t[0], t[1], t[2], reference[0], reference[1], reference[2]),
+                })
+
+    missing_reference_fields = []
+    if reference is None:
+        missing_reference_fields = ['date', 'weeks', 'min']
+    return {
+        'blueprint': blueprint_rel,
+        'readable': bool(ref and ref['readable']),
+        'reference': (list(reference) if reference else None),
+        'reference_missing_fields': missing_reference_fields,
+        'vision_dates': sorted({d for s in sites for d in s.get('vision_line_dates', [])}),
+        'sites': sites,
+        'site_count': len(sites),
+        'readable_sites': sum(1 for s in sites if s['readable']),
+        'drift': drift,
+        'gaps': gaps,
+    }
+
+
+def audit_plan_vision(plan_path, workspace, blueprint_text):
+    """本方案 §4.8 只许**引用**北极星，不许**改写**它。
+
+    判据：§4.8 的「愿景/证伪」语境行里出现的日期与百分比，
+    必须在蓝图里原样出现过 —— 否则方案擅自改了北极星。
+    """
+    text = _read_text(plan_path)
+    if text is None:
+        return {'readable': False, 'section_found': False, 'drift': [],
+                'note': '方案读不到（不算矛盾，只算缺口）'}
+    m = re.search(r'^#{2,4}\s*4\.8\b.*$', text, re.M)
+    if not m:
+        return {'readable': True, 'section_found': False, 'drift': [],
+                'note': '方案里找不到 §4.8 小节'}
+    start = m.end()
+    nxt = re.compile(r'^#{2,4}\s+\S', re.M).search(text, start)
+    section = text[start:nxt.start() if nxt else len(text)]
+    lines = vision_lines(section)
+
+    bp = blueprint_text or ''
+    bp_dates = set(_DATE_RE.findall(bp))
+    if not bp_dates:
+        # 蓝图读不到 ⇒ 没有可比对的面 —— 这是**缺口**，不是矛盾
+        return {'readable': True, 'section_found': True,
+                'vision_lines': len(lines), 'checked': [],
+                'drift': [],
+                'note': '蓝图读不到，跳过方案侧比对（缺口，不判红）'}
+    drift = []
+    checked = []
+    for ln in lines:
+        for d in _DATE_RE.findall(ln):
+            checked.append({'kind': 'date', 'value': d})
+            if d not in bp_dates:
+                drift.append({'kind': 'date', 'value': d,
+                              'detail': '方案 §4.8 用了蓝图里没有的日期 %s' % d})
+        for p in _PCT_RE.findall(ln):
+            checked.append({'kind': 'percent', 'value': p})
+            if ('%s%%' % p) not in bp:
+                drift.append({'kind': 'percent', 'value': p,
+                              'detail': '方案 §4.8 用了蓝图里没有的百分比 %s%%' % p})
+    return {
+        'readable': True, 'section_found': True,
+        'vision_lines': len(lines), 'checked': checked,
+        'drift': drift, 'note': '',
+    }
+
+
+# ── ② 闭合标志仪表 ──
+
+def audit_meter(meter_path, event_ledger_path):
+    """从**仪表源码**推导它要的表/事件类型，再与事件台账实际有的对账。"""
+    src = _read_text(meter_path)
+    expected_tables = sorted({m.group(1) for m in _METER_TABLE_RE.finditer(src or '')})
+    expected_types = sorted({m.group(1) for m in _METER_TYPE_RE.finditer(src or '')}
+                            - _SQL_LITERAL_TYPES)
+    expected_verdicts = sorted({m.group(1) for m in _METER_VERDICT_RE.finditer(src or '')})
+    expected_binding = sorted({m.group(1) for m in _METER_BINDING_RE.finditer(src or '')})
+
+    out = {
+        'readable': src is not None,
+        'expected_tables': expected_tables,
+        'expected_event_types': expected_types,
+        'expected_verdicts': expected_verdicts,
+        'expected_binding_flags': expected_binding,
+        'actual_tables': [],
+        'missing_tables': [],
+        'actual_event_types': [],
+        'missing_event_types': [],
+        'schema_drift': False,
+        'note': '',
+    }
+    if src is None:
+        out['note'] = '仪表源码读不到（不算矛盾，只算缺口）'
+        return out
+
+    actual_tables, actual_types = _ledger_tables_and_types(event_ledger_path)
+    out['actual_tables'] = actual_tables
+    out['actual_event_types'] = actual_types
+    out['missing_tables'] = [t for t in expected_tables
+                             if t not in actual_tables and not t.startswith('sqlite_')]
+    out['missing_event_types'] = [t for t in expected_types
+                                  if t not in actual_types]
+    out['schema_drift'] = bool(out['missing_tables'] or out['missing_event_types'])
+    if out['schema_drift']:
+        out['note'] = ('仪表要的表/事件类型在事件台账里不存在 ⇒ '
+                       '它永远只能报 unmeasured')
+    return out
+
+
+def _ledger_tables_and_types(path):
+    """只读打开事件台账，取表名与事件类型分布。"""
+    if not path or not os.path.exists(path):
+        return [], []
+    try:
+        con = sqlite3.connect('file:%s?mode=ro&immutable=1' % path, uri=True)
+    except sqlite3.Error:
+        return [], []
+    tables = []
+    types = []
+    try:
+        tables = [r[0] for r in con.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
+        if 'event_log' in tables:
+            types = [r[0] for r in con.execute(
+                "SELECT event_type FROM event_log ORDER BY event_type")]
+    except sqlite3.Error:
+        tables, types = [], []
+    finally:
+        con.close()
+    return tables, types
+
+
+def audit_snapshots(path):
+    """快照链：周计数的唯一持久化载体。"""
+    rows = _read_jsonl(path)
+    if rows is None:
+        return {'readable': False, 'total': 0, 'weeks': [],
+                'latest': None, 'latest_week': None,
+                'consecutive_qualifying_weeks': None,
+                'stale_days': None,
+                'note': '快照链读不到（不算矛盾，只算缺口）'}
+    weeks = []
+    latest = None
+    for r in rows:
+        w = r.get('week_iso')
+        if w:
+            weeks.append(w)
+        obs = r.get('observed_at')
+        if obs and (latest is None or obs > (latest.get('observed_at') or '')):
+            latest = r
+    stale = None
+    if latest and latest.get('observed_at'):
+        try:
+            o = dt.datetime.fromisoformat(
+                str(latest['observed_at']).replace('Z', '+00:00'))
+            stale = (_now() - o).days
+        except (ValueError, TypeError):
+            stale = None
+    return {
+        'readable': True, 'total': len(rows),
+        'weeks': sorted(set(weeks)), 'distinct_weeks': len(set(weeks)),
+        'latest': latest, 'latest_week': latest.get('week_iso') if latest else None,
+        'consecutive_qualifying_weeks': (
+            latest.get('consecutive_qualifying_weeks') if latest else None),
+        'stale_days': stale,
+        'statuses': sorted({str(r.get('status')) for r in rows}),
+    }
+
+
+def audit_scheduler(crontab_path, agents_dir):
+    """谁负责让快照链往前走 —— 查不到就是没人负责。"""
+    patterns = ('weekly-value-report', 'value-tracker', 'weekly-value-snapshot')
+    hits = []
+    text = _read_text(crontab_path) if crontab_path else None
+    if text:
+        for ln in text.splitlines():
+            if any(p in ln for p in patterns):
+                hits.append({'where': 'crontab', 'line': ln.strip()})
+    if agents_dir and os.path.isdir(agents_dir):
+        for fn in sorted(os.listdir(agents_dir)):
+            fp = os.path.join(agents_dir, fn)
+            if not os.path.isfile(fp):
+                continue
+            body = _read_text(fp) or ''
+            for p in patterns:
+                if p in body:
+                    hits.append({'where': 'launchd:%s' % fn, 'line': p})
+                    break
+    return {'scheduled': bool(hits), 'hits': hits,
+            'crontab_readable': text is not None}
+
+
+# ── ③ 合格记录：产出 ∩ 真实裁决 ∩ 据裁决改进 ──
+
+def classify_actor(actor):
+    a = str(actor or '')
+    if _AUTO_ACTOR_RE.search(a):
+        return 'auto'
+    if _HUMAN_ACTOR_RE.search(a):
+        return 'human'
+    return 'unknown'
+
+
+def audit_closure(scene_outcomes_path, value_evidence_path, event_ledger_path,
+                  target_scene):
+    """数「合格记录」与环 I 三段链。"""
+    scenes = _read_jsonl(scene_outcomes_path)
+    ev = _read_jsonl(value_evidence_path)
+
+    out = {
+        'scene_outcomes_readable': scenes is not None,
+        'value_evidence_readable': ev is not None,
+        'event_ledger_readable': os.path.exists(event_ledger_path or ''),
+        'chain': {},
+        'surfaces': [],
+        'adoption': {},
+    }
+
+    # ── 面 1：署名裁决（scene-outcomes） ──
+    scene_surface = None
+    if scenes is None:
+        out['surfaces'].append({'surface': 'scene_outcomes', 'readable': False,
+                                'count': None, 'role': '署名产出与裁决的原始记录'})
+    else:
+        by_scene = collections.Counter(r.get('scene_id') for r in scenes)
+        by_actor = collections.Counter(r.get('actor') for r in scenes)
+        kinds = collections.Counter(classify_actor(r.get('actor')) for r in scenes)
+        revised = [r for r in scenes if (r.get('revision_diff') or '').strip()]
+        weeks = collections.Counter(_iso_week(r.get('ts')) for r in scenes)
+        scene_surface = {
+            'surface': 'scene_outcomes', 'readable': True, 'count': len(scenes),
+            'role': '署名产出与裁决的原始记录',
+            'by_scene': dict(by_scene), 'by_actor': dict(by_actor),
+            'actor_kinds': dict(kinds),
+            'human_adjudications': kinds.get('human', 0),
+            'auto_adjudications': kinds.get('auto', 0),
+            'unknown_actors': kinds.get('unknown', 0),
+            'revised_records': len(revised),
+            'weeks': {k: v for k, v in sorted(weeks.items()) if k},
+        }
+        out['surfaces'].append(scene_surface)
+        out['chain'] = {
+            'curation_output': len(scenes),
+            'human_adjudication': kinds.get('human', 0),
+            'revised_by_adjudication': len(revised),
+            'qualifying_records': len([
+                r for r in scenes
+                if classify_actor(r.get('actor')) == 'human'
+                and (r.get('revision_diff') or '').strip()]),
+            'target_scene_samples': by_scene.get(target_scene, 0),
+            'target_scene': target_scene,
+        }
+
+    # ── 面 2：value-evidence（自述「个人价值资格由 Event Ledger 独占」） ──
+    if ev is None:
+        out['surfaces'].append({'surface': 'value_evidence', 'readable': False,
+                                'count': None, 'qualifying': None,
+                                'role': '价值证据（自称 legacy telemetry）'})
+    else:
+        qual = [r for r in ev if r.get('qualifying')]
+        out['surfaces'].append({
+            'surface': 'value_evidence', 'readable': True, 'count': len(ev),
+            'role': '价值证据（自称 legacy telemetry）',
+            'qualifying': len(qual),
+            'by_verdict': dict(collections.Counter(r.get('verdict') for r in ev)),
+            'net_saved_positive': sum(
+                1 for r in ev if (r.get('net_saved_seconds') or 0) > 0),
+        })
+
+    # ── 面 3：事件台账（个人价值资格的权威面） ──
+    adoption = {
+        'readable': False, 'principal_outcomes': None, 'qualifying_records': None,
+        'by_verdict': {}, 'by_week': {}, 'weeks_meeting_min': None,
+        'required_weekly_min': 3, 'required_consecutive_weeks': 12,
+        'consecutive_qualifying_weeks': None, 'signal_events': None,
+        'adoption_rate': None, 'meter_status': 'unmeasured',
+    }
+    if os.path.exists(event_ledger_path or ''):
+        try:
+            con = sqlite3.connect(
+                'file:%s?mode=ro&immutable=1' % event_ledger_path, uri=True)
+        except sqlite3.Error:
+            con = None
+        if con is not None:
+            try:
+                rows = list(con.execute(
+                    "SELECT occurred_at, payload_json FROM event_log "
+                    "WHERE event_type = ?", (OUTCOME_HUMAN_EVENT,)))
+                all_types = list(con.execute(
+                    "SELECT event_type, COUNT(*) FROM event_log GROUP BY 1"))
+                adoption['readable'] = True
+                adoption['event_type_distribution'] = {
+                    r[0]: r[1] for r in all_types}
+                adoption['signal_events'] = sum(
+                    c for t, c in all_types if _SIGNAL_PREFIX_RE.match(t or ''))
+                by_week = collections.Counter()
+                by_verdict = collections.Counter()
+                qualifying = 0
+                for ts, pj in rows:
+                    try:
+                        payload = json.loads(pj or '{}')
+                    except ValueError:
+                        payload = {}
+                    by_verdict[payload.get('verdict')] += 1
+                    wk = _iso_week(ts)
+                    if wk:
+                        by_week[wk] += 1
+                    saved = payload.get('estimated_time_saved_seconds')
+                    review = payload.get('review_duration_seconds')
+                    if (saved is not None and review is not None
+                            and saved > review
+                            and payload.get('verdict') in ('accept', 'accepted')):
+                        qualifying += 1
+                adoption['principal_outcomes'] = len(rows)
+                adoption['qualifying_records'] = qualifying
+                adoption['by_verdict'] = dict(by_verdict)
+                adoption['by_week'] = dict(sorted(by_week.items()))
+                adoption['weeks_meeting_min'] = sum(
+                    1 for c in by_week.values() if c >= 3)
+                adoption['consecutive_qualifying_weeks'] = _consecutive_weeks(
+                    by_week, 3)
+                signals = adoption['signal_events']
+                accepted = adoption['principal_outcomes']
+                adoption['adoption_rate'] = (accepted / signals) if signals else None
+                adoption['meter_status'] = _meter_status(signals, accepted)
+            except sqlite3.Error:
+                pass
+            finally:
+                con.close()
+    out['adoption'] = adoption
+    out['surfaces'].append({
+        'surface': 'event_ledger_outcome_human', 'readable': adoption['readable'],
+        'count': adoption['principal_outcomes'],
+        'qualifying': adoption['qualifying_records'],
+        'role': '个人价值资格的权威面（源码自称）',
+    })
+
+    chain = out['chain']
+    observed_weeks = (scene_surface or {}).get('weeks') or {}
+    conditions = {
+        'signed_output_exists': bool(chain.get('curation_output')),
+        'adjudicated_by_principal': bool(chain.get('human_adjudication')),
+        'revision_observed': bool(chain.get('revised_by_adjudication')),
+        'baseline_has_two_weeks': (
+            bool(chain.get('curation_output')) and len(observed_weeks) >= 2),
+    }
+    out['conditions'] = conditions
+    out['missing_links'] = [k for k, v in conditions.items() if not v]
+    out['closure_established'] = all(conditions.values())
+    out['verdict'] = ('ESTABLISHED' if out['closure_established']
+                      else 'NOT_ESTABLISHED')
+    return out
+
+
+def _consecutive_weeks(by_week, minimum):
+    """按 ISO 周序数「连续满足阈值」的周数（从最近一周往回数）。"""
+    weeks = sorted(by_week)
+    if not weeks:
+        return 0
+    count = 0
+    for wk in reversed(weeks):
+        if by_week[wk] >= minimum:
+            count += 1
+        else:
+            break
+    return count
+
+
+def _meter_status(signals, accepted):
+    """仪表设计里的状态公式（`unmeasured` 优先 —— fail-closed）。"""
+    if signals == 0:
+        return 'unmeasured'
+    if accepted == 0:
+        return 'red'
+    if accepted >= 3:
+        return 'green'
+    return 'amber'
+
+
+# ── ④ bet 台账 ──
+
+def audit_ledger(ledger_path, target_bet, target_scene, measured_scene_samples):
+    out = {
+        'readable': False, 'total_bets': None,
+        'value_axis': {}, 'engineering_axis': {}, 'operational_axis': {},
+        'overall_state': {}, 'bets_without_evidence': None,
+        'value_accepted_ratio': None,
+        'gated_bets': [], 'target': None,
+        'sample_drift': None, 'note': '',
+    }
+    try:
+        import yaml
+    except ImportError:
+        out['note'] = 'PyYAML 不可用（不算矛盾，只算缺口）'
+        return out
+    text = _read_text(ledger_path)
+    if text is None:
+        out['note'] = 'bet 台账读不到（不算矛盾，只算缺口）'
+        return out
+    try:
+        data = yaml.safe_load(text)
+    except Exception as exc:  # pragma: no cover - 只在台账坏掉时触发
+        out['note'] = 'bet 台账解析失败: %s' % exc
+        return out
+    bets = (data or {}).get('bets') or []
+    out['readable'] = True
+    out['total_bets'] = len(bets)
+
+    axes = collections.defaultdict(collections.Counter)
+    overall = collections.Counter()
+    without_evidence = 0
+    gated = []
+    target = None
+    for b in bets:
+        ce = b.get('completion_evidence') or {}
+        ax = ce.get('axes') or {}
+        if not ce:
+            without_evidence += 1
+        for name, c in ax.items():
+            axes[name][(c or {}).get('status', '?')] += 1
+        overall[ce.get('overall_state') or '(无 completion_evidence)'] += 1
+        g = b.get('gatekeeping') or {}
+        if 'threshold_samples' in g:
+            gated.append({
+                'id': b.get('id'),
+                'current_samples': g.get('current_samples'),
+                'threshold_samples': g.get('threshold_samples'),
+                'lifecycle': g.get('lifecycle'),
+            })
+        if b.get('id') == target_bet:
+            target = b
+    out['value_axis'] = dict(axes.get('value', {}))
+    out['engineering_axis'] = dict(axes.get('engineering', {}))
+    out['operational_axis'] = dict(axes.get('operational', {}))
+    out['overall_state'] = dict(overall)
+    out['bets_without_evidence'] = without_evidence
+    total_value_axes = sum(out['value_axis'].values())
+    accepted = out['value_axis'].get('ACCEPTED', 0)
+    out['value_accepted_ratio'] = (
+        round(accepted / total_value_axes, 4) if total_value_axes else None)
+    out['gated_bets'] = gated
+
+    if target is None:
+        out['target'] = {'found': False}
+    else:
+        t_ce = target.get('completion_evidence') or {}
+        t_axes = t_ce.get('axes') or {}
+        t_value = t_axes.get('value') or {}
+        g = target.get('gatekeeping') or {}
+        out['target'] = {
+            'found': True,
+            'id': target.get('id'),
+            'title': target.get('title'),
+            'status': target.get('status'),
+            'value_status': t_value.get('status'),
+            'value_evidence_empty': not bool(t_value.get('evidence')),
+            'overall_state': t_ce.get('overall_state'),
+            'gatekeeping': g,
+            'current_samples': g.get('current_samples'),
+            'threshold_samples': g.get('threshold_samples'),
+            'measured_scene_samples': measured_scene_samples,
+            'sample_shortfall': (
+                (g.get('threshold_samples') - measured_scene_samples)
+                if isinstance(g.get('threshold_samples'), int)
+                and isinstance(measured_scene_samples, int) else None),
+            'done_when': target.get('done_when'),
+            'test_plan': target.get('test_plan'),
+            'done_note': target.get('done_note'),
+            'source_docs': target.get('source_docs'),
+        }
+        cur = g.get('current_samples')
+        if isinstance(cur, int) and isinstance(measured_scene_samples, int):
+            out['sample_drift'] = {
+                'declared': cur,
+                'measured': measured_scene_samples,
+                'drift': cur != measured_scene_samples,
+            }
+    return out
+
+
+# ── ⑤ 登记处与实物对账 ──
+
+def audit_claims(ledger_path, target_bet, workspace):
+    """目标 bet 引用的路径，在实物里还在不在。
+
+    四类引用都要查 —— 少查一类就会漏掉一次「登记处 ≠ 实物」：
+
+    ① `verify[].cmd`  —— 「测试计划」里那条命令指向的文件（命令跑不通就等于没测）；
+    ② `write_surfaces` —— 允许写的面（glob）；
+    ③ `completion_evidence` 里的 `receipt://` 回执路径；
+    ④ `done_note` / `source_docs` 里提到的交付物路径。
+    """
+    try:
+        import yaml
+    except ImportError:
+        return {'readable': False, 'referenced': [], 'missing': [],
+                'kinds': {}, 'note': 'PyYAML 不可用（不算矛盾，只算缺口）'}
+    text = _read_text(ledger_path)
+    if text is None:
+        return {'readable': False, 'referenced': [], 'missing': [],
+                'kinds': {}, 'note': 'bet 台账读不到（不算矛盾，只算缺口）'}
+    try:
+        data = yaml.safe_load(text)
+    except Exception:
+        return {'readable': False, 'referenced': [], 'missing': [],
+                'kinds': {}, 'note': 'bet 台账解析失败'}
+    target = None
+    for b in (data or {}).get('bets') or []:
+        if b.get('id') == target_bet:
+            target = b
+            break
+    if target is None:
+        return {'readable': True, 'referenced': [], 'missing': [],
+                'kinds': {}, 'note': '目标 bet 不在台账里'}
+
+    buckets = {'verify_cmd': [], 'write_surface': [], 'receipt': [],
+               'doc': []}
+
+    # ① verify 命令里引用的路径
+    for item in (target.get('verify') or []):
+        cmd = item.get('cmd') if isinstance(item, dict) else str(item)
+        for p in _BET_PATH_RE.finditer(cmd or ''):
+            buckets['verify_cmd'].append(p.group(0).rstrip('.,;:)）'))
+
+    # ② write_surfaces（glob）
+    for p in (target.get('write_surfaces') or []):
+        buckets['write_surface'].append(str(p).rstrip('.,;:)）'))
+
+    # ③ completion_evidence 里的 receipt:// 回执
+    ce = target.get('completion_evidence') or {}
+    for axis in (ce.get('axes') or {}).values():
+        ev = (axis or {}).get('evidence') or {}
+        for item in ev.values():
+            ref = item.get('ref') if isinstance(item, dict) else item
+            if not isinstance(ref, str):
+                continue
+            if ref.startswith('receipt://'):
+                buckets['receipt'].append(ref[len('receipt://'):])
+            elif ref.startswith('git://'):
+                continue
+
+    # ④ done_note / source_docs 里的交付物路径
+    raw = []
+    note = target.get('done_note')
+    if note:
+        raw.append(str(note))
+    src = target.get('source_docs')
+    if isinstance(src, str):
+        raw.append(src)
+    elif isinstance(src, list):
+        raw.extend(str(v) for v in src)
+    for chunk in raw:
+        for m in _BET_PATH_RE.finditer(chunk):
+            buckets['doc'].append(m.group(0).rstrip('.,;:)）'))
+
+    referenced = []
+    missing = []
+    kinds = {}
+    for kind, paths in buckets.items():
+        for raw_path in paths:
+            p = raw_path.replace('*', '').replace('`', '').strip('/')
+            if not p:
+                continue
+            exists = _path_exists(workspace, p)
+            referenced.append({'kind': kind, 'path': raw_path,
+                               'exists': exists})
+            kinds.setdefault(kind, {'total': 0, 'missing': 0})
+            kinds[kind]['total'] += 1
+            if not exists:
+                kinds[kind]['missing'] += 1
+                missing.append(raw_path)
+    return {'readable': True, 'referenced': referenced, 'missing': missing,
+            'kinds': kinds, 'note': ''}
+
+
+def _path_exists(workspace, rel):
+    base = os.path.join(workspace, rel)
+    if os.path.exists(base):
+        return True
+    if any(ch in rel for ch in '*?['):
+        return bool(glob.glob(base))
+    return False
+
+
+# ── 汇总 ──
+
+def audit(root, workspace, blueprint_rel, site_rels, ledger_path,
+          scene_outcomes_path, value_evidence_path, event_ledger_path,
+          meter_path, snapshot_log_path, plan_path, target_bet, target_scene,
+          crontab_path, agents_dir):
+    vision = audit_vision(workspace, blueprint_rel, site_rels)
+    bp_text = _read_text(os.path.join(workspace, blueprint_rel))
+    plan = audit_plan_vision(plan_path, workspace, bp_text)
+    meter = audit_meter(meter_path, event_ledger_path)
+    snapshots = audit_snapshots(snapshot_log_path)
+    scheduler = audit_scheduler(crontab_path, agents_dir)
+    closure = audit_closure(scene_outcomes_path, value_evidence_path,
+                            event_ledger_path, target_scene)
+    measured = closure['chain'].get('target_scene_samples', 0)
+    ledger = audit_ledger(ledger_path, target_bet, target_scene, measured)
+    claims = audit_claims(ledger_path, target_bet, workspace)
+
+    drift = []
+    drift.extend({**d, 'kind': 'vision_drift'} for d in vision['drift'])
+    # ⚠ `**d` 会覆盖 'kind' —— 所以先摊开再打标签
+    drift.extend({**d, 'kind': 'plan_vision_drift'} for d in plan['drift'])
+    if ledger.get('sample_drift') and ledger['sample_drift']['drift']:
+        drift.append({
+            'kind': 'ledger_sample_drift',
+            'detail': '台账声明 %s 条，实测 %s 条' % (
+                ledger['sample_drift']['declared'],
+                ledger['sample_drift']['measured']),
+        })
+    if meter['schema_drift']:
+        drift.append({
+            'kind': 'meter_schema_drift',
+            'detail': '仪表要的表/事件类型在事件台账里不存在',
+            'missing_tables': meter['missing_tables'],
+            'missing_event_types': meter['missing_event_types'],
+        })
+    if claims.get('missing'):
+        drift.append({
+            'kind': 'claim_path_missing',
+            'detail': '目标 bet 引用的 %d 个路径在实物里不存在' % len(
+                claims['missing']),
+            'paths': claims['missing'],
+        })
+
+    gaps = list(vision['gaps'])
+    if not snapshots['readable']:
+        gaps.append({'kind': 'snapshot_log_unreadable', 'detail': '快照链读不到'})
+    if not scheduler.get('scheduled'):
+        gaps.append({'kind': 'no_scheduler', 'detail':
+                     '没有任何调度在跑周采纳快照 —— 快照链不会自己往前走'})
+    if ledger.get('readable') and ledger.get('bets_without_evidence'):
+        gaps.append({'kind': 'bets_without_evidence', 'detail':
+                     '%d 个 bet 没有任何 completion_evidence（缺口，不判红）' % (
+                         ledger['bets_without_evidence'])})
+
+    return {
+        'generated_at': _now().isoformat(timespec='seconds'),
+        'root': root,
+        'workspace': workspace,
+        'vision': vision,
+        'plan_vision': plan,
+        'meter': meter,
+        'snapshots': snapshots,
+        'scheduler': scheduler,
+        'closure': closure,
+        'ledger': ledger,
+        'claims': claims,
+        'drift': drift,
+        'gaps': gaps,
+        'summary': {
+            'vision_sites': vision['site_count'],
+            'vision_readable_sites': vision['readable_sites'],
+            'vision_drift': len(vision['drift']) + len(plan['drift']),
+            'closure_established': closure['closure_established'],
+            'closure_verdict': closure['verdict'],
+            'missing_links': closure.get('missing_links', []),
+            'meter_schema_drift': meter['schema_drift'],
+            'snapshot_total': snapshots['total'],
+            'snapshot_stale_days': snapshots['stale_days'],
+            'consecutive_qualifying_weeks': closure['adoption'].get(
+                'consecutive_qualifying_weeks'),
+            'required_consecutive_weeks': 12,
+            'principal_outcomes': closure['adoption'].get('principal_outcomes'),
+            'qualifying_records': closure['adoption'].get('qualifying_records'),
+            'drift_total': len(drift),
+            'gap_total': len(gaps),
+        },
+    }
+
+
+def render(data):
+    s = data['summary']
+    v = data['vision']
+    lines = []
+    lines.append('目标与愿景只读探针 —— 「北极星 + 一条闭合标志」今天成立吗')
+    lines.append('=' * 62)
+    lines.append('  北极星声明处: %d 处（可读 %d 处）  参考面 %s' % (
+        s['vision_sites'], s['vision_readable_sites'], v['blueprint']))
+    if v['readable'] and v['reference']:
+        lines.append('    参考三元组: 日期 %s · 连续 %s 周 · 每周 %s 条' % (
+            v['reference'][0], v['reference'][1], v['reference'][2]))
+    for site in v['sites']:
+        if not site['readable']:
+            lines.append('    ○ %s —— 读不到（缺口，不判红）' % site['site'])
+        elif not site['tuples']:
+            lines.append('    ○ %s —— 没有同句三元组（缺口，不判红）' % site['site'])
+        else:
+            lines.append('    · %s —— %s' % (
+                site['site'],
+                ' / '.join('%s · %s 周 · %s 条' % tuple(t)
+                           for t in site['tuples'])))
+    lines.append('    北极星漂移: %d 处' % s['vision_drift'])
+
+    c = data['closure']
+    chain = c.get('chain', {})
+    ad = c['adoption']
+    lines.append('  环 I 闭合标志: **%s**' % s['closure_verdict'])
+    lines.append('    链: 署名产出 %s → 本人裁决 %s → 据裁决改进 %s ⇒ 合格记录 %s' % (
+        chain.get('curation_output'), chain.get('human_adjudication'),
+        chain.get('revised_by_adjudication'),
+        chain.get('qualifying_records')))
+    if s['missing_links']:
+        lines.append('    缺: %s' % '、'.join(s['missing_links']))
+    lines.append('    采纳: 本人 %s 条（合格 %s 条）· 每周≥3 的周数 %s · 连续达标 %s/%s 周' % (
+        ad.get('principal_outcomes'), ad.get('qualifying_records'),
+        ad.get('weeks_meeting_min'), s['consecutive_qualifying_weeks'],
+        s['required_consecutive_weeks']))
+    lines.append('    仪表状态: %s（%s）' % (
+        ad.get('meter_status'), '信号面为 0 ⇒ fail-closed' if
+        ad.get('signal_events') == 0 else '有信号'))
+
+    m = data['meter']
+    lines.append('  闭合标志仪表: %s' % (
+        '**schema 对不上 —— 永远测不出来**' if m['schema_drift'] else '✓ 对得上'))
+    if m['readable']:
+        lines.append('    仪表要: 表 %s · 事件类型 %s' % (
+            m['expected_tables'] or '—', m['expected_event_types'] or '—'))
+        lines.append('    台账有: 表 %s' % (m['actual_tables'] or '—'))
+        if m['missing_tables']:
+            lines.append('    ⚠ 缺表: %s' % m['missing_tables'])
+        if m['missing_event_types']:
+            lines.append('    ⚠ 缺事件类型: %s' % m['missing_event_types'])
+
+    sn = data['snapshots']
+    lines.append('  快照链: %s 条 · 最新周 %s · 连续达标 %s · 距上次 %s 天' % (
+        sn['total'], sn['latest_week'] or '—',
+        sn['consecutive_qualifying_weeks'], sn['stale_days']))
+    lines.append('    调度: %s' % (
+        '有 %d 条' % len(data['scheduler']['hits'])
+        if data['scheduler']['scheduled'] else '**没有任何调度** —— 快照不会自己往前走'))
+
+    lg = data['ledger']
+    if lg.get('readable'):
+        lines.append('  bet 台账: %s 个 bet · value 轴 %s' % (
+            lg['total_bets'], lg['value_axis']))
+        lines.append('    value 达成率: %s（工程 %s / 运行 %s 全绿，**只有价值轴红**）' % (
+            lg['value_accepted_ratio'], lg['engineering_axis'],
+            lg['operational_axis']))
+        tgt = lg.get('target') or {}
+        if tgt.get('found'):
+            lines.append('    目标 bet %s: value=%s%s · 门槛 %s/%s · 实测样本 %s' % (
+                tgt['id'], tgt['value_status'],
+                '（证据为空）' if tgt['value_evidence_empty'] else '',
+                tgt['current_samples'], tgt['threshold_samples'],
+                tgt['measured_scene_samples']))
+    cl = data['claims']
+    if cl.get('readable'):
+        lines.append('  登记处对账: 引用 %d 个路径 · 实物里缺 %d 个' % (
+            len(cl['referenced']), len(cl['missing'])))
+        for kind, st in sorted((cl.get('kinds') or {}).items()):
+            lines.append('    · %s: %d 个引用，缺 %d 个' % (
+                kind, st['total'], st['missing']))
+        for p in cl['missing']:
+            lines.append('    ⚠ 不存在: %s' % p)
+
+    if data['drift']:
+        lines.append('  矛盾（判红）: %d 处' % len(data['drift']))
+        for d in data['drift']:
+            lines.append('    ⚠ %s: %s' % (d['kind'], d['detail']))
+    else:
+        lines.append('  矛盾: **0 处**')
+    if data['gaps']:
+        lines.append('  已知缺口（**不判红**）: %d 处' % len(data['gaps']))
+        for g in data['gaps']:
+            lines.append('    ○ %s: %s' % (g['kind'], g['detail']))
+    return '\n'.join(lines)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description='目标与愿景只读探针')
+    ap.add_argument('--root', default=DEFAULT_ROOT, help='仓库根目录')
+    ap.add_argument('--workspace', default=DEFAULT_WORKSPACE,
+                    help='omostation 工作区根目录（可注入）')
+    ap.add_argument('--blueprint', default=BLUEPRINT_REL,
+                    help='蓝图相对路径（参考面）')
+    ap.add_argument('--vision-site', action='append', dest='vision_sites',
+                    default=None, help='北极星声明处（相对 workspace，可重复）')
+    ap.add_argument('--bet-ledger', default=BET_LEDGER_REL,
+                    help='bet 台账相对路径（相对 workspace）')
+    ap.add_argument('--scene-outcomes', default=SCENE_OUTCOMES_REL,
+                    help='署名裁决记录相对路径（相对 workspace）')
+    ap.add_argument('--value-evidence', default=VALUE_EVIDENCE_REL,
+                    help='价值证据相对路径（相对 workspace）')
+    ap.add_argument('--event-ledger', default=EVENT_LEDGER_REL,
+                    help='事件台账相对路径（相对 workspace）')
+    ap.add_argument('--meter-script', default=METER_SCRIPT_REL,
+                    help='周采纳仪表源码相对路径（相对 workspace）')
+    ap.add_argument('--snapshot-log', default=SNAPSHOT_LOG_REL,
+                    help='周采纳快照链相对路径（相对 workspace）')
+    ap.add_argument('--plan', default=None,
+                    help='本方案路径（默认 <root>/docs/2026-10-22-GLOBAL-ITERATION-PLAN.md）')
+    ap.add_argument('--target-bet', default='BET-Y1Q4-T7-01')
+    ap.add_argument('--target-scene', default='document-review')
+    ap.add_argument('--crontab-file', default=None, help='crontab 快照文件')
+    ap.add_argument('--agents-dir', default=None, help='launchd 目录')
+    ap.add_argument('--json', action='store_true')
+    ap.add_argument('--fail-on-vision-drift', action='store_true',
+                    help='北极星声明处之间数值不一致时退出码 2')
+    ap.add_argument('--fail-on-ledger-drift', action='store_true',
+                    help='bet 台账样本数与实测不符时退出码 3')
+    ap.add_argument('--fail-on-meter-drift', action='store_true',
+                    help='闭合标志仪表与事件台账 schema 对不上时退出码 4')
+    ap.add_argument('--fail-on-claim-drift', action='store_true',
+                    help='目标 bet 引用的路径在实物里不存在时退出码 5')
+    args = ap.parse_args(argv)
+
+    ws = args.workspace
+    plan_path = args.plan or os.path.join(
+        args.root, 'docs', '2026-10-22-GLOBAL-ITERATION-PLAN.md')
+    sites = args.vision_sites or list(DEFAULT_VISION_SITES)
+
+    def w(rel):
+        return os.path.join(ws, rel)
+
+    data = audit(
+        args.root, ws, args.blueprint, sites, w(args.bet_ledger),
+        w(args.scene_outcomes), w(args.value_evidence), w(args.event_ledger),
+        w(args.meter_script), w(args.snapshot_log), plan_path,
+        args.target_bet, args.target_scene,
+        args.crontab_file, args.agents_dir)
+
+    if args.json:
+        print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True,
+                         default=str))
+    else:
+        print(render(data))
+
+    drift_kinds = {d['kind'] for d in data['drift']}
+    if args.fail_on_vision_drift and (
+            'vision_drift' in drift_kinds or 'plan_vision_drift' in drift_kinds):
+        for d in data['drift']:
+            if d['kind'] in ('vision_drift', 'plan_vision_drift'):
+                print('北极星漂移: %s: %s' % (d.get('site'), d['detail']),
+                      file=sys.stderr)
+        return 2
+    if args.fail_on_ledger_drift and 'ledger_sample_drift' in drift_kinds:
+        d = next(d for d in data['drift'] if d['kind'] == 'ledger_sample_drift')
+        print('台账样本漂移: %s' % d['detail'], file=sys.stderr)
+        return 3
+    if args.fail_on_meter_drift and 'meter_schema_drift' in drift_kinds:
+        d = next(d for d in data['drift'] if d['kind'] == 'meter_schema_drift')
+        print('仪表 schema 漂移: %s' % d['detail'], file=sys.stderr)
+        return 4
+    if args.fail_on_claim_drift and 'claim_path_missing' in drift_kinds:
+        d = next(d for d in data['drift'] if d['kind'] == 'claim_path_missing')
+        print('登记处对账失败: %s' % d['detail'], file=sys.stderr)
+        return 5
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
