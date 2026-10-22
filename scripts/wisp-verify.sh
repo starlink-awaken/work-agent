@@ -26,8 +26,21 @@ head2() { printf '\n\033[1m== %s ==\033[0m\n' "$1"; }
 
 ssh_to() {
     local host="$1"; shift
-    ssh -i "$PVE_KEY" -o BatchMode=yes -o ConnectTimeout=6 \
-        -o StrictHostKeyChecking=accept-new "$SSH_USER@$host" "$@" 2>/dev/null
+    local out rc
+    out=$(ssh -i "$PVE_KEY" -o BatchMode=yes -o ConnectTimeout=6 \
+        -o StrictHostKeyChecking=accept-new "$SSH_USER@$host" "$@" 2>/dev/null)
+    rc=$?
+    if [ "$rc" -ne 0 ]; then
+        # 陈旧 ARP 缓存会让 ssh 报「No route to host」（2026-10-22 实测）：
+        # 清一次 ARP 条目再重试，避免把缓存问题误判成节点故障。
+        # 输出必须捕获后再打印，否则两次尝试的结果会拼接
+        arp -d "$host" >/dev/null 2>&1 || true
+        out=$(ssh -i "$PVE_KEY" -o BatchMode=yes -o ConnectTimeout=6 \
+            -o StrictHostKeyChecking=accept-new "$SSH_USER@$host" "$@" 2>/dev/null)
+        rc=$?
+    fi
+    [ -n "$out" ] && printf '%s\n' "$out"
+    return "$rc"
 }
 
 echo "WISP 切换后核验 —— $(date '+%Y-%m-%d %H:%M:%S %Z')"

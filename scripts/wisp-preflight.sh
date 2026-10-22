@@ -34,8 +34,34 @@ head2() { printf '\n\033[1m== %s ==\033[0m\n' "$1"; }
 
 ssh_to() {  # ssh_to <host> <cmd...>
     local host="$1"; shift
-    ssh -i "$PVE_KEY" -o BatchMode=yes -o ConnectTimeout=6 \
-        -o StrictHostKeyChecking=accept-new "$SSH_USER@$host" "$@" 2>/dev/null
+    local out rc
+    out=$(ssh -i "$PVE_KEY" -o BatchMode=yes -o ConnectTimeout=6 \
+        -o StrictHostKeyChecking=accept-new "$SSH_USER@$host" "$@" 2>/dev/null)
+    rc=$?
+    if [ "$rc" -ne 0 ]; then
+        # 陈旧 ARP 缓存会让 ssh 报「No route to host」（2026-10-22 实测）：
+        # 清一次 ARP 条目再重试，避免把缓存问题误判成节点故障。
+        # 输出必须捕获后再打印，否则两次尝试的结果会拼接（曾出现 HTTP 000000）
+        arp -d "$host" >/dev/null 2>&1 || true
+        out=$(ssh -i "$PVE_KEY" -o BatchMode=yes -o ConnectTimeout=6 \
+            -o StrictHostKeyChecking=accept-new "$SSH_USER@$host" "$@" 2>/dev/null)
+        rc=$?
+    fi
+    [ -n "$out" ] && printf '%s\n' "$out"
+    return "$rc"
+}
+
+# 探活：单次 ping 会因陈旧 ARP 缓存产生假阴性。
+# 2026-10-22 16:0x 实测：en8 上 192.168.77.0/24 全部返回「No route to host」，
+# 清掉 ARP 条目后 100% 恢复（PVE 8006 开放、bot SSH 开放、ICMP 0% 丢包）。
+# 因此失败时清一次 ARP 再重试，两次都失败才判离线。
+probe_host() {  # probe_host <ip> [ping_count]
+    local ip="$1" cnt="${2:-2}"
+    if ping -c "$cnt" -W 2 "$ip" >/dev/null 2>&1; then
+        return 0
+    fi
+    arp -d "$ip" >/dev/null 2>&1 || true
+    ping -c "$cnt" -W 2 "$ip" >/dev/null 2>&1
 }
 
 echo "WISP 切换前置核验 —— $(date '+%Y-%m-%d %H:%M:%S %Z')"
@@ -47,7 +73,7 @@ head2 "1. 出口网关就位"
 GATEWAY_OK=""
 for entry in "${GATEWAY_CANDIDATES[@]}"; do
     gw="${entry%%:*}"; label="${entry##*:}"
-    if ping -c 2 -W 2 "$gw" >/dev/null 2>&1; then
+    if probe_host "$gw" 2; then
         pass "候选网关 $gw 可达（$label）"
         [ -z "$GATEWAY_OK" ] && GATEWAY_OK="$gw"
     else
@@ -98,7 +124,7 @@ head2 "3. 两台执行 VM 现状"
 for entry in "${VMS[@]}"; do
     vid="${entry%%:*}"; vip="${entry##*:}"
     printf '  VM %s (%s)\n' "$vid" "$vip"
-    if ! ping -c 1 -W 2 "$vip" >/dev/null 2>&1; then
+    if ! probe_host "$vip" 1; then
         fail "VM $vid 不在线"
         continue
     fi
