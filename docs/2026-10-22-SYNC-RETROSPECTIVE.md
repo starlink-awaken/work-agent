@@ -1,0 +1,196 @@
+# 2026-10-22 双机仓库同步复盘与下一步计划
+
+日期：2026-10-22（19:00–19:40 CST）｜范围：`work-agent` 仓在 **mini**（本机）与 **MBP** 的同步、分支合并与清理
+执行者：基础设施 Agent（mini 本机）｜授权：用户当次明确指示「更新当前项目 + mbp 同项目也更新 + 有分支做合并处理 + 都弄到最新」
+
+---
+
+## 0. 结论先说
+
+两台机器的 `work-agent` 现已**同步到同一个 main（`ffe25cf`）**，远端分支从 7 个收敛到 **2 个**（`main` + `prep/omo-studio-20261019`）。
+MBP 上 932 行**未提交**的工作已保住、推送、并把基线并到最新 main（CI 两次全绿）。
+过程中撞上一次**并发会话抢分支**事故 —— 已处置、无工作丢失，代价是流程返工，教训已写进 §2。
+
+| 项 | 起点 | 终点 |
+|---|---|---|
+| mini `main` | `496a6fc` | `ffe25cf`（= origin/main） |
+| MBP `main` | 落后 8 个提交 | `ffe25cf`（= origin/main） |
+| 远端分支数 | 7（含 4 个非 main） | 2 |
+| 悬空未提交工作 | MBP 上 9 改 + 4 新（+932 行） | 0（已提交 `ffb77b2` + 合并 `9b3addd`） |
+
+---
+
+## 1. 本轮实际执行（带证据）
+
+### 1.1 mini（主控）
+
+| # | 动作 | 证据 / 回执 |
+|---|---|---|
+| 1 | 勘查 git 现状 | `main` = `496a6fc` = origin/main；工作区干净，仅未跟踪 `.serena/`；远端 4 个非 main 分支 |
+| 2 | 核实 4 个分支的**净差异**与**内容是否已在 main** | `git cherry` + `git diff --stat origin/main..<branch>`；见 §1.3 结论表 |
+| 3 | 建**独立 worktree** `~/Project/work-agent-wt/sync-egress-20261022` | `git worktree list`；与主工作目录物理隔离（原因见 §2） |
+| 4 | 合入 `origin/fix/egress-second-layer-uos-20261022`（`623d9e0`） | 该分支是 origin/main 的后代 → **干净快进**，+1492 行真实新内容 |
+| 5 | 补 `.gitignore`：忽略 `.serena/` | Serena MCP 本地索引缓存（128K），工具产物 |
+| 6 | 本地全量检查 | `project_check` → `PROJECT_CHECK_PASSED: 61 candidate tasks`；5 套件 OK；新增文件凭据扫描无命中 |
+| 7 | 开 PR → CI → squash 合入 | [PR #21](https://github.com/starlink-awaken/work-agent/pull/21)，CI `project-check pass 14s` → 合入 `ffe25cf` |
+| 8 | 删除 3 个冗余远端分支 | 见 §1.3 的 SHA 留证表 |
+| 9 | 保留 `prep/omo-studio-20261019` | 2026-10-21 治理台账明确「保留」：main 上游历史 SHA 可达性 + CI 覆盖 `prep/**` |
+
+### 1.2 MBP（经 SSH `mbp` = `macbook-pro-brew.tail0483a1.ts.net`）
+
+| # | 动作 | 证据 / 回执 |
+|---|---|---|
+| 1 | 勘查 | 停在 `fix/memory-secret-scan-surfaces` @ `d3c289f`；`main` 落后 8；**9 个已修改 + 4 个未跟踪文件未提交**；另有 egress worktree 在 `~/Project/work-agent-wt/egress-uos` |
+| 2 | 用户拍板：**提交到该分支并推送**（工作保住、可回溯） | — |
+| 3 | 提交前验证 | `test_thermal_guard` OK、`test_node_alerts` OK、4 个既有套件 OK、`project_check` 全绿；凭据扫描无命中 |
+| 4 | 提交并推送 | `ffb77b2 feat(ops-engine): 温度监控接入引擎并加物理过温安全闸与节点掉线告警`（13 文件 +932 行） |
+| 5 | 基线并到最新 main | `git merge origin/main` → **3 处冲突**，按时间轴/并集解决（详见 §1.4）→ `9b3addd` |
+| 6 | CI | 两次 push 均 `completed / success`（14s / 19s） |
+| 7 | 清理 | 删除已合入 main 的 egress worktree 与本地分支 `fix/egress-second-layer-uos-20261022`（`623d9e0`） |
+| 8 | 本地 `main` 同步 | 快进到 `ffe25cf` = origin/main；`project_check` 全绿；工作区干净 |
+
+### 1.3 分支处置结论（合入前逐个核实，不是凭名字判断）
+
+| 分支 | 处置 | 核实依据 | 留证 SHA |
+|---|---|---|---|
+| `fix/egress-second-layer-uos-20261022` | **合入 main**（PR #21） | `git merge-base --is-ancestor` → 是 origin/main 的后代；净增 +1492 行（`docs/MBP-NAT-ANCHOR.md`、`docs/UOS-ACCESS-CHECKLIST.md`、`scripts/wisp-cutover.sh`、`scripts/mbp-nat-anchor.sh`、`scripts/security/pve-fw-backup.sh`、报告与台账） | `623d9e0` |
+| `feat/v34-merge-20261022` | 删除（已覆盖） | 内容已由 main 的 #14 squash 合入；净差异 = 纯删除（main 全部已有且更多） | `4f98f6e` |
+| `feat/sync-local-main-20261022` | 删除（已覆盖） | `git cherry` → `-`（patch-id 已在 main）；净差异仅一处换行符 | `5691125` |
+| `prep/omo-studio-20261019` | **保留** | 2026-10-21 治理记录：main 上游历史 SHA 可达性依赖它，且 CI 覆盖 `prep/**` | `a991efa` |
+| `chore/sync-egress-20261022`（本轮新建） | 删除（已合入） | PR #21 squash 合入后纯冗余 | `2fb8d74` |
+
+> 删除的是**远端分支引用**，不是历史。已合入的内容都在 main；`623d9e0` 等 SHA 仍可通过 PR #21 的 `refs/pull/21/head` 取回。台账已登记留证。
+
+### 1.4 MBP 合并的 3 处冲突怎么解的
+
+仓库用 diff3 风格，**两侧都在同一位置追加**。按内容性质分别处理，不做机械选边：
+
+| 文件 | 冲突形态 | 解法 |
+|---|---|---|
+| `.omo/STATE.md` | 两侧都在**顶部**追加条目（最新在上） | 按时间**倒序交错**：`15:30（Ops Engine v0.3）` → `GOAL-04 PR #16 已合并（08:28）` → `08:40（密钥暴露面）` → `08:12（main 分叉收敛）` |
+| `tasks/PROGRESS.md` | 两侧都在**尾部**追加（最旧在上） | 按时间**正序拼接**：`15:20（第二层出网阻断）` → `15:30（Ops Engine v0.3）`。两段都是各自带时间戳的独立条目，**互不覆盖** |
+| `.github/workflows/project-check.yml` | 两侧在同一步骤位置各加 CI 步骤 | 取 main 版（#18 的 PyYAML/pytest 步骤）**并入** secret-scan 步骤，置于 PyYAML 安装之后 → 共 12 步，YAML 校验通过 |
+
+合入后在 MBP 用 Python 3.13 实跑 8 个套件全 OK、compliance OK、`project_check` 全绿。
+
+---
+
+## 2. 并发会话事故复盘（本轮最重要的一条）
+
+### 2.1 发生了什么
+
+19:11–19:14，**另一条会话**正在同一个工作目录 `/Users/xiamingxing/Project/work-agent` 改代码
+（`lib/scene_card_document.py`、`tests/test_scene_card_document.py`）。
+我执行 `git checkout -b chore/sync-egress-20261022 origin/main` 时，**把它的分支顶掉了**；
+它在 19:14:51 执行 commit，**提交因此落在了我的分支上**（`fe623f6`）。
+
+### 2.2 怎么发现的
+
+不是靠运气：合并时报 `not something we can merge` 同时列出两个 M 文件，
+而几分钟前 `git status` 还是干净的 → 立即查 `git reflog`，看到我没建过的 `fix/scene-card-stream-parse`
+和一条 19:14:51 的 commit → 确认有并发写入者。
+
+### 2.3 怎么处置的
+
+一条命令内完成还原（压缩竞态窗口）：
+
+1. `git branch -f fix/scene-card-stream-parse fe623f6` → 把它的提交**归位**到它自己的分支；
+2. `git checkout fix/scene-card-stream-parse` → 把主工作目录的 HEAD **还给它**；
+3. `git branch -f chore/sync-egress-20261022 496a6fc` → 把我自己的分支复位、腾出分支名；
+4. 我方全部后续工作**改在独立 worktree** 里做，不再碰主工作目录。
+
+**结果**：它的提交 `fe623f6` 完好，后来独立成 [PR #20](https://github.com/starlink-awaken/work-agent/pull/20) 合入 main（`198815d`）。
+**零工作丢失**，且我的 PR #21 与它的 PR #20 无重叠冲突。
+
+### 2.4 教训（已转成硬约束）
+
+| 教训 | 落地做法 |
+|---|---|
+| 同一仓库多会话并发时，**checkout 是全局副作用** | 本轮之后：实施一律**独立 worktree**（仓库规程本就要求「独立任务用 worktree」，`docs/ITERATION_PLAN.md` §4.3） |
+| 分支名会被别人踩到 | 分支名带**日期 + 用途**（如 `chore/sync-egress-20261022`），且创建前先 `git branch -v` 查重 |
+| 观察到工作区出现**非自己产生的改动**时，立即停手排查 | 不把自己的提交与他人在途改动混进同一个 commit |
+| 「我只读一下」也会写状态 | 勘查阶段就用 worktree，不在主工作目录做任何 checkout/分支操作 |
+
+> 19:40 复查：另一条会话又在本机主目录开始了新一轮改动（`docs/V34_GOAL03_DISK_READINESS.md` + `scripts/storage/um870-disk-preflight.sh`），
+> 本轮复盘文档与台账更新**全程在独立 worktree 完成**，未与它产生任何冲突。
+
+---
+
+## 3. 其他发现
+
+### 3.1 测试套件对 Python 版本敏感（未修，登记为待办）
+
+`tests/test_studio_native_benchmark.py` 在 **系统 python3（3.9.6）** 下报 3 failures + 3 errors；
+CI 用 **Python 3.13** 固定跑同一套件则全绿。
+
+**定性过程（不是猜）**：在 **mini 的 main（`ffe25cf`，无任何合并参与）** 上用系统 3.9 跑，报错**完全相同**
+→ 确认是 3.9 与 3.13 的版本差异，**不是本轮合并引入的回归**。
+MBP 上 `/opt/homebrew/bin/python3.13` 实跑 16 项 OK。
+
+**影响**：任何人用 macOS 默认 `python3`（3.9.6）跑全量测试，都会看到 6 个**假红**，容易误判为代码坏了。
+**未修的原因**：改测试契约需要单独判断（加版本守卫 skip 还是在文档写明最低版本），不宜混进本轮合流批次。
+**建议修复（下一步 P1-9）**：给该套件加 `skipIf(sys.version_info < (3, 11))`，或在 `AGENTS.md` 明确「全量测试需 Python 3.13」。
+
+### 3.2 MBP 那批 WIP 的实际内容（已保住）
+
+Ops Engine **0.2.0 → 0.3.0**，不是杂散改动：
+温度采集进巡检周期（hwmon 优先）→ 落 `thermal_history` → 进快照与 SwiftBar 菜单栏；
+**物理绝对上限安全闸**（bot/vm 93°C、host 98°C，bot→vm→宿主顺序卸载，**三重防误杀**，当前 `dry_run=true`）；
+节点掉线/恢复告警；日志本地时间戳；顺带修掉 `ops/studio/configure-omlx.py` 的 Python 3.9 不兼容（`dt.UTC` → `dt.timezone.utc`）。
+
+它现在停在 `fix/memory-secret-scan-surfaces`（含此前那笔密钥扫描器修复 `d3c289f`），**CI 已绿、待评审合入 main**。
+
+### 3.3 `reports/PROJECT-STATUS-20261021-1600.md` 含已作废口令
+
+该报告在正文中引用了 `bot-02` 的历史预置口令明文。**该口令已于 2026-10-20 全量轮换作废**，
+且与仓库既有决策「私仓 + 不改写历史 + 残余风险≈0」一致，故**保留原文**（它是审计结论的证据）。
+**本轮未新增暴露面**：同一口令本就在历史提交 `561cac9` 中可检出。
+
+---
+
+## 4. 下一步工作计划
+
+挂靠既有 [`tasks/USER-ACTIONS.md`](../tasks/USER-ACTIONS.md) 编号，不另造体系。
+
+### P0 — 解锁被阻塞的流程（**需用户动作**，Agent 不能代做）
+
+| # | 事项 | 动作 | 为什么是 P0 |
+|---|---|---|---|
+| P0-1 | **随身 WiFi 型号**（#9b） | 用户回答「带网口吗？LAN 段能否改成 `192.168.77.0/24`？」 | 出口方案的总闸，不定则 WISP 切换 / #14 / #11 全部排队 |
+| P0-2 | **WISP 切换执行**（#14） | 到货后先跑 **只读** `bash scripts/wisp-preflight.sh`（一次列清全部前置与阻断项），再 `scripts/wisp-cutover.sh`（默认 dry-run） | 唯一能同时解掉 VM101 出网与第二层 NAT 阻断的动作 |
+| P0-3 | **顺序不可颠倒** | `WISP 切换（网关直指 77.1）` → `定稿 101.fw` → `最后撤 MBP NAT` | 单独改 `101.fw` 会造出「出向已开、出口未通」的**半开状态**，且被绕过就跨域了。`101.fw` 的 `policy_out: DROP` 是切换的**硬前置** |
+| P0-4 | **方案已定性** | 溯源结论：`policy_out: DROP` 是**本机上另一条 agent 线写 PVE 防火墙文件**造成的**误配**，不是有意加固 → **方案 A（恢复默认）为正解** | 省掉一次二选一讨论 |
+| P0-5 | **bot-05 掉线定性**（#16） | 用户确认 08:36–16:38 是有意关机（散热维护）还是意外掉线 | 决定是否写 `~/.localbrain-bot-expected-offline`、是否查供电/网线 |
+| P0-6 | **UOS 三问**（#15） | 「连接」指哪种？正规通道是什么？用它做什么？ | 决定是盘点、观测纳管，还是不做 |
+
+### P1 — 本仓可自主推进（无需等用户）
+
+| # | 事项 | 说明 |
+|---|---|---|
+| P1-1 | **MBP 分支评审合入 main** | `fix/memory-secret-scan-surfaces`（`9b3addd`，CI 绿）含 Ops Engine v0.3 + 密钥扫描器修复两项；建议开 PR → CI → 合入 |
+| P1-2 | **密钥暴露面处置拍板** | 备份删除 / 移出本机 / 先轮换现行密钥，三选一；**轮换须在各厂商后台操作**，Agent 代不了 |
+| P1-3 | **测试版本守卫**（§3.1） | 给 `test_studio_native_benchmark` 加 `skipIf(<3.11)`，或在 `AGENTS.md` 写明全量测试需 Python 3.13 |
+| P1-4 | **密钥扫描器台账订正** | 该分支此前明确「未 push、未开 PR（须当次授权）」；本轮已获授权，可一并收口 |
+| P1-5 | **Bark 推送**（#3） | 用户在机录入 `.secrets/push-url`（600）；Ops Engine 通道**凭据一录入即生效，无需改代码**。代价已确认接受：故障从 00:20 潜伏到 08:00 |
+| P1-6 | **`~/.localbrain-bot-expected-offline` 过期行** | bot-03 那行已过期（该机现已可达），留着会让真掉线不被告警 |
+| P1-7 | **GOAL-04 三入口接线** | 仍阻塞于权威 `~/Workspace`（HEAD `4602ddb9…`、43 dirty、无 accepted Parser Spec）；须等 owner 收尾 WIP 与整仓同步窗口，**Agent 不强行解锁** |
+
+### P2 — 观察项 / 低优先
+
+- **WoL 唤醒实测**：睡一台、醒一台；`bot_sleep.sh` / `bot_wake.sh` 已交付，魔术包格式仅离线校验通过，**未实测**
+- **合盖禁睡**：`sudo pmset -c disablesleep 1`（需密码，用户执行）；当前只靠 caffeinate 临时断言
+- **VM101 每日闭环 3/3 失败**：P0-2 完成前的**已知接受代价**，不是新故障
+- **云端 VPS 清单**（#10）：7–10 台，先列名字与用途
+- **`docs/V34_GOAL03_DISK_READINESS.md`**：另一条会话正在推进，本轮不介入
+
+---
+
+## 5. 本轮未做的事（明确不声称完成）
+
+- **未执行任何部署/切换类脚本**：`wisp-cutover.sh`、`mbp-nat-anchor.sh`、`security/pve-fw-backup.sh` 均**未在任何节点运行**；本轮只落代码与文档
+- **未改任何运行态配置**：PVE 防火墙、MBP NAT、LaunchAgent、Ops Engine 运行参数均未动
+- **未触碰权威 `~/Workspace`**：未 sync/reset/选择性复制，未启动任何 Broker claim
+- **未开 PR 合入 MBP 那条分支**：只提交并推送（`ffb77b2` + 合并 `9b3addd`），**合入决定留给评审**
+- **未发任何通知**：Bark 未配置，未发送测试消息
+- **未改 `test_studio_native_benchmark` 的测试契约**（§3.1 登记为待办）
+- **未改写任何 git 历史**：既有决策仍成立（口令已作废 + 私仓 + 不改写）

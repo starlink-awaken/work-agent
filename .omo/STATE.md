@@ -1,5 +1,15 @@
 # 本轮状态
 
+## 2026-10-22（19:40 CST · 双机仓库同步 + 分支合并 + 复盘）
+
+- **mini 与 MBP 的 `work-agent` 已同步到同一 main（`ffe25cf`）**；MBP 本地 `main` 此前落后 8 个提交，现已快进对齐。复盘全文见 [`docs/2026-10-22-SYNC-RETROSPECTIVE.md`](../../docs/2026-10-22-SYNC-RETROSPECTIVE.md)。
+- **分支合并**：`origin/fix/egress-second-layer-uos-20261022`（`623d9e0`，origin/main 的后代）经 [PR #21](https://github.com/starlink-awaken/work-agent/pull/21) squash 合入 main（CI pass），+1492 行第二层出网阻断排查与随身 WiFi 切换实施包。
+- **远端分支 7 → 2**：删除已被 main 覆盖的 `feat/v34-merge-20261022`（`4f98f6e`）、`feat/sync-local-main-20261022`（`5691125`）与已合入的 `fix/egress-second-layer-uos-20261022`（`623d9e0`）、本轮的 `chore/sync-egress-20261022`（`2fb8d74`）；**保留** `prep/omo-studio-20261019`（`a991efa`，治理台账要求：main 上游历史 SHA 可达性 + CI 覆盖 `prep/**`）。
+- **MBP 上 932 行未提交工作已保住**：用户授权提交到 `fix/memory-secret-scan-surfaces` → `ffb77b2`（Ops Engine v0.3：温度监控接入引擎 + 物理过温安全闸 + 节点掉线告警），再合入 origin/main（`9b3addd`，3 处冲突按时间轴/并集解决），**两次 push CI 全绿**。该分支**尚未合入 main，待评审**。
+- **并发会话事故已处置**：19:11–19:14 另一条会话在同一工作目录改代码，我的一次 checkout 把它的提交挤到了我的分支上（`fe623f6`）。已还原：提交归位到它的 `fix/scene-card-stream-parse`、主工作目录 HEAD 还给它、我方后续全程改用**独立 worktree**（`~/Project/work-agent-wt/sync-egress-20261022`）。**零工作丢失**，其提交后独立成 PR #20 合入 main（`198815d`）。教训：checkout 是全局副作用，实施一律独立 worktree。
+- **发现（未修，已登记为 P1-3）**：`tests/test_studio_native_benchmark.py` 在系统 python3（3.9.6）下 3 failures + 3 errors，CI 的 Python 3.13 全绿；在 mini 的 main 同条件复现 → 确认为版本差异，**非合并引入的回归**。
+- **本轮未做**：未执行任何部署/切换类脚本、未改任何运行态配置、未触碰权威 `~/Workspace`、未启动 Broker claim、未发通知、未改写 git 历史。MBP 那条分支只提交推送、**未合入 main**。
+
 ## 2026-10-22（后续 · GOAL-04 Parser PR #16 已合并）
 
 - GOAL-04 共享 Parser 已按用户授权完成收尾：`feat/goal04-scene-card-document` 以 squash 合入 main（merge commit `b22baa6`），CI 通过，远端分支已删除。本地 main 已 fast-forward 到 `b22baa6`。
