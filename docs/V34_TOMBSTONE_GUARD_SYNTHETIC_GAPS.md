@@ -1,6 +1,6 @@
 # Tombstone Guard 合成验证缺口与验收用例
 
-对象是 `materials/extracted/v3.4/OMOStation-v3.4-GoalHarness-20261020/19-CANONICAL-FIXES/memory_tombstone_guard.py` 的包内实现。本文只定义隔离验证，不接入原生存储，不读取或恢复真实记忆，不作为生产验收。
+对象是 `materials/extracted/v3.4/OMOStation-v3.4-GoalHarness-20261020/19-CANONICAL-FIXES/memory_tombstone_guard.py` 的包内实现。本文只定义隔离验证，不接入原生存储，不读取或恢复真实记忆，不作为生产验收。执行器为 [`scripts/storage/tombstone_guard_synthetic_check.py`](../scripts/storage/tombstone_guard_synthetic_check.py)。
 
 ## 已知缺口
 
@@ -22,6 +22,29 @@
 7. **后端降级**：模拟任一后端失败时返回明确 degraded，而不是 `ok=true`。
 8. **重导入阻断**：撤回后同 ID、同内容、同 source hash 均拒绝；WAL 丢失或损坏时也不能重导入。
 
-## 现状判定
+## 现状判定（2026-10-22 20:31 CST）
 
-当前仅有“临时目录 + 单条敏感记录 + 单条旧快照”的基本重放测试。上述 8 组用例均未验收；因此该包内 guard 仍为候选材料，不能用于真实恢复链或宣称防复活率 0。
+已按上述 8 组用例执行隔离合成检查，实测 **2 PASS / 6 FAIL**：
+
+| 用例 | 实测 |
+| --- | --- |
+| `consent_hard_block` | FAIL：无 consent 被自动填入 `DEFAULT_LOCAL_HOUSEHOLD_SCOPE` |
+| `lineage_cascade` | FAIL：`graph` 与 `summary` 派生记录残留 |
+| `wal_crash_semantics` | FAIL：最后一行截断后新进程静默丢失撤回依据 |
+| `snapshot_idempotency` | PASS：重复恢复的阻断数和记录数不变 |
+| `partial_failure_rollback` | FAIL：第二条快照记录损坏后仍保留 2 行 |
+| `query_invisibility` | PASS：active query、vector、FTS 均不可见 |
+| `backend_degraded_semantics` | FAIL：包内 guard 没有多后端降级接口 |
+| `reimport_blocking` | FAIL：有 WAL 可阻断重导入，但 WAL 丢失后复活 |
+
+完整 JSON 报告在本地证据目录
+`reports/local/v34-goal03/tombstone-guard-synthetic-20261022/report.json`（不入 Git）。
+复现命令：
+
+```bash
+python3 scripts/storage/tombstone_guard_synthetic_check.py \
+  --report reports/local/v34-goal03/tombstone-guard-synthetic-20261022/report.json
+```
+
+因为 6 项失败直接命中“consent、级联撤回、崩溃安全、部分失败、后端降级、防复活”核心边界，
+该包内 guard 仍为候选材料，不能用于真实恢复链或宣称防复活率 0。

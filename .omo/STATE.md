@@ -1,5 +1,17 @@
 # 本轮状态
 
+## 2026-10-22（20:31 CST · Tombstone Guard 合成验证实测 2/8）
+
+- **合成检查器已建立**：`scripts/storage/tombstone_guard_synthetic_check.py` 只加载包内
+  `memory_tombstone_guard.py`，在临时目录内执行 8 组隔离用例；不读取真实记忆、不接入原生存储。
+- **实测结论：2 PASS / 6 FAIL**。通过项为快照幂等和查询不可见；失败项为 consent 硬阻断、
+  lineage 级联清理、WAL 崩溃语义、部分失败回滚、多后端降级语义、WAL 丢失后重导入复活。
+- **报告已本地固定**：`reports/local/v34-goal03/tombstone-guard-synthetic-20261022/report.json`
+  （`reports/local/**` 保持不入 Git）。失败结论已同步
+  [`docs/V34_TOMBSTONE_GUARD_SYNTHETIC_GAPS.md`](../docs/V34_TOMBSTONE_GUARD_SYNTHETIC_GAPS.md)。
+- **边界不变**：这是候选材料缺口实证，不是生产恢复链验收；不能据此宣称防复活率 0。
+  第二张 14TB 到货后仍按既定只读复验单执行，`Getea` NTFS 数据处置继续等用户拍板。
+
 ## 2026-10-22（20:20 CST · P1 批次：解释器版本守卫 + compliance 契约修复 + 分支收口）
 
 - **PR #23 已合入 main（`5527a42`）**：MBP 的 `fix/memory-secret-scan-surfaces`（密钥扫描器四个静默零修复 + Ops Engine v0.3 温度监控与物理过温安全闸）经 [PR #23](https://github.com/starlink-awaken/work-agent/pull/23) squash 合入，两处台账冲突按时间轴拼接，CI 全绿；分支已删（留证 `1ef1d73`）。远端分支回到 `main` + `prep/omo-studio-20261019` 两个。
