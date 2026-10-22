@@ -275,6 +275,7 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 | **W0-3** 恢复 local-ops 门禁有效性 | **已完成**（按 §5.2 订正后执行） | local-ops PR #7 → `8450f5c`：`KNOWN_RED` **保持为空**；门禁解释器装 `pytest` 9.1.1 + `cryptography` 50.0.2；内核改三条执行路径并**堵死「收集 0 个用例判绿」的假绿**；合同测试 7 → 18 项、变异 7/7 全被抓住；**全量门禁 26 模块全绿 · 0 new_red · 0 known_red · 0 flaky**（框架分布 pytest 4 · script 1 · unittest 21） |
 | **W0-8** 每日闭环 fx / weather 回绿 | **部分完成**（零批准那一半已做） | 真实根因是 **VM101 出向被 PVE 防火墙全封**（`/etc/pve/firewall/101.fw` 的 `policy_out: DROP`，无 OUT 规则），与 `tasks/USER-ACTIONS.md` **#14 同源**，且你已明确暂缓 → 回绿需 **WISP 切换 ＋ 定稿 `101.fw`**（危险动作，需你当次批准）。本轮零批准部分已完成：修 `weather.py` 的**超时预算缺陷**（回退链最坏 94s 而 payload timeout 只有 60s —— **出网恢复后依然会失败**）＋ 三层预算改为显式声明并机器校验（`tests/test_daily_jobs_budget.py`，6 项，变异 5/5 抓住，已接 CI） |
 | W0-4 | **已完成**（按 W0 波次表里的三层错位订正后执行） | local-ops PR #8：`README.md` 增「运行态事实表」—— 12 个声明 / 1 个装了 / 8 个仓内无声明 / 5 条 crontab 调度 ＋ 三处「声明与执行不符」；**刻意不写快照**，附三条可复现的自查命令 |
+| **W1 验收线前提校正** | **已完成**（只读，未动 omostation 域） | 新增 `scripts/agent_cell_probe.py`（只读，17 项合同测试，**变异 6/6 抓住**，已接 CI）＋ 方案 §5.4 订正：**W1 验收线前 3 条读数的「现在 = 0」实为「读不到」** —— 读数产物过期 746 小时 ＋ 采集器 fail-closed（HEAD 落后 114 commit 且工作区脏）＋ 写读路径不一致；而机制本身实测能在临时目录跑通全生命周期、写方侧已有 2 个 cell_id。**W1 第一步因此改为「先接通读数链路」**：第 1 步（真实目录跑一次 canary，创建持久状态）**需你点头**，第 2 步（Workspace 回到干净 main）**需你给窗口**（＝W0-5） |
 | **W0-5** Panorama 读数修复 | **阻塞** | 需与另一条会话协调 `~/Workspace`（43 条 dirty），等用户给窗口 |
 | **W0-7** mini 内存止血 ＋ omlx 僵尸 pid | **阻塞** | 运行时变更，**需用户当次授权**（实测空闲 135 MiB / swap 4.6 G） |
 
@@ -358,6 +359,56 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 
 > **教训**：方案把一个**设计中的封锁**（PVE 防火墙封出网，等硬件到货一并处理）写成了「待修的缺陷」，又把一件**用户已明确暂缓**的事写成了「零批准可自主推进」。**动手前先读产物** —— worker 返回的 JSON、日志、快照；不要只读方案的描述，描述会骗人，产物不会。
 
+### 5.4 W1 验收线的前提订正（2026-10-22：「现在 = 0」其实是「读不到」）
+
+W0 波次做完后开始核 W1 的前提，发现**方案 v2 的 W1 验收线里，前 3 条读数的「现在」值取自一份一个月前的过期产物**。
+
+实测（`scripts/agent_cell_probe.py`，只读，不写任何文件）：
+
+| 项 | 方案 v2 记的 | 2026-10-22 实测 |
+|---|---|---|
+| 读数产物 `generated_at` | —— | `2026-09-21T12:26:20Z`，**746 小时前** |
+| `persistent_roles` | `total = 0` | `available:false` / `verdict:UNAVAILABLE` —— **读不到** |
+| `agent_cells` | `active = 0` | `available:false` / `total:0` —— **读不到** |
+| `semantic_lifecycle` | `EMPTY` / `null` | 同一份过期产物里的值 |
+
+三件事叠在一起造成这个读数：
+
+1. **读数产物停更一个月** —— `panorama-collect.py` 要求 `HEAD == refs/remotes/origin/main`
+   **且**工作区干净，否则抛 `projection_code_root_not_current_main`。当前 `~/Workspace`
+   的 HEAD 落后 `origin/main` **114 个 commit**、另有 43 条未提交改动 → 采集器
+   **故意不产出无法归因的数据**。**这是对的 fail-closed 设计，不是 bug。**
+2. **verifier 从未在真实状态目录跑过** —— 采集器的读数源就是 **verifier 的产物**：
+   `~/Workspace/.omo/state/agent-cell/cell_states.json`（`panorama-collect.py:2390`）
+   与 `~/Workspace/.omo/state/agent-cell/semantic/roles.jsonl`（`panorama-collect.py:2280`）。
+   两个 verifier 的**默认输出路径与采集器的读取路径完全一致**（`bin/ssot/agent-cell-*.py`
+   的 `DEFAULT_STATE_FILE` / `STATE_DIR`），所以路径**不是**问题 ——
+   **问题是从来没人跑过它们**，产物因此不存在。
+   （`omo.resident.cell_state` 写的是 `projects/omo/.omo/state/agent-cell/`，那是 OMO
+   运行时自己的状态，与采集器的读数源不是同一套东西，**不构成路径冲突**。）
+3. **机制本身是好的** —— 两个 verifier 都在 `bin/ssot/` 下（不在采集器找的 `bin/panorama/`），
+   在**临时目录**里实测能跑通完整生命周期：
+   `RoleRegistry → CapsuleStore → Workflow Mesh → Resident TaskQueue`，
+   产出 `roles.jsonl` / `capsules.jsonl` / receipt / `task-queue.sqlite3`，
+   `external_side_effects: none`。写方侧 `memory-network/published.jsonl` 已有
+   **8 条真实记录、2 个 cell_id**（`cell-001` / `cell-002`，2026-10-18）。
+
+**订正**：W1 验收线加一条**前置** —— 读数必须带 `generated_at` 且在有效期内；
+**「读不到」不得当成 0**。两者都由 `scripts/agent_cell_probe.py` 机器判定
+（`--fail-on-stale` 退出码 2 / `--fail-on-unreadable` 退出码 3，17 项合同测试，
+变异 6/6 抓住）。
+
+**W1 的第一步因此改了**：不是「让 0 变成 ≥1」，而是**先把读数链路接通** ——
+
+| 步 | 动作 | 边界 |
+|---|---|---|
+| 1 | 在真实状态目录跑一次两个 verifier（**默认路径，无需参数**）：`python3 bin/ssot/agent-cell-pool-live-smoke.py --json` 与 `python3 bin/ssot/agent-cell-semantic-smoke.py --json` | 该目录**已被 `.gitignore:129` 忽略**，不污染仓库；verifier 自报 `external_side_effects: none`；**但它创建持久运行时状态 → 需你点头** |
+| 2 | 探针**直接读该目录的真实产物** → `persistent_roles.total` / `agent_cells.total` 立刻有真值 | 只读；**不必等第 3 步** |
+| 3 | 让 `~/Workspace` 回到 `HEAD == origin/main` 且工作区干净 → 采集器才肯刷新 `agent-brief.json` | 撞另一条会话的 43 条 dirty，**需你给窗口**（＝W0-5） |
+| 4 | 重跑 `panorama-collect.py`，让下游面板读的那份 `agent-brief.json` 也变真 | 只写 gitignored 的 `runtime/dashboard/` |
+
+> **教训（第四例，同一个病）**：W0-3 把「缺依赖」读成「测试坏了」；W0-8 把「设计中的封锁」读成「任务坏了」；W1 把「**读不到**」读成「**系统里没有**」。**病根是同一件事 —— 拿一个没有新鲜度标记的读数当现状。** 所以 W0-6 那个探针的思路要推广到所有当验收基线的读数上：**带 `generated_at` ＋ 区分「读不到」与「真的是 0」**。
+
 ### W0 · 止血（1 周 · 除 W0-7 外零风险零批准 · 单仓内可闭环）
 
 > 目标：**让文档不再说谎、让门禁重新有效、让通道数开始下降、让这台机器不再濒临换页**。除 W0-7 外全部 Agent 可自主完成。
@@ -410,15 +461,25 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
    → 30 条合格记录后，bet 的 value 轴从 NOT_PROVEN 移动，lifecycle 有望 shadow → assisted
 ```
 
-**W1 的验收线**（五条读数，全部可机读）：
+**W1 的验收线**（五条读数，全部可机读；**「现在」列已按 §5.4 订正**）：
 
-| 读数 | 现在 | W1 结束 |
-|---|---|---|
-| `persistent_roles.total` | 0 | **≥ 1** |
-| `agent_cells.active` | 0 | **≥ 1** |
-| `semantic_lifecycle.verdict` / `latest_run_id` | `EMPTY` / `null` | **非 EMPTY / 非 null** |
-| 合格真实使用记录数 | 0 | **≥ 1**（30 是 assisted 的门槛，不是 W1 的门槛） |
-| **bot 池有真实工单与回执**（v2 新增） | `/opt/lb-worker/` 只有 `app.py`，**零工单记录** | 至少 1 条 `lb-task/0.1` 作业从 MBP 派到 bot 并回执 |
+> **前置（v2.2 新增，W1 不可判定则整表不可判定）**：任何要当验收基线的读数，
+> 必须带 `generated_at` 且在有效期内 —— 过期读数一律不得当现状；
+> **「读不到」一律不得当成 0**。
+> 机器校验：`scripts/agent_cell_probe.py --fail-on-stale`（过期 → 退出码 2）、
+> `--fail-on-unreadable`（读不到 → 退出码 3）。
+
+| 读数 | 方案 v2 记的「现在」 | 2026-10-22 实测 | W1 结束 |
+|---|---|---|---|
+| `persistent_roles.total` | 0 | **读不到** —— `available:false` / `verdict:UNAVAILABLE`，读数产物已过期 746 小时 | **≥ 1** |
+| `agent_cells.active` | 0 | **读不到** —— 同上；但**写方侧已见 2 个 cell_id**（`cell-001` / `cell-002`，2026-10-18），机制是活的 | **≥ 1** |
+| `semantic_lifecycle.verdict` / `latest_run_id` | `EMPTY` / `null` | 同一份**过期**产物里的值；机制已实测可在临时目录产出 receipt | **非 EMPTY / 非 null** |
+| 合格真实使用记录数 | 0 | **未核实** | **≥ 1**（30 是 assisted 的门槛，不是 W1 的门槛） |
+| **bot 池有真实工单与回执**（v2 新增） | `/opt/lb-worker/` 只有 `app.py`，**零工单记录** | **未核实** | 至少 1 条 `lb-task/0.1` 作业从 MBP 派到 bot 并回执 |
+
+> **W1 的第一步因此改了**：不是「让 0 变成 ≥1」，而是**先把读数链路接通**
+> （真实状态目录跑一次 canary → 让采集器能刷新 → 读数变真）。在此之前，
+> 上表第 1–3 行**不可判定**。详见 §5.4。
 
 ### W2 · 放大（1–3 月 · 算力与记忆的规模化）
 
