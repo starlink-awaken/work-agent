@@ -665,6 +665,149 @@ def check_ssot_path_consistency(workspace):
     return out
 
 
+# ── 裁决链的「燃料」对账 ──────────────────────────────────────
+#
+# ⚠ **这是主环最关键的一次对账，两边读的不是同一份卡**：
+#   · **周回顾批次**是从 **md 视图**算出来的（`~/Documents/@驾驶舱/CARDS`）；
+#   · **唯一能改卡片状态的入口** `omo_cards update` 读的是 **SQLite SSOT**
+#     （`omo_cards.py` 的 `DB_PATH = parents[N] / "data/cards/cards.db"`）。
+#   而 `cmd_update` 查不到 id 就 `Card not found` 返回 1
+#   ⇒ **两份卡表没有交集 ⇒ 周回顾选出来的那批卡，裁决写方一张也看不到。**
+#
+# ⚠ **判据：写方路径从源码推导**，不写死；**推导不出来 ⇒ 不可判**，
+# 绝不判成「不可达」（读不到 ≠ 0，这���规则对代码推导同样适用）。
+
+WRITE_SIDE_SOURCE_RELPATH = os.path.join('projects', 'omo', 'src', 'omo',
+                                          'omo_cards.py')
+# `cmd_update` 对「不在库里的卡」的行为标记（从源码文本判定，**不执行**）
+WRITE_MISSING_CARD_MARKER = 'Card not found'
+
+VERDICT_REACHABLE = 'REACHABLE'
+VERDICT_UNREACHABLE = 'UNREACHABLE'
+VERDICT_NO_FUEL = 'NO_FUEL'
+VERDICT_UNRESOLVABLE = 'UNRESOLVABLE'
+
+
+def derive_write_side(workspace):
+    """**裁决写方**读哪一份卡 —— 从源码推导，不写死。
+
+    `omo_cards.py` 的 `DB_PATH = Path(__file__).resolve().parents[N] / "data" / …`
+    —— N 决定库落在 workspace 根还是别处。
+    写死路径就是「声明与执行脱节」的成因，所以必须推。
+    """
+    src = os.path.join(workspace, WRITE_SIDE_SOURCE_RELPATH)
+    out = {
+        'source': src,
+        'source_present': os.path.isfile(src),
+        'root_expr': None,
+        'root_parents_n': None,
+        'db_path_parts': None,
+        'derived_db_path': None,
+        'missing_card_behavior': None,
+        'error': None,
+    }
+    if not out['source_present']:
+        out['error'] = '裁决写方源码不在（读不到 ⇒ 不可判）'
+        return out
+    text = _read_text(src) or ''
+    m = re.search(r'^DB_PATH\s*=\s*Path\(__file__\)\.resolve\(\)\.parents\[(\d+)\](.*)$',
+                  text, re.M)
+    if not m:
+        out['error'] = '源码里找不到 DB_PATH 的 parents 推导（读不懂 ⇒ 不可判）'
+        return out
+    n = int(m.group(1))
+    parts = re.findall(r'"([^"]+)"', m.group(2))
+    out['root_expr'] = 'Path(__file__).resolve().parents[%d]' % n
+    out['root_parents_n'] = n
+    out['db_path_parts'] = parts
+    real = os.path.realpath(src)
+    root = os.path.realpath(os.path.join(real, *([os.pardir] * (n + 1))))
+    out['derived_db_path'] = os.path.join(root, *parts) if parts else None
+    # 写方对「不在库里的卡」会怎样 —— 判据写进源码，**不执行它**
+    upd = re.search(r'^def cmd_update\(.*?(?=^def |\Z)', text, re.M | re.S)
+    block = upd.group(0) if upd else ''
+    if WRITE_MISSING_CARD_MARKER in block and re.search(r'return\s+1\b', block):
+        out['missing_card_behavior'] = 'REJECT_UNKNOWN'
+    return out
+
+
+def collect_adjudication_fuel(workspace, ssot=None, batch=None):
+    """**裁决链的燃料对账**：周回顾选的卡，裁决写方看得见几张？
+
+    四态，**每一种都不能互相顶替**：
+      · `UNRESOLVABLE` —— 源码 / SSOT / 批次读不到 ⇒ **不可判**（≠ 不可达）
+      · `NO_FUEL`      —— 周回顾批次 **0 张卡**（已知的 0，不是未知）
+      · `UNREACHABLE`  —— 有卡，但写方**一张也看不到**
+      · `REACHABLE`    —— 写方能看到（可能只是一部分 ⇒ 同时报覆盖率）
+    """
+    out = {
+        'write_side': None,
+        'review_cards': None,
+        'review_card_ids': [],
+        'ssot_cards': None,
+        'ssot_card_ids': [],
+        'reachable_ids': [],
+        'reachable_count': 0,
+        'unreachable_count': None,
+        'unreachable_ids': [],
+        'coverage': None,
+        'verdict': VERDICT_UNRESOLVABLE,
+        'detail': '',
+    }
+    write = derive_write_side(workspace) if workspace else None
+    out['write_side'] = write
+
+    review_ids = []
+    if batch is not None:
+        for it in batch.get('items') or []:
+            for c in it.get('cards') or []:
+                cid = c.get('id')
+                if cid and cid not in review_ids:
+                    review_ids.append(str(cid))
+    out['review_cards'] = len(review_ids)
+    out['review_card_ids'] = sorted(review_ids)
+
+    ssot_ids = []
+    if ssot is not None and ssot.get('rows') is not None:
+        ssot_ids = [str(x) for x in (ssot.get('ids') or [])]
+    out['ssot_cards'] = len(ssot_ids) if ssot is not None else None
+    out['ssot_card_ids'] = sorted(ssot_ids)
+
+    if write is None or not write.get('source_present'):
+        out['detail'] = ('裁决写方源码读不到 ⇒ **不可判**'
+                          '（不能判成「不可达」）')
+        return out
+    if ssot is None or ssot.get('rows') is None:
+        out['detail'] = 'SSOT 读不到 ⇒ **不可判**（读不到 ≠ 0）'
+        return out
+    if not review_ids:
+        out['verdict'] = VERDICT_NO_FUEL
+        out['detail'] = ('周回顾批次 **0 张卡** —— 没有可裁决的燃料'
+                         '（这是**已知的 0**，不是未知）')
+        return out
+
+    reachable = sorted(cid for cid in review_ids if cid in set(ssot_ids))
+    unreachable = sorted(cid for cid in review_ids if cid not in set(ssot_ids))
+    out['reachable_ids'] = reachable
+    out['reachable_count'] = len(reachable)
+    out['unreachable_ids'] = unreachable
+    out['unreachable_count'] = len(unreachable)
+    out['coverage'] = round(len(reachable) / float(len(review_ids)), 4)
+    if reachable:
+        out['verdict'] = VERDICT_REACHABLE
+        out['detail'] = ('周回顾 %d 张卡，裁决写方能看到 **%d 张**（%.1f%%）'
+                         % (len(review_ids), len(reachable), out['coverage'] * 100))
+    else:
+        out['verdict'] = VERDICT_UNREACHABLE
+        out['detail'] = ('周回顾 %d 张卡，裁决写方**一张也看不到**'
+                         '（写方库里只有 %d 张别的卡）'
+                         % (len(review_ids), len(ssot_ids)))
+        if write.get('missing_card_behavior') == 'REJECT_UNKNOWN':
+            out['detail'] += ('；且写方对不在库里的卡是 **REJECT_UNKNOWN**'
+                               '（`Card not found` ⇒ 返回 1）')
+    return out
+
+
 def build_review_batch(records, review_statuses=REVIEW_STATUSES,
                        review_types=REVIEW_TYPES,
                        dedup_min_chars=DEFAULT_DEDUP_MIN_CHARS,
@@ -772,6 +915,7 @@ def collect(cards_dir, db_path, stale_days, workspace=None,
     if workspace:
         receipt = scan_receipt_chain(
             workspace, ssot, (paths or {}).get('audit_can_find_ssot'))
+    fuel = collect_adjudication_fuel(workspace, ssot, batch) if workspace else None
     return {
         'generated_at': _now().isoformat(timespec='seconds'),
         'cards': cards,
@@ -779,6 +923,7 @@ def collect(cards_dir, db_path, stale_days, workspace=None,
         'schedulers': sched,
         'ssot_path_consistency': paths,
         'receipt_chain': receipt,
+        'adjudication_fuel': fuel,
         'review_types': list(REVIEW_TYPES),
         'review_batch': batch,
         'review_batch_all_types': batch_all,
@@ -829,6 +974,14 @@ def collect(cards_dir, db_path, stale_days, workspace=None,
             # 单独拿它判红会把「链没通」和「链通但没署名」混为一谈。
             'receipt_chain_broken':
                 bool((receipt or {}).get('writers_without_receipt')),
+            # ── 裁决链燃料对账（周回顾选的卡 vs 写方看得见的卡）──
+            'adjudication_verdict': (fuel or {}).get('verdict'),
+            'adjudication_review_cards': (fuel or {}).get('review_cards'),
+            'adjudication_reachable': (fuel or {}).get('reachable_count'),
+            'adjudication_unreachable': (fuel or {}).get('unreachable_count'),
+            'adjudication_coverage': (fuel or {}).get('coverage'),
+            'adjudication_write_db': ((fuel or {}).get('write_side') or {}).get(
+                'derived_db_path'),
         },
     }
 
@@ -939,6 +1092,22 @@ def render(data):
         if not rc.get('changed_by_written'):
             lines.append('    ⚠ **`changed_by` 从来没被写入过** —— '
                          '回执分不清「人的周回顾裁决」与「自动执行」')
+    af = data.get('adjudication_fuel')
+    if af:
+        w = af.get('write_side') or {}
+        lines.append('  裁决链燃料对账（周回顾选的卡，裁决写方看得见几张）:')
+        lines.append(f"    周回顾批次 {af.get('review_cards')} 张卡（md 视图）"
+                     f"  vs  写方库里 {af.get('ssot_cards')} 张（SQLite SSOT）")
+        lines.append(f"    写方库路径（源码推导）: {w.get('derived_db_path')}")
+        lines.append(f"    写方对不在库里的卡: {w.get('missing_card_behavior')}")
+        lines.append(f"    写方看到的卡 id: {af.get('ssot_card_ids')}")
+        lines.append(f"    ⇒ 判定 {af.get('verdict')}  —— 可见 {af.get('reachable_count')}"
+                     f" / 不可见 {af.get('unreachable_count')}"
+                     f"（覆盖率 {af.get('coverage')}）")
+        lines.append(f"      {af.get('detail')}")
+        if af.get('verdict') == VERDICT_UNREACHABLE:
+            lines.append('    ⚠ **周回顾选出来的卡，裁决写方一张也看不到** —— '
+                         '裁决这一步现在**必然失败**（`Card not found` ⇒ 返回 1）')
     return "\n".join(lines)
 
 

@@ -252,6 +252,252 @@ class ReceiptChainTests(Fixture):
         self.assertTrue(r['summary']['receipt_chain_broken'])
 
 
+class AdjudicationFuelTests(Fixture):
+    """**裁决链的燃料对账** —— 周回顾选的卡，裁决写方看得见几张？
+
+    这是主环最关键的一次对账，因为**两边读的不是同一份卡**：
+
+      · 周回顾批次从 **md 视图**（`CARDS/`）算；
+      · 唯一能改卡片状态的入口 `omo_cards update` 读 **SQLite SSOT**；
+      · 而 `cmd_update` 查不到 id 就 `Card not found` ⇒ 返回 1。
+
+    ⇒ 两份卡表没有交集时，**裁决这一步现在必然失败** ——
+    哪怕裁决链本身、裁决人、回执机制全都齐了。
+
+    四态必须严格分开：**不可判 / 无燃料 / 不可达 / 可达**。
+    """
+
+    WRITE_SRC_REL = 'projects/omo/src/omo/omo_cards.py'
+
+    def make_ws(self, parents_n=4, db_parts=('data', 'cards', 'cards.db'),
+                reject_unknown=True, rows=(), name='ws'):
+        """造一个工作区：写方源码（`DB_PATH` 由 `parents[N]` 推导）＋ SSOT 库。"""
+        ws = self.base / name
+        src = ws / self.WRITE_SRC_REL
+        src.parent.mkdir(parents=True, exist_ok=True)
+        parts = ' / '.join('"%s"' % p for p in db_parts)
+        body = [
+            'from pathlib import Path',
+            'DB_PATH = Path(__file__).resolve().parents[%d] / %s' % (parents_n, parts),
+            '',
+            'def cmd_update(args):',
+            '    row = None',
+            '    if not row:',
+        ]
+        if reject_unknown:
+            body += ['        print("Card not found: %s" % args.id)', '        return 1']
+        body += ['    return 0', '']
+        src.write_text('\n'.join(body), encoding='utf-8')
+
+        db_path = src.parent
+        for _ in range(parents_n):      # `Path(file).parents[n]` = 文件目录往上 n 级
+            db_path = db_path.parent
+        db_path = db_path.joinpath(*db_parts)
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        con = sqlite3.connect(str(db_path))
+        try:
+            con.execute('CREATE TABLE cards (id TEXT PRIMARY KEY, type TEXT, '
+                        'status TEXT, title TEXT, domain TEXT, priority TEXT, '
+                        'created_at TEXT, updated_at TEXT)')
+            for r in rows:
+                con.execute('INSERT INTO cards (id, type, status, title, domain, '
+                            'priority, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)',
+                            r)
+            con.commit()
+        finally:
+            con.close()
+        return ws, db_path
+
+    def make_batch(self, ids):
+        """造一个周回顾批次（items 里带卡 id）。"""
+        return {
+            'items': [{'key': cid, 'title': cid, 'status': 'active',
+                       'domain': 'meta', 'priority': 'P2',
+                       'cards': [{'id': cid, 'path': '/x/%s.md' % cid}]}
+                      for cid in ids],
+            'work_items': len(ids),
+        }
+
+    def test_review_cards_absent_from_ssot_is_unreachable(self):
+        """周回顾选的卡不在写方库里 ⇒ **不可达**（裁决必然失败）。"""
+        ws, db_path = self.make_ws(rows=())
+        ssot = PROBE.read_ssot(str(db_path))
+        fuel = PROBE.collect_adjudication_fuel(
+            str(ws), ssot, self.make_batch(['X-1', 'X-2']))
+        self.assertEqual(fuel['verdict'], PROBE.VERDICT_UNREACHABLE)
+        self.assertEqual(fuel['review_cards'], 2)
+        self.assertEqual(fuel['reachable_count'], 0)
+        self.assertEqual(fuel['unreachable_count'], 2)
+        self.assertEqual(fuel['coverage'], 0.0)
+        self.assertIn('一张也看不到', fuel['detail'])
+        self.assertIn('REJECT_UNKNOWN', fuel['detail'])
+
+    def test_reachable_cards_are_counted(self):
+        """卡在写方库里 ⇒ 可达，覆盖率 1.0。"""
+        ws, db_path = self.make_ws(rows=[('X-1', 'task', 'active', 't', 'meta',
+                                          'P2', 't', 't')])
+        ssot = PROBE.read_ssot(str(db_path))
+        fuel = PROBE.collect_adjudication_fuel(
+            str(ws), ssot, self.make_batch(['X-1']))
+        self.assertEqual(fuel['verdict'], PROBE.VERDICT_REACHABLE)
+        self.assertEqual(fuel['reachable_count'], 1)
+        self.assertEqual(fuel['reachable_ids'], ['X-1'])
+        self.assertEqual(fuel['coverage'], 1.0)
+
+    def test_partial_coverage_is_reported(self):
+        """部分可达也要报出来 —— 只报「可达/不可达」会丢掉覆盖率。"""
+        ws, db_path = self.make_ws(rows=[('X-1', 'task', 'active', 't', 'meta',
+                                          'P2', 't', 't')])
+        ssot = PROBE.read_ssot(str(db_path))
+        fuel = PROBE.collect_adjudication_fuel(
+            str(ws), ssot, self.make_batch(['X-1', 'X-2']))
+        self.assertEqual(fuel['verdict'], PROBE.VERDICT_REACHABLE)
+        self.assertEqual(fuel['reachable_count'], 1)
+        self.assertEqual(fuel['unreachable_count'], 1)
+        self.assertEqual(fuel['coverage'], 0.5)
+
+    def test_missing_write_side_source_is_unresolvable_not_unreachable(self):
+        """**写方源码读不到 ⇒ 不可判**，绝不能判成「不可达」（读不到 ≠ 0）。"""
+        ws = self.base / 'empty-ws'
+        ws.mkdir(parents=True, exist_ok=True)
+        ssot = PROBE.read_ssot(str(self.base / 'nope.db'))
+        fuel = PROBE.collect_adjudication_fuel(
+            str(ws), ssot, self.make_batch(['X-1']))
+        self.assertEqual(fuel['verdict'], PROBE.VERDICT_UNRESOLVABLE)
+        self.assertNotEqual(fuel['verdict'], PROBE.VERDICT_UNREACHABLE)
+        self.assertIn('不可判', fuel['detail'])
+
+    def test_unreadable_ssot_is_unresolvable(self):
+        """SSOT 读不到 ⇒ **不可判**，不是「写方库里 0 张」。"""
+        ws, _db = self.make_ws()
+        ssot = PROBE.read_ssot(str(self.base / 'nope.db'))
+        fuel = PROBE.collect_adjudication_fuel(
+            str(ws), ssot, self.make_batch(['X-1']))
+        self.assertEqual(fuel['verdict'], PROBE.VERDICT_UNRESOLVABLE)
+        self.assertIn('不可判', fuel['detail'])
+
+    def test_empty_review_batch_is_no_fuel_not_unreachable(self):
+        """周回顾批次 0 张卡 ⇒ **无燃料**（已知的 0），不是「不可达」。"""
+        ws, db_path = self.make_ws(rows=())
+        ssot = PROBE.read_ssot(str(db_path))
+        fuel = PROBE.collect_adjudication_fuel(str(ws), ssot, self.make_batch([]))
+        self.assertEqual(fuel['verdict'], PROBE.VERDICT_NO_FUEL)
+        self.assertNotEqual(fuel['verdict'], PROBE.VERDICT_UNREACHABLE)
+        self.assertEqual(fuel['review_cards'], 0)
+
+    def test_write_side_db_path_is_derived_from_source(self):
+        """写方库路径必须**从源码推导** —— 差一级就全错。"""
+        ws, db_path = self.make_ws(parents_n=4)
+        w = PROBE.derive_write_side(str(ws))
+        self.assertTrue(w['source_present'])
+        self.assertEqual(w['root_parents_n'], 4)
+        # 运行时用 `Path(__file__).resolve()` —— **解析符号链接**
+        # （macOS 上 /var → /private/var），所以两边都要 realpath 才可比。
+        self.assertEqual(w['derived_db_path'], os.path.realpath(str(db_path)))
+        self.assertTrue(os.path.isabs(w['derived_db_path']))
+
+    def test_parents_n_changes_the_derived_path(self):
+        """`ROOT` 的 parents 下标变了，推导结果必须跟着变。"""
+        ws4, _db4 = self.make_ws(parents_n=4, name='ws4')
+        ws5, _db5 = self.make_ws(parents_n=5, name='ws5')
+        self.assertNotEqual(PROBE.derive_write_side(str(ws4))['derived_db_path'],
+                            PROBE.derive_write_side(str(ws5))['derived_db_path'])
+
+    def test_write_side_path_follows_the_source_not_a_hardcoded_one(self):
+        """**行为验证，不是文本 grep**：把上游源码的库路径改掉，
+        探针必须跟着走 —— 写死路径就是「声明与执行脱节」的成因。"""
+        ws, db_path = self.make_ws(
+            parents_n=3, db_parts=('custom', 'place', 'cards.sqlite3'), name='ws-alt')
+        w = PROBE.derive_write_side(str(ws))
+        self.assertEqual(w['derived_db_path'], os.path.realpath(str(db_path)))
+        self.assertNotIn('cards.db', w['derived_db_path'])
+
+    def test_missing_card_behavior_is_detected_from_source(self):
+        """写方对「不在库里的卡」是 REJECT_UNKNOWN —— 判据写在源码里，不执行它。"""
+        ws, _db = self.make_ws(reject_unknown=True)
+        w = PROBE.derive_write_side(str(ws))
+        self.assertEqual(w['missing_card_behavior'], 'REJECT_UNKNOWN')
+
+    def test_missing_card_behavior_absent_when_source_does_not_say_so(self):
+        """源码没写那个行为 ⇒ **不知道**，不能默认当成「会拒绝」。"""
+        ws, _db = self.make_ws(reject_unknown=False)
+        w = PROBE.derive_write_side(str(ws))
+        self.assertIsNone(w['missing_card_behavior'])
+
+    def test_write_side_path_is_not_hardcoded_in_the_probe(self):
+        """探针里不能**写死**写方库路径。
+
+        判据是**行为**（见 `test_write_side_path_follows_the_source_not_a_hardcoded_one`），
+        这里只补一条：探针源码里不得出现「写死成可执行路径」的写法。
+        """
+        with open(PROBE.__file__, encoding='utf-8') as fh:
+            code = fh.read()
+        # 只看**可执行行**（去掉注释与文档字符串里的示例）
+        code_lines = [ln for ln in code.splitlines()
+                      if not ln.strip().startswith('#')]
+        joined = '\n'.join(code_lines)
+        self.assertNotIn('DEFAULT_WRITE_SIDE_DB', joined)
+
+    def test_review_card_ids_come_from_the_batch_items(self):
+        """批次里的卡 id 要**逐张**取出来（一个工作项可能有多张卡）。"""
+        ws, db_path = self.make_ws(rows=())
+        ssot = PROBE.read_ssot(str(db_path))
+        batch = {'items': [{'key': 'k', 'title': 't', 'status': 'active',
+                            'domain': 'm', 'priority': 'P2',
+                            'cards': [{'id': 'X-1', 'path': '/a'},
+                                      {'id': 'X-2', 'path': '/b'}]}]}
+        fuel = PROBE.collect_adjudication_fuel(str(ws), ssot, batch)
+        self.assertEqual(fuel['review_cards'], 2)
+        self.assertEqual(fuel['review_card_ids'], ['X-1', 'X-2'])
+
+    def test_duplicate_card_ids_are_counted_once(self):
+        """同一张卡在批次里出现两次只能算一张。"""
+        ws, db_path = self.make_ws(rows=())
+        ssot = PROBE.read_ssot(str(db_path))
+        batch = {'items': [
+            {'key': 'a', 'title': 't', 'status': 'active', 'domain': 'm',
+             'priority': 'P2', 'cards': [{'id': 'X-1', 'path': '/a'}]},
+            {'key': 'b', 'title': 't2', 'status': 'active', 'domain': 'm',
+             'priority': 'P2', 'cards': [{'id': 'X-1', 'path': '/a2'}]},
+        ]}
+        fuel = PROBE.collect_adjudication_fuel(str(ws), ssot, batch)
+        self.assertEqual(fuel['review_cards'], 1)
+
+    def test_render_calls_out_the_unreachable_verdict(self):
+        """不可达必须在人读的输出里喊出来 —— JSON 里的一个字段没人会看。"""
+        ws, db_path = self.make_ws(rows=())
+        ssot = PROBE.read_ssot(str(db_path))
+        batch = self.make_batch(['X-1'])
+        self.make_card('tasks', cid='X-1', status='active')
+        data = PROBE.collect(str(self.cards), str(db_path), 30,
+                              workspace=str(ws), crontab_output='',
+                              agents_dir=str(self.base / 'none'))
+        out = PROBE.render(data)
+        self.assertIn('UNREACHABLE', out)
+        self.assertIn('裁决链燃料对账', out)
+        self.assertIn('写方库里 0 张', out)
+
+    def test_json_carries_the_segment(self):
+        ws, db_path = self.make_ws(rows=())
+        self.make_card('tasks', cid='X-1', status='active')
+        data = PROBE.collect(str(self.cards), str(db_path), 30,
+                              workspace=str(ws), crontab_output='',
+                              agents_dir=str(self.base / 'none'))
+        self.assertIn('adjudication_fuel', data)
+        self.assertIn('adjudication_verdict', data['summary'])
+        self.assertIn(data['summary']['adjudication_verdict'],
+                      (PROBE.VERDICT_REACHABLE, PROBE.VERDICT_UNREACHABLE,
+                       PROBE.VERDICT_NO_FUEL, PROBE.VERDICT_UNRESOLVABLE))
+
+    def test_segment_leaves_no_write_side_effects(self):
+        """只读：这一段不能落任何文件（守不变量 ③）。"""
+        ws, db_path = self.make_ws(rows=())
+        ssot = PROBE.read_ssot(str(db_path))
+        before = self.tree()
+        PROBE.collect_adjudication_fuel(str(ws), ssot, self.make_batch(['X-1']))
+        self.assertEqual(self.tree(), before, "裁决链燃料对账留下了写副作用")
+
+
 class BrokenReceiptGateTests(Fixture):
     """回执链断必须能被判红。"""
 
