@@ -146,6 +146,17 @@
   > - 有意 → 在 `~/.localbrain-bot-expected-offline` 写一行 `192.168.77.25  # 原因`（掉线不告警，只在日志标注）
   > - 意外 → 留意供电/网线（`en8` 侧 USB 网卡的 `ierrors` 历史累计约 343 万，虽 3 秒采样无增长，但切换日若再涨需查线缆）
   >
+  > **⚠️ 2026-10-22 23:0x 新发现（另一回事，不是掉线）：机器活着，但 `lb-task` worker 没在听。**
+  > 经 MBP 实测 `[已验证]`：`.25` 的 **ICMP 通**（0% 丢包 / 0.6 ms）、**TCP:22 通**，
+  > 但 **TCP:8080 不通**；而 bot-01~04 的 `GET /health` 全部 `200`
+  > （`{"ok":true,"worker_id":"bot-0X","protocol":"lb-task/0.1","uptime_seconds":≈31350}`
+  > → 这 4 台的 worker 是今天约 **14:15** 起來的）。
+  > **推论（待实证）**：散热维护关机后开机，**lb-task worker 服务没有随之自启**
+  > （systemd 未 enable，或 `app.py` 未部署）。**后果：`lb-task/0.1` 派工到 bot-05 会失败。**
+  > **现在做不了**：root 密码认证已被 `PermitRootLogin prohibit-password` 禁用，
+  > 而 MBP 的公钥**未注入** bot 的 `authorized_keys`（密钥与密码两种方式都试过，均被拒）。
+  > 要修需先拿到 bot-05 的登录通道（注入公钥或恢复密码认证），**属单位实验网侧操作**。
+  >
   > **不影响**：实验网出网链路（bot 池不承载出口）与明日 WISP 切换。
 
 ## 🟢 家庭侧盘点（2026-10-20 已由 Agent 只读完成，见 `reports/HOME-INVENTORY-20261020.md`）
