@@ -119,6 +119,22 @@ class RegistrationTests(Fixture):
         self.make_agents('- 条目：\n  - `python3 scripts/x_probe.py` —— 说明\n')
         self.assertEqual(self.audit()['summary']['unregistered_probes'], 0)
 
+    def test_probe_without_contract_test_is_reported(self):
+        """**没有合同测试的探针是静默的洞** —— 它照样能跑、照样出读数，
+        但没人守着它的行为。"""
+        self.make_probe('x_probe')
+        self.write('scripts/y_probe.py', 'def main():\n    return 2\n')
+        self.make_agents('- 条目：\n  - `python3 scripts/x_probe.py` —— 说明\n')
+        r = self.audit()
+        self.assertEqual(r['probes_without_test'], ['y_probe'])
+        self.assertTrue(r['summary']['drifted'])
+
+    def test_probe_with_contract_test_is_ok(self):
+        self.make_probe('x_probe')
+        self.make_agents('- 条目：\n  - `python3 scripts/x_probe.py` —— 说明\n')
+        r = self.audit()
+        self.assertEqual(r['summary']['probes_without_test'], 0)
+
 
 class CountClaimTests(Fixture):
     def test_matching_count_is_not_drift(self):

@@ -116,6 +116,7 @@
 | `/usr/bin/python3` | 双机 | 是 | macOS 系统解释器（3.9.6）；脚本用系统 Python 是为绕开本地网络隐私的代码签名归属 |
 | `~/.localbrain-*` | MBP | 否 | `~/.localbrain-bot-expected-offline` 与 `~/.localbrain-last-restore` 的通配写法 |
 | `~/.kems-pilot/` | mini | 是 | kems 蒸馏链的**数据面**（`domains/<域>/instances.yaml` ＋ `evidence/`）；**只在 mini 上存在**（MBP 无此目录），且**无调度**（crontab 35 条里 0 条跑它） |
+| `/etc/machine-id` | bot | 否 | 逐机身份的**地面真值**；bot 派工端探针 `--probe-ssh` 只读它（**默认关** —— bot 的登录通道当前是断的） |
 <!-- contract-table:end -->
 
 ## 常用命令
@@ -173,7 +174,17 @@
   - `python3 scripts/plan_coverage_probe.py` —— 把「**声明与执行之间的缝隙**」这条规律用在**方案自身**：`AGENTS.md` 的登记条目与实物对账（探针在不在、合同测试项数对不对、退出码源码里有没有），外加 §4 九个角度的**探针覆盖缺口**（哪些角度只有文字声明、没有机器可判的读数）
   - 归属规则：**顶层 bullet 块**（块内第一个探针脚本路径）—— 散文里按「最近提及」归属不可靠（策展条目**复用**了记忆层探针，会把退出码记错）
   - `--fail-on-plan-drift` 退出码 2（缺引用 / 未登记探针 / 项数对不上 / 退出码对不上 / **说多了**）
-  - **登记**（可机检）：合同测试 **22 项** · 退出码 2
+  - **登记**（可机检）：合同测试 **24 项** · 退出码 2
+- bot 派工端只读探针（**不写文件、不派工单、不 SSH 进 bot**）：
+  - `python3 scripts/bot_dispatch_probe.py` —— §4.5 集群（bot 池）角度的**第一个读数**：权威清单声明几台 bot、`scripts/daily_jobs.sh` 的派工目标里**有没有 bot**、派工器代码的**真实路径**（从 `~/Workspace` 源码推导，不写死）、以及**两份注册表**（`scripts/ops_engine/config/ops_config.json` ↔ `config/assets.json`）的连线强度
+  - 实测（**必须在派工端宿主 MBP 上跑**）：bot 的 `GET /health` 自报 `worker_id` ＋ `GET /metrics` 的 `total/succeeded/failed/rejected` ⇒ **「派工端有没有送出过工单」成为可复跑读数**，不必 SSH 进 bot
+  - ⚠ **四处「读不到」与「真的是 0」分开**：未测（`jobs_total=None`）≠ 工单数 0（`/metrics` 读到了、值就是 0）；`refused`（主机在、端口无服务）≠ 不可达；声明「未盘点」≠ 机器没装
+  - ⚠ **判定不许假绿**：离线模式判 `OFFLINE_ONLY`、全 timeout 判 `NETWORK_UNREACHABLE`（**宿主选错** —— mini 不在 bot 网段上），**只有真读到且无漂移才判 `OK`**
+  - **声明 vs 实测**分三态：`CONSISTENT` / `DRIFT`（声明「未盘点」实测在跑）/ `UNDECIDED`（声明「未盘点」＋ 端口关 ⇒ 分不清没装还是装了没起）；两处声明的 machine-id 也互相比对（**前缀相容不算矛盾**）
+  - `--mode offline`（默认，**CI 跑这个**：GitHub runner 上没有 bot 网段，跑 fleet 是假红）/ `--mode fleet` ＋ `--ssh mbp` / `--probe-ssh`（追加只读 `/etc/machine-id`，**默认关**）
+  - `--fail-on-registry-drift` 退出码 2（**声明自相矛盾**）／`--fail-on-worker-down` 退出码 7／`--fail-on-identity-mismatch` 退出码 8／`--fail-on-unwired-dispatch` 退出码 9
+  - **矛盾判红、缺口不判红**：「逐机还没连线」是**已登记的缺口**（`config/assets.json` 自己写着「尚未确认」），进 `registry_gaps` 不进 `registry_drift`
+  - **登记**（可机检）：合同测试 **71 项** · 退出码 2 / 7 / 8 / 9
 - 手机推送：`scripts/push_alert.sh "标题" "内容"`（未配 `.secrets/push-url` 则自动跳过）
 
 ## Project layout

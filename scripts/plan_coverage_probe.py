@@ -350,11 +350,17 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC):
     overstated = [c for c in out['test_count_claims'] if c['overstated']]
     exit_mismatch = [c for c in out['exit_code_claims'] if not c['in_source']]
     angles_without = [a['angle'] for a in out['angles'] if not a['has_probe']]
+    # 每个探针都必须自带合同测试 —— 少了测试的探针是**静默的洞**：
+    # 它照样能跑、照样能出读数，但**没人守着它的行为**
+    probes_without_test = [p['probe'] for p in out['probe_inventory']
+                           if not p.get('test_exists')]
+    out['probes_without_test'] = probes_without_test
     out['summary'] = {
         'probes_in_repo': len(out['probe_inventory']),
         'references_checked': len(out['references']),
         'missing_references': len(out['missing_references']),
         'unregistered_probes': len(out['unregistered_probes']),
+        'probes_without_test': len(probes_without_test),
         'count_claims_checked': len(out['test_count_claims']),
         'count_claims_overstated': len(overstated),
         'current_claims_mismatched': len(out['current_claim_mismatches']),
@@ -364,7 +370,8 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC):
         'angles_without_probe': angles_without,
         'drifted': bool(out['missing_references'] or out['unregistered_probes']
                         or overstated or exit_mismatch
-                        or out['current_claim_mismatches']),
+                        or out['current_claim_mismatches']
+                        or probes_without_test),
     }
     return out
 
@@ -383,6 +390,10 @@ def render(data):
                  f"（存在但没人知道怎么用 = 幽灵能力）")
     for u in data['unregistered_probes']:
         lines.append(f"    ✗ scripts/{u['probe']}.py")
+    lines.append(f"  探针自带合同测试: **{s['probes_without_test']} 个探针没有测试**"
+                 f"（没有测试的探针是**静默的洞**）")
+    for u in data.get('probes_without_test') or []:
+        lines.append(f"    ✗ tests/test_{u}.py 不存在")
     lines.append(f"  测试项数声明: {s['count_claims_checked']} 条 → "
                  f"当前口径对不上 {s['current_claims_mismatched']} 条"
                  f"（其中**说多了** {s['count_claims_overstated']} 条）")
@@ -424,6 +435,7 @@ def main(argv=None):
         s = data['summary']
         print(f"方案漂移: 缺引用 {s['missing_references']} 处 / "
               f"未登记探针 {s['unregistered_probes']} 个 / "
+              f"探针无合同测试 {s['probes_without_test']} 个 / "
               f"当前口径对不上 {s['current_claims_mismatched']} 条 / "
               f"退出码对不上 {s['exit_code_claims_mismatched']} 条 / "
               f"说多了 {s['count_claims_overstated']} 条 —— "
