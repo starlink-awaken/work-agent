@@ -60,13 +60,29 @@ class Fixture(unittest.TestCase):
         self.base = Path(self._tmp.name)
         self.cards = self.base / 'CARDS'
         self.db = self.base / 'cards.db'
+        # 空的调度表 —— 合同测试不许依赖本机真实 crontab
+        self.crontab = self.base / 'crontab.txt'
+        self.crontab.write_text('# 空表\n', encoding='utf-8')
 
     def make_card(self, type_dir, cid='X-1', status='identified', domain='meta',
-                  body_marker='正文标记'):
+                  body_marker='正文标记', title='示例卡片', fm_type=None):
+        """造一张卡片 md。
+
+        `fm_type=None` → 按目录推导（tasks→task）；`fm_type=''` → **不写** type 字段。
+        `type_dir='_manual'` 可以造出「目录与 frontmatter type 不一致」的卡。
+        """
+        if fm_type is None:
+            fm_type = type_dir.rstrip('s')
+        lines = [f'id: {cid}']
+        if fm_type != '':
+            lines.append(f'type: {fm_type}')
+        lines += [f'status: {status}', f'title: {title}', f'domain: {domain}',
+                  'priority: P2', 'created: 2026-06-05', 'owner: xiamingxing']
+        text = ('---\n' + '\n'.join(lines) + '\n---\n\n# 示例卡片\n\n'
+                '这是**正文**，探针不应该读到它。\n')
         p = self.cards / type_dir / f'{cid}.md'
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(CARD.format(cid=cid, ctype=type_dir.rstrip('s'),
-                                 status=status, domain=domain), encoding='utf-8')
+        p.write_text(text, encoding='utf-8')
         return p
 
     def make_db(self, rows=(), history=0):
@@ -87,12 +103,18 @@ class Fixture(unittest.TestCase):
         finally:
             con.close()
 
-    def collect(self, stale_days=30):
-        return PROBE.collect(str(self.cards), str(self.db), stale_days)
+    def collect(self, stale_days=30, **kw):
+        """跑一次 collect（**不依赖本机真实调度表 / 工作区**）。"""
+        kw.setdefault('workspace', str(self.base / 'none'))
+        kw.setdefault('crontab_output', '')
+        kw.setdefault('agents_dir', str(self.base / 'none'))
+        return PROBE.collect(str(self.cards), str(self.db), stale_days, **kw)
 
     def run_cli(self, extra=(), workspace=None):
         out, err = io.StringIO(), io.StringIO()
-        argv = ['--cards-dir', str(self.cards), '--ssot-db', str(self.db)]
+        argv = ['--cards-dir', str(self.cards), '--ssot-db', str(self.db),
+                '--crontab-file', str(self.crontab),
+                '--agents-dir', str(self.base / 'none')]
         argv += ['--workspace', str(workspace)] if workspace else []
         argv += list(extra)
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -106,6 +128,12 @@ class Fixture(unittest.TestCase):
                 st = p.stat()
                 out[str(p.relative_to(self.base))] = (st.st_size, st.st_mtime_ns)
         return out
+
+
+def _rec(cid, title, status='active', type_dir='tasks', fm_type='task'):
+    """一条卡片记录（探针内部结构）。"""
+    return {'id': cid, 'title': title, 'status': status, 'dir': type_dir,
+            'type': fm_type, 'type_dir': type_dir}
 
 
 class FrontmatterTests(unittest.TestCase):
@@ -473,6 +501,338 @@ class ReadOnlyTests(Fixture):
         """SQLite 必须以 immutable 只读方式打开 —— 不得生成 -wal/-shm、不得写。"""
         src = SCRIPT.read_text(encoding='utf-8')
         self.assertIn('mode=ro&immutable=1', src)
+
+
+class NormalizeTitleTests(unittest.TestCase):
+    """标题归一化 —— 去编号前缀、去括号补充、去版本号、去标点。"""
+
+    def test_card_prefix_is_stripped(self):
+        self.assertEqual(
+            PROBE.normalize_title('TASK-2026-07-21-001 家庭紧急联系人协议'),
+            '家庭紧急联系人协议')
+
+    def test_debt_reference_prefix_is_stripped(self):
+        self.assertEqual(
+            PROBE.normalize_title('DEBT-004 家庭紧急联系人协议'),
+            '家庭紧急联系人协议')
+
+    def test_parenthetical_is_removed(self):
+        self.assertEqual(
+            PROBE.normalize_title('家庭紧急联系人协议 v2.0 收口（填电话号码·家庭会议）'),
+            '家庭紧急联系人协议收口')
+
+    def test_version_is_removed(self):
+        self.assertEqual(PROBE.normalize_title('双架构路线 v3 收口'), '双架构路线收口')
+
+    def test_punctuation_is_removed_but_words_are_kept(self):
+        self.assertEqual(
+            PROBE.normalize_title('双架构统一并入 Workspace P53 收敛'),
+            '双架构统一并入WorkspaceP53收敛')
+
+    def test_empty_title_is_empty(self):
+        self.assertEqual(PROBE.normalize_title(''), '')
+        self.assertEqual(PROBE.normalize_title(None), '')
+
+    def test_punctuation_only_title_is_empty(self):
+        """归一化后为空的标题必须能被识别 —— 否则那张卡会**静默消失**。"""
+        self.assertEqual(PROBE.normalize_title('（无）'), '')
+
+
+class ResolveTypeTests(unittest.TestCase):
+    """卡片类型的判定：目录优先，`_manual` 按 frontmatter 回落。"""
+
+    def test_directory_wins_over_frontmatter(self):
+        self.assertEqual(PROBE.resolve_type('tasks', 'debt'), 'tasks')
+
+    def test_manual_falls_back_to_frontmatter(self):
+        self.assertEqual(PROBE.resolve_type('_manual', 'task'), 'tasks')
+
+    def test_manual_without_frontmatter_type_is_unknown(self):
+        self.assertIsNone(PROBE.resolve_type('_manual', ''))
+
+    def test_singular_frontmatter_becomes_directory_name(self):
+        self.assertEqual(PROBE.resolve_type('_manual', 'debt'), 'debts')
+        self.assertEqual(PROBE.resolve_type('_manual', 'research'), 'researchs')
+
+
+class LongestCommonSubstringTests(unittest.TestCase):
+    def test_identical_strings(self):
+        self.assertEqual(PROBE.longest_common_substring('abc', 'abc'), 'abc')
+
+    def test_substring(self):
+        self.assertEqual(PROBE.longest_common_substring('xxabcxx', 'abc'), 'abc')
+
+    def test_no_common_substring(self):
+        self.assertEqual(PROBE.longest_common_substring('abc', 'xyz'), '')
+
+    def test_empty_input(self):
+        self.assertEqual(PROBE.longest_common_substring('', 'abc'), '')
+        self.assertEqual(PROBE.longest_common_substring('abc', ''), '')
+
+
+class GroupWorkItemsTests(unittest.TestCase):
+    """两级去重：确定同项（标题全同）＋ 疑似同项（公共子串）。"""
+
+    def test_identical_titles_merge_into_one_item(self):
+        cards = [_rec('A', '同一件事'), _rec('B', '同一件事')]
+        items, suspected, groups = PROBE.group_work_items(cards)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(len(items[0]['cards']), 2)
+        self.assertEqual(suspected, [])
+        self.assertEqual(groups, [])
+
+    def test_suspected_pair_is_reported_not_merged(self):
+        cards = [_rec('A', '家庭紧急联系人协议草案重写'),
+                 _rec('B', '家庭紧急联系人协议收口')]
+        items, suspected, groups = PROBE.group_work_items(cards)
+        self.assertEqual(len(items), 2, '疑似同项**不得**自动合并')
+        self.assertEqual(len(suspected), 1)
+        self.assertEqual(len(groups), 1)
+        self.assertEqual(len(groups[0]['members']), 2)
+
+    def test_numeric_common_substring_is_not_a_duplicate(self):
+        """公共子串是纯数字 → 多半是日期，不是「同一件事」的证据。"""
+        cards = [_rec('A', '20260605 复盘'), _rec('B', '20260606 复盘')]
+        items, suspected, groups = PROBE.group_work_items(cards)
+        self.assertEqual(len(suspected), 0)
+        self.assertEqual(groups, [])
+
+    def test_min_chars_threshold_is_respected(self):
+        cards = [_rec('A', '家庭紧急联系人协议收口'), _rec('B', '紧急联系人协议草案重写')]
+        _, loose, _ = PROBE.group_work_items(cards, min_chars=6)
+        _, tight, _ = PROBE.group_work_items(cards, min_chars=20)
+        self.assertEqual(len(loose), 1)
+        self.assertEqual(len(tight), 0)
+
+    def test_min_coverage_threshold_is_respected(self):
+        cards = [_rec('A', '家庭紧急联系人协议收口'), _rec('B', '紧急联系人协议草案重写')]
+        _, loose, _ = PROBE.group_work_items(cards, min_coverage=0.5)
+        _, tight, _ = PROBE.group_work_items(cards, min_coverage=0.99)
+        self.assertEqual(len(loose), 1)
+        self.assertEqual(len(tight), 0)
+
+    def test_coverage_boundary_is_inclusive(self):
+        """覆盖率**恰好等于**阈值时必须算命中。
+
+        公共子串 6 字、较短标题 12 字 ⇒ 覆盖率恰好 0.5。
+        边界写成严格大于 = 整整一批卡在门槛外被判成两件事。
+        """
+        cards = [_rec('A', 'xxxxxx' + 'yyyyyy'), _rec('B', 'xxxxxx' + 'zzzzzzzzzz')]
+        _, suspected, _ = PROBE.group_work_items(
+            cards, min_chars=6, min_coverage=0.5)
+        self.assertEqual(len(suspected), 1, '覆盖率边界必须是闭区间')
+
+    def test_min_chars_boundary_is_inclusive(self):
+        """公共子串长度**恰好等于**阈值时必须算命中（同上，闭区间）。"""
+        cards = [_rec('A', 'xxxxxx' + 'yyyyyy'), _rec('B', 'xxxxxx' + 'zzzzzzzzzz')]
+        _, suspected, _ = PROBE.group_work_items(
+            cards, min_chars=6, min_coverage=0.5)
+        self.assertEqual(len(suspected), 1, '公共子串长度边界必须是闭区间')
+
+    def test_groups_are_transitive(self):
+        """a~b、b~c ⇒ 三个标题属同一组。"""
+        cards = [_rec('A', '家庭紧急联系人协议草案重写'),
+                 _rec('B', '家庭紧急联系人协议收口'),
+                 _rec('C', '紧急联系人协议收尾')]
+        items, suspected, groups = PROBE.group_work_items(cards)
+        self.assertEqual(len(groups), 1)
+        self.assertEqual(len(groups[0]['members']), 3)
+        self.assertEqual(len(suspected), 3)
+
+    def test_titleless_cards_are_dropped_from_items(self):
+        cards = [_rec('A', ''), _rec('B', '有标题')]
+        items, _suspected, _groups = PROBE.group_work_items(cards)
+        self.assertEqual(len(items), 1)
+
+
+class ReviewBatchTests(unittest.TestCase):
+    """周回顾批次：三道滤网 + 两级去重，每道剔除量都要看得见。"""
+
+    def test_status_filter_selects_the_batch(self):
+        recs = [_rec('A', '甲事'), _rec('B', '乙事', status='closed')]
+        b = PROBE.build_review_batch(recs, review_statuses=('active',))
+        self.assertEqual(b['cards_in_status'], 1)
+        self.assertEqual(b['work_items'], 1)
+
+    def test_auto_enforcement_cards_are_filtered(self):
+        recs = [_rec('DEBT-ENFORCE-2026-08-22-Idea', '违规债'), _rec('T1', '真事')]
+        b = PROBE.build_review_batch(recs)
+        self.assertEqual(b['auto_enforcement_cards'], 1)
+        self.assertEqual(b['cards_after_enforcement_filter'], 1)
+        self.assertEqual(b['work_items'], 1)
+
+    def test_type_scope_uses_resolved_type(self):
+        """`_manual` 的手工卡按 frontmatter 回落 —— 只按目录过滤会丢它。"""
+        recs = [{'id': 'CARD-1', 'title': '手工留档的事', 'status': 'active',
+                 'dir': '_manual', 'type': 'task', 'type_dir': 'tasks'}]
+        b = PROBE.build_review_batch(recs, review_types=('debts', 'tasks', 'deliverys'))
+        self.assertEqual(b['cards_in_scope'], 1)
+        self.assertEqual(b['excluded_by_type'], {})
+
+    def test_type_scope_excludes_other_types(self):
+        recs = [_rec('I1', '一个念头', type_dir='ideas', fm_type='idea')]
+        b = PROBE.build_review_batch(recs)
+        self.assertEqual(b['cards_in_scope'], 0)
+        self.assertEqual(b['excluded_by_type'], {'ideas': 1})
+        self.assertEqual(b['work_items'], 0)
+
+    def test_cards_in_status_is_counted_before_the_type_scope(self):
+        """「状态集合内」是**类型滤网之前**的数 —— 拿滤网后的数冒充就是少报。"""
+        recs = [_rec('T1', '一件真事'),
+                _rec('I1', '一个念头', type_dir='ideas', fm_type='idea')]
+        b = PROBE.build_review_batch(recs)
+        self.assertEqual(b['cards_in_status'], 2)
+        self.assertEqual(b['cards_in_scope'], 1)
+
+    def test_unscoped_batch_keeps_every_type(self):
+        recs = [_rec('I1', '一个念头', type_dir='ideas', fm_type='idea'),
+                _rec('T1', '一件真事')]
+        b = PROBE.build_review_batch(recs, review_types=None)
+        self.assertEqual(b['cards_in_scope'], 2)
+        self.assertEqual(b['excluded_by_type'], {})
+
+    def test_work_items_if_merged_counts_titles_not_cards(self):
+        """一个工作项本来就可能有多张卡 —— 合并计数必须按**标题条目**减。"""
+        recs = [_rec('A1', '家庭紧急联系人协议草案重写'),
+                _rec('A2', '家庭紧急联系人协议草案重写'),
+                _rec('B1', '家庭紧急联系人协议收口')]
+        b = PROBE.build_review_batch(recs)
+        self.assertEqual(b['work_items'], 2)
+        self.assertEqual(len(b['suspected_groups']), 1)
+        self.assertEqual(b['work_items_if_merged'], 1)
+
+    def test_titleless_cards_are_counted_not_silently_dropped(self):
+        recs = [_rec('A', ''), _rec('B', '有标题')]
+        b = PROBE.build_review_batch(recs)
+        self.assertEqual(b['cards_without_title'], 1)
+        self.assertEqual(b['work_items'], 1)
+
+
+class TypeResolutionTests(Fixture):
+    """类型判定在真实文件上的表现。"""
+
+    def test_manual_card_is_counted_in_its_frontmatter_type(self):
+        self.make_card('_manual', 'CARD-001', status='active',
+                       title='手工留档的事', fm_type='task')
+        r = self.collect()
+        self.assertEqual(r['summary']['review_cards_in_scope'], 1)
+        self.assertEqual(r['cards']['type_conflicts'], 1)
+        self.assertEqual(r['cards']['by_type_resolved']['tasks'], 1)
+
+    def test_card_without_type_field_is_reported(self):
+        self.make_card('debts', 'D1', status='active', title='没写类型的卡',
+                       fm_type='')
+        r = self.collect()
+        self.assertEqual(r['cards']['records_missing_type'], 1)
+        self.assertEqual(r['summary']['review_cards_in_scope'], 1)
+
+
+class DedupPassthroughTests(Fixture):
+    """阈值必须**真的**传到底层 —— 否则 CLI 上的旋钮是假的。"""
+
+    def _two_cards(self):
+        self.make_card('tasks', 'T1', status='active', title='家庭紧急联系人协议收口')
+        self.make_card('tasks', 'T2', status='active', title='紧急联系人协议草案重写')
+
+    def test_collect_honours_dedup_min_coverage(self):
+        self._two_cards()
+        loose = self.collect(dedup_min_coverage=0.5)
+        tight = self.collect(dedup_min_coverage=0.99)
+        self.assertEqual(loose['summary']['review_suspected_pairs'], 1)
+        self.assertEqual(tight['summary']['review_suspected_pairs'], 0)
+
+    def test_collect_honours_dedup_min_chars(self):
+        self._two_cards()
+        loose = self.collect(dedup_min_chars=6)
+        tight = self.collect(dedup_min_chars=20)
+        self.assertEqual(loose['summary']['review_suspected_pairs'], 1)
+        self.assertEqual(tight['summary']['review_suspected_pairs'], 0)
+
+    def test_collect_honours_review_statuses(self):
+        self.make_card('tasks', 'T1', status='active', title='在动的事')
+        self.make_card('tasks', 'T2', status='closed', title='已完的事')
+        r = self.collect(review_statuses=('active',))
+        self.assertEqual(r['summary']['review_cards_in_status'], 1)
+        r = self.collect(review_statuses=('active', 'closed'))
+        self.assertEqual(r['summary']['review_cards_in_status'], 2)
+
+    def test_collect_reports_both_type_scopes(self):
+        self.make_card('tasks', 'T1', status='active', title='一件真事')
+        self.make_card('ideas', 'I1', status='active', title='一个念头')
+        r = self.collect()
+        self.assertEqual(r['summary']['review_cards_in_scope'], 1)
+        self.assertEqual(r['summary']['review_work_items_all_types'], 2)
+        self.assertEqual(r['summary']['review_excluded_by_type'], {'ideas': 1})
+
+
+class ReviewCliTests(Fixture):
+    def test_review_statuses_flag_changes_the_batch(self):
+        self.make_card('tasks', 'T1', status='active', title='甲事')
+        self.make_card('tasks', 'T2', status='closed', title='乙事')
+        rc, out, _e = self.run_cli(['--json'])
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out)['summary']['review_cards_in_status'], 1)
+        rc, out, _e = self.run_cli(['--json', '--review-statuses', 'active,closed'])
+        self.assertEqual(json.loads(out)['summary']['review_cards_in_status'], 2)
+
+    def test_review_types_all_disables_type_scope(self):
+        self.make_card('ideas', 'I1', status='active', title='一个念头')
+        rc, out, _e = self.run_cli(['--json', '--review-types', 'all'])
+        self.assertEqual(rc, 0)
+        data = json.loads(out)
+        self.assertEqual(data['summary']['review_cards_in_scope'], 1)
+        self.assertEqual(data['summary']['review_excluded_by_type'], {})
+
+    def test_review_types_flag_selects_scope(self):
+        self.make_card('ideas', 'I1', status='active', title='一个念头')
+        rc, out, _e = self.run_cli(['--json', '--review-types', 'ideas'])
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out)['summary']['review_cards_in_scope'], 1)
+
+    def test_empty_review_statuses_is_a_usage_error(self):
+        rc, _o, err = self.run_cli(['--review-statuses', ' , '])
+        self.assertEqual(rc, 1)
+        self.assertIn('review-statuses', err)
+
+    def test_empty_review_types_is_a_usage_error(self):
+        rc, _o, err = self.run_cli(['--review-types', ' , '])
+        self.assertEqual(rc, 1)
+        self.assertIn('review-types', err)
+
+    def test_dedup_min_coverage_flag_reaches_the_logic(self):
+        self.make_card('tasks', 'T1', status='active', title='家庭紧急联系人协议收口')
+        self.make_card('tasks', 'T2', status='active', title='紧急联系人协议草案重写')
+        rc, out, _e = self.run_cli(['--json', '--dedup-min-coverage', '0.5'])
+        self.assertEqual(json.loads(out)['summary']['review_suspected_pairs'], 1)
+        rc, out, _e = self.run_cli(['--json', '--dedup-min-coverage', '0.99'])
+        self.assertEqual(json.loads(out)['summary']['review_suspected_pairs'], 0)
+
+
+class EmptyReviewGateTests(Fixture):
+    """周回顾首批「读不到」与「真的是 0」必须分开，也都必须判红。"""
+
+    def test_missing_cards_dir_is_unreadable_not_zero(self):
+        rc, _o, err = self.run_cli(['--fail-on-empty-review'])
+        self.assertEqual(rc, 5)
+        self.assertIn('读不到', err)
+
+    def test_zero_items_is_a_real_zero(self):
+        self.make_card('tasks', 'T1', status='closed', title='已完成的事')
+        rc, _o, err = self.run_cli(['--fail-on-empty-review'])
+        self.assertEqual(rc, 5)
+        self.assertIn('0 件事', err)
+
+    def test_non_empty_batch_returns_0(self):
+        self.make_card('tasks', 'T1', status='active', title='在动的事')
+        rc, _o, _e = self.run_cli(['--fail-on-empty-review'])
+        self.assertEqual(rc, 0)
+
+    def test_type_scope_can_empty_an_existing_batch(self):
+        """目录存在但类型范围外 → 也是 0 件事 —— 不能因为「读得到」就放行。"""
+        self.make_card('ideas', 'I1', status='active', title='一个念头')
+        rc, _o, err = self.run_cli(['--fail-on-empty-review'])
+        self.assertEqual(rc, 5)
+        self.assertIn('0 件事', err)
 
 
 if __name__ == '__main__':

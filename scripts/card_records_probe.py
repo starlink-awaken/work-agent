@@ -7,12 +7,12 @@
 选它的理由是实测出来的：纳入集近 14 天的 108 条候选**全是管道自己的产物**
 （自指 100%，文档燃料 0 —— 见方案 §5.7）。**但选完当场就发现燃料本身出了问题**：
 
-  * `@驾驶舱/CARDS/` 有 **410** 个卡片 md，**全部** mtime 停在 2026-09-17（5 周前）；
+  * `@驾驶舱/CARDS/` 有 **408** 个卡片 md，**全部** mtime 停在 2026-09-17（5 周前）；
   * 每个卡片头部自报「此文件由 `cards generate` 从 SQLite 自动生成……**SSOT 在
     `data/cards/cards.db`**」；
   * 而那个 SSOT 库 `~/Workspace/data/cards/cards.db` 里**只有 2 行**
     （2026-10-11/12 的两条 `DEBT-ENFORCE-*` 违规卡），`card_history` 为 0；
-  * ⇒ **文件系统上的 410 张卡，SSOT 里已经没有了**。它们是一份**孤儿快照**，
+  * ⇒ **文件系统上的 408 张卡，SSOT 里已经没有了**。它们是一份**孤儿快照**，
     而 SSOT 被换成了一个新的、只含执行器违规卡的库。
 
 本探针把这三件事分开报，让「卡片燃料到底存不存在」变成机器可判的读数，
@@ -23,6 +23,14 @@
   3. **两者是否一致** —— 不一致就是「孤儿记录」：可见的卡不在 SSOT 里，
      任何基于 SSOT 的生成 / 裁决都会看不到它们。
 
+第 4 件事是**周回顾首批**：A3 主环要裁决的是「本周在动的到底是几件事」，
+所以本探针把**状态集合 / 卡片目录 / 自动违规债**三道滤网的剔除量逐道报出来，
+再用两级去重把「张数」翻译成「事项数」：
+
+  ① **确定同项** = 归一化标题**完全相同**；
+  ② **疑似同项** = 标题公共子串 ≥ 阈值且覆盖较短标题 ≥ 阈值且非纯数字 ——
+     **只报告，不自动合并**（「是不是同一件事」必须留给人）。
+
 **只读**：不写任何文件、不跑 `cards migrate`（那会写 SSOT）、
 **只读卡片 frontmatter，不读正文**（正文是卡片的人写内容，探针不碰）。
 
@@ -31,10 +39,15 @@
     python3 scripts/card_records_probe.py --json
     python3 scripts/card_records_probe.py --fail-on-ssot-divergence   # CI 用
     python3 scripts/card_records_probe.py --fail-on-stale             # CI 用
+    python3 scripts/card_records_probe.py --review-statuses active,in_progress
+    python3 scripts/card_records_probe.py --review-types all         # 不限卡片目录
+    python3 scripts/card_records_probe.py --fail-on-empty-review     # CI 用
 
 退出码：0 = 正常；1 = 用法或输入错误；
 2 = `--fail-on-ssot-divergence` 且 md 与 SSOT 的卡片数不一致；
-3 = `--fail-on-stale` 且可见记录超过阈值天数没有新增。
+3 = `--fail-on-stale` 且可见记录超过阈值天数没有新增；
+4 = `--fail-on-no-scheduler` 且产出链两侧都没有调度；
+5 = `--fail-on-empty-review` 且周回顾首批**读不到**或**真的是 0 件事**。
 """
 from __future__ import annotations
 
@@ -63,8 +76,12 @@ CREATE_SCHEDULER_PATTERNS = ('mof-enforce', 'cards create', 'minerva')
 # 卡片类型目录（`CARDS/` 下的一级子目录 = 卡片类型）
 CARD_TYPE_DIRS = ('debts', 'tasks', 'deliverys', 'ideas', 'researchs', 'habits',
                   '_manual')
-# 周回顾真正要看的三类；ideas/researchs 是「还没立项的念头」，不算本周的活
+# 周回顾真正要看的三类；ideas/researchs 是「还没立项的念头」，不算本周的活。
+# —— **这是目录名**（复数）；卡片自己的类型由 `resolve_type()` 判定，
+#    `_manual/` 的手工卡会按 frontmatter 的 `type` 回落进来。
 REVIEW_TYPES = ('debts', 'tasks', 'deliverys')
+# 周回顾首批的状态集合 = 「本周真正在动的」
+REVIEW_STATUSES = ('active', 'in_progress')
 
 _FRONT_KEY_RE = re.compile(r'^([A-Za-z][A-Za-z0-9_-]*):\s*(.*)$')
 # `DB_PATH = Path(__file__).resolve().parents[4] / "data" / "cards" / "cards.db"`
@@ -119,9 +136,15 @@ def scan_cards(cards_dir):
         'exists': os.path.isdir(cards_dir),
         'total': 0,
         'by_type': {},
+        'by_type_resolved': {},
+        'type_conflicts': 0,
+        'records_missing_type': 0,
+        'type_unresolved': 0,
         'status_counts': {},
         'ids': [],
         'ids_missing_frontmatter': 0,
+        'records_unreadable': 0,
+        'records': [],
         'newest_mtime': None,
         'newest_epoch': None,
         'newest_file': None,
@@ -155,6 +178,7 @@ def scan_cards(cards_dir):
                     oldest = mt
                 text = _read_head(full)
                 if text is None:
+                    out['records_unreadable'] += 1
                     continue
                 fm = parse_frontmatter(text)
                 cid = fm.get('id')
@@ -164,6 +188,35 @@ def scan_cards(cards_dir):
                     out['ids_missing_frontmatter'] += 1
                 status = fm.get('status') or '(无 status)'
                 out['status_counts'][status] = out['status_counts'].get(status, 0) + 1
+                resolved = resolve_type(type_dir, fm.get('type', ''))
+                if not (fm.get('type') or '').strip():
+                    # **没有 type 字段** —— 只能靠目录判定类型，必须报出来
+                    out['records_missing_type'] += 1
+                if resolved:
+                    out['by_type_resolved'][resolved] = \
+                        out['by_type_resolved'].get(resolved, 0) + 1
+                    if resolved != type_dir:
+                        # 目录与 frontmatter type 不一致 —— 类型判定必须回落
+                        out['type_conflicts'] += 1
+                else:
+                    # 连目录都判不出来（`_manual` 且没有 type 字段）
+                    out['type_unresolved'] += 1
+                out['records'].append({
+                    'id': cid or '',
+                    'title': fm.get('title', ''),
+                    'type': fm.get('type', ''),
+                    # 卡片**目录**（复数：tasks/debts/ideas）才是类型的权威出处 ——
+                    # frontmatter 里的 `type` 是**单数**（task/debt/idea），
+                    # 两者对不上时按 frontmatter 过滤会得到**假 0**。
+                    'dir': type_dir,
+                    # 判定后的类型目录（`_manual` 已按 frontmatter 回落）
+                    'type_dir': resolved or '',
+                    'status': fm.get('status', ''),
+                    'domain': fm.get('domain', ''),
+                    'priority': fm.get('priority', ''),
+                    'created': fm.get('created', ''),
+                    'path': os.path.join(cards_dir, os.path.relpath(full, cards_dir)),
+                })
         if count:
             out['by_type'][type_dir] = count
     out['ids'] = sorted(ids)
@@ -191,6 +244,139 @@ def _read_text(path):
             return fh.read()
     except OSError:
         return None
+
+
+# ── 工作项归并（周回顾的去重） ─────────────────────────────────────
+# 卡片有**两套 id 方案**并存（`cmd_create` 产的 `TASK-2026-07-21-003` 与
+# 手工留档的 `CARD-2026-07-21-003`），同一件事会留下 2–3 张卡。
+# 去重分两级，都**可审计**：
+#   ① **确定同项**：归一化标题**完全相同**
+#   ② **疑似同项**：归一化标题的最长公共子串 ≥ 阈值 —— **只报告，不自动合并**
+#      （「家庭紧急联系人协议收口 / …草案重写 / …车辆救援流程缺失」是同一件事，
+#        但标题并不相同 —— 这种判断必须留给人，不能由探针替他做。）
+TITLE_STRIP_PREFIX_RE = re.compile(r'^[A-Z]{2,6}-[\w\-]*\s+')
+TITLE_VERSION_RE = re.compile(r'\s*v\d+(\.\d+)*\s*')
+TITLE_KEEP_RE = re.compile(r'[^\w一-鿿]+')
+DEFAULT_DEDUP_MIN_CHARS = 6
+# 公共子串还必须**占较短标题的这么大比例** —— 否则「Workspace」这种
+# 9 个字母的常用词会把两张毫不相干的卡判成疑似同项。
+DEFAULT_DEDUP_MIN_COVERAGE = 0.5
+
+
+def resolve_type(dir_name, fm_type):
+    """卡片**类型目录**的判定：目录优先，`_manual` 回落到 frontmatter `type`。
+
+    两个字段**单独用都会错**（实测 408 张里 36 张对不上）：
+      * 只按 frontmatter `type` 过滤 → `_manual/` 里的手工卡**全丢**
+        （实测 4 张 `type: task` 的卡就住在 `_manual/`）；
+      * 只按目录过滤 → `_manual/` 里的手工卡被当成「非任务类」，**也丢**。
+    `_manual` 是**来源标记**（手工留档），不是类型 —— 所以必须回落。
+    另外 frontmatter 的 `type` 是**单数**（task/debt/idea），
+    目录是**复数**（tasks/debts/ideas）—— 两边不是一套词。
+    """
+    if dir_name and dir_name != '_manual':
+        return dir_name
+    t = (fm_type or '').strip()
+    if not t:
+        return None
+    return t if t.endswith('s') else t + 's'
+
+
+def normalize_title(title):
+    """标题归一化：去卡片编号前缀、括号补充、版本号、标点。"""
+    t = (title or '').strip().strip('"').strip("'")
+    t = TITLE_STRIP_PREFIX_RE.sub('', t)
+    t = re.sub(r'[（(].*?[）)]', '', t)
+    t = TITLE_VERSION_RE.sub(' ', t)
+    return TITLE_KEEP_RE.sub('', t)
+
+
+def _priority_key(priority):
+    """优先级排序键：`P2` 要排在 `P10` 前面 —— 按数字排，不按字符串排。"""
+    m = re.search(r'\d+', priority or '')
+    return (int(m.group(0)) if m else 99, priority or '')
+
+
+def longest_common_substring(a, b):
+    """最长公共子串（短字符串用 DP 即可）。"""
+    if not a or not b:
+        return ''
+    prev = [0] * (len(b) + 1)
+    best = ''
+    for i in range(1, len(a) + 1):
+        cur = [0] * (len(b) + 1)
+        for j in range(1, len(b) + 1):
+            if a[i - 1] == b[j - 1]:
+                cur[j] = prev[j - 1] + 1
+                if cur[j] > len(best):
+                    best = a[i - cur[j]:i]
+        prev = cur
+    return best
+
+
+def group_work_items(cards, min_chars=DEFAULT_DEDUP_MIN_CHARS,
+                     min_coverage=DEFAULT_DEDUP_MIN_COVERAGE):
+    """把卡归并成「工作项」。
+
+    返回 (items, suspected, suspected_groups)：
+      * items           —— 按归一化标题**完全相同**归并（确定同项）
+      * suspected       —— 公共子串 ≥ `min_chars` 的**卡对**（疑似同项）
+      * suspected_groups —— 疑似同项的**连通组**（传递闭包：a~b、b~c ⇒ a~c）
+
+    两级去重都**只报告，不自动合并** —— 「是不是同一件事」必须留给人。
+    """
+    groups = {}
+    for c in cards:
+        key = normalize_title(c.get('title'))
+        groups.setdefault(key, []).append(c)
+    items = [{'key': k, 'cards': v, 'certain': True} for k, v in groups.items() if k]
+
+    # 疑似：两组的归一化标题公共子串够长
+    suspected = []
+    keys = [it['key'] for it in items]
+    index = {it['key']: it for it in items}
+    parent = {k: k for k in keys}
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    for i in range(len(keys)):
+        for j in range(i + 1, len(keys)):
+            a, b = keys[i], keys[j]
+            common = longest_common_substring(a, b)
+            shorter = min(len(a), len(b))
+            coverage = (len(common) / shorter) if shorter else 0.0
+            # 纯数字的公共子串通常是**日期**（"20260605"）—— 不是「同一件事」的证据
+            if common.isdigit():
+                continue
+            if len(common) >= min_chars and coverage >= min_coverage:
+                suspected.append({'common': common, 'keys': [a, b],
+                                  'coverage': round(coverage, 2)})
+                union(a, b)
+    groups = {}
+    for k in keys:
+        groups.setdefault(find(k), []).append(k)
+    suspected_groups = []
+    for _root, members in groups.items():
+        if len(members) > 1:
+            titles = [index[m]['cards'][0].get('title', '') for m in members]
+            ids = [c.get('id') for m in members for c in index[m]['cards']]
+            suspected_groups.append({
+                'members': sorted(members),
+                'titles': titles,
+                'card_ids': ids,
+                'cards': len(ids),
+            })
+    suspected_groups.sort(key=lambda g: -g['cards'])
+    return items, suspected, suspected_groups
 
 
 def read_ssot(db_path):
@@ -354,8 +540,80 @@ def check_ssot_path_consistency(workspace):
     return out
 
 
+def build_review_batch(records, review_statuses=REVIEW_STATUSES,
+                       review_types=REVIEW_TYPES,
+                       dedup_min_chars=DEFAULT_DEDUP_MIN_CHARS,
+                       dedup_min_coverage=DEFAULT_DEDUP_MIN_COVERAGE):
+    """周回顾的首批候选：哪些卡**本周在动**，以及它们其实是**几件事**。
+
+    **三道滤网** —— 每一道的剔除量都必须能被看见（不许静默丢）：
+      ① status ∈ review_statuses —— 「本周在动」
+      ② **卡片类型** ∈ review_types —— 「本周的活」是哪几类
+         （类型由 `resolve_type()` 判定：目录优先，`_manual/` 按 frontmatter
+           `type` 回落 —— 只按其中一个字段过滤都会**丢卡或得到假 0**；
+           另注意 frontmatter 的 `type` 是**单数** task/debt/idea，
+           目录是**复数** tasks/debts/ideas）
+      ③ 剔除 `DEBT-ENFORCE-*` —— 自动生成的分层违规债，同一违规会被反复重开
+
+    **两级去重**（都只报告，不替人裁决）：
+      ① 确定同项 = 归一化标题**完全相同**
+      ② 疑似同项 = 公共子串 ≥ min_chars 且覆盖率 ≥ min_coverage 且非纯数字
+    """
+    pool = [r for r in records if (r.get('status') or '') in review_statuses]
+    scope = pool
+    excluded_by_type = {}
+    if review_types is not None:
+        allowed = set(review_types)
+        scope = [r for r in pool if (r.get('type_dir') or '') in allowed]
+        for r in pool:
+            d = r.get('type_dir') or '(无法判定)'
+            if d not in allowed:
+                excluded_by_type[d] = excluded_by_type.get(d, 0) + 1
+    enforce = [r for r in scope
+               if (r.get('id') or '').startswith('DEBT-ENFORCE-')]
+    real = [r for r in scope
+            if not (r.get('id') or '').startswith('DEBT-ENFORCE-')]
+    # 标题归一化后为空的卡**不计入工作项** —— 但必须报出来，不能悄悄消失
+    without_title = sum(1 for r in real if not normalize_title(r.get('title')))
+    items, suspected, suspected_groups = group_work_items(
+        real, dedup_min_chars, dedup_min_coverage)
+    certain_count = len(items)
+    # 合并后少几件事 = 每个疑似组里**标题条目**少了几条（不是卡少了几张）——
+    # 一件事本来就可能有多张卡，拿卡数去减会算错。
+    merged_count = certain_count - sum(
+        len(g['members']) - 1 for g in suspected_groups)
+    return {
+        'review_statuses': list(review_statuses),
+        'review_types': list(review_types) if review_types is not None else None,
+        'cards_in_status': len(pool),
+        'cards_in_scope': len(scope),
+        'excluded_by_type': excluded_by_type,
+        'auto_enforcement_cards': len(enforce),
+        'cards_after_enforcement_filter': len(real),
+        'cards_without_title': without_title,
+        'work_items': certain_count,
+        'suspected_duplicate_pairs': len(suspected),
+        'suspected_groups': suspected_groups,
+        'work_items_if_merged': merged_count,
+        'suspected': suspected,
+        'items': sorted(
+            [{'key': it['key'], 'title': it['cards'][0].get('title', ''),
+              'status': it['cards'][0].get('status', ''),
+              'domain': it['cards'][0].get('domain', ''),
+              'priority': it['cards'][0].get('priority', ''),
+              'cards': [{'id': c.get('id'), 'path': c.get('path')}
+                        for c in it['cards']]}
+             for it in items],
+            key=lambda x: (_priority_key(x['priority']), x['title'])),
+    }
+
+
 def collect(cards_dir, db_path, stale_days, workspace=None,
-            crontab_output=None, agents_dir=None):
+            crontab_output=None, agents_dir=None,
+            review_statuses=REVIEW_STATUSES,
+            review_types=REVIEW_TYPES,
+            dedup_min_chars=DEFAULT_DEDUP_MIN_CHARS,
+            dedup_min_coverage=DEFAULT_DEDUP_MIN_COVERAGE):
     cards = scan_cards(cards_dir)
     ssot = read_ssot(db_path)
     md_count = cards.get('total') or 0
@@ -375,7 +633,14 @@ def collect(cards_dir, db_path, stale_days, workspace=None,
     stale = None
     if age is not None:
         stale = age > stale_days
-    review_counts = {t: cards['by_type'].get(t, 0) for t in REVIEW_TYPES}
+    review_counts = {t: cards['by_type_resolved'].get(t, 0) for t in REVIEW_TYPES}
+    records = cards.get('records') or []
+    batch = build_review_batch(records, review_statuses, review_types,
+                               dedup_min_chars, dedup_min_coverage)
+    # 对照口径：**不限卡片目录**。两个口径的差 = 「类型范围」这道滤网剔了多少 ——
+    # 数字只写一个口径会让人以为「事情就这么几件」。
+    batch_all = build_review_batch(records, review_statuses, None,
+                                   dedup_min_chars, dedup_min_coverage)
     sched = read_schedulers(workspace, crontab_output, agents_dir)
     paths = check_ssot_path_consistency(workspace) if workspace else None
     return {
@@ -385,6 +650,8 @@ def collect(cards_dir, db_path, stale_days, workspace=None,
         'schedulers': sched,
         'ssot_path_consistency': paths,
         'review_types': list(REVIEW_TYPES),
+        'review_batch': batch,
+        'review_batch_all_types': batch_all,
         'summary': {
             'visible_cards': md_count,
             'unique_ids': len(md_ids),
@@ -398,6 +665,8 @@ def collect(cards_dir, db_path, stale_days, workspace=None,
             'missing_sample': missing[:5],
             'review_cards_total': sum(review_counts.values()),
             'review_cards_by_type': review_counts,
+            'type_conflicts': cards.get('type_conflicts'),
+            'records_missing_type': cards.get('records_missing_type'),
             'cards_age_days': age,
             'cards_stale': stale,
             'stale_threshold_days': stale_days,
@@ -405,6 +674,19 @@ def collect(cards_dir, db_path, stale_days, workspace=None,
             'create_scheduler': sched.get('create_side'),
             'has_scheduler': sched.get('has_scheduler'),
             'audit_can_find_ssot': (paths or {}).get('audit_can_find_ssot'),
+            'review_available': bool(cards.get('exists')),
+            'review_cards_in_status': batch['cards_in_status'],
+            'review_cards_in_scope': batch['cards_in_scope'],
+            'review_excluded_by_type': batch['excluded_by_type'],
+            'review_auto_enforcement_cards': batch['auto_enforcement_cards'],
+            'review_cards_after_filter': batch['cards_after_enforcement_filter'],
+            'review_cards_without_title': batch['cards_without_title'],
+            'review_work_items': batch['work_items'],
+            'review_suspected_pairs': batch['suspected_duplicate_pairs'],
+            'review_work_items_if_merged': batch['work_items_if_merged'],
+            'review_work_items_all_types': batch_all['work_items'],
+            'review_work_items_if_merged_all_types':
+                batch_all['work_items_if_merged'],
         },
     }
 
@@ -427,6 +709,12 @@ def render(data):
         lines.append(f"    ⚠ {c['ids_missing_frontmatter']} 张卡没有可解析的 id")
     if c.get('by_type'):
         lines.append('    ' + '  '.join(f"{k}={v}" for k, v in sorted(c['by_type'].items())))
+    if c.get('type_conflicts'):
+        lines.append(f"    ⚠ {c['type_conflicts']} 张卡的目录与 frontmatter `type` "
+                     f"不一致（`_manual/` 是**来源标记**不是类型 → 按 frontmatter 回落）")
+    if c.get('records_missing_type'):
+        lines.append(f"    ⚠ {c['records_missing_type']} 张卡**没有 type 字段**"
+                     f"（只能按目录判定类型）")
     if c.get('status_counts'):
         lines.append('    status: ' + '  '.join(
             f"{k}={v}" for k, v in sorted(c['status_counts'].items(), key=lambda kv: -kv[1])))
@@ -456,6 +744,35 @@ def render(data):
     if not s['has_scheduler']:
         lines.append('    ⚠ **两侧都没有调度** —— 卡片产出链不会自己更新，'
                      '主环的燃料只能靠人手触发')
+    b = data.get('review_batch') or {}
+    if b:
+        types = b.get('review_types')
+        scope_txt = '/'.join(types) if types else '不限'
+        lines.append(f"  周回顾首批（status ∈ {'/'.join(b['review_statuses'])}"
+                     f" · 卡片目录 ∈ {scope_txt}）:")
+        lines.append(f"    状态集合内 {b['cards_in_status']} 张卡")
+        if b.get('excluded_by_type'):
+            lines.append('      类型范围外剔除: ' + '  '.join(
+                f'{k}={v}' for k, v in sorted(b['excluded_by_type'].items())))
+        lines.append(f"      → 类型范围内 {b['cards_in_scope']} 张"
+                     f" → 剔除自动违规债 {b['auto_enforcement_cards']} 张"
+                     f" → 剩 {b['cards_after_enforcement_filter']} 张")
+        if b.get('cards_without_title'):
+            lines.append(f"      ⚠ {b['cards_without_title']} 张卡没有可归一化的标题，"
+                         f"**未计入工作项**（不静默丢）")
+        lines.append(f"      标题完全相同归并后 = {b['work_items']} 件事；"
+                     f"另有 {b['suspected_duplicate_pairs']} 对**疑似同项**"
+                     f"（合并后约 **{b['work_items_if_merged']} 件事**）")
+        for g in b.get('suspected_groups') or []:
+            lines.append(f"        · {g['cards']} 张疑似同一件事: "
+                         + ' / '.join(t[:30] for t in g['titles']))
+        ba = data.get('review_batch_all_types') or {}
+        if ba and types:
+            lines.append(f"    对照口径（不限卡片目录）: {ba['cards_in_status']} 张卡 → "
+                         f"{ba['work_items']} 件事 → 合并后约 "
+                         f"{ba['work_items_if_merged']} 件事")
+            lines.append('      （两个口径的差 = 类型范围这道滤网剔掉的东西；'
+                         '只报一个口径会让人以为「事情就这么几件」）')
     pc = data.get('ssot_path_consistency') or {}
     if pc.get('declared_ssot'):
         lines.append(f"    代码声明的 SSOT: {pc.get('declared_ssot')}")
@@ -473,6 +790,15 @@ def main(argv=None):
     ap.add_argument('--max-stale-days', type=int, default=DEFAULT_STALE_DAYS)
     ap.add_argument('--workspace', default=DEFAULT_WORKSPACE,
                     help='omo 工作区根（用于查调度与 SSOT 路径声明）')
+    ap.add_argument('--review-statuses', default=','.join(REVIEW_STATUSES),
+                    help='周回顾首批的状态集合（逗号分隔）')
+    ap.add_argument('--review-types', default=','.join(REVIEW_TYPES),
+                    help='周回顾首批的**卡片目录**集合（逗号分隔）；all = 不限')
+    ap.add_argument('--dedup-min-chars', type=int, default=DEFAULT_DEDUP_MIN_CHARS,
+                    help='疑似同项的公共子串阈值（默认 6）')
+    ap.add_argument('--dedup-min-coverage', type=float,
+                    default=DEFAULT_DEDUP_MIN_COVERAGE,
+                    help='公共子串须占较短标题的最小比例（默认 0.5）')
     ap.add_argument('--crontab-file', default=None,
                     help='读这个文件代替 `crontab -l`（便于复核备份或做门禁测试）')
     ap.add_argument('--agents-dir', default=None,
@@ -482,6 +808,8 @@ def main(argv=None):
     ap.add_argument('--fail-on-stale', action='store_true')
     ap.add_argument('--fail-on-no-scheduler', action='store_true',
                     help='产出链两侧都没有调度时退出码 4')
+    ap.add_argument('--fail-on-empty-review', action='store_true',
+                    help='周回顾首批读不到 / 真的是 0 件事时退出码 5')
     args = ap.parse_args(argv)
 
     cards_dir = os.path.abspath(os.path.expanduser(args.cards_dir))
@@ -490,8 +818,22 @@ def main(argv=None):
     crontab_output = None
     if args.crontab_file:
         crontab_output = _read_text(args.crontab_file) or ''
+    review_statuses = tuple(x.strip() for x in args.review_statuses.split(',')
+                            if x.strip())
+    if not review_statuses:
+        print("--review-statuses 不能为空", file=sys.stderr)
+        return 1
+    if args.review_types.strip().lower() == 'all':
+        review_types = None
+    else:
+        review_types = tuple(x.strip() for x in args.review_types.split(',')
+                             if x.strip())
+        if not review_types:
+            print("--review-types 不能为空（不限类型请用 all）", file=sys.stderr)
+            return 1
     data = collect(cards_dir, db_path, args.max_stale_days, args.workspace,
-                   crontab_output, args.agents_dir)
+                   crontab_output, args.agents_dir, review_statuses,
+                   review_types, args.dedup_min_chars, args.dedup_min_coverage)
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))
     else:
@@ -510,6 +852,20 @@ def main(argv=None):
         print("产出链无调度: 发布侧与创建侧都没有 cron/launchd 条目 —— "
               "卡片不会自己更新，主环的燃料只能靠人手触发", file=sys.stderr)
         return 4
+    if args.fail_on_empty_review:
+        s = data['summary']
+        if not s.get('review_available'):
+            print("周回顾批次读不到: 卡片目录不存在 —— 「读不到」不等于「真的是 0」",
+                  file=sys.stderr)
+            return 5
+        if not s.get('review_work_items'):
+            print(f"周回顾首批 = 0 件事: status ∈ "
+                  f"{'/'.join(data['review_batch']['review_statuses'])} · "
+                  f"目录 ∈ "
+                  f"{'/'.join(data['review_batch'].get('review_types') or ['不限'])}"
+                  f" 范围内 {s['review_cards_after_filter']} 张卡 —— "
+                  f"主环没有可裁决的燃料", file=sys.stderr)
+            return 5
     return 0
 
 
