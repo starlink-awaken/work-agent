@@ -84,6 +84,7 @@
 本仓已配置 `.github/workflows/project-check.yml`，在 PR 与指定分支 push 时运行离线检查；不以离线检查替代现场验收：
 
 - 先运行 `python3 scripts/project_check.py`（计划、资料、候选代码与 shell 语法检查）；新增运行能力按任务的负向、超时与恢复验收执行，记录未跑项。
+- **解释器版本**：CI 的 `Project checks` 用 Python 3.13 跑 `tests/test_studio_native_benchmark.py`；该套件依赖 `asyncio.timeout`（3.11+），在 macOS 默认的 `/usr/bin/python3`（3.9.6）下会**整体跳过并给出原因**，不产生失败结论。其余套件 3.9 可跑；要覆盖该套件请用 `python3.13 -B -m unittest discover -s tests -p test_studio_native_benchmark.py`。`ops/studio/` 的脚本在 3.9 与 3.11+ 均可运行。
 
 - 改 shell 脚本先过语法检查：`bash -n scripts/<name>.sh`（本机未装 shellcheck，装了可加 `shellcheck scripts/*.sh`）
 - 端到端闭环看 `scripts/daily_jobs.sh` 末行 `DONE`，逐任务结果在 `~/Results/localbrain/<date>/*.json`

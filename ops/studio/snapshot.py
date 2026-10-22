@@ -11,7 +11,7 @@ from pathlib import Path
 
 def main() -> None:
     home = Path.home()
-    stamp = dt.datetime.now(dt.UTC).strftime('%Y%m%dT%H%M%S.%fZ')
+    stamp = dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
     base = home / 'Library/Application Support/WorkAgent/config-snapshots'
     base.mkdir(parents=True, exist_ok=True)
     base.chmod(0o700)

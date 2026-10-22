@@ -236,10 +236,12 @@ class LBTaskHandler(BaseHTTPRequestHandler):
         sys.stderr.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {format % args}\n")
 
 
-def run_server(port=8080):
-    server_address = ("0.0.0.0", port)
+def run_server(port=8080, host=None):
+    # 默认监听所有网卡（worker 面向实验网提供执行面，由 PVE 防火墙与协议层把关）。
+    # 测试实例用 LB_WORKER_HOST=127.0.0.1 只绑回环，避免把可执行作业的服务暴露到所有网卡。
+    server_address = (host or os.environ.get("LB_WORKER_HOST") or "0.0.0.0", port)
     httpd = HTTPServer(server_address, LBTaskHandler)
-    sys.stderr.write(f"[LB-WORKER] Server listening on http://0.0.0.0:{port} (host={HOSTNAME})\n")
+    sys.stderr.write(f"[LB-WORKER] Server listening on http://{server_address[0]}:{port} (host={HOSTNAME})\n")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

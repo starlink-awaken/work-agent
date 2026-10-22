@@ -40,7 +40,7 @@ def main() -> int:
     if backup_receipt.is_file():
         observed = json.loads(backup_receipt.read_text())
         backup_time = dt.datetime.fromisoformat(observed['observed_at'])
-        age = (dt.datetime.now(dt.UTC) - backup_time).total_seconds()
+        age = (dt.datetime.now(dt.timezone.utc) - backup_time).total_seconds()
         backup = {'status': 'SECOND_HOST_CONFIG_VERIFIED' if 0 <= age <= 172800 else 'STALE_CONFIG_BACKUP',
                   'observed_at': observed['observed_at'], 'age_seconds': round(age),
                   'restore_drill': observed.get('restore_drill', 'NOT_RUN'),
@@ -48,7 +48,7 @@ def main() -> int:
     result = {
         'schema': 'work-agent.node-health/v1',
         'node_id': 'ai-infer-01',
-        'observed_at': dt.datetime.now(dt.UTC).isoformat(),
+        'observed_at': dt.datetime.now(dt.timezone.utc).isoformat(),
         'node': {'free_bytes': disk.free, 'free_fraction': round(disk.free / disk.total, 4),
                  'status': 'OK' if disk.free / disk.total >= 0.2 else 'LOW_DISK'},
         'service': service,

@@ -103,13 +103,36 @@ class SurfaceListContract(unittest.TestCase):
     def test_aggregated_surface_roots_all_exist(self):
         """面清单里聚合面的每个根在本机都应存在 —— 根没了说明清单已过期，
         而过期的根会让那个面变成新的静默零。
-        （2026-10-22 实测抓到 ~/.droid 已不存在，已从清单移除。）"""
+        （2026-10-22 实测抓到 ~/.droid 已不存在，已从清单移除。）
+
+        2026-10-22 订正（mini 上实测暴露）：面清单是**跨机共享**的一份并集，
+        而 mini 与 MBP 装的 agent 不一样 —— mini 没有 `.kimi-code` / `.prime`，
+        `.reasonix` 也只装了 skills、没有会话落盘目录。原来的「每个根都必须存在」
+        只在清单策展机（MBP）上成立，在 mini 上是假红。
+        判据改为：**该 agent 在本机确实是会话落盘位置、却缺清单里这个根**，
+        才算清单过期；agent 本机没装、或装了但不落盘会话 → 该根在本机不适用。
+        """
+        home = os.path.expanduser('~')
+        session_dirs = {'sessions', 'projects', 'session-state', 'session',
+                        'chats', 'chat', 'conversation', 'conversations'}
         for name, path, _fast, _source in self.mod.SURFACES:
             roots = [b.strip() for b in path.split(',') if b.strip()]
             if len(roots) < 2:
                 continue
-            missing = [r for r in roots if not os.path.exists(r)]
-            self.assertEqual(missing, [], f'面 {name} 的根不存在: {missing}')
+            for root in roots:
+                if os.path.exists(root):
+                    continue
+                relative = os.path.relpath(root, home)
+                family = os.path.join(home, relative.split(os.sep)[0])
+                if not os.path.isdir(family):
+                    continue  # 该 agent 本机未安装
+                stores_sessions = any(
+                    entry in session_dirs and os.path.isdir(os.path.join(family, entry))
+                    for entry in os.listdir(family)
+                )
+                if not stores_sessions:
+                    continue  # 该 agent 本机不落盘会话，该根不适用
+                self.fail(f'面 {name} 的根不存在且该 agent 本机确有会话落盘: {root}')
 
 
 class RegistryParsingContract(unittest.TestCase):

@@ -95,7 +95,7 @@ def main() -> None:
         print(json.dumps(update_model_entry(home, port, prepared=entry)))
         return
     source = Path(__file__).resolve().parent
-    stamp = dt.datetime.now(dt.UTC).strftime('%Y%m%dT%H%M%S.%fZ')
+    stamp = dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
     backup = home / 'Library/Application Support/WorkAgent/backups' / f'workstation-{stamp}'
     backup.mkdir(parents=True, mode=0o700)
     changed: list[str] = []
@@ -248,7 +248,7 @@ def main() -> None:
         changed.append(str(entry['path'].relative_to(home)))
     for name, url in {'GitHub工程': 'https://github.com/starlink-awaken/work-agent'}.items():
         write(desk / f'{name}.webloc', plistlib.dumps({'URL': url}).decode())
-    receipt = {'observed_at': dt.datetime.now(dt.UTC).isoformat(), 'machine_model': model,
+    receipt = {'observed_at': dt.datetime.now(dt.timezone.utc).isoformat(), 'machine_model': model,
                'changed_files': changed, 'backup_directory': str(backup),
                'permissions': 'macOS privacy grants and account logins require their native user flows'}
     target = home / 'Library/Application Support/WorkAgent/workstation-config.json'

@@ -50,7 +50,7 @@ oMLX应用包的代码完整性校验通过，但Apple公证未建立，spctl拒
 | `Library/Application Support/WorkAgent` | 运行回执、配置快照与变更前备份 |
 | `Library/Logs/WorkAgent` | 日志 |
 
-辅助Python安装脚本要求Python 3.12；mini系统Python 3.9不用于执行安装助手，需使用`uv run --python 3.12 --no-project python <脚本>`。
+辅助Python安装脚本要求Python 3.12；mini系统Python 3.9不用于执行安装助手，需使用`uv run --python 3.12 --no-project python <脚本>`。`health.py`/`snapshot.py`由`.local/share/work-agent/venv`（Studio实测3.12.15）启动；`verify-node.py`/`configure-workstation.py`属上述辅助脚本。`benchmark-native-route.py`依赖`asyncio.timeout`（3.11+），低于该版本会**立即报错退出**而不是产出看似正常的错误基准。
 
 `bootstrap-system.sh`和`install-system-apps.sh`已由用户在本机管理员认证后执行；无需重复执行。`bootstrap-user.py`增量加载PATH；`configure-omlx.py`只管理审阅字段，备份原值。`install-monitor.py --only health`保留已安装固定pin、Env、session及实际加载域，不切换release；无差异时不写文件、备份或重载，真正有差异才经审查加`--replace`；`install-backend.py --engine omlx --model-name Qwen3.6-27B-MLX-4bit --extra-model-dir /Volumes/SHAREDMODEL/lmstudio --replace`只在后端配置需要变更时执行。重新配置`configure-omlx.py`时同样传`--extra-model-dir /Volumes/SHAREDMODEL/lmstudio`；目录缺失会拒绝变更。不要无故重启已加载模型。
 
