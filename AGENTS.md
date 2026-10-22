@@ -243,6 +243,14 @@
   - ⚠ **矛盾判红、缺口不判红**：蓝图/台账/快照链**读不到**是**缺口**；声明处数值不一致 / 仪表 schema 对不上 / 台账样本数与实测不符 / bet 引用的路径在实物里不存在 ⇒ **矛盾**
   - `--fail-on-vision-drift` 退出码 2（声明处数值不一致，**或本方案擅自改了愿景**）／`--fail-on-ledger-drift` 退出码 3（台账样本数 ≠ 实测）／`--fail-on-meter-drift` 退出码 4（仪表与台账 schema 对不上）／`--fail-on-claim-drift` 退出码 5（bet 引用的路径在实物里不存在）
   - **登记**（可机检）：合同测试 **116 项** · 退出码 2 / 3 / 4 / 5 · **变异 57/57 全被抓住**
+- 规划层只读探针（**不写文件、只读蓝图/台账/快照/cron 文本，不执行被检查的脚本**）：
+  - `python3 scripts/planning_probe.py --mode all` —— §4.7 规划角度的**第一个读数**：**日历层**（Plan 日历到底是什么 · 今天在哪个窗口 · 台账窗口有没有按 A1 重同步 · 日历表自带的「唯一验收问题」列）＋ **读数层**（三个读数各自**是不是活的**）＋ **入口层**（Panorama Agent Brief 停更的**根因**）
+  - 实测（mini，2026-10-23）：日历层 = **`MARKDOWN_TABLE_IN_BLUEPRINT`**（**不是**可执行的日程源，就是蓝图里一张 markdown 表）· 蓝图自标战略时间 **`DESYNCED`** · 今天在 **Y1Q1** · A1 重同步 **NOT_RESYNCED** —— **台账把日历还没到的 Y1Q2/Y1Q3/Y1Q4（355 条 bet）记成了 done**；台账另有 **6 个窗口**在日历里**没有对应行**
+  - ⚠ **三个「读数」里只有一个是活的**（判定 `ONE_LIVE_TWO_STATIC`）：① 台账 = **活的 yaml**（544 条 / done 534）· ② 目标覆盖 = **① 的一份快照**（`objective_coverage.source` 指的就是同一个 yaml；快照口径 **441/438** ⇒ **与实时台账矛盾**）· ③ 七域完成度 = **手写 markdown 里的字面百分比**
+  - ⚠ **台账的机读出口是坏的**：`list --json` 用 `json.dumps(rows)` **没有 `default=`**，而 **364 条** bet 的 `done_at` 是 YAML `date`/`datetime` 对象 ⇒ **必崩**；`status` **也没有 `--json`** ⇒ 没有替代出口
+  - ⚠ **入口层停更是两层原因**（判定 `SCHEDULED_BUT_WRONG_ARTIFACT`）：crontab 里那条 `*/5` 的链**确实 import 了产出方** `panorama-collect.py`，但**它自己写的是 `panorama_cache.json`**、不是目标产物 `agent-brief.json`；而且 cron 的裸 `python3` 解析到 **`/usr/bin/python3`（3.9.6）**，而 `panorama-collect.py` 需要 **Python 3.11**（`from datetime import UTC`）⇒ **每 5 分钟崩一次**
+  - ⚠ **判据纪律**：**日志 mtime 与「日志文件在不在」都不是「cron 死没死」的判据**（脚本静默成功时 `>>` **不更新** mtime；`&&` 链尾重定向时前面失败就**根本不创建**文件）⇒ 探针判的是「**有没有调度在产出目标产物**」＋「**解释器版本够不够**」
+  - **登记**（可机检）：合同测试 **57 项** · **变异 24/24 全被抓住** · ⚠ **刻意不加退出码**（遵守「不再加门禁」）
 - 手机推送：`scripts/push_alert.sh "标题" "内容"`（未配 `.secrets/push-url` 则自动跳过）
 
 ## Project layout
