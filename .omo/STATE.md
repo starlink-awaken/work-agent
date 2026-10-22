@@ -4,6 +4,7 @@
 
 - GOAL-04 共享 Parser 已按用户授权完成收尾：`feat/goal04-scene-card-document` 以 squash 合入 main（merge commit `b22baa6`），CI 通过，远端分支已删除。本地 main 已 fast-forward 到 `b22baa6`。
 - 变更范围仍为 4 文件：`lib/__init__.py`、`lib/scene_card_document.py`、`lib/scene_card_tools.py`、`tests/test_scene_card_document.py`。定向 15 测试与此前全量非 compliance 套件结论已在合并前分支完成；本轮合并后未新增重复全量跑。
+- 新增 `docs/V34_GOAL04_INTEGRATION_READINESS.md`，固化三入口接线前置、实施顺序、验收与停止线；CI 补充 PyYAML 依赖和 15 项 Parser 定向合同。这是实施准备，不改变权威 Workspace 阻塞，也不是 accepted Specification。
 - **权威 Workspace 仍阻塞**：HEAD `4602ddb9…`、43 条 dirty、无 accepted Parser Spec 路径，与上一条只读复核一致。三入口接线仍等待 owner 收尾与 integration root 同步授权。
 - GOAL-04 后续未实施项仍包括 `workflow_dispatch_helpers.py` 的 `ControlCapsuleSigner`（FIX-01 / Issue #4225）与 `workflow_mesh.py` 的既有 Lease 扩展（FIX-04 / WP-102），两者目标源码均在权威 Workspace 内，须等同一集成窗口。
 

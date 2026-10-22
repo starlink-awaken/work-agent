@@ -24,5 +24,12 @@ jobs:
       - uses: actions/setup-python@f677139bbe7f9c59b41e40162b753c062f5d49a3
         with:
           python-version: '3.13'
+      - name: Install scene card parser dependencies
+        run: python3 -m pip install --disable-pip-version-check PyYAML==6.0.2 pytest==9.0.2
+      - name: Validate scene card parser contracts
+        run: python3 -m pytest -q tests/test_scene_card_document.py
+      - uses: actions/setup-python@f677139bbe7f9c59b41e40162b753c062f5d49a3
+        with:
+          python-version: '3.13'
       - name: Validate Studio native benchmark contracts (Python 3.13)
         run: python3 -B -m unittest discover -s tests -p test_studio_native_benchmark.py -v
