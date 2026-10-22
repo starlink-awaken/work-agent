@@ -35,6 +35,13 @@
       "sha256": "20b7529398a47500ca6875537d953cb00abc0f4b5567547072d40c04753739a7",
       "source": "user Desktop",
       "access": "local-only"
+    },
+    {
+      "filename": "织星OMOStation_v3.4_Goal模式多Agent协同与Harness全量包.zip",
+      "bytes": 7948226,
+      "sha256": "502c4a08c8e6add5a97a62aa6cf7a084dc8d85632276670853c46afab6147d5b",
+      "source": "user Desktop",
+      "access": "local-only"
     }
   ]
 }

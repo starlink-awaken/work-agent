@@ -101,6 +101,7 @@
 
 - `.secrets/`、`preseed/*.seed`、`*.iso` 已 gitignore；私钥只留 MBP，`.secrets` 权限 600
 - 单位业务数据不进本体系任何节点；worker 协议层拒收 `unit-restricted` / `home-private`
+- 改 PVE 防火墙文件（`/etc/pve/firewall/*.fw`）**必须先跑 `scripts/security/pve-fw-backup.sh`** 留副本，并在 `tasks/PROGRESS.md` 登记改动原因；**agent 不得在没有备份和登记的情况下直接写这些文件**（2026-10-21 00:20 一次无备份的直写导致 `101.fw` 出向被全封，至今无法判定是有意加固还是误配）
 - 跨域通道（家庭↔单位↔云）未经明确批准不建立；未获许可不跨网路由/桥接/代理/转发
 - vmbr1 迁移并验收隔离前，worker 不暴露到管理网之外
 - 危险动作先获批再执行：`wipefs` `mkfs` `lvremove` `vgremove` `pvcreate`、分区清除、磁盘初始化、PVE 重装、VM 删除、`rm -rf`、改 `/etc/network/interfaces`、防火墙批量清空、关系统审计、SSH root 公网访问、刷固件/内核、一键脚本、全局 Codex 配置覆盖

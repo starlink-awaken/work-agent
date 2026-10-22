@@ -1,6 +1,6 @@
 {
   "schema": "reports-source-catalog/v1",
-  "observed_at": "2026-10-20T20:37:23.620382+00:00",
+  "observed_at": "2026-10-22T08:55:29.687208+00:00",
   "scope": "材料审议与配置/功能证据索引；非生产验收",
   "sources": [
     {
@@ -11,6 +11,15 @@
       "materials_matches": [],
       "review_status": "REVIEWED",
       "scope": "2026-10-20 21:20 CST家庭侧点时盘点；仅审阅历史文档来源和范围，当前在线/隔离/业务状态UNKNOWN，未重新连接现场"
+    },
+    {
+      "relative_path": "PROJECT-STATUS-20261021-1600.md",
+      "classification": "document",
+      "bytes": 36172,
+      "sha256": "5475ff562c9f5217829675612ff5432962431a7673ab1460a20df6e44bdfda34",
+      "materials_matches": [],
+      "review_status": "REVIEWED",
+      "scope": "2026-10-21 16:20 CST项目现状核验、Ops Engine v0.2修复验收与2026-10-22第二层出网阻断发现；仅覆盖仓库离线检查、单位实验网只读探活与引擎运行态读数，当前业务与生产状态UNKNOWN，未授予现场变更或生产验收权限"
     },
     {
       "relative_path": "REPO-SURVEY-20261020-1921.md",
@@ -111,14 +120,14 @@
     }
   ],
   "local_evidence_summary": {
-    "observed_at": "2026-10-19T16:36:47.944085+00:00",
-    "count": 84,
+    "observed_at": "2026-10-22T08:55:29.687208+00:00",
+    "count": 131,
     "classifications": {
-      "document": 7,
-      "runtime_log": 3,
-      "structured_evidence": 57,
+      "document": 16,
+      "runtime_log": 5,
+      "structured_evidence": 84,
       "text_evidence": 2,
-      "unknown": 15
+      "unknown": 24
     },
     "excludes": "catalog-*.json generated private manifests"
   }

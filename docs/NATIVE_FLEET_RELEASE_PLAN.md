@@ -69,6 +69,8 @@ N2原wrapper仍选择全局Python，本次计划命令由新venv绝对Python直�
 
 ## N4-C2接续实施
 
+2026-10-20 MBP现场核对补充见[Studio/SwiftBar状态记录](2026-10-20-STUDIO-SWIFTBAR-STATUS.md)：SwiftBar未加载舰队插件，legacy缓存存在但C2 reasons sidecar缺失。此次只刷新Studio健康回执和资产观测，不改变MBP旧周期、缓存writer或插件目录；Task2B路径合同未完成前不安装或切换。
+
 [C2实施计划](../.omo/plans/2026-10-20-native-fleet-c2.md)将后续分为完整离线watch与只读展示、固定启动与非活跃安装、真实周期切换三个任务。新版本保留同一watch、同锁、同legacy/reasons发布；独立端口授权不从services描述或watch许可自动推导。通知先计算变化，发送保持disabled；接收人未定时migration_ready仍false。
 
 已只读核对C1私有policy SHA及services结构：14节点，12行有services列表，15个描述中14项符合TCP端口前缀，bj-aly一项仍需审阅；gcp/studio无services字段。上述是迁移线索，不是端口授权或真实探测证据。旧N4/C1、cron和现场入口保持原样；C2源码和运行状态分别以其后续审查与实际回执为准。

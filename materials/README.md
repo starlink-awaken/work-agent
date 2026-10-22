@@ -1,13 +1,14 @@
-# 五份资料的归档与使用
+# 六份资料的归档与使用
 
 ## 原件与派生物
 
-`source-manifest.json` 记录原文件名、大小和 SHA-256。`originals/`、`extracted/`、`derived/` 均仅本地保留并被 Git 忽略，GitHub 只保存索引、审议和实施文件。两个 ZIP 分别解到 `extracted/v3.2.1/` 与 `extracted/v3.3/`，不相互覆盖。
+`source-manifest.json` 记录原文件名、大小和 SHA-256。`originals/`、`extracted/`、`derived/` 均仅本地保留并被 Git 忽略，GitHub 只保存索引、审议和实施文件。三个 ZIP 分别解到 `extracted/v3.2.1/`、`extracted/v3.3/` 与 `extracted/v3.4/`，不相互覆盖。
 
 | 来源 | 用途 | 本轮核验 |
 |---|---|---|
 | v3.2.1 人本价值与场景实证 ZIP | 完整战略、合同、31 WP、77 验收、场景与人本审议 | 149 个文件；147 个 manifest 记录哈希匹配 |
 | v3.3 全景数字大脑与多 Agent ZIP | 61 项任务索引、舰队角色、编排与修复参考代码 | 285 个文件；283 个 manifest 记录哈希匹配 |
+| v3.4 Goal 模式与 Harness ZIP | Goal Harness、31 任务包、C3 合同设计 | 297 个文件（含 `__pycache__`）；SHA 校验静态文件一致 |
 | 人本价值反向审议 DOCX | 阅读补充，来源/排版与 Markdown 对照 | 已提取正文；不作为新执行合同 |
 | 全量整合阅读 PDF | 跨章节通读 | 119 页，已提取文本 |
 | 人本价值反向审议 PDF | 人本 F01–F10 审议 | 15 页，已提取文本 |

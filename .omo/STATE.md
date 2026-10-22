@@ -18,6 +18,14 @@
 - P2 落定：引擎留 MBP（AC `sleep` 已为 0；合盖仍睡眠，彻底禁睡需用户 `sudo pmset -c disablesleep 1`，未代跑）；
   不迁 PVE（会失去 osascript 唯一通知通道且需私钥落 PVE）。阈值维持经验值 93/98。
 
+## 2026-10-22（后续 · GOAL-04 Parser PR #16 已合并）
+
+- GOAL-04 共享 Parser 已按用户授权完成收尾：`feat/goal04-scene-card-document` 以 squash 合入 main（merge commit `b22baa6`），CI 通过，远端分支已删除。本地 main 已 fast-forward 到 `b22baa6`。
+- 变更范围仍为 4 文件：`lib/__init__.py`、`lib/scene_card_document.py`、`lib/scene_card_tools.py`、`tests/test_scene_card_document.py`。定向 15 测试与此前全量非 compliance 套件结论已在合并前分支完成；本轮合并后未新增重复全量跑。
+- 新增 `docs/V34_GOAL04_INTEGRATION_READINESS.md`，固化三入口接线前置、实施顺序、验收与停止线；CI 补充 PyYAML 依赖和 15 项 Parser 定向合同。这是实施准备，不改变权威 Workspace 阻塞，也不是 accepted Specification。
+- **权威 Workspace 仍阻塞**：HEAD `4602ddb9…`、43 条 dirty、无 accepted Parser Spec 路径，与上一条只读复核一致。三入口接线仍等待 owner 收尾与 integration root 同步授权。
+- GOAL-04 后续未实施项仍包括 `workflow_dispatch_helpers.py` 的 `ControlCapsuleSigner`（FIX-01 / Issue #4225）与 `workflow_mesh.py` 的既有 Lease 扩展（FIX-04 / WP-102），两者目标源码均在权威 Workspace 内，须等同一集成窗口。
+
 ## 2026-10-22（08:40 CST · 记忆体系密钥暴露面：复核 + 修四个静默零 + 台账订正）
 
 - **复核结论（已校正）**：mcode 自身活体面已清零（`v2/sessions` Tier1=0/Tier2=0；`v2/sqlite` Tier1=0），
@@ -32,6 +40,13 @@
 - **测试 11 → 19 例**，并改用自带检测器 mock（上一会话加进 CI 的那步本来必红 —— CI 机器没有 `~/local-ops/bin/secret-scan`）。
 - **未做**：未删备份、未脱敏活体、未轮换密钥、未 push、未开 PR —— 处置方式待用户拍板，
   密钥轮换需在厂商后台操作，push/PR 按 `docs/GITHUB-MAINTENANCE.md` 须用户当次授权。
+## 2026-10-22（08:12 CST · 本地 main 分叉收敛 + GOAL-04 只读复核）
+
+- 本地 main 遗留的 `561cac9` 与 `4d388a9` 已基于 `origin/main` 收敛为 [PR #15](https://github.com/starlink-awaken/work-agent/pull/15) 并 squash 合入 main（`405cd81`）。冲突按已合入的 origin/main 版本收敛，避免回退后续审计与运维记录。
+- **preseed 种子保持本地工件，不入 Git**：`.gitignore` 规则与 `project_check` 均要求 `preseed/*.seed` local-only。两个种子文件已从原提交对象恢复到本地并保持 `600` 权限；未跟踪、未提交。
+- 验证：`python3 scripts/project_check.py` 全绿（61 candidate tasks）；四个单测套件实跑通过——egress 61 passed + 73 subtests、studio maintenance 28 passed、ops engine 38 passed + 1 skipped、studio native benchmark 10 passed + 6 skipped + 9 subtests。CI `Project checks` 通过。
+- **GOAL-04 权威工作区只读复核（2026-10-22 08:05 CST）**：本机 `~/Workspace` HEAD 仍为 `4602ddb9…`、43 条 dirty、无 index 锁；全 Git 引用（含 origin/main、stash、tags）中仍未找到 accepted Parser Spec 文件名。与 `docs/V34_WORKSPACE_INTEGRATION.md` 记录的写入阻塞一致，未复现新的解锁条件。
+- 按既有治理边界：不对权威 Workspace 执行 sync/reset/选择性复制 Spec 来强行解锁；本轮未改写其任何状态，也未启动 Broker claim。GOAL-04 仍为 DRAFT/未实施，等待 owner 收尾 WIP 与 integration 维护者核定整仓同步窗口。
 
 ## 2026-10-21（16:50 CST · 四 Track 基建候选 + 温度采集候选离线审查）
 
@@ -100,4 +115,4 @@
 - N4-C1固定启动器已完成独立非活跃安装与root现场读回：新release b320、直接Cellar绑定venv，3plan通过、3cache均UNKNOWN/2、双false采集拒绝已验。两个准备标记仍false，原cron/global入口未改；通知/端口迁移与实际周期、恢复仍pending，61候选状态不变。
 - C2 Task1保持冻结历史快照；Task2A固定启动器源码792f4f9已审、精确CI通过且Studio仅同步源码。Task2B私有安装包双Python各49项合成测试及独立复审通过，但四批现场尝试均首写前拒绝，新版本尚未安装；活跃父目录的并发读取合同正在复核，实际八模式与独立读回未验收。当前状态以`.omo/plans/2026-10-20-native-fleet-c2-launch.md`和`docs/NATIVE_FLEET_RELEASE_PLAN.md`为准。
 - 被动摘要已接入C1非活跃安装与GCP有限控制面历史证据：源码d63f660、实际refresh及root独立读回已完成，source/script pin和原输入摘要已核；历史current_state仍UNKNOWN。C2新阶段回执尚未进入既有消费schema，不用旧摘要冒充已包含C2现场结果。详见`docs/OPS_REPORTING.md`。
-- C2方案C的launcher文件访问修订6b23da6已通过常规独立复核及push CI，Studio仅同步源码。旧原始观察与拒绝批次保留；installer/readback的新版保护视图和一次非活跃安装仍待实施。当前接续以`.omo/plans/2026-10-20-native-fleet-c2-path-contract.md`为准；Mac mini用户现场待办为1台上架、2台装系统，设备映射/是否重叠待确认。
+- C2方案C的launcher文件访问修订6b23da6已通过常规独立复核及push CI，Studio仅同步源码。C3合同原4I/3M已在设计层复审闭合，首批T1a纯数据校验在隔离实施，尚无实现验收；真实来源对账、installer/readback及一次非活跃安装继续待验收。旧原始观察与拒绝批次保留，当前接续以`.omo/plans/2026-10-20-native-fleet-c2-path-contract.md`为准；Mac mini用户现场待办为1台上架、2台装系统，设备映射/是否重叠待确认。

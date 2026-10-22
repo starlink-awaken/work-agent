@@ -4,6 +4,8 @@
 
 本轮实物和运行结果见[交付回执](2026-10-19-DELIVERY.md)。
 
+最近的 Studio 与 SwiftBar 现场状态见[2026-10-20核验](2026-10-20-STUDIO-SWIFTBAR-STATUS.md)、[Studio 模型与恢复迭代](2026-10-20-STUDIO-MODEL-ITERATION.md)、[三机互联与配置差距审计](2026-10-20-FLEET-CONNECTIVITY-AUDIT.md)和[SwiftBar 数据链交接](SWIFTBAR_C2_HANDOFF.md)；历史交付回执仍保留原观测时间，不由新状态覆盖。
+
 后续范围已扩展到reports全部材料、本地与云端机器、配置、硬件及算力持续运维。从[持续落地计划](ITERATION_PLAN.md)、[报告目录](../reports/README.md)、[资产与观测机制](FLEET_OPERATIONS.md)继续；Studio日常使用见[工作站说明](STUDIO_WORKSTATION.md)。
 
 ## 阅读顺序

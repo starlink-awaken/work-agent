@@ -6,6 +6,12 @@
 
 **更新：** 2026-10-19 ｜ 执行者：Infrastructure Agent（MBP 本机，SSH 密钥通道）
 
+### 2026-10-22 增量：GOAL-04 Parser PR 合入
+
+| # | 事项 | 证据 |
+|---|---|---|
+| 16 | GOAL-04 共享 Parser（`scene_card_document` + 三入口适配层 + 15 测试）已 squash 合入 main | PR [#16](https://github.com/starlink-awaken/work-agent/pull/16)，merge commit `b22baa6`，CI 通过；目标接线依赖 `~/Workspace` 同步，仍阻塞 |
+
 ## ✅ 已完成（全部有实际命令输出为证）
 
 | # | 事项 | 证据 |
@@ -722,6 +728,235 @@ B2/B3 同源，已在 `db/models.py` 引入 `now_utc()` 统一时间戳来源（
   内置解析器与 PyYAML 对真实注册表读数**完全一致**（36 指纹）。
 - **未做**：备份处置方式待用户拍板（删 / 移出本机 / 先轮换现行密钥）；密钥轮换需在各自厂商后台操作，
   非本机可完成；分支未 push、PR 未开（按 `docs/GITHUB-MAINTENANCE.md` 须用户当次授权）。
+## 2026-10-22 15:20 · 第二层出网阻断：MBP 临时 NAT 硬绑 en10（只读核验，未改任何配置）
+
+承接 10-21 的核验。**发现 §2.2 只报了第一层阻断（PVE 防火墙），实际有两层。**
+
+### 事实
+
+```
+$ cat /etc/pf.anchors/mbp-nat
+nat on en10 from 192.168.77.0/24 to any -> (en10)
+```
+
+入口匹配 `en10`、出口也译到 `en10`，**规则硬绑接口名**。macOS 对 USB/Thunderbolt 网卡会重新编号，
+对不上名字即**静默失效**（pf 不报错、规则还在、流量却不再被 NAT）。
+
+- 2026-10-22 15:13 `ifconfig en10` → **接口不存在**；同一物理网卡现为 `en11`
+  （USB 10/100/1G/2.5G LAN，MAC `00:e0:4c:68:03:77`），**APIPA `169.254.121.6`**，未拿到单位网地址
+- 系统日志 2026-10-22 01:48–01:58 仍有 `interface: en10` 活跃流量 → 当时 NAT 正常
+- 每日闭环：08:00 时 `102-browser-check` succeeded（VM102 靠 MBP NAT 出了网）；
+  15:13 后 VM102 也返回 HTTP 000
+- `101.fw` mtime 仍 `2026-10-21 00:20:17`，**内容一字未改**；`en8` 实验网口始终在位
+
+### 推论
+
+**每日闭环成功率不是稳定健康信号** —— 随 MBP 物理位置与网卡编号漂移。
+今日「1/3 成功」= 08:00 时 MBP 尚在单位；换网后 NAT 规则失配，VM102 也一起断。
+
+| 层 | 位置 | 影响 | 何时存在 |
+|---|---|---|---|
+| 第 1 层 | PVE `101.fw` `policy_out: DROP` | 只影响 VM101 | 24/7，未修 |
+| 第 2 层 | MBP `pf nat` 绑 `en10` | **101+102 全部** | 仅当 MBP 在单位且网卡未重新编号 |
+
+**WISP 独立出口的价值因此更高一层**：切换后 VM 直指 `192.168.77.1`，不经 MBP 转发，
+**第 2 层整层消失**，也不会再有「网卡重新编号 → NAT 静默失效」。
+
+### 16:00 复测：接口角色定案 + 两条 15:13 结论被订正
+
+新增只读诊断脚本 `scripts/mbp-nat-anchor.sh` 后，拿到两个此前没有的事实。
+
+**接口角色（`networksetup -listallhardwareports`，跨接口重编号稳定）**
+
+| 接口 | 硬件端口 | 地址 | 角色 |
+|---|---|---|---|
+| `en8` | USB 10/100 LAN | `192.168.77.2` | **实验网口** |
+| `en11` | USB 10/100/1G/2.5G LAN | `192.168.17.248` | **单位办公网口**，且是**默认路由出口**（网关 `192.168.17.254`） |
+| `en0` | Wi-Fi | `192.168.44.114` | 次级默认路由（`192.168.40.254`） |
+
+**原 `en10` 就是现在 `en11` 那块卡** —— 脚本按硬件端口反查确认（`USB 10/100/1G/2.5G LAN` → `en11`）。
+后台日志佐证：`en10` 最后出现于 2026-10-22 15:21，同一块卡随后以 `en11` 出现且「has no specific unit」。
+
+**订正 1（事实）**：15:13 记的「`en11` 在 APIPA `169.254.121.6`、未拿到单位网地址」**已过期**。
+16:00 实测 `en11` 已取得单位网地址 `192.168.17.248`，且**是 MBP 当前默认路由**。
+→ 含义：MBP 此刻**在单位网路上**，其全部出向流量（不只是 NAT 转发）都经单位办公网。
+这与 `08-DECISIONS-AND-RISKS.md` K01（MBP 双网口合规性未获单位确认）叠加，属**已知的待确认项**，非本次新问题。
+
+**订正 2（推论）**：既然 `en10/en11` 是**单位办公网侧**、`en8` 才是实验网侧，
+那么 `nat on en10 from 192.168.77.0/24 to any -> (en10)` 的实际效果是
+**把实验网经单位办公网出网** —— 正是交接包红线里「个人实验网 ↔ 单位业务网跨域转发」那条。
+**因此「修好这条 NAT」= 恢复一条跨域通路，属红线动作，须单独批准；本轮不主动修。**
+正解仍是 WISP 切换后整层撤除。
+
+### 本轮新增交付物
+
+- `scripts/mbp-nat-anchor.sh` —— **只读**诊断脚本：查规则绑定接口是否还存在、当前出口接口、
+  实验网口、硬件端口映射，并打印候选规则与手动修复命令。**脚本永不自行修改系统**，退出码 1 = 静默失效已发生。
+  实测输出：`FAIL 接口 en10 不存在` + `原 en10 那块卡现在的接口名 = en11`。
+- `docs/MBP-NAT-ANCHOR.md` —— 完整变更单（目标 / 执行路径 / 影响 / 命令 / 备份 / 回滚 / 验证），
+  含「只修 NAT ≠ 修好」的提醒（VM101 的第 1 层阻断仍独立存在）。
+- `docs/UOS-ACCESS-CHECKLIST.md` —— UOS 只读盘点清单（可拷到那台机器本机跑）+ 15 项回填模板
+  + 三种场景后续路径 + 三条红线。**零授权交付物。**
+
+### 登记
+
+- `docs/WISP-CUTOVER.md` 新增 **§2.2**（含实测表与两层对照）+ **§2.3**（接口角色定案与红线提示）
+  + §5 风险表补一行
+- `tasks/USER-ACTIONS.md` #14 补注第二层与「成功率非稳定信号」
+- `tasks/USER-ACTIONS.md` 新增 **#15 单位 UOS 接入意向**（需本人回答三问）
+- `reports/PROJECT-STATUS-20261021-1600.md` 追加 **§10**（第二层阻断 + UOS 边界 + 16:00 复测订正），
+  报告正文改动后**重新登记 REVIEWED SHA**（`scripts/reports_catalog.py`）——
+  否则审阅范围会静默失效，这正是新增的 `tests/test_reports_registry.py` 要防的事
+
+### 零现场动作
+
+未改 pf、未改 PVE、未改网卡配置、未重启服务、未发通知。
+`ssh -n` 免密 sudo 不可用，`pfctl -s nat` 未能直接读取，规则内容取自 `/etc/pf.anchors/mbp-nat` 文件本体。
+新增脚本 `mbp-nat-anchor.sh` 全程只读：**未写 anchor、未 reload pf、未改任何系统配置**。
+
+### 16:10–16:15 探活假阴性 + bot-05 非预期掉线
+
+**假阴性（已修）**：16:0x 首次跑 `wisp-preflight.sh` 得到 `VM 101 不在线` / `VM 102 不在线` /
+`101.fw 不存在`，一度看起来像整段实验网掉线。实际是 **MBP 上陈旧 ARP 缓存**：
+
+```
+$ ping -c1 192.168.77.10   → No route to host
+$ arp -d 192.168.77.10
+$ ping -c2 192.168.77.10   → 2 packets received, 0.0% packet loss
+$ nc -z 192.168.77.10 8006 → 开放
+$ nc -z 192.168.77.21 22   → 开放
+```
+
+修法（`scripts/wisp-preflight.sh` / `scripts/wisp-verify.sh`）：新增 `probe_host()`，
+ping 失败先 `arp -d` 再重试，两次都失败才判离线；`ssh_to()` 同样加一次「清 ARP 后重试」。
+**输出必须捕获后再打印**，否则两次尝试的结果会拼接（修前出现过 `HTTP 000000`）。
+验证：主动清空 `.10/.11/.12` 的 ARP 后重跑，两台 VM 均正确判 `PASS 在线`，输出恢复为单值 `HTTP 000`。
+
+**bot-05 真掉线**：`192.168.77.25` 的 ARP 为 `(incomplete)`、ICMP 100% 丢包、TCP:22 不通；
+bot-01~04（`.21`~`.24`）ICMP 与 SSH 全部正常 → 排除交换机/链路/网线层面。
+`~/.localbrain-bot-expected-offline` 为空名单 → 属**非预期掉线**，巡检 `bot-05-down` 告警成立。
+需现场确认（断电/移动/接线松动），已登记 `tasks/USER-ACTIONS.md` #16。
+
+**16:11 预检基线**（`bash scripts/wisp-preflight.sh`，`FAIL=2 WARN=7`）：
+
+| 项 | 结果 |
+|---|---|
+| 候选出口网关 | ❌ FAIL —— `.1` 与 `.254` 均不可达（随身 WiFi 未接线） |
+| 双 VM 在线 | ✅ PASS（清 ARP 后） |
+| 双 VM 网关 | ⚠️ 仍是 `gw=192.168.77.2`（MBP NAT），切换时需改 |
+| 双 VM 出网 | ⚠️ `HTTP 000` |
+| PVE `101.fw` | ❌ FAIL —— `policy_out=DROP`，OUT 规则 0 条 |
+| PVE `102.fw` / `cluster.fw` | ✅ `policy_out=ACCEPT` |
+| MBP 转发 | ⚠️ `net.inet.ip.forwarding=1`，切换后需撤 |
+| 备份 / 快照 | ✅ 48h 内 4 个新备份；还原演练标记 2026-10-17；`backup-staging` 可用 |
+
+> 两个 FAIL 与「随身 WiFi 到货后一次做完」的计划一致：网关项等接线，防火墙项等出口方案定稿后合并处理。
+
+**16:13 verify 基线**（`bash scripts/wisp-verify.sh`，`FAIL=8`）：全部为「尚未切换」的预期状态
+（双 VM 网关未改、出网 000、101 出向仍封、MBP 转发仍开、默认出口仍经 `en11` 单位网、巡检 exit 1、今日闭环 0/3）。
+
+**附带观察**：MBP `en8`（USB 10/100 LAN）`netstat -ib` 的 `ierrors` 累计约 343 万，
+3 秒采样无增长 → 是历史累计值而非当前链路故障；但量级偏大，切换日若持续增长需查线缆/供电。
+
+### 16:20–16:50 溯源定案：`101.fw` 那次改动的来源已查清
+
+起因：`tasks/USER-ACTIONS.md` #14 里挂着一条「**是不是你或另一条线在那个时间点做的？请确认**」。
+本轮用现场证据把它查实，**不再需要靠回忆**。
+
+#### 证据链（全部 `[已验证]`）
+
+| # | 证据源 | 读数 | 推出什么 |
+|---|---|---|---|
+| 1 | `101.fw` mtime | `2026-10-21 00:20:17` | 改动时刻 |
+| 2 | PVE `/var/log/auth.log` | 00:19:56–00:20:08，6 个 `Accepted publickey for root from 192.168.77.2`（端口 64648/64652/64654/64655/64689/64694） | 来自 **本 MBP**（实验网口），**公钥**认证 |
+| 3 | 密钥指纹 | `SHA256:xJJvohciNgadBRqo1akA0zewqPnH5h+6yUGg0Lu2UI0` = `~/.ssh/id_ed25519_um870` | 用的是**本仓自己的密钥** |
+| 4 | 会话形态 | 无 TTY、秒级断开（64648 当秒即断） | **一次性命令**，非交互式 shell |
+| 5 | PVE `/root/.bash_history` | mtime 停在 `Oct 20 09:47`，全文 26 行无防火墙命令 | 交互式 shell 没参与 → 与 #4 互相印证 |
+| 6 | PVE `pveproxy/access.log*`（含轮转 5 代） | 全时段**零条** `firewall` 相关 GET/PUT/POST | **不是经 Web UI / API 改的** |
+| 7 | 同期 pveproxy | 每 2 秒轮询 `cluster/tasks`、`cluster/resources`、`qemu/102/status/current`、`rrddata`、`network-get-interfaces`，来源同为 `192.168.77.2` | 当时**本机浏览器开着 PVE 控制台** |
+| 8 | 仓内 `scripts/security/harden-firewall.sh` | 是 **UFW**（bot/UM870）脚本，`ufw --force reset` 那套，不碰 `/etc/pve/firewall`；且 19:03 才入库（晚于事件 19 小时） | 排除 |
+| 9 | mcode 会话记录 | 存在 `ssh um870 'cat > /etc/pve/firewall/cluster.fw' <<'EOF'`；`cluster.fw` mtime = `Oct 21 16:39`，含 `[IPSET sandboxvms]` + `IN DROP` | **同一手法直接写 PVE 防火墙文件**，与 #2~#7 完全同源 |
+| 10 | mcode / Claude Code / Codex / Gemini / Copilot / Grok / Factory 会话面全检索 `101.fw` | 只命中 10-21 的调查文本，**无原始写入命令** | 具体是哪一次会话已不可追溯 —— **不编造更细的归因** |
+
+#### 定案
+
+**这是本机上的一条 agent 线，用本仓密钥，直接写 PVE 防火墙文件造成的 —— 不是用户的 Web UI 误操作，
+也不是任何脚本的批量配置。** 「三线互相影响」由此得到实证。
+
+**方案定性随之改变：`policy_out: DROP` 是误配，不是有意加固 → 方案 A（恢复默认）是正解。**
+既然它从未是一次有意的安全决策，恢复**已记录在案的 10-20 之前状态**比新造一份 OUT 白名单更保守
+（方案 B 的白名单不全时任务照样超时，`docs/WISP-CUTOVER.md` §2.1 已警告）。
+
+**但仍不能单独只改 `101.fw`（理由比原来更硬）：**
+单独去掉 `policy_out: DROP` → VM101 出向放开，但**第二层 NAT 仍断**（en10→en11），VM101 依旧无出口；
+而一旦有人临时修好 MBP NAT（"临时续命"路径），VM101 就会**经单位办公网出网** = 跨域红线。
+单独改会造出「出向已开、出口未通」的半开状态，且堵着的那层一旦被绕过就跨域了。
+**正确顺序：WISP 切换（网关直指 77.1）→ 定稿 101.fw → 最后撤 MBP NAT。**
+
+#### 本轮新增交付物（治本 + 明早可用）
+
+| 文件 | 作用 |
+|---|---|
+| `scripts/security/pve-fw-backup.sh` | 改任何 `.fw` 前先备份：把 `/etc/pve/firewall/*.fw` 复制到 `/root/fw-backups/<时间戳>/` + `MANIFEST.txt`（含时间、原因、sha256）。**只加副本，不动规则。** |
+| `scripts/new-vm.sh` | 写 `$VMID.fw` **之前**自动调用同款备份并写 MANIFEST —— 把「agent 直接写防火墙文件」这条路径补上回滚点 |
+| `AGENTS.md` | 新增规则：改 `/etc/pve/firewall/*.fw` **必须先备份 + 在 PROGRESS 登记原因**，agent 不得无备份直写（附本次事故为理由） |
+| `scripts/wisp-cutover.sh` | 明早的一次性执行包，**默认 dry-run**：快照 → 备份防火墙 → 定稿 101.fw（方案 A 默认 / B 用 `--keep-policy-out`）→ 改双 VM 网关 → 重启并验证 → 打印撤 NAT 的手动命令与回滚 |
+
+#### 实跑验证
+
+```
+$ bash scripts/security/pve-fw-backup.sh "首次验证备份助手"
+/root/fw-backups/20261022164605
+# 目录内容：101.fw 102.fw cluster.fw + MANIFEST.txt（含 sha256 三份）
+$ bash scripts/wisp-cutover.sh          # dry-run
+[FAIL] 新出口网关 192.168.77.1 不可达 —— 随身 WiFi 未接线
+[PASS] VM 101/102 在线、PVE SSH 可达
+# 其余 6 步全部只打印将要执行的动作，未做任何改动
+```
+
+**本轮唯一一次远端写操作**：在 PVE 上新建 `/root/fw-backups/20261022164605/`（纯新增备份副本，
+未改任何防火墙规则、未 reload、未重启任何服务）。
+
+#### bot-05 订正
+
+原判定「非预期掉线、需现场确认」**已订正**：16:38:30 复测 ICMP + SSH 三连全通，**已自行恢复**，
+引擎拿到真实采集值（cpu 1.27 / mem 3.38% / 磁盘 206G）。掉线窗口 **07:52:29（最后温度读数）→ 16:2x**。
+**排除过热**：最高 70°C，远低于 80/90 阈值。最可能是上午散热维护期间关机、维护后漏开机
+（`~/.localbrain-bot-expected-offline` 备注恰为「2026-10-22 散热维护已结束」）——**此为推断，非实证**，
+已登记 `tasks/USER-ACTIONS.md` #16，只剩「是有意还是意外」这一问。
+
+### 16:55 报告来源索引：在有原件的 mini 上刷新（闭环）
+
+改了报告正文 → SHA 变 → `scripts/reports_catalog.py --check` 在**有原件的机器**上必然失败，
+这是设计（`REVIEWED` 字典的变更会计入扫描结果）。本轮把这个缺口闭环了。
+
+**为什么必须去 mini**：本 MBP **没有**那 6 份原件（`home-agent-plan-v3.zip`、两份织星全量包 zip、
+人本专册 docx/pdf），`materials/` 也不在本机。`--refresh` 的护栏会正确拒绝：
+「已有来源缺失；不能在无原件副本上缩减权威索引」。原件集中在 mini。
+
+**做法（不碰 mini 的主工作树）**：在 mini 上 `cp -a` 一份临时副本 → 切到本分支 →
+`--refresh` → 只把两个生成文件取回 → 删副本。mini 的 `~/Project/work-agent` 保持在 `main`，
+未切分支、未改文件（除既有 `?? .serena/`）。
+
+**实测 `[已验证]`（mini 上）**：
+
+```
+refresh 前 --check → FAIL: 公开来源发生变更或未收录；请审议后--refresh
+$ python3 scripts/reports_catalog.py --refresh
+REFRESH: 公开来源10份；local快照131份；未知来源0份
+refresh 后 --check → PASS: 公开来源与导航一致；当前local数量131
+```
+
+**取回后校验**：索引中 `PROJECT-STATUS-20261021-1600.md` 的 `sha256` =
+`5475ff562c9f5217829675612ff5432962431a7673ab1460a20df6e44bdfda34`，
+与本机 `shasum -a 256` 实测**逐字一致**，`review_status` = `REVIEWED`，
+10 份来源、未知来源 0 份。
+
+**变更**：`reports/source-catalog.json`（observed_at → `2026-10-22T08:55:29Z`，
+local 证据 7 → 131 —— mini 上真实数量）与 `reports/CATALOG.md`（报告 scope 补上第二层阻断与 §11 溯源）。
+
+**本轮在 mini 上的写操作**：仅 `/tmp/wb-refresh` 临时副本内的两个生成文件，
+以及副本删除；**mini 主工作树零改动**。
 
 ## 2026-10-22 15:30 · Ops Engine v0.3：温度监控接入引擎 + SwiftBar 展示 + 过温策略门闸
 
