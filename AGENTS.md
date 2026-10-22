@@ -239,9 +239,10 @@
   - ⚠ **仪表不止一个** —— 探针**普查** `bin/bc-os/` 下所有候选仪表并逐个对账，三态分类：**`READS_LEDGER_OK`**（读的是真实 schema）／**`SCHEMA_DRIFT`**（要的表从没有被写过）／**`NO_LEDGER`**（根本不碰事件台账，不是闭合标志的仪表）。实测 4 个候选里**只有 `north_star_meter_v2.py` 对得上** —— 而**设计文档点名的是对不上的那个**
   - ⚠ **权威采纳口径＝合格个人 episode**（Decision ＋ **Evidence** ＋ Outcome 三者齐备），**不是**「裁决事件条数」；判据**从 omostation 源码推导**（`personal_episode.py` 的常量与门槛），源码读不到时用**带标注的默认值**
   - ⚠ **事件类型名写着 `Human` ≠ 人做的**（§5.21）：探针新增 **`adjudication` 段** —— 逐条裁决事件判「**是不是人做的**」，四条可机检判据：① 载荷有 `review_duration_seconds` ② 载荷**没有**自动桥标记（`source`）③ Decision→Outcome 间隔 ≥ **人类反应下限**（默认 1 秒，**辅证**）④ Decision 的 `why_now`/`request_id` **不是测试**标记。实测台账里那 2 条 `Outcome.Human.v1` **一条都不是人做的**（1 条 Decision 标着「测试」、1 条来自 `scene-outcome-bridge` 硬编码 `accept`；两条 Decision→Outcome 间隔都 **< 1.2 毫秒**）⇒ **本人裁决的真实计数是 0**。⚠ **读不到台账 ⇒ 分母也报「未知」，不是 0**
+  - ⚠ **「合格 episode」的真正判据是**规范链 12 段**（§5.25）：探针新增 **`canonical_chain` 段** —— 判据**从源码推导**（`personal_episode_helpers.py` 的 `leg_types` 顺序 ＋ `personal_episode.py` 的事件常量，**一个事件名都不硬编码**），四态判定 `UNRESOLVABLE`／`CANONICAL_CHAIN_EMPTY`／`NO_QUALIFYING_EPISODE`／`HAS_QUALIFYING_EPISODE`；**legacy 形态（`Episode.Decision.v1`／`Outcome.Human.v1`／`Evidence.LocalDraft.v1`）单列计数且**不让 episode 合格**（`omo_adjudication.py:73`：「legacy projection cannot qualify」）。实测台账 20 行里**规范链 12 段一段都没有** ⇒ 合格 0/3，**§5.18 的「决策 3 条」按规范链算是 0 条**。⚠ **读不到台账/读不到判据源码 ⇒ `UNRESOLVABLE`，不许报成「空」**；⚠ 本段**只验「齐备」，顺序/因果的细校验在 omo 环境**，探针只读 SQLite 验不了
   - ⚠ **矛盾判红、缺口不判红**：蓝图/台账/快照链**读不到**是**缺口**；声明处数值不一致 / 仪表 schema 对不上 / 台账样本数与实测不符 / bet 引用的路径在实物里不存在 ⇒ **矛盾**
   - `--fail-on-vision-drift` 退出码 2（声明处数值不一致，**或本方案擅自改了愿景**）／`--fail-on-ledger-drift` 退出码 3（台账样本数 ≠ 实测）／`--fail-on-meter-drift` 退出码 4（仪表与台账 schema 对不上）／`--fail-on-claim-drift` 退出码 5（bet 引用的路径在实物里不存在）
-  - **登记**（可机检）：合同测试 **105 项** · 退出码 2 / 3 / 4 / 5 · **变异 39/39 全被抓住**
+  - **登记**（可机检）：合同测试 **116 项** · 退出码 2 / 3 / 4 / 5 · **变异 57/57 全被抓住**
 - 手机推送：`scripts/push_alert.sh "标题" "内容"`（未配 `.secrets/push-url` 则自动跳过）
 
 ## Project layout

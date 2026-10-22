@@ -486,6 +486,155 @@ def _derive_constants(src_text, names):
     return out
 
 
+# ── 规范链（canonical chain）：「合格个人 episode」的**真正判据** ──
+#
+# ⚠ **legacy 事件 ≠ 规范事件**（2026-10-23 实测发现）：
+#   omostation 里 `Episode.Decision.v1` / `Outcome.Human.v1` / `Evidence.LocalDraft.v1`
+#   是**旧形态**；而**合格**要看**规范链 12 段**：
+#   `SignalObserved` → … → `EpisodeClosed`。
+#   `omo_adjudication.py` 自己写着：
+#   「legacy projection cannot qualify; canonical Event Ledger EpisodeClosed required」
+#
+# ⚠ **判据必须从源码推导**（推广规则第二十版）：
+#   · `personal_episode_helpers.py` 的 `leg_types` 列表 = **判据本身**（顺序敏感）
+#   · `personal_episode.py` 的常量 = 每一段的**事件类型名**
+#   ⇒ **一个事件名都不许硬编码** —— 硬编码就会把「legacy 名字」当「规范名字」。
+
+CANONICAL_LEG_LIST_RE = re.compile(r'leg_types\s*=\s*\[(.*?)\]', re.S)
+CANONICAL_LEG_NAME_RE = re.compile(r'\b(EVT_[A-Z0-9_]+)\b')
+
+
+def derive_canonical_chain(workspace):
+    """从源码推导**规范链的每一段**（判据的真正来源）。
+
+    两步：
+      ① `personal_episode_helpers.py` 的 `leg_types` = 段的**顺序**
+      ② `personal_episode.py` 的常量 = 每段的**事件类型名**
+    """
+    helper_rel = os.path.join('projects', 'omo', 'src', 'omo',
+                              'personal_episode_helpers.py')
+    episode_rel = os.path.join('projects', 'omo', 'src', 'omo',
+                               'personal_episode.py')
+    helper_text = _read_text(os.path.join(workspace, helper_rel))
+    episode_text = _read_text(os.path.join(workspace, episode_rel))
+    out = {
+        'readable': False,
+        'legs': [],
+        'leg_constants': [],
+        'source_files': [helper_rel, episode_rel],
+        'note': '',
+    }
+    if not helper_text:
+        out['note'] = ('规范链判据源码（personal_episode_helpers.py）读不到 '
+                       '⇒ **不可判**（不能用默认腿名凑）')
+        return out
+    m = CANONICAL_LEG_LIST_RE.search(helper_text)
+    if not m:
+        out['note'] = '源码里找不到 `leg_types` ⇒ **不可判**'
+        return out
+    const_names = CANONICAL_LEG_NAME_RE.findall(m.group(1))
+    # 去重并保序
+    ordered = []
+    for name in const_names:
+        if name not in ordered:
+            ordered.append(name)
+    if not episode_text:
+        out['note'] = '事件名常量源码（personal_episode.py）读不到 ⇒ **不可判**'
+        return out
+    consts = _derive_constants(episode_text, set(ordered))
+    legs = []
+    missing = []
+    for name in ordered:
+        value = consts.get(name)
+        if value is None:
+            missing.append(name)
+        else:
+            legs.append(value)
+    out['leg_constants'] = ordered
+    out['legs'] = legs
+    out['readable'] = bool(legs) and not missing
+    if missing:
+        out['note'] = ('规范链常量在源码里找不到：%s ⇒ **不可判**'
+                       % ', '.join(missing))
+    else:
+        out['note'] = ('规范链 %d 段（顺序敏感，判据从源码推导）'
+                       % len(legs))
+    return out
+
+
+def audit_canonical_chain(rows, chain, producer, readable=True):
+    """**规范链**口径的「合格个人 episode」。
+
+    ⚠ 与 legacy 口径**严格分开**：
+    legacy 的 `Episode.Decision.v1` / `Outcome.Human.v1` / `Evidence.LocalDraft.v1`
+    **不能**让 episode 合格（`omo_adjudication.py` 明写「legacy projection
+    cannot qualify」）。两者都报，读者才知道差在哪。
+    """
+    legs = list(chain.get('legs') or [])
+    legacy_names = ('Episode.Decision.v1', 'Outcome.Human.v1',
+                    'Evidence.LocalDraft.v1', 'Mandate.Granted.v1')
+    out = {
+        'readable': bool(chain.get('readable')) and readable,
+        'ledger_readable': readable,
+        'legs': legs,
+        'episodes_total': None,
+        'episodes_qualifying': None,
+        'canonical_counts': {},
+        'legacy_counts': {},
+        'episode_gaps': [],
+        'verdict': 'UNRESOLVABLE',
+        'detail': '',
+    }
+    if not readable:
+        out['verdict'] = 'UNRESOLVABLE'
+        out['detail'] = ('台账读不到 ⇒ **不可判**（读不到 ≠ 规范链为空）')
+        return out
+    if not chain.get('readable'):
+        out['detail'] = chain.get('note') or '规范链判据不可判'
+        return out
+    by_episode = {}
+    for r in rows:
+        eid = r[3]
+        if eid:
+            by_episode.setdefault(eid, []).append(r)
+    counts = {leg: 0 for leg in legs}
+    for r in rows:
+        if r[0] in counts:
+            counts[r[0]] += 1
+    out['canonical_counts'] = counts
+    out['legacy_counts'] = {name: sum(1 for r in rows if r[0] == name)
+                            for name in legacy_names
+                            if any(r[0] == name for r in rows)}
+    qualifying = []
+    gaps = []
+    for eid in sorted(by_episode, key=lambda x: str(x)):
+        present = {r[0] for r in by_episode[eid]}
+        missing = [leg for leg in legs if leg not in present]
+        if not missing:
+            qualifying.append(eid)
+        else:
+            gaps.append({'episode_id': eid, 'missing': missing,
+                         'missing_count': len(missing)})
+    out['episodes_total'] = len(by_episode)
+    out['episodes_qualifying'] = len(qualifying)
+    out['qualifying_episode_ids'] = qualifying
+    out['episode_gaps'] = gaps
+    total_canonical = sum(counts.values())
+    if total_canonical == 0:
+        out['verdict'] = 'CANONICAL_CHAIN_EMPTY'
+        out['detail'] = ('**规范链 12 段一段都没有**（台账里只有 legacy 形态的 '
+                         '`Episode.Decision.v1` / `Outcome.Human.v1` / '
+                         '`Mandate.Granted.v1`）⇒ 旧事件**不能**让 episode 合格')
+    elif not qualifying:
+        out['verdict'] = 'NO_QUALIFYING_EPISODE'
+        out['detail'] = ('规范链事件共 %d 条，但**没有一个 episode 12 段齐备**'
+                         % total_canonical)
+    else:
+        out['verdict'] = 'HAS_QUALIFYING_EPISODE'
+        out['detail'] = '**%d 个** episode 规范链齐备' % len(qualifying)
+    return out
+
+
 # 候选仪表的文件名特征 —— 目录里还有一堆**不是仪表**的脚本（evolution_engine 等），
 # 普查它们只会制造噪声
 _METER_FILE_RE = re.compile(r'(meter|value|weekly)', re.I)
@@ -599,6 +748,9 @@ def audit_episodes(workspace, event_ledger_path, src_rel):
                                'human_verified': None, 'machine_authored': None,
                                'human_verified_rate': None, 'reason_counts': {},
                                'items': [], 'note': '台账读不到 ⇒ 不可判（缺口，不判红）'}
+        out['canonical_chain'] = audit_canonical_chain(
+            [], derive_canonical_chain(workspace), out['producer'],
+            readable=False)
         return out
     try:
         con = sqlite3.connect(
@@ -609,6 +761,9 @@ def audit_episodes(workspace, event_ledger_path, src_rel):
                                'human_verified': None, 'machine_authored': None,
                                'human_verified_rate': None, 'reason_counts': {},
                                'items': [], 'note': '台账打不开 ⇒ 不可判（缺口，不判红）'}
+        out['canonical_chain'] = audit_canonical_chain(
+            [], derive_canonical_chain(workspace), out['producer'],
+            readable=False)
         return out
     try:
         rows = list(con.execute(
@@ -666,6 +821,9 @@ def audit_episodes(workspace, event_ledger_path, src_rel):
     # ── 裁决「是不是人做的」：名字写着 Human ≠ 人做的 ───────────────
     out['adjudication'] = audit_adjudication_authorship(
         rows, out['decision_event'], out['outcome_event'])
+    # ── 规范链口径：legacy 事件**不能**让 episode 合格 ──────────────
+    chain = derive_canonical_chain(workspace)
+    out['canonical_chain'] = audit_canonical_chain(rows, chain, prod)
     out['note'] = ('链哈希完整性需 omo 环境（`uv run --project projects/omo`）'
                    '才能验 —— 探针只读 SQLite，验不了 ⇒ 标「未验」')
     return out
@@ -1464,6 +1622,30 @@ def render(data):
                                                 '/'.join(g['missing'])))
         lines.append('    判据来源: %s（%s）' % (
             ep.get('constants_source'), ep.get('producer')))
+
+    cc = ep.get('canonical_chain') or {}
+    if cc:
+        lines.append('  规范链口径（**legacy 事件不算合格**）: 判定 **%s** · '
+                     '合格 %s / %s 个 episode' % (
+                         cc.get('verdict'), cc.get('episodes_qualifying'),
+                         cc.get('episodes_total')))
+        if cc.get('legs'):
+            counts = cc.get('canonical_counts') or {}
+            lines.append('    规范链 %d 段（顺序敏感，判据**从源码推导**）: %s' % (
+                len(cc['legs']),
+                ' · '.join('%s=%s' % (leg, counts.get(leg, 0))
+                           for leg in cc['legs'])))
+        if cc.get('legacy_counts'):
+            lines.append('    ⚠ 台账里只有 legacy 形态: %s' % ' · '.join(
+                '%s×%s' % (k, v) for k, v in sorted(cc['legacy_counts'].items())))
+        if cc.get('verdict') == 'CANONICAL_CHAIN_EMPTY':
+            lines.append('    ⚠ **规范链一段都没有** ⇒ 「决策 %s 条」那些全是旧形态，'
+                         '**旧事件不能**让 episode 合格' % ep.get('decision_events'))
+        for g in (cc.get('episode_gaps') or [])[:3]:
+            lines.append('    · %s 缺 %s 段' % (
+                g.get('episode_id'), g.get('missing_count')))
+        if cc.get('detail'):
+            lines.append('    %s' % cc.get('detail'))
 
     adj = ep.get('adjudication') or {}
     if adj.get('outcome_events') is not None:

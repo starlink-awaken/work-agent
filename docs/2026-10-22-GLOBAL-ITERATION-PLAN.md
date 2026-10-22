@@ -2145,6 +2145,159 @@ mini 的 `~/.kos/kos-index.sqlite` **73 KB / 3 张表**：
 > **第二十版**说「**先确认这一层的数据从哪张表来，那张表在真机上被写了吗**」。
 > **两条都做到，链才算体检过。**
 
+### 5.25 §4.8 的第四层读数：「合格 episode」的真正判据是**规范链 12 段** —— 而台账里**一段都没有**（2026-10-23）
+
+§5.18 报「合格个人 episode **0 / 门槛 30**（决策 3 · 证据 0 · 结果 2）」，
+§5.21 判定「那 2 条 `Outcome.Human.v1` **一条都不是人做的**」。
+
+这一轮问一个更根本的问题：**「合格」到底该怎么算？**
+—— 因为 §5.18 那个「决策 3 条」，**按规范链算是 0 条**。
+
+#### ① 判据在源码里，而且它自己写着「旧形态不能算数」
+
+`projects/omo/src/omo/personal_episode_helpers.py` 的 `_canonical_chain_observation()`
+里写着**合格个人 episode 的真正判据**：
+
+- **规范链 12 段**，**顺序敏感**：`leg_types` 列表；
+- 从 **`EpisodeClosed.v1`** 沿 **`causation_id` 倒着走**校验每一段；
+- 另查 `chain_order_invalid` / `cross_principal_chain` / `cross_episode_chain` /
+  `producer_mismatch` / `role_responsibility_identity_mismatch` /
+  `mandate_authority_invalid` / `action_authority_invalid` /
+  `mandate_after_action` / `mandate_revoked_before_action` /
+  `principal_authority_unbound` / `revision_receipt_invalid` / `closure_schema_invalid`
+  ＋ **5 个绑定 id 逐字校验**。
+
+而 `omo_adjudication.py:73` 自己写着：
+
+> 「legacy projection cannot qualify; canonical Event Ledger EpisodeClosed required」
+
+⇒ **`Episode.Decision.v1` / `Outcome.Human.v1` / `Evidence.LocalDraft.v1`
+是旧形态（legacy projection），按 omostation 自己的判据就不能让 episode 合格。**
+
+#### ② 实测：12 段一段都没有
+
+台账 `~/Workspace/runtime/omo/event-ledger.sqlite3` 共 **20 行**事件，形态全貌：
+
+| 形态 | 条数 | 事件类型 |
+|---|---|---|
+| **规范链 12 段** | **0** | `SignalObserved.v1` / `RoleContextAssigned.v1` / `ResponsibilityLinked.v1` / `DecisionProposed.v1` / `HumanAdjudication.v1` / `MandateGranted.v1` / `ActionSucceeded.v1` / `EvidenceRecorded.v1` / `OutcomeObserved.v1` / `AdjudicationRecorded.v1` / `MemoryCandidateProposed.v1` / `EpisodeClosed.v1` —— **一条都没有** |
+| legacy 形态 | 6 | `Episode.Decision.v1`×3 · `Mandate.Granted.v1`×1 · `Outcome.Human.v1`×2 |
+| 治理事件 | 14 | `GovernanceEvent.v1`×1 · `Sovereignty.RoleAssigned.v1`×7 · `Sovereignty.RoleRevoked.v1`×6 |
+
+⇒ **3 个 episode 各缺 12 段**；探针新段判定 **`CANONICAL_CHAIN_EMPTY`**、
+合格 **0 / 3**。
+⇒ **§5.18 报的那个「决策 3 条」，按规范链口径是 0 条** ——
+**同一个台账，两个口径，差的不是一个数，是「这件事算不算数」的定义。**
+
+#### ③ 12 段每一段都有生产写方 —— **我差点写成「第 1 段没人写」**
+
+| # | 事件类型 | 生产写方（已逐个核对） |
+|---|---|---|
+| 1 | `SignalObserved.v1` | `personal_episode.py:516` `ingest_local_signal()` —— **位置参数** `self._broker.append(EVT_SIGNAL_OBSERVED, …)` |
+| 2 | `RoleContextAssigned.v1` | `personal_episode.py:1045` `_ensure_context_and_decision_chain()` |
+| 3 | `ResponsibilityLinked.v1` | `:1059` 同上（`causation_id` = 第 2 段的 `event_id`） |
+| 4 | `DecisionProposed.v1` | `:1072` 同上（`causation_id` = 第 3 段的 `event_id`） |
+| 5 | `HumanAdjudication.v1` | `:622` `confirm()`（`causation_id` = 第 4 段的 `event_id`） |
+| 6 | `MandateGranted.v1` | `:1107` `_ensure_canonical_mandate()` |
+| 7 | `ActionSucceeded.v1` | `:799` `record_evidence()` |
+| 8 | `EvidenceRecorded.v1` | `:812` 同上 |
+| 9 | `OutcomeObserved.v1` | `:958` `record_outcome()` |
+| 10 | `AdjudicationRecorded.v1` | `:969` 同上 |
+| 11 | `MemoryCandidateProposed.v1` | `:984` 同上 |
+| 12 | `EpisodeClosed.v1` | `:999` 同上 |
+
+⚠ **过程记录（这是本波最大的收获）**：
+我第一版找写方用的是 `grep 'event_type=EVT_…'`
+⇒ **第 1 段没匹配上** ⇒ 我一度准备把「**规范链第 1 段没有生产写方**」写进方案。
+
+**这是错的** —— `ingest_local_signal()` 调的是
+`self._broker.append(EVT_SIGNAL_OBSERVED, …)`，**事件类型是第 1 个位置参数**，
+不带 `event_type=` 关键字 ⇒ **写方一直都在，是我的判据比事实窄。**
+
+> **教训（第三十例）**：**判据本身也会骗人。**
+>
+> ⇒ **推广规则的第二十一版**：**「找写方」这件事也要有判据 ——
+> 一个只认某一种调用形态的 grep，会给出「这个事件没人写」的假结论。**
+> **判据比事实窄，报出来的 0 就是假的 0。**
+>
+> ⚠ 这和第二十版是同一族的病：**第二十版是「判据写在了错误的层上」，
+> 第二十一版是「判据的覆盖面比事实窄」** ——
+> **两个都是「先量判据，再量事实」。**
+>
+> ✅ 正确姿势（本波用的）：
+> **把常量名的**所有**出现位置都列出来，再逐处看上下文是「写点」还是「读点/导出表」**
+> —— `personal_episode.py:1388-1400` 那 13 行是 `__all__` 导出表，**不是写点**，
+> 一看上下文就能排除。
+
+#### ④ 五步就能走完规范链 —— **金标准测试已经证明了**
+
+`projects/cockpit/src/cockpit/tests/test_api_personal_episode.py`
+的 `test_personal_setup_ingest_system_draft_feedback_e2e`（**golden flow**）断言：
+
+- 过滤出 12 个规范链事件后，**`[row["event_type"] for row in chain_rows] == canonical_types`**
+  —— **顺序逐字相等**；
+- **`current["causation_id"] == previous["event_id"]`** —— **逐段串联**；
+- `broker.verify_chain()["ok"] is True`。
+
+对应到五个动作（CLI 与 HTTP 端点**一一对应**）：
+
+| 步 | CLI | HTTP 端点 | 产出哪几段 |
+|---|---|---|---|
+| 1 | `cockpit workflow mesh personal setup` | `/api/workflow-mesh/personal-episode/setup` | （角色/责任登记，非规范链段） |
+| 2 | `… personal ingest` | `/api/workflow-mesh/personal-signal/ingest` | **第 1 段** `SignalObserved` ＋ **第 2/3/4 段** |
+| 3 | `… personal confirm` | `/api/workflow-mesh/personal-episode/confirm` | **第 5 段** `HumanAdjudication` ＋ **第 6 段** `MandateGranted` |
+| 4 | `… personal draft` | `/api/workflow-mesh/personal-episode/execute` | **第 7 段** `ActionSucceeded` ＋ **第 8 段** `EvidenceRecorded` |
+| 5 | `… personal feedback --verdict accept` | `/api/workflow-mesh/personal-episode/feedback` | **第 9–12 段**（Outcome → Adjudication → MemoryCandidate → Closed） |
+
+⇒ **机制是齐的**（§5.21 已经确认过一半），这一波把剩下那一半也确认了：
+**12 段不是设计文档上的愿望，是有一条被测试逐字断言过的路径能产出它。**
+
+#### ⑤ 三条硬约束（**订正 #27 的做法**）
+
+> #27 第 1 条原来写的是「走一次 `confirm → draft → feedback`」。
+> **那是三步，不是五步 —— 按三步走，第 4 段 `DecisionProposed.v1` 不存在，
+> `confirm()` 里的 `decision_row` 为 `None` ⇒ `human_row` 也为 `None` ⇒
+> **第 5 段 `HumanAdjudication.v1` 根本不写** ⇒ 链从第 5 段就断了。**
+
+| # | 硬约束 | 为什么（源码依据） |
+|---|---|---|
+| **①** | **不能复用旧 episode，必须新建** | `_ensure_canonical_mandate()`（`:1082`）要求 **`authority_row.sequence > human_row.sequence`** 才补第 6 段。旧 episode `episode_d3f0b2f6…` 的 `Mandate.Granted.v1` 在 **seq 15** —— **任何将来发生的裁决都在 seq 21 之后** ⇒ `15 <= 21` ⇒ **早退 ⇒ 第 6 段永远补不上** ⇒ **那个 episode 永久不合格** |
+| **②** | **不能只走 3 步，必须 `setup → ingest → confirm → draft → feedback` 五步** | 第 2 步产出第 4 段；第 3 步的 `confirm()` 靠它才写第 5 段；第 6 段靠 `manager.grant()` 在**裁决之后**才发的那张授权（`confirm()` 的 `:676`） |
+| **③** | **走完还要核对规范链读数，不能只看「裁决段从 0 变 1」** | 合格的口径是**规范链 12 段齐备且顺序/因果/绑定全部正确**；`adjudication` 段只回答「是不是人做的」，**不回答「链齐不齐」** |
+
+⇒ **验收读数**：`scripts/goal_vision_probe.py` 的 `canonical_chain` 段应从
+`CANONICAL_CHAIN_EMPTY` 变成 **`HAS_QUALIFYING_EPISODE`**，
+且该 episode 的 **12 段逐段计数全部非 0**。
+（⚠ 探针的 `canonical_chain` 段**目前只按「12 段是否齐备」判**，
+**顺序与因果的细校验在 omostation 源码里**，探针只读 SQLite 验不了 ⇒
+**「顺序对不对」要靠 `verify_chain()` 或直接读台账 `causation_id` 核对。**）
+
+#### ⑥ 探针与门禁
+
+- 探针新增 `derive_canonical_chain()`（**从源码推导 12 段，一个事件名都不硬编码**）
+  ＋ `audit_canonical_chain()`（四态：`UNRESOLVABLE` / `CANONICAL_CHAIN_EMPTY` /
+  `NO_QUALIFYING_EPISODE` / `HAS_QUALIFYING_EPISODE`；**legacy 计数单列**；逐段 gap）；
+- ⚠ **读不到 ≠ 空**：台账读不到 ⇒ `UNRESOLVABLE`（**不许**报成 `CANONICAL_CHAIN_EMPTY`）；
+  判据源码读不到 ⇒ 同样 `UNRESOLVABLE`（**不许**回退默认腿名 —— 这正是 §5.24 同款错误）；
+- **只报告、不加退出码**（遵守 §4.9「不再加门禁」）；
+- 合同测试 **105 → 116 项**；变异 **39 → 57 个，57/57 全被抓住**
+  （本波新增 **18 个**变异点，其中 **M01 就是本轮真实犯过的那个错** ——
+  「判据读不到就回退默认腿名」）；
+- ⚠ **诚实标注**：本段**只验「12 段齐备」**，**不验顺序与因果**（探针只读 SQLite）；
+  顺序/因果的权威判据在 `_canonical_chain_observation()`，**要跑 omo 环境才验得了**。
+
+> **教训（第三十例 ＋ 规则第二十一版）**：
+> **同一个台账，可以有两个都对的口径 ——「决策 3 条」（legacy）和「决策 0 条」（规范链）。**
+> 差别不在数，在**「这件事算不算数」的定义**。
+> ⇒ 而**定义在源码里，且源码自己写了「旧形态不能算数」** ——
+> **我们此前一直用着自己那套没跟源码对过账的口径报数。**
+>
+> ⇒ **推广规则的第二十一版**：
+> **判据先于事实被审查 —— 「这个事件谁写」这种问题，
+> 要用「列出常量名的所有出现位置，再逐处看上下文」的办法查，
+> 不要用单一形态的 grep。**
+> **一个只认一种写法的判据，给出的是假 0 —— 而假 0 比没有读数更危险。**
+
 ### W0 · 止血（1 周 · 除 W0-7 外零风险零批准 · 单仓内可闭环）
 
 > 目标：**让文档不再说谎、让门禁重新有效、让通道数开始下降、让这台机器不再濒临换页**。除 W0-7 外全部 Agent 可自主完成。
@@ -2285,6 +2438,7 @@ mini 的 `~/.kos/kos-index.sqlite` **73 KB / 3 张表**：
 | **周回顾裁决可达率**（v2.5 新增） | ↑ | **0%** —— 周回顾首批 **10 张卡**（md 视图）· 裁决写方（`omo_cards update`）库里 **2 张**（同标题的自动层违规卡）· **交集 = 0** ⇒ 写方对不在库里的卡是 `REJECT_UNKNOWN`（`Card not found` ⇒ 返回 1）⇒ **裁决这一步现在必然失败** | `card_records_probe` 的 `adjudication_fuel` 段（**§5.23**） | ⚠ **这不是「还没裁决」，是「裁决通道本身断了」** —— 裁决链、回执、署名全都齐了也跑不起来（第十九版：**两端对象集合取交集，交集为 0 ⇒ 链是断的**） |
 | **署名产出数 / 真实裁决数** | ↑ | **8 / 0** —— 8 条全是 `journey-auto-complete` 自动 actor，且集中在 **6 秒**内批量写入；`revision_diff` **全空**。⚠ **台账里那 2 条 `Outcome.Human.v1` 也不是人做的**（1 条 Decision 标着「**测试**」、两条间隔都 **< 1.6 毫秒**、其中一条填着**编的**复核时长、另一条来自**自动桥**硬编码 `accept`）⇒ **真实裁决通过判据 0 条** | `goal_vision_probe`（§5.17 ＋ §5.21） | 产出必须带来源与指纹 —— **有署名产出，没有一次人裁决**；⚠ **事件类型名写着 `Human` 也会骗人**（第十七版） |
 | **合格价值样本** | ↑ | **0（权威口径）** —— 合格个人 episode **0 / 门槛 30**（Decision 3 · **Evidence 0** · Outcome 2 ⇒ 三环凑不齐）；*宽松口径*（只数裁决事件）= 2 条、其中 1 条净收益为正 | `goal_vision_probe`（§5.18） | 目标 30，**不得回填**；⚠ **两个口径量的不是同一个东西**（第十五版） |
+| **规范链齐备 episode 数**（v2.6 新增） | ↑ | **0 / 3** —— **规范链 12 段一段都没有**（判定 `CANONICAL_CHAIN_EMPTY`）；台账 20 行里只有 **legacy 形态**（`Episode.Decision.v1`×3 · `Mandate.Granted.v1`×1 · `Outcome.Human.v1`×2）＋ 治理事件 14 行；⇒ **§5.18 那个「决策 3 条」按规范链算是 0 条** | `goal_vision_probe` 的 `canonical_chain` 段（**§5.25**） | ⚠ **「合格」有两个都对的口径**（legacy 3 条 vs 规范链 0 条）—— 差别不在数，在**「这件事算不算数」的定义**，而**定义在源码里**（`omo_adjudication.py:73`：「legacy projection cannot qualify」）；**判据从源码推导，一个事件名都不硬编码**；⚠ 探针只验「齐备」，**顺序/因果的细校验要跑 omo 环境** |
 | **修订率** | 先有基线，后 ↓ | **0 / 8 = 0%**，且**分母侧全是自动 actor** ⇒ **基线尚不存在** | `goal_vision_probe` | 环 I 的闭合标志 |
 | **知识加工率** | ↑ | `@学习进化` 0.20%（223,152 → 438）、`@个人` 0.05%；**机器侧已产 12 域 / 133 实例 / 88 份 evidence，但管道停在 `asof 2026-10-09` 且无调度** | `kems_pipeline_probe`（§5.6） | 衡量「资料 → 知识」闸门是否真的开着 |
 | **统一召回入口数** | ↓ | 4（kos / gbrain / cockpit / funes）**—— 但「入口在」≠「入口背后有东西」** | 上轮实测 | 收到 1；funes 与 Workspace 零集成。⚠ **2026-10-23 订正（§5.24）**：4 个入口的命令路径**都在**，但**它们背后的索引彼此不一致**：kos MCP 读的那份在 **MBP 上 29,682 篇**、在 **mini 上连目录都没有**；包默认那份**MBP 13,588 篇 / mini 0 篇**；**L4 专用那份 `~/Documents/.kos-index.db` 两台都不存在** ⇒ **L4 的 8 个索引源（`@驾驶舱`/`@工作文档`/…）没进任何索引**。且 `schedule: manual` ⇒ **0 条调度**；`bridge.status: provisioned` ⇒ **Agora 尚未实现双索引聚合** ⇒ **「哪份是权威」没定过，先别收成 1 个** |

@@ -976,6 +976,203 @@ class TestEpisodeAudit(Fixture):
         self.assertIsNone(a['episodes_qualifying'])
 
 
+class TestCanonicalChain(Fixture):
+    """**规范链**口径的「合格个人 episode」。
+
+    ⚠ **legacy 事件不能**让 episode 合格（`omo_adjudication.py` 明写
+    「legacy projection cannot qualify; canonical Event Ledger EpisodeClosed
+    required」）—— 台账里现在只有 legacy 形态，所以「决策 3 条」全是旧形态。
+    ⚠ **判据必须从源码推导**：`personal_episode_helpers.py` 的 `leg_types`
+    ＝ 段的顺序；`personal_episode.py` 的常量 ＝ 段的事件类型名。
+    ⇒ **一个事件名都不许硬编码**。
+    """
+
+    HELPER_SRC = '''\
+def _canonical_chain_observation(*, episode_id, principal_id, all_rows,
+                                 chain_integrity_ok=True):
+    leg_types = [
+        EVT_SIGNAL_OBSERVED,
+        EVT_ROLE_CONTEXT_ASSIGNED,
+        EVT_DECISION_PROPOSED,
+        EVT_EPISODE_CLOSED,
+    ]
+    gap_names = {
+        EVT_SIGNAL_OBSERVED: "missing_signal_observed",
+        EVT_EPISODE_CLOSED: "missing_episode_closed",
+    }
+    return {}
+'''
+
+    EPISODE_SRC_CANON = '''\
+PERSONAL_EPISODE_PRODUCER = "omo-personal-episode"
+EVT_SIGNAL_OBSERVED = "SignalObserved.v1"
+EVT_ROLE_CONTEXT_ASSIGNED = "RoleContextAssigned.v1"
+EVT_DECISION_PROPOSED = "DecisionProposed.v1"
+EVT_EPISODE_CLOSED = "EpisodeClosed.v1"
+EVT_EPISODE_DECISION = "Episode.Decision.v1"
+EVT_EVIDENCE_LOCAL_DRAFT = "Evidence.LocalDraft.v1"
+EVT_EVIDENCE_RECORDED = "EvidenceRecorded.v1"
+EVT_OUTCOME_HUMAN = "Outcome.Human.v1"
+QUALIFYING_EPISODE_TARGET = 30
+'''
+
+    def setUp(self):
+        super().setUp()
+        src = self.ws / 'projects/omo/src/omo'
+        src.mkdir(parents=True, exist_ok=True)
+        (src / 'personal_episode.py').write_text(self.EPISODE_SRC_CANON,
+                                                 encoding='utf-8')
+        (src / 'personal_episode_helpers.py').write_text(self.HELPER_SRC,
+                                                          encoding='utf-8')
+
+    def _ledger_with(self, rows):
+        p = self.ws / 'runtime/omo/event-ledger.sqlite3'
+        if p.exists():
+            p.unlink()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        con = sqlite3.connect(str(p))
+        con.execute(
+            'CREATE TABLE event_log (sequence INTEGER PRIMARY KEY AUTOINCREMENT,'
+            ' event_id TEXT, event_type TEXT, episode_id TEXT, principal_id TEXT,'
+            ' producer TEXT, occurred_at TEXT, payload_json TEXT)')
+        for i, (etype, eid, pid, prod) in enumerate(rows):
+            con.execute(
+                'INSERT INTO event_log (event_id, event_type, episode_id,'
+                ' principal_id, producer, occurred_at, payload_json)'
+                ' VALUES (?,?,?,?,?,?,?)',
+                ('e%d' % i, etype, eid, pid, prod, '2026-10-01T00:00:00Z', '{}'))
+        con.commit()
+        con.close()
+
+    def _audit(self):
+        return PROBE.audit_episodes(
+            str(self.ws), str(self.ws / 'runtime/omo/event-ledger.sqlite3'),
+            'projects/omo/src/omo/personal_episode.py')
+
+    def test_legs_are_derived_from_source_in_order(self):
+        """腿的**顺序**与**名字**都来自源码，一个都不许硬编码。"""
+        chain = PROBE.derive_canonical_chain(str(self.ws))
+        self.assertTrue(chain['readable'])
+        self.assertEqual(chain['legs'], [
+            'SignalObserved.v1', 'RoleContextAssigned.v1',
+            'DecisionProposed.v1', 'EpisodeClosed.v1'])
+
+    def test_missing_helper_source_is_unresolvable_not_defaulted(self):
+        """判据源码读不到 ⇒ **不可判**（不许退回默认腿名凑一个答案）。"""
+        (self.ws / 'projects/omo/src/omo/personal_episode_helpers.py').unlink()
+        chain = PROBE.derive_canonical_chain(str(self.ws))
+        self.assertFalse(chain['readable'])
+        self.assertIn('不可判', chain['note'])
+
+    def test_legacy_events_alone_do_not_qualify(self):
+        """**只有 legacy 形态 ⇒ 不合格**（这是本轮的核心判据）。"""
+        self._ledger_with([
+            ('Episode.Decision.v1', 'ep1', 'principal:x', 'omo-personal-episode'),
+            ('Outcome.Human.v1', 'ep1', 'principal:x', 'omo-personal-episode'),
+        ])
+        a = self._audit()
+        cc = a['canonical_chain']
+        self.assertEqual(cc['verdict'], 'CANONICAL_CHAIN_EMPTY')
+        self.assertEqual(cc['episodes_qualifying'], 0)
+        self.assertEqual(cc['legacy_counts']['Episode.Decision.v1'], 1)
+        self.assertEqual(cc['legacy_counts']['Outcome.Human.v1'], 1)
+        # legacy 口径的「决策」有数，规范链口径却是空的 —— 两者必须都报
+        self.assertEqual(a['decision_events'], 1)
+
+    def test_full_canonical_chain_qualifies(self):
+        """12 段（此处 4 段）齐备 ⇒ 合格。"""
+        self._ledger_with([
+            ('SignalObserved.v1', 'ep1', 'principal:x', 'omo-personal-episode'),
+            ('RoleContextAssigned.v1', 'ep1', 'principal:x',
+             'omo-personal-episode'),
+            ('DecisionProposed.v1', 'ep1', 'principal:x', 'omo-personal-episode'),
+            ('EpisodeClosed.v1', 'ep1', 'principal:x', 'omo-personal-episode'),
+        ])
+        a = self._audit()
+        cc = a['canonical_chain']
+        self.assertEqual(cc['verdict'], 'HAS_QUALIFYING_EPISODE')
+        self.assertEqual(cc['episodes_qualifying'], 1)
+
+    def test_partial_chain_reports_missing_legs(self):
+        """缺哪几段要**逐段**报出来 —— 只报「不合格」没法干活。"""
+        self._ledger_with([
+            ('SignalObserved.v1', 'ep1', 'principal:x', 'omo-personal-episode'),
+            ('RoleContextAssigned.v1', 'ep1', 'principal:x',
+             'omo-personal-episode'),
+        ])
+        a = self._audit()
+        cc = a['canonical_chain']
+        self.assertEqual(cc['verdict'], 'NO_QUALIFYING_EPISODE')
+        gap = cc['episode_gaps'][0]
+        self.assertEqual(gap['missing'], ['DecisionProposed.v1', 'EpisodeClosed.v1'])
+        self.assertEqual(gap['missing_count'], 2)
+
+    def test_canonical_counts_are_per_leg(self):
+        """每一段各数各的 —— 不能只给一个总数。"""
+        self._ledger_with([
+            ('SignalObserved.v1', 'ep1', 'principal:x', 'omo-personal-episode'),
+            ('SignalObserved.v1', 'ep2', 'principal:x', 'omo-personal-episode'),
+        ])
+        a = self._audit()
+        cc = a['canonical_chain']
+        self.assertEqual(cc['canonical_counts']['SignalObserved.v1'], 2)
+        self.assertEqual(cc['canonical_counts']['EpisodeClosed.v1'], 0)
+
+    def test_ledger_unreadable_leaves_canonical_chain_unresolvable(self):
+        """台账读不到 ⇒ 规范链口径**不可判**（≠ 0 合格）。"""
+        a = PROBE.audit_episodes(
+            str(self.ws), str(self.ws / 'runtime/omo/nope.sqlite3'),
+            'projects/omo/src/omo/personal_episode.py')
+        cc = a['canonical_chain']
+        self.assertEqual(cc['verdict'], 'UNRESOLVABLE')
+        self.assertIsNone(cc['episodes_qualifying'])
+
+    def test_missing_criterion_source_leaves_verdict_unresolvable(self):
+        """判据源码读不到 ⇒ 整段**不可判**（不许静默变成「规范链为空」）。"""
+        (self.ws / 'projects/omo/src/omo/personal_episode_helpers.py').unlink()
+        self._ledger_with([
+            ('Episode.Decision.v1', 'ep1', 'principal:x', 'omo-personal-episode'),
+        ])
+        cc = self._audit()['canonical_chain']
+        self.assertEqual(cc['verdict'], 'UNRESOLVABLE')
+        self.assertIsNone(cc['episodes_qualifying'])
+
+    def test_missing_legs_keep_the_derived_order(self):
+        """缺哪几段要按**源码里的顺序**报 —— 顺序本身就是判据的一部分。"""
+        self._ledger_with([
+            ('SignalObserved.v1', 'ep1', 'principal:x', 'omo-personal-episode'),
+            ('DecisionProposed.v1', 'ep1', 'principal:x', 'omo-personal-episode'),
+        ])
+        cc = self._audit()['canonical_chain']
+        # 源码顺序：Signal → Role → Decision → Closed
+        # ⇒ 缺 Role 与 Closed（**不是**字典序 Closed 与 Role）
+        self.assertEqual(cc['episode_gaps'][0]['missing'],
+                         ['RoleContextAssigned.v1', 'EpisodeClosed.v1'])
+
+    def test_episodes_total_counts_episodes_with_any_event(self):
+        """episode 总数要数**有事件的 episode**，不是数 legacy 决策。"""
+        self._ledger_with([
+            ('SignalObserved.v1', 'ep1', 'principal:x', 'omo-personal-episode'),
+            ('SignalObserved.v1', 'ep2', 'principal:x', 'omo-personal-episode'),
+            ('Episode.Decision.v1', 'ep3', 'principal:x', 'omo-personal-episode'),
+        ])
+        cc = self._audit()['canonical_chain']
+        self.assertEqual(cc['episodes_total'], 3)
+        self.assertEqual(cc['episodes_qualifying'], 0)
+
+    def test_render_shows_the_canonical_chain_section(self):
+        """人读的输出里必须有这一段 —— JSON 里的字段没人会看。"""
+        self._ledger_with([
+            ('Episode.Decision.v1', 'ep1', 'principal:x', 'omo-personal-episode'),
+            ('Outcome.Human.v1', 'ep1', 'principal:x', 'omo-personal-episode'),
+        ])
+        data = self.audit()
+        out = PROBE.render(data)
+        self.assertIn('规范链口径', out)
+        self.assertIn('CANONICAL_CHAIN_EMPTY', out)
+        self.assertIn('⚠ 台账里只有 legacy 形态', out)
+
+
 class TestAuditSummary(Fixture):
 
     def test_summary_shape(self):
