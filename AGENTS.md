@@ -59,6 +59,10 @@
 - 建 VM（**改 PVE，需批准**）：`scripts/new-vm.sh <vmid> <name> <cores> <mem_mb> <disk_gb> <ip_last_octet>`
 - bot 节点初始化（目标机上执行）：`scripts/bot-init.sh <bot名> [--pubkey <文件>] [--fresh-identity]`
 - macOS mini 只读盘点：`scripts/mini_inventory.sh`
+- 记忆层只读探针（**不写文件、不碰记忆面**）：
+  - `python3 scripts/memory_layer_probe.py --mode inventory` —— 台账声明的每条路径在本机是否存在、实测体量
+  - `python3 scripts/memory_layer_probe.py --mode ingest` —— 谁在读 `~/Documents`、覆盖了哪些 `@域`、单位域/家庭域暴露体量
+  - `--fail-on-unit-exposure` 时检出单位域暴露即退出码 2（CI 用）
 - 手机推送：`scripts/push_alert.sh "标题" "内容"`（未配 `.secrets/push-url` 则自动跳过）
 
 ## Project layout

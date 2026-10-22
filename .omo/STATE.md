@@ -1,5 +1,32 @@
 # 本轮状态
 
+## 2026-10-22（21:55 CST · W0-6 落地：记忆层只读探针 + 台账采样主机订正）
+
+- **W0-6 已完成**（全局方案 v2 的零批准项，只读 + 文档，零机器变更）：
+  `scripts/memory_layer_probe.py`（只读探针，两个模式）＋ `tests/test_memory_layer_probe.py`
+  （32 项合同测试，**已接 CI**）＋ `docs/MEMORY-INVENTORY.md` §9 订正 ＋ `docs/START_HERE.md` §15
+  同步订正 ＋ `AGENTS.md` 登记命令 ＋ 方案文档新增 §5.0 执行进度。
+- **读数①（台账跨机）**：台账声明 66 条路径 → 本机存在 35、缺失 27。**按条数命中率 56% 会骗人**，
+  **按体量算声明 41.6 GiB vs 实测 5.3 GiB ＝ 12.7%** → 探针判定「本台账描述的不是本机」。
+  缺失全是大户：`funes` 8.8 GB、`kilo.db` 20 GB、`mimocode` 1.2 GB、`orca/ai-vault` 1.46 GB、
+  `copilot/session-state` 5.1 GB、`zvec-grep` 8.1 GB。**根因是台账通篇写「本机」却从未标注采样主机**
+  —— 该错误此前已传播到 `docs/START_HERE.md`，一并订正。
+- **读数②（摄入边界）**：`KOS_L4_ROOT`（KOS 包默认值）与 cockpit `L4_DOCUMENTS_ROOT` **双双指向
+  `~/Documents`**，12 个域全部落入覆盖范围：**单位域 `work-docs` 19.1 GiB / 19,679 文件**、
+  **家庭域 `family` 8.3 GiB / 3,536 文件**（嵌套子域已去重，不重复计）；`KOS_HOME`
+  `~/Workspace/data/kos` **不存在** ⇒ 索引侧是空的。**探针只做量化，未做任何修复** ——
+  摄入边界的修复属 W1/W2，需第 6 条不变量先获用户点头。
+- **过程中修掉自身 5 个缺陷**（体量配对错位 / 嵌套域重复计数把 19.1 GiB 算成 38.1 GiB /
+  glob 展开导致命中率虚高 / `--no-sizes` 给出假体量判定 / 区间 `20–28 KB` 语义），
+  **并改正了自己写错的一处数字**（agent-sessions「17 根 / 5.0 GB」→ 实测 **16 根 / 9.2 GB**）。
+  教训：**转述的数字不进正式台账，除非本机复算过。**
+- **W0 状态**：W0-6 ✅ 已完成；W0-1/2/3/4/8 零批准可自主推进，**待排期**；
+  **W0-5 阻塞**（需与另一条会话协调 `~/Workspace` 的 43 条 dirty，等用户给窗口）；
+  **W0-7 阻塞**（mini 内存止血 ＋ omlx 僵尸 pid，运行时变更**需用户当次授权**；实测空闲 135 MiB / swap 4.6 G）。
+- **本批次未做**：未开 bet、未写台账 done、未新增 ADR；**未动 `~/Documents` 任何内容**（探针只读）；
+  未改 `~/Workspace` 的 43 条 dirty；未动 PVE 防火墙 / MBP NAT / WISP；未处置 14 TB 的 `Getea` NTFS；
+  未卸载模型、未清 pid、未改网关或 key；未充值、未重跑 `install.sh`；未删备份、未轮换密钥。
+
 ## 2026-10-22（21:15 CST · 全景迭代与优化方案 v2 落位：四份只读勘查 → 十症状）
 
 - **方案已落位**：`docs/2026-10-22-GLOBAL-ITERATION-PLAN.md`（v1 32,586 B → **v2 62,103 B**）。
