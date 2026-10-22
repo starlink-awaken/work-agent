@@ -118,6 +118,8 @@
 | `~/.kems-pilot/` | mini | 是 | kems 蒸馏链的**数据面**（`domains/<域>/instances.yaml` ＋ `evidence/`）；**只在 mini 上存在**（MBP 无此目录），且**无调度**（crontab 35 条里 0 条跑它） |
 | `/etc/machine-id` | bot | 否 | 逐机身份的**地面真值**；bot 派工端探针 `--probe-ssh` 只读它（**默认关** —— bot 的登录通道当前是断的） |
 | `~/.config/omlxc/config.toml` | MBP | 否 | omlxc 守护进程的**路由表**（模型→落点→后端）；**只在 MBP 上**（mini 没有 omlxc），是模型层「声明的表」 |
+| `~/.claude.json` | 双机 | 是 | MCP 注册清单（**kos / gbrain / cockpit / funes** 四个记忆入口的声明处）；**读数必须按机器取** —— 两台的 `mcpServers.kos.env.KOS_HOME` 指向的索引**一份存在一份不存在** |
+| `~/.kos` | 双机 | 是 | KOS 索引的**包默认 home**（`kos-index.sqlite`）；⚠ **同一个路径在两台机器上是两个世界** —— **mini 73 KB 空壳（连 `documents` 表都没有 ⇒ 0 篇）**，**MBP 213 MB / 13,588 篇** |
 <!-- contract-table:end -->
 
 ## 常用命令
@@ -143,7 +145,14 @@
   - ⚠ **它证明的是「有没有被证明过」，不是「每次调用都是 live」的比例** —— 观测文件按 `MOS_SEAM_MIN_INTERVAL` 限流，**per-call 比例它给不出来**
   - `--omostation-dir` / `--seam` / `--freshness-days` 可注入路径（**CI 与本机读数必须一致**）
   - `--fail-on-unit-exposure` 时检出单位域暴露即退出码 2（CI 用）
-  - **登记**（可机检）：合同测试 **62 项** · 退出码 2 · **变异 25/25 全被抓住**
+  - `python3 scripts/memory_layer_probe.py --mode fuel` —— §4.3 的**第四个读数**：**记忆链的「两端交集」** —— 摄入根声明可检索的资料 ⇒ **索引里已索引了多少文档**
+    - ⚠ **判据在文档层，不在实体层**：文档被索引进去没有，看的是 **`documents` 表**（＋ 它的 FTS 影子表）；**`kos_entity_docs`（实体↔文档交叉表）在三处索引上全是 0 行 —— 它从未被写过，拿它当判据会把「有索引」误报成「没索引」**
+    - ⚠ **索引有三处声明**，**只查第一处会漏掉唯一能用的那一处**，也会把「读不到」误报成「没有内容」：`KOS_MCP`（`~/.claude.json` 的 `KOS_HOME`）· `KOS_DEFAULT`（包默认 `~/.kos`）· `L4_DECLARED`（`@驾驶舱/_control/kos-index.yaml` 的 `index.db_path`）
+    - **三态严格分开**：`UNRESOLVABLE`（一个索引都读不到 ⇒ 不可判）· `NO_INDEXED_DOCUMENTS`（读到了但 `documents` 0 行或表不存在）· `HAS_INDEXED_DOCUMENTS`
+    - 实测（**mini**）：`~/.kos` 是 **73 KB 空壳 —— 连 `documents` 表都没有 ⇒ 0 篇**；37 个实体 **100% 是 `bos://` 入口注册**；另两处索引**不存在**
+    - ⚠ **读数带 `measured_from`**（推广规则第十一版）：**同一路径在 MBP 上是 382 MB / 29,682 篇** —— **同一路径两个世界**
+    - ⚠ **只报告、不加退出码**（遵守「不再加门禁」）
+  - **登记**（可机检）：合同测试 **78 项** · 退出码 2 · **变异 48/48 全被抓住**
 - Agent Cell / W1 验收线读数只读探针（**不写文件、不调用 verifier**）：
   - `python3 scripts/agent_cell_probe.py --mode all` —— 那几条读数到底是「**真的是 0**」还是「**读不到**」，＋ 读数产物新鲜度（`generated_at`），＋ 写方/读方路径与 verifier 的接线状态
   - `python3 scripts/agent_cell_probe.py --mode liveness` —— **「真在跑的 agent cell」到底是几个**：判据只看**写方**（由 `projects/omo/src/omo/resident/cell_state.py` 的 `ROOT=parents[N]` 推导，即 `projects/omo/.omo/state/agent-cell`）的 `cell_states.json` 并**剔掉冒烟**；**读方那个 cell 是 `agent-cell-smoke-*` 冒烟产物 —— 看着有东西、实际是 0**；**写方文件不存在 ⇒ 不可判，空对象 ⇒ 真 0**（两者严格分开）；另对账写方旁证（`memory-network/published.jsonl`）与主账是否一致
