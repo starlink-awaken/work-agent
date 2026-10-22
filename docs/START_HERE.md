@@ -30,8 +30,11 @@
     **随身 WiFi 到货后先跑 `bash scripts/wisp-preflight.sh`（只读，一次列清全部前置与阻断项），切换后跑 `bash scripts/wisp-verify.sh` 确认出口真的收口。**
     §2.1 说明 `101.fw` 的 `policy_out: DROP` 是切换的硬前置：出向被封时换网关也没用。
 
-15. [记忆组件普查台账](MEMORY-INVENTORY.md)与[密钥暴露面扫描器](../scripts/memory_secret_scan.py)：本机 14 套真记忆层的事实基线，
-    以及两档密钥闸（Tier1 已登记指纹阻断 / Tier2 未登记形态报告）。
+15. [记忆组件普查台账](MEMORY-INVENTORY.md)、[记忆层只读探针](../scripts/memory_layer_probe.py)与[密钥暴露面扫描器](../scripts/memory_secret_scan.py)：
+    记忆层的结构基线、摄入边界读数，以及两档密钥闸（Tier1 已登记指纹阻断 / Tier2 未登记形态报告）。
+    **⚠️ 台账的体量数字不是 mini 的** —— 采样机未标注导致的引用错误已于 2026-10-22 在台账 §9 订正；
+    用 `python3 scripts/memory_layer_probe.py --mode inventory` 复核本机实况，`--mode ingest` 看单位域/家庭域
+    是否落在个人检索层覆盖范围内。
     **§8 记录 2026-10-22 的复核结论与四个「静默零」：全机 Tier1 约 1,933 处
     （活体 agent 会话与配置面 1,060 处 + 脱敏前副本 873 处）。**
     处置记录见 [施工总账](../tasks/PROGRESS.md)「记忆体系密钥暴露面」段。

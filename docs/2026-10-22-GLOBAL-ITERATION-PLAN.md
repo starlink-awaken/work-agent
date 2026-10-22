@@ -262,6 +262,25 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 
 ## 5. 三个波次
 
+### 5.0 执行进度（2026-10-22 起）
+
+> 本方案仍是**提案**：§2 四项拍板是工作假设、§3.1 第 6 条待点头、§6 的 bet 尚未开。
+> 下表只登记**已经落地**的波次项，不改提案框架。
+
+| 波次项 | 状态 | 证据 |
+|---|---|---|
+| **W0-6** 记忆台账跨机标注 ＋ 知识摄入边界只读探针 | **已完成** | `scripts/memory_layer_probe.py`（只读，两个模式）＋ `tests/test_memory_layer_probe.py`（32 项合同测试，**已接 CI**）＋ `docs/MEMORY-INVENTORY.md` §9 订正采样主机 |
+| W0-1 / W0-2 / W0-3 / W0-4 / W0-8 | 未开始 | 零批准、可自主推进，待排期 |
+| **W0-5** Panorama 读数修复 | **阻塞** | 需与另一条会话协调 `~/Workspace`（43 条 dirty），等用户给窗口 |
+| **W0-7** mini 内存止血 ＋ omlx 僵尸 pid | **阻塞** | 运行时变更，**需用户当次授权**（实测空闲 135 MiB / swap 4.6 G） |
+
+**W0-6 的两个产出（只读，零批准）**：
+① 台账采样主机已订正 —— 探针实测：台账声明 66 条路径，mini 存在 35 条；**按条数命中率 56% 会骗人，
+按体量算声明 41.6 GiB vs 实测 5.3 GiB ＝ 12.7%**；探针据此给出「本台账描述的不是本机」判定。
+② 摄入边界已量化 —— `KOS_L4_ROOT` 与 cockpit `L4_DOCUMENTS_ROOT` 双双覆盖 `~/Documents`，
+其中**单位域 `work-docs` 19.1 GiB / 19,679 文件**与**家庭域 `family` 8.3 GiB / 3,536 文件**
+落在个人检索层覆盖范围内（嵌套子域已去重，不重复计数）。
+
 ### W0 · 止血（1 周 · 除 W0-7 外零风险零批准 · 单仓内可闭环）
 
 > 目标：**让文档不再说谎、让门禁重新有效、让通道数开始下降、让这台机器不再濒临换页**。除 W0-7 外全部 Agent 可自主完成。
@@ -423,6 +442,8 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 算力侧 —— mini 23 G 已用 / 空闲 **135 MiB** / swap **4.6 G**、swapouts 795,869；mini oMLX 声明 33 条、8081–8194 仅 `:8090` 在听、18 个残留 pid（`mistral-medium-128b.pid`=71719 已属 `codex app-server-daemon`）；Studio oMLX 43 模型目录 **RSS 94 MB**、63 G/64 G 已用、load 0.87；MBP load 11.97；bot ×5 合计 20 核/80 GiB **load 0.00–0.16**、bot-02/03/04 空载 73–75 °C；VM101/102 `/health` 200、mem 400/365 MB；云 8/9 可达且近零负载、gcp 仍 CONNECT_TIMEOUT；**aetherforge 双实例共用同一 `AETHERFORGE_API_KEY` 且 `OMLX_MODE` 不同、magpie 三实例且 mini→Studio 嵌套**；bot 端 `lb-task/0.1` 扩展与 `data_class` 守卫**已部署但零工单**（`/opt/lb-worker/` 只有 `app.py`）；**mini 直连 `192.168.77.0/24` 全失败、MBP 经 en8 全通**；mini 磁盘 81%（含 26 GB webdav 备份在内置盘）、MBP 86%、Lex 冷备与源同机；14 TB `sda2` 为 12.7 T NTFS 未挂载不在 fstab、第二张未到货；PBS `bot-05-pbs` 有存储无作业；`~/.local/state` **在 MBP 实测 8.5 G、mini 仅 272 K**；`assets.json` 23 条中 5 台 bot 不在表内、8 条 specs 空、**全表 control/billing/backup = UNKNOWN**、TTL 全表过期；PVE API Token 已 401 失效；`daily-jobs` FAILED_TASKS=2、`monitor` exit 1。
 
 **待核**（本方案不依赖，但会影响数字）：omo 22 处 WIP 是否通过测试；`~/Workspace` 43 条 dirty 的逐条归属；`com.local.work-agent.studio-pull-backup` 指向的 release `be0d7cac5278` 是否为最新；`docs/ROADMAP.md:10` 记的 Studio release `ededb1300e66` 与实装的关系；`home-agent/plan/` 声称的 13 项离线自检未执行；云端 9+ 台 VPS 的身份与计费归属；**MBP 侧 funes 8.8 GB / orca 1.46 GB / gbrain pglite / kilo 20 GB / mimocode 1.2 GB 的现状（台账数字来自那里，本轮未在 MBP 逐项复测）**；NAS 容量与备份现状（HTTP 451 不可读）；`@学习进化/_storage` 22 万文件未抽样内容；`aetherforge` 路由表 200 条与 `capability-providers.yaml` 的逐条对应关系；LM-Link mesh 的 79 模型在三机间的真实归属。
+
+**W0-6 落地后的新增读数**（2026-10-22，探针实测）：台账声明 66 条路径 / mini 存在 35 条 / 缺失 27 条；声明体量合计 **41.6 GiB** vs 本机实测 **5.3 GiB**（**12.7%**）→ 「本台账描述的不是本机」判定成立；`KOS_L4_ROOT` 与 cockpit `L4_DOCUMENTS_ROOT` 双双覆盖 `~/Documents`，其中单位域 **19.1 GiB / 19,679 文件**、家庭域 **8.3 GiB / 3,536 文件**落在个人检索层覆盖范围内（嵌套子域已去重）。
 
 **本方案本身是提案**：§2 四项是超时自动采纳的工作假设；§3.1 第 6 条不变量**待你点头**；§6 的 5 个 bet **尚未开**；§5 的波次**尚未排期**；W0-7 **尚未执行**。
 
