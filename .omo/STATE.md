@@ -1,5 +1,13 @@
 # 本轮状态
 
+## 2026-10-22（08:12 CST · 本地 main 分叉收敛 + GOAL-04 只读复核）
+
+- 本地 main 遗留的 `561cac9` 与 `4d388a9` 已基于 `origin/main` 收敛为 [PR #15](https://github.com/starlink-awaken/work-agent/pull/15) 并 squash 合入 main（`405cd81`）。冲突按已合入的 origin/main 版本收敛，避免回退后续审计与运维记录。
+- **preseed 种子保持本地工件，不入 Git**：`.gitignore` 规则与 `project_check` 均要求 `preseed/*.seed` local-only。两个种子文件已从原提交对象恢复到本地并保持 `600` 权限；未跟踪、未提交。
+- 验证：`python3 scripts/project_check.py` 全绿（61 candidate tasks）；四个单测套件实跑通过——egress 61 passed + 73 subtests、studio maintenance 28 passed、ops engine 38 passed + 1 skipped、studio native benchmark 10 passed + 6 skipped + 9 subtests。CI `Project checks` 通过。
+- **GOAL-04 权威工作区只读复核（2026-10-22 08:05 CST）**：本机 `~/Workspace` HEAD 仍为 `4602ddb9…`、43 条 dirty、无 index 锁；全 Git 引用（含 origin/main、stash、tags）中仍未找到 accepted Parser Spec 文件名。与 `docs/V34_WORKSPACE_INTEGRATION.md` 记录的写入阻塞一致，未复现新的解锁条件。
+- 按既有治理边界：不对权威 Workspace 执行 sync/reset/选择性复制 Spec 来强行解锁；本轮未改写其任何状态，也未启动 Broker claim。GOAL-04 仍为 DRAFT/未实施，等待 owner 收尾 WIP 与 integration 维护者核定整仓同步窗口。
+
 ## 2026-10-21（16:50 CST · 四 Track 基建候选 + 温度采集候选离线审查）
 
 - 上一会话遗留两批未跟踪候选已逐件审查、修复、离线验证：lb-worker 服务与合规测试（实跑 6/6 OK）、
