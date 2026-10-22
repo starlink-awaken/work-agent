@@ -2,6 +2,29 @@
 
 本仓负责本地舰队的运维脚本、声明式节点配置、资料索引与实施筹备。正式 OMO、AetherForge、omlxc 实现位于既有 Workspace 项目，正式任务状态仍由其 Broker 管理。
 
+> ## ⚠️ 本文描述的是哪台机器（先读这一段）
+>
+> **本仓脚本的原始运行环境是 MBP（MacBook Pro）。当前宿主常常是 Mac mini —— 两者状态不同，照本文操作前必须先确认自己在哪台机器上。**
+>
+> | 契约 | mini（本仓当前宿主） | MBP（脚本原始运行环境） |
+> |---|---|---|
+> | `com.localbrain.*` LaunchAgent（5 个） | ❌ 未安装 | ✅ 已安装 |
+> | `um870` SSH 别名 + `~/.ssh/id_ed25519_um870` 私钥 | ❌ 没有 | ✅ 有 |
+> | `~/.localbrain-bot-expected-offline` / `~/.localbrain-last-restore` | ❌ 没有 | ✅ 有 |
+> | `~/Results/localbrain/`（逐任务 JSON 回执） | ❌ 没有 | ✅ 有 |
+> | `/tmp/localbrain-*.log`（LaunchAgent 日志） | ❌ 没有 | ✅ 有 |
+> | 已安装 LaunchAgent 总数 | **38**（9 个 `com.local.*`） | 87 |
+> | crontab 条目 | **35**（25 条指向 omostation Workspace，5 条指向 local-ops） | — |
+>
+> **不要把 mini 当成 MBP 操作。** 逐条登记见下方 `## 运行契约登记`；**查本机运行态用命令，不要读本文的快照**（快照必腐，命令不会）：
+>
+> ```bash
+> bash scripts/mini_inventory.sh          # 硬件 / 磁盘 / SSH / LaunchAgent / cron / 契约标记 一次列清
+> ```
+>
+> **单位实验网（192.168.77.0/24）mini 无路径**（ping 与 22 均不通）；**任何单位网操作必须经 MBP 中转**。
+> 这不是配置问题，是网络隔离。
+
 ## 开始工作
 
 1. 先读 `docs/START_HERE.md`；查当前主机、分支和 `git status --short`。
@@ -26,27 +49,73 @@
 
 ## 环境拓扑（改脚本前先确认目标机器）
 
+**下表是单位实验网（`192.168.77.0/24`）的拓扑，mini 到不了这个网段 —— 经 MBP 中转。**
+
 | 角色 | 地址 | 说明 |
 |---|---|---|
-| PVE 宿主 exec-host-01 | 192.168.77.10 | Web UI `:8006`，API `/api2/json` |
-| vm-code-01（worker 101） | 192.168.77.11 | worker `:8080`，跑 python 任务 |
-| vm-browser-01（worker 102） | 192.168.77.12 | worker `:8080`，跑 node/playwright 任务 |
-| bot-01/02/03 裸机 | 192.168.77.21/22/23 | 轻量执行池（SSH 探活） |
-| MBP | 192.168.77.2 | 调度雏形 + 临时 NAT 出口（**重启即失效**） |
+| PVE 宿主 exec-host-01 | 192.168.77.10 | Web UI `:8006`，API `/api2/json`；`sda2` 12.7T NTFS 未挂载，第二张 14TB 未到货 |
+| vm-code-01（worker 101） | 192.168.77.11 | worker `:8080`，跑 python 任务；`lb-task/0.1` 标准实现，`/health` 200 |
+| vm-browser-01（worker 102） | 192.168.77.12 | worker `:8080`，跑 node/playwright 任务；同上 |
+| **bot-01 ~ bot-05**（5 台） | 192.168.77.**21–25** | 轻量执行池 4 核/16 GB。**`lb-task/0.1` 扩展已部署（含 `data_class` 硬拒），监听 `:8080`，但零工单 —— 没有派工器**。bot-05 兼 Proxmox Backup Server 宿主 |
+| MBP | 192.168.77.2 | 调度雏形 + 临时 NAT 出口（**重启即失效**）；**唯一能到达单位网的机器** |
+
+> **权威清单在 `scripts/ops_engine/config/ops_config.json`**（`nodes` 3 项 + `bots_fleet` 5 项，单位域只读采集清单，已获单位域授权）。
+> 它与 `config/assets.json`（家庭域 + 云端资产登记）**是两个域的两张表，不得合并** —— 见 `docs/DOC-LAYERS.md` §4.1/§4.4。
 
 ## Setup commands
 
-仓库无依赖清单（无 `package.json` / `pyproject.toml`），无需安装。运行前提：
+仓库无依赖清单（无 `package.json` / `pyproject.toml`），无需安装。运行前提分两段，**别混用**：
 
-- SSH 密钥：`~/.ssh/id_ed25519_um870`（仅存 MBP，勿提交）；`~/.ssh/config` 别名 `um870`
-- 凭据：`.secrets/`（已 gitignore，`chmod 600`），格式 `<名称>=<值>` 单行，脚本用 `cut -d= -f2` 取值
-  - `pve-token`（`agent@pve!localbrain`）/ `worker-token-101` / `worker-token-102` / `bot-passwords.txt`
+### MBP 原址（脚本的原始运行环境）
+
+- SSH 密钥：`~/.ssh/id_ed25519_um870`（**仅存 MBP**，勿提交）；`~/.ssh/config` 别名 `um870` → `192.168.77.10`（**仅 MBP 有此别名**）
+- 凭据：`.secrets/`（已 gitignore，`chmod 600`）
+  - `pve-token`（`agent@pve!localbrain`）/ `worker-token-101` / `worker-token-102`：单行 `<名称>=<值>`，脚本用 `cut -d= -f2` 取值
+  - `bot-passwords.txt`：**在 MBP 上**（mini 没有这个文件），格式与上面三个**不同** —— 是 `<名称> <密码>` **空格分隔**（不是 `=`）。实测 6 行：**5 行 `bot-XX <密码>`**（2 字段）＋ **1 行 7 字段的表头行（没有 `#` 注释前缀，读的时候别当注释跳过）**
 - 定时任务：LaunchAgent plist 装在 `~/Library/LaunchAgents/`（**不在仓库内**）
   - `com.localbrain.daily-jobs.plist` 08:00 → `scripts/daily_jobs.sh`
   - `com.localbrain.backup-sync.plist` 09:00 → `scripts/sync-backups.sh`
   - `com.localbrain.monitor.plist` 09:30 → `scripts/um870_monitor.sh`
+  - `com.localbrain.ops-engine.plist` → `scripts/ops_engine/`（5 分钟一周期只读观测）
   - `com.localbrain.preseed-http.plist` 预置文件 HTTP 服务（8088，开机自启）
-- 加载/重载：`launchctl load -w ~/Library/LaunchAgents/com.localbrain.<name>.plist`；日志在 `/tmp/localbrain-*.log`
+- 加载/重载：`launchctl load -w ~/Library/LaunchAgents/com.localbrain.<name>.plist`；日志在 `/tmp/localbrain-*.log`（**MBP 才有**）
+
+### 本机（Mac mini）实际状态
+
+- **没有** `com.localbrain.*` LaunchAgent、没有 `um870` 别名、没有 `id_ed25519_um870`、没有 `~/.localbrain-*` 标记文件、没有 `~/Results/localbrain/`
+- `.secrets/` 只有 3 个文件：`pve-token` / `worker-token-101` / `worker-token-102`（`bot-passwords.txt` 不在此机）
+- 已安装的 9 个 `com.local.*` LaunchAgent：`decision-svc` / `disk-keepalive` / `dotfiles-drift` / `hot-tier-resilience` / `hot-tier-resilience-daily` / `magpie-backup-prune` / `magpie-webdav` / `tc-doctor` / `work-agent.studio-pull-backup`
+- 本机调度是 **crontab 5 条 local-ops 任务**（`observer-daily` / `todo-sync` / `magpie-key-watch` / `test-all` / `magpie-quota-patrol`），**由 omostation `scheduler-compile.py` 生成**；另有 25 条指向 `~/Workspace`
+- 可连 SSH 别名：`mbp` / `studio` / `y7000p`；`embp2014` 当前不可达
+- **查实时状态用 `bash scripts/mini_inventory.sh`**，别用本文的快照
+
+## 运行契约登记（本文提到的每个路径都有主机归属）
+
+> **本文不再散落「路径即契约」的写法**：凡是路径型 token，必须在下表登记**主机归属**与**本机是否存在**。
+> `tests/test_agents_md_contracts.py` 会校验：① 本文里出现的每个路径型 token 都在表内；② 标「本机存在＝是」的行在本机确实存在。
+> **新增路径时先加表，再写正文** —— 这条规则是防止「文档说谎」复发的闸。
+
+<!-- contract-table:start -->
+| 路径 | 主机 | 本机存在 | 说明 |
+|---|---|---|---|
+| `~/.ssh/config` | 双机 | 是 | SSH 别名清单；`um870` 别名**只在 MBP** |
+| `~/.ssh/id_ed25519_um870` | MBP | 否 | 单位实验网 SSH 私钥，仅存 MBP，勿提交 |
+| `~/.localbrain-bot-expected-offline` | MBP | 否 | 有意关机 bot 名单，掉线不告警 |
+| `~/.localbrain-last-restore` | MBP | 否 | 最近一次 ISO 还原演练日期 |
+| `~/Library/LaunchAgents/` | 双机 | 是 | LaunchAgent plist 安装目录（不在仓库内） |
+| `~/Results/localbrain/` | MBP | 否 | 逐任务 JSON 回执落盘位置 |
+| `/tmp/localbrain-*.log` | MBP | 否 | MBP 上 LaunchAgent 的日志 |
+| `/etc/pve/firewall/*.fw` | UM870 | 否 | PVE 防火墙；改前必须先 `scripts/security/pve-fw-backup.sh` |
+| `/etc/network/interfaces` | 目标机 | 否 | 危险动作清单里的示例路径，改它需单独批准 |
+| `$HOME/Project/work-agent` | 双机 | 是 | 脚本路径基准 |
+| `~/Workspace` | 双机 | 是 | omostation 大脑仓；crontab 25 条指向它 |
+| `~/.local/log/` | 双机 | 是 | local-ops cron 日志目录 |
+| `~/.local/bin/` | 双机 | 是 | 本机可执行入口（`clash-*.sh` 等） |
+| `~/.config/l4-kernel/` | MBP | 否 | Documents 域清单的投影之一（真源在 `@公共/_control/`）；**只在 MBP 上**，mini 没有 |
+| `~/Documents` | 双机 | 是 | 知识库根；`KOS_L4_ROOT` 与 cockpit `L4_DOCUMENTS_ROOT` 默认都指向它 |
+| `/usr/bin/python3` | 双机 | 是 | macOS 系统解释器（3.9.6）；脚本用系统 Python 是为绕开本地网络隐私的代码签名归属 |
+| `~/.localbrain-*` | MBP | 否 | `~/.localbrain-bot-expected-offline` 与 `~/.localbrain-last-restore` 的通配写法 |
+<!-- contract-table:end -->
 
 ## 常用命令
 
@@ -59,6 +128,8 @@
 - 建 VM（**改 PVE，需批准**）：`scripts/new-vm.sh <vmid> <name> <cores> <mem_mb> <disk_gb> <ip_last_octet>`
 - bot 节点初始化（目标机上执行）：`scripts/bot-init.sh <bot名> [--pubkey <文件>] [--fresh-identity]`
 - macOS mini 只读盘点：`scripts/mini_inventory.sh`
+  - 输出硬件 / 磁盘 / SSH 别名 / **已装 LaunchAgent 清单** / **crontab 清单** / `~/.localbrain-*` 契约标记的存在性
+  - **查运行态用这条命令，不要读本文的快照** —— 快照必腐
 - 记忆层只读探针（**不写文件、不碰记忆面**）：
   - `python3 scripts/memory_layer_probe.py --mode inventory` —— 台账声明的每条路径在本机是否存在、实测体量
   - `python3 scripts/memory_layer_probe.py --mode ingest` —— 谁在读 `~/Documents`、覆盖了哪些 `@域`、单位域/家庭域暴露体量
@@ -91,7 +162,7 @@
 - **解释器版本**：CI 的 `Project checks` 用 Python 3.13 跑 `tests/test_studio_native_benchmark.py`；该套件依赖 `asyncio.timeout`（3.11+），在 macOS 默认的 `/usr/bin/python3`（3.9.6）下会**整体跳过并给出原因**，不产生失败结论。其余套件 3.9 可跑；要覆盖该套件请用 `python3.13 -B -m unittest discover -s tests -p test_studio_native_benchmark.py`。`ops/studio/` 的脚本在 3.9 与 3.11+ 均可运行。
 
 - 改 shell 脚本先过语法检查：`bash -n scripts/<name>.sh`（本机未装 shellcheck，装了可加 `shellcheck scripts/*.sh`）
-- 端到端闭环看 `scripts/daily_jobs.sh` 末行 `DONE`，逐任务结果在 `~/Results/localbrain/<date>/*.json`
+- 端到端闭环看 `scripts/daily_jobs.sh` 末行 `DONE`，逐任务结果在 `~/Results/localbrain/<date>/*.json`（**MBP 原址**，mini 无此目录）
 - 运维实施改动把**实际命令输出**登记进 `tasks/PROGRESS.md`（每行带证据）；涉及冻结交接包的变更再同步其 `docs/07-CHANGE-LOG.md`。仅筹备与合流检查记录范围、时间与未跑项，不改写历史现场回执。
 - **改了交接包内任何文件后必须重生成 `local-brain-agent-handoff-v4/SHA256SUMS.txt`**，否则完整性校验必然漂移（重生成命令见 `docs/DOC-LAYERS.md` §3）
 - 报告事实须标注来源：`[已验证]`（真实读数）/ `[用户陈述]` / `[设计]` / `[待核实]`

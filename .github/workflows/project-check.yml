@@ -34,6 +34,10 @@ jobs:
         run: python3 -B -m unittest discover -s tests -p test_secret_rotation_checklist.py -v
       - name: Validate memory layer probe contracts (read-only, no host access)
         run: python3 -B -m unittest discover -s tests -p test_memory_layer_probe.py -v
+      - name: Validate AGENTS.md runtime contract registry
+        run: python3 -B -m unittest discover -s tests -p test_agents_md_contracts.py -v
+      - name: Validate asset registry against its own invariants
+        run: python3 scripts/fleet_observe.py
       - uses: actions/setup-python@f677139bbe7f9c59b41e40162b753c062f5d49a3
         with:
           python-version: '3.13'

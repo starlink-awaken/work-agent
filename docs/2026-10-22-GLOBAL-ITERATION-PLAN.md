@@ -119,7 +119,7 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 
 | 事实 | 现状（副本数 / 分裂面） | 收口后 | 动作 |
 |---|---|---|---|
-| 资产与可达性 | `assets.json`（23 条，8 条 specs 空、7 条 `observed_at` 为 null、**全表超过 24 h TTL**）＋ `ROADMAP.md`（实测）＋ `ops_config.json`（采集清单）＋ home-agent `reports/`；**5 台 bot 完全不在表内**（表内 `intel-mini-01..05` 是另一批 home 域候选设备） | **注册表 = 声明态**（`assets.json` 补 `observed_at`/specs/`control`/`billing`/`backup`）；**ROADMAP 只写完成度**；采集清单保持独立 | 补登记 + 修引用方向（`assets.json` 现在把权威指回 ROADMAP，形成循环引用） |
+| 资产与可达性 | `assets.json`（23 条，8 条 specs 空、7 条 `observed_at` 为 null、**全表超过 24 h TTL**）＋ `ROADMAP.md`（实测）＋ `ops_config.json`（采集清单）＋ home-agent `reports/`；**5 台 bot 已登记在 `ops_config.json` 的 `bots_fleet`（单位域只读采集清单）** —— 不是缺失；而 `assets.json` 的 `intel-mini-01..05` 是**家庭域待接入候选**，与 bot 池是否同一批设备**未确认** | **注册表 = 声明态**（`assets.json` 补 `observed_at`/specs）；**ROADMAP 只写完成度 + 引用注册表**（不再重复登记规格）；采集清单保持独立 | 补观测值 + 修引用方向（`assets.json` 曾把权威指回 ROADMAP，形成循环引用） |
 | 端口 | `ports.json`（12）＋ `port-registry.yaml`（omostation 域内）＋ `services.yaml`（local-ops） | **不合并**；但 work-agent 的 `ports.json` 须补**重叠项消歧列**（8088/8000/9290/9222/4000 三处重叠） | 消歧表落地即可 |
 | 密钥 | `registry.yaml`（唯一权威）＋ 固化进 Markdown 的轮换清单（会静默过期）＋ dotfiles 明文 ＋ **`.secrets/bot-passwords.txt` 明文 5 台 bot 密码** ＋ **`AETHERFORGE_API_KEY` 双机共用且明文在 `magpie/providers.json`** ＋ **PVE API Token 已 401 失效** | **登记表唯一可写**；轮换清单**每次动态重算**（已有 `scripts/secret_rotation_checklist.py`），Markdown 只作快照并标注生成时间 | 快照加 `generated_at` ＋ 指纹校验；dotfiles/双机共用 key/PVE token 并入统一轮换清单 |
 | **模型网关与端点**（v2 新增） | aetherforge **×2**（mini + MBP，**同一把 key**，`OMLX_MODE` 分别 `legacy`/`shadow`）＋ magpie **×3**（mini/MBP/Studio `:3425`，且 mini 的 `studio-m5max` 指向 Studio 的 `:3425` ⇒ 嵌套两层）＋ oMLX **×3**（mini 全死）＋ LM Studio **×4** | **一个网关宿主 + 一把一机一 key**；magpie 单层（去掉 mini→Studio 嵌套）；oMLX 只保留活着的那套 | 定唯一网关宿主；**换 key**；解嵌套；清僵尸 pid |
@@ -269,8 +269,10 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 
 | 波次项 | 状态 | 证据 |
 |---|---|---|
-| **W0-6** 记忆台账跨机标注 ＋ 知识摄入边界只读探针 | **已完成** | `scripts/memory_layer_probe.py`（只读，两个模式）＋ `tests/test_memory_layer_probe.py`（32 项合同测试，**已接 CI**）＋ `docs/MEMORY-INVENTORY.md` §9 订正采样主机 |
-| W0-1 / W0-2 / W0-3 / W0-4 / W0-8 | 未开始 | 零批准、可自主推进，待排期 |
+| **W0-1** `AGENTS.md` 幽灵运行契约 | **已完成** | 新增「本文描述的是哪台机器」双机对照表 ＋ `## 运行契约登记` 表（18 条，逐条带主机归属）＋ `scripts/mini_inventory.sh` 扩展（输出 LaunchAgent / cron / 契约标记 / SSH 可达性）＋ `tests/test_agents_md_contracts.py`（10 项合同测试，**已接 CI**，5 个变异全部被抓） |
+| **W0-2** 资产注册表对账 + 引用方向修正 | **已完成**（按 §5.1 订正后执行） | `config/assets.json`：`y7000p` / `nas` 补实测规格与 `reachability`、`intel-mini-01..05` 去掉循环引用；`docs/ROADMAP.md` 的 NAS 与 Bot 池两行改为引用注册表；`python3 scripts/fleet_observe.py` → `REGISTRY_OK: 23 assets` |
+| **W0-6** 记忆台账跨机标注 ＋ 知识摄入边界只读探针 | **已完成** | `scripts/memory_layer_probe.py`（只读，两个模式）＋ `tests/test_memory_layer_probe.py`（35 项合同测试，**已接 CI**）＋ `docs/MEMORY-INVENTORY.md` §9 订正采样主机 |
+| W0-3 / W0-4 / W0-8 | 未开始 | 零批准、可自主推进，待排期（W0-3/W0-4 在 local-ops 仓；W0-8 是每日闭环的 fx / weather 两个失败任务） |
 | **W0-5** Panorama 读数修复 | **阻塞** | 需与另一条会话协调 `~/Workspace`（43 条 dirty），等用户给窗口 |
 | **W0-7** mini 内存止血 ＋ omlx 僵尸 pid | **阻塞** | 运行时变更，**需用户当次授权**（实测空闲 135 MiB / swap 4.6 G） |
 
@@ -282,14 +284,26 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 其中**单位域 `work-docs` 19.1 GiB / 19,679 文件**与**家庭域 `family` 8.3 GiB / 3,536 文件**
 落在个人检索层覆盖范围内（嵌套子域已去重，不重复计数）。
 
+### 5.1 W0-2 的订正（2026-10-22 执行时发现方案本身写错三处）
+
+执行 W0-2 时读了 `scripts/fleet_observe.py` 的 `registry_errors()`，发现**本文 v2 的 W0-2 原始写法有三处会直接违反既有约束**。已订正后执行，此处留痕：
+
+| # | v2 原始写法 | 为什么不行 | 订正后 |
+|---|---|---|---|
+| 1 | 「补 **5 台 bot**（当前完全不在表内）」 | **bot 池已登记**在 `scripts/ops_engine/config/ops_config.json` 的 `bots_fleet`（单位域只读采集清单，已获单位域授权）；且 `registry_errors` 把资产 ID **硬编码为 23 个**，加 bot 会让校验直接报错；把它们塞进家庭域注册表还会违反 `DOC-LAYERS.md` §4.4「两域两张表不得合并」 | 不加 bot；改为让 `assets.json` 的 `intel-mini-01..05` 说清「与 bot 池是否同一批未确认」，并指向 `ops_config.json` |
+| 2 | 「把 `control`/`billing`/`backup` 三项从全 `UNKNOWN` 归口」 | `registry_errors` **强制**这三项必须为 `UNKNOWN`，直到单独核验 | 不动这三项（归口属另一次显式核验，不在本波次） |
+| 3 | 「补 NAS 实测值」 | 注册表**禁止出现 IPv4**（`registry_errors` 对整份 JSON 做正则扫描） | 填不含 IP 的规格（型号 / 服务端口 / 无 SSH / 容量不可读） |
+
+> **教训**：方案文档本身也会说谎。写下「该怎么做」之后，必须去读那段代码的**校验规则**，否则写出来的指令可能一执行就违反仓库既有裁决。**这正是「声明与执行的缝隙」在文档层的同一形状。**
+
 ### W0 · 止血（1 周 · 除 W0-7 外零风险零批准 · 单仓内可闭环）
 
 > 目标：**让文档不再说谎、让门禁重新有效、让通道数开始下降、让这台机器不再濒临换页**。除 W0-7 外全部 Agent 可自主完成。
 
 | # | 动作 | 归属 | 完成判据 |
 |---|---|---|---|
-| **W0-1** | 修 `work-agent/AGENTS.md` 的**幽灵运行契约**：4 个 `com.localbrain.*`、`/tmp/localbrain-*.log`、`um870` 别名、`~/Results/localbrain/` 整段标注为「历史环境（MBP 原址），本机未安装」，并新增「本机实际运行态」小节（9 个 `com.local.*` 归属表 + 5 条 cron + 38 个 launchd 的真实清单）；**同时修 `.secrets/bot-passwords.txt` 的格式声明**（实为「名称 空格 密码」，`AGENTS.md` 声明「名称=值」） | work-agent | 任何人照 AGENTS.md 操作不再指向不存在的路径；格式声明与实物一致 |
-| **W0-2** | 修**同仓自相矛盾**：`config/assets.json` 补 **5 台 bot（当前完全不在表内）**、NAS、y7000p（实测 SSH 正常但表里 `UNKNOWN`）的实测值（`observed_at`/`observed_specs`/`reachability`），把 `authority_path` 从循环引用改成真实证据源；`ROADMAP.md` 改为只写完成度 + 引用注册表；**顺带把 `control`/`billing`/`backup` 三项从全 `UNKNOWN` 归口到至少一台已知归属** | work-agent | `assets.json` 与 `ROADMAP.md` 对同一资产零矛盾；TTL 不再全表过期 |
+| **W0-1** | 修 `work-agent/AGENTS.md` 的**幽灵运行契约**：4 个 `com.localbrain.*`、`/tmp/localbrain-*.log`、`um870` 别名、`~/Results/localbrain/` 整段标注为「历史环境（MBP 原址），本机未安装」，并新增「本机实际运行态」小节（9 个 `com.local.*` 归属表 + 5 条 cron + 38 个 launchd 的真实清单）；**同时修 `.secrets/bot-passwords.txt` 的格式声明**（实为「名称 空格 密码」，`AGENTS.md` 声明「名称=值」）。**v2.1 实际执行时改为更耐腐的形式**：不再在正文写快照，而是落一份 `## 运行契约登记` 表（路径 → 主机归属 → 本机是否存在），正文每个路径 token 都必须登记，并由 `tests/test_agents_md_contracts.py` 校验 | work-agent | 任何人照 AGENTS.md 操作不再指向不存在的路径；格式声明与实物一致；**新增路径没进契约表 → CI 失败** |
+| **W0-2** | **资产注册表对账 + 引用方向修正**（**v2.1 订正后执行**，见 §5.1）：① `y7000p` 补实测规格（GPU / 显存 8188 MiB）与 `reachability=SSH_VERIFIED`；② `nas` 补实测规格（小米 NAS `minasc74188`、服务 80/443/5000/445、**无 SSH**）与 `reachability=HTTP_VERIFIED`，`authority_path` 从循环引用改为 `reports/HOME-INVENTORY-20261020.md`；③ `intel-mini-01..05` 的 `role` 明确「逐机身份未确认、与单位实验网 bot 池是否同一批未确认」，`authority_path` 改指 `scripts/ops_engine/config/ops_config.json`；④ `ROADMAP.md` 的 **NAS 与 Bot 池**两行改为**引用注册表**、不再重复登记规格 | work-agent | `python3 scripts/fleet_observe.py` 输出 `REGISTRY_OK: 23 assets`；`assets.json` 与 `ROADMAP.md` 对同一资产零矛盾；无循环引用 |
 | **W0-3** | **恢复 local-ops 门禁有效性**：7 个 `new_red` 全部登记进 `KNOWN_RED` 并写原因（README:27 已有机制未执行）；`test-all` cron 的解释器与 pytest 依赖对齐（与本仓 3.9/3.13 教训同源） | local-ops | `known_red ≥ 7` 且新红为 0；门禁红从「17 failures + 51 errors」变为 0 |
 | **W0-4** | **消解 local-ops 调度双轨**：在 `local-ops/README.md` 增「运行态事实表」——声明位置（launchd 12 个）vs 实际位置（crontab 5 条）双列，并登记 crontab 区块由 **omostation `scheduler-compile.py` 生成**这一事实 | local-ops | 任何人能一眼看出「哪条调度真的在跑、谁生成的」 |
 | **W0-5** | **Panorama 读数修复**：刷新 `runtime/dashboard/agent-brief.json`（停更一个月）并解决它与实时 `bet-ledger` 的 441/438 vs 544/534 矛盾；把「日历真实进度」列为独立读数（承 A1） | omostation（**需与另一条会话协调，只读复核先行**） | Agent Brief 新鲜度 < 24h；两处读数口径一致且互相注明 |
