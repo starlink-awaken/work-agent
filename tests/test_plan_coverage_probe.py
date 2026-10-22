@@ -660,5 +660,301 @@ class LayerConsistencyTests(Fixture):
         self.assertIn('layers_verdict', data['summary'])
 
 
+class ActionPageTests(Fixture):
+    """§9「行动页」一致性（§5.32）。
+
+    ⚠ §9 是**用户唯一会照着做的入口** —— 它漏一条待办，
+    用户就少看到一件事；而它**没有第二道保险**（没有第二页会提醒）。
+    """
+
+    PLAN = '2026-10-22-GLOBAL-ITERATION-PLAN.md'
+
+    # —— 夹具 ——
+
+    def _write_plan(self, heading='需要你现在就做的四件事',
+                    decl=None, items=None, angles=10, with_section9=True):
+        decl = decl if decl is not None else (
+            '> **2026-10-23 刷新**（依据 §0.1 的十个角度底片）。\n'
+            '> 逐条细节见 `tasks/USER-ACTIONS.md`（**#14 / #17**）。')
+        items = items if items is not None else [
+            '1. 甲\n', '2. 乙\n', '3. 丙\n', '4. 丁\n']
+        body = ['## 4. 十个角度\n\n']
+        for i in range(1, angles + 1):
+            body.append('### 4.%d 角度%d\n- `scripts/x_probe.py`\n\n'
+                        % (i, i))
+        body.append('## 5. 三个波次\n\n### 5.9 历史记录\n\n正文\n\n')
+        if with_section9:
+            body.append('## 9. %s\n\n%s\n%s\n'
+                        % (heading, decl, '\n'.join(items)))
+        body.append('## 10. 证据\n\n正文\n\n')
+        self.write('docs/2026-10-22-GLOBAL-ITERATION-PLAN.md', ''.join(body))
+
+    def _write_actions(self, entries):
+        """entries: [(编号, 已完成?, 方案产生?)]"""
+        lines = ['# 人工输入、运维待办与筹备边界\n\n']
+        for num, done, scoped in entries:
+            text = '- [%s] **%s. 标题**' % ('x' if done else ' ', num)
+            if scoped:
+                text += '（详见 `docs/%s` §5.9）' % self.PLAN
+            lines.append(text + '\n')
+        self.write('tasks/USER-ACTIONS.md', '\n'.join(lines))
+
+    def _base(self, entries=None, **kw):
+        """一套**自洽**的仓：AGENTS.md 有登记、§9 覆盖全部方案待办。"""
+        self.make_probe('x_probe')
+        self.make_agents('- 条目：\n  - `python3 scripts/x_probe.py` —— 说明\n')
+        self._write_actions(entries or [('14', False, True),
+                                        ('17', False, True)])
+        self._write_plan(**kw)
+
+    def page(self):
+        return self.audit()['action_page']
+
+    # —— ① 漏项 ——
+
+    def test_missing_plan_item_is_reported(self):
+        """方案产生且未完成的待办，§9 里到不了 ⇒ 漏项。"""
+        self._base()
+        self._write_plan(decl='> **刷新**（依据 §0.1 的十个角度底片）。\n'
+                              '> 逐条细节见 `tasks/USER-ACTIONS.md`（**#14**）。')
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(out['missing'], ['17'])
+
+    def test_all_plan_items_listed_is_consistent(self):
+        self._base()
+        out = self.page()
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+        self.assertEqual(out['missing'], [])
+        self.assertEqual(out['ghost'], [])
+
+    def test_legacy_pending_item_is_not_required(self):
+        """**不是方案产生的**待办不要求出现在 §9（那是老运维清单）。"""
+        self._base(entries=[('14', False, True),
+                            ('17', False, True),
+                            ('3', False, False),
+                            ('10', False, False)])
+        out = self.page()
+        self.assertEqual(out['missing'], [])
+        self.assertEqual(sorted(out['pending_other']), ['10', '3'])
+
+    def test_plan_scoped_criterion_follows_the_document(self):
+        """判据是「**正文引用了方案文档**」，**不是写死条目编号**。"""
+        self._base(entries=[('77', False, True), ('78', False, True)])
+        self._write_plan(decl='> **刷新**（依据 §0.1 的十个角度底片）。\n'
+                              '> 逐条细节见 `tasks/USER-ACTIONS.md`'
+                              '（**#77 / #78**）。')
+        out = self.page()
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+        self.assertEqual(out['missing'], [])
+
+    def test_item_order_does_not_matter(self):
+        """⚠ 条目编号在文件里**不保证有序**（实测 #35 排在 #34 前面）
+        ⇒ 一律按**集合**比，不按序。"""
+        self._base(entries=[('35', False, True), ('34', False, True)])
+        self._write_plan(decl='> **刷新**（依据 §0.1 的十个角度底片）。\n'
+                              '> 逐条细节见 `tasks/USER-ACTIONS.md`'
+                              '（**#34 / #35**）。')
+        self.assertEqual(self.page()['verdict'], 'CONSISTENT')
+
+    # —— ② 幽灵编号 ——
+
+    def test_ghost_id_is_reported(self):
+        """§9 引用了 USER-ACTIONS 里**不存在**的编号 ⇒ 幽灵。"""
+        self._base()
+        self._write_plan(decl='> **刷新**（依据 §0.1 的十个角度底片）。\n'
+                              '> 逐条细节见 `tasks/USER-ACTIONS.md`'
+                              '（**#14 / #17 / #99**）。')
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(out['ghost'], ['99'])
+
+    def test_bare_id_without_hash_is_understood(self):
+        """声明行里的**裸编号**（`9b` 没写 `#`）也要认。"""
+        self._base(entries=[('14', False, True), ('9b', False, False)])
+        self._write_plan(decl='> **刷新**（依据 §0.1 的十个角度底片）。\n'
+                              '> 逐条细节见 `tasks/USER-ACTIONS.md`'
+                              '（**#14 / 9b**）。')
+        out = self.page()
+        self.assertEqual(out['ghost'], [])
+        self.assertIn('9b', out['declared_ids'])
+
+    def test_dates_in_the_declaration_line_are_not_ids(self):
+        """声明行里的**日期**不能被当成条目编号（`2026-10-23`）。
+
+        ⚠ 日期**必须落在声明行上**才测得到 —— 裸编号只扫
+        「提到 `tasks/USER-ACTIONS.md` 的行」（第一版把日期放在别的行，
+        ⇒ 变异 A09 逃逸 ⇒ **盲区被照出来**）。
+        """
+        self._base()
+        self._write_plan(decl='> **2026-10-23 刷新**（依据 §0.1 的十个角度底片）。\n'
+                              '> 逐条细节见 `tasks/USER-ACTIONS.md`'
+                              '（**2026-10-23 刷新的 #14 / #17**）。')
+        out = self.page()
+        for bad in ('2026', '10', '23'):
+            self.assertNotIn(bad, out['declared_ids'])
+        self.assertEqual(out['ghost'], [])
+
+    def test_prose_numbers_are_not_mistaken_for_ids(self):
+        """§9 正文里的**散文数字**（「12 张 → 7 件事」「73–75 °C」）不是编号。"""
+        self._base()
+        self._write_plan(decl='> **刷新**（依据 §0.1 的十个角度底片）。\n'
+                              '> 逐条细节见 `tasks/USER-ACTIONS.md`'
+                              '（**#14 / #17**）。',
+                         items=['1. 口径是 12 张 → 7 件事，bot-02/03/04 空载 73–75 °C。\n',
+                                '2. 乙\n', '3. 丙\n', '4. 丁\n'])
+        out = self.page()
+        for bad in ('12', '7', '73', '75'):
+            self.assertNotIn(bad, out['declared_ids'])
+
+    # —— ③ 角度个数 ——
+
+    def test_angle_count_mismatch_is_reported(self):
+        """§9 声明的「N 角度」必须等于 §4 的实际角度数（**从标题推导**）。"""
+        self._base()
+        self._write_plan(decl='> **刷新**（依据 §0.1 的九个角度底片）。\n'
+                              '> 逐条细节见 `tasks/USER-ACTIONS.md`'
+                              '（**#14 / #17**）。')
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(len(out['angle_count_mismatched']), 1)
+        self.assertEqual(out['angle_count_mismatched'][0]['actual'], 10)
+
+    def test_angle_count_uses_the_actual_number_not_a_constant(self):
+        """角度数**从 §4 标题推导** —— §4 变几个就得写几个。"""
+        self._base()
+        self._write_plan(decl='> **刷新**（依据 §0.1 的八个角度底片）。\n'
+                              '> 逐条细节见 `tasks/USER-ACTIONS.md`'
+                              '（**#14 / #17**）。',
+                         angles=8)
+        out = self.page()
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+        self.assertEqual(out['angle_claims'][0]['actual'], 8)
+
+    def test_angle_claim_missing_is_drift(self):
+        """⚠ **声明缺失也判红** —— 删掉一句声明就能让检查空转
+        ⇒ 那是**静默的洞**（§5.22 的教训）。"""
+        self._base()
+        self._write_plan(decl='> **2026-10-23 刷新**。\n'
+                              '> 逐条细节见 `tasks/USER-ACTIONS.md`'
+                              '（**#14 / #17**）。')
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertTrue(out['angle_claim_missing'])
+
+    def test_prose_outside_the_declaration_block_is_not_scanned(self):
+        """⚠ **散文不参与核对** —— 只看刷新说明块（声明处）。"""
+        self._base()
+        self._write_plan(decl='> **2026-10-23 刷新**（依据 §0.1 的十个角度底片）。\n'
+                              '> 逐条细节见 `tasks/USER-ACTIONS.md`'
+                              '（**#14 / #17**）。',
+                         items=['1. 那时候方案里只有九个角度，后来才补上的。\n',
+                                '2. 乙\n', '3. 丙\n', '4. 丁\n'])
+        out = self.page()
+        self.assertEqual(out['angle_count_mismatched'], [])
+
+    # —— ④ 标题条数自洽 ——
+
+    def test_heading_count_mismatch_is_reported(self):
+        """§9 标题说「四件事」就必须真的列了四件。"""
+        self._base()
+        self._write_plan(items=['1. 甲\n', '2. 乙\n', '3. 丙\n'])
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(out['heading_count_claimed'], 4)
+        self.assertEqual(out['heading_count_actual'], 3)
+        self.assertTrue(out['heading_count_mismatched'])
+
+    def test_heading_count_missing_is_drift(self):
+        """标题不声明条数 ⇒ 无法核对 ⇒ 判红（不是「无漂移」）。"""
+        self._base()
+        self._write_plan(heading='需要你现在就做的事')
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertTrue(out['heading_count_missing'])
+
+    def test_heading_count_uses_chinese_numeral(self):
+        self._base()
+        self._write_plan(heading='需要你现在就做的三件事',
+                         items=['1. 甲\n', '2. 乙\n', '3. 丙\n'])
+        out = self.page()
+        self.assertEqual(out['heading_count_claimed'], 3)
+        self.assertFalse(out['heading_count_mismatched'])
+
+    # —— 「已完成仍在列」：只报告，不判红 ——
+
+    def test_done_item_listed_is_reported_but_not_drift(self):
+        """⚠ 用户每勾掉一个盒子就会让 CI 变红 ⇒ 那是**制造噪声**。
+        已完成仍在列是**陈旧**不是**说谎** ⇒ 只报告。"""
+        self._base(entries=[('14', False, True), ('17', True, True)])
+        out = self.page()
+        self.assertEqual(out['done_listed'], ['17'])
+        self.assertNotEqual(out['verdict'], 'DRIFTED')
+
+    def test_done_item_is_not_required_in_the_page(self):
+        """已完成的条目**不再要求**出现在 §9（它已经不需要你做了）。"""
+        self._base(entries=[('14', False, True), ('17', True, True)])
+        self._write_plan(decl='> **刷新**（依据 §0.1 的十个角度底片）。\n'
+                              '> 逐条细节见 `tasks/USER-ACTIONS.md`（**#14**）。')
+        out = self.page()
+        self.assertEqual(out['missing'], [])
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+
+    # —— 「读不到」≠「没有」 ——
+
+    def test_unreadable_actions_doc_is_unverifiable(self):
+        """⚠ 读不到 `tasks/USER-ACTIONS.md` ⇒ **不可判**，
+        **不是「没漏项」**（推广规则：读不到 ≠ 0 ≠ 空）。"""
+        self._base()
+        os.remove(self.repo / 'tasks' / 'USER-ACTIONS.md')
+        out = self.page()
+        self.assertEqual(out['verdict'], 'UNVERIFIABLE')
+        self.assertEqual(out['missing'], [])
+
+    def test_missing_section9_is_reported(self):
+        self._base()
+        self._write_plan(with_section9=False)
+        out = self.page()
+        self.assertEqual(out['verdict'], 'NO_ACTION_PAGE')
+
+    # —— 接进门禁 ——
+
+    def test_action_page_drift_makes_the_gate_fail(self):
+        self._base()
+        self._write_plan(decl='> **刷新**（依据 §0.1 的十个角度底片）。\n'
+                              '> 逐条细节见 `tasks/USER-ACTIONS.md`（**#14**）。')
+        rc, _o, err = self.run_cli(['--fail-on-plan-drift'])
+        self.assertEqual(rc, 2)
+        self.assertIn('方案漂移', err)
+
+    def test_consistent_action_page_keeps_the_gate_green(self):
+        self._base()
+        rc, _o, _e = self.run_cli(['--fail-on-plan-drift'])
+        self.assertEqual(rc, 0)
+
+    def test_json_output_carries_the_action_page(self):
+        self._base()
+        _rc, out, _e = self.run_cli(['--json'])
+        data = json.loads(out)
+        self.assertIn('action_page', data)
+        self.assertEqual(data['action_page']['verdict'], 'CONSISTENT')
+        self.assertIn('action_page_verdict', data['summary'])
+
+    def test_render_shows_the_action_page_line(self):
+        self._base()
+        _rc, out, _e = self.run_cli([])
+        self.assertIn('§9 行动页', out)
+
+    def test_counts_are_reported(self):
+        """§9 段必须报清「待办总数 / 方案产生数」，否则**漏项**看不出来。"""
+        self._base(entries=[('14', False, True), ('17', False, True),
+                            ('3', False, False), ('4b', True, False)])
+        out = self.page()
+        self.assertEqual(out['items_total'], 4)
+        self.assertEqual(out['items_pending'], 3)
+        self.assertEqual(out['items_done'], 1)
+        self.assertEqual(len(out['pending_plan_ids']), 2)
+
+
 if __name__ == '__main__':
     unittest.main()
