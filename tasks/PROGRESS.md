@@ -857,3 +857,70 @@ bot-01~04（`.21`~`.24`）ICMP 与 SSH 全部正常 → 排除交换机/链路/�
 
 **附带观察**：MBP `en8`（USB 10/100 LAN）`netstat -ib` 的 `ierrors` 累计约 343 万，
 3 秒采样无增长 → 是历史累计值而非当前链路故障；但量级偏大，切换日若持续增长需查线缆/供电。
+
+### 16:20–16:50 溯源定案：`101.fw` 那次改动的来源已查清
+
+起因：`tasks/USER-ACTIONS.md` #14 里挂着一条「**是不是你或另一条线在那个时间点做的？请确认**」。
+本轮用现场证据把它查实，**不再需要靠回忆**。
+
+#### 证据链（全部 `[已验证]`）
+
+| # | 证据源 | 读数 | 推出什么 |
+|---|---|---|---|
+| 1 | `101.fw` mtime | `2026-10-21 00:20:17` | 改动时刻 |
+| 2 | PVE `/var/log/auth.log` | 00:19:56–00:20:08，6 个 `Accepted publickey for root from 192.168.77.2`（端口 64648/64652/64654/64655/64689/64694） | 来自 **本 MBP**（实验网口），**公钥**认证 |
+| 3 | 密钥指纹 | `SHA256:xJJvohciNgadBRqo1akA0zewqPnH5h+6yUGg0Lu2UI0` = `~/.ssh/id_ed25519_um870` | 用的是**本仓自己的密钥** |
+| 4 | 会话形态 | 无 TTY、秒级断开（64648 当秒即断） | **一次性命令**，非交互式 shell |
+| 5 | PVE `/root/.bash_history` | mtime 停在 `Oct 20 09:47`，全文 26 行无防火墙命令 | 交互式 shell 没参与 → 与 #4 互相印证 |
+| 6 | PVE `pveproxy/access.log*`（含轮转 5 代） | 全时段**零条** `firewall` 相关 GET/PUT/POST | **不是经 Web UI / API 改的** |
+| 7 | 同期 pveproxy | 每 2 秒轮询 `cluster/tasks`、`cluster/resources`、`qemu/102/status/current`、`rrddata`、`network-get-interfaces`，来源同为 `192.168.77.2` | 当时**本机浏览器开着 PVE 控制台** |
+| 8 | 仓内 `scripts/security/harden-firewall.sh` | 是 **UFW**（bot/UM870）脚本，`ufw --force reset` 那套，不碰 `/etc/pve/firewall`；且 19:03 才入库（晚于事件 19 小时） | 排除 |
+| 9 | mcode 会话记录 | 存在 `ssh um870 'cat > /etc/pve/firewall/cluster.fw' <<'EOF'`；`cluster.fw` mtime = `Oct 21 16:39`，含 `[IPSET sandboxvms]` + `IN DROP` | **同一手法直接写 PVE 防火墙文件**，与 #2~#7 完全同源 |
+| 10 | mcode / Claude Code / Codex / Gemini / Copilot / Grok / Factory 会话面全检索 `101.fw` | 只命中 10-21 的调查文本，**无原始写入命令** | 具体是哪一次会话已不可追溯 —— **不编造更细的归因** |
+
+#### 定案
+
+**这是本机上的一条 agent 线，用本仓密钥，直接写 PVE 防火墙文件造成的 —— 不是用户的 Web UI 误操作，
+也不是任何脚本的批量配置。** 「三线互相影响」由此得到实证。
+
+**方案定性随之改变：`policy_out: DROP` 是误配，不是有意加固 → 方案 A（恢复默认）是正解。**
+既然它从未是一次有意的安全决策，恢复**已记录在案的 10-20 之前状态**比新造一份 OUT 白名单更保守
+（方案 B 的白名单不全时任务照样超时，`docs/WISP-CUTOVER.md` §2.1 已警告）。
+
+**但仍不能单独只改 `101.fw`（理由比原来更硬）：**
+单独去掉 `policy_out: DROP` → VM101 出向放开，但**第二层 NAT 仍断**（en10→en11），VM101 依旧无出口；
+而一旦有人临时修好 MBP NAT（"临时续命"路径），VM101 就会**经单位办公网出网** = 跨域红线。
+单独改会造出「出向已开、出口未通」的半开状态，且堵着的那层一旦被绕过就跨域了。
+**正确顺序：WISP 切换（网关直指 77.1）→ 定稿 101.fw → 最后撤 MBP NAT。**
+
+#### 本轮新增交付物（治本 + 明早可用）
+
+| 文件 | 作用 |
+|---|---|
+| `scripts/security/pve-fw-backup.sh` | 改任何 `.fw` 前先备份：把 `/etc/pve/firewall/*.fw` 复制到 `/root/fw-backups/<时间戳>/` + `MANIFEST.txt`（含时间、原因、sha256）。**只加副本，不动规则。** |
+| `scripts/new-vm.sh` | 写 `$VMID.fw` **之前**自动调用同款备份并写 MANIFEST —— 把「agent 直接写防火墙文件」这条路径补上回滚点 |
+| `AGENTS.md` | 新增规则：改 `/etc/pve/firewall/*.fw` **必须先备份 + 在 PROGRESS 登记原因**，agent 不得无备份直写（附本次事故为理由） |
+| `scripts/wisp-cutover.sh` | 明早的一次性执行包，**默认 dry-run**：快照 → 备份防火墙 → 定稿 101.fw（方案 A 默认 / B 用 `--keep-policy-out`）→ 改双 VM 网关 → 重启并验证 → 打印撤 NAT 的手动命令与回滚 |
+
+#### 实跑验证
+
+```
+$ bash scripts/security/pve-fw-backup.sh "首次验证备份助手"
+/root/fw-backups/20261022164605
+# 目录内容：101.fw 102.fw cluster.fw + MANIFEST.txt（含 sha256 三份）
+$ bash scripts/wisp-cutover.sh          # dry-run
+[FAIL] 新出口网关 192.168.77.1 不可达 —— 随身 WiFi 未接线
+[PASS] VM 101/102 在线、PVE SSH 可达
+# 其余 6 步全部只打印将要执行的动作，未做任何改动
+```
+
+**本轮唯一一次远端写操作**：在 PVE 上新建 `/root/fw-backups/20261022164605/`（纯新增备份副本，
+未改任何防火墙规则、未 reload、未重启任何服务）。
+
+#### bot-05 订正
+
+原判定「非预期掉线、需现场确认」**已订正**：16:38:30 复测 ICMP + SSH 三连全通，**已自行恢复**，
+引擎拿到真实采集值（cpu 1.27 / mem 3.38% / 磁盘 206G）。掉线窗口 **07:52:29（最后温度读数）→ 16:2x**。
+**排除过热**：最高 70°C，远低于 80/90 阈值。最可能是上午散热维护期间关机、维护后漏开机
+（`~/.localbrain-bot-expected-offline` 备注恰为「2026-10-22 散热维护已结束」）——**此为推断，非实证**，
+已登记 `tasks/USER-ACTIONS.md` #16，只剩「是有意还是意外」这一问。
