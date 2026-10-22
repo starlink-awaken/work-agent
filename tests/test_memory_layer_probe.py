@@ -6,6 +6,7 @@ import importlib.util
 import io
 import json
 import os
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -359,6 +360,260 @@ class ReadOnlyContract(unittest.TestCase):
             payload = json.loads(buffer.getvalue())
             self.assertIn('inventory', payload)
             self.assertIn('summary', payload['inventory'])
+
+
+class IndexFuelContract(unittest.TestCase):
+    """**记忆链的「两端交集」**：摄入根声明可检索的资料 ⇒ 索引里有文档来源的实体吗？
+
+    实测（mini）：`~/.kos/kos-index.sqlite` 里 37 个实体 **100% 是 `bos://` 入口注册**
+    （`zone=bos_registry` / `source=omo-bos`），`kos_entity_docs` **0 行**
+    ⇒ **有文档来源的实体 = 0** —— 摄入根覆盖的资料，一个都没进索引。
+
+    ⚠ 同时必须分清**有几处索引声明**（KOS MCP / 包默认 / L4 专用）：
+    只查第一处会漏掉唯一能用的那一处，也会把「读不到」误报成「没有内容」。
+    """
+
+    def make_index(self, path, entities=(), links=(), relations=0,
+                   documents=0, with_docs_table=True):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        con = sqlite3.connect(path)
+        try:
+            con.execute('CREATE TABLE kos_entities (entity_id TEXT, '
+                        'label TEXT, entity_type TEXT, zone TEXT, source TEXT, '
+                        'created_at TEXT)')
+            for eid, label in entities:
+                con.execute('INSERT INTO kos_entities VALUES (?,?,?,?,?,?)',
+                            (eid, label, 'concept', 'bos_registry', 'omo-bos',
+                             '2026-08-19T07:17:59.393733'))
+            if with_docs_table:
+                con.execute('CREATE TABLE kos_entity_docs (entity_id TEXT, '
+                            'doc_id TEXT, relevance REAL)')
+                for eid, doc_id in links:
+                    con.execute('INSERT INTO kos_entity_docs VALUES (?,?,?)',
+                                (eid, doc_id, 1.0))
+            con.execute('CREATE TABLE documents (doc_id TEXT, path TEXT, '
+                        'title TEXT, content TEXT)')
+            for i in range(documents):
+                con.execute('INSERT INTO documents VALUES (?,?,?,?)',
+                            ('d%d' % i, '/x/%d.md' % i, 't%d' % i, 'body'))
+            con.execute('CREATE TABLE kos_relations (src TEXT, dst TEXT, '
+                        'relation TEXT)')
+            for _ in range(relations):
+                con.execute("INSERT INTO kos_relations VALUES ('a','b','x')")
+            con.commit()
+        finally:
+            con.close()
+        return path
+
+    def test_registry_only_entities_yield_no_indexed_documents(self):
+        """索引里全是 `bos://` 入口注册、`documents` 表空 ⇒ **没索引任何文档**。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            idx = os.path.join(tmp, 'kos', 'kos-index.sqlite')
+            self.make_index(idx, entities=[
+                ('e1', 'bos://memory/kos/search'),
+                ('e2', 'bos://governance/omo/audit'),
+            ])
+            reading = PROBE.read_kos_index(idx)
+            self.assertEqual(reading['state'], 'READ')
+            self.assertEqual(reading['entities_total'], 2)
+            self.assertEqual(reading['entities_registry_labeled'], 2)
+            self.assertEqual(reading['entities_non_registry'], 0)
+            self.assertEqual(reading['documents'], 0)
+            self.assertTrue(reading['documents_table_present'])
+
+    def test_documents_table_is_the_criterion_not_entity_docs(self):
+        """⚠ **判据在文档层**：`documents` 表有行 ⇒ 有索引，哪怕
+        `kos_entity_docs`（实体↔文档交叉表）是 0 —— 那张表在真机上也是 0。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            idx = os.path.join(tmp, 'kos', 'kos-index.sqlite')
+            self.make_index(idx, entities=[('e1', 'kb://记忆/某条事实')],
+                            links=[], documents=3)
+            reading = PROBE.read_kos_index(idx)
+            self.assertEqual(reading['documents'], 3)
+            self.assertEqual(reading['entity_doc_links'], 0)
+            self.assertEqual(reading['entities_non_registry'], 1)
+
+    def test_missing_documents_table_counts_as_zero_documents(self):
+        """连 `documents` 表都没有 ⇒ 索引**从未在这台机器上建过**（不是「0 篇」而已）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            idx = os.path.join(tmp, 'kos', 'kos-index.sqlite')
+            os.makedirs(os.path.dirname(idx), exist_ok=True)
+            con = sqlite3.connect(idx)
+            con.execute('CREATE TABLE kos_entities (entity_id TEXT, label TEXT)')
+            con.execute("INSERT INTO kos_entities VALUES ('e1','bos://x')")
+            con.commit()
+            con.close()
+            reading = PROBE.read_kos_index(idx)
+            self.assertFalse(reading['documents_table_present'])
+            self.assertEqual(reading['documents'], 0)
+
+    def test_missing_index_is_unresolvable_not_empty(self):
+        """索引不存在 ⇒ **读不到**，不是「没有内容」。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            reading = PROBE.read_kos_index(os.path.join(tmp, 'nope.sqlite'))
+            self.assertEqual(reading['state'], 'ABSENT')
+            self.assertFalse(reading['exists'])
+            self.assertIsNone(reading['entities_total'])
+            self.assertIn('≠', reading['detail'])
+
+    def test_no_readable_index_is_unresolvable(self):
+        """一个索引都读不到 ⇒ **不可判**（不能判成「没有内容」）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            report = PROBE.build_index_fuel_report(
+                mcp_envs={'kos': {'KOS_HOME': os.path.join(tmp, 'kos')}},
+                environ={'KOS_HOME': os.path.join(tmp, 'nope')},
+                control_path=os.path.join(tmp, 'no-control.yaml'),
+                home=tmp)
+            self.assertEqual(report['verdict'], PROBE.FUEL_VERDICT_UNRESOLVABLE)
+            self.assertNotEqual(report['verdict'], PROBE.FUEL_VERDICT_NONE)
+            self.assertIn('不可判', report['detail'])
+
+    def test_readable_index_without_indexed_documents(self):
+        """读到了，但 `documents` 0 行 ⇒ 判定 `NO_INDEXED_DOCUMENTS`。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            idx = os.path.join(tmp, 'kos', 'kos-index.sqlite')
+            self.make_index(idx, entities=[('e1', 'bos://memory/kos/search')])
+            report = PROBE.build_index_fuel_report(
+                mcp_envs={}, environ={'KOS_HOME': os.path.join(tmp, 'kos')},
+                control_path=os.path.join(tmp, 'no-control.yaml'), home=tmp)
+            self.assertEqual(report['verdict'], PROBE.FUEL_VERDICT_NONE)
+            self.assertEqual(report['documents'], 0)
+            self.assertEqual(report['entities_total'], 1)
+
+    def test_readable_index_with_indexed_documents(self):
+        """`documents` > 0 ⇒ 判定 `HAS_INDEXED_DOCUMENTS`。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            idx = os.path.join(tmp, 'kos', 'kos-index.sqlite')
+            self.make_index(idx, entities=[('e1', 'kb://记忆/某条事实')],
+                            documents=7)
+            report = PROBE.build_index_fuel_report(
+                mcp_envs={}, environ={'KOS_HOME': os.path.join(tmp, 'kos')},
+                control_path=os.path.join(tmp, 'no-control.yaml'), home=tmp)
+            self.assertEqual(report['verdict'], PROBE.FUEL_VERDICT_SOME)
+            self.assertEqual(report['documents'], 7)
+
+    def test_all_index_declarations_are_reported(self):
+        """**三处声明都要列出来** —— 只查第一处会漏掉唯一能用的那一处。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            control = os.path.join(tmp, 'kos-index.yaml')
+            with open(control, 'w', encoding='utf-8') as handle:
+                handle.write('index:\n  db_path: %s\n'
+                             % os.path.join(tmp, 'l4', '.kos-index.db'))
+            items = PROBE.resolve_kos_indexes(
+                mcp_envs={'kos': {'KOS_HOME': os.path.join(tmp, 'kos')}},
+                environ={'KOS_HOME': os.path.join(tmp, 'default')},
+                control_path=control, home=tmp)
+            roles = [i['role'] for i in items]
+            self.assertIn('KOS_MCP', roles)
+            self.assertIn('KOS_DEFAULT', roles)
+            self.assertIn('L4_DECLARED', roles)
+            self.assertEqual(len(items), 3)
+
+    def test_mcp_index_path_comes_from_claude_json_env(self):
+        """kos MCP 读的那一份路径**必须**来自 `~/.claude.json` 的 `KOS_HOME`。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            kos_home = os.path.join(tmp, 'mcp-kos')
+            items = PROBE.resolve_kos_indexes(
+                mcp_envs={'kos': {'KOS_HOME': kos_home}}, environ={},
+                control_path=None, home=tmp)
+            mcp = [i for i in items if i['role'] == 'KOS_MCP'][0]
+            self.assertEqual(mcp['path'],
+                             os.path.join(kos_home, PROBE.KOS_INDEX_FILENAME))
+
+    def test_l4_declared_path_comes_from_the_control_file(self):
+        """L4 专用索引的路径**从声明文件里读**，不写死。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            target = os.path.join(tmp, 'custom', 'l4-index.db')
+            control = os.path.join(tmp, 'kos-index.yaml')
+            with open(control, 'w', encoding='utf-8') as handle:
+                handle.write('index:\n  db_path: %s\n' % target)
+            items = PROBE.resolve_kos_indexes(
+                mcp_envs={}, environ={}, control_path=control, home=tmp)
+            l4 = [i for i in items if i['role'] == 'L4_DECLARED'][0]
+            self.assertEqual(l4['path'], target)
+
+    def test_reading_index_creates_no_wal_or_shm_files(self):
+        """只读打开索引**不得**产生 `-wal` / `-shm` 旁文件（WAL 库的老坑）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            idx = os.path.join(tmp, 'kos', 'kos-index.sqlite')
+            self.make_index(idx, entities=[('e1', 'bos://x')])
+            before = sorted(os.listdir(os.path.dirname(idx)))
+            PROBE.read_kos_index(idx)
+            after = sorted(os.listdir(os.path.dirname(idx)))
+            self.assertEqual(before, after)
+
+    def test_index_is_opened_read_only_immutable(self):
+        """源码里必须用 `mode=ro&immutable=1` —— 只读且不建旁文件。
+
+        ⚠ **只查可执行行**：注释与文档字符串里也会出现这个串，
+        拿整份源码做 `assertIn` 会被注释骗过（第一版就是这么漏掉一个变异的）。
+        """
+        source = SCRIPT.read_text(encoding='utf-8')
+        connect_lines = [ln for ln in source.splitlines()
+                         if 'sqlite3.connect(' in ln]
+        self.assertTrue(connect_lines, '探针里应该有 sqlite3.connect 调用')
+        for line in connect_lines:
+            self.assertIn('mode=ro&immutable=1', line,
+                          '索引必须以只读且 immutable 打开：%s' % line.strip())
+            self.assertNotIn('mode=rw', line)
+
+    def test_index_without_entities_table_is_not_counted(self):
+        """库里没有 `kos_entities` 表 ⇒ 读不懂，**不能**当成「0 个实体」。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            idx = os.path.join(tmp, 'kos', 'kos-index.sqlite')
+            os.makedirs(os.path.dirname(idx), exist_ok=True)
+            con = sqlite3.connect(idx)
+            con.execute('CREATE TABLE other (x TEXT)')
+            con.commit()
+            con.close()
+            reading = PROBE.read_kos_index(idx)
+            self.assertEqual(reading['state'], 'UNREADABLE')
+            self.assertIsNone(reading['entities_total'])
+
+    def test_default_kos_home_is_dot_kos(self):
+        """没有 env 时，包默认读 `~/.kos` —— 这条默认值本身就是一处声明。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            items = PROBE.resolve_kos_indexes(
+                mcp_envs={}, environ={}, control_path=None, home=tmp)
+            default = [i for i in items if i['role'] == 'KOS_DEFAULT'][0]
+            self.assertEqual(default['path'],
+                             os.path.join(tmp, '.kos', PROBE.KOS_INDEX_FILENAME))
+
+    def test_fuel_mode_json_carries_the_segment(self):
+        """`--mode fuel --json` 要带得出机读段。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            idx = os.path.join(tmp, 'kos', 'kos-index.sqlite')
+            self.make_index(idx, entities=[('e1', 'bos://x')])
+            buffer = io.StringIO()
+            with mock.patch.dict(os.environ, {'KOS_HOME': os.path.join(tmp, 'kos')},
+                                 clear=False):
+                with contextlib.redirect_stdout(buffer):
+                    PROBE.main(['--mode', 'fuel', '--json'])
+            data = json.loads(buffer.getvalue())
+            self.assertIn('fuel', data)
+            self.assertEqual(data['fuel']['verdict'], PROBE.FUEL_VERDICT_NONE)
+            self.assertEqual(data['fuel']['documents'], 0)
+
+    def test_fuel_mode_cli_emits_the_reading(self):
+        """`--mode fuel` 要能在人读的输出里把判定喊出来。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            idx = os.path.join(tmp, 'kos', 'kos-index.sqlite')
+            self.make_index(idx, entities=[('e1', 'bos://x')])
+            control = os.path.join(tmp, 'kos-index.yaml')
+            with open(control, 'w', encoding='utf-8') as handle:
+                handle.write('index:\n  db_path: %s\n'
+                             % os.path.join(tmp, 'l4.db'))
+            buffer = io.StringIO()
+            with mock.patch.dict(os.environ, {'KOS_HOME': os.path.join(tmp, 'kos')},
+                                 clear=False):
+                with contextlib.redirect_stdout(buffer):
+                    rc = PROBE.main(['--mode', 'fuel', '--kos-control', control])
+            out = buffer.getvalue()
+            self.assertEqual(rc, 0)
+            self.assertIn('NO_INDEXED_DOCUMENTS', out)
+            self.assertIn('已索引文档', out)
+            # ⚠ 这个数必须是**已索引文档数**（0），不是实体总数（1）
+            self.assertIn('**已索引文档=0**', out)
 
 
 class RecallExecutionProofContract(unittest.TestCase):

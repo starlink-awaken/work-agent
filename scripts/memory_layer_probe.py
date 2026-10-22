@@ -11,7 +11,22 @@
                     召回执行 —— 读 omostation 自己写的只追加观测文件
                     `<state-root>/runtime/mos/observations.jsonl`；
                     外加**判据存不存在**与**谁负责让它非 0**。
-  --mode all        三个都跑（默认）。
+  --mode fuel       记忆链「两端交集」对账：摄入根声明可检索的资料 ⇒
+                    索引里**已索引了多少文档**。
+                    ⚠ **判据在文档层，不在实体层** —— 文档被索引进去没有，
+                    看的是 **`documents` 表**（还有它的 FTS 影子表）；
+                    `kos_entity_docs`（实体↔文档交叉表）**在 mini 与 MBP 上
+                    都是 0 行**，是个**没用上的**表，拿它当判据会把
+                    「文档被索引了」误报成「没有」。
+                    ⚠ **索引里有实体 ≠ 那些实体是知识** —— mini 上那 37 个实体
+                    **100% 是 `bos://` 入口注册**；且 mini 的索引**连 `documents`
+                    表都没有**（73 KB / 3 张表），而 MBP 的**有**
+                    （223 MB，含 `documents` + `documents_fts`）——
+                    **读数必须带 `measured_from`**。
+                    ⚠ 同时分清**有几处索引声明**（KOS MCP / 包默认 / L4 专用）——
+                    只查第一处会漏掉唯一能用的那一处，也会把「读不到」
+                    误报成「没有内容」。
+  --mode all        四个都跑（默认）。
 
 **只读**：本脚本不写任何文件、不改任何配置、不触碰记忆面、不调用任何索引或服务。
 **无 PyYAML 依赖**：域注册表用极简行解析器读 —— PyYAML 只装在 user site-packages，
@@ -37,6 +52,7 @@ import os
 import platform
 import re
 import socket
+import sqlite3
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -1005,6 +1021,266 @@ def find_live_flag_owners(environ=None, launchd_dir=None, crontab_text=None):
     }
 
 
+# ── 记忆链的「两端交集」对账 ─────────────────────────────────
+#
+# 召回链有两端：
+#   · **输入端** = 摄入根（`~/Documents`）—— 声明「可检索」的那些资料；
+#   · **输出端** = 索引里**有文档来源**的实体。
+#
+# ⚠ **索引里有实体 ≠ 那些实体是知识**：
+#   实测 `~/.kos/kos-index.sqlite` 的 37 个实体 **100% 是 `bos://` 入口注册**
+#   （`zone=bos_registry` / `source=omo-bos`），
+#   而 `kos_entity_docs`（实体↔文档绑定表）**0 行**
+#   ⇒ **有文档来源的实体 = 0**。
+#
+# ⚠ **还要分清「有几处声明索引」**（第十二版的加强）：
+#   `kos-index.yaml` 声明的 **L4 专用索引** 与 kos MCP 的 `KOS_HOME` 指向的索引
+#   **可能都不是同一个**，也可能**都不存在** —— 只查第一处会漏掉唯一能用的那一处，
+#   也会把「读不到」误报成「没有内容」。
+
+DEFAULT_L4_CONTROL_RELPATH = os.path.join('Documents', '@驾驶舱', '_control',
+                                          'kos-index.yaml')
+KOS_INDEX_FILENAME = 'kos-index.sqlite'
+L4_INDEX_FILENAME = '.kos-index.db'
+# `bos://` 开头的 label 是**入口注册**（`bos_registry` 区），不是知识实体
+REGISTRY_LABEL_PREFIX = 'bos:'
+
+FUEL_VERDICT_NONE = 'NO_INDEXED_DOCUMENTS'
+FUEL_VERDICT_SOME = 'HAS_INDEXED_DOCUMENTS'
+FUEL_VERDICT_UNRESOLVABLE = 'UNRESOLVABLE'
+
+
+def _read_text_file(path, limit=None):
+    """只读地读一个文本文件。读不到返回 None。"""
+    if not path or not os.path.isfile(path):
+        return None
+    try:
+        with open(path, 'r', encoding='utf-8', errors='replace') as handle:
+            return handle.read() if limit is None else handle.read(limit)
+    except OSError:
+        return None
+
+
+def resolve_kos_indexes(mcp_envs=None, environ=None, control_path=None,
+                        home=None):
+    """**记忆链上有几个索引，各自指哪，在不在** —— 声明与实物要对账。
+
+    三处：
+      ① `KOS_MCP`     —— kos MCP 的 `KOS_HOME`（`~/.claude.json`）
+      ② `KOS_DEFAULT` —— `$KOS_HOME` 或 `~/.kos`（包默认）
+      ③ `L4_DECLARED` —— `kos-index.yaml` 的 `index.db_path`（L4 专用索引）
+    """
+    environ = os.environ if environ is None else environ
+    home = os.path.expanduser('~') if home is None else home
+    mcp_envs = mcp_envs or {}
+    out = []
+
+    kos_home = (mcp_envs.get('kos') or {}).get('KOS_HOME')
+    if kos_home:
+        path = os.path.join(os.path.abspath(os.path.expanduser(kos_home)),
+                             KOS_INDEX_FILENAME)
+        out.append({'role': 'KOS_MCP', 'path': path, 'exists': os.path.isfile(path),
+                    'declared_by': '~/.claude.json → mcpServers.kos.env.KOS_HOME'})
+    else:
+        out.append({'role': 'KOS_MCP', 'path': None, 'exists': False,
+                    'declared_by': '~/.claude.json 没有 kos MCP 的 KOS_HOME'})
+
+    env_home = environ.get('KOS_HOME')
+    default_home = (os.path.abspath(os.path.expanduser(env_home))
+                    if env_home else os.path.join(home, '.kos'))
+    path = os.path.join(default_home, KOS_INDEX_FILENAME)
+    out.append({'role': 'KOS_DEFAULT', 'path': path, 'exists': os.path.isfile(path),
+                'declared_by': ('env:KOS_HOME' if env_home
+                                else '包默认值 Path.home()/".kos"')})
+
+    l4_path = None
+    if control_path:
+        text = _read_text_file(control_path)
+        if text:
+            m = re.search(r'^\s*db_path:\s*(\S+)', text, re.M)
+            if m:
+                l4_path = os.path.abspath(os.path.expanduser(m.group(1)))
+    out.append({'role': 'L4_DECLARED', 'path': l4_path,
+                'exists': bool(l4_path) and os.path.isfile(l4_path),
+                'declared_by': control_path or DEFAULT_L4_CONTROL_RELPATH})
+    return out
+
+
+def read_kos_index(path):
+    """只读地读 KOS 索引（`mode=ro&immutable=1`：绝不写库，也不建 -wal/-shm）。
+
+    ⚠ **判据写在哪一层，要先问清楚**（2026-10-23 跨机核对改过一次）：
+    **文档被索引进去没有，看的是 `documents` 表**（还有它的 FTS 影子表），
+    **不是** `kos_entity_docs` —— 那张「实体↔文档」交叉表
+    **在 mini 与 MBP 上都是 0 行**，是个**没用上的**表，拿它当判据会把
+    「文档被索引了」误报成「没有」。
+    实测：**MBP 的索引有 `documents` + `documents_fts`（223 MB，文档确实索引了），
+    而 mini 的索引连 `documents` 表都没有**（73 KB，只有 3 张表）。
+
+    实体层另算：`kos_entities` 里**不是** `bos://` 入口注册的实体数。
+    """
+    out = {
+        'path': path, 'exists': False, 'state': 'ABSENT',
+        'entities_total': None, 'entities_with_doc_link': None,
+        'entities_registry_labeled': None, 'entities_non_registry': None,
+        'entity_doc_links': None, 'relations': None,
+        'documents': None, 'documents_table_present': False,
+        'documents_fts_present': False, 'detail': '',
+    }
+    if not path or not os.path.isfile(path):
+        out['detail'] = '索引文件不存在 ⇒ 读不到（≠ 没有内容）'
+        return out
+    out['exists'] = True
+    try:
+        con = sqlite3.connect(f'file:{path}?mode=ro&immutable=1', uri=True)
+        try:
+            cur = con.cursor()
+            tables = {r[0] for r in cur.execute(
+                "select name from sqlite_master where type='table'")}
+            if 'kos_entities' not in tables:
+                out['state'] = 'UNREADABLE'
+                out['detail'] = '库里没有 kos_entities 表 ⇒ 读不懂'
+                return out
+            out['state'] = 'READ'
+            out['entities_total'] = cur.execute(
+                'select count(*) from kos_entities').fetchone()[0]
+            registry = 0
+            linked = set()
+            for eid, label in cur.execute('select entity_id, label from kos_entities'):
+                if label and str(label).lower().startswith(REGISTRY_LABEL_PREFIX):
+                    registry += 1
+            out['entities_registry_labeled'] = registry
+            out['entities_non_registry'] = out['entities_total'] - registry
+            if 'kos_entity_docs' in tables:
+                out['entity_doc_links'] = cur.execute(
+                    'select count(*) from kos_entity_docs').fetchone()[0]
+                linked = {r[0] for r in cur.execute(
+                    'select distinct entity_id from kos_entity_docs')}
+            else:
+                out['entity_doc_links'] = 0
+            out['entities_with_doc_link'] = len(linked)
+            if 'kos_relations' in tables:
+                out['relations'] = cur.execute(
+                    'select count(*) from kos_relations').fetchone()[0]
+            # ⚠ **文档层**：`documents` 表才是「文档被索引进去没有」的判据
+            out['documents_table_present'] = 'documents' in tables
+            out['documents_fts_present'] = 'documents_fts' in tables
+            if 'documents' in tables:
+                out['documents'] = cur.execute(
+                    'select count(*) from documents').fetchone()[0]
+            else:
+                out['documents'] = 0
+        finally:
+            con.close()
+    except sqlite3.Error as exc:
+        out['state'] = 'UNREADABLE'
+        out['detail'] = '索引读不了：%s' % type(exc).__name__
+    return out
+
+
+def build_index_fuel_report(mcp_envs=None, environ=None, control_path=None,
+                            home=None):
+    """**记忆链两端交集对账**：摄入根声明可检索的资料 ⇒ 索引里**有多少文档**？
+
+    三态，**每一种都不能互相顶替**：
+      · `UNRESOLVABLE`          —— 一个索引都读不到 ⇒ **不可判**（≠ 没有内容）
+      · `NO_INDEXED_DOCUMENTS`  —— 读到了，但 `documents` **0 行**（或连表都没有）
+      · `HAS_INDEXED_DOCUMENTS` —— `documents` > 0
+
+    ⚠ **判据在文档层，不是实体层**：`kos_entity_docs` 在 mini 与 MBP 上**都是 0 行**
+    （是个没用上的交叉表），拿它当判据会把「文档被索引了」误报成「没有」。
+    """
+    environ = os.environ if environ is None else environ
+    home = os.path.expanduser('~') if home is None else home
+    indexes = resolve_kos_indexes(mcp_envs, environ, control_path, home)
+    readings = []
+    for item in indexes:
+        r = read_kos_index(item['path'])
+        readings.append(dict(item, reading=r))
+
+    readable = [r for r in readings if r['reading'].get('state') == 'READ']
+    documents = 0
+    for r in readable:
+        documents += (r['reading'].get('documents') or 0)
+
+    out = {
+        # ⚠ **读数必须带 `measured_from`**（推广规则第十一版）：
+        # 台账跨机失真是已知的病，**索引也一样** ——
+        # 实测 mini 的 `~/.kos` 73 KB / 0 篇文档，MBP 的同一个路径 213 MB / 13,588 篇
+        # ⇒ **同一个路径在两台机器上读出的是两个世界**。
+        'measured_from': socket.gethostname(),
+        'indexes': readings,
+        'indexes_declared': len(indexes),
+        'indexes_existing': sum(1 for r in readings if r['exists']),
+        'indexes_readable': len(readable),
+        'entities_total': (sum(r['reading'].get('entities_total') or 0
+                                for r in readable) if readable else None),
+        'entities_registry_labeled': (
+            sum(r['reading'].get('entities_registry_labeled') or 0
+                for r in readable) if readable else None),
+        'entities_non_registry': (
+            sum(r['reading'].get('entities_non_registry') or 0
+                for r in readable) if readable else None),
+        'entities_with_doc_link': (sum(r['reading'].get('entities_with_doc_link') or 0
+                                        for r in readable) if readable else None),
+        'entity_doc_links': (sum(r['reading'].get('entity_doc_links') or 0
+                                 for r in readable) if readable else None),
+        'documents': documents if readable else None,
+        'documents_table_present': (any(r['reading'].get('documents_table_present')
+                                         for r in readable) if readable else None),
+        'verdict': FUEL_VERDICT_UNRESOLVABLE,
+        'detail': '',
+    }
+    if not readable:
+        out['detail'] = ('一个索引都读不到 ⇒ **不可判**'
+                         '（读不到 ≠ 没有内容）')
+        return out
+    if documents:
+        out['verdict'] = FUEL_VERDICT_SOME
+        out['detail'] = ('可读的索引里，**已索引文档 = %d 篇**'
+                         '（实体 %d 个，其中非 `bos://` 的 %d 个）'
+                         % (documents, out['entities_total'] or 0,
+                            out['entities_non_registry'] or 0))
+    else:
+        out['verdict'] = FUEL_VERDICT_NONE
+        out['detail'] = ('可读的索引里，**已索引文档 = 0 篇**'
+                         '（`documents` 表%s；实体 %d 个，其中 %d 个是 `bos://` 入口注册）'
+                         % ('存在但为空' if out['documents_table_present'] else '不存在',
+                            out['entities_total'] or 0,
+                            out['entities_registry_labeled'] or 0))
+    return out
+
+
+def print_fuel(report):
+    """打印记忆链两端交集读数。"""
+    print('记忆链「两端交集」对账（摄入根声明可检索 ⇒ 索引里已索引了多少文档）')
+    print('  ⚠ 读数来源机器: %s（**同一路径在另一台机器上可能是另一个世界**）'
+          % report.get('measured_from'))
+    print('  索引声明处（读的不是同一处就等于没读）:')
+    for item in report.get('indexes') or []:
+        r = item.get('reading') or {}
+        mark = '✓' if r.get('state') == 'READ' else '✗'
+        print(f"    {mark} [{item.get('role')}] {item.get('path')}")
+        print(f"        存在={item.get('exists')}  状态={r.get('state')}  "
+              f"声明处={item.get('declared_by')}")
+    print(f"  声明 {report.get('indexes_declared')} 处 · "
+          f"存在 {report.get('indexes_existing')} 处 · "
+          f"读得到 {report.get('indexes_readable')} 处")
+    print(f"  **已索引文档={report.get('documents')}**  "
+          f"`documents` 表存在={report.get('documents_table_present')}")
+    print(f"  实体总数={report.get('entities_total')}  "
+          f"其中 `bos://` 入口注册={report.get('entities_registry_labeled')}  "
+          f"非入口注册={report.get('entities_non_registry')}  "
+          f"实体↔文档交叉表={report.get('entity_doc_links')}")
+    print(f"  ⇒ 判定 {report.get('verdict')} —— {report.get('detail')}")
+    if report.get('verdict') == FUEL_VERDICT_NONE:
+        print('    ⚠ **摄入根覆盖的资料，一个都没进索引** —— '
+              '召回链的「输出端」是空的')
+    if report.get('verdict') == FUEL_VERDICT_SOME:
+        print('    ⚠ 注意：文档索引在**别的机器**上也可能存在 —— '
+              '**读数必须带 `measured_from`**（台账跨机失真，同一个病）')
+
+
 def build_recall_report(root=None, seam_path=None, environ=None,
                          launchd_dir=None, crontab_text=None,
                          freshness_days=DEFAULT_FRESHNESS_DAYS, now=None):
@@ -1119,7 +1395,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(
         description='记忆层只读探针：知识摄入边界 + 台账跨机对照 + 召回可执行性')
     parser.add_argument('--mode',
-                        choices=('ingest', 'inventory', 'recall', 'all'),
+                        choices=('ingest', 'inventory', 'recall', 'fuel', 'all'),
                         default='all',
                         help='探针模式（默认 all）')
     parser.add_argument('--json', action='store_true', help='机读输出')
@@ -1129,6 +1405,8 @@ def main(argv=None):
                         help='域注册表路径（默认从 MCP 配置解析，回落 @公共/_control）')
     parser.add_argument('--ledger', default=None,
                         help='记忆台账路径（默认 docs/MEMORY-INVENTORY.md）')
+    parser.add_argument('--kos-control', default=None,
+                        help='KOS 索引声明文件（默认 @驾驶舱/_control/kos-index.yaml）')
     parser.add_argument('--omostation-dir', default=None,
                         help='omostation 仓根（默认从环境变量解析，回落 ~/Workspace）')
     parser.add_argument('--seam', default=None,
@@ -1164,6 +1442,11 @@ def main(argv=None):
         payload['recall'] = build_recall_report(
             root=args.omostation_dir, seam_path=args.seam,
             environ=os.environ, freshness_days=args.freshness_days)
+    if args.mode in ('fuel', 'all'):
+        control = args.kos_control or os.path.join(home, DEFAULT_L4_CONTROL_RELPATH)
+        payload['fuel'] = build_index_fuel_report(
+            mcp_envs=mcp_envs, environ=os.environ,
+            control_path=os.path.abspath(os.path.expanduser(control)), home=home)
 
     if args.json:
         print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True))
@@ -1176,6 +1459,9 @@ def main(argv=None):
             print()
         if 'recall' in payload:
             print_recall(payload['recall'])
+            print()
+        if 'fuel' in payload:
+            print_fuel(payload['fuel'])
 
     if args.fail_on_unit_exposure and payload.get('ingest', {}).get('unit_exposed'):
         print('\n! 检出单位域资料落在个人检索层覆盖范围内（退出码 2）')

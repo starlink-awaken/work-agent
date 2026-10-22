@@ -474,6 +474,20 @@
   >    **先有第 1/2 条，才谈得上把 WARN 翻成 ERROR。**
   > 4. **4 个记忆 MCP（kos / gbrain / cockpit / funes）要不要收进统一召回** ——
   >    §7 的「统一召回入口数 4 ⇒ 1」，和 B3/B4 是同一件事。
+  >    ⚠ **2026-10-23 追加订正（§5.24）**：**收进统一召回之前，链本身是断的** ——
+  >    实测**记忆链四层都断**：① 源在（台账 70 条 / 本机存在 38 条 / 实测 **5.3 GiB**）
+  >    ② **索引文件不在**（kos MCP 的 `KOS_HOME` 目录不存在、`~/Documents/.kos-index.db` 不存在）
+  >    ③ **索引调度是 `manual`**（`kos-index.yaml` 自己写的）⇒ 0 条调度
+  >    ④ **聚合通道 `status: provisioned`**（**Agora 尚未实现双索引聚合**）
+  >    ⑤ **召回执行 = 0 次**（本条 #26 的实测）
+  >    ⇒ **「4 个入口」达标，但「哪份索引是权威」没定过** ⇒ **先修链，再谈统一入口**。
+  >    具体三件事见 **#29**。
+  >    ⚠ **2026-10-23 跨机订正（§5.24）**：**上面的 ② 必须分机器说** ——
+  >    **mini 上** `~/.kos` 是 **73 KB 空壳（连 `documents` 表都没有 ⇒ 0 篇）**，
+  >    而 **MBP 上同一个路径是 213 MB / 13,588 篇**；**kos MCP 实际读的那份在 MBP 上
+  >    是 382 MB / 29,682 篇**（mtime 10-21，**已 2 天没更新**），
+  >    **在 mini 上那个目录都不存在**。
+  >    ⇒ **「索引不存在」是 mini 的事实，不是全局事实** ⇒ **读数必须带 `measured_from`**。
   >
   > **Agent 可立刻做、零授权**：这条读数已做成**可复跑**（探针 `--mode recall` 段，
   > 合同测试 **62 项**、变异 **25/25 全被抓住** —— 这个探针此前**没有**变异验证，本轮补上）。
@@ -572,6 +586,64 @@
   > （`python3 scripts/agent_cell_probe.py --mode liveness`，
   > 合同测试 **56 项**、变异 **36/36 全被抓住**）。
   > **在你点头前，Agent 不改 omostation 仓、不动状态目录。**
+
+- [ ] **29. 记忆链的「两端交集」：mini 上 0 篇、MBP 上 29,682 篇，**但两份索引并存互不一致，「哪份是权威」从没定过**（2026-10-23 实测发现，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.24）
+  > **实测结论 `[已验证]`**（`python3 scripts/memory_layer_probe.py --mode fuel` 只读 ＋
+  > **MBP 侧分别只读核对**）：
+  >
+  > **① 同一路径，两台机器两个世界**：
+  >
+  > | 索引路径 | 角色 | mini | MBP |
+  > |---|---|---|---|
+  > | `~/Workspace/data/kos/kos-index.sqlite` | **kos MCP 实际读的** | **目录不存在** | **382 MB · `documents` 29,682 篇**（mtime 10-21） |
+  > | `~/.kos/kos-index.sqlite` | 包默认 | **73 KB · 连 `documents` 表都没有 ⇒ 0 篇** | 213 MB · `documents` 13,588 篇（mtime 10-13） |
+  > | `~/Documents/.kos-index.db` | **L4 专用**（`kos-index.yaml`） | **不存在** | **不存在** |
+  >
+  > ⇒ **两处索引在 MBP 上并存、互不一致**（29,682 vs 13,588 篇，**mtime 差 8 天**）
+  > ⇒ **「哪一份是权威」从来没被定过**；而 **`~/Documents/.kos-index.db` 两台都不存在**
+  > ⇒ **`kos-index.yaml` 声明的 8 个 L4 源（`@驾驶舱`/`@工作文档`/`@学习进化`/…）没进任何索引。**
+  >
+  > **② mini 上那一份是空壳**：73 KB / 3 张表（`kos_entities` 37 · `kos_relations` 0 ·
+  > `kos_entity_docs` 0）—— **连 `documents` 表都没有** ⇒ **文档索引从未在这台机器上建过**；
+  > 那 37 个实体 `label` **100% 以 `bos://` 开头**、`created_at` 全落在
+  > 2026-08-19T07:17:59 的 **156 毫秒**内 ⇒ **一次性注册快照，不是逐条摄入**。
+  >
+  > **③ 那份声明自己就写着三处「还没实现」**：
+  > `strategy.schedule: manual`（「手动触发：`kos index --config kos-index.yaml`」⇒ **0 条 cron/launchd**）·
+  > `bridge.status: provisioned`（「**Agora 尚未实现双索引聚合**」）· `bridge.target_mcp_tool: kos_search`。
+  >
+  > **④ 即便在索引最好的 MBP 上，链也还是断的**：
+  > **实体↔文档交叉表 `kos_entity_docs` 三处索引全是 0 行** ⇒ 2.9 万篇文档只有 62 个实体、
+  > **实体层与文档层没连起来**；索引停在 10-21（**已 2 天没更新**）；**没有调度**；**没有聚合**。
+  >
+  > ⚠ **一条方法论上的自曝（本轮真实犯过的错）**：
+  > 我第一版拿 `kos_entity_docs` 当「有文档来源的实体」的判据，在 mini 上读到 0，
+  > 差点把「**0 个文档实体**」写成结论 ——
+  > **而 MBP 上同一张表也是 0，但那台机器的 `documents` 表里有 29,682 篇。**
+  > ⇒ **那张表从未被写过，拿它当判据只会把「有索引」误报成「没索引」。**
+  > ⇒ **「索引不存在」是 mini 的事实，不是全局事实** ⇒ **读数必须带 `measured_from`**。
+  >
+  > **需要你拍板的五件事**（**顺序：先定权威，再谈调度与聚合**）：
+  > 1. **哪一份索引是权威？** —— MCP 读的那份（MBP 29,682 篇、mtime 10-21）
+  >    还是包默认那份（13,588 篇、10-13）？
+  >    **另一份要降级 / 删除 / 改成软链** —— **这是架构口径裁决，不是 Agent 能替你定的。**
+  > 2. **kos MCP 的 `KOS_HOME` 指到哪？** —— 现在指 `~/Workspace/data/kos`
+  >    （**mini 上那个目录根本不存在** ⇒ **mini 上 kos MCP 是个空入口**）；
+  >    要么在 mini 上也建起来，要么**承认「召回只在 MBP 上有」**并写进台账。
+  > 3. **L4 专用索引 `~/Documents/.kos-index.db` 要不要建？** ——
+  >    不建 ⇒ **`@驾驶舱`/`@工作文档`/`@学习进化` 等 8 个源永远进不了索引**；
+  >    建 ⇒ 要跑一次 `kos index --config ~/Documents/@驾驶舱/_control/kos-index.yaml`
+  >    （**写 `~/Documents/`、吃 IO 与磁盘**）。
+  > 4. **索引调度要不要从 `manual` 改成自动？** —— 现在 **0 条 cron/launchd**，
+  >    MBP 那份已 2 天没更新 ⇒ **索引建了也会立刻过期**。**落 omostation / kairon 仓，需窗口。**
+  > 5. **双索引聚合（Agora `kos_search`）要不要现在实现？** ——
+  >    `kos-index.yaml` 自己标着 `provisioned`，**至今没有实现**；
+  >    不实现 ⇒ **L4 的知识与 Workspace 的工程知识搜不到一起**。
+  >
+  > **Agent 可立刻做、零授权**：这条读数已做成**可复跑**
+  > （`python3 scripts/memory_layer_probe.py --mode fuel`，
+  > 合同测试 **78 项**、变异 **48/48 全被抓住**）。
+  > **在你点头前，Agent 不建索引、不改 `KOS_HOME`、不删任何索引文件、不碰 omostation / kairon 仓。**
 
 ## 🟢 家庭侧盘点（2026-10-20 已由 Agent 只读完成，见 `reports/HOME-INVENTORY-20261020.md`）
 
