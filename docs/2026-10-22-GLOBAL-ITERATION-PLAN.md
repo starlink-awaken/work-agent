@@ -272,7 +272,8 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 | **W0-1** `AGENTS.md` 幽灵运行契约 | **已完成** | 新增「本文描述的是哪台机器」双机对照表 ＋ `## 运行契约登记` 表（18 条，逐条带主机归属）＋ `scripts/mini_inventory.sh` 扩展（输出 LaunchAgent / cron / 契约标记 / SSH 可达性）＋ `tests/test_agents_md_contracts.py`（10 项合同测试，**已接 CI**，5 个变异全部被抓） |
 | **W0-2** 资产注册表对账 + 引用方向修正 | **已完成**（按 §5.1 订正后执行） | `config/assets.json`：`y7000p` / `nas` 补实测规格与 `reachability`、`intel-mini-01..05` 去掉循环引用；`docs/ROADMAP.md` 的 NAS 与 Bot 池两行改为引用注册表；`python3 scripts/fleet_observe.py` → `REGISTRY_OK: 23 assets` |
 | **W0-6** 记忆台账跨机标注 ＋ 知识摄入边界只读探针 | **已完成** | `scripts/memory_layer_probe.py`（只读，两个模式）＋ `tests/test_memory_layer_probe.py`（35 项合同测试，**已接 CI**）＋ `docs/MEMORY-INVENTORY.md` §9 订正采样主机 |
-| W0-3 / W0-4 / W0-8 | 未开始 | 零批准、可自主推进，待排期（W0-3/W0-4 在 local-ops 仓；W0-8 是每日闭环的 fx / weather 两个失败任务） |
+| **W0-3** 恢复 local-ops 门禁有效性 | **已完成**（按 §5.2 订正后执行） | local-ops PR #7 → `8450f5c`：`KNOWN_RED` **保持为空**；门禁解释器装 `pytest` 9.1.1 + `cryptography` 50.0.2；内核改三条执行路径并**堵死「收集 0 个用例判绿」的假绿**；合同测试 7 → 18 项、变异 7/7 全被抓住；**全量门禁 26 模块全绿 · 0 new_red · 0 known_red · 0 flaky**（框架分布 pytest 4 · script 1 · unittest 21） |
+| W0-4 / W0-8 | 未开始 | 零批准、可自主推进，待排期（W0-4 在 local-ops 仓；W0-8 是每日闭环的 fx / weather 两个失败任务） |
 | **W0-5** Panorama 读数修复 | **阻塞** | 需与另一条会话协调 `~/Workspace`（43 条 dirty），等用户给窗口 |
 | **W0-7** mini 内存止血 ＋ omlx 僵尸 pid | **阻塞** | 运行时变更，**需用户当次授权**（实测空闲 135 MiB / swap 4.6 G） |
 
@@ -283,6 +284,16 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 ② 摄入边界已量化 —— `KOS_L4_ROOT` 与 cockpit `L4_DOCUMENTS_ROOT` 双双覆盖 `~/Documents`，
 其中**单位域 `work-docs` 19.1 GiB / 19,679 文件**与**家庭域 `family` 8.3 GiB / 3,536 文件**
 落在个人检索层覆盖范围内（嵌套子域已去重，不重复计数）。
+
+**W0-3 的三个产出（本地环境 ＋ 单仓内闭环）**：
+① **门禁重新有效，而且比「全绿」更强** —— 旧实现的假绿漏洞（unittest 收 0 个用例 → 判绿）
+已堵死；快照新增 `styles` 字段，由 `run_module` 上报**实际**执行器，不靠静态猜。
+② **环境缺口的根因被修，而不是被登记** —— 补 `pytest` / `cryptography` 后，
+`test_magpie_recovery`（127 项）与 `test_magpie_backup_prune`（30 项）直接转绿；
+顺带确认 `cryptography` 缺失时 `lib/magpie_recovery.py` 的加密恢复路径**在生产上也是坏的**，
+不只是测试挂。
+③ **白名单保持为空** —— `KNOWN_RED` 仍是 `{}`。门禁现在是「26 个模块**全部真跑且全绿**」，
+不是「7 个已知挂起 ＋ 19 个绿」。
 
 ### 5.1 W0-2 的订正（2026-10-22 执行时发现方案本身写错三处）
 
@@ -296,6 +307,27 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 
 > **教训**：方案文档本身也会说谎。写下「该怎么做」之后，必须去读那段代码的**校验规则**，否则写出来的指令可能一执行就违反仓库既有裁决。**这正是「声明与执行的缝隙」在文档层的同一形状。**
 
+### 5.2 W0-3 的订正（2026-10-22 执行时发现方案本身写错四处）
+
+执行 W0-3 时逐条复跑了 local-ops 门禁报出的 7 个 `new_red`，发现**本文 v2 的 W0-3 原始写法会把环境缺口固化成「已知的坏」**，而且漏掉了一个**比红更隐蔽**的问题。已订正后执行，此处留痕：
+
+| # | v2 原始写法 | 为什么不行 | 订正后 |
+|---|---|---|---|
+| 1 | 「7 个 `new_red` **全部登记进 `KNOWN_RED`** 并写原因」 | 7 个里**没有一个是代码坏了**：4 个缺 `pytest`（且都是 pytest 风格）、2 个缺 `cryptography`、1 个（`test_magpie_menu`）是**过期快照读数**（单独跑 62 项全绿）。把环境缺口登记成白名单 = 从此没人再看；**白名单会比它要防的病更坏** | `KNOWN_RED` **保持为空**；先补环境（`pytest` 9.1.1 + `cryptography` 50.0.2 装到门禁解释器的用户 site-packages），补完 6 个直接转绿 |
+| 2 | 完成判据 `known_red ≥ 7` 且新红为 0 | 这条判据**要求**把 7 个登记进白名单，等于把错误做法写成验收标准 | `known_red == 0` 且 `new_red == 0`，且**每个模块都被真正执行过**（不是「收集 0 个用例也算绿」） |
+| 3 | 「门禁红从『17 failures + 51 errors』变为 0」 | 数字错：那 17 failures + 51 errors 是 **`test_magpie_recovery` 单个模块**的数字（127 项），不是整道门禁的数字（门禁整体是 7 个文件红）；且根因就是缺 `cryptography` | 补依赖后 `test_magpie_recovery`（127 项）与 `test_magpie_backup_prune`（30 项）**直接转绿**，全量门禁 **26/26 绿** |
+| 4 | （v2 原文未提） | **漏了假绿**：旧 `run_module` 在 unittest 收集到 0 个用例时回退「直接执行脚本」。对自带 `main` 的脚本式测试是对的，但 **pytest 风格的模块直接跑不执行任何用例，退出码 0 → 门禁判绿**。补上 pytest 之后这 4 个模块会「显示全绿而一个断言都没跑」—— **红是显性的，假绿是隐性的，后者更糟** | 门禁内核改为三条路径（unittest / pytest 风格 / 脚本式），**收集到 0 个用例一律判红**；缺 pytest 报成环境缺口并判红；`run_module` 额外上报**实际**执行器，快照 `styles` 字段记事实 |
+
+**顺带修掉的一个「声明≠执行」实例**：第一版实现里快照的 `styles` 用源码静态判定，把 `tests/test_test_all.py` 误判成 pytest 风格（因为它内嵌了含 `import pytest` 的源码字符串），而它实际走的是 unittest —— 静态启发式把「猜的」写成了「记的」。改为由 `run_module` 上报实际执行器后，实测分布为 **pytest 4 · script 1 · unittest 21**（26 = 4+1+21）。
+
+> **教训（接 §5.1 的同一条）**：原文写的是「让门禁重新有效」，但门禁当时最严重的问题**不是红，而是假绿**。只照原文做（登记白名单）不仅修不好，还会把「已知挂起 7 个」变成新的常态。**照着方案动手之前，先去看真实读数。**
+
+**执行 W0-3 时顺带确认的三条双机事实（影响后续所有 W0 项）**：
+
+1. **本轮执行机是 Mac mini，不是 MBP** —— `hostname=Mac-mini`、tailnet `100.64.110.118`；MBP（`macbook-pro-brew` / `100.68.80.44`）是**远端对等机**。此前多轮「双机同步」记录里的「mini 已同步」，指的就是本机自己。
+2. **MBP 的 `local-ops` 仓与 mini 不是同一个状态** —— MBP 上 HEAD 是本地 commit `b82878a`（**不在 `origin/main` 的线性历史上**），且有 **54 个未提交改动**（含 `lib/magpie_recovery.py` / `README.md` / `bin/magpie-recovery` —— 与本轮 W0-3 的改动**正面重叠**）。**本轮未触碰**：对它做 pull 会同时撞上历史分叉与文件冲突。mini 侧同仓只有 2 条未提交改动（`.gitignore`、`bin/magpie-quota-patrol.py`），已按纪律用独立 worktree 避开。
+3. **门禁只跑在 mini 上** —— mini 的 crontab 有 `test-all`（07:23，用 `/opt/homebrew/bin/python3`），MBP 的 crontab **无** local-ops 条目；MBP 上还留着一份 2026-10-16 的旧门禁快照（24 模块 / 5 new_red），属**过期读数**，无人刷新。
+
 ### W0 · 止血（1 周 · 除 W0-7 外零风险零批准 · 单仓内可闭环）
 
 > 目标：**让文档不再说谎、让门禁重新有效、让通道数开始下降、让这台机器不再濒临换页**。除 W0-7 外全部 Agent 可自主完成。
@@ -304,7 +336,7 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 |---|---|---|---|
 | **W0-1** | 修 `work-agent/AGENTS.md` 的**幽灵运行契约**：4 个 `com.localbrain.*`、`/tmp/localbrain-*.log`、`um870` 别名、`~/Results/localbrain/` 整段标注为「历史环境（MBP 原址），本机未安装」，并新增「本机实际运行态」小节（9 个 `com.local.*` 归属表 + 5 条 cron + 38 个 launchd 的真实清单）；**同时修 `.secrets/bot-passwords.txt` 的格式声明**（实为「名称 空格 密码」，`AGENTS.md` 声明「名称=值」）。**v2.1 实际执行时改为更耐腐的形式**：不再在正文写快照，而是落一份 `## 运行契约登记` 表（路径 → 主机归属 → 本机是否存在），正文每个路径 token 都必须登记，并由 `tests/test_agents_md_contracts.py` 校验 | work-agent | 任何人照 AGENTS.md 操作不再指向不存在的路径；格式声明与实物一致；**新增路径没进契约表 → CI 失败** |
 | **W0-2** | **资产注册表对账 + 引用方向修正**（**v2.1 订正后执行**，见 §5.1）：① `y7000p` 补实测规格（GPU / 显存 8188 MiB）与 `reachability=SSH_VERIFIED`；② `nas` 补实测规格（小米 NAS `minasc74188`、服务 80/443/5000/445、**无 SSH**）与 `reachability=HTTP_VERIFIED`，`authority_path` 从循环引用改为 `reports/HOME-INVENTORY-20261020.md`；③ `intel-mini-01..05` 的 `role` 明确「逐机身份未确认、与单位实验网 bot 池是否同一批未确认」，`authority_path` 改指 `scripts/ops_engine/config/ops_config.json`；④ `ROADMAP.md` 的 **NAS 与 Bot 池**两行改为**引用注册表**、不再重复登记规格 | work-agent | `python3 scripts/fleet_observe.py` 输出 `REGISTRY_OK: 23 assets`；`assets.json` 与 `ROADMAP.md` 对同一资产零矛盾；无循环引用 |
-| **W0-3** | **恢复 local-ops 门禁有效性**：7 个 `new_red` 全部登记进 `KNOWN_RED` 并写原因（README:27 已有机制未执行）；`test-all` cron 的解释器与 pytest 依赖对齐（与本仓 3.9/3.13 教训同源） | local-ops | `known_red ≥ 7` 且新红为 0；门禁红从「17 failures + 51 errors」变为 0 |
+| **W0-3** | **恢复 local-ops 门禁有效性**（**v2.2 订正后执行**，见 §5.2）：① `KNOWN_RED` **保持为空** —— 7 个 `new_red` 里 6 个是环境缺口（缺 `pytest` / 缺 `cryptography`）、1 个是过期快照读数，先补环境而不是登记白名单；② 门禁解释器（cron 写死的 `/opt/homebrew/bin/python3`）装 `pytest` 9.1.1 + `cryptography` 50.0.2（用户 site-packages，不动系统区）；③ **修门禁内核的假绿漏洞** —— 三条执行路径（unittest / pytest 风格 / 脚本式），**收集到 0 个用例一律判红**，`run_module` 上报**实际**执行器，快照 `styles` 记事实；④ README 记「门禁前置依赖」与装法 | local-ops | `known_red == 0` 且 `new_red == 0`；26 模块全绿且**每个模块真被执行过**（不是「收集 0 个用例也算绿」）；合同测试 7 → 18 项，变异 7/7 全被抓住 |
 | **W0-4** | **消解 local-ops 调度双轨**：在 `local-ops/README.md` 增「运行态事实表」——声明位置（launchd 12 个）vs 实际位置（crontab 5 条）双列，并登记 crontab 区块由 **omostation `scheduler-compile.py` 生成**这一事实 | local-ops | 任何人能一眼看出「哪条调度真的在跑、谁生成的」 |
 | **W0-5** | **Panorama 读数修复**：刷新 `runtime/dashboard/agent-brief.json`（停更一个月）并解决它与实时 `bet-ledger` 的 441/438 vs 544/534 矛盾；把「日历真实进度」列为独立读数（承 A1） | omostation（**需与另一条会话协调，只读复核先行**） | Agent Brief 新鲜度 < 24h；两处读数口径一致且互相注明 |
 | **W0-6** | **记忆台账跨机标注 + 知识摄入边界只读探针**（v2 新增）：① `docs/MEMORY-INVENTORY.md` 增加「采样主机 / 采样时间」抬头，把 MBP 的数字**显式标注为「非本机」**，本机数字单列；② 在 work-agent 增加一个**纯只读**探针脚本，列出 `KOS_L4_ROOT` / `L4_DOCUMENTS_ROOT` 覆盖了哪些 `@域`、其中哪些是单位域（`@工作文档`）与家庭域（`@家庭生活`），并输出「当前会被个人检索层摄入的单位域体量」 | work-agent | 台账不再跨机失真；探针输出可复现，**不写任何记忆面**（守不变量 ③） |
