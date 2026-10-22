@@ -277,6 +277,7 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 | W0-4 | **已完成**（按 W0 波次表里的三层错位订正后执行） | local-ops PR #8：`README.md` 增「运行态事实表」—— 12 个声明 / 1 个装了 / 8 个仓内无声明 / 5 条 crontab 调度 ＋ 三处「声明与执行不符」；**刻意不写快照**，附三条可复现的自查命令 |
 | **W1 验收线前提校正** | **已完成**（只读，未动 omostation 域） | 新增 `scripts/agent_cell_probe.py`（只读，20 项合同测试，**变异 8/8 抓住**，已接 CI）＋ 方案 §5.4 订正：**W1 验收线前 3 条读数的「现在 = 0」实为「读不到」** —— 读数产物过期 746 小时 ＋ 采集器 fail-closed（HEAD 落后 114 commit 且工作区脏）＋ **verifier 从未在真实目录跑过**（其默认输出路径与采集器的读取路径其实一致，路径不是问题）；而机制本身实测能在临时目录跑通全生命周期、写方侧已有 2 个 cell_id。**W1 第一步因此改为「先接通读数链路」**：第 1 步（真实目录跑一次 verifier，创建持久状态）**需你点头**，第 2 步（Workspace 回到干净 main）**需你给窗口**（＝W0-5） |
 | **W1 ① 选取规则实测化** | **已完成**（只读） | 新增 `scripts/curation_candidates_probe.py`（只读，20 项合同测试，**变异 7/7 抓住**，已接 CI）＋ 方案 §5.5 订正：**「本周新增」实测选出 0 条**（本周的变更全落在单位域）→ 主环第一周会空转；单位域 14 天有 **505** 条候选，若不按 `data_class` 过滤，主环第一周**只会吃到单位资料**。选取规则已写成可执行的数字：**近 14 天 ＋ {docx,pdf,md} ＋ {public,internal} ＋ 取前 15 条**，第一周先只用 5 个非 `vault` 域（16 条）走通链路 |
+| **W1 ② 蒸馏链实测化** | **已完成**（只读） | 新增 `scripts/kems_pipeline_probe.py`（只读，40 项合同测试，**变异 12/12 抓住**，已接 CI）＋ 方案 §5.6 订正四处：**「这一步是空的」是错的** —— 蒸馏跑通过，12 域 **133 条实例** ＋ **88 份 evidence**，但**链无调度**（crontab 35 条里 0 条跑它，停在 `asof 2026-10-09`）且**产物从不回流**到 `域/_knowledge/`；**上一轮口述的 266 条是错的（正好 2 倍）**，实测 **133**（纳入集 **55**）；**`_knowledge/<50-concepts\|30-execution\|10-systems>/` 不是幻觉**（在 `@学习进化` 下真实存在 **416 个文件**），但 kems 只读不写它 —— 上轮「从未存在过」的说法已订正 |
 | **W0-5** Panorama 读数修复 | **阻塞** | 需与另一条会话协调 `~/Workspace`（43 条 dirty），等用户给窗口 |
 | **W0-7** mini 内存止血 ＋ omlx 僵尸 pid | **阻塞** | 运行时变更，**需用户当次授权**（实测空闲 135 MiB / swap 4.6 G） |
 
@@ -474,6 +475,93 @@ W1 第 ① 步写的是「`~/Documents` 中本周新增/变更的 **N** 个文�
 > **凡是规则里带数量的地方，都必须能被一个只读探针数出来**，否则它就是装饰。
 > （W0-6 的探针思路，第三次推广：台账 → 门禁 → 选取规则。）
 
+### 5.6 W1 ② 的订正（2026-10-22：「蒸馏这一步是空的」这句话本身是错的）
+
+原方案写的是：
+
+```
+② 蒸馏（v2 新增：这一步现在是空的，必须先跑通）
+   kems-intake.py（补 frontmatter）→ kems-real-distill.py / kems-fusion.py
+   → _knowledge/<50-concepts|30-execution|10-systems>/*.md
+```
+
+实测（`scripts/kems_pipeline_probe.py`，只读）后，**这句话四处都不对**。逐条订正：
+
+**订正一：「是空的」是错的 —— 它跑通过，只是从来没有被调度。**
+
+- 机器侧产物确实在：12 个域都有 `~/.kems-pilot/domains/<域>/instances.yaml`，
+  合计 **133 条实例**（探针与独立 `grep` 双向核对，逐域一致）；`~/.kems-pilot/evidence/` **88 份**。
+- 管道状态快照 `domains-pipeline-status.json` `asof: 2026-10-09` → 停更 **13 天**。
+- **根因不是「跑坏了」，是「从来没有调度」**：本机 `crontab` **35 条**里**没有一条**跑蒸馏链；
+  唯一带 kems 的是 `04:30` 的 `mof-kems-bridge.py --freshness` —— 那是**新鲜度检查**，不是蒸馏。
+  停更那天，就是有人手工跑的最后一次。
+
+**订正二：上一轮口述的实例数是错的（正好差 2 倍）。**
+
+- 上一轮我口述「work-docs≈64、work-weijian≈34…合计约 266 条、纳入集约 110 条」。
+- 实测：**合计 133 条**（internal **55** · unit-restricted **68** · home-private **10**），
+  **纳入集 55 条**。逐域实测：
+  `work-docs 32 / work-weijian 17 / creative 16 / cockpit 12 / vault 10 / family 10 /
+  work-guozhuan 9 / opc 7 / shared 6 / work-liyongke 6 / personal 4 / work-contracts 4`。
+- 差**恰好 2 倍** —— 每条被数了两遍。**这是同一个病的第七例**：拿没有新鲜度标记、
+  也没复算过的读数当事实。数字不进台账，除非本机复算过。
+
+**订正三：`_knowledge/<50-concepts|30-execution|10-systems>/` 不是幻觉 —— 它存在；但 kems 根本不写那里。**
+
+- 这三个目录**确实存在**：`~/Documents/@学习进化/_knowledge/` 下 —— `50-concepts` **81 个文件**
+  （最新 2026-10-09）、`10-systems` **327 个文件**（2026-09-17）、`30-execution` **8 个文件**
+  （2026-09-17），合计 **416 个文件**。
+- 上一轮我写「这三个目录从未存在过」是**错的** —— 只看了 `~/Workspace/.omo/_knowledge/`
+  与 `~/Documents/_knowledge/`，没扫各域。**这是第八例**，而且是**写进方案里的那一次**。
+- 但方案指向的**确实是错的那一个副本**。kems 蒸馏链**从不写** `_knowledge/`：
+  - `kems-domain-matrix.py:32` → `OUT_DIR = ~/.kems-pilot/domains`
+  - `kems-follow.py:163` → **显式排除** `_knowledge` 不扫
+  - `kems-fusion.py:208,225` → **只读** `_knowledge/...md` 当输入源
+- 真实结构是**两条平行线**，中间没有自动连接：
+
+  ```
+  原始资料 →（人工归档）→ 域/_knowledge/  ┬→（人工阅读引用）→ 知识库
+                                        └→ kems 蒸馏 → ~/.kems-pilot/（机器实例注册表）
+  域/_control/（控制面）─────────────────┘
+  ```
+
+- **W1 ② 的真实缺口因此不是「把蒸馏跑起来」，而是两件不同的事**：
+  1. **蒸馏链没有调度** —— 手工跑，跑完就停（补一条 cron / launchd）。
+  2. **机器产物不回流** —— `~/.kems-pilot/` 里那 133 条实例，**永远不会**变成
+     `~/Documents/<域>/_knowledge/` 里的知识条目。回流要显式定义：谁写、写到哪、怎么裁决。
+
+**订正四：「① 与 ② 之间少了一步」—— 那一步现在有名字了，而且它只发生过 2 次。**
+
+- 蒸馏输入 **99% 是域内控制面**，不是策展选出的原始 docx：
+  `_control/TIMELINE.md`（9 个域）· `_control/key-milestones.yaml`（7）·
+  `_control/STATUS.md`（3）· `_control/项目口径.yaml`（2）。
+- **唯一的例外有 2 条，都在 `work-guozhuan`**，它们的 `source:` 指向 `_knowledge/` 里的**原始文件**
+  （`2026-07-21-桌面归档.md`、`42-两重项目/工期计划表1.docx`）。
+- 也就是说：**「人工把原始资料归档进域的 `_knowledge/`」就是那一环** —— 它真实存在，
+  但**只发生过 2 次**，靠人工记忆触发，没有任何机制提醒，也没有候选清单可依。
+
+**订正后的 ②**：
+
+```
+② 蒸馏（**订正：不是「空的」，是「跑过但没调度、且产物不回流」** —— 详见 §5.6）
+   人工归档：策展选中的原始件 → 域/_knowledge/<NN-主题>/    ← 唯一需要人动手的一步
+     ⚠ 按域的既有命名惯例（NN-<主题>），不是新造一套
+   kems-intake.py（补 frontmatter）→ kems-real-distill.py / kems-fusion.py
+     → ~/.kems-pilot/domains/<域>/instances.yaml ＋ evidence/*.json   ← 机器侧产物
+   ⚠ **产物从不自动回流到 _knowledge/** —— 回流要显式定义（谁写、写到哪、如何裁决）
+   ⚠ **链无调度** —— crontab 35 条里 0 条跑它；跑过但停在 2026-10-09
+   ⚠ 每一步都必须带来源路径 + 指纹，否则后面无法裁决
+```
+
+> **教训（第七、八例）**：这一轮我把「**跑过但停更**」读成「**没跑过**」，
+> 又把「**目录存在**」读成「**目录是幻觉**」，还把一个**口述的数**当成了事实。
+> 三处都源于同一个动作：**没有当场复算**。
+> **推广规则的第三版（第四个探针）**：凡是「跑过没有 / 有多少 / 在哪里」的判断，
+> 都必须由一个**只读探针当场数**，不能引用上一轮的口述 —— 口述的数字会**精确地**翻倍或凭空消失。
+>
+> （探针三连 → 四连：台账 → 门禁 → 选取规则 → 蒸馏链。
+> 四个探针都配了合同测试 ＋ 变异验证 ＋ 接 CI。）
+
 ### W0 · 止血（1 周 · 除 W0-7 外零风险零批准 · 单仓内可闭环）
 
 > 目标：**让文档不再说谎、让门禁重新有效、让通道数开始下降、让这台机器不再濒临换页**。除 W0-7 外全部 Agent 可自主完成。
@@ -509,10 +597,13 @@ W1 第 ① 步写的是「`~/Documents` 中本周新增/变更的 **N** 个文�
      （14 天共 **16** 条）走通「策展→蒸馏→裁决→回流」，再放开 `vault`
      （它占 30 天候选的 94%）
    → 落 inbox（cockpit），带来源路径与 mtime
-② 蒸馏（v2 新增：这一步现在是空的，必须先跑通）
-   kems-intake.py（补 frontmatter: title/date/status/owner）
+② 蒸馏（**订正：不是「空的」，是「跑过但没调度、且产物不回流」** —— 详见 §5.6）
+   人工归档：策展选中的原始件 → 域/_knowledge/<NN-主题>/    ← 唯一需要人动手的一步
+     kems-intake.py（补 frontmatter: title/date/status/owner)
      → kems-real-distill.py / kems-fusion.py
-   → _knowledge/<50-concepts|30-execution|10-systems>/*.md
+     → ~/.kems-pilot/domains/<域>/instances.yaml ＋ evidence/*.json
+   ⚠ **产物从不自动回流到 _knowledge/** —— 回流要显式定义（谁写、写到哪、如何裁决）
+   ⚠ **链无调度** —— crontab 35 条里 0 条跑它；跑过但停在 2026-10-09（快照 asof）
    ⚠ 每一步都必须带来源路径 + 指纹，否则后面无法裁决
 ③ 脊柱（单一 dispatcher）
    inbox → OMO Broker 受理 → 立项(bet) → 占位(claim) → 派工
@@ -657,6 +748,15 @@ W1 第 ① 步写的是「`~/Documents` 中本周新增/变更的 **N** 个文�
 **且采样机已验证为 MBP**。摄入侧：`KOS_L4_ROOT` 与 cockpit `L4_DOCUMENTS_ROOT` 双双覆盖 `~/Documents`，
 其中单位域 **19.1 GiB / 19,679 文件**、家庭域 **8.3 GiB / 3,536 文件**落在个人检索层覆盖范围内（嵌套子域已去重）。
 
+**W1 ② 落地后的新增读数**（2026-10-22，探针实测）：kems 机器侧产物**在** ——
+12 域合计 **133 条实例**（internal 55 · unit-restricted 68 · home-private 10）、
+**88 份 evidence**、管道快照 `asof 2026-10-09`（停更 13 天）；12 域控制面全部停在
+**2026-10-08~10-10**；**gate 告警 11 个域**（判据是 `overdue or violations`，
+即**真实逾期**，不是管道坏）；蒸馏输入 **99% 是控制面**（`_control/TIMELINE.md` 9 域 ·
+`key-milestones.yaml` 7 域 · `STATUS.md` 3 域 · `项目口径.yaml` 2 域），
+**只有 2 条实例的 `source:` 指向 `_knowledge/` 里的原始件**（均在 `work-guozhuan`）。
+**蒸馏链无调度**（`crontab` 35 条里 0 条跑它）。`_knowledge` 只读不写。
+
 **本方案本身是提案**：§2 四项是超时自动采纳的工作假设；§3.1 第 6 条不变量**待你点头**；§6 的 5 个 bet **尚未开**；§5 的波次**尚未排期**；W0-7 **尚未执行**。
 
 ---
@@ -697,6 +797,11 @@ W1 第 ① 步写的是「`~/Documents` 中本周新增/变更的 **N** 个文�
 | 环 III 警告 | 蓝图 §6 |
 | 七域完成度 | 本仓 `docs/ROADMAP.md` |
 | 资料分层与两域 SSOT 裁决 | 本仓 `docs/DOC-LAYERS.md` §1/§4 |
+| kems 实例 133 条 / 纳入集 55 | `~/.kems-pilot/domains/*/instances.yaml` ＋ 独立 `grep` 交叉核对（本轮实测） |
+| kems 证据 88 份 / 快照 asof 2026-10-09 | `~/.kems-pilot/evidence/`、`~/.kems-pilot/domains/domains-pipeline-status.json` |
+| 蒸馏链**无调度** | 本机 `crontab -l`（35 条，0 条跑 kems 蒸馏）；唯一 kems 条目是 `04:30 mof-kems-bridge.py --freshness`（新鲜度检查） |
+| kems 只读 `_knowledge`、不写 | `projects/runtime/scripts/kems-v3/kems-follow.py:163`（排除）、`kems-fusion.py:208,225`（只读）、`kems-domain-matrix.py:32`（输出到 `~/.kems-pilot`） |
+| `_knowledge/<50-concepts\|30-execution\|10-systems>/` 真实存在（416 文件） | `~/Documents/@学习进化/_knowledge/`（81 ＋ 327 ＋ 8） |
 | B0–B6 阶段与工程边界 | 本仓 `.omo/plans/2026-10-19-landing-plan.md`、根 `AGENTS.md` |
 | 运行契约幽灵 | 本仓 `AGENTS.md:41,45-49,90` ＋ 本轮实测 |
 | 调度/门禁/备份漂移 | `local-ops/README.md`、`~/.local/log/test-all.log`、`~/.local/share/local-ops/test-all/latest.json` |

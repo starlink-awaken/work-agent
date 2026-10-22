@@ -159,6 +159,26 @@
   >
   > **不影响**：实验网出网链路（bot 池不承载出口）与明日 WISP 切换。
 
+- [ ] **17. kems 蒸馏链：补调度 ＋ 定义产物回流**（2026-10-22 实测发现，属方案 W1 ② 的真缺口，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.6）
+  > **实测结论 `[已验证]`**：蒸馏链**不是「空的」** —— 它跑通过，12 个域合计 **133 条实例**
+  > ＋ **88 份 evidence**，全部在 **mini 的 `~/.kems-pilot/`**（MBP 上无此目录）。
+  > 但它**没有调度**：`crontab` 35 条里 **0 条**跑它，唯一带 kems 的 `04:30` 条目是
+  > `mof-kems-bridge.py --freshness`（**新鲜度检查，不是蒸馏**）→ 手工跑、跑完就停，
+  > 管道快照停在 `asof 2026-10-09`（停更 13 天）。
+  > 且**产物从不回流**：`kems-follow.py:163` 显式排除 `_knowledge` 不扫，
+  > `kems-fusion.py:208,225` 只读它当输入源 —— `~/.kems-pilot/` 的实例
+  > **永远不会**变成 `~/Documents/<域>/_knowledge/` 里的知识条目。
+  >
+  > **需要你拍板两件事**：
+  > 1. **要不要给蒸馏链加调度？** 加在 mini 的 crontab（与现有 35 条同处），
+  >    指向 `~/Workspace/projects/runtime/scripts/kems-v3/` —— **脚本在 omostation 仓，不在本仓**，
+  >    改动要落到那边（且那边当前 43 条 dirty、落后 origin/main 114 commit → 需先协调）。
+  > 2. **回流怎么定义？** 谁写、写进 `域/_knowledge/<NN-主题>/` 的哪一层、
+  >    以什么为裁决依据（人工签字还是自动规则）。**不定义回流，蒸馏跑起来也只是多一份机器台账。**
+  >
+  > **Agent 可立刻做、零授权**：只读盘点已做完（`scripts/kems_pipeline_probe.py`，
+  > 40 项合同测试、变异 12/12 抓住、已接 CI）。**在你回答前不会动 crontab，也不会写 `_knowledge/`。**
+
 ## 🟢 家庭侧盘点（2026-10-20 已由 Agent 只读完成，见 `reports/HOME-INVENTORY-20261020.md`）
 
 - [x] **5. M4 mini** → ✅ **M4 Pro / 24GB / macOS 27.0**，**已在运行** magpie + cockpit-mcp + aetherforge 网关 + ollama(4 模型) + omlx-embed。**不是空机器**（原记录「未盘点未部署」有误）。⚠️ swap 已用 6.8G/8G
