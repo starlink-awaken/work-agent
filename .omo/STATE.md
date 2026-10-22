@@ -1,5 +1,12 @@
 # 本轮状态
 
+## 2026-10-22（后续 · GOAL-04 Parser PR #16 已合并）
+
+- GOAL-04 共享 Parser 已按用户授权完成收尾：`feat/goal04-scene-card-document` 以 squash 合入 main（merge commit `b22baa6`），CI 通过，远端分支已删除。本地 main 已 fast-forward 到 `b22baa6`。
+- 变更范围仍为 4 文件：`lib/__init__.py`、`lib/scene_card_document.py`、`lib/scene_card_tools.py`、`tests/test_scene_card_document.py`。定向 15 测试与此前全量非 compliance 套件结论已在合并前分支完成；本轮合并后未新增重复全量跑。
+- **权威 Workspace 仍阻塞**：HEAD `4602ddb9…`、43 条 dirty、无 accepted Parser Spec 路径，与上一条只读复核一致。三入口接线仍等待 owner 收尾与 integration root 同步授权。
+- GOAL-04 后续未实施项仍包括 `workflow_dispatch_helpers.py` 的 `ControlCapsuleSigner`（FIX-01 / Issue #4225）与 `workflow_mesh.py` 的既有 Lease 扩展（FIX-04 / WP-102），两者目标源码均在权威 Workspace 内，须等同一集成窗口。
+
 ## 2026-10-22（08:12 CST · 本地 main 分叉收敛 + GOAL-04 只读复核）
 
 - 本地 main 遗留的 `561cac9` 与 `4d388a9` 已基于 `origin/main` 收敛为 [PR #15](https://github.com/starlink-awaken/work-agent/pull/15) 并 squash 合入 main（`405cd81`）。冲突按已合入的 origin/main 版本收敛，避免回退后续审计与运维记录。
