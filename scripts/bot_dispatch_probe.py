@@ -1,0 +1,891 @@
+#!/usr/bin/env python3
+"""bot 派工端只读探针：回答「派工端到底能不能把工单送出去」。
+
+**这是 §4.5 集群（bot 池）角度的第一个只读探针** —— 该角度此前**一个读数都没有**
+（§5.13 自审实测出的 4 个缺口之一）。
+
+方案 §4.5 的结论是「**协议已部署，缺的只是派工端**」。这个结论此前**不可复跑**：
+它靠一次性人工盘点得出，而最关键的那条（bot 侧 `/opt/lb-worker/` 下有没有工单历史）
+**需要 SSH 进 bot** —— 而 bot 的登录通道**现在是断的**（实测 `Permission denied
+(publickey,password)`）⇒ 那条结论**今天已经读不到了**。
+
+本探针换一条**不需要 SSH 进 bot** 的路：**bot 的 worker 提供只读的 `GET /metrics`**，
+直接返回 `total / succeeded / failed / rejected / by_cmd` ——
+**「派工端有没有送出过工单」因此变成一条可复跑的读数**。
+
+## 三处必须分开的读数（这一轮反复出现的病）
+
+| 读数 | 「读不到」长什么样 | 「真的是 0」长什么样 |
+|---|---|---|
+| bot 可达性 | 没测（离线模式／`timeout`＝主机不可达） | — |
+| worker 状态 | — | `refused`（**主机在、端口无服务**）≠ 不可达 |
+| 派工工单数 | `/metrics` 读不到（`total=None`） | `total == 0`（**读到了 metrics，值就是 0**） |
+| 派工目标集合 | `daily_jobs.sh` 读不到 | 目标集合里**确实一个 bot 都没有** |
+| 逐机身份 | 只有 `worker_id`（hostname 层） | machine-id **读不到**（SSH 通道断）≠ **没有** |
+
+## 两个模式（这是 CI 能跑的前提）
+
+* `--mode offline`（默认）—— **只读本机声明**，**不发任何网络请求**。
+  CI 跑这个：GitHub runner 到 `192.168.77.0/24` 必然全 timeout，
+  拿它判「bot 掉了」是**假红**。
+* `--mode fleet` —— 加测 bot 舰队。**必须在派工端宿主（MBP）上跑**：
+  mini 到 `192.168.77.0/24` 实测全 timeout，那是**结构性约束**，不是故障。
+
+## 身份核对的两个层级
+
+`/health` 自报的 `worker_id` 只能核到 **hostname 层**；
+machine-id 是**逐机身份**的地面真值，**只能 SSH 进去读**（`--probe-ssh`，
+默认关，因为通道目前是断的）。**读不到 machine-id ≠ 没有 machine-id** ——
+两层分开报，不合并成一个「身份未确认」。
+
+**只读**：只发 `GET`、只做 TCP connect、只读文件与源码；
+**不 SSH 进 bot 做任何写操作**、**不写任何文件**、**不派任何工单**。
+
+用法：
+    python3 scripts/bot_dispatch_probe.py                        # 离线声明对账（CI 用）
+    python3 scripts/bot_dispatch_probe.py --mode fleet            # 在派工端宿主上实测舰队
+    python3 scripts/bot_dispatch_probe.py --mode fleet --ssh mbp  # 从别处经派工端宿主测
+    python3 scripts/bot_dispatch_probe.py --mode fleet --probe-ssh  # 追加读 machine-id
+    python3 scripts/bot_dispatch_probe.py --json
+    python3 scripts/bot_dispatch_probe.py --fail-on-registry-drift      # 退出码 2
+    python3 scripts/bot_dispatch_probe.py --mode fleet --fail-on-worker-down          # 退出码 7
+    python3 scripts/bot_dispatch_probe.py --mode fleet --fail-on-identity-mismatch   # 退出码 8
+    python3 scripts/bot_dispatch_probe.py --fail-on-unwired-dispatch    # 退出码 9
+
+退出码：0 = 正常；1 = 用法或输入错误；
+2 = `--fail-on-registry-drift` 且声明之间自相矛盾；
+7 = `--fail-on-worker-down` 且有 bot 的 worker 未监听；
+8 = `--fail-on-identity-mismatch` 且 worker 身份/协议与注册表对不上；
+9 = `--fail-on-unwired-dispatch` 且 bot 池从未接入派工目标。
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import sys
+
+DEFAULT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OPS_CONFIG = 'scripts/ops_engine/config/ops_config.json'
+ASSET_CONFIG = 'config/assets.json'
+DAILY_JOBS = 'scripts/daily_jobs.sh'
+INVENTORY_CSV = 'local-brain-agent-handoff-v4/docs/04-ASSET-INVENTORY.csv'
+MINI_INVENTORY_MD = 'tasks/MINI-INVENTORY.md'
+EXPECTED_PROTOCOL = 'lb-task/0.1'
+DEFAULT_BOT_PORT = 8080
+DEFAULT_WORKSPACE = os.path.expanduser('~/Workspace')
+
+# 派工目标声明：`W101="http://192.168.77.11:8080"`
+TARGET_RE = re.compile(r'^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"https?://([^/"]+)"',
+                       re.M)
+# machine-id 锚点：`machine-id 8fab20ecaa1f423e85e68cf1319c5f08`
+# （MD 里常写成 `machine-id \`8fab…\`` —— 反引号要能吃掉）
+MACHINE_ID_RE = re.compile(r'machine-id\s+[`\'"]?([0-9a-f]{8,32})', re.I)
+# bot 命名：`bot-01` / `Mac mini Intel #1`
+BOT_NAME_RE = re.compile(r'^bot-(\d{1,2})$')
+
+# 注入到**测量宿主**上跑的只读测量脚本 ——
+# 固定模板、可审计、只发 GET + 只做 TCP connect，**不写任何东西**。
+# 参数（ips / port）**填进脚本体**再走 stdin —— 不能走命令行：
+# 远端是 zsh，会把 `[192.168.77.21, ...]` 当 glob 展开（实测 `bad pattern`）。
+MEASURE_SCRIPT = r'''
+import json, socket, urllib.request, urllib.error
+IPS = __IPS__
+PORT = __PORT__
+out = []
+for ip in IPS:
+    rec = {"ip": ip, "tcp": None, "health": None, "metrics": None}
+    s = socket.socket()
+    s.settimeout(3)
+    try:
+        s.connect((ip, PORT))
+        rec["tcp"] = "OPEN"
+    except ConnectionRefusedError:
+        rec["tcp"] = "REFUSED"
+    except socket.timeout:
+        rec["tcp"] = "TIMEOUT"
+    except OSError as e:
+        rec["tcp"] = "OSERROR:%s" % type(e).__name__
+    finally:
+        s.close()
+    for path, key in (("/health", "health"), ("/metrics", "metrics")):
+        try:
+            with urllib.request.urlopen("http://%s:%d%s" % (ip, PORT, path),
+                                        timeout=4) as r:
+                rec[key] = json.loads(r.read(2000).decode("utf-8", "replace"))
+        except urllib.error.HTTPError as e:
+            rec[key] = {"_http_error": e.code}
+        except Exception as e:
+            rec[key] = {"_error": type(e).__name__}
+    out.append(rec)
+print(json.dumps(out))
+'''
+
+
+def _now():
+    return dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
+
+
+def _read(path):
+    try:
+        with open(path, encoding='utf-8', errors='replace') as fh:
+            return fh.read()
+    except OSError:
+        return None
+
+
+# ── 声明侧 ───────────────────────────────────────────────────────────
+
+def load_bot_pool(root, config_rel=OPS_CONFIG):
+    """从**权威清单**读 bot 池（`ops_config.json` 的 `bots_fleet`）。"""
+    text = _read(os.path.join(root, config_rel))
+    if text is None:
+        return {'error': '读不到 %s' % config_rel, 'bots': [], 'source': config_rel}
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        return {'error': '解析 %s 失败: %s' % (config_rel, exc), 'bots': [],
+                'source': config_rel}
+    bots = data.get('bots_fleet') or []
+    out = []
+    for b in bots:
+        out.append({
+            'ip': b.get('ip'),
+            'hostname': b.get('hostname'),
+            'role': b.get('role'),
+            'type': b.get('type'),
+            'os_version': b.get('os_version'),
+            'cpu_cores': b.get('cpu_cores'),
+            'memory_gb': b.get('memory_gb'),
+        })
+    return {'error': None, 'bots': out, 'source': config_rel}
+
+
+def load_asset_links(root, config_rel=ASSET_CONFIG):
+    """读**第二份注册表**里指向该 bot 池的资产条目。
+
+    这是本轮发现的**同一病的另一个面**：`config/assets.json` 里
+    `intel-mini-01..05` 的 `authority_path` **就是** `ops_config.json`，
+    但**逐机没有任何字段把两者连起来**（`observed_specs` 全空、无 IP），
+    连「是否同一批设备」都写进了 `role` 里说「尚未确认」。
+
+    ⇒ 池级有链接，**逐机没有链接** —— 分开报，不合并成一句「身份未确认」。
+    """
+    text = _read(os.path.join(root, config_rel))
+    if text is None:
+        return {'error': '读不到 %s' % config_rel, 'assets': [],
+                'source': config_rel, 'link': 'UNKNOWN'}
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        return {'error': '解析 %s 失败: %s' % (config_rel, exc), 'assets': [],
+                'source': config_rel, 'link': 'UNKNOWN'}
+    pool_rel = OPS_CONFIG
+    linked = []
+    for a in data.get('assets') or []:
+        if (a.get('authority_path') or '') == pool_rel:
+            specs = a.get('observed_specs') or {}
+            linked.append({
+                'asset_id': a.get('asset_id'),
+                'domain': a.get('domain'),
+                'reachability': a.get('reachability'),
+                'collection_policy': a.get('collection_policy'),
+                'observed_specs_empty': not specs,
+                'has_ip': bool(specs.get('ip')),
+                'ip': specs.get('ip'),
+                'hostname': specs.get('hostname') or specs.get('name'),
+                'role_text': (a.get('role') or '')[:120],
+            })
+    # 逐机连线强度：有 IP 字段 ＝ 逐机可对账；只有池级 authority_path ＝ 仅池级
+    link = 'NONE'
+    if linked:
+        link = 'POOL_LEVEL_ONLY'
+        if any(a['has_ip'] for a in linked):
+            link = 'PER_HOST'
+    return {'error': None, 'assets': linked, 'source': config_rel,
+            'link': link, 'total_assets': len(data.get('assets') or [])}
+
+
+def read_dispatch_targets(root, jobs_rel=DAILY_JOBS):
+    """从 `daily_jobs.sh` 读**派工目标集合**。
+
+    这是「派工端到底往哪儿派」的权威出处 —— 目标里没有 bot，
+    就说明**派工端从来没打算往 bot 派**（而不是「派了但失败」）。
+    """
+    text = _read(os.path.join(root, jobs_rel))
+    if text is None:
+        return {'error': '读不到 %s' % jobs_rel, 'targets': [],
+                'bot_targets': [], 'target_count': None}
+    targets = []
+    for m in TARGET_RE.finditer(text):
+        host = m.group(2)
+        ip = host.split(':')[0]
+        port = None
+        if ':' in host:
+            try:
+                port = int(host.rsplit(':', 1)[1])
+            except ValueError:
+                port = None
+        targets.append({'name': m.group(1), 'host': host, 'ip': ip,
+                        'port': port})
+    return {'error': None, 'targets': targets, 'target_count': len(targets),
+            'source': jobs_rel}
+
+
+def find_dispatcher_code(workspace):
+    """**从源码推导** mesh 派工器的真实路径 —— 不写死。
+
+    方案 §4.5 写的是 `packages/mesh/.../worker/dispatcher.py`（近似路径），
+    实际在 `projects/aetherforge/packages/mesh/src/compute_mesh/worker/dispatcher.py`。
+    """
+    hits = []
+    for base in ('projects', 'packages'):
+        root = os.path.join(workspace, base)
+        if not os.path.isdir(root):
+            continue
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = [d for d in dirnames
+                           if d not in ('node_modules', '.venv', 'venv',
+                                        '__pycache__', 'site-packages', '.git')]
+            for fn in filenames:
+                if fn == 'dispatcher.py':
+                    full = os.path.join(dirpath, fn)
+                    if 'mesh' in full:
+                        hits.append(os.path.relpath(full, workspace))
+    return sorted(hits)
+
+
+def classify_declared_state(evidence):
+    """把一句「装机状态声明」归成三档。
+
+    ⚠ **「未盘点」≠「没装」** —— 这是本探针最容易被误读的一处：
+    声明只说「没盘点过」，它**既不能证明装了，也不能证明没装**。
+    """
+    e = (evidence or '').strip()
+    if not e:
+        return 'UNKNOWN'
+    if '实机已验证' in e or '已验证' in e:
+        return 'INSTALLED_VERIFIED'
+    if '未盘点' in e or '待盘点' in e or '待装' in e or '已购' in e:
+        return 'NOT_INVENTORIED'
+    return 'UNKNOWN'
+
+
+def read_declared_inventory(root, csv_rel=INVENTORY_CSV, md_rel=MINI_INVENTORY_MD):
+    """读**两处**逐机声明（L3 冻结基线 CSV ＋ 现行运维 MD）。
+
+    两处都是「声明」，**都不是实测** —— 它们的作用是给实测一个**对账基准**。
+
+    **归属规则**（学 §5.13 的教训：声明散在散文里不可靠）：
+    * **装机状态**只认 CSV 的 `evidence` 列 —— 那一列**就是**「装没装」的声明。
+    * MD 是**活文档**（含多处时间线的订正），只取 **machine-id** 与**角色**，
+      **不允许它改写装机状态** —— 否则会把「文档里的历史订正」当成「现状声明」。
+    * 两处都给了 machine-id 时**互相比对** —— 不一致是**真矛盾**。
+    """
+    out = {'source': [csv_rel, md_rel], 'by_host': {}, 'errors': []}
+
+    def _slot(name):
+        return out['by_host'].setdefault(name, {
+            'hostname': name,
+            'declared_state': 'UNKNOWN',
+            'declared_state_text': '',
+            'declared_roles': [],
+            'machine_ids': [],
+        })
+
+    # —— CSV：planned_name / evidence（装机状态）/ role / notes（machine-id） ——
+    csv_path = os.path.join(root, csv_rel)
+    if os.path.exists(csv_path):
+        try:
+            with open(csv_path, encoding='utf-8-sig', newline='') as fh:
+                rows = list(csv.reader(fh))
+            for row in rows[1:]:
+                if len(row) < 10:
+                    continue
+                name = (row[1] or '').strip()
+                if not BOT_NAME_RE.match(name):
+                    continue
+                rec = _slot(name)
+                rec['declared_state'] = classify_declared_state(row[8])
+                rec['declared_state_text'] = (row[8] or '')[:80]
+                role = (row[7] or '').strip()
+                if role and role not in rec['declared_roles']:
+                    rec['declared_roles'].append(role[:40])
+                mid = MACHINE_ID_RE.search(row[9] or '')
+                if mid:
+                    rec['machine_ids'].append({'source': csv_rel,
+                                               'value': mid.group(1)})
+        except (OSError, ValueError) as exc:
+            out['errors'].append('%s 解析失败: %s' % (csv_rel, exc))
+    else:
+        out['errors'].append('读不到 %s' % csv_rel)
+
+    # —— MD 表：`| bot-01 | 硬件 | ... |` —— 只取 machine-id 与角色 ——
+    md_path = os.path.join(root, md_rel)
+    md_text = _read(md_path)
+    if md_text is None:
+        out['errors'].append('读不到 %s' % md_rel)
+    else:
+        for line in md_text.splitlines():
+            stripped = line.strip()
+            if not stripped.startswith('|'):
+                continue
+            cells = [c.strip() for c in stripped.strip('|').split('|')]
+            if not cells:
+                continue
+            name = cells[0].strip('* ')
+            if not BOT_NAME_RE.match(name):
+                continue
+            rec = _slot(name)
+            blob = ' '.join(cells)
+            mid = MACHINE_ID_RE.search(blob)
+            if mid:
+                rec['machine_ids'].append({'source': md_rel,
+                                           'value': mid.group(1)})
+            # 角色列固定在第 7 格（`| 名称 | 硬件 | 核/内存 | 磁盘 | 系统 | 网络 | 角色 | 备注 |`）
+            if len(cells) > 6:
+                role = cells[6].strip()
+                if role and role not in rec['declared_roles']:
+                    rec['declared_roles'].append(role[:40])
+    return out
+
+
+def machine_id_agreement(ids):
+    """两处 machine-id 声明是否一致。
+
+    ⚠ 一处可能被截断（MD 里写 `f0bdb31f…`）—— **前缀相容不算矛盾**。
+    返回 `(verdict, detail)`：`CONSISTENT` / `CONFLICT` / `SINGLE` / `UNKNOWN`。
+    """
+    vals = [(i.get('source'), i.get('value')) for i in ids or []
+            if i.get('value')]
+    if not vals:
+        return 'UNKNOWN', '没有 machine-id 声明'
+    if len(vals) == 1:
+        return 'SINGLE', '%s 声明了 machine-id' % vals[0][0]
+    base = vals[0][1].lower()
+    for src, val in vals[1:]:
+        v = val.lower()
+        if not (base.startswith(v) or v.startswith(base)):
+            return 'CONFLICT', '%s=%s vs %s=%s' % (vals[0][0], vals[0][1],
+                                                   src, val)
+    return 'CONSISTENT', ' / '.join('%s=%s' % (s, v) for s, v in vals)
+
+
+def registry_drift(pool, assets, targets):
+    """**声明之间**的自相矛盾（离线可判）—— 这是 CI 唯一能判的那一类。
+
+    ⚠ 只判「声明**自相矛盾**」，**不判「尚未完成」**——
+    「bot 池还没接线」是 §4.5 的**结论**，「逐机身份还没连线」是**已登记的缺口**
+    （`assets.json` 的 `role` 字段自己就写着「尚未确认」）。
+    把这两类判红就是**假红**，会把门禁训练成噪声。
+    ⇒ 矛盾进 `drift`，缺口进 `gaps`，两者分开报。
+    """
+    drift = []
+    gaps = []
+    seen_ip = {}
+    seen_host = {}
+    for b in pool['bots']:
+        ip, host = b.get('ip'), b.get('hostname')
+        if not ip or not host:
+            drift.append({'kind': 'incomplete_bot_entry',
+                          'detail': 'bot 池条目缺 ip/hostname: %s' % b})
+            continue
+        if ip in seen_ip:
+            drift.append({'kind': 'duplicate_bot_ip', 'detail': ip})
+        seen_ip[ip] = host
+        if host in seen_host:
+            drift.append({'kind': 'duplicate_bot_hostname', 'detail': host})
+        seen_host[host] = ip
+    seen_target = {}
+    for t in targets['targets']:
+        key = (t.get('host') or '').lower()
+        if key in seen_target:
+            drift.append({'kind': 'duplicate_dispatch_target',
+                          'detail': t.get('host')})
+        seen_target[key] = t.get('name')
+    # 同一 IP 在两份注册表里指向不同 hostname —— 那才是真矛盾
+    for a in assets.get('assets') or []:
+        asset_ip = a.get('ip')
+        if not asset_ip:
+            continue
+        if asset_ip in seen_ip and a.get('hostname') \
+                and seen_ip[asset_ip] != a.get('hostname'):
+            drift.append({'kind': 'ip_hostname_conflict',
+                          'detail': '%s 说 %s 是 %s，bot 池说它是 %s'
+                                    % (assets.get('source'), asset_ip,
+                                       a.get('hostname'), seen_ip[asset_ip])})
+    # 缺口（**不判红**）：第二份注册表声明了同一池，但逐机连不上
+    if assets.get('link') == 'POOL_LEVEL_ONLY' and assets.get('assets'):
+        gaps.append({'kind': 'pool_level_link_only',
+                     'detail': '%s 的 %d 条资产声明指向 %s，但逐机无连线字段'
+                               % (assets.get('source'), len(assets['assets']),
+                                  pool.get('source'))})
+    return drift, gaps
+
+
+# ── 实测侧 ───────────────────────────────────────────────────────────
+
+def run_measure(ips, port, ssh_alias=None, timeout=120):
+    """在**测量宿主**上跑那段固定只读测量脚本。
+
+    ⚠ 走 ssh 是因为 **mini 到 `192.168.77.0/24` 全不通**（实测 timeout），
+    而 MBP 经 `en8` 全通 —— 派工端本来就必须在 MBP（§4.5 的结构性约束）。
+
+    本机与 ssh 走**同一段脚本**（stdin 喂入）—— 测量逻辑只有一份，
+    不会因为「本地版和远端版不一样」而对不上。
+    """
+    if not ips:
+        return {'measured': False, 'error': '没有可测的 bot IP', 'results': []}
+    script = MEASURE_SCRIPT.replace('__IPS__', json.dumps(list(ips))) \
+                           .replace('__PORT__', str(int(port)))
+    if ssh_alias:
+        cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
+               ssh_alias, 'python3', '-']
+    else:
+        cmd = [sys.executable, '-']
+    try:
+        proc = subprocess.run(cmd, input=script, capture_output=True,
+                              text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {'measured': False, 'error': '测量失败: %s' % exc, 'results': []}
+    out = (proc.stdout or '').strip()
+    if proc.returncode != 0 or not out:
+        return {'measured': False,
+                'error': '测量脚本失败 rc=%s stderr=%s'
+                         % (proc.returncode, (proc.stderr or '').strip()[:200]),
+                'results': []}
+    try:
+        results = json.loads(out.splitlines()[-1])
+    except ValueError as exc:
+        return {'measured': False, 'error': '解析测量输出失败: %s' % exc,
+                'results': []}
+    return {'measured': True, 'error': None, 'results': results,
+            'host': ssh_alias or 'localhost'}
+
+
+def probe_machine_id(ip, timeout=8):
+    """**可选**：SSH 进 bot 只读 `/etc/machine-id` —— 逐机身份的地面真值。
+
+    只读一条 `cat`，不写不改。通道断时返回 `channel_closed` ——
+    **读不到 ≠ 没有**，两个层级分开报。
+    """
+    cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new',
+           '-o', 'ConnectTimeout=5', 'root@%s' % ip, 'cat /etc/machine-id']
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True,
+                              timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {'state': 'ERROR', 'machine_id': None, 'detail': str(exc)[:120]}
+    if proc.returncode != 0:
+        err = (proc.stderr or '').strip()
+        if 'Permission denied' in err:
+            return {'state': 'CHANNEL_CLOSED', 'machine_id': None,
+                    'detail': 'Permission denied（登录通道断）'}
+        if 'timed out' in err.lower():
+            return {'state': 'UNREACHABLE', 'machine_id': None,
+                    'detail': 'ssh 超时'}
+        return {'state': 'ERROR', 'machine_id': None, 'detail': err[:120]}
+    mid = (proc.stdout or '').strip()
+    return {'state': 'READ' if mid else 'EMPTY', 'machine_id': mid or None,
+            'detail': None}
+
+
+def classify(rec):
+    """把一条 bot 读数归成**互斥**的状态。"""
+    tcp = rec.get('tcp')
+    health = rec.get('health')
+    if not tcp:
+        return 'NOT_MEASURED'
+    if tcp == 'OPEN':
+        if isinstance(health, dict) and health.get('ok') is True:
+            return 'LISTENING'
+        return 'OPEN_BUT_UNHEALTHY'
+    if tcp == 'REFUSED':
+        return 'REFUSED'
+    if tcp == 'TIMEOUT':
+        return 'UNREACHABLE'
+    return 'ERROR:%s' % tcp
+
+
+def extract_worker_id(rec):
+    health = rec.get('health')
+    if isinstance(health, dict):
+        return health.get('worker_id')
+    return None
+
+
+def extract_total(rec):
+    """`/metrics` 里的工单总数 —— **读不到就是 None（不是 0）**。"""
+    metrics = rec.get('metrics')
+    if isinstance(metrics, dict):
+        inner = metrics.get('metrics')
+        if isinstance(inner, dict) and 'total' in inner:
+            return inner.get('total')
+    return None
+
+
+def extract_protocol(rec):
+    health = rec.get('health')
+    if isinstance(health, dict):
+        return health.get('protocol')
+    return None
+
+
+def measured_state(state):
+    """worker 状态 → 「这台机现在是什么状态」。
+
+    ⚠ `REFUSED` ＝ **机器在、端口没服务**；它**证明不了机器没装**。
+    """
+    return {
+        'LISTENING': 'RUNNING',
+        'REFUSED': 'PORT_CLOSED',
+        'UNREACHABLE': 'UNREACHABLE',
+        'OPEN_BUT_UNHEALTHY': 'UNHEALTHY',
+    }.get(state, 'NOT_MEASURED')
+
+
+def cross_check(declared_state, mstate):
+    """声明 vs 实测 —— **三种结论，不是一个「对/错」**。
+
+    * `CONSISTENT` —— 两边说得通
+    * `DRIFT` —— 两边**真的对不上**（要修）
+    * `UNDECIDED` —— 两边**都对，但都不足以定性**
+      （典型：声明「未盘点」＋ 实测「端口关」⇒ 分不清「没装」还是「装了没起」）
+    """
+    if mstate == 'NOT_MEASURED':
+        return 'NOT_MEASURED'
+    if declared_state == 'UNKNOWN':
+        return 'UNDECIDED'
+    if declared_state == 'INSTALLED_VERIFIED':
+        return 'CONSISTENT' if mstate == 'RUNNING' else 'DRIFT'
+    # 声明「未盘点」
+    if mstate == 'RUNNING':
+        return 'DRIFT'
+    return 'UNDECIDED'
+
+
+# ── 汇总 ─────────────────────────────────────────────────────────────
+
+def audit(root, mode='offline', ssh_alias=None, workspace=DEFAULT_WORKSPACE,
+          port=DEFAULT_BOT_PORT, expected_protocol=EXPECTED_PROTOCOL,
+          probe_ssh=False):
+    pool = load_bot_pool(root)
+    assets = load_asset_links(root)
+    targets = read_dispatch_targets(root)
+    inventory = read_declared_inventory(root)
+    drift, gaps = registry_drift(pool, assets, targets)
+
+    bot_ips = [b['ip'] for b in pool['bots'] if b.get('ip')]
+    target_ips = {t['ip'] for t in targets['targets']}
+    bot_target_names = sorted(t['name'] for t in targets['targets']
+                              if t['ip'] in set(bot_ips))
+    unwired = bool(targets.get('target_count')) and not bot_target_names
+
+    measured = {'measured': False,
+                'error': '离线模式：不发任何网络请求',
+                'results': [], 'host': None}
+    if mode == 'fleet':
+        measured = run_measure(bot_ips, port, ssh_alias)
+    by_ip = {r.get('ip'): r for r in measured.get('results') or []}
+
+    bots = []
+    for b in pool['bots']:
+        ip = b.get('ip')
+        host = b.get('hostname')
+        rec = by_ip.get(ip, {'ip': ip, 'tcp': None, 'health': None,
+                             'metrics': None})
+        state = classify(rec)
+        worker_id = extract_worker_id(rec)
+        protocol = extract_protocol(rec)
+        total = extract_total(rec)
+        identity_ok = None
+        if worker_id is not None:
+            identity_ok = (worker_id == host)
+        protocol_ok = None
+        if protocol is not None:
+            protocol_ok = (protocol == expected_protocol)
+        decl = inventory['by_host'].get(host, {})
+        mstate = measured_state(state)
+        mid_verdict, mid_detail = machine_id_agreement(decl.get('machine_ids'))
+        item = {
+            'ip': ip,
+            'declared_hostname': host,
+            'worker_id': worker_id,
+            'identity_ok': identity_ok,
+            'protocol': protocol,
+            'protocol_ok': protocol_ok,
+            'state': state,
+            'measured_state': mstate,
+            'declared_state': decl.get('declared_state', 'UNKNOWN'),
+            'declared_state_text': decl.get('declared_state_text', ''),
+            'declared_roles': decl.get('declared_roles', []),
+            'declared_machine_ids': decl.get('machine_ids', []),
+            'machine_id_agreement': mid_verdict,
+            'machine_id_detail': mid_detail,
+            'jobs_total': total,
+            # **读不到 vs 真的是 0** —— 必须分开
+            'jobs_observed': total is not None,
+            'uptime_seconds': (rec.get('health') or {}).get('uptime_seconds')
+            if isinstance(rec.get('health'), dict) else None,
+            'health_error': rec.get('health', {}).get('_error')
+            if isinstance(rec.get('health'), dict) else None,
+            'cross_check': cross_check(decl.get('declared_state', 'UNKNOWN'),
+                                       mstate),
+        }
+        if probe_ssh and mode == 'fleet' and ip:
+            item['machine_id_probe'] = probe_machine_id(ip)
+        bots.append(item)
+
+    listening = [b for b in bots if b['state'] == 'LISTENING']
+    refused = [b for b in bots if b['state'] == 'REFUSED']
+    unreachable = [b for b in bots if b['state'] == 'UNREACHABLE']
+    unhealthy = [b for b in bots if b['state'] == 'OPEN_BUT_UNHEALTHY']
+    not_measured = [b for b in bots if b['state'] == 'NOT_MEASURED']
+    identity_bad = [b for b in bots if b['identity_ok'] is False]
+    protocol_bad = [b for b in bots if b['protocol_ok'] is False]
+    cross_bad = [b for b in bots if b['cross_check'] == 'DRIFT']
+    cross_undecided = [b for b in bots if b['cross_check'] == 'UNDECIDED']
+    observed = [b for b in bots if b['jobs_observed']]
+    probed = [b for b in bots if b['state'] != 'NOT_MEASURED']
+    # 两处声明的 machine-id 互相对不上 —— **真矛盾**，并入 drift
+    mid_conflicts = [b for b in bots if b['machine_id_agreement'] == 'CONFLICT']
+    for b in mid_conflicts:
+        drift.append({'kind': 'machine_id_conflict',
+                      'detail': '%s: %s' % (b['declared_hostname'],
+                                            b['machine_id_detail'])})
+    # **只有真读到 /metrics 才有工单总数** —— 一个都没读到就是 None（不是 0）
+    jobs_total = sum(b['jobs_total'] for b in observed) if observed else None
+
+    if mode == 'offline':
+        verdict = 'OFFLINE_ONLY'
+    elif not measured.get('measured'):
+        verdict = 'NOT_MEASURED'
+    elif probed and len(unreachable) == len(probed):
+        # **全部不可达 ＝ 这台机器不在 bot 网段上**（实测 mini 到
+        # 192.168.77.0/24 全 timeout）—— 这是**宿主选错**，
+        # 不是「bot 全坏了」。混成一个判定会让人去追不存在的故障。
+        verdict = 'NETWORK_UNREACHABLE'
+    elif not listening and not refused:
+        verdict = 'NO_RESPONSE'
+    elif (refused or unreachable or unhealthy or identity_bad
+          or protocol_bad or cross_bad):
+        verdict = 'DRIFTED'
+    else:
+        verdict = 'OK'
+
+    out = {
+        'generated_at': _now(),
+        'root': root,
+        'mode': mode,
+        'ssh_alias': ssh_alias,
+        'workspace': workspace,
+        'expected_protocol': expected_protocol,
+        'bot_pool': pool,
+        'asset_links': assets,
+        'dispatch_targets': targets,
+        'bot_target_names': bot_target_names,
+        'dispatcher_code': find_dispatcher_code(workspace),
+        'declared_inventory': inventory,
+        'measured': measured.get('measured'),
+        'measured_host': measured.get('host'),
+        'measure_error': measured.get('error'),
+        'bots': bots,
+        'registry_drift': drift,
+        'registry_gaps': gaps,
+        'summary': {
+            'bots_declared': len(pool['bots']),
+            'bots_probed': len(bots) - len(not_measured),
+            'bots_listening': len(listening),
+            'bots_refused': len(refused),
+            'bots_unreachable': len(unreachable),
+            'bots_unhealthy': len(unhealthy),
+            'bots_not_measured': len(not_measured),
+            'identity_checked': sum(1 for b in bots
+                                    if b['identity_ok'] is not None),
+            'identity_mismatch': len(identity_bad),
+            'protocol_mismatch': len(protocol_bad),
+            'cross_check_drift': len(cross_bad),
+            'cross_check_undecided': len(cross_undecided),
+            'machine_id_conflict': len(mid_conflicts),
+            'dispatch_targets': targets.get('target_count'),
+            'bot_dispatch_targets': len(bot_target_names),
+            'jobs_bots_observed': len(observed),
+            'jobs_bots_unobserved': len(bots) - len(observed),
+            'jobs_total_known': jobs_total,
+            'asset_link': assets.get('link'),
+            'asset_entries': len(assets.get('assets') or []),
+            'registry_drift': len(drift),
+            'registry_gaps': len(gaps),
+            'worker_down': bool(refused or unreachable or unhealthy),
+            'identity_mismatch_flag': bool(identity_bad),
+            'dispatch_unwired': unwired,
+            'verdict': verdict,
+        },
+    }
+    return out
+
+
+def render(data):
+    s = data['summary']
+    lines = []
+    lines.append('bot 派工端现状（只读 · %s）—— §4.5 的第一个读数'
+                 % ('离线声明对账' if data['mode'] == 'offline'
+                    else '舰队实测'))
+    lines.append(f"  权威清单: {data['bot_pool'].get('source')}"
+                 f" → 声明 {s['bots_declared']} 台")
+    lines.append(f"  派工目标: {s['dispatch_targets']} 个"
+                 f"（其中 **bot {s['bot_dispatch_targets']} 个**）"
+                 f"  来源 {data['dispatch_targets'].get('source')}")
+    if data['bot_target_names']:
+        lines.append('    目标名: ' + ', '.join(data['bot_target_names']))
+    lines.append(f"  派工器代码: {data['dispatcher_code'] or '**没找到**'}")
+    lines.append(f"  第二份注册表: {data['asset_links'].get('source')}"
+                 f" → {s['asset_entries']} 条指向该池，"
+                 f"连线强度 **{s['asset_link']}**")
+    if data['mode'] == 'offline':
+        lines.append('  ⚠ 离线模式：**未测**舰队（不发网络请求）'
+                     '—— 这是有意为之，CI 上没有 bot 网段')
+    else:
+        lines.append(f"  实测（从 {data['measured_host']} 发起）:"
+                     if data['measured'] else
+                     f"  ⚠ 舰队**未测**：{data['measure_error']}")
+        if data['measured']:
+            lines.append('    ' + '  '.join(
+                f"{b['ip'].rsplit('.', 1)[-1]}={b['state']}"
+                for b in data['bots']))
+            lines.append('    ' + '  '.join(
+                f"{b['ip'].rsplit('.', 1)[-1]}:id={b['worker_id'] or '—'}"
+                f" jobs={b['jobs_total'] if b['jobs_observed'] else '读不到'}"
+                for b in data['bots']))
+    lines.append(f"  worker 在监听: {s['bots_listening']} 台"
+                 f"  端口拒连: {s['bots_refused']} 台"
+                 f"  不可达: {s['bots_unreachable']} 台"
+                 f"  未测: {s['bots_not_measured']} 台")
+    lines.append(f"  身份不符: {s['identity_mismatch']} 台"
+                 f"  协议不符: {s['protocol_mismatch']} 台"
+                 f"  声明/实测矛盾: {s['cross_check_drift']} 台"
+                 f"  声明/实测无法定性: {s['cross_check_undecided']} 台"
+                 f"  machine-id 声明冲突: {s['machine_id_conflict']} 台")
+    for b in data['bots']:
+        # 离线模式下 NOT_MEASURED 是**设计如此**，逐台列 ⚠ 是噪声
+        if b['state'] != 'LISTENING' and not (
+                b['state'] == 'NOT_MEASURED' and data['mode'] == 'offline'):
+            lines.append(f"    ⚠ {b['ip']} ({b['declared_hostname']})"
+                         f" = {b['state']}"
+                         f"  声明={b['declared_state']}"
+                         f" → {b['cross_check']}")
+        if b['identity_ok'] is False:
+            lines.append(f"    ⚠ {b['ip']} 身份不符：注册表 "
+                         f"{b['declared_hostname']} vs worker 自报 "
+                         f"{b['worker_id']}")
+        if b['protocol_ok'] is False:
+            lines.append(f"    ⚠ {b['ip']} 协议不符：{b['protocol']}")
+        if b['cross_check'] == 'DRIFT':
+            lines.append(f"    ⚠ {b['ip']} **声明与实测矛盾**："
+                         f"声明 {b['declared_state']}"
+                         f"（{b['declared_state_text'][:40]}）"
+                         f" vs 实测 {b['measured_state']}")
+        if b['machine_id_agreement'] == 'CONFLICT':
+            lines.append(f"    ⚠ {b['ip']} machine-id 声明打架："
+                         f"{b['machine_id_detail']}")
+        probe = b.get('machine_id_probe')
+        if probe:
+            lines.append(f"    · {b['ip']} machine-id 实读：{probe['state']}"
+                         f"（{probe.get('machine_id') or probe.get('detail')}）")
+    if s['jobs_total_known'] is None:
+        lines.append('  派工工单总数: **未测**'
+                     f"（读到 /metrics 的 bot：{s['jobs_bots_observed']} 台）")
+    else:
+        lines.append(f"  派工工单总数: {s['jobs_total_known']}"
+                     f"（读到 /metrics 的 bot {s['jobs_bots_observed']} 台，"
+                     f"读不到 {s['jobs_bots_unobserved']} 台 —— "
+                     f"**读不到的不计入**）")
+    if s['bot_dispatch_targets'] == 0 and s['dispatch_targets']:
+        lines.append('    ⚠ **派工目标里一个 bot 都没有** —— '
+                     'bot 池从未被派过工（不是「派了但失败」）')
+    if s['jobs_total_known'] == 0 and s['jobs_bots_observed']:
+        lines.append('    ⚠ 读到的 bot **工单数全是 0** —— '
+                     '协议在跑，但从来没接过工')
+    if data['registry_drift']:
+        lines.append(f"  声明自相矛盾: {len(data['registry_drift'])} 处")
+        for d in data['registry_drift']:
+            lines.append(f"    ⚠ {d['kind']}: {d['detail']}")
+    if data['registry_gaps']:
+        lines.append(f"  已知缺口（**不判红**）: {len(data['registry_gaps'])} 处")
+        for g in data['registry_gaps']:
+            lines.append(f"    ○ {g['kind']}: {g['detail']}")
+    verdict = {'OK': '✓ 无异常', 'DRIFTED': '**有异常**',
+               'OFFLINE_ONLY': '○ 离线模式（未测舰队）',
+               'NOT_MEASURED': '○ 舰队未测',
+               'NETWORK_UNREACHABLE': '**这台机器不在 bot 网段上**'
+                                     '（宿主选错，不是 bot 坏了）',
+               'NO_RESPONSE': '**一支都没应答**'}.get(s['verdict'],
+                                                      s['verdict'])
+    lines.append(f"  判定: {verdict}")
+    return "\n".join(lines)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description='bot 派工端只读探针')
+    ap.add_argument('--root', default=DEFAULT_ROOT, help='仓库根目录')
+    ap.add_argument('--mode', choices=('offline', 'fleet'), default='offline',
+                    help='offline=只读本机声明（CI）；fleet=加测 bot 舰队')
+    ap.add_argument('--ssh', default=None,
+                    help='派工端宿主别名（如 mbp）—— 经它发起舰队测量')
+    ap.add_argument('--probe-ssh', action='store_true',
+                    help='追加 SSH 进 bot 只读 /etc/machine-id（逐机身份地面真值）')
+    ap.add_argument('--workspace', default=DEFAULT_WORKSPACE,
+                    help='omostation 工作区（用于推导派工器代码路径）')
+    ap.add_argument('--port', type=int, default=DEFAULT_BOT_PORT)
+    ap.add_argument('--expected-protocol', default=EXPECTED_PROTOCOL)
+    ap.add_argument('--json', action='store_true')
+    ap.add_argument('--fail-on-registry-drift', action='store_true',
+                    help='声明之间自相矛盾时退出码 2（CI 用）')
+    ap.add_argument('--fail-on-worker-down', action='store_true',
+                    help='有 bot 的 worker 未监听时退出码 7')
+    ap.add_argument('--fail-on-identity-mismatch', action='store_true',
+                    help='worker 身份/协议与注册表对不上时退出码 8')
+    ap.add_argument('--fail-on-unwired-dispatch', action='store_true',
+                    help='bot 池未接入派工目标时退出码 9')
+    args = ap.parse_args(argv)
+
+    data = audit(args.root, args.mode, args.ssh, args.workspace, args.port,
+                 args.expected_protocol, args.probe_ssh)
+    if args.json:
+        print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))
+    else:
+        print(render(data))
+
+    s = data['summary']
+    if args.fail_on_registry_drift and data['registry_drift']:
+        for d in data['registry_drift']:
+            print(f"声明漂移: {d['kind']}: {d['detail']}", file=sys.stderr)
+        return 2
+    if args.fail_on_worker_down and s['worker_down']:
+        for b in data['bots']:
+            if b['state'] != 'LISTENING':
+                print(f"worker 未监听: {b['ip']} ({b['declared_hostname']})"
+                      f" = {b['state']}", file=sys.stderr)
+        return 7
+    if args.fail_on_identity_mismatch and (
+            s['identity_mismatch_flag'] or s['protocol_mismatch']):
+        for b in data['bots']:
+            if b['identity_ok'] is False:
+                print(f"身份不符: {b['ip']} 注册表 {b['declared_hostname']}"
+                      f" vs worker 自报 {b['worker_id']}", file=sys.stderr)
+            if b['protocol_ok'] is False:
+                print(f"协议不符: {b['ip']} {b['protocol']}", file=sys.stderr)
+        return 8
+    if args.fail_on_unwired_dispatch and s['dispatch_unwired']:
+        print("bot 池未接入派工目标（daily_jobs.sh 的派工目标里没有 bot）",
+              file=sys.stderr)
+        return 9
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

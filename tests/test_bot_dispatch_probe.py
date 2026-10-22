@@ -1,0 +1,729 @@
+"""bot 派工端只读探针的合同测试。
+
+这个探针回答的是「派工端到底能不能把工单送出去」——
+它自己的合同测试必须守住**这一轮反复出现的那几条**：
+
+  * **未测 ≠ 0** —— 没读到 `/metrics` 就没有工单数，绝不显示 0
+  * **未测 ≠ 无异常** —— 没测就不许说「✓ 无异常」（**假绿比假红更隐蔽**）
+  * **refused ≠ unreachable ≠ 没装** —— 三件事三个读数，不许合并
+  * **声明 vs 实测**要分出 CONSISTENT / DRIFT / UNDECIDED 三态，
+    「声明说没盘点 ＋ 实测端口关」既不是一致、也不是矛盾 —— 是**无法定性**
+  * **只读** —— 离线模式**不发任何网络请求**、**不 SSH 进 bot**、**不写任何文件**
+  * **矛盾判红、缺口不判红** —— 「已知未完成」不是漂移，判红就是假红
+"""
+from __future__ import annotations
+
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import re
+import socket
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / 'scripts' / 'bot_dispatch_probe.py'
+
+
+def load_module():
+    spec = importlib.util.spec_from_file_location('bot_dispatch_probe', SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+PROBE = load_module()
+
+OPS = 'scripts/ops_engine/config/ops_config.json'
+ASSETS = 'config/assets.json'
+JOBS = 'scripts/daily_jobs.sh'
+CSVF = 'local-brain-agent-handoff-v4/docs/04-ASSET-INVENTORY.csv'
+MDF = 'tasks/MINI-INVENTORY.md'
+
+BOTS = [
+    ('192.168.77.21', 'bot-01'),
+    ('192.168.77.22', 'bot-02'),
+    ('192.168.77.23', 'bot-03'),
+    ('192.168.77.24', 'bot-04'),
+    ('192.168.77.25', 'bot-05'),
+]
+
+
+def health(worker_id='bot-01', protocol='lb-task/0.1', ok=True):
+    return {'ok': ok, 'worker_id': worker_id, 'protocol': protocol,
+            'uptime_seconds': 100}
+
+
+def metrics(total=0):
+    return {'metrics': {'total': total, 'succeeded': 0, 'failed': 0,
+                        'rejected': 0, 'by_cmd': {}}}
+
+
+def rec(ip, tcp='OPEN', h=None, m=None):
+    return {'ip': ip, 'tcp': tcp, 'health': h, 'metrics': m}
+
+
+def listening_ips(ips=None, total=0):
+    """4 台在监听（bot-05 不给记录 —— 那是「读不到」那一档）。"""
+    out = []
+    for ip, name in (ips or BOTS):
+        if ip == '192.168.77.25':
+            continue
+        out.append(rec(ip, 'OPEN', health(worker_id=name), metrics(total)))
+    return out
+
+
+def all_listening_ips(total=0):
+    return [rec(ip, 'OPEN', health(worker_id=name), metrics(total))
+            for ip, name in BOTS]
+
+
+def with_refused(results=None):
+    """加上 bot-05：主机在、端口无服务（**≠ 不可达，≠ 没装**）。"""
+    out = list(results if results is not None else listening_ips())
+    out.append(rec('192.168.77.25', 'REFUSED'))
+    return out
+
+
+class Fixture(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.repo = Path(self._tmp.name) / 'repo'
+        (self.repo / 'scripts' / 'ops_engine' / 'config').mkdir(parents=True)
+        (self.repo / 'config').mkdir(parents=True)
+        (self.repo / 'local-brain-agent-handoff-v4' / 'docs').mkdir(
+            parents=True)
+        (self.repo / 'tasks').mkdir(parents=True)
+        self.write_ops()
+        self.write_assets()
+        self.write_jobs()
+        self.write_csv()
+        self.write_md()
+
+    def write(self, rel, text):
+        p = self.repo / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding='utf-8')
+        return p
+
+    def write_ops(self, bots=None):
+        pool = []
+        for ip, name in (bots if bots is not None else BOTS):
+            pool.append({'ip': ip, 'hostname': name, 'type': 'bot',
+                         'role': 'idle', 'os_version': 'Debian 13',
+                         'cpu_cores': 4, 'memory_gb': 16})
+        self.write(OPS, json.dumps({'bots_fleet': pool}, ensure_ascii=False))
+
+    def write_assets(self, with_ip=False):
+        assets = []
+        for i in range(1, 6):
+            specs = {}
+            if with_ip:
+                specs['ip'] = '192.168.77.%d' % (20 + i)
+            assets.append({
+                'asset_id': 'intel-mini-%02d' % i,
+                'kind': 'physical', 'domain': 'home',
+                'role': '家庭域待接入 Intel mini 候选，**逐机身份未确认**',
+                'authority_path': OPS,
+                'observed_specs': specs,
+                'observed_at': None,
+                'reachability': 'UNKNOWN',
+                'collection_policy': 'skip_pending_authorization',
+            })
+        self.write(ASSETS, json.dumps({'assets': assets},
+                                      ensure_ascii=False))
+
+    def write_jobs(self, text=None):
+        self.write(JOBS, text if text is not None else (
+            '#!/bin/bash\nW101="http://192.168.77.11:8080"\n'
+            'W102="http://192.168.77.12:8080"\nsubmit "$W101" ...\n'))
+
+    def write_csv(self, installed_upto=3):
+        """`installed_upto` 决定前几台声明为「实机已验证」——
+        用来造「声明与实测完全一致」的干净场景。"""
+        rows = ['asset,planned_name,site,os,cpu_arch,ram,storage,role,'
+                'evidence,notes']
+        ids = {1: '8fab20ecaa1f423e85e68cf1319c5f08',
+               2: '99bb80bb7cbd4ad1b9fe74847afd1802',
+               3: 'f0bdb31f1234567890abcdefabcdef12'}
+        for i in range(1, 6):
+            ev = ('实机已验证 2026-10-20' if i <= installed_upto
+                  else '已购; 未盘点')
+            notes = ('管理192.168.77.%d; machine-id %s; 仅密钥SSH'
+                     % (20 + i, ids.get(i, 'x')))
+            rows.append('Mac mini Intel #%d,bot-%02d,单位实验网,Debian 13,'
+                        'Intel i5 4C,16GB,256GB,角色%d,%s,%s'
+                        % (i, i, i, ev, notes))
+        self.write(CSVF, '\n'.join(rows) + '\n')
+
+    def write_md(self):
+        self.write(MDF, (
+            '# mini 盘点\n\n'
+            '| bot-01 | 2011 Mac mini | 4C | 207G | Debian 13，machine-id '
+            '`8fab20ecaa1f423e85e68cf1319c5f08` | 192.168.77.21，仅密钥 | '
+            '状态与通知 | 备注 |\n'
+            '| bot-02 | 2011 Mac mini | 4C | 207G | Debian 13，machine-id '
+            '`99bb80bb7cbd4ad1b9fe74847afd1802` | 192.168.77.22，仅密钥 | '
+            '材料预处理 | 备注 |\n'
+            '| bot-03 | 2011 Mac mini | 4C | 312G | Debian 13，machine-id '
+            '`f0bdb31f…` | 192.168.77.23，仅密钥 | 公开采集 | 备注 |\n'
+            '| bot-04 | 待盘点 | | | | | 可信测试 | |\n'
+            '| bot-05 | 待盘点 | | | | | 冷备 | |\n'))
+
+    # —— 断言辅助 ——
+    def audit(self, **kw):
+        kw.setdefault('root', str(self.repo))
+        kw.setdefault('workspace', str(self.repo / 'nowhere'))
+        return PROBE.audit(**kw)
+
+    def fleet(self, results=None, **kw):
+        """把 `run_measure` 换成固定读数（不发网络请求）。"""
+        payload = {'measured': True, 'error': None, 'host': 'fake',
+                   'results': results if results is not None
+                   else listening_ips()}
+        original = PROBE.run_measure
+        PROBE.run_measure = lambda *a, **k: payload
+        self.addCleanup(lambda: setattr(PROBE, 'run_measure', original))
+        return self.audit(mode='fleet', **kw)
+
+    def run_cli(self, argv):
+        """**必须**把 --root 指到夹具 —— 否则 CLI 测试会打到真仓库。"""
+        buf_out, buf_err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(buf_out), \
+                contextlib.redirect_stderr(buf_err):
+            rc = PROBE.main(['--root', str(self.repo),
+                             '--workspace', str(self.repo / 'nowhere')]
+                            + list(argv))
+        return rc, buf_out.getvalue(), buf_err.getvalue()
+
+
+# ── 只读性 ──────────────────────────────────────────────────────────
+
+class TestReadOnly(Fixture):
+    def test_offline_mode_opens_no_socket(self):
+        """离线模式**一个 socket 都不许开**。"""
+        def boom(*a, **k):
+            raise AssertionError('离线模式不许发网络请求')
+        original = socket.socket
+        socket.socket = boom
+        self.addCleanup(lambda: setattr(socket, 'socket', original))
+        data = self.audit(mode='offline')
+        self.assertEqual(data['summary']['bots_not_measured'], 5)
+
+    def test_offline_mode_runs_no_subprocess(self):
+        def boom(*a, **k):
+            raise AssertionError('离线模式不许起子进程')
+        original = subprocess.run
+        subprocess.run = boom
+        self.addCleanup(lambda: setattr(subprocess, 'run', original))
+        self.audit(mode='offline')
+
+    def test_probe_writes_no_file(self):
+        before = {p: p.read_bytes() for p in self.repo.rglob('*')
+                  if p.is_file()}
+        self.audit(mode='offline')
+        after = {p: p.read_bytes() for p in self.repo.rglob('*')
+                 if p.is_file()}
+        self.assertEqual(before, after)
+
+    def test_default_does_not_ssh_into_bot(self):
+        """默认**不许** SSH 进 bot —— 那是写不进 bot 的动作。"""
+        def boom(*a, **k):
+            raise AssertionError('默认不许 SSH 进 bot')
+        original = PROBE.probe_machine_id
+        PROBE.probe_machine_id = boom
+        self.addCleanup(lambda: setattr(PROBE, 'probe_machine_id', original))
+        self.fleet()
+
+    def test_probe_ssh_is_opt_in_only(self):
+        calls = []
+        original = PROBE.probe_machine_id
+        PROBE.probe_machine_id = lambda ip, **k: calls.append(ip) or {
+            'state': 'READ', 'machine_id': 'abc12345', 'detail': None}
+        self.addCleanup(lambda: setattr(PROBE, 'probe_machine_id', original))
+        self.fleet(probe_ssh=True)
+        self.assertEqual(len(calls), 5)
+
+
+# ── 「未测 ≠ 0」 ────────────────────────────────────────────────────
+
+class TestUnmeasuredIsNotZero(Fixture):
+    def test_fleet_unmeasured_gives_none_not_zero(self):
+        """测失败 ⇒ 工单总数是 None，**不是 0**。"""
+        original = PROBE.run_measure
+        PROBE.run_measure = lambda *a, **k: {
+            'measured': False, 'error': '断了', 'results': [], 'host': 'x'}
+        self.addCleanup(lambda: setattr(PROBE, 'run_measure', original))
+        data = self.audit(mode='fleet')
+        self.assertIsNone(data['summary']['jobs_total_known'])
+        self.assertEqual(data['summary']['jobs_bots_observed'], 0)
+
+    def test_zero_metrics_is_a_real_zero(self):
+        """读到了 metrics、值就是 0 ⇒ **真的是 0**。"""
+        data = self.fleet(listening_ips(total=0))
+        self.assertEqual(data['summary']['jobs_total_known'], 0)
+        self.assertEqual(data['summary']['jobs_bots_observed'], 4)
+
+    def test_unobserved_bot_not_counted_in_total(self):
+        """bot-05 读不到 ⇒ 不计入总数，但**要报有几台读不到**。"""
+        data = self.fleet(listening_ips())
+        s = data['summary']
+        self.assertEqual(s['jobs_bots_observed'], 4)
+        self.assertEqual(s['jobs_bots_unobserved'], 1)
+
+    def test_metrics_without_total_is_unreadable_not_zero(self):
+        """/metrics 回了 dict 但**没有 total** ⇒ 读不到，**不是 0**。"""
+        results = [rec('192.168.77.21', 'OPEN', health('bot-01'),
+                       {'metrics': {'succeeded': 3}})]
+        data = self.fleet(results)
+        self.assertIsNone(data['summary']['jobs_total_known'])
+        self.assertEqual(data['summary']['jobs_bots_observed'], 0)
+
+    def test_partial_metrics_total_only_over_observed(self):
+        results = [rec('192.168.77.21', 'OPEN', health('bot-01'), metrics(7)),
+                   rec('192.168.77.22', 'OPEN', health('bot-02'), metrics(3))]
+        data = self.fleet(results)
+        self.assertEqual(data['summary']['jobs_total_known'], 10)
+        self.assertEqual(data['summary']['jobs_bots_observed'], 2)
+
+
+# ── 「未测 ≠ 无异常」（假绿） ───────────────────────────────────────
+
+class TestNoFalseGreen(Fixture):
+    def test_offline_verdict_is_not_ok(self):
+        data = self.audit(mode='offline')
+        self.assertEqual(data['summary']['verdict'], 'OFFLINE_ONLY')
+        self.assertNotEqual(data['summary']['verdict'], 'OK')
+
+    def test_unmeasured_verdict_is_not_ok(self):
+        original = PROBE.run_measure
+        PROBE.run_measure = lambda *a, **k: {
+            'measured': False, 'error': '断了', 'results': [], 'host': 'x'}
+        self.addCleanup(lambda: setattr(PROBE, 'run_measure', original))
+        data = self.audit(mode='fleet')
+        self.assertNotEqual(data['summary']['verdict'], 'OK')
+
+    def test_all_unreachable_is_wrong_host_not_broken_bots(self):
+        """全 timeout ＝ **宿主选错**（mini 不在 bot 网段上），
+        不是「bot 全坏了」—— 混成一个判定会让人去追不存在的故障。"""
+        results = [rec(ip, 'TIMEOUT') for ip, _ in BOTS]
+        data = self.fleet(results)
+        self.assertEqual(data['summary']['verdict'], 'NETWORK_UNREACHABLE')
+        self.assertEqual(data['summary']['bots_unreachable'], 5)
+
+    def test_clean_fleet_is_ok(self):
+        """声明与实测**完全一致**时才是 OK —— 「干净」要造得出来。"""
+        self.write_csv(installed_upto=5)
+        data = self.fleet(all_listening_ips())
+        self.assertEqual(data['summary']['verdict'], 'OK')
+
+    def test_refused_bot_is_drifted(self):
+        results = with_refused()
+        data = self.fleet(results)
+        self.assertEqual(data['summary']['verdict'], 'DRIFTED')
+        self.assertEqual(data['summary']['bots_refused'], 1)
+
+    def test_render_never_prints_green_when_unmeasured(self):
+        original = PROBE.run_measure
+        PROBE.run_measure = lambda *a, **k: {
+            'measured': False, 'error': '断了', 'results': [], 'host': 'x'}
+        self.addCleanup(lambda: setattr(PROBE, 'run_measure', original))
+        text = PROBE.render(self.audit(mode='fleet'))
+        self.assertNotIn('✓ 无异常', text)
+
+
+# ── refused / unreachable / 没装 是三件事 ───────────────────────────
+
+class TestStateSeparation(Fixture):
+    def test_refused_is_not_unreachable(self):
+        self.assertEqual(PROBE.classify(rec('1.1.1.1', 'REFUSED')), 'REFUSED')
+        self.assertEqual(PROBE.classify(rec('1.1.1.1', 'TIMEOUT')),
+                         'UNREACHABLE')
+
+    def test_refused_maps_to_port_closed_not_absent(self):
+        """端口拒连 ＝ **机器在、端口没服务**；它**证明不了机器没装**。"""
+        self.assertEqual(PROBE.measured_state('REFUSED'), 'PORT_CLOSED')
+        self.assertNotEqual(PROBE.measured_state('REFUSED'), 'NOT_INSTALLED')
+
+    def test_not_measured_state(self):
+        self.assertEqual(PROBE.classify({'tcp': None}), 'NOT_MEASURED')
+        self.assertEqual(PROBE.measured_state('NOT_MEASURED'), 'NOT_MEASURED')
+
+    def test_open_but_unhealthy(self):
+        r = rec('1.1.1.1', 'OPEN', {'ok': False})
+        self.assertEqual(PROBE.classify(r), 'OPEN_BUT_UNHEALTHY')
+
+
+# ── 声明 vs 实测 ───────────────────────────────────────────────────
+
+class TestDeclarationVsMeasured(Fixture):
+    def test_declared_installed_and_running_is_consistent(self):
+        data = self.fleet()
+        by = {b['declared_hostname']: b for b in data['bots']}
+        self.assertEqual(by['bot-01']['cross_check'], 'CONSISTENT')
+
+    def test_declared_not_inventoried_but_running_is_drift(self):
+        """声明「未盘点」＋ 实测在跑 ＝ **真的对不上**。"""
+        data = self.fleet()
+        by = {b['declared_hostname']: b for b in data['bots']}
+        self.assertEqual(by['bot-04']['cross_check'], 'DRIFT')
+        self.assertEqual(by['bot-04']['declared_state'], 'NOT_INVENTORIED')
+        self.assertEqual(by['bot-04']['measured_state'], 'RUNNING')
+
+    def test_declared_not_inventoried_and_port_closed_is_undecided(self):
+        """声明「未盘点」＋ 实测「端口关」⇒ **分不清没装还是装了没起**。"""
+        data = self.fleet(with_refused())
+        by = {b['declared_hostname']: b for b in data['bots']}
+        self.assertEqual(by['bot-05']['cross_check'], 'UNDECIDED')
+
+    def test_undecided_is_not_drift(self):
+        self.assertEqual(PROBE.cross_check('NOT_INVENTORIED', 'PORT_CLOSED'),
+                         'UNDECIDED')
+        self.assertEqual(PROBE.cross_check('NOT_INVENTORIED', 'UNREACHABLE'),
+                         'UNDECIDED')
+
+    def test_declared_installed_but_port_closed_is_drift(self):
+        self.assertEqual(PROBE.cross_check('INSTALLED_VERIFIED',
+                                           'PORT_CLOSED'), 'DRIFT')
+
+    def test_not_measured_cross_check_is_not_measured(self):
+        self.assertEqual(PROBE.cross_check('INSTALLED_VERIFIED',
+                                           'NOT_MEASURED'), 'NOT_MEASURED')
+
+    def test_unknown_declaration_is_undecided(self):
+        self.assertEqual(PROBE.cross_check('UNKNOWN', 'RUNNING'), 'UNDECIDED')
+
+    def test_classify_declared_state(self):
+        self.assertEqual(PROBE.classify_declared_state('实机已验证 2026-10-20'),
+                         'INSTALLED_VERIFIED')
+        self.assertEqual(PROBE.classify_declared_state('已购; 未盘点'),
+                         'NOT_INVENTORIED')
+        self.assertEqual(PROBE.classify_declared_state(''), 'UNKNOWN')
+
+
+# ── machine-id 两处对账 ────────────────────────────────────────────
+
+class TestMachineIdAgreement(Fixture):
+    def test_two_sources_agree(self):
+        data = self.audit(mode='offline')
+        by = {b['declared_hostname']: b for b in data['bots']}
+        self.assertEqual(by['bot-01']['machine_id_agreement'], 'CONSISTENT')
+
+    def test_truncated_id_is_not_a_conflict(self):
+        """MD 里写 `f0bdb31f…`（截断）—— **前缀相容不算矛盾**。"""
+        data = self.audit(mode='offline')
+        by = {b['declared_hostname']: b for b in data['bots']}
+        self.assertEqual(by['bot-03']['machine_id_agreement'], 'CONSISTENT')
+
+    def test_conflicting_ids_are_drift(self):
+        self.write_csv()
+        self.write(CSVF, 'asset,planned_name,site,os,cpu_arch,ram,storage,'
+                         'role,evidence,notes\n'
+                         'Mac mini Intel #1,bot-01,单位实验网,Debian 13,x,'
+                         '16GB,256GB,角色,实机已验证,'
+                         'machine-id 11111111111111111111111111111111\n')
+        data = self.audit(mode='offline')
+        by = {b['declared_hostname']: b for b in data['bots']}
+        self.assertEqual(by['bot-01']['machine_id_agreement'], 'CONFLICT')
+        self.assertEqual(data['summary']['machine_id_conflict'], 1)
+        self.assertTrue(any(d['kind'] == 'machine_id_conflict'
+                            for d in data['registry_drift']))
+
+    def test_single_source_is_single_not_conflict(self):
+        verdict, _d = PROBE.machine_id_agreement(
+            [{'source': 'a', 'value': 'abc12345'}])
+        self.assertEqual(verdict, 'SINGLE')
+
+    def test_no_source_is_unknown(self):
+        verdict, _d = PROBE.machine_id_agreement([])
+        self.assertEqual(verdict, 'UNKNOWN')
+
+
+# ── 身份与协议核对 ─────────────────────────────────────────────────
+
+class TestIdentity(Fixture):
+    def test_matching_worker_id(self):
+        data = self.fleet()
+        by = {b['declared_hostname']: b for b in data['bots']}
+        self.assertTrue(by['bot-01']['identity_ok'])
+        self.assertEqual(data['summary']['identity_mismatch'], 0)
+
+    def test_mismatched_worker_id_is_flagged(self):
+        results = [rec('192.168.77.21', 'OPEN', health('bot-99'),
+                       metrics(0))]
+        data = self.fleet(results)
+        self.assertFalse(data['bots'][0]['identity_ok'])
+        self.assertEqual(data['summary']['identity_mismatch'], 1)
+        self.assertEqual(data['summary']['verdict'], 'DRIFTED')
+
+    def test_protocol_mismatch_is_flagged(self):
+        results = [rec('192.168.77.21', 'OPEN',
+                       health('bot-01', protocol='lb-task/0.9'), metrics(0))]
+        data = self.fleet(results)
+        self.assertFalse(data['bots'][0]['protocol_ok'])
+        self.assertEqual(data['summary']['protocol_mismatch'], 1)
+
+    def test_identity_unchecked_when_no_health(self):
+        data = self.fleet([rec('192.168.77.21', 'REFUSED')])
+        self.assertIsNone(data['bots'][0]['identity_ok'])
+        self.assertEqual(data['summary']['identity_checked'], 0)
+
+
+# ── 派工目标 ───────────────────────────────────────────────────────
+
+class TestDispatchTargets(Fixture):
+    def test_targets_are_parsed(self):
+        data = self.audit(mode='offline')
+        self.assertEqual(data['summary']['dispatch_targets'], 2)
+        self.assertEqual(data['dispatch_targets']['targets'][0]['name'],
+                         'W101')
+
+    def test_no_bot_in_targets_is_unwired(self):
+        data = self.audit(mode='offline')
+        self.assertEqual(data['summary']['bot_dispatch_targets'], 0)
+        self.assertTrue(data['summary']['dispatch_unwired'])
+
+    def test_bot_in_targets_is_wired(self):
+        self.write_jobs('W101="http://192.168.77.21:8080"\n')
+        data = self.audit(mode='offline')
+        self.assertEqual(data['summary']['bot_dispatch_targets'], 1)
+        self.assertFalse(data['summary']['dispatch_unwired'])
+
+    def test_missing_jobs_file_is_read_error_not_empty(self):
+        os.remove(self.repo / JOBS)
+        data = self.audit(mode='offline')
+        self.assertIsNotNone(data['dispatch_targets']['error'])
+        self.assertIsNone(data['summary']['dispatch_targets'])
+        self.assertFalse(data['summary']['dispatch_unwired'])
+
+
+# ── 退出码 ─────────────────────────────────────────────────────────
+
+class TestExitCodes(Fixture):
+    def test_registry_drift_gate_returns_2(self):
+        self.write_ops([('192.168.77.21', 'bot-01'),
+                        ('192.168.77.21', 'bot-02')])
+        rc, _o, err = self.run_cli(['--fail-on-registry-drift'])
+        self.assertEqual(rc, 2)
+        self.assertIn('声明漂移', err)
+
+    def test_registry_drift_gate_is_quiet_when_clean(self):
+        rc, _o, _e = self.run_cli(['--fail-on-registry-drift'])
+        self.assertEqual(rc, 0)
+
+    def test_pool_level_link_is_a_gap_not_drift(self):
+        """「逐机还没连线」是**已知缺口**，**不判红**。"""
+        data = self.audit(mode='offline')
+        self.assertEqual(data['summary']['registry_drift'], 0)
+        self.assertEqual(data['summary']['registry_gaps'], 1)
+        rc, _o, _e = self.run_cli(['--fail-on-registry-drift'])
+        self.assertEqual(rc, 0)
+
+    def test_worker_down_gate_returns_7(self):
+        original = PROBE.run_measure
+        results = with_refused()
+        PROBE.run_measure = lambda *a, **k: {
+            'measured': True, 'error': None, 'host': 'x', 'results': results}
+        self.addCleanup(lambda: setattr(PROBE, 'run_measure', original))
+        rc, _o, err = self.run_cli(['--mode', 'fleet',
+                                    '--fail-on-worker-down'])
+        self.assertEqual(rc, 7)
+        self.assertIn('worker 未监听', err)
+
+    def test_identity_mismatch_gate_returns_8(self):
+        results = [rec('192.168.77.21', 'OPEN', health('bot-99'),
+                       metrics(0))]
+        original = PROBE.run_measure
+        PROBE.run_measure = lambda *a, **k: {
+            'measured': True, 'error': None, 'host': 'x', 'results': results}
+        self.addCleanup(lambda: setattr(PROBE, 'run_measure', original))
+        rc, _o, err = self.run_cli(['--mode', 'fleet',
+                                    '--fail-on-identity-mismatch'])
+        self.assertEqual(rc, 8)
+        self.assertIn('身份不符', err)
+
+    def test_unwired_dispatch_gate_returns_9(self):
+        rc, _o, err = self.run_cli(['--fail-on-unwired-dispatch'])
+        self.assertEqual(rc, 9)
+        self.assertIn('bot 池未接入派工目标', err)
+
+    def test_gates_are_off_by_default(self):
+        rc, _o, _e = self.run_cli([])
+        self.assertEqual(rc, 0)
+
+    def test_bad_mode_is_usage_error(self):
+        with self.assertRaises(SystemExit):
+            self.run_cli(['--mode', 'nope'])
+
+
+# ── 输出 ───────────────────────────────────────────────────────────
+
+class TestOutput(Fixture):
+    def test_json_is_machine_readable(self):
+        rc, out, _e = self.run_cli(['--json'])
+        self.assertEqual(rc, 0)
+        data = json.loads(out)
+        self.assertIn('summary', data)
+        self.assertIn('bots', data)
+
+    def test_json_has_no_jobs_zero_when_unmeasured(self):
+        rc, out, _e = self.run_cli(['--json'])
+        data = json.loads(out)
+        self.assertIsNone(data['summary']['jobs_total_known'])
+
+    def test_render_offline(self):
+        data = self.audit(mode='offline')
+        text = PROBE.render(data)
+        self.assertIn('离线', text)
+        self.assertNotIn('✓ 无异常', text)
+
+    def test_render_reports_unmeasured_jobs(self):
+        data = self.audit(mode='offline')
+        text = PROBE.render(data)
+        self.assertIn('未测', text)
+
+    def test_render_lists_dispatcher_code(self):
+        data = self.audit(mode='offline')
+        text = PROBE.render(data)
+        self.assertIn('派工器代码', text)
+
+
+# ── 注册表解析 ─────────────────────────────────────────────────────
+
+class TestRegistryParsing(Fixture):
+    def test_bot_pool_fields(self):
+        pool = PROBE.load_bot_pool(str(self.repo))
+        self.assertEqual(len(pool['bots']), 5)
+        self.assertEqual(pool['bots'][0]['hostname'], 'bot-01')
+        self.assertEqual(pool['bots'][0]['ip'], '192.168.77.21')
+
+    def test_missing_config_is_error_not_empty(self):
+        os.remove(self.repo / OPS)
+        pool = PROBE.load_bot_pool(str(self.repo))
+        self.assertIsNotNone(pool['error'])
+        self.assertEqual(pool['bots'], [])
+
+    def test_broken_json_is_error(self):
+        self.write(OPS, '{not json')
+        pool = PROBE.load_bot_pool(str(self.repo))
+        self.assertIsNotNone(pool['error'])
+
+    def test_asset_link_is_pool_level_only(self):
+        assets = PROBE.load_asset_links(str(self.repo))
+        self.assertEqual(assets['link'], 'POOL_LEVEL_ONLY')
+        self.assertEqual(len(assets['assets']), 5)
+
+    def test_asset_link_becomes_per_host_with_ip(self):
+        self.write_assets(with_ip=True)
+        assets = PROBE.load_asset_links(str(self.repo))
+        self.assertEqual(assets['link'], 'PER_HOST')
+
+    def test_asset_conflicting_hostname_is_drift(self):
+        self.write_assets(with_ip=True)
+        self.write(ASSETS, json.dumps({'assets': [{
+            'asset_id': 'intel-mini-01', 'authority_path': OPS,
+            'observed_specs': {'ip': '192.168.77.21', 'hostname': 'other-01'},
+            'domain': 'home'}], }, ensure_ascii=False))
+        data = self.audit(mode='offline')
+        self.assertTrue(any(d['kind'] == 'ip_hostname_conflict'
+                            for d in data['registry_drift']))
+
+    def test_incomplete_bot_entry_is_drift(self):
+        self.write_ops([('192.168.77.21', 'bot-01'), (None, 'bot-02')])
+        data = self.audit(mode='offline')
+        self.assertTrue(any(d['kind'] == 'incomplete_bot_entry'
+                            for d in data['registry_drift']))
+
+    def test_duplicate_dispatch_target_is_drift(self):
+        self.write_jobs('W101="http://192.168.77.11:8080"\n'
+                        'W102="http://192.168.77.11:8080"\n')
+        data = self.audit(mode='offline')
+        self.assertTrue(any(d['kind'] == 'duplicate_dispatch_target'
+                            for d in data['registry_drift']))
+
+    def test_dispatcher_code_lookup_is_derived_not_hardcoded(self):
+        ws = self.repo / 'ws' / 'projects' / 'aetherforge' / 'packages' \
+            / 'mesh' / 'src' / 'compute_mesh' / 'worker'
+        ws.mkdir(parents=True)
+        (ws / 'dispatcher.py').write_text('# x\n', encoding='utf-8')
+        hits = PROBE.find_dispatcher_code(str(self.repo / 'ws'))
+        self.assertEqual(hits, ['projects/aetherforge/packages/mesh/src/'
+                                'compute_mesh/worker/dispatcher.py'])
+
+    def test_dispatcher_code_absent_is_empty_list(self):
+        self.assertEqual(PROBE.find_dispatcher_code(str(self.repo / 'none')),
+                         [])
+
+
+# ── 测量脚本本身 ───────────────────────────────────────────────────
+
+class TestMeasureScript(Fixture):
+    def test_script_has_no_placeholders_left(self):
+        script = PROBE.MEASURE_SCRIPT.replace('__IPS__', '[]') \
+                                      .replace('__PORT__', '8080')
+        self.assertNotIn('__IPS__', script)
+        self.assertNotIn('__PORT__', script)
+
+    def test_script_only_gets(self):
+        """测量脚本**只发 GET** —— 不许出现 POST/PUT。"""
+        self.assertNotIn('POST', PROBE.MEASURE_SCRIPT)
+        self.assertNotIn('urlopen(url, data', PROBE.MEASURE_SCRIPT)
+
+    def test_script_does_not_write_files(self):
+        # `open(` 会命中 `urlopen(` —— 用词边界只抓真正的文件打开
+        self.assertIsNone(re.search(r'\bopen\(', PROBE.MEASURE_SCRIPT))
+        self.assertNotIn('write', PROBE.MEASURE_SCRIPT)
+
+    def test_run_measure_without_ips_is_not_measured(self):
+        out = PROBE.run_measure([], 8080)
+        self.assertFalse(out['measured'])
+
+    def test_run_measure_local_uses_same_script(self):
+        """本机与 ssh **走同一段脚本** —— 测量逻辑只有一份。"""
+        captured = {}
+        original = subprocess.run
+
+        def fake(cmd, **kw):
+            captured['cmd'] = cmd
+            captured['input'] = kw.get('input')
+            return subprocess.CompletedProcess(cmd, 0, '[]', '')
+        subprocess.run = fake
+        self.addCleanup(lambda: setattr(subprocess, 'run', original))
+        out = PROBE.run_measure(['192.168.77.21'], 8080)
+        self.assertTrue(out['measured'])
+        self.assertIn('192.168.77.21', captured['input'])
+        self.assertNotIn('ssh', captured['cmd'])
+
+    def test_run_measure_via_ssh_uses_stdin(self):
+        """ssh **必须走 stdin** —— 远端 zsh 会把 `[...]` 当 glob 展开。"""
+        captured = {}
+        original = subprocess.run
+
+        def fake(cmd, **kw):
+            captured['cmd'] = cmd
+            captured['input'] = kw.get('input')
+            return subprocess.CompletedProcess(cmd, 0, '[]', '')
+        subprocess.run = fake
+        self.addCleanup(lambda: setattr(subprocess, 'run', original))
+        PROBE.run_measure(['192.168.77.21'], 8080, ssh_alias='mbp')
+        self.assertEqual(captured['cmd'][0], 'ssh')
+        self.assertIn('192.168.77.21', captured['input'])
+
+    def test_run_measure_failure_is_not_zero(self):
+        original = subprocess.run
+        PROBE.run_measure = PROBE.run_measure
+        subprocess.run = lambda *a, **k: subprocess.CompletedProcess(
+            [], 1, '', 'boom')
+        self.addCleanup(lambda: setattr(subprocess, 'run', original))
+        out = PROBE.run_measure(['192.168.77.21'], 8080)
+        self.assertFalse(out['measured'])
+        self.assertIsNotNone(out['error'])
+
+
+if __name__ == '__main__':
+    unittest.main()
