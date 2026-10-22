@@ -813,3 +813,47 @@ nat on en10 from 192.168.77.0/24 to any -> (en10)
 未改 pf、未改 PVE、未改网卡配置、未重启服务、未发通知。
 `ssh -n` 免密 sudo 不可用，`pfctl -s nat` 未能直接读取，规则内容取自 `/etc/pf.anchors/mbp-nat` 文件本体。
 新增脚本 `mbp-nat-anchor.sh` 全程只读：**未写 anchor、未 reload pf、未改任何系统配置**。
+
+### 16:10–16:15 探活假阴性 + bot-05 非预期掉线
+
+**假阴性（已修）**：16:0x 首次跑 `wisp-preflight.sh` 得到 `VM 101 不在线` / `VM 102 不在线` /
+`101.fw 不存在`，一度看起来像整段实验网掉线。实际是 **MBP 上陈旧 ARP 缓存**：
+
+```
+$ ping -c1 192.168.77.10   → No route to host
+$ arp -d 192.168.77.10
+$ ping -c2 192.168.77.10   → 2 packets received, 0.0% packet loss
+$ nc -z 192.168.77.10 8006 → 开放
+$ nc -z 192.168.77.21 22   → 开放
+```
+
+修法（`scripts/wisp-preflight.sh` / `scripts/wisp-verify.sh`）：新增 `probe_host()`，
+ping 失败先 `arp -d` 再重试，两次都失败才判离线；`ssh_to()` 同样加一次「清 ARP 后重试」。
+**输出必须捕获后再打印**，否则两次尝试的结果会拼接（修前出现过 `HTTP 000000`）。
+验证：主动清空 `.10/.11/.12` 的 ARP 后重跑，两台 VM 均正确判 `PASS 在线`，输出恢复为单值 `HTTP 000`。
+
+**bot-05 真掉线**：`192.168.77.25` 的 ARP 为 `(incomplete)`、ICMP 100% 丢包、TCP:22 不通；
+bot-01~04（`.21`~`.24`）ICMP 与 SSH 全部正常 → 排除交换机/链路/网线层面。
+`~/.localbrain-bot-expected-offline` 为空名单 → 属**非预期掉线**，巡检 `bot-05-down` 告警成立。
+需现场确认（断电/移动/接线松动），已登记 `tasks/USER-ACTIONS.md` #16。
+
+**16:11 预检基线**（`bash scripts/wisp-preflight.sh`，`FAIL=2 WARN=7`）：
+
+| 项 | 结果 |
+|---|---|
+| 候选出口网关 | ❌ FAIL —— `.1` 与 `.254` 均不可达（随身 WiFi 未接线） |
+| 双 VM 在线 | ✅ PASS（清 ARP 后） |
+| 双 VM 网关 | ⚠️ 仍是 `gw=192.168.77.2`（MBP NAT），切换时需改 |
+| 双 VM 出网 | ⚠️ `HTTP 000` |
+| PVE `101.fw` | ❌ FAIL —— `policy_out=DROP`，OUT 规则 0 条 |
+| PVE `102.fw` / `cluster.fw` | ✅ `policy_out=ACCEPT` |
+| MBP 转发 | ⚠️ `net.inet.ip.forwarding=1`，切换后需撤 |
+| 备份 / 快照 | ✅ 48h 内 4 个新备份；还原演练标记 2026-10-17；`backup-staging` 可用 |
+
+> 两个 FAIL 与「随身 WiFi 到货后一次做完」的计划一致：网关项等接线，防火墙项等出口方案定稿后合并处理。
+
+**16:13 verify 基线**（`bash scripts/wisp-verify.sh`，`FAIL=8`）：全部为「尚未切换」的预期状态
+（双 VM 网关未改、出网 000、101 出向仍封、MBP 转发仍开、默认出口仍经 `en11` 单位网、巡检 exit 1、今日闭环 0/3）。
+
+**附带观察**：MBP `en8`（USB 10/100 LAN）`netstat -ib` 的 `ierrors` 累计约 343 万，
+3 秒采样无增长 → 是历史累计值而非当前链路故障；但量级偏大，切换日若持续增长需查线缆/供电。
