@@ -21,6 +21,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'scripts' / 'card_records_probe.py'
@@ -89,9 +90,11 @@ class Fixture(unittest.TestCase):
     def collect(self, stale_days=30):
         return PROBE.collect(str(self.cards), str(self.db), stale_days)
 
-    def run_cli(self, extra=()):
+    def run_cli(self, extra=(), workspace=None):
         out, err = io.StringIO(), io.StringIO()
-        argv = ['--cards-dir', str(self.cards), '--ssot-db', str(self.db)] + list(extra)
+        argv = ['--cards-dir', str(self.cards), '--ssot-db', str(self.db)]
+        argv += ['--workspace', str(workspace)] if workspace else []
+        argv += list(extra)
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc = PROBE.main(argv)
         return rc, out.getvalue(), err.getvalue()
@@ -231,6 +234,137 @@ class SsotDivergenceTests(Fixture):
         self.assertTrue(r['summary']['ssot_divergent'])
 
 
+class SchedulerDetectionTests(Fixture):
+    """产出链两侧有没有被调度 —— 只读 crontab/launchd 的文本。"""
+
+    def test_publish_side_is_detected(self):
+        s = PROBE.read_schedulers(
+            crontab_output='0 4 * * * cd ~/Workspace && python3 bin/cards generate\n',
+            agents_dir=str(self.base / 'none'))
+        self.assertTrue(s['publish_side'])
+        self.assertFalse(s['create_side'])
+        self.assertTrue(s['has_scheduler'])
+
+    def test_create_side_is_detected(self):
+        s = PROBE.read_schedulers(
+            crontab_output='0 4 * * * python3 bin/mof-enforce.py\n',
+            agents_dir=str(self.base / 'none'))
+        self.assertTrue(s['create_side'])
+        self.assertFalse(s['publish_side'])
+        self.assertTrue(s['has_scheduler'])
+
+    def test_no_scheduler_is_detected(self):
+        s = PROBE.read_schedulers(crontab_output='',
+                                  agents_dir=str(self.base / 'none'))
+        self.assertFalse(s['has_scheduler'])
+
+    def test_launchd_plist_is_scanned(self):
+        agents = self.base / 'agents'
+        agents.mkdir(parents=True)
+        (agents / 'com.test.cards.plist').write_text(
+            '<plist><dict><key>ProgramArguments</key><array>'
+            '<string>/usr/bin/python3</string>'
+            '<string>/x/bin/cards</string><string>daemon</string>'
+            '</array></dict></plist>', encoding='utf-8')
+        s = PROBE.read_schedulers(crontab_output='', agents_dir=str(agents))
+        self.assertTrue(s['publish_side'])
+
+    def test_probe_never_executes_scheduler_entries(self):
+        """`cards generate` 会写 md、`cards migrate` 会写 SSOT —— 探针只能读，不能跑。"""
+        src = SCRIPT.read_text(encoding='utf-8')
+        # 探针只能读调度表，不能执行任何卡片写操作
+        self.assertNotIn('shell=True', src)
+        self.assertNotIn('os.system', src)
+        self.assertNotIn('os.popen', src)
+        # 唯一的外部命令调用必须是只读的 `crontab -l`
+        self.assertEqual(src.count('subprocess.run'), 1)
+        self.assertIn("['crontab', '-l']", src)
+        self.assertNotIn("subprocess.run(['cards'", src)
+        self.assertNotIn("subprocess.run(['python'", src)
+
+
+class SsotPathConsistencyTests(Fixture):
+    """代码声明的 SSOT 路径，与审计工具找的路径，是不是同一个。"""
+
+    def _make_workspace(self, parents_n=4, audit_paths=()):
+        ws = self.base / 'ws'
+        src = ws / 'projects' / 'omo' / 'src' / 'omo' / 'omo_cards.py'
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_text(
+            'from pathlib import Path\n'
+            f'DB_PATH = Path(__file__).resolve().parents[{parents_n}] / '
+            '"data" / "cards" / "cards.db"\n', encoding='utf-8')
+        audit = ws / 'projects' / 'omo' / 'src' / 'omo' / 'omo_audit_cards.py'
+        audit.write_text('from pathlib import Path\nDEFAULT_DB_PATHS = [\n'
+                         + ''.join(f'    Path.home() / {p!r},\n' for p in audit_paths)
+                         + ']\n', encoding='utf-8')
+        return ws
+
+    def test_declared_ssot_matches_python_parents_semantics(self):
+        ws = self._make_workspace(parents_n=4)
+        d = PROBE.check_ssot_path_consistency(str(ws))
+        expected = str((ws / 'projects' / 'omo' / 'src' / 'omo' / 'omo_cards.py'
+                        ).resolve().parents[4] / 'data' / 'cards' / 'cards.db')
+        self.assertEqual(d['declared_ssot'], expected)
+
+    def test_audit_cannot_find_ssot_when_paths_differ(self):
+        """审计候选路径不含真 SSOT → 审计永远「找不到库」。"""
+        ws = self._make_workspace(
+            parents_n=4,
+            audit_paths=(os.path.join('Documents', '@驾驶舱', 'data', 'cards',
+                                      'cards.db'),))
+        d = PROBE.check_ssot_path_consistency(str(ws))
+        self.assertFalse(d['audit_can_find_ssot'])
+
+    def test_audit_can_find_ssot_when_path_present(self):
+        """候选路径里**有**真 SSOT 时，审计可达性必须为真 —— 否则这条检查是恒假的。"""
+        home = self.base / 'home'
+        src = home / 'projects' / 'omo' / 'src' / 'omo' / 'omo_cards.py'
+        src.parent.mkdir(parents=True, exist_ok=True)
+        # parents[4] == home  →  DB_PATH = <home>/data/cards/cards.db
+        src.write_text('from pathlib import Path\n'
+                       'DB_PATH = Path(__file__).resolve().parents[4] / '
+                       '"data" / "cards" / "cards.db"\n', encoding='utf-8')
+        audit = home / 'projects' / 'omo' / 'src' / 'omo' / 'omo_audit_cards.py'
+        audit.write_text('from pathlib import Path\nDEFAULT_DB_PATHS = [\n'
+                         '    Path.home() / "data" / "cards" / "cards.db",\n]\n',
+                         encoding='utf-8')
+        with mock.patch.dict(os.environ, {'HOME': str(home)}):
+            d = PROBE.check_ssot_path_consistency(str(home))
+        self.assertIsNotNone(d['declared_ssot'])
+        self.assertTrue(d['audit_can_find_ssot'])
+
+    def test_missing_source_is_not_a_claim(self):
+        d = PROBE.check_ssot_path_consistency(str(self.base / 'nope'))
+        self.assertIsNone(d['declared_ssot'])
+        self.assertIsNone(d['audit_can_find_ssot'])
+
+
+class NoSchedulerGateTests(Fixture):
+    """产出链无调度必须能被判红（用注入的 crontab 文件，不依赖本机真实调度表）。"""
+
+    def _run(self, extra):
+        out, err = io.StringIO(), io.StringIO()
+        argv = ['--cards-dir', str(self.cards), '--ssot-db', str(self.db),
+                '--agents-dir', str(self.base / 'none')] + list(extra)
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = PROBE.main(argv)
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_no_scheduler_returns_4(self):
+        cf = self.base / 'crontab.txt'
+        cf.write_text('# 空表\n', encoding='utf-8')
+        rc, _o, err = self._run(['--crontab-file', str(cf), '--fail-on-no-scheduler'])
+        self.assertEqual(rc, 4)
+        self.assertIn('无调度', err)
+
+    def test_with_scheduler_returns_0(self):
+        cf = self.base / 'crontab.txt'
+        cf.write_text('0 4 * * * python3 bin/cards daemon\n', encoding='utf-8')
+        rc, _o, _e = self._run(['--crontab-file', str(cf), '--fail-on-no-scheduler'])
+        self.assertEqual(rc, 0)
+
+
 class ExitCodeTests(Fixture):
     def test_divergence_returns_2(self):
         self.make_card('debts', 'D1')
@@ -327,10 +461,13 @@ class ReadOnlyTests(Fixture):
     def test_probe_does_not_run_migrate(self):
         """探针绝不能执行 `cards migrate` —— 那会写 SSOT。"""
         src = SCRIPT.read_text(encoding='utf-8')
-        for forbidden in ('subprocess', 'os.system', 'os.popen', 'runpy',
+        for forbidden in ('os.system', 'os.popen', 'runpy',
                           'import omo_cards', 'from omo_cards'):
             self.assertNotIn(forbidden, src,
                              f'探针出现了写 SSOT 的手段: {forbidden}')
+        # 唯一的外部命令调用必须是只读的 `crontab -l`
+        self.assertEqual(src.count('subprocess.run'), 1)
+        self.assertIn("['crontab', '-l']", src)
 
     def test_sqlite_is_opened_immutably(self):
         """SQLite 必须以 immutable 只读方式打开 —— 不得生成 -wal/-shm、不得写。"""
