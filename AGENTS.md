@@ -141,7 +141,10 @@
 - 知识策展候选集只读探针（**不写文件、不读文件内容**，只看路径与 mtime）：
   - `python3 scripts/curation_candidates_probe.py` —— W1 ①「选取规则」的实测：按 mtime 窗口（7/14/30 天）× 类型限制（docx/pdf/md）算出**每个域**的候选数；**单位域与家庭域默认排除**
   - 域与 data_class 判定**复用** `scripts/memory_layer_probe.py`，域注册表 `L4-DOMAIN-REGISTRY.yaml` 是唯一 SSOT
-  - `--max-per-domain N` 输出候选清单（路径 + mtime + 大小）；`--fail-on-unit-exposure` 检出单位域候选即退出码 2（CI 用）
+  - **来源分层**（依据域内权威模型 `~/Documents/@公共/_control/DOMAIN-META-MODEL.md` §3）：每条候选标出是「管道自己的产物」还是「真正的待策展资料」
+    - 实测：纳入集近 14 天 108 条候选**自指 100%、文档燃料 0** —— 只按时间窗选会**让主环自转**
+    - `--exclude-layers control,facts,knowledge,transient,deliverable` 排除自指层；`--fail-on-self-reference` 退出码 3（自指率超阈值）；`--fail-on-no-fuel` 退出码 4（有候选但文档燃料 = 0）
+  - `--max-per-domain N` 输出候选清单（路径 + mtime + 大小 + 来源层）；`--fail-on-unit-exposure` 检出单位域候选即退出码 2（CI 用）
 - kems 蒸馏链只读探针（**不写文件、不跑 kems 脚本、不读域内原始资料内容**）：
   - `python3 scripts/kems_pipeline_probe.py` —— W1 ② 的实测：每域实例数（读 `~/.kems-pilot/domains/<域>/instances.yaml`）、管道状态快照年龄（`asof`）、域控制面年龄 —— **三者分开报，「停更」≠「从来没有」**
   - 蒸馏输入可见（`_control/*` 控制面为主 ＋ 少量 `_knowledge/` 原始件）→ ① 与 ② 之间缺「人工整理」这一步
