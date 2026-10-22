@@ -216,11 +216,20 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 
 ### 4.2 Agent：把 19 个 profile 收成 ≥1 个真在跑的 cell
 
-- **对应读数**：`scripts/agent_cell_probe.py`（见 §5.4 / §5.8）—— 读数链路「读不到 vs 真的是 0」、产物新鲜度、**状态目录分叉**。
+- **对应读数**：`scripts/agent_cell_probe.py`（见 §5.4 / §5.8 / **§5.22**）—— 读数链路「读不到 vs 真的是 0」、产物新鲜度、**状态目录分叉**、**「真在跑的 cell」权威口径**（`--mode liveness`：写方 ＋ 剔冒烟）。
 
 - **现状**：19 个治理 profile ＋ 25 个工作流 ＋ 5 个 resident 角色 ＋ 3 个 role（pending→admitted⇄suspended→revoked 状态机已实现），但 `agent_cells.total=0`、`persistent_roles.total=0`。
+  ⚠ **2026-10-23 订正（§5.22）**：这两个 0 **过去写的是「读不到」，现在有了硬读数 ——
+  写方 `cell_states.json` 存在且为空对象 ⇒ **真 0**；而采集器读到的那个 1 与那 2 条 role
+  **全是冒烟产物** ⇒ **本节的四条验收线当前一条都不成立**；
+  且**生产上没有活的写方路径**（在跑的 `resident-orchestrator-daemon.py` 里零个 CellPool 引用）。
 - **收口动作**：**先有 1 个**，不是 19 个。选一个真实、每周发生、结果可验证的活（= A3 的知识策展/周回顾）作为第 0 号 cell 的职责，把它跑成 `admitted` 且有新鲜回执。
+  ⚠ **前置补三条（§5.22）**：**① 状态目录收敛**（运行时写 `projects/omo/.omo/…`，采集器读 `~/Workspace/.omo/…`）
+  **② 冒烟脚本不许写进采集器读的目录**（否则冒烟产物直接污染读数）
+  **③ 单元测试不许写生产状态目录**（`MemoryNetwork()` / `CellStateManager()` 的默认路径必须改成显式注入）。
 - **判据**：`persistent_roles.total ≥ 1` 且 `agent_cells.active ≥ 1`，且 `semantic_lifecycle.verdict != EMPTY`、`latest_run_id != null`。**这四条就是 W1 的验收线。**
+  ⚠ **判据必须加一句口径**：这四条数的是**采集器读的那个目录**，而**它当前装的是冒烟产物** ——
+  所以「数出来的 1」**不等于「有一个 cell 在跑」**。**判据要改成数写方、并剔掉冒烟**（§5.22 已实现）。
 - **v2 提醒**：`agent-sessions` 暴露面的 19 个 agent 目录是这条链的**产物落点**，不是「可检索记忆」。本机 17 根合计 ≈5.0 GB（`.codex` 3.1 G / `.gemini` 550 M / `.zcode` 391 M …），**与台账写的 38.1 GB / 241,570 文件不符**（那是 MBP，见 S8）。S3 修好之后，这条面的读数仍会失真 —— 必须同时区分「会话痕迹」与「长期记忆」。
 
 ### 4.3 记忆：三层（不是八面），而且加工链必须先修
@@ -2090,7 +2099,7 @@ episode」列为 #24 的第 2 件事。本轮去找「**那一环的产出方到
 |---|---|---|---|---|
 | **通道数** | ↓ | 38 launchd + 812 bin + 9 调度器 + **2 网关 + 3 magpie + 4 记忆 MCP** | 上轮实测 | 环 II 的闭合标志 |
 | **默认可执行率** | ↑ | **模型侧端点层 6/6 = 100%**（路由表 6 个后端端点全部 READ）；**落点层 19/33 = 57.6%**（声明的落点里其模型真在**它自己声明的端点**上的比例；**9 条装了没加载 ＋ 1 条名字近似 ＋ 4 条压根没有**）· **库存层 28/33 = 84.9%**（算上 JIT 能救回来的）· **记忆侧 = 0%**（默认 env 下被证明的真实召回执行 **0 次**；观测文件不存在 ⇒ **实测 0，不是「unmeasured」**） | `model_gateway_probe`（§5.15 ＋ §5.19）＋ `memory_layer_probe --mode recall`（§5.20） | 声明可用的能力里，默认 env 下真跑过的比例 —— **必须分层报，否则端点层 100% 会掩盖落点层 57.6%**；**两侧口径都注明是「以「被证明过」为准」**，**per-call 比例当前给不出来** |
-| **真在跑的 agent cell** | ↑ | **读不到（`UNREADABLE`），不是 0** | `agent_cell_probe`（§5.4） | 「M1 职责即产品」；读数产物过期 ＋ 采集器 fail-closed |
+| **真在跑的 agent cell** | ↑ | **0（真 0，不是未知）** —— 写方 `cell_states.json` **存在且为空对象**（≠ 文件不存在）；⚠ 采集器读到的那个 1 与那 2 条 role **全是冒烟产物**（`agent-cell-smoke-*`、receipt `value_claim: NOT_PROVEN`）⇒ **`agent_cells.active ≥ 1` 与 `persistent_roles.total ≥ 1` 都不成立**；写方 `memory-network/` 是**单元测试写进生产状态目录的**；**生产上没有活的写方路径** | `agent_cell_probe --mode liveness`（§5.4 ＋ **§5.22**） | 「M1 职责即产品」；⚠ **读数过期**（采集器 fail-closed）＋ **看着有东西、实际是 0**（第十八版）—— 判据要数**写方**并**剔冒烟** |
 | **署名产出数 / 真实裁决数** | ↑ | **8 / 0** —— 8 条全是 `journey-auto-complete` 自动 actor，且集中在 **6 秒**内批量写入；`revision_diff` **全空**。⚠ **台账里那 2 条 `Outcome.Human.v1` 也不是人做的**（1 条 Decision 标着「**测试**」、两条间隔都 **< 1.6 毫秒**、其中一条填着**编的**复核时长、另一条来自**自动桥**硬编码 `accept`）⇒ **真实裁决通过判据 0 条** | `goal_vision_probe`（§5.17 ＋ §5.21） | 产出必须带来源与指纹 —— **有署名产出，没有一次人裁决**；⚠ **事件类型名写着 `Human` 也会骗人**（第十七版） |
 | **合格价值样本** | ↑ | **0（权威口径）** —— 合格个人 episode **0 / 门槛 30**（Decision 3 · **Evidence 0** · Outcome 2 ⇒ 三环凑不齐）；*宽松口径*（只数裁决事件）= 2 条、其中 1 条净收益为正 | `goal_vision_probe`（§5.18） | 目标 30，**不得回填**；⚠ **两个口径量的不是同一个东西**（第十五版） |
 | **修订率** | 先有基线，后 ↓ | **0 / 8 = 0%**，且**分母侧全是自动 actor** ⇒ **基线尚不存在** | `goal_vision_probe` | 环 I 的闭合标志 |
@@ -2137,8 +2146,8 @@ episode」列为 #24 的第 2 件事。本轮去找「**那一环的产出方到
 
 ## 9. 需要你现在就做的四件事
 
-> **2026-10-23 刷新**（依据 §0.1 的九角度底片；§5.19 再补一条）。
-> 逐条细节见 `tasks/USER-ACTIONS.md`（**#14 / #18 / #19 / #20 / #21 / #22 / #23 / #24 / #25 / 9b**）。
+> **2026-10-23 刷新**（依据 §0.1 的九角度底片；§5.19 再补一条，§5.22 再补一条）。
+> 逐条细节见 `tasks/USER-ACTIONS.md`（**#14 / #18 / #19 / #20 / #21 / #22 / #23 / #24 / #25 / #26 / #27 / #28 / 9b**）。
 
 1. **点头「只做这三件」**（§0.1）—— 这是**最高杠杆**的一次点头，因为它决定 W1 的内容与形态：
    - **① 接通一次真实裁决链**（回灌卡片 SSOT → 补两侧调度 → 一周一次真实裁决 → 回执）
@@ -2147,6 +2156,12 @@ episode」列为 #24 的第 2 件事。本轮去找「**那一环的产出方到
      → **B5** ＋ **#22**（⚠ **物理处置先行** —— bot-02/03/04 空载仍 73–75 °C）；
    - **③ 修读数链，不是加读数**（仪表对齐 `event_log` ＋ 补快照调度 ＋ 台账标采样主机 ＋ agent cell 读数恢复新鲜）
      → **B1 + B3** ＋ **#24** ＋ **W0-5 窗口**。
+     ⚠ **§5.22 再订正 agent cell 这一格**：问题**不是「读数过期」那么轻** ——
+     实测**真在跑的 agent cell = 0**（写方空对象），采集器读到的那个 1 **是冒烟产物**，
+     **写方 `memory-network/` 是单元测试写进生产状态目录的**，
+     且**生产上没有活的写方路径**（在跑的 daemon 里零个 CellPool 引用）。
+     ⇒ 这一格要修的是**三件事**：**状态目录收敛** ＋ **冒烟不许写读数目录** ＋ **测试不许写生产目录**
+     （→ **#28**，落 omostation 仓，**需窗口**）。
    - 另有两项**安全/口径**件可同批点头：**#21**（双网关分机换 key ＋ 定唯一宿主）与
      **#23**（机器锚点/映射表 ＋ `y7000p`/`nas` 采集授权）。
    - ⚠ **§5.19 新增一条模型侧的硬缺陷**，同批点头即可：**#25** ——
@@ -2291,6 +2306,11 @@ bot **5 声明 / 4 在听 / 1 拒绝 / 工单 0 / 派工目标 0 个 bot / DRIFT
 | 记录燃料 461 条全在 `@驾驶舱/CARDS/` | 同上探针 60 天窗口 `working` 层（本轮实测） |
 | verifier 在真实目录跑通（ok=true，零污染） | `~/Workspace/bin/ssot/agent-cell-{pool-live,semantic}-smoke.py --json`（本轮实测） |
 | **agent-cell 状态目录分叉** | `projects/omo/src/omo/resident/cell_state.py`（`ROOT=parents[3]`）vs `~/Workspace/bin/ssot/agent-cell-*.py`（`ROOT=parents[2]`）；采集器读 `~/Workspace/.omo/state/agent-cell/`（`panorama-collect.py:2280,2390`） |
+| **真在跑的 agent cell = 0（真 0，不是未知）** | 写方 `projects/omo/.omo/state/agent-cell/cell_states.json` **存在且为 `{}`**（2 字节）；`scripts/agent_cell_probe.py --mode liveness` ⇒ `verdict=RUNTIME_ZERO`（§5.22） |
+| 读方那个 1 是**冒烟产物** | `~/Workspace/.omo/state/agent-cell/cell_states.json`（`context.intent.schema = "agent-cell-smoke-intent/v1"`）＋ `live-smoke-receipts.jsonl`（`value_claim: "NOT_PROVEN"`、`smoke_id: smoke-20261022T155431Z-…`）；写方是 `bin/ssot/agent-cell-pool-live-smoke.py:22` 的 `DEFAULT_STATE_FILE` |
+| 读方那 2 条 role 也是**冒烟角色** | `~/Workspace/.omo/state/agent-cell/semantic/roles.jsonl` 的 `role:agent-cell-semantic-{planner,executor}` ＝ `bin/ssot/agent-cell-semantic-smoke.py:27-28` 的**硬编码常量** |
+| **单元测试写进了生产状态目录** | `projects/omo/tests/test_age_v2_memory_network.py` 的 `MemoryNetwork()`（无路径参数）⇒ 默认目录 `ROOT=parents[3]`（`cell_memory_network.py:19-22`）＝ 写方目录；`published.jsonl` 的 8 条内容（`"Architecture decision: use microservices"` / `"Use Python for backend"` / `"Database optimization completed"` / `"Use React for frontend"`）**全工作区只出现在该测试与该目录两处** |
+| 生产上**没有活的写方路径** | 写方路径存在（`cell_pool.py:398` → `state_manager.save_state`，`enable_persistence` 默认 True）；但在跑的 `~/Workspace/bin/ssot/resident-orchestrator-daemon.py`（pid 1435）里 **零个** `CellPool` / `cell_handler` / `cell_state` 引用（§5.22） |
 | 卡片类型**两个字段互不认账**（目录复数 vs frontmatter 单数；`_manual/` 是来源标记） | 全库交叉表：`debts×debt=320`、`debts×(空)=31`、`_manual×task=4`、`_manual×habit=1`（本轮实测） |
 | 31 张卡既无 `type` 也无 `status` —— **全部**是 `DEBT-ENFORCE-*` | `scan_cards` 的 `records_missing_type=31` ＋ `status_counts['(无 status)']=31` ＋ 318 张 `DEBT-ENFORCE-*` 的 status 分布（`identified` 287 ＋ 无 status 31） |
 | 周回顾首批三个口径 | `scripts/card_records_probe.py --review-types {debts,tasks,deliverys | +habits | all}`（本轮实测：10/12/15 张 → 6/7/10 件事） |
