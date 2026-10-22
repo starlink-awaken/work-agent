@@ -33,6 +33,22 @@ def load_module():
 
 PROBE = load_module()
 
+# §5.x → 它服务的 §4.y（**照抄方案里的真实归属**；None = 不归属任何角度）
+REAL_S5 = {
+    '5.13': None, '5.14': '4.5', '5.15': '4.1', '5.16': '4.4',
+    '5.17': '4.8', '5.18': '4.8', '5.19': '4.1', '5.20': '4.3',
+    '5.21': '4.8', '5.22': '4.2', '5.23': '4.6', '5.24': '4.3',
+    '5.25': '4.8', '5.26': '4.7', '5.27': '4.9', '5.28': '4.5',
+    '5.30': '4.10',
+}
+
+# §4 角度 → 它的「主读数」小节（**照抄方案里的真实归属**）
+ANGLE_PRIMARY = {
+    '4.1': '5.15', '4.2': '5.22', '4.3': '5.20', '4.4': '5.16',
+    '4.5': '5.28', '4.6': '5.23', '4.7': '5.26', '4.8': '5.25',
+    '4.9': '5.27', '4.10': '5.30',
+}
+
 
 class Fixture(unittest.TestCase):
     def setUp(self):
@@ -299,25 +315,10 @@ class SheetConsistencyTests(Fixture):
 
     # —— 夹具：造一份带 §0.1 底片的方案文档 ——
 
-    # §5.x → 它服务的 §4.y（**照抄方案里的真实标题归属** ——
-    # 夹具必须反映真实结构，否则测的是「假结构」）
-    REAL_S5 = {
-        '5.13': None, '5.14': '4.5', '5.15': '4.1', '5.16': '4.4',
-        '5.17': '4.8', '5.18': '4.8', '5.19': '4.1', '5.20': '4.3',
-        '5.21': '4.8', '5.22': '4.2', '5.23': '4.6', '5.24': '4.3',
-        '5.25': '4.8', '5.26': '4.7', '5.27': '4.9', '5.28': '4.5',
-        '5.30': '4.10',
-    }
-    # 每个角度的「主读数」小节
-    ANGLE_PRIMARY = {
-        '4.1': '5.15', '4.2': '5.22', '4.3': '5.20', '4.4': '5.16',
-        '4.5': '5.28', '4.6': '5.23', '4.7': '5.26', '4.8': '5.25',
-        '4.9': '5.27', '4.10': '5.30',
-    }
 
     def _sheet_rows(self, overrides=None):
         rows = {}
-        for ang, sec in self.ANGLE_PRIMARY.items():
+        for ang, sec in ANGLE_PRIMARY.items():
             rows[ang] = '**§%s** —— 读数' % sec
         if overrides:
             for k, v in overrides.items():
@@ -329,7 +330,7 @@ class SheetConsistencyTests(Fixture):
 
     def _sec5_titles(self):
         titles = {}
-        for key, owner in self.REAL_S5.items():
+        for key, owner in REAL_S5.items():
             if owner is None:
                 titles[key] = '不归属任何角度的读数'
             else:
@@ -512,6 +513,151 @@ class SheetConsistencyTests(Fixture):
         self.assertIn('sheet', data)
         self.assertEqual(data['sheet']['verdict'], 'CONSISTENT')
         self.assertIn('sheet_verdict', data['summary'])
+
+
+class LayerConsistencyTests(Fixture):
+    """§2 拍板层 与 §6 bet 层：出处 ＋ 角度个数一致性（§5.31）。
+
+    ⚠ §5.29 证明了「总览页会腐」—— §0.1 之外，
+    **方案还有两层当前口径区**：**§2 的工作假设**与 **§6 的验收判据**。
+    """
+
+    def _plan_with_layers(self, a_rows=None, b_rows=None, extra='',
+                          angle_claims=()):
+        a_rows = a_rows if a_rows is not None else [
+            '| **A1** | 问题 | 采用 | **§5.26** 实测 |',
+            '| **A2** | 问题 | 采用 | **§5.27** + **§5.28** 实测 |',
+        ]
+        b_rows = b_rows if b_rows is not None else [
+            '| **B1** | bet | A1 | 大脑侧 | 门槛 **§5.26** |',
+            '| **B2** | bet | A2 | 大脑侧 | 门槛 **§5.27** |',
+        ]
+        body = []
+        body.append('### 0.1 一页底片\n\n| 角度 | 读数 | 判定 |\n|---|---|---|\n')
+        # ⚠ 底片必须**九个/十个角度都在** —— 否则 §0.1 那一段自己就漂了
+        for ang, sec in ANGLE_PRIMARY.items():
+            body.append('| **§%s** | **§%s** —— 读数 | 判定 |\n' % (ang, sec))
+        body.append('\n## 4. 十个角度的落位\n\n')
+        for i in range(1, 11):
+            body.append('### 4.%d 角度%d\n- `scripts/x_probe.py`\n\n'
+                        % (i, i))
+        body.append('## 5. 三个波次\n\n')
+        body.append('### 5.9 历史记录\n\n| 那时候 | 九个角度 |\n|---|---|\n\n')
+        for key in sorted(REAL_S5, key=lambda s: float(s.split('.')[1])):
+            owner = REAL_S5[key]
+            title = ('不归属任何角度的读数' if owner is None
+                     else '§%s 的读数：标题' % owner)
+            body.append('### %s %s\n正文\n\n' % (key, title))
+        body.append('\n## 2. 四项拍板\n\n| # | 问题 | 采用 | 出处 |\n|---|---|---|---|\n')
+        body.extend(r + '\n' for r in a_rows)
+        body.append('\n## 6. 只开 5 个 bet\n\n'
+                    '| # | bet | 验收问题 | owner | 门槛 |\n|---|---|---|---|---|\n')
+        body.extend(r + '\n' for r in b_rows)
+        body.append('\n## 7. 度量\n\n| 指标 | 现在 |\n|---|---|\n')
+        for claim in angle_claims:
+            body.append('| 指标 | %s |\n' % claim)
+        body.append('\n## 8. 不做什么\n\n' + extra)
+        self.write('docs/2026-10-22-GLOBAL-ITERATION-PLAN.md', ''.join(body))
+
+    def layers(self):
+        return self.audit()['layers']
+
+    # —— ① 出处 ——
+
+    def test_assumption_without_source_is_reported(self):
+        self._plan_with_layers(a_rows=['| **A1** | 问题 | 采用 | 无出处 |'])
+        out = self.layers()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertIn('A1', out['rows_without_source'])
+
+    def test_bet_without_source_is_reported(self):
+        self._plan_with_layers(b_rows=['| **B1** | bet | A1 | 大脑侧 | 门槛 |'])
+        out = self.layers()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertIn('B1', out['rows_without_source'])
+
+    def test_rows_with_source_pass(self):
+        self._plan_with_layers()
+        out = self.layers()
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+        self.assertEqual(out['rows_without_source'], [])
+        self.assertEqual(len(out['assumptions']), 2)
+        self.assertEqual(len(out['bets']), 2)
+
+    def test_all_four_assumptions_and_five_bets_are_seen(self):
+        a = ['| **A%d** | 问题 | 采用 | **§5.26** |' % i for i in range(1, 5)]
+        b = ['| **B%d** | bet | A1 | 大脑侧 | 门槛 **§5.26** |' % i
+             for i in range(1, 6)]
+        self._plan_with_layers(a_rows=a, b_rows=b)
+        out = self.layers()
+        self.assertEqual(len(out['assumptions']), 4)
+        self.assertEqual(len(out['bets']), 5)
+        self.assertEqual(out['rows_without_source'], [])
+
+    # —— ② 角度个数 ——
+
+    def test_angle_count_mismatch_is_reported(self):
+        self._plan_with_layers(angle_claims=['九个角度齐备'])
+        out = self.layers()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertTrue(out['angle_count_mismatched'])
+        self.assertEqual(out['angle_count_mismatched'][0]['claimed'], 9)
+
+    def test_angle_count_uses_the_actual_number_not_a_constant(self):
+        """⚠ 角度个数必须**从实际角度推导** —— 不是写死 9 或 10。"""
+        self._plan_with_layers(angle_claims=['九个角度齐备'])
+        out = self.layers()
+        self.assertEqual(out['angle_count_mismatched'][0]['actual'],
+                         len(self.audit()['angles']))
+
+    def test_matching_angle_count_passes(self):
+        # ⚠ 角度数必须**从写好的方案里读**，不能先算（那时方案还不存在）
+        self._plan_with_layers()
+        n = len(self.audit()['angles'])
+        self._plan_with_layers(angle_claims=['%d 个角度齐备' % n])
+        out = self.layers()
+        self.assertEqual(out['angle_count_mismatched'], [])
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+
+    def test_history_sections_are_not_scanned(self):
+        """⚠ **§5.x 是过程记录** —— 当年写「九个角度」是对的，**不许**报漂移。"""
+        self._plan_with_layers()
+        out = self.layers()
+        self.assertEqual(out['angle_count_mismatched'], [])
+
+    def test_prose_is_not_scanned(self):
+        """⚠ **散文不参与核对** —— 那里常有历史叙述（「当时有九个角度」）。"""
+        self._plan_with_layers(
+            extra='> 那时候方案里只有九个角度，后来才补上的。\n')
+        out = self.layers()
+        self.assertEqual(out['angle_count_mismatched'], [])
+
+    def test_headings_and_table_rows_are_scanned(self):
+        """**标题行**与**表格行**都参与核对（散文不参与）。"""
+        self._plan_with_layers(angle_claims=['九个角度齐备'])
+        out = self.layers()
+        self.assertTrue(out['angle_count_mismatched'])
+
+    # —— ③ 接进门禁 ——
+
+    def test_layers_drift_makes_the_gate_fail(self):
+        self._plan_with_layers(a_rows=['| **A1** | 问题 | 采用 | 无出处 |'])
+        rc, _o, err = self.run_cli(['--fail-on-plan-drift'])
+        self.assertEqual(rc, 2)
+        self.assertIn('方案漂移', err)
+
+    def test_consistent_layers_keep_the_gate_green(self):
+        self._plan_with_layers()
+        rc, _o, _e = self.run_cli(['--fail-on-plan-drift'])
+        self.assertEqual(rc, 0)
+
+    def test_json_output_carries_the_layers(self):
+        self._plan_with_layers()
+        _rc, out, _e = self.run_cli(['--json'])
+        data = json.loads(out)
+        self.assertIn('layers', data)
+        self.assertEqual(data['layers']['verdict'], 'CONSISTENT')
+        self.assertIn('layers_verdict', data['summary'])
 
 
 if __name__ == '__main__':
