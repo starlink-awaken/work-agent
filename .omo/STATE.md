@@ -2,6 +2,25 @@
 
 ## 2026-10-23（接手执行 · W0-7 运行时止血 + W0-5 只读复核留痕）
 
+- **W1 第 1 步「真实目录跑 verifier」已完成并二次复核**：`~/Workspace` 内用
+  `/opt/homebrew/bin/python3` 依次执行 `bin/ssot/agent-cell-pool-live-smoke.py --json` 与
+  `bin/ssot/agent-cell-semantic-smoke.py --json`，两次均 `ok: true` 且
+  `external_side_effects: none`、`value_claim: NOT_PROVEN`；本轮新 cell 为
+  `cell-f9cb6db8aac5`，semantic run 为 `semantic-smoke-20261022T225158Z-a71b43e72c`。
+  产物写入 `~/Workspace/.omo/state/agent-cell/`（已被 `~/Workspace/.gitignore` 忽略）；
+  前后 `git status --porcelain` 均为 **42 条**，本轮零污染。
+- **W1 读数链路探针二次复核**：`scripts/agent_cell_probe.py` 确认
+  `agent-brief.json` 仍为 2026-09-21（过期 754.41 小时）；采集器继续 fail-closed，
+  原因仍是 HEAD `4602ddb9` 落后 origin/main 126 commit 且工作区不干净。读方有
+  2 个 cell / 2 条 persistent role，但按 schema 剔冒烟后全为 smoke；运行时写方
+  `projects/omo/.omo/state/agent-cell/cell_states.json` 存在且为空对象。liveness
+  权威判定仍是 `RUNTIME_ZERO`（真 0），同时确认运行时写方与采集器读方状态目录分叉，
+  因此即使 W0-5 解除，运行时真实 cell 目前也不会进入读数链路。
+- **验证**：`tests/test_agent_cell_probe.py` 在 `/opt/homebrew/bin/python3` 下
+  **56 passed**；`scripts/project_check.py` 输出
+  `PROJECT_CHECK_PASSED: 61 candidate tasks`。未改 `~/Workspace` 业务文件、未同步、
+  未启动 Broker claim、未收敛状态目录。
+
 - **W0-7 已获当次授权并执行**（mini `100.74.244.58`）：
   先 `lms unload swift-1.5-qwen3.8-27b-splash`，确认该模型未驻留、无内存释放；
   再 `lms unload qwen3.6-35b-a3b-splash`，释放约 **26.8 GB RAM**，free pages 由约 **1.6M 升到约 2.7M**；
