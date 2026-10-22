@@ -280,8 +280,13 @@ class LocalBrainOpsEngine:
 
     # ==================== 物理绝对上限保护（硬件安全闸） ====================
 
-    # 卸载顺序：先牺牲执行池，再退 VM，宿主机最后
-    CRITICALITY_RANK = {'bot': 0, 'vm': 1, 'host': 2}
+    # 卸载顺序：先牺牲执行池，再退 VM，宿主机最后，**备份存储最最后**
+    # ⚠ `infra` = 长期运行的基础设施服务机（PBS 备份宿主）：它既不是可牺牲的算力，
+    #   也不是承载 VM 的宿主 ⇒ 但它守着**唯一一份备份**（无异地副本）
+    #   ⇒ 排在 `host` 之后，**最后才动它**。
+    # ⚠ 2026-10-23：bot-05 此前被登记成 `type: bot` ⇒ 它会被当成
+    #   「可牺牲的执行池」**第一个断电** —— 备份服务器比执行池先死。
+    CRITICALITY_RANK = {'bot': 0, 'vm': 1, 'host': 2, 'infra': 3}
 
     def _thermal_absolute_guard(self, thermal_snapshot: dict, online_nodes: list):
         """超过物理绝对上限 → 通知 + 逐步关机。

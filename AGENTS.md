@@ -56,10 +56,13 @@
 | PVE 宿主 exec-host-01 | 192.168.77.10 | Web UI `:8006`，API `/api2/json`；`sda2` 12.7T NTFS 未挂载，第二张 14TB 未到货 |
 | vm-code-01（worker 101） | 192.168.77.11 | worker `:8080`，跑 python 任务；`lb-task/0.1` 标准实现，`/health` 200 |
 | vm-browser-01（worker 102） | 192.168.77.12 | worker `:8080`，跑 node/playwright 任务；同上 |
-| **bot-01 ~ bot-05**（5 台） | 192.168.77.**21–25** | 轻量执行池 4 核/16 GB。**`lb-task/0.1` 扩展已部署（含 `data_class` 硬拒），监听 `:8080`，但零工单 —— 没有派工器**。bot-05 兼 Proxmox Backup Server 宿主 |
+| **bot-01 ~ bot-04**（**执行池 4 台**） | 192.168.77.**21–24** | 轻量执行池 4 核/16 GB。**`lb-task/0.1` 扩展已部署（含 `data_class` 硬拒），监听 `:8080`，但零工单 —— 没有派工器** |
+| **bot-05**（**PBS 宿主，不是 worker**） | 192.168.77.**25** | 跑 `proxmox-backup-api` / `proxmox-backup-proxy`，监听 **:8007**；⚠ **没有 `lb-worker` 目录**（无 `app.py`）、**无 `:8080`**（2026-10-23 经 MBP 只读实测）⇒ 登记为 `type: infra`，**不是执行池** |
 | MBP | 192.168.77.2 | 调度雏形 + 临时 NAT 出口（**重启即失效**）；**唯一能到达单位网的机器** |
 
-> **权威清单在 `scripts/ops_engine/config/ops_config.json`**（`nodes` 3 项 + `bots_fleet` 5 项，单位域只读采集清单，已获单位域授权）。
+> **权威清单在 `scripts/ops_engine/config/ops_config.json`**（`nodes` **4** 项 ＋ `bots_fleet` **4** 项，单位域只读采集清单，已获单位域授权）。
+> ⚠ **`bots_fleet` 只放执行池**（`type: bot`）—— 基础设施机（`type: infra`）在 `nodes` 里，
+> **仍在监控覆盖内**（健康＋温度），但**不占派工容量**、**不在物理保护闸里被当成可牺牲的执行池**（§5.39）。
 > 它与 `config/assets.json`（家庭域 + 云端资产登记）**是两个域的两张表，不得合并** —— 见 `docs/DOC-LAYERS.md` §4.1/§4.4。
 
 ## Setup commands
@@ -77,6 +80,11 @@
   - `com.localbrain.backup-sync.plist` 09:00 → `scripts/sync-backups.sh`
   - `com.localbrain.monitor.plist` 09:30 → `scripts/um870_monitor.sh`
   - `com.localbrain.ops-engine.plist` → `scripts/ops_engine/`（5 分钟一周期只读观测）
+  - ⚠ **物理绝对上限保护闸的关机顺序**（§5.39）：`CRITICALITY_RANK` ＝ `bot` → `vm` → `host` → **`infra`**；
+    **`infra` 排在最后**（它守着唯一一份备份，无异地副本）⇒ 备份服务器**不会比执行池先死**。
+    ⚠ 每种 `type` **必须**同时出现在 `thermal.thresholds` 与 `thermal.absolute.shutdown_c` 里 ——
+    缺阈值 ⇒ 该类型在保护闸里**不设防**（`limits.get(type)` 为 None ⇒ 直接跳过 ⇒ 永不关机）。
+    ⚠ `infra` 机器上**没有 VM** ⇒ 它的过温处理走「直连断电」，**不会**牵连别的宿主上的 VM（`host` 才会先卸 VM）
   - `com.localbrain.preseed-http.plist` 预置文件 HTTP 服务（8088，开机自启）
 - 加载/重载：`launchctl load -w ~/Library/LaunchAgents/com.localbrain.<name>.plist`；日志在 `/tmp/localbrain-*.log`（**MBP 才有**）
 
@@ -245,10 +253,11 @@
   - ⚠ **判定不许假绿**：离线模式判 `OFFLINE_ONLY`、全 timeout 判 `NETWORK_UNREACHABLE`（**宿主选错** —— mini 不在 bot 网段上），**只有真读到且无漂移才判 `OK`**
   - **声明 vs 实测**分三态：`CONSISTENT` / `DRIFT`（声明「未盘点」实测在跑）/ `UNDECIDED`（声明「未盘点」＋ 端口关 ⇒ 分不清没装还是装了没起）；两处声明的 machine-id 也互相比对（**前缀相容不算矛盾**）
   - `--mode offline`（默认，**CI 跑这个**：GitHub runner 上没有 bot 网段，跑 fleet 是假红）/ `--mode fleet` ＋ `--ssh mbp` / `--probe-ssh`（追加只读 `/etc/machine-id`，**默认关**）
+  - ⚠ **machine-id 探测必须用对 identity**（§5.39 实测订正）：单位实验网用 **`~/.ssh/id_ed25519_um870`**（**仅存 MBP**，用 `--identity` 指定）⇒ 不指定它 ⇒ ssh 拿**默认 key** ⇒ `Permission denied` ⇒ **看起来像「通道断了」，其实是测法问题**。⚠ 实测：换对 key 后 **5 台 machine-id 全部 READ**（且**声明侧 CSV 就在本仓** `local-brain-agent-handoff-v4/docs/04-ASSET-INVENTORY.csv`）⇒ **逐机身份对账从此可做实**
   - `--fail-on-registry-drift` 退出码 2（**声明自相矛盾**）／`--fail-on-worker-down` 退出码 7／`--fail-on-identity-mismatch` 退出码 8／`--fail-on-unwired-dispatch` 退出码 9
   - **矛盾判红、缺口不判红**：「逐机还没连线」是**已登记的缺口**（`config/assets.json` 自己写着「尚未确认」），进 `registry_gaps` 不进 `registry_drift`
   - ⚠ **第二层读数（§5.28）**：**协议客户端**（扫 `~/Workspace` 的 `.py/.sh/.js/.ts` 找讲 `lb-task` 的代码 —— **`.md` 不算客户端**；**「没扫到」报 `UNKNOWN` 不报 `NO_CLIENT`** ⇒ 不许假 0）＋ **身份（token）覆盖**（**只数 `.secrets/` 里的文件名与存在性，绝不读内容**；只算 `worker-token-*`；「要哪些 token」**从 `daily_jobs.sh` 源码推导**；三态 `PAIRED`/`MISSING`/`UNKNOWN` ＋ `NO_TOKEN_REQUIRED`）。⚠ **「找到了派工器代码」≠「派工端可用」**（`compute_mesh` 与 `lb-task` 不是同一个协议）
-  - **登记**（可机检）：合同测试 **94 项** · 退出码 2 / 7 / 8 / 9
+  - **登记**（可机检）：合同测试 **99 项** · 退出码 2 / 7 / 8 / 9
 - 模型/网关层只读探针（**不写文件、不改配置、输出里只有 key 指纹没有明文**）：
   - `python3 scripts/model_gateway_probe.py` —— §4.1 模型角度的**第一个读数**：双网关清单（进程/端口/launchd/guard）、**key 指纹对账**、路由表（`~/.config/omlxc/config.toml` 的模型/落点/后端 ＋ **多落点模型**）、各推理端点的模型清单、**逐条落点存在性核对**
   - **key 只出指纹**（sha256 前 16 位 ＋ 长度），**绝不输出明文**；判据取**运行进程 env**，**不取 Keychain** —— Keychain 锁着时读不到（实测 MBP 就是这样），只看它会得出「MBP 没有 key」的**错误结论**
@@ -267,10 +276,11 @@
   - ⚠ **登记 ≠ 采集授权**（不变量 ①）：只测「域在 `in_scope_domains` 内 **且** `collection_policy == authorized_read_only`」的资产；其余**明确标「不测」**，一个都不碰。探针**自查**，万一碰了未授权的**退出码 3**（安全门禁）
   - ⚠ **域的边界优先于策略**：`domain` 不在范围内时，**即使写着 `authorized_read_only` 也不探**
   - ⚠ **差集才是真缺口**（§5.15 第十二版）：只在一处出现的机器 ＝ 别处没人知道它；「一台机器几个写法」用**明示的归一规则**算，**不猜**别名（跨库**没有客观锚点** —— `assets.json` 不含 IP/host）
+  - ⚠ **「这台文件认识谁」与「执行池有几台」是两视图**（§5.39）：**执行池**＝ `bots_fleet` 里 `type == 'bot'` 的那些（**可派工容量**）；**认识的机器**＝ `nodes` ＋ `bots_fleet`（**权威清单里出现的全部机器**）⇒ 只拿执行池当「认识的机器」，会让一台**被移出执行池**的机器（bot-05：PBS 宿主）凭空变成「别处没人知道它」的**假差集**
   - ⚠ **矛盾判红、缺口不判红**：重复 `asset_id` / 授权了却没动作 ＝ **矛盾**（退出码 2）；TTL 过期 / 可达却没给动作 / `control`·`billing`·`backup` UNKNOWN ＝ **缺口**（不判红）
   - `--probe-usability` 加测**已授权**资产的连通性（远端**只跑 `true`**，不读数据）；`--omostation-dir` / `--local-ops-dir` / `--omlxcd-config` 可注入路径（**CI 与本机读数必须一致**）
   - `--fail-on-registry-drift` 退出码 2 / `--fail-on-coverage-gap` 退出码 4
-  - **登记**（可机检）：合同测试 **39 项** · 退出码 2 / 3 / 4
+  - **登记**（可机检）：合同测试 **42 项** · 退出码 2 / 3 / 4
 - 目标与愿景只读探针（**不写文件、只读源码文本推导仪表要什么**）：
   - `python3 scripts/goal_vision_probe.py` —— §4.8 目标与愿景角度的**第一个读数**：北极星**声明处对账**（同一组数字被 6 处各写一遍）＋ 环 I 闭合标志判定（**产出 ∩ 本人裁决 ∩ 据裁决改进**）＋ 闭合标志**仪表**与事件台账的 **schema 对账** ＋ bet 台账三轴分布 ＋ 目标 bet 的**登记处对账**
   - 实测：**北极星 6 处声明完全一致（0 漂移）**，三元组 = `2027-12-31` / `12 周` / `3 条`；环 I 闭合标志 **NOT_ESTABLISHED** —— 署名产出 **8** → 本人裁决 **0** → 据裁决改进 **0** ⇒ **合格记录 0**；连续达标周数 **0 / 12**

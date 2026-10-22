@@ -24,6 +24,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'scripts' / 'bot_dispatch_probe.py'
@@ -965,6 +966,81 @@ class TestRenderNewSections(Fixture):
         self.assertIn('scanned_files', data['protocol_client'])
         self.assertIn('verdict', data['token_coverage'])
         self.assertIn('required', data['token_coverage'])
+
+
+class TestMachineIdIdentity(Fixture):
+    """machine-id 探测**必须用对 identity**（§5.39 实测订正）。
+
+    ⚠ 早先那条「SSH 通道断」是**测法问题**：探针不指定 key ⇒ ssh 拿**默认 key**
+    ⇒ `Permission denied` ⇒ 看起来像通道断了。
+    实测：**用 `~/.ssh/id_ed25519_um870`（仅存 MBP）时，5 台的 machine-id 全部 READ**。
+    """
+
+    def test_default_identity_is_the_um870_key(self):
+        self.assertEqual(PROBE.DEFAULT_IDENTITY, '~/.ssh/id_ed25519_um870')
+
+    def test_identity_file_is_passed_to_ssh(self):
+        key = self.repo / 'id_test'
+        key.write_text('x', encoding='utf-8')
+        seen = {}
+
+        class Proc:
+            returncode = 0
+            stdout = 'abc123\n'
+            stderr = ''
+
+        def fake_run(cmd, **kw):
+            seen['cmd'] = cmd
+            return Proc()
+
+        with patch.object(PROBE.subprocess, 'run', fake_run):
+            out = PROBE.probe_machine_id('192.168.77.21', identity=str(key))
+        self.assertEqual(out['state'], 'READ')
+        self.assertIn('-i', seen['cmd'])
+        self.assertIn(str(key), seen['cmd'])
+
+    def test_missing_identity_file_is_not_passed_to_ssh(self):
+        """⚠ 文件不存在 ⇒ **不加 `-i`**（不因为「本机没这个 key」就报错）。"""
+        seen = {}
+
+        class Proc:
+            returncode = 0
+            stdout = 'abc123\n'
+            stderr = ''
+
+        def fake_run(cmd, **kw):
+            seen['cmd'] = cmd
+            return Proc()
+
+        with patch.object(PROBE.subprocess, 'run', fake_run):
+            out = PROBE.probe_machine_id(
+                '192.168.77.21', identity=str(self.repo / 'nope'))
+        self.assertEqual(out['state'], 'READ')
+        self.assertNotIn('-i', seen['cmd'])
+
+    def test_audit_threads_the_identity_into_the_probe(self):
+        """⚠ `audit()` 必须把 identity **透传**到 machine-id 探测。"""
+        seen = {}
+
+        def fake(ip, timeout=8, identity=None):
+            seen['identity'] = identity
+            return {'state': 'READ', 'machine_id': 'abc', 'detail': ''}
+
+        with patch.object(PROBE, 'probe_machine_id', fake):
+            self.fleet(probe_ssh=True, identity='/tmp/only-key')
+        self.assertEqual(seen.get('identity'), '/tmp/only-key')
+
+    def test_channel_closed_is_not_the_same_as_no_machine_id(self):
+        """⚠ 通道断 ⇒ `CHANNEL_CLOSED`（**不是**「没有 machine-id」）。"""
+        class Proc:
+            returncode = 255
+            stdout = ''
+            stderr = 'Permission denied (publickey,password).'
+
+        with patch.object(PROBE.subprocess, 'run', lambda *a, **k: Proc()):
+            out = PROBE.probe_machine_id('192.168.77.25')
+        self.assertEqual(out['state'], 'CHANNEL_CLOSED')
+        self.assertIsNone(out['machine_id'])
 
 
 if __name__ == '__main__':

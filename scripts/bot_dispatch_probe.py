@@ -21,7 +21,7 @@
 | worker 状态 | — | `refused`（**主机在、端口无服务**）≠ 不可达 |
 | 派工工单数 | `/metrics` 读不到（`total=None`） | `total == 0`（**读到了 metrics，值就是 0**） |
 | 派工目标集合 | `daily_jobs.sh` 读不到 | 目标集合里**确实一个 bot 都没有** |
-| 逐机身份 | 只有 `worker_id`（hostname 层） | machine-id **读不到**（SSH 通道断）≠ **没有** |
+| 逐机身份 | 只有 `worker_id`（hostname 层） | machine-id **读不到**（通道断／没给对 identity）≠ **没有** |
 
 ## 两个模式（这是 CI 能跑的前提）
 
@@ -35,8 +35,11 @@
 
 `/health` 自报的 `worker_id` 只能核到 **hostname 层**；
 machine-id 是**逐机身份**的地面真值，**只能 SSH 进去读**（`--probe-ssh`，
-默认关，因为通道目前是断的）。**读不到 machine-id ≠ 没有 machine-id** ——
-两层分开报，不合并成一个「身份未确认」。
+默认关）。**读不到 machine-id ≠ 没有 machine-id** —— 两层分开报，
+不合并成一个「身份未确认」。
+⚠ **必须用对 identity**（§5.39 实测订正）：单位实验网用 `~/.ssh/id_ed25519_um870`
+（**仅存 MBP**）。不指定它 ⇒ ssh 拿**默认 key** ⇒ `Permission denied`
+⇒ **看起来像「通道断了」，其实是测法问题**（实测：换对 key 后 **5 台 machine-id 全部 READ**）。
 
 **只读**：只发 `GET`、只做 TCP connect、只读文件与源码；
 **不 SSH 进 bot 做任何写操作**、**不写任何文件**、**不派任何工单**。
@@ -78,6 +81,9 @@ MINI_INVENTORY_MD = 'tasks/MINI-INVENTORY.md'
 EXPECTED_PROTOCOL = 'lb-task/0.1'
 DEFAULT_BOT_PORT = 8080
 DEFAULT_WORKSPACE = os.path.expanduser('~/Workspace')
+# ⚠ 单位实验网的 SSH identity（**仅存 MBP**）—— 不指定它 ⇒ ssh 用默认 key
+#   ⇒ `Permission denied` ⇒ **看起来像「通道断了」**，其实是测法问题（§5.39 实测订正）
+DEFAULT_IDENTITY = '~/.ssh/id_ed25519_um870'
 
 # 派工目标声明：`W101="http://192.168.77.11:8080"`
 TARGET_RE = re.compile(r'^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"https?://([^/"]+)"',
@@ -586,14 +592,23 @@ def run_measure(ips, port, ssh_alias=None, timeout=120):
             'host': ssh_alias or 'localhost'}
 
 
-def probe_machine_id(ip, timeout=8):
+def probe_machine_id(ip, timeout=8, identity=None):
     """**可选**：SSH 进 bot 只读 `/etc/machine-id` —— 逐机身份的地面真值。
 
     只读一条 `cat`，不写不改。通道断时返回 `channel_closed` ——
     **读不到 ≠ 没有**，两个层级分开报。
+
+    ⚠ **必须用对 identity**（§5.39 实测订正）：单位实验网用的是
+    **`~/.ssh/id_ed25519_um870`**（仅存 MBP）。不指定 key 时 ssh 用**默认 key**
+    ⇒ `Permission denied (publickey,password)` ⇒ **看起来像「通道断了」**，
+    其实是**测法问题**（本轮实测：换成 um870 key 后 bot-01…05 **直连全通**）。
     """
     cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new',
-           '-o', 'ConnectTimeout=5', 'root@%s' % ip, 'cat /etc/machine-id']
+           '-o', 'ConnectTimeout=5']
+    key = os.path.expanduser(identity) if identity else None
+    if key and os.path.isfile(key):
+        cmd += ['-i', key]
+    cmd += ['root@%s' % ip, 'cat /etc/machine-id']
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True,
                               timeout=timeout)
@@ -691,7 +706,7 @@ def cross_check(declared_state, mstate):
 
 def audit(root, mode='offline', ssh_alias=None, workspace=DEFAULT_WORKSPACE,
           port=DEFAULT_BOT_PORT, expected_protocol=EXPECTED_PROTOCOL,
-          probe_ssh=False):
+          probe_ssh=False, identity=None):
     pool = load_bot_pool(root)
     assets = load_asset_links(root)
     targets = read_dispatch_targets(root)
@@ -756,7 +771,7 @@ def audit(root, mode='offline', ssh_alias=None, workspace=DEFAULT_WORKSPACE,
                                        mstate),
         }
         if probe_ssh and mode == 'fleet' and ip:
-            item['machine_id_probe'] = probe_machine_id(ip)
+            item['machine_id_probe'] = probe_machine_id(ip, identity=identity)
         bots.append(item)
 
     listening = [b for b in bots if b['state'] == 'LISTENING']
@@ -991,6 +1006,8 @@ def main(argv=None):
                     help='offline=只读本机声明（CI）；fleet=加测 bot 舰队')
     ap.add_argument('--ssh', default=None,
                     help='派工端宿主别名（如 mbp）—— 经它发起舰队测量')
+    ap.add_argument('--identity', default=DEFAULT_IDENTITY,
+                    help='SSH identity 文件（读 machine-id 用；仅 MBP 有）')
     ap.add_argument('--probe-ssh', action='store_true',
                     help='追加 SSH 进 bot 只读 /etc/machine-id（逐机身份地面真值）')
     ap.add_argument('--workspace', default=DEFAULT_WORKSPACE,
@@ -1009,7 +1026,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     data = audit(args.root, args.mode, args.ssh, args.workspace, args.port,
-                 args.expected_protocol, args.probe_ssh)
+                 args.expected_protocol, args.probe_ssh, args.identity)
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))
     else:
