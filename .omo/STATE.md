@@ -9,6 +9,23 @@
 - **并发会话事故已处置**：19:11–19:14 另一条会话在同一工作目录改代码，我的一次 checkout 把它的提交挤到了我的分支上（`fe623f6`）。已还原：提交归位到它的 `fix/scene-card-stream-parse`、主工作目录 HEAD 还给它、我方后续全程改用**独立 worktree**（`~/Project/work-agent-wt/sync-egress-20261022`）。**零工作丢失**，其提交后独立成 PR #20 合入 main（`198815d`）。教训：checkout 是全局副作用，实施一律独立 worktree。
 - **发现（未修，已登记为 P1-3）**：`tests/test_studio_native_benchmark.py` 在系统 python3（3.9.6）下 3 failures + 3 errors，CI 的 Python 3.13 全绿；在 mini 的 main 同条件复现 → 确认为版本差异，**非合并引入的回归**。
 - **本轮未做**：未执行任何部署/切换类脚本、未改任何运行态配置、未触碰权威 `~/Workspace`、未启动 Broker claim、未发通知、未改写 git 历史。MBP 那条分支只提交推送、**未合入 main**。
+## 2026-10-22（15:30 CST · Ops Engine v0.3 温度监控接入）
+
+- 用户授权接入：温度采集已进巡检周期、落 `thermal_history`、进快照与 SwiftBar 菜单栏（`🌡75.0°C`，≥80°C 换 🔥）。
+  实测散热维护后全舰队最高温 75.0°C（bot-02），周期 3s→7.7s，服务已重启并由服务自身产出带温度快照。
+- **过温/空闲休眠策略已实现但门闸关闭**：`on_critical=notify`（`sleep` 未启用）、`idle_sleep_enabled=false`。
+  原因：bot 池当前无派工器，「无任务」恒成立 → 自动休眠等于整池睡死；且 WoL 魔术包唤醒未实测
+  （网卡 `wakeup=enabled` 已核、ethtool 未装）。已交付 `bot_sleep.sh` / `bot_wake.sh` 手工能力，
+  「睡一台、醒一台」验证通过后才允许切 `sleep`。未挂起任何节点。
+- 验证：39/39 引擎合同测试、6/6 合规测试、`project_check` 全绿；版本 0.2.0→0.3.0，README 补温度章节。
+- 追加「物理绝对上限」硬件安全闸：bot/vm 93°C、host 98°C 触发 → 本机弹通知 + 逐步关机
+  （bot→vm→宿主；宿主先关 VM 卸载负载再复测）。三重防误杀（异常读数判传感器故障、关机前复测、dry_run）。
+  **当前 `dry_run=true`，不会真关机**；转实战需改 `thermal.absolute.dry_run=false`。单测 12/12。
+  明细见 `tasks/PROGRESS.md` 同时间条目。
+- P0/P1 收尾：bot-05 掉线 9h 定性为二层无响应（用户手动重启恢复，根因待定）；用户决定暂不配 Bark（接受在场保护）。
+  新增掉线翻转告警（`node_offline`/`node_recovered`，真机验证）与日志时间戳；全量 169/169。P2（引擎迁离 MBP、校准 93°C）待用户决策。
+- P2 落定：引擎留 MBP（AC `sleep` 已为 0；合盖仍睡眠，彻底禁睡需用户 `sudo pmset -c disablesleep 1`，未代跑）；
+  不迁 PVE（会失去 osascript 唯一通知通道且需私钥落 PVE）。阈值维持经验值 93/98。
 
 ## 2026-10-22（后续 · GOAL-04 Parser PR #16 已合并）
 
@@ -18,6 +35,20 @@
 - **权威 Workspace 仍阻塞**：HEAD `4602ddb9…`、43 条 dirty、无 accepted Parser Spec 路径，与上一条只读复核一致。三入口接线仍等待 owner 收尾与 integration root 同步授权。
 - GOAL-04 后续未实施项仍包括 `workflow_dispatch_helpers.py` 的 `ControlCapsuleSigner`（FIX-01 / Issue #4225）与 `workflow_mesh.py` 的既有 Lease 扩展（FIX-04 / WP-102），两者目标源码均在权威 Workspace 内，须等同一集成窗口。
 
+## 2026-10-22（08:40 CST · 记忆体系密钥暴露面：复核 + 修四个静默零 + 台账订正）
+
+- **复核结论（已校正）**：mcode 自身活体面已清零（`v2/sessions` Tier1=0/Tier2=0；`v2/sqlite` Tier1=0），
+  但**活体的 agent 会话与配置面此前从未被真正扫过** —— 修好聚合面 bug 后实测：
+  `agent-sessions` **Tier1 995 处**（241,570 文件 / 38.1GB）、`agent-configs` 差集 **Tier1 65 处**（含活体配置）、
+  `local-state` 备份与隔离区 **Tier1 873 处**（9.64GB）→ **全机 Tier1 约 1,933 处**。
+- **四个静默零**（工具报「干净」但实际没扫 / 闸门没在判定）：① 文本模式扫二进制（上一会话已修）
+  ② 面路径指向单文件被 `os.walk` 跳过 ③ **逗号聚合面被 `os.path.exists(整串)` 整个跳过**（最严重：
+  `agent-sessions`/`agent-configs` 一次都没跑过）④ **登记表解析依赖 PyYAML**（只在 user site-packages，
+  CI 上失败 → Tier1 闸门结构上永不可能阻断还打印「✅ 零命中」）。四个全部已修。
+- **补面**：新增 `mavis-runtime-db`（快面）与 `local-state`（非快面，9.64GB）；面清单移除已不存在的 `~/.droid` 根。
+- **测试 11 → 19 例**，并改用自带检测器 mock（上一会话加进 CI 的那步本来必红 —— CI 机器没有 `~/local-ops/bin/secret-scan`）。
+- **未做**：未删备份、未脱敏活体、未轮换密钥、未 push、未开 PR —— 处置方式待用户拍板，
+  密钥轮换需在厂商后台操作，push/PR 按 `docs/GITHUB-MAINTENANCE.md` 须用户当次授权。
 ## 2026-10-22（08:12 CST · 本地 main 分叉收敛 + GOAL-04 只读复核）
 
 - 本地 main 遗留的 `561cac9` 与 `4d388a9` 已基于 `origin/main` 收敛为 [PR #15](https://github.com/starlink-awaken/work-agent/pull/15) 并 squash 合入 main（`405cd81`）。冲突按已合入的 origin/main 版本收敛，避免回退后续审计与运维记录。

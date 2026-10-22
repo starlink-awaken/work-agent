@@ -48,7 +48,7 @@ def main() -> None:
     state = home / 'Library/Application Support/WorkAgent/backups'
     state.mkdir(parents=True, exist_ok=True)
     state.chmod(0o700)
-    stamp = dt.datetime.now(dt.UTC).strftime('%Y%m%dT%H%M%S.%fZ')
+    stamp = dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
     backup = state / f'omlx-managed-fields-{stamp}.json'
     backup.write_text(json.dumps(previous, indent=2) + '\n')
     backup.chmod(0o600)

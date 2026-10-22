@@ -958,6 +958,93 @@ local 证据 7 → 131 —— mini 上真实数量）与 `reports/CATALOG.md`（
 **本轮在 mini 上的写操作**：仅 `/tmp/wb-refresh` 临时副本内的两个生成文件，
 以及副本删除；**mini 主工作树零改动**。
 
+## 2026-10-22 15:30 · Ops Engine v0.3：温度监控接入引擎 + SwiftBar 展示 + 过温策略门闸
+
+用户授权「接入引擎」并要求过温告警 + 降载/休眠、空闲默认休眠。已接入并实测；**自动休眠按证据保持关闭**（原因见下）。
+
+**接入内容 `[已验证]`**
+- `main.py` 巡检周期新增温度采集段：仅在线节点、按 `os_version` 免 `uname` 探测（每节点 1 次 SSH）；
+  读数写 `thermal_history`（含阈值与 normal/warning/critical 状态），过温走既有 `create_alert`（cooldown 防抖）。
+- `db/models.py`：`init_db` 幂等附加 `ops_schema_thermal.sql`；新增 `insert_thermal`；`cleanup_old_data` 一并清 7 天前温度记录。
+- 采集器改为 **hwmon 优先**（fleet 无节点装 lm-sensors，原 sensors 主路径必然失败白耗一次 SSH）。
+- 快照新增 `max_temp_c` 与每节点 `metrics.max_temp_c`/`temp_sensors`（前 3 高）；
+  SwiftBar 插件菜单栏显示 `🌡75.0°C`（≥80°C 换 🔥），下拉新增「全舰队最高温（节点）」与每节点温度。
+- 周期耗时 3s → **7.7s**（8 节点，含温度）；服务已 `launchctl kickstart -k` 重启并由**服务自身**写出带温度的快照。
+
+**实测读数 `[已验证]`**（散热维护后，对比 10-21）
+| 节点 | 最高温 | 10-21 |
+|---|---|---|
+| UM870 PVE | 38.8°C | 39.1 |
+| bot-01 | 55.0°C | 56 |
+| bot-02 | 75.0°C | 77 |
+| bot-03 | 72.0°C | 77 |
+| bot-04 | 73.0°C | 74 |
+| bot-05 | 68.0°C | 61 |
+| VM 101/102 | 无传感器（正常） | 同 |
+
+`thermal_history` 落库 27 行 / 6 节点。bot 阈值设 **80/90**（非常见 75）：实测空载 47–77°C，75 会常态刷告警。
+
+**过温/休眠策略：已实现，门闸关闭 `[设计]`**
+- `thermal.on_critical=notify`（默认，生效中）；`sleep` 动作已实现（SSH `systemctl suspend -i`）但**未启用**。
+- `thermal.idle_sleep_enabled=false`，引擎**不实现**自动空闲休眠。原因：当前无任何派工器向 bot 池下发任务，
+  「无任务」对 5 台 bot 恒成立 → 打开等于整池睡死，且没有「派工前唤醒」逻辑就没人能叫醒。
+- 唤醒能力证据：bot 网卡 `device/power/wakeup=enabled`（sysfs 已核对），`sleep.target` 已加载；
+  但 **ethtool 未装、WoL 魔术包唤醒未实测**。已提供 `scripts/ops_engine/scripts/bot_sleep.sh`（睡前查忙碌进程）
+  与 `bot_wake.sh`（零依赖 Python 发魔术包，可选验证是否真醒）；魔术包格式离线校验通过（102 字节 / FF×6 / MAC×16）。
+- **未跑项**：未挂起任何节点、未做「睡一台醒一台」实测；WoL 验证通过前不切 `sleep`。
+
+**验证**：`tests/test_ops_engine.py` 39/39 OK、`tests/compliance/test_data_leak_guard.py` 6/6 OK、
+`project_check` 全绿、插件 `bash -n` 通过、引擎版本 0.2.0 → 0.3.0。README 新增「温度监控与过温策略」章节与排障项。
+
+### 2026-10-22 16:05 · 物理绝对上限（硬件安全闸）
+
+用户要求：设置物理绝对上限，超限则逐步关机并通知。已实现并单测覆盖，**当前为 dry_run 演练模式**。
+
+- 阈值 `thermal.absolute.shutdown_c`：bot/vm **93°C**、host **98°C**，独立于预警(80)/危急(90)阈值，不受 `on_critical` 门控。
+- 逐步卸载：多节点同时超限按 **bot → vm → 宿主** 顺序（`CRITICALITY_RANK`）。
+- 宿主机特殊：先优雅关掉全部 VM 卸载负载，等 20s 复测，仍超限才关宿主（通知写明舰队将离线）。
+- 通知：`osascript` 本机弹窗 + 声音 + 写 `alerts` 表（Bark 未配置时这是唯一能到达用户的通道）。
+- **三重防误杀 `[已验证]`**：① 读数 >125°C 判传感器故障只告警；② 关机前**独立复测**，回落则取消、取不到读数则只告警（宁漏勿杀）；③ `dry_run=true` 只打印命令。
+- **当前 `dry_run=true`**：功能已上线并覆盖单测，但不会真的关机。转实战需把 `thermal.absolute.dry_run` 改 `false`。
+
+**验证 `[已验证]`**：新增 `tests/test_thermal_guard.py` **12/12 通过**（含：回落取消、复测失败不关机、异常读数不关机、确认超限才关机、卸载顺序、dry_run 不发 SSH）；
+引擎合同 39/39、合规 6/6、`project_check` 全绿；真实周期跑完 `ThermalGuard` 零动作（实测最高 76°C < 93）；
+服务已 `kickstart -k` 重启并产出 16:03 快照（7 节点在线 / max_temp_c 76.0）。README 补「物理绝对上限」章节与阈值表。
+
+**未跑项**：真实高温触发未实测（无节点达 93°C 且 dry_run 开启）；关机与 WoL 唤醒路径仍未实测。
+
+### 2026-10-22 16:10 · 顺带修复：ops/studio/configure-omlx.py 的 Python 3.9 不兼容
+
+`[已验证]` 全量测试发现预存在缺陷：`ops/studio/configure-omlx.py:51` 用 `dt.datetime.now(dt.UTC)`，
+而 `datetime.UTC` 是 **Python 3.11+** 属性，本机系统解释器 3.9.6 上必抛 `AttributeError`
+（`tests/test_studio_maintenance.py` 因此 error，与本次温度改动无关）。
+改为 `dt.timezone.utc`（全版本可用，语义等价）。修复后 **162/162 全量测试通过**。
+
+### 2026-10-22 16:55 · P0/P1 收尾：bot-05 掉线定性 + 掉线告警 + 日志时间戳
+
+**P0-a bot-05 `[已验证]`**：07:52→16:47 掉线近 9 小时。三观测点（MBP/bot-01/PVE）ARP 全 INCOMPLETE
+→ 二层无响应，非路由/防火墙问题。**用户手动断电重启后恢复**（16:47 启动，ping 20/20、SSH 3/3、温度 68/63/67°C）。
+根因（为何自行掉电/挂死）仍未定，需留意是否复现；WoL 未使用（机器在引导中，非关机态）。
+**P0-b 通知 `[用户陈述]`**：用户决定暂不配 Bark，接受「仅在场保护」。
+
+**P1-a 掉线告警 `[已验证]`**：主循环对比上一周期 DB `is_online`，翻转即告警
+（掉线 `node_offline`=critical+弹窗；恢复 `node_recovered`=warning；首周期不误报）。
+新增 `db.get_online_states()`。真机演示：强制 DB 置 0 后跑周期 → 正确产生 `node_recovered` 并弹窗、回写在线。
+新增 `tests/test_node_alerts.py` 7/7（含真跑 `run_full_cycle` 的翻转/恢复/无翻转/首周期四例）。
+
+**P1-b 日志时间戳 `[已验证]`**：`_TimestampedStdout` 包装 stdout，每行 `[本地时间]` 前缀；
+服务重启后日志已带时间戳。注意 `alerts_log.timestamp` 为 UTC，与日志本地时区差 8h。
+
+**验证**：全量 169/169 通过；`project_check` 全绿；服务已重启并产出带时间戳周期日志。
+
+### 2026-10-22 17:00 · P2 决策落定
+
+- **P2-a 引擎位置 `[用户陈述+已验证]`**：用户选「留 MBP + 插电禁睡」。实测 AC 侧 `sleep` 已为 0
+  （插电本就不 idle 睡眠，无需改）；但 `disablesleep` 未设，**合盖仍睡眠**，而阻止睡眠的当前只是
+  caffeinate/omp 临时断言。彻底禁睡需用户执行 `sudo pmset -c disablesleep 1`（需密码，未代跑）；
+  或依赖 clamshell（外接显示器+电源+键鼠，当前检测到外接显示器与无线键盘，但属物理条件非配置）。
+  不迁 PVE 的理由：PVE 无 GUI，迁过去会失去唯一通知通道（osascript 弹窗），且需把 SSH 私钥落到 PVE。
+- **P2-b 阈值 `[用户陈述]`**：维持经验值 bot/vm 93、host 98（dry_run=true 下选错风险低）。
 ## 2026-10-22 19:40 · 双机仓库同步 + 分支合并 + 复盘（mini 与 MBP）
 
 **执行者**：基础设施 Agent（mini 本机）｜**授权**：用户当次明确指示「更新当前项目 + mbp 同项目也更新 + 有分支做合并处理 + 都弄到最新」

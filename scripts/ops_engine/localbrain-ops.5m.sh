@@ -33,16 +33,31 @@ ONLINE=$(jq -r '.nodes_online // 0' "$SNAPSHOT" 2>/dev/null || echo 0)
 TOTAL=$(jq -r '.total_nodes_checked // 0' "$SNAPSHOT" 2>/dev/null || echo 0)
 TS=$(jq -r '.timestamp // "unknown"' "$SNAPSHOT" 2>/dev/null || echo unknown)
 ALERTS=$(jq -r '.latest_alerts | length' "$SNAPSHOT" 2>/dev/null || echo 0)
+MAXT=$(jq -r '.max_temp_c // empty' "$SNAPSHOT" 2>/dev/null)
+
+# 菜单栏温度角标：≥80°C 标 🔥，其余 🌡
+TEMP_TAG=""
+if [ -n "$MAXT" ]; then
+    if [ "${MAXT%.*}" -ge 80 ] 2>/dev/null; then
+        TEMP_TAG=" 🔥${MAXT}°C"
+    else
+        TEMP_TAG=" 🌡${MAXT}°C"
+    fi
+fi
 
 if [ "$STALE" = "true" ]; then
-    printf "LocalBrain Ops 🟡 %s/%s 离线（数据 %s 过期）\n" "$ONLINE" "$TOTAL" "$TS"
+    printf "LocalBrain Ops 🟡 %s/%s 离线（数据 %s 过期）%s\n" "$ONLINE" "$TOTAL" "$TS" "$TEMP_TAG"
 else
-    printf "LocalBrain Ops 🟢 %s/%s 在线\n" "$ONLINE" "$TOTAL"
+    printf "LocalBrain Ops 🟢 %s/%s 在线%s\n" "$ONLINE" "$TOTAL" "$TEMP_TAG"
 fi
 
 echo "---"
 echo "采集时间：$TS"
 echo "未处理告警：$ALERTS"
+if [ -n "$MAXT" ]; then
+    MAXT_NODE=$(jq -r '[.node_details | to_entries[] | select(.value.metrics.max_temp_c != null)] | max_by(.value.metrics.max_temp_c) | .key // "?"' "$SNAPSHOT" 2>/dev/null)
+    echo "全舰队最高温：${MAXT}°C（${MAXT_NODE}）"
+fi
 
 ALERT_LINES=$(jq -r '.latest_alerts[]? | "  [\(.severity)] \(.node_ip) \(.message)"' "$SNAPSHOT" 2>/dev/null)
 if [ -n "$ALERT_LINES" ]; then
@@ -59,6 +74,15 @@ for ip in $(jq -r '.node_details | keys[]' "$SNAPSHOT" 2>/dev/null); do
     MEM=$(jq -r --arg ip "$ip" '.node_details[$ip].metrics.mem_usage_pct // "n/a"' "$SNAPSHOT" 2>/dev/null)
     FREE=$(jq -r --arg ip "$ip" '.node_details[$ip].metrics.disk_free_gb // "n/a"' "$SNAPSHOT" 2>/dev/null)
     TOTAL_D=$(jq -r --arg ip "$ip" '.node_details[$ip].metrics.disk_total_gb // "n/a"' "$SNAPSHOT" 2>/dev/null)
+    MAXTN=$(jq -r --arg ip "$ip" '.node_details[$ip].metrics.max_temp_c // empty' "$SNAPSHOT" 2>/dev/null)
+    TEMP_STR=""
+    if [ -n "$MAXTN" ]; then
+        if [ "${MAXTN%.*}" -ge 80 ] 2>/dev/null; then
+            TEMP_STR=" · 🔥${MAXTN}°C"
+        else
+            TEMP_STR=" · 🌡${MAXTN}°C"
+        fi
+    fi
 
     if [ "$ONLINE_FLAG" = "true" ]; then
         MARK="●"
@@ -66,7 +90,7 @@ for ip in $(jq -r '.node_details | keys[]' "$SNAPSHOT" 2>/dev/null); do
         MARK="○"
     fi
     printf "%s %s (%s · %s)\n" "$MARK" "$HOST" "$ip" "$ROLE"
-    printf "    CPU %s · 内存 %s%% · 磁盘 %s/%s GB\n" "$CPU" "$MEM" "$FREE" "$TOTAL_D"
+    printf "    CPU %s · 内存 %s%% · 磁盘 %s/%s GB%s\n" "$CPU" "$MEM" "$FREE" "$TOTAL_D" "$TEMP_STR"
 done
 
 echo "---"
