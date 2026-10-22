@@ -1324,5 +1324,183 @@ class MetricsPageTests(Fixture):
         self.assertIn('列数', out)
 
 
+class ActionsFileTests(Fixture):
+    """`tasks/USER-ACTIONS.md` **自身**的自检（§5.36）。
+
+    ⚠ §9 段只把这份清单当**被引用方** —— 清单自己的毛病没人管。
+    实测抓到：**两个条目被整段复制成重复**（PR #69 追加 §5.34 实测时
+    插了完整副本，而不是往已有条目里追加）⇒ 用户勾掉一条、另一条还挂着。
+    """
+
+    def _plan(self):
+        body = ['## 4. 十个角度\n\n']
+        for i in range(1, 11):
+            body.append('### 4.%d 角度%d\n- `scripts/x_probe.py`\n\n' % (i, i))
+        body.append('## 5. 三个波次\n\n### 5.1 甲的读数\n\n正文\n\n')
+        body.append('## 7. 度量\n\n| 指标 | 方向 | 现在 | 来源 | 说明 |\n'
+                    '|---|---|---|---|---|\n'
+                    '| **甲** | ↑ | 1 | `x_probe`（**§5.1**） | 说明 |\n'
+                    '\n> **负向指标（同样要看）**：新写的文档数、新增的 ADR 数、'
+                    '新增的台账数、新增的 bet 数。\n'
+                    '> **v2 追加**：**新增的「治理表格」数**。\n')
+        body.append('\n## 8. 不做什么\n\n| 不做 | 理由 |\n|---|---|\n'
+                    '| 不新增决策文档 / ADR / bet（>5） / 台账 / 治理表格 | §4.1 |\n')
+        body.append('\n## 10. 证据\n\n正文\n\n')
+        self.write('docs/2026-10-22-GLOBAL-ITERATION-PLAN.md', ''.join(body))
+
+    def _actions(self, text):
+        self.write('tasks/USER-ACTIONS.md', text)
+
+    def _base(self, actions=None):
+        self.make_probe('x_probe')
+        self.make_agents('- 条目一：\n  - `python3 scripts/x_probe.py` —— 说明\n')
+        self.write('docs/DOC-LAYERS.md', '# 分层\n')
+        self.write('tasks/PROGRESS.md', '# 进度\n')
+        self._plan()
+        self._actions(actions if actions is not None else (
+            '# 人工待办\n\n'
+            '- [ ] **14. 标题一**：正文\n'
+            '- [ ] **17. 标题二**：见 `tasks/PROGRESS.md`\n'))
+
+    def file(self):
+        return self.audit()['actions_file']
+
+    # —— 基准 ——
+
+    def test_consistent_actions_file_is_consistent(self):
+        self._base()
+        out = self.file()
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+        self.assertEqual(out['items'], 2)
+        self.assertEqual(out['duplicate_ids'], [])
+
+    def test_counts_are_reported(self):
+        """必须报清「条目数 / 检查过的本仓路径数」，否则看不出查了什么。"""
+        self._base()
+        out = self.file()
+        self.assertEqual(out['items'], 2)
+        self.assertEqual(out['repo_paths_checked'], 1)
+
+    # —— ① 编号唯一 ——
+
+    def test_duplicate_id_is_reported(self):
+        """⚠ 同一个编号出现两次 ⇒ 用户勾掉一条、另一条还挂着。"""
+        self._base(actions='# 人工待办\n\n'
+                          '- [ ] **14. 标题一**：正文\n'
+                          '- [ ] **14. 标题一**：正文\n')
+        out = self.file()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(out['duplicate_ids'], ['14'])
+
+    def test_duplicate_is_invisible_to_the_section9_segment(self):
+        """⚠ §9 段用**集合**比编号 ⇒ 重复对它**不可见** ⇒ 必须另有判据。"""
+        self._base(actions='# 人工待办\n\n'
+                          '- [ ] **14. 标题一**：正文\n'
+                          '- [ ] **14. 标题一**：正文\n')
+        page = self.audit()['action_page']
+        self.assertEqual(page['verdict'], 'NO_ACTION_PAGE')
+        self.assertEqual(self.file()['duplicate_ids'], ['14'])
+
+    # —— ② 条目有内容 ——
+
+    def test_empty_item_is_reported(self):
+        self._base(actions='# 人工待办\n\n- [ ] **14.**\n')
+        out = self.file()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(out['empty_items'], ['14'])
+
+    def test_title_with_inner_emphasis_is_not_empty(self):
+        """⚠ 标题里本身带 `**…**` ⇒ 边界不可靠 ⇒ 不能拿闭合 `**` 判空。"""
+        self._base(actions='# 人工待办\n\n'
+                          '- [ ] **14. 机制**早就齐了，只是没人走过**。\n')
+        out = self.file()
+        self.assertEqual(out['empty_items'], [])
+
+    # —— ③ 交叉引用 ——
+
+    def test_dangling_ref_is_reported(self):
+        self._base(actions='# 人工待办\n\n- [ ] **14. 标题**：见 #99\n')
+        out = self.file()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(out['dangling_refs'], [{'item': '14', 'ref': '99'}])
+
+    def test_existing_ref_is_ok(self):
+        self._base(actions='# 人工待办\n\n'
+                          '- [ ] **14. 标题一**：见 #17\n'
+                          '- [ ] **17. 标题二**：正文\n')
+        self.assertEqual(self.file()['dangling_refs'], [])
+
+    def test_self_reference_is_not_dangling(self):
+        self._base(actions='# 人工待办\n\n- [ ] **14. 标题**：#14 是我自己\n')
+        self.assertEqual(self.file()['dangling_refs'], [])
+
+    # —— ④ 本仓路径 ——
+
+    def test_missing_repo_path_is_reported(self):
+        self._base(actions='# 人工待办\n\n'
+                          '- [ ] **14. 标题**：见 `tasks/GONE.md`\n')
+        out = self.file()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(out['missing_paths'][0]['path'], 'tasks/GONE.md')
+
+    def test_cross_repo_path_is_not_checked(self):
+        """⚠ 跨仓引用机器判定不了 ⇒ 不该报错。"""
+        self._base(actions='# 人工待办\n\n'
+                          '- [ ] **14. 标题**：见 `projects/omo/src/omo/x.py` '
+                          '与 `bin/gac/y.py`\n')
+        out = self.file()
+        self.assertEqual(out['missing_paths'], [])
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+
+    def test_remote_path_is_not_checked(self):
+        self._base(actions='# 人工待办\n\n'
+                          '- [ ] **14. 标题**：见 `/opt/lb-worker/app.py`\n')
+        self.assertEqual(self.file()['missing_paths'], [])
+
+    # —— 读不到 ——
+
+    def test_unreadable_actions_doc_is_unverifiable(self):
+        """读不到 ⇒ **不可判**，不拿空当「没问题」。"""
+        self._base()
+        os.remove(str(self.repo / 'tasks' / 'USER-ACTIONS.md'))
+        out = self.file()
+        self.assertEqual(out['verdict'], 'UNVERIFIABLE')
+
+    # —— 门禁 ——
+
+    def test_actions_drift_makes_the_gate_fail(self):
+        self._base(actions='# 人工待办\n\n'
+                          '- [ ] **14. 标题一**：正文\n'
+                          '- [ ] **14. 标题一**：正文\n')
+        rc, _out, err = self.run_cli(['--fail-on-plan-drift'])
+        self.assertEqual(rc, 2)
+        self.assertIn('USER-ACTIONS', err)
+
+    def test_consistent_actions_keep_the_gate_green(self):
+        self._base()
+        rc, _out, _e = self.run_cli(['--fail-on-plan-drift'])
+        self.assertEqual(rc, 0)
+
+    # —— 输出 ——
+
+    def test_json_output_carries_the_actions_file(self):
+        self._base()
+        data = self.audit()
+        self.assertEqual(data['summary']['actions_file_verdict'], 'CONSISTENT')
+        self.assertEqual(data['summary']['actions_file_duplicate_ids'], 0)
+
+    def test_render_shows_the_actions_file_line(self):
+        self._base()
+        _rc, out, _e = self.run_cli([])
+        self.assertIn('USER-ACTIONS 清单自身', out)
+
+    def test_render_lists_the_duplicate(self):
+        self._base(actions='# 人工待办\n\n'
+                          '- [ ] **14. 标题一**：正文\n'
+                          '- [ ] **14. 标题一**：正文\n')
+        _rc, out, _e = self.run_cli([])
+        self.assertIn('出现了不止一次', out)
+
+
 if __name__ == '__main__':
     unittest.main()
