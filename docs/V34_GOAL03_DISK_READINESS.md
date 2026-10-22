@@ -1,6 +1,6 @@
 # 28TB 硬盘 P0 与恢复准备单
 
-GOAL-03；当前 `NOT_RUN / PENDING_DEVICE_VERIFICATION`。2026-10-22 用户陈述两张 14TB 硬盘已到货并接入 UM870；该陈述尚未经只读核验，不能视为已通过 P0。
+GOAL-03；当前 `P1 / DEVICE_PARTIAL_READY`。2026-10-22 20:00–20:04 CST 已核验 UM870 只接入 1 张 14TB：`/dev/sda` 为 TOSHIBA MG08ACA14TE，SN `71E0A08JFRVH`，14.0TB，经 RTL9201 USB 桥接。SMART health 与 short offline 自检均 PASSED；自检 20:01:24 CST 启动、20:03:29 CST 轮询为 `Completed without error`，当时温度 37°C（Min/Max 23/40）。该盘 `/dev/sda2` 已有 12.7T NTFS（label `Getea`，UUID `80602F19602F1606`），因此不能进入加密初始化。第二张 14TB 未出现；用户估计明天到货，到货后必须重新核验，不能按估计生效。证据在本地 ignored 目录 `reports/local/v34-goal03/um870-disk-preflight-20261022/`。
 
 2026-10-21T01:33:42Z（北京时间09:33）做了一次Studio只读连接观察：UID501、Mac17,14，`diskutil list -plist external physical`实际退出0，当次≥25TB候选数为0。SSH退出0、stderr为空；仅运行机型查询与外置物理盘枚举，未执行SMART、磁盘读块或写入。回执为`reports/local/v34-wave15/vault28-attachment-morning/receipt.json`，manifest摘要`d7047855dd5c8cfbe08600efe8a12a1fc7778e7ba2a7babf62d4db0ffc55ddf9`。这是300秒连接快照，不证明物流到货与否；过期或接线变化后不再用于设备准入，P0仍未启动。
 

@@ -1,5 +1,15 @@
 # 本轮状态
 
+## 2026-10-22（20:03 CST · UM870 第一张 14TB 核验）
+
+- **网络路径已验证**：Mac mini（`192.168.31.237`）→ Tailscale MBP（`100.68.80.44`）→ UM870（`192.168.77.10`）。Mac mini 不在实验网，UM870 不可达是网络边界问题；MBP 经 `en8` 可访问实验网。
+- **第一张 14TB 已核验**：仅 `/dev/sda` 出现为 TOSHIBA MG08ACA14TE，SN `71E0A08JFRVH`，14.0TB，RTL9201 USB 桥接。SMART health PASSED；short offline 自检 `Completed without error`；20:03:29 CST 温度 37°C。
+- **已有占用阻断初始化**：`/dev/sda2` 为 12.7T NTFS（label `Getea`，UUID `80602F19602F1606`）。在用户确认该 NTFS 数据处置前不初始化、不写盘、不建池。
+- **第二张 14TB 未出现**：`/dev/sdb` 不存在，`lsusb` 也未见第二块盘；需现场检查供电/USB线/上电开关。不能声称两张已到货。
+- **第一张盘只读抽样通过**：2026-10-22 20:17 CST 从首、中、尾各读 256 MiB，均退出 0；中段约 220 MB/s，尾段约 133 MB/s，前后温度均为 37°C。测速仅作连通性证据，不作为强制合格标准。
+- **conveyance 自检不支持**：UM870 于 20:17:14 CST 返回“Conveyance Self-test functions not supported”。short offline 已通过，记录 UNSUPPORTED 即可，不代表失败。
+- **后续按第二张明天可能到货推进**：到货后必须重新执行设备身份、SMART、自检和只读抽样；估计时间不作为到货证据。
+
 ## 2026-10-22（20:15 CST · 14TB 到货声明 + UM870 网络不可达）
 
 - **PR #20 Parser 修复已合并**：merge commit `198815d`，CI 通过，远端分支已删除。本地 main 干净（仅未跟踪 `.serena/`）。
