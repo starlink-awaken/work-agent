@@ -160,6 +160,10 @@
     - 实测：状态集合内 **15** 张 → 默认口径类型范围内 **10** 张 → **合并后 6 件事**；含 `habits` **12 张 → 7 件事**；全类型 **15 张 → 10 件事**（**口径不同数字不同**，别把任何一个当唯一基线）
     - ⚠ **卡片类型有两个互不认账的字段**：目录名**复数**（`tasks`/`debts`）vs frontmatter `type` **单数**（`task`/`debt`），且 `_manual/` 是**来源标记不是类型**（实测住着 4 张 `type: task` 的卡）→ 探针按 `resolve_type()` 判定：**目录优先、`_manual` 回落到 frontmatter**；只按一个字段过滤会**丢卡或得到假 0**
     - `--review-statuses` / `--review-types`（`all`＝不限）/ `--dedup-min-chars` / `--dedup-min-coverage` 可调；`--fail-on-empty-review` 退出码 5（**读不到**与**真的是 0 件事**分开报错，两者都判红）
+  - **回执链**（`receipt_chain` 段，**只读源码文本，不执行被扫的脚本**）：W1 验收线要「一条可机读回执」，载体是 SSOT 的 `card_history` 表（`old_status→new_status` ＋ `changed_at` ＋ `changed_by` ＋ `note`）。这条链**四处都要通** —— **写**（改状态要不要记回执）／**存**（表里有没有行）／**读**（有没有生产代码读）／**辨**（能不能分清人裁决与自动）
+    - 实测：**6 个生产写方里 4 个绕过回执**（`mof-enforce.py:266` / `mof-audit.py:173` / `audit_unified.py:239` / `opc-product-pipeline.py:40` 全是裸 `INSERT INTO cards`）；`card_history` **0 行**；读方 5 处里 1 处是**死读方**（审计工具找不到库）；`changed_by` **从未被写入**（`_record_history` 的 INSERT 只写 5 列）
+    - ⚠ **`card_history` 0 行 ≠「还没裁决过」**，而是「**写方绕过了它**」—— 两者读数上长得一样，**必须同时查写方**
+    - `--fail-on-broken-receipt` 退出码 6（有写方绕过回执 → 判红）；只扫生产代码（跳过 `tests/` 与 `test_*.py`）；**扫不到源码时 `changed_by_written` 保持 `None`（「读不到」≠「真的没写」）
 - 手机推送：`scripts/push_alert.sh "标题" "内容"`（未配 `.secrets/push-url` 则自动跳过）
 
 ## Project layout

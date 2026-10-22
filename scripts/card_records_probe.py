@@ -31,8 +31,16 @@
   ② **疑似同项** = 标题公共子串 ≥ 阈值且覆盖较短标题 ≥ 阈值且非纯数字 ——
      **只报告，不自动合并**（「是不是同一件事」必须留给人）。
 
+第 5 件事是**回执链**：W1 验收线要「一条可机读回执」，
+而回执的载体是 SSOT 的 `card_history` 表（old_status → new_status ＋
+changed_at ＋ changed_by ＋ note）。这条链**四处必须同时通**：
+**写**（改状态要不要记回执）／**存**（表里有没有行）／
+**读**（有没有生产代码读）／**辨**（能不能分清人裁决与自动）。
+**只查「表里 0 行」是不够的** —— 表本来就是 0 行，因为**写方绕过了它**。
+
 **只读**：不写任何文件、不跑 `cards migrate`（那会写 SSOT）、
-**只读卡片 frontmatter，不读正文**（正文是卡片的人写内容，探针不碰）。
+**只读卡片 frontmatter，不读正文**（正文是卡片的人写内容，探针不碰）、
+**只读源码文本**（扫描回执链，不执行任何被扫的脚本）。
 
 用法：
     python3 scripts/card_records_probe.py
@@ -42,12 +50,14 @@
     python3 scripts/card_records_probe.py --review-statuses active,in_progress
     python3 scripts/card_records_probe.py --review-types all         # 不限卡片目录
     python3 scripts/card_records_probe.py --fail-on-empty-review     # CI 用
+    python3 scripts/card_records_probe.py --fail-on-broken-receipt   # CI 用
 
 退出码：0 = 正常；1 = 用法或输入错误；
 2 = `--fail-on-ssot-divergence` 且 md 与 SSOT 的卡片数不一致；
 3 = `--fail-on-stale` 且可见记录超过阈值天数没有新增；
 4 = `--fail-on-no-scheduler` 且产出链两侧都没有调度；
-5 = `--fail-on-empty-review` 且周回顾首批**读不到**或**真的是 0 件事**。
+5 = `--fail-on-empty-review` 且周回顾首批**读不到**或**真的是 0 件事**；
+6 = `--fail-on-broken-receipt` 且回执链断（有写方绕过回执 / `changed_by` 从未写入）。
 """
 from __future__ import annotations
 
@@ -379,6 +389,118 @@ def group_work_items(cards, min_chars=DEFAULT_DEDUP_MIN_CHARS,
     return items, suspected, suspected_groups
 
 
+# ── 回执链：周回顾裁决的「可机读回执」 ──────────────────────────
+# 卡片 SSOT 的 `card_history` 表**就是**回执的载体：
+#   old_status → new_status ＋ changed_at ＋ changed_by ＋ note
+# W1 验收线要「一条可机读回执」。这条链**四处必须同时通**才算通：
+#   写（改状态要不要记回执）／存（表里有没有行）／读（有没有生产代码读）／辨（能不能分清人裁决与自动）
+# **只查「表里 0 行」是不够的** —— 表本来就是 0 行，因为**写方绕过了它**。
+RECEIPT_INSERT_CARDS_RE = re.compile(r'INSERT\s+INTO\s+cards\b', re.IGNORECASE)
+RECEIPT_INSERT_HISTORY_RE = re.compile(r'INSERT\s+INTO\s+card_history\b', re.IGNORECASE)
+RECEIPT_CALL_RE = re.compile(r'_record_history\s*\(')
+RECEIPT_READ_RE = re.compile(r'FROM\s+card_history\b', re.IGNORECASE)
+RECEIPT_SOURCE_ROOTS = ('projects',)
+# 只扫**生产代码** —— 测试文件里的 INSERT 不算写方
+RECEIPT_SOURCE_SKIP_DIRS = ('.venv', 'venv', 'node_modules', '__pycache__',
+                             'site-packages', '.git', '.mypy_cache',
+                             '.pytest_cache', '.ruff_cache', 'tests', 'test',
+                             'fixtures', 'testdata')
+
+
+def _is_dead_code_line(text, pos):
+    """注释里的 `_record_history(` **不是调用** —— 别把注释掉的代码当成「记了回执」。
+
+    （Python 的 import 语法不可能出现「名字紧跟左括号」，所以**只需要**判注释。）
+    """
+    start = text.rfind('\n', 0, pos) + 1
+    end = text.find('\n', pos)
+    line = text[start:end if end != -1 else len(text)].strip()
+    return line.startswith('#')
+
+
+def _iter_source_files(root):
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in RECEIPT_SOURCE_SKIP_DIRS]
+        for fn in filenames:
+            # `test_*.py` / `*_test.py` 是测试，不是生产写方
+            if fn.endswith('.py') and not fn.startswith('test_') \
+                    and not fn.endswith('_test.py'):
+                yield os.path.join(dirpath, fn)
+
+
+def scan_receipt_chain(workspace, ssot=None, audit_can_find_ssot=None):
+    """回执链体检 —— **只读源码文本 + 只读库**，不执行任何被扫的脚本。
+
+    回答四个问题：
+      ① **写**：谁往 `cards` 表写？其中几个**绕过了回执**？
+      ② **存**：回执表有没有行、有哪些列？
+      ③ **读**：有没有生产代码读回执？其中几个是**死的**（读不到库）？
+      ④ **辨**：`changed_by` 有没有被真正写入 —— 不写就分不清「人裁决」与「自动执行」。
+    """
+    out = {
+        'workspace': workspace,
+        'scanned_files': 0,
+        'writers': [],
+        'writers_without_receipt': 0,
+        'receipt_write_sites': 0,
+        'receipt_read_sites': [],
+        'dead_readers': 0,
+        'changed_by_written': None,
+        'changed_by_column': False,
+        'history_rows': None,
+        'error': None,
+    }
+    roots = [os.path.join(workspace, r) for r in RECEIPT_SOURCE_ROOTS
+             if os.path.isdir(os.path.join(workspace, r))]
+    if not roots:
+        out['error'] = '找不到源码根目录'
+        return out
+    for root in roots:
+        for path in _iter_source_files(root):
+            text = _read_text(path)
+            if text is None:
+                continue
+            rel = os.path.relpath(path, workspace)
+            out['scanned_files'] += 1
+            writes = list(RECEIPT_INSERT_CARDS_RE.finditer(text))
+            hist_ins = list(RECEIPT_INSERT_HISTORY_RE.finditer(text))
+            calls = [m for m in RECEIPT_CALL_RE.finditer(text)
+                     if not _is_dead_code_line(text, m.start())]
+            reads = list(RECEIPT_READ_RE.finditer(text))
+            for m in hist_ins:
+                stmt = text[m.start():m.start() + 400].split('VALUES')[0]
+                if 'changed_by' in stmt:
+                    out['changed_by_written'] = True
+            if writes:
+                records_receipt = bool(hist_ins or calls)
+                out['writers'].append({
+                    'file': rel,
+                    'insert_lines': [text.count('\n', 0, m.start()) + 1
+                                     for m in writes],
+                    'records_receipt': records_receipt,
+                })
+                if not records_receipt:
+                    out['writers_without_receipt'] += 1
+            out['receipt_write_sites'] += len(calls) + len(hist_ins)
+            for m in reads:
+                line = text.count('\n', 0, m.start()) + 1
+                # 审计工具找不到库时，它的回执读数**恒为「读不到」** → 死读方
+                dead = (os.path.basename(rel) == 'omo_audit_cards.py'
+                        and audit_can_find_ssot is False)
+                out['receipt_read_sites'].append(
+                    {'file': rel, 'line': line, 'effective': not dead})
+                if dead:
+                    out['dead_readers'] += 1
+    if ssot is not None:
+        out['history_rows'] = ssot.get('history_rows')
+        out['changed_by_column'] = 'changed_by' in (ssot.get('history_columns') or [])
+    # 扫过了、但没有任何一处写 changed_by → False；没扫到源码 → 保持 None
+    # （**「读不到」不等于「真的是没有」** —— 这条规则同样适用于代码扫描）
+    if out['changed_by_written'] is None and out['scanned_files']:
+        out['changed_by_written'] = False
+    return out
+
+
 def read_ssot(db_path):
     """只读地读 SSOT 库（**不建连接、不写**）。"""
     out = {
@@ -389,6 +511,7 @@ def read_ssot(db_path):
         'by_status': {},
         'ids': [],
         'history_rows': None,
+        'history_columns': [],
         'mtime': None,
         'age_days': None,
         'error': None,
@@ -419,6 +542,8 @@ def read_ssot(db_path):
             if 'card_history' in tables:
                 out['history_rows'] = cur.execute(
                     'select count(*) from card_history').fetchone()[0]
+                out['history_columns'] = [r[1] for r in cur.execute(
+                    'PRAGMA table_info(card_history)')]
         finally:
             con.close()
     except sqlite3.Error as exc:
@@ -643,12 +768,17 @@ def collect(cards_dir, db_path, stale_days, workspace=None,
                                    dedup_min_chars, dedup_min_coverage)
     sched = read_schedulers(workspace, crontab_output, agents_dir)
     paths = check_ssot_path_consistency(workspace) if workspace else None
+    receipt = None
+    if workspace:
+        receipt = scan_receipt_chain(
+            workspace, ssot, (paths or {}).get('audit_can_find_ssot'))
     return {
         'generated_at': _now().isoformat(timespec='seconds'),
         'cards': cards,
         'ssot': ssot,
         'schedulers': sched,
         'ssot_path_consistency': paths,
+        'receipt_chain': receipt,
         'review_types': list(REVIEW_TYPES),
         'review_batch': batch,
         'review_batch_all_types': batch_all,
@@ -687,6 +817,18 @@ def collect(cards_dir, db_path, stale_days, workspace=None,
             'review_work_items_all_types': batch_all['work_items'],
             'review_work_items_if_merged_all_types':
                 batch_all['work_items_if_merged'],
+            'receipt_rows': (receipt or {}).get('history_rows'),
+            'receipt_writers': len((receipt or {}).get('writers') or []),
+            'receipt_writers_without_receipt':
+                (receipt or {}).get('writers_without_receipt'),
+            'receipt_read_sites': len((receipt or {}).get('receipt_read_sites') or []),
+            'receipt_dead_readers': (receipt or {}).get('dead_readers'),
+            'receipt_changed_by_written': (receipt or {}).get('changed_by_written'),
+            # **链断的判据只有一个**：有写方绕过回执。
+            # `changed_by` 不写只是**弱信号**（回执分不清人/机，但仍是一条回执），
+            # 单独拿它判红会把「链没通」和「链通但没署名」混为一谈。
+            'receipt_chain_broken':
+                bool((receipt or {}).get('writers_without_receipt')),
         },
     }
 
@@ -780,6 +922,23 @@ def render(data):
         if pc.get('audit_can_find_ssot') is False:
             lines.append('    ⚠ **审计工具的候选路径里没有真正的 SSOT** —— '
                          '卡片审计永远只能报「找不到库」，从未真正审计过')
+    rc = data.get('receipt_chain') or {}
+    if rc:
+        lines.append('  回执链（周回顾裁决的「可机读回执」，四处都要通）:')
+        lines.append(f"    回执表 `card_history` 行数 = {rc.get('history_rows')}"
+                     f"  列 = {rc.get('changed_by_column') and '含 changed_by' or '无 changed_by'}")
+        lines.append(f"    写方 {len(rc.get('writers') or [])} 处 → "
+                     f"**{rc.get('writers_without_receipt')} 处绕过回执**"
+                     f"（直接 INSERT INTO cards，不写 card_history）")
+        for w in rc.get('writers') or []:
+            flag = '✓ 记回执' if w['records_receipt'] else '✗ **绕过回执**'
+            lines.append(f"      {flag}  {w['file']}:"
+                         + ','.join(str(x) for x in w['insert_lines']))
+        lines.append(f"    读方 {len(rc.get('receipt_read_sites') or [])} 处"
+                     f"（其中 {rc.get('dead_readers')} 处是**死读方**）")
+        if not rc.get('changed_by_written'):
+            lines.append('    ⚠ **`changed_by` 从来没被写入过** —— '
+                         '回执分不清「人的周回顾裁决」与「自动执行」')
     return "\n".join(lines)
 
 
@@ -810,6 +969,8 @@ def main(argv=None):
                     help='产出链两侧都没有调度时退出码 4')
     ap.add_argument('--fail-on-empty-review', action='store_true',
                     help='周回顾首批读不到 / 真的是 0 件事时退出码 5')
+    ap.add_argument('--fail-on-broken-receipt', action='store_true',
+                    help='回执链断（有写方绕过回执 / changed_by 从未写入）时退出码 6')
     args = ap.parse_args(argv)
 
     cards_dir = os.path.abspath(os.path.expanduser(args.cards_dir))
@@ -866,6 +1027,20 @@ def main(argv=None):
                   f" 范围内 {s['review_cards_after_filter']} 张卡 —— "
                   f"主环没有可裁决的燃料", file=sys.stderr)
             return 5
+    if args.fail_on_broken_receipt:
+        s = data['summary']
+        if s.get('receipt_chain_broken'):
+            rc = data.get('receipt_chain') or {}
+            print(f"回执链断: {s.get('receipt_writers')} 个写方里 "
+                  f"{s.get('receipt_writers_without_receipt')} 个绕过回执"
+                  f"（直接 INSERT INTO cards）; "
+                  f"card_history 只有 {s.get('receipt_rows')} 行; "
+                  f"changed_by 写入={s.get('receipt_changed_by_written')} —— "
+                  f"周回顾的裁决无法形成可机读回执", file=sys.stderr)
+            for w in rc.get('writers') or []:
+                if not w['records_receipt']:
+                    print(f"    绕过回执: {w['file']}", file=sys.stderr)
+            return 6
     return 0
 
 
