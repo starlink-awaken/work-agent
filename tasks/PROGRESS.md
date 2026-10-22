@@ -924,3 +924,36 @@ $ bash scripts/wisp-cutover.sh          # dry-run
 **排除过热**：最高 70°C，远低于 80/90 阈值。最可能是上午散热维护期间关机、维护后漏开机
 （`~/.localbrain-bot-expected-offline` 备注恰为「2026-10-22 散热维护已结束」）——**此为推断，非实证**，
 已登记 `tasks/USER-ACTIONS.md` #16，只剩「是有意还是意外」这一问。
+
+### 16:55 报告来源索引：在有原件的 mini 上刷新（闭环）
+
+改了报告正文 → SHA 变 → `scripts/reports_catalog.py --check` 在**有原件的机器**上必然失败，
+这是设计（`REVIEWED` 字典的变更会计入扫描结果）。本轮把这个缺口闭环了。
+
+**为什么必须去 mini**：本 MBP **没有**那 6 份原件（`home-agent-plan-v3.zip`、两份织星全量包 zip、
+人本专册 docx/pdf），`materials/` 也不在本机。`--refresh` 的护栏会正确拒绝：
+「已有来源缺失；不能在无原件副本上缩减权威索引」。原件集中在 mini。
+
+**做法（不碰 mini 的主工作树）**：在 mini 上 `cp -a` 一份临时副本 → 切到本分支 →
+`--refresh` → 只把两个生成文件取回 → 删副本。mini 的 `~/Project/work-agent` 保持在 `main`，
+未切分支、未改文件（除既有 `?? .serena/`）。
+
+**实测 `[已验证]`（mini 上）**：
+
+```
+refresh 前 --check → FAIL: 公开来源发生变更或未收录；请审议后--refresh
+$ python3 scripts/reports_catalog.py --refresh
+REFRESH: 公开来源10份；local快照131份；未知来源0份
+refresh 后 --check → PASS: 公开来源与导航一致；当前local数量131
+```
+
+**取回后校验**：索引中 `PROJECT-STATUS-20261021-1600.md` 的 `sha256` =
+`5475ff562c9f5217829675612ff5432962431a7673ab1460a20df6e44bdfda34`，
+与本机 `shasum -a 256` 实测**逐字一致**，`review_status` = `REVIEWED`，
+10 份来源、未知来源 0 份。
+
+**变更**：`reports/source-catalog.json`（observed_at → `2026-10-22T08:55:29Z`，
+local 证据 7 → 131 —— mini 上真实数量）与 `reports/CATALOG.md`（报告 scope 补上第二层阻断与 §11 溯源）。
+
+**本轮在 mini 上的写操作**：仅 `/tmp/wb-refresh` 临时副本内的两个生成文件，
+以及副本删除；**mini 主工作树零改动**。
