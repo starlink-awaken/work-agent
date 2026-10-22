@@ -31,7 +31,7 @@
 | 角度 | 一句话读数（实测） | 判定 |
 |---|---|---|
 | **§4.1 模型** | 双网关**共用一把 key**（`SHARED`，安全项）· 路由表 **28 模型 / 33 落点 / 6 后端端点**，实测 **6/6 全部 READ ⇒ 端点层可连率 100%** · **落点层 19/33 = 57.6%**（**9 装了没加载 ＋ 1 名字近似 ＋ 4 压根没有**）· 反向缺口 **160 条有货没落点** · 端点实况 **97 个模型名 / 80 个跨机同名 / 5 个模型多落点** | 「端点活着」≠「**它供得上路由表要的模型**」；唯一 100% 健康的是 **omlx_app（8/8）** |
-| **§4.2 Agent** | `agent_cells` / `persistent_roles` = **`UNREADABLE`（不是 0）** · `semantic_lifecycle` = `EMPTY` | 读数产物**过期**（机制活着，读数死了） |
+| **§4.2 Agent** | `agent_cells` / `persistent_roles` = **`UNREADABLE`（不是 0）** · `semantic_lifecycle` = `EMPTY` · **「真在跑的 agent cell」= 0**（写方 `cell_states.json` **存在且为空对象** ⇒ **真 0**，不是未知）· 读方那 1 个 cell ＋ 2 条 role **全是冒烟产物**（`agent-cell-smoke-*`，receipt `value_claim: NOT_PROVEN`）· 写方 `memory-network/` 是**单元测试写进生产状态目录的** | 读数产物**过期**（机制活着，读数死了）＋ **看着有东西、实际是 0**（§5.22） |
 | **§4.3 记忆** | 台账 70 条路径 · 本机**存在 38（57.6%）** · 声明 **44.2 GB** / 实测 **5.7 GB（12.8%）** · 单位域 **20.5 GB / 19,679 文件**落在个人检索层覆盖内 · **默认 env 下的真实召回执行 = 0 次**（观测文件不存在 ⇒ **实测 0，不是未知**）· **开关没人设 / 排程没有 / 包不在默认解释器上** | 台账**跨机失真**（采样机＝MBP）＋ **单位域边界未闭** ＋ **记忆侧默认可执行性实测为 0** |
 | **§4.4 算力** | 能力表**不是三处是五处** · 声明 23 台 · **16 台只在一处出现** · 授权面 **12 可测 / 11 不测** · 声明矛盾 **0** 处 | 「能用」≠「已授权」；**差集才是真缺口** |
 | **§4.5 集群 bot** | 5 台声明 · **4 台在听 / 1 台拒绝** · **工单总数实测真的是 0** · 派工目标里 **0 个 bot** · 声明↔实物 **DRIFT 1 / UNDECIDED 1** | **算力买了，派工端缺位** |
@@ -384,6 +384,7 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 | **§4.8 目标与愿景探针（补齐 §4 九角度的最后一个缺口）** | **已完成**（只读） | 新增 `scripts/goal_vision_probe.py`（只读，**不写文件、不执行被扫的脚本**）：北极星**声明处对账**（6 处 · 三元组一致 ⇒ **0 漂移**）＋ 环 I 闭合标志判定（**产出 ∩ 本人裁决 ∩ 据裁决改进**）＋ 闭合标志**仪表**与事件台账的 **schema 对账** ＋ bet 台账三轴 ＋ 目标 bet 的**登记处对账**；新门禁 `--fail-on-vision-drift`（退出码 2）／`--fail-on-ledger-drift`（3）／`--fail-on-meter-drift`（4）／`--fail-on-claim-drift`（5）。合同测试 **78 项**、**变异 22/22 全部被抓住**、已接 CI。方案 §5.17 留痕：**闭合标志的判据早就有了，仪表却永远测不出来** —— 仪表找 `signal_event`/`outcome_event`/`events` 三张表，事件台账**只有一张 `event_log`** ⇒ 恒为 `unmeasured`，「连续 12 周」的计数器**从来没启动过**；环 I 三段链实测：署名产出 **8** → 本人裁决 **0** → 据裁决改进 **0** ⇒ **合格记录 0**；目标 bet 的 `verify` 命令指向**不存在的场景卡路径** ⇒ 那条「测试计划」永远返回 0。教训（第十九例）＋ 推广规则第十四版：**「有仪表」不等于「有读数」**。§4 角度覆盖 **8/9 → 9/9** |
 | **九角度底片合成（把 17 段实测收敛成一页）** | **已完成**（只读，零新增探针） | 方案新增 **§0.1「一页底片」**：九个角度**同一批实测读数**（10 个探针、同一台 mini、重算 ≈ 23 秒／加 fleet ≈ 28 秒）＋ **九角度收敛成三件事**（① 没有一次真实裁决 ② 算力买了但没有派工端 ③ 读数链路本身在腐）＋ 映射到 §6 的 bet（**B2 降为最后**）。同步刷新三处**已被读数判死的旧账**：§7 度量表「现在」列（**6 格写着「未测/未知/0」→ 全部换成实测数字**，并新增「北极星声明一致性」「价值轴达成率」两行）＋ §9「需要你现在就做的四件事」（改成 §0.1 的三件事 ＋ 具体 USER-ACTIONS 编号）＋ §4.9 的「默认可执行率」定义（**判据问路由表端点、数字给的是 per-model 端口 ⇒ 口径错**）。教训（第二十例）＋ 推广规则第十五版：**写判据时把「量的口径」和「数的来源」写在同一句话里**。**未新增任何文档 / ADR / 台账 / bet** |
 | **§4.8 第二层读数（仪表普查 ＋ 权威采纳口径）** | **已完成**（只读） | 方案新增 **§5.18**：**候选仪表 4 个，只有 `north_star_meter_v2.py` 读的是真实 schema** —— 而**设计文档点名的 `weekly-value-report.py` 恰好是坏的**（它要的 3 张表与 2 个事件类型**全工作区从无写入方**）；v2 用 `uv run --project projects/omo` **跑通**（`integrity.ok: true`、`tip_hash` 与探针逐字一致、**未写任何文件**）；权威口径「**合格个人 episode**」＝ Decision ＋ **Evidence** ＋ Outcome 三环齐备 ⇒ 实测 **0 / 门槛 30**（Evidence **0** 条）。**§5.17 给 #24 的建议被推翻**：不用改台账，**换用 v2 当权威仪表**即可（成本 ≈ 0），但**新增两步**：让一次真实裁决产出三环齐备的 episode ＋ 定义并生产「信号面」。探针升级：新增 `meter_census`（三态）＋ `episodes` 两段，合同测试 78 → **91 项**、变异 22 → **28/28 全被抓住**（6 个新变异点，其中 1 个因「夹具常量恰等于默认值」**等价逃逸** → 改夹具后抓住）。教训（第二十一例）＋ **第十二版加一层**：不只分清「声明的表」与「实际的表」，还要分清「**有几处声明**」—— **只查第一处会漏掉唯一能用的那一处**；**名字是声明，不是事实** |
+| **§4.2 第二层读数（「真在跑的 agent cell」权威口径）** | **已完成**（只读） | 探针新增 `--mode liveness`（**只报告、不加退出码**）：判据只看**写方**（`cell_state.py` 的 `ROOT=parents[3]` **源码推导**，不写死）＋**剔掉冒烟**（`context.*.schema` 里的 `smoke` 字样）＋ **空对象 vs 不存在严格分开**。方案新增 **§5.22**：**真在跑的 agent cell = 0**（写方 `cell_states.json` 存在且为空对象 ⇒ **真 0，不是未知**）；**读方那 1 个 cell 与 2 条 role 全是冒烟产物**（`agent-cell-smoke-*` ＋ receipt `value_claim: NOT_PROVEN`）⇒ **W1 验收线的 `agent_cells.active ≥ 1` 与 `persistent_roles.total ≥ 1` 都不成立**；**写方 `memory-network/` 是单元测试写进生产状态目录的**（`test_age_v2_memory_network.py` 的 `cell-001` 逐字命中，四个字符串全工作区只出现在测试与该目录两处）⇒ **生产上没有活的 agent cell 写方路径**（在跑的 `resident-orchestrator-daemon.py` 里零个 CellPool 引用）。合同测试 30 → **56 项**、变异 9 → **36/36 全被抓住**。教训（第二十五例）＋ **推广规则第十八版**：**判「现在有几个」之前先问三件事 —— ① 读的是不是写方那一份 ② 那份东西里有没有冒烟/测试产物 ③ 空对象与读不到分不分得开** |
 
 **W0-6 的两个产出（只读，零批准）**：
 ① 台账采样主机已订正 —— 用**同一个探针在两台机器上跑出决定性对照**：同一份台账，
@@ -1845,6 +1846,113 @@ episode」列为 #24 的第 2 件事。本轮去找「**那一环的产出方到
 > **谁写的**（producer / source）· **什么时候写的**（间隔）·
 > **写的时候有没有代价**（复核时长 / 反馈 id）· **它是不是测试**。
 > **一条旁证都没有 ⇒ 默认按「不是人做的」算**，而不是按名字信它。
+
+### 5.22 §4.2 的第二个读数：「真在跑的 agent cell」= 0，而读数里那个 1 是**冒烟产的**（2026-10-23）
+
+§0.1 的 §4.2 一行写的是「`agent_cells` / `persistent_roles` = `UNREADABLE`（**不是 0**）」——
+这一轮去找**「真在跑的 agent cell」到底有几个**，答案比「读不到」更硬：**是 0**。
+但过程里挖出**两件比 0 更麻烦的事**：**读数里那个 1 是冒烟测试产的**，
+以及**写方目录里躺着单元测试写进去的数据**。
+
+#### ① 先把「谁写、谁读」对齐：三处路径
+
+| 角色 | 路径 | 来源 |
+|---|---|---|
+| **写方**（运行时真正写的） | `projects/omo/.omo/state/agent-cell/` | 由 `projects/omo/src/omo/resident/cell_state.py:12` 的 `ROOT = Path(__file__).resolve().parents[3]` **推导**（不是写死） |
+| **读方**（采集器读的） | `~/Workspace/.omo/state/agent-cell/` | `bin/panorama/panorama-collect.py:2390` |
+| **冒烟写方** | **就是读方那个目录** | `bin/ssot/agent-cell-pool-live-smoke.py:22`：`DEFAULT_STATE_FILE = ROOT / ".omo/state/agent-cell/cell_states.json"` |
+
+⇒ **状态目录分叉**（§5.8 已记过）：运行时写 `projects/omo/…`，采集器读 workspace 根 ⇒
+**运行时的真实 cell 永远到不了读数**；而**读方里的东西只可能来自冒烟脚本**。
+
+#### ② 读数里那个 1，是**冒烟测试产的**
+
+读方 `cell_states.json` 2535 字节，1 个 cell `cell-0ae88a78b6bc`：
+
+- `context.intent.schema = "agent-cell-smoke-intent/v1"`（`plan` / `result` 同样带 `smoke`）；
+- 同目录 `live-smoke-receipts.jsonl`：`smoke_id: smoke-20261022T155431Z-…`、**`value_claim: "NOT_PROVEN"`**；
+- 文件 mtime `2026-10-22 23:54`，与 receipt 的 `finished_at: 2026-10-22T15:54:31Z` **逐秒吻合**。
+
+读方 `semantic/roles.jsonl` 的 **2 条**（就是 `persistent_roles` 验收线的来源）：
+`role:agent-cell-semantic-planner` / `role:agent-cell-semantic-executor` ——
+这两个 role_id 是 `bin/ssot/agent-cell-semantic-smoke.py:27-28` 的**硬编码常量**。
+
+⇒ **W1 验收线的两条：`agent_cells.active ≥ 1` 与 `persistent_roles.total ≥ 1`，在当前状态下都不成立。**
+
+#### ③ 写方是**空对象** ⇒ 这是「真 0」，不是「读不到」
+
+写方 `cell_states.json` **存在**、2 字节、内容 `{}` ⇒ **运行时确实没写过任何 cell**。
+（**文件不存在**才是「读不到」；两者必须严格分开 —— 这正是本轮新增的判据。）
+
+再往下一层问「**为什么是 0**」：
+
+| 检查 | 结果 |
+|---|---|
+| 生产写方路径存在吗？ | **存在** —— `cell_pool.py:398` → `self.state_manager.save_state(snapshot)`（`enable_persistence` 默认 True） |
+| 有在跑的生产进程持有 CellPool 吗？ | **没有** —— 本机唯一在跑的 `bin/ssot/resident-orchestrator-daemon.py`（pid 1435，自 10-18 起）里**零个** `CellPool` / `cell_handler` / `cell_state` 引用 |
+| 写方旁证（`memory-network/published.jsonl`）里的 `cell-001` / `cell-002` 是什么？ | **单元测试的夹具** —— 见下 |
+
+⚠ **第三行是本轮最扎眼的一条：单元测试把数据写进了生产状态目录。**
+`cell_memory_network.py:19-22` 的 `ROOT = parents[3]` ⇒ 默认目录**就是写方那个目录**；
+而 `projects/omo/tests/test_age_v2_memory_network.py` 里的 `MemoryNetwork()` **不带任何路径参数** ⇒
+测试的 `cell-001` / `cell-002` 就落在 `projects/omo/.omo/state/agent-cell/memory-network/`。
+**逐字比对**：`published.jsonl` 的 8 条记录（= 2 次运行 × 4 条）内容是
+`"Architecture decision: use microservices"` / `"Use Python for backend"` /
+`"Database optimization completed"` / `"Use React for frontend"` ——
+**这四个字符串在整个工作区里只出现在两个地方**：那个测试文件，和这个生产状态目录。
+
+⇒ **写方 `memory-network/` 是 100% 测试污染**；
+⇒ **`cell_states.json` 的空对象也是测试留下的**（mtime `10-19 06:48`），**不是「跑过但没留下」的证据** ——
+**真 0 是真的，但成因是「生产上没有活的 agent cell 写方路径」，不是「跑过又清零」。**
+⇒ 更推一步：**写方目录里的任何内容都不能默认当成生产事实**，得逐条问「这是谁写的」。
+
+#### ④ 探针给「真在跑的 cell」定了权威口径
+
+新增 `--mode liveness`（**只报告、不加退出码**）：
+
+| 判据 | 实现 |
+|---|---|
+| 判据只看**写方** | 写方路径由**源码推导**（`derive_runtime_state_dir`），不写死；**推导不出来 ⇒ 不可判**，不退回硬编码路径 |
+| **剔掉冒烟** | cell **自证**：先看 `context.intent/plan/result.schema` 里的 `smoke` 字样（最可靠），再看 `cell_id` / `episode_id`；**不看 `handoff_log`**（嵌套上下文不足以定性） |
+| **空对象 vs 不存在** | `ABSENT`（不存在）⇒ `UNRESOLVABLE`（**不可判**）· `READ` 且 0 个 ⇒ `RUNTIME_ZERO`（**真 0**）· `READ` 且有非冒烟 ⇒ `RUNTIME_ACTIVE` |
+| 读方只作对照 | 读方的 cell / role 单独报（`reader_cells_non_smoke` / `reader_smoke_roles`），**绝不参与判定** |
+| 旁证对账 | 写方 `memory-network/published.jsonl` 的 cell_id 与主账对不上 ⇒ `published_cells_not_in_states` |
+
+**实测（mini，同一台，可复跑）**：
+
+```
+判定 RUNTIME_ZERO（真 0）
+  写方 cell_states: …/projects/omo/.omo/state/agent-cell/cell_states.json  状态=READ  共 0 个 → 剔冒烟后 0 个
+  读方 cell_states: …/.omo/state/agent-cell/cell_states.json              状态=READ  共 1 个 → 剔冒烟后 0 个（冒烟 1 个）
+  读方 persistent roles: 共 2 条（冒烟角色 2 条）
+  写方旁证 cell_id: ['cell-001', 'cell-002']  ⚠ 这些 cell 主账里一个都没有
+```
+
+#### ⑤ 探针与门禁
+
+- 探针新增 `--mode liveness` ＋ `liveness` 段；**未新增任何门禁 / 退出码**（遵守 §4.9「不再加门禁」）；
+- 合同测试 **30 → 56 项**；变异 **9 → 36 个，36/36 全被抓住**
+  （新增 27 个变异点；按「等价变异＝无效变异」的纪律**逐个配了区分性夹具** ——
+  例如「冒烟只看 cell_id」必须有「cell_id 不含 smoke、schema 含 smoke」的夹具才抓得住）；
+- ⚠ **一个诚实标注**：冒烟**角色**判定用的是**命名启发式**（role_id 命中冒烟脚本硬编码的角色名），
+  **不是铁证** ⇒ 因此探针把角色 id **原样输出**，让人能自己判。
+
+> **教训（第二十五例）**：**冒烟产物会住在生产状态目录里，而且长得很像真产物。**
+> 读方那个 `cell-0ae88a78b6bc` 有完整的 cell 结构、完整的 handoff 链、完整的 receipt digest ——
+> **看起来就是「有一个 cell 在跑」**。它唯一的破绽是**它自己身上的 schema 名**。
+>
+> ⇒ 更狠的一句：**单元测试写进了生产状态目录** ——
+> `projects/omo/tests/test_age_v2_memory_network.py` 的 `cell-001` 逐字出现在
+> `projects/omo/.omo/state/agent-cell/memory-network/published.jsonl` 里。
+> 这意味着**写方目录里的任何内容都不能默认当成生产事实**。
+>
+> **推广规则的第十八版**：**判「现在有几个」之前，先问三件事：**
+> **① 读的是不是写方的那一份**（不是 ⇒ 读到的是别的东西）；
+> **② 那份东西里有没有冒烟 / 测试产物**（有 ⇒ 要剔掉，并说清剔了几条）；
+> **③ 空对象与读不到分不分得开**（分不开 ⇒ 报「不可判」，**不要报 0**）。
+>
+> **这条对 §7「默认可执行率」是通用规则** —— 落点层 57.6%、记忆侧实测 0 次、agent cell 真 0，
+> 三条都是同一把尺子量出来的：**先确认读的是谁写的，再谈数。**
 
 ### W0 · 止血（1 周 · 除 W0-7 外零风险零批准 · 单仓内可闭环）
 
