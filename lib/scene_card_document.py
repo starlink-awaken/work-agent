@@ -58,24 +58,28 @@ def _deny_duplicate_keys(loader: yaml.Loader, node: yaml.MappingNode, deep: bool
 SafeLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _deny_duplicate_keys)
 
 
-def _split_documents(text: str) -> list[str]:
-    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
-    lines = normalized.split("\n")
-    documents: list[list[str]] = []
-    current: list[str] = []
-
-    for line_number, line in enumerate(lines):
-        if line.strip() == "---":
-            if line_number == 0 or documents or current:
-                documents.append(current)
-                current = []
+def _compose_documents(text: str) -> list[dict[str, Any]]:
+    nodes = list(_document_nodes(text))
+    documents: list[dict[str, Any]] = []
+    for loader, index, node in nodes:
+        if _node_is_null(node):
             continue
-        current.append(line)
+        if not isinstance(node, yaml.MappingNode):
+            raise SceneCardDocumentError(f"NON_MAPPING_DOCUMENT: document {index} is not a mapping")
+        documents.append(loader.construct_object(node, deep=True))
+    return documents
 
-    if current or not documents:
-        documents.append(current)
 
-    return ["\n".join(document) for document in documents]
+def _document_nodes(text: str):
+    loader = SafeLoader(text)
+    try:
+        index = 0
+        while loader.check_node():
+            node = loader.get_node()
+            yield loader, index, node
+            index += 1
+    finally:
+        loader.dispose()
 
 
 def _document_is_scene_card(document: dict[str, Any]) -> bool:
@@ -83,24 +87,19 @@ def _document_is_scene_card(document: dict[str, Any]) -> bool:
     return isinstance(schema, str) and schema.startswith(SCENE_CARD_PREFIX)
 
 
+def _node_is_null(node: yaml.Node) -> bool:
+    return (
+        isinstance(node, yaml.ScalarNode)
+        and node.tag == "tag:yaml.org,2002:null"
+        and node.value in (None, "")
+    )
+
+
 def _parse_scene_card_document(text: str, source: str | None = None) -> SceneCardDocument:
     if not text.strip():
         raise SceneCardDocumentError("EMPTY_DOCUMENT: input document is empty")
 
-    documents = tuple(
-        parsed_document
-        for document in _split_documents(text)
-        if (parsed_document := yaml.load(document, Loader=SafeLoader)) is not None
-    )
-
-    for index, document in enumerate(documents):
-        if not isinstance(document, dict):
-            raise SceneCardDocumentError(f"NON_MAPPING_DOCUMENT: document {index} is not a mapping")
-
-    documents = [document for document in documents if document is not None]
-
-    if not documents:
-        raise SceneCardDocumentError("EMPTY_DOCUMENT: input document contains no mapping")
+    documents = _compose_documents(text)
 
     if not documents:
         raise SceneCardDocumentError("EMPTY_DOCUMENT: input document contains no mapping")
@@ -152,8 +151,15 @@ def _parse_scene_card_document(text: str, source: str | None = None) -> SceneCar
 def parse_scene_card_document(text: str, source: str | None = None) -> SceneCardDocument:
     try:
         return _parse_scene_card_document(text, source=source)
+    except SceneCardDocumentError as exc:
+        if source is None:
+            raise
+        raise SceneCardDocumentError(f"{exc} [source={source}]") from exc
     except yaml.YAMLError as exc:
-        raise SceneCardDocumentError(f"INVALID_YAML: {exc}") from exc
+        message = f"INVALID_YAML: {str(exc).replace(chr(10), ' ')}"
+        if source is not None:
+            message = f"{message} [source={source}]"
+        raise SceneCardDocumentError(message) from exc
 
 
 def _render_document(document: dict[str, Any]) -> str:

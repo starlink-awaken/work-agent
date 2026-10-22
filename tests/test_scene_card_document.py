@@ -159,6 +159,25 @@ def test_yaml_error_is_wrapped_with_context() -> None:
         parse_scene_card_document("scene_id: [unclosed")
 
 
+def test_block_scalar_separator_is_not_treated_as_document_boundary() -> None:
+    parsed = parse_scene_card_document(
+        "schema: scene-card/notes/v1\n"
+        "scene_id: separator-in-notes\n"
+        "notes: |\n"
+        "  before\n"
+        "  ---\n"
+        "  after\n"
+    )
+
+    assert parsed.structure == "single_document"
+    assert parsed.body["notes"] == "before\n---\nafter\n"
+
+
+def test_parse_error_includes_source_context() -> None:
+    with pytest.raises(SceneCardDocumentError, match=r"INVALID_YAML.*source=/tmp/broken\.yaml"):
+        parse_scene_card_document("scene_id: [unclosed", source="/tmp/broken.yaml")
+
+
 def test_load_reads_document_without_writing(tmp_path: Path) -> None:
     source = tmp_path / "card.yaml"
     source.write_text(_make_document(), encoding="utf-8")
