@@ -216,6 +216,113 @@ class WiringTests(WorkspaceFixture):
         self.assertIsNone(w['reader_receipt_lines'])
 
 
+class RuntimeStateDerivationTests(WorkspaceFixture):
+    """运行时到底写哪个目录 —— 必须**从源码推导**，不能写死。"""
+
+    def _write_cell_state_src(self, parents_n=3):
+        src = self.ws / 'projects' / 'omo' / 'src' / 'omo' / 'resident' / 'cell_state.py'
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_text(
+            'from pathlib import Path\n'
+            f'ROOT = Path(__file__).resolve().parents[{parents_n}]\n'
+            'STATE_DIR = ROOT / ".omo/state/agent-cell"\n', encoding='utf-8')
+        return src
+
+    def test_derivation_matches_python_parents_semantics(self):
+        """`Path(file).parents[n]` = 从文件路径上跳 n+1 级 —— 差一级就全错。"""
+        src = self._write_cell_state_src(parents_n=3)
+        d = PROBE.derive_runtime_state_dir(str(self.ws))
+        expected_root = str(src.resolve().parents[3])
+        self.assertEqual(d['runtime_root'], expected_root)
+        self.assertEqual(d['runtime_state_dir'],
+                         os.path.join(expected_root, '.omo', 'state', 'agent-cell'))
+
+    def test_parents_n_changes_the_derived_root(self):
+        """ROOT 的 parents 下标变了，推导结果必须跟着变。"""
+        self._write_cell_state_src(parents_n=3)
+        d3 = PROBE.derive_runtime_state_dir(str(self.ws))
+        self._write_cell_state_src(parents_n=4)
+        d4 = PROBE.derive_runtime_state_dir(str(self.ws))
+        self.assertNotEqual(d3['runtime_root'], d4['runtime_root'])
+
+    def test_missing_source_is_not_a_claim(self):
+        d = PROBE.derive_runtime_state_dir(str(self.ws))
+        self.assertFalse(d['source_present'])
+        self.assertIsNone(d['runtime_state_dir'])
+
+    def test_symlinked_workspace_is_resolved(self):
+        """运行时用 `Path(__file__).resolve()` —— **解析符号链接**。
+        探针若用 abspath，路径就会与运行时实际写入的位置不一致。"""
+        real = self.ws / 'real'
+        src = real / 'projects' / 'omo' / 'src' / 'omo' / 'resident' / 'cell_state.py'
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_text('ROOT = Path(__file__).resolve().parents[3]\n', encoding='utf-8')
+        link = self.ws / 'link'
+        try:
+            os.symlink(str(real), str(link))
+        except (OSError, NotImplementedError):
+            self.skipTest('本机不支持符号链接')
+        d = PROBE.derive_runtime_state_dir(str(link))
+        self.assertEqual(d['runtime_root'],
+                         str(src.resolve().parents[3]))
+        self.assertTrue(os.path.isabs(d['runtime_root']))
+        self.assertNotIn(str(self.ws / 'link'), d['runtime_root'])
+
+    def test_divergence_is_detected(self):
+        """运行时写方 ≠ 采集器读方 → 必须报出来（否则读数永远读不到真 cell）。"""
+        self._write_cell_state_src(parents_n=3)
+        w = PROBE.collect_wiring(str(self.ws))
+        self.assertTrue(w['state_dir_divergent'])
+
+    def test_same_root_is_not_divergent(self):
+        """ROOT 指向 workspace 根时，写方与读方一致 → 不得误报分叉。"""
+        src = self.ws / 'projects' / 'omo' / 'src' / 'omo' / 'resident' / 'cell_state.py'
+        src.parent.mkdir(parents=True, exist_ok=True)
+        # parents[5] = workspace 根 → 状态目录正好落在采集器读的位置
+        src.write_text('ROOT = Path(__file__).resolve().parents[5]\n', encoding='utf-8')
+        w = PROBE.collect_wiring(str(self.ws))
+        self.assertTrue(w['runtime_state_derivation']['source_present'])
+        self.assertFalse(w['state_dir_divergent'])
+
+    def test_runtime_cell_states_empty_is_reported(self):
+        base = self.ws / 'projects' / 'omo' / '.omo' / 'state' / 'agent-cell'
+        base.mkdir(parents=True, exist_ok=True)
+        (base / 'cell_states.json').write_text('{}', encoding='utf-8')
+        self._write_cell_state_src(parents_n=3)
+        w = PROBE.collect_wiring(str(self.ws))
+        self.assertTrue(w['runtime_cell_states_empty'])
+
+
+class PathDivergenceExitCodeTests(WorkspaceFixture):
+    def _run(self, extra):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = PROBE.main(['--workspace-root', str(self.ws)] + extra)
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_divergence_returns_5(self):
+        src = self.ws / 'projects' / 'omo' / 'src' / 'omo' / 'resident' / 'cell_state.py'
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_text('ROOT = Path(__file__).resolve().parents[3]\n', encoding='utf-8')
+        rc, _o, err = self._run(['--fail-on-path-divergence'])
+        self.assertEqual(rc, 5)
+        self.assertIn('分叉', err)
+
+    def test_no_divergence_returns_0(self):
+        rc, _o, _e = self._run(['--fail-on-path-divergence'])
+        self.assertEqual(rc, 0)
+
+    def test_render_calls_out_the_divergence(self):
+        """分叉必须在人读的输出里喊出来 —— 只有 JSON 里的一个布尔值没人会看。"""
+        src = self.ws / 'projects' / 'omo' / 'src' / 'omo' / 'resident' / 'cell_state.py'
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_text('ROOT = Path(__file__).resolve().parents[3]\n', encoding='utf-8')
+        rc, out, _e = self._run([])
+        self.assertEqual(rc, 0)
+        self.assertIn('分叉', out)
+        self.assertIn('运行时状态目录', out)
+
+
 class ExitCodeTests(WorkspaceFixture):
     """CI 闸：过期 → 2；读不到 → 3。"""
 

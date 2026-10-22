@@ -279,7 +279,8 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 | **W1 ① 选取规则实测化** | **已完成**（只读） | 新增 `scripts/curation_candidates_probe.py`（只读，20 项合同测试，**变异 7/7 抓住**，已接 CI）＋ 方案 §5.5 订正：**「本周新增」实测选出 0 条**（本周的变更全落在单位域）→ 主环第一周会空转；单位域 14 天有 **505** 条候选，若不按 `data_class` 过滤，主环第一周**只会吃到单位资料**。选取规则已写成可执行的数字：**近 14 天 ＋ {docx,pdf,md} ＋ {public,internal} ＋ 取前 15 条**，第一周先只用 5 个非 `vault` 域（16 条）走通链路 |
 | **W1 ② 蒸馏链实测化** | **已完成**（只读） | 新增 `scripts/kems_pipeline_probe.py`（只读，40 项合同测试，**变异 12/12 抓住**，已接 CI）＋ 方案 §5.6 订正四处：**「这一步是空的」是错的** —— 蒸馏跑通过，12 域 **133 条实例** ＋ **88 份 evidence**，但**链无调度**（crontab 35 条里 0 条跑它，停在 `asof 2026-10-09`）且**产物从不回流**到 `域/_knowledge/`；**上一轮口述的 266 条是错的（正好 2 倍）**，实测 **133**（纳入集 **55**）；**`_knowledge/<50-concepts\|30-execution\|10-systems>/` 不是幻觉**（在 `@学习进化` 下真实存在 **416 个文件**），但 kems 只读不写它 —— 上轮「从未存在过」的说法已订正 |
 | **W1 ① 选取规则二次订正（来源层）** | **已完成**（只读） | `scripts/curation_candidates_probe.py` 新增**来源分层**（依据域内权威模型 `~/Documents/@公共/_control/DOMAIN-META-MODEL.md` §3）＋ `--exclude-layers` / `--fail-on-self-reference`（退出码 3）/ `--fail-on-no-fuel`（退出码 4）；合同测试 20 → **39 项**，**变异 14/14 抓住**，已接 CI。方案 §5.7 订正：**§5.5 的规则数字全对，但选出来的东西不对** —— 纳入集 14 天 108 条候选**自指 100%、文档燃料 0**（`_knowledge` 82 ＋ `_control` 17 ＋ 交付物 4 ＋ 机器输出 4 ＋ `_entities` 1）→ **主环会自转**；纳入集 inbox 层只有 **6 个 manifest/CLAUDE.md**、**资料入口是空的**；60 天窗口**文档燃料 4 条**、**记录燃料 461 条**（全在 `@驾驶舱/CARDS/`）→ **A3 的选项因此改变**（卡片记录 vs 先建资料入口） |
-| **W0-5** Panorama 读数修复 | **阻塞** | 需与另一条会话协调 `~/Workspace`（43 条 dirty），等用户给窗口 |
+| **W1 第一步第 1 步（真实目录跑 verifier）** | **已完成**（本轮执行，零污染） | `~/Workspace/bin/ssot/agent-cell-pool-live-smoke.py` → `ok: true`、`cell_id: cell-0ae88a78b6bc`、`total_cells: 1`、`external_side_effects: none`；`agent-cell-semantic-smoke.py` → `ok: true`、`run_id: semantic-smoke-20261022T155435Z-af2c15ab54`；写入 `~/Workspace/.omo/state/agent-cell/`（已 gitignore），**`~/Workspace` 的 `git status` 前后完全一致**（39 条 dirty、md5 相同）→ 读方产物首次真实存在（cell 1 / roles 2 行 / receipt 1 行）。方案 §5.8 留痕：**但牵出第三个前置** —— omo 运行时 `ROOT=parents[3]`（`projects/omo/`）与 verifier/采集器 `ROOT=parents[2]`（workspace 根）**不是同一个目录**，运行时的真实 cell 永远到不了读数；探针新增**从源码推导**写方目录 ＋ `--fail-on-path-divergence`（退出码 5），合同测试 20 → **30 项**、**变异 9/9 抓住**、已接 CI |
+| **W0-5** Panorama 读数修复 | **阻塞** | 需与另一条会话协调 `~/Workspace`（**本轮复核：39 条 dirty、仍落后 114 commit**，两个采集器仍在改） |
 | **W0-7** mini 内存止血 ＋ omlx 僵尸 pid | **阻塞** | 运行时变更，**需用户当次授权**（实测空闲 135 MiB / swap 4.6 G） |
 
 **W0-6 的两个产出（只读，零批准）**：
@@ -405,10 +406,11 @@ W0 波次做完后开始核 W1 的前提，发现**方案 v2 的 W1 验收线里
 
 | 步 | 动作 | 边界 |
 |---|---|---|
-| 1 | 在真实状态目录跑一次两个 verifier（**默认路径，无需参数**）：`python3 bin/ssot/agent-cell-pool-live-smoke.py --json` 与 `python3 bin/ssot/agent-cell-semantic-smoke.py --json` | 该目录**已被 `.gitignore:129` 忽略**，不污染仓库；verifier 自报 `external_side_effects: none`；**但它创建持久运行时状态 → 需你点头** |
-| 2 | 探针**直接读该目录的真实产物** → `persistent_roles.total` / `agent_cells.total` 立刻有真值 | 只读；**不必等第 3 步** |
-| 3 | 让 `~/Workspace` 回到 `HEAD == origin/main` 且工作区干净 → 采集器才肯刷新 `agent-brief.json` | 撞另一条会话的 43 条 dirty，**需你给窗口**（＝W0-5） |
+| 1 | 在真实状态目录跑一次两个 verifier（**默认路径，无需参数**）：`python3 bin/ssot/agent-cell-pool-live-smoke.py --json` 与 `python3 bin/ssot/agent-cell-semantic-smoke.py --json` | 该目录**已被 `.gitignore:129` 忽略**，不污染仓库；verifier 自报 `external_side_effects: none`。✅ **2026-10-22 已执行**（详见 §5.8）：两个都 `ok: true`，`~/Workspace` 的 `git status` 前后完全一致 |
+| 2 | 探针**直接读该目录的真实产物** → `persistent_roles.total` / `agent_cells.total` 立刻有真值 | 只读；**不必等第 3 步**。✅ 已做：cell 1 个 · roles 2 行 · receipt 1 行 |
+| 3 | 让 `~/Workspace` 回到 `HEAD == origin/main` 且工作区干净 → 采集器才肯刷新 `agent-brief.json` | 撞另一条会话的 dirty（**本轮复核：39 条、仍落后 114 commit**），**需你给窗口**（＝W0-5） |
 | 4 | 重跑 `panorama-collect.py`，让下游面板读的那份 `agent-brief.json` 也变真 | 只写 gitignored 的 `runtime/dashboard/` |
+| **5（新增）** | **状态目录收敛**：让 omo 运行时与采集器指向**同一个** agent-cell 状态目录 | ⚠ **不做这步，第 4 步读到的 cell 也只是 smoke 跑出来的** —— 运行时的真实 cell 永远到不了读数（§5.8）。改动落在 **omostation 仓**，且要与那条会话协调 |
 
 > **教训（第四例，同一个病）**：W0-3 把「缺依赖」读成「测试坏了」；W0-8 把「设计中的封锁」读成「任务坏了」；W1 把「**读不到**」读成「**系统里没有**」。**病根是同一件事 —— 拿一个没有新鲜度标记的读数当现状。** 所以 W0-6 那个探针的思路要推广到所有当验收基线的读数上：**带 `generated_at` ＋ 区分「读不到」与「真的是 0」**。
 
@@ -644,6 +646,55 @@ W1 第 ① 步写的是「`~/Documents` 中本周新增/变更的 **N** 个文�
 > 为此探针新增：`--exclude-layers`、`--fail-on-self-reference`（退出码 3）、
 > `--fail-on-no-fuel`（退出码 4）。
 > （探针四连 → 五连：台账 → 门禁 → 选取规则 → 蒸馏链 → **来源层**。）
+
+### 5.8 W1 第一步第 1 步已完成，并牵出第三个前置（2026-10-22）
+
+§5.4 把 W1 第一步拆成两步：**第 1 步**在真实状态目录跑一次 verifier（创建持久状态），
+**第 2 步**让 `~/Workspace` 回到干净 main（＝W0-5）。**第 1 步本轮已完成**（用户已授权）：
+
+| 动作 | 结果 |
+|---|---|
+| `python3 bin/ssot/agent-cell-pool-live-smoke.py --json` | `ok: true` · `cell_id: cell-0ae88a78b6bc` · `total_cells: 1` · `external_side_effects: none` · `value_claim: NOT_PROVEN` |
+| `python3 bin/ssot/agent-cell-semantic-smoke.py --json` | `ok: true` · `run_id: semantic-smoke-20261022T155435Z-af2c15ab54` · `task_id: 68c3d169…` · `receipt_digest: sha256:e299671d…` |
+| 写入位置 | `~/Workspace/.omo/state/agent-cell/`（`.gitignore:129` 已忽略） |
+| **污染核验** | `~/Workspace` 的 `git status` 前后**完全一致**（39 条 dirty，md5 相同）→ 零污染 |
+| 读方产物 | **真的存在了**：cell 1 个 · `roles.jsonl` 2 行 · receipt 1 行 |
+| 聚合读数 | `agent-brief.json` **仍过期 747 小时** —— 采集器 fail-closed（HEAD≠origin/main ＋ 工作区脏），**W0-5 未解** |
+
+**但这一步牵出了第三个前置（第 10 例）——「状态目录分叉」。**
+
+- omo 运行时 `projects/omo/src/omo/resident/cell_state.py`：
+  `ROOT = Path(__file__).resolve().parents[3]` → **`~/Workspace/projects/omo/`**
+- verifier 与采集器 `~/Workspace/bin/ssot/agent-cell-*.py`：
+  `ROOT = Path(__file__).resolve().parents[2]` → **`~/Workspace/`**
+- 于是：**运行时写 `projects/omo/.omo/state/agent-cell/`，采集器读 `~/Workspace/.omo/state/agent-cell/`
+  —— 两个不同的目录。**
+- 后果：**即使 W0-5 解开、采集器能刷新读数，读到的 cell 也只可能是 verifier（smoke）跑出来的**；
+  运行时的真实 cell（`published.jsonl` 里的 `cell-001` / `cell-002`）**永远到不了读数**。
+- 而且运行时侧的 `cell_states.json` **本身就是 `{}`**（空）—— 运行时的 cell 信息只落在
+  `memory-network/published.jsonl` 这条**另一条机制**上。
+
+**探针已能自己发现这件事**（不靠人记得）：
+
+- `derive_runtime_state_dir()` —— **从源码推导**运行时写方目录
+  （`Path(__file__).resolve().parents[N]` 的语义：parents[0] 是文件所在目录，
+  从文件路径上跳 **N+1** 级；且 `resolve()` **解析符号链接**，不能拿 `abspath` 顶替）
+- 新增 `--fail-on-path-divergence`（退出码 **5**）；输出里直接喊出「⚠ 状态目录分叉」
+- 合同测试 20 → **30 项**，**变异 9/9 抓住**，已接 CI
+
+**W1 第一步的完整状态**：
+
+| 步骤 | 状态 | 阻塞点 |
+|---|---|---|
+| 第 1 步 真实目录跑 verifier | **已完成** | 无（零污染） |
+| 第 2 步 Workspace 回到干净 main | **阻塞**（＝W0-5） | 落后 114 commit ＋ 39 条 dirty（另一条会话） |
+| **第 3 步（新增）状态目录收敛** | **未做** | 需改 **omostation 仓**（不是本仓），且要与那条会话协调 |
+
+> **教训（第十例）**：**读数链路接通 ≠ 读数正确。**
+> §5.4 那轮查的是「verifier 的默认输出路径与采集器的读取路径一致」—— 这**是必要条件，不是充分条件**：
+> 真正要一致的是**运行时**与采集器，而运行时在 `projects/omo/` 里（另一个 ROOT）。
+> **推广规则的第五版**：接线检查必须覆盖**每一个生产者**，
+> 而且路径要**从源码推导**，不能写死在检查工具里 —— 写死的那份本身就是第 9 例（声明与执行脱节）的产物。
 
 ### W0 · 止血（1 周 · 除 W0-7 外零风险零批准 · 单仓内可闭环）
 
@@ -895,6 +946,8 @@ W1 第 ① 步写的是「`~/Documents` 中本周新增/变更的 **N** 个文�
 | 纳入集 14 天候选自指 100%、文档燃料 0 | `scripts/curation_candidates_probe.py` 来源分层读数（本轮实测） |
 | 纳入集 inbox 层只有 6 个 manifest/CLAUDE.md | `~/Documents/@*/_storage/inbox/`、`@*/_storage/01-Inbox/`、`@学习进化/_inbox/`（本轮逐目录实测） |
 | 记录燃料 461 条全在 `@驾驶舱/CARDS/` | 同上探针 60 天窗口 `working` 层（本轮实测） |
+| verifier 在真实目录跑通（ok=true，零污染） | `~/Workspace/bin/ssot/agent-cell-{pool-live,semantic}-smoke.py --json`（本轮实测） |
+| **agent-cell 状态目录分叉** | `projects/omo/src/omo/resident/cell_state.py`（`ROOT=parents[3]`）vs `~/Workspace/bin/ssot/agent-cell-*.py`（`ROOT=parents[2]`）；采集器读 `~/Workspace/.omo/state/agent-cell/`（`panorama-collect.py:2280,2390`） |
 | B0–B6 阶段与工程边界 | 本仓 `.omo/plans/2026-10-19-landing-plan.md`、根 `AGENTS.md` |
 | 运行契约幽灵 | 本仓 `AGENTS.md:41,45-49,90` ＋ 本轮实测 |
 | 调度/门禁/备份漂移 | `local-ops/README.md`、`~/.local/log/test-all.log`、`~/.local/share/local-ops/test-all/latest.json` |

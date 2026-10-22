@@ -44,6 +44,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -181,6 +182,38 @@ def collect_readings(workspace):
     return out
 
 
+def derive_runtime_state_dir(workspace):
+    """**从源码推导** omo 运行时真正写哪个目录，而不是假设。
+
+    `projects/omo/src/omo/resident/cell_state.py` 里 `ROOT = Path(__file__).resolve().parents[N]`
+    —— N 决定了状态目录落在 `projects/omo/` 还是 workspace 根。
+    写方与读方**必须**落在同一个目录，采集器才读得到运行时的真实 cell；
+    写死在探针里的路径常量不能代替这个推导（那正是「声明与执行脱节」的成因）。
+    """
+    src = os.path.join(workspace, "projects", "omo", "src", "omo", "resident", "cell_state.py")
+    out = {"source": src, "source_present": os.path.isfile(src),
+           "root_expr": None, "root_parents_n": None,
+           "runtime_root": None, "runtime_state_dir": None}
+    if not out["source_present"]:
+        return out
+    text = _read_text(src) or ""
+    m = re.search(r"^ROOT\s*=\s*Path\(__file__\)\.resolve\(\)\.parents\[(\d+)\]",
+                  text, re.M)
+    if not m:
+        return out
+    n = int(m.group(1))
+    out["root_expr"] = f"Path(__file__).resolve().parents[{n}]"
+    out["root_parents_n"] = n
+    # 运行时用的是 `Path(__file__).resolve()` —— **解析符号链接**，不是 abspath。
+    # macOS 上 /var → /private/var，用 abspath 会与真实路径差一段。
+    real = os.path.realpath(src)
+    # `Path(file).parents[n]` = 从**文件路径**上跳 n+1 级（parents[0] 是文件所在目录）
+    root = os.path.realpath(os.path.join(real, *([os.pardir] * (n + 1))))
+    out["runtime_root"] = root
+    out["runtime_state_dir"] = os.path.join(root, ".omo", "state", "agent-cell")
+    return out
+
+
 def collect_wiring(workspace):
     """写方 / 读方 / verifier 三处路径的接线状态。"""
     reader = os.path.join(workspace, READER_RELPATH)
@@ -242,6 +275,26 @@ def collect_wiring(workspace):
     if status_out is not None:
         dirty = bool(status_out.strip())
 
+    # 运行时真正写哪儿（从源码推导）vs 采集器读哪儿
+    runtime = derive_runtime_state_dir(workspace)
+    runtime_dir = runtime.get("runtime_state_dir")
+    state_dir_divergent = None
+    if runtime_dir:
+        # 两边都要 realpath —— 写方是 resolve() 出来的，读方是拼出来的；
+        # macOS 上 /var → /private/var，比法不一致就会把同一个目录判成分叉
+        state_dir_divergent = os.path.realpath(runtime_dir) != os.path.realpath(reader)
+    # 运行时的 cell_states 是不是也空 —— 运行时侧即使有 published 记录，
+    # 采集器读的 cell_states.json 也不会因此被填上
+    runtime_cell_states = os.path.join(runtime_dir, "cell_states.json") if runtime_dir else None
+    runtime_states_raw = _read_text(runtime_cell_states) if runtime_cell_states else None
+    runtime_states_empty = None
+    if runtime_states_raw is not None:
+        try:
+            parsed = json.loads(runtime_states_raw)
+            runtime_states_empty = isinstance(parsed, dict) and not parsed
+        except ValueError:
+            runtime_states_empty = False
+
     return {
         "reader_dir": reader,
         "reader_dir_exists": os.path.isdir(reader),
@@ -263,6 +316,10 @@ def collect_wiring(workspace):
         "writer_published_cell_ids": cell_ids,
         "writer_subscription_keys": subs_keys,
         "writer_audit_lines": _count_lines(audit),
+        "runtime_state_derivation": runtime,
+        "state_dir_divergent": state_dir_divergent,
+        "runtime_cell_states_json": runtime_cell_states,
+        "runtime_cell_states_empty": runtime_states_empty,
         "verifiers": verifiers,
         "verifier_fallbacks_in_panorama_dir": fallbacks,
         "collector_gate": {
@@ -313,6 +370,17 @@ def render(data):
                  f"  roles 行数={w.get('reader_roles_jsonl_lines')}"
                  f"  receipt 行数={w.get('reader_receipt_lines')}")
     lines.append(f"    写方侧已见 cell_id: {w.get('writer_published_cell_ids')}")
+    d = w.get("runtime_state_derivation", {})
+    lines.append(f"    运行时 ROOT 推导: {d.get('root_expr')} → {d.get('runtime_root')}")
+    lines.append(f"    运行时状态目录: {d.get('runtime_state_dir')}"
+                 f"  cell_states 空={w.get('runtime_cell_states_empty')}")
+    if w.get("state_dir_divergent"):
+        lines.append(f"    ⚠ **状态目录分叉**：运行时写 {d.get('runtime_state_dir')}，"
+                     f"采集器读 {w.get('reader_dir')}")
+        lines.append("      → 运行时的真实 cell 永远到不了读数；"
+                     "读方里的 cell 只可能来自 verifier（smoke）")
+    else:
+        lines.append("    ✓ 写方与读方同一目录")
     return "\n".join(lines)
 
 
@@ -325,6 +393,8 @@ def main(argv=None):
                     help="读数产物过期时退出码 2")
     ap.add_argument("--fail-on-unreadable", action="store_true",
                     help="存在「被当成 0 的读不到」时退出码 3")
+    ap.add_argument("--fail-on-path-divergence", action="store_true",
+                    help="运行时写方目录 ≠ 采集器读方目录时退出码 5")
     args = ap.parse_args(argv)
 
     workspace = os.path.abspath(os.path.expanduser(args.workspace_root))
@@ -354,6 +424,14 @@ def main(argv=None):
             print(f"读数产物已过期: generated_at={data.get('generated_at')} "
                   f"({data.get('age_hours')} 小时前)", file=sys.stderr)
             return 2
+    if args.fail_on_path_divergence:
+        w = data.get("wiring", {})
+        if w.get("state_dir_divergent"):
+            d = w.get("runtime_state_derivation", {})
+            print(f"状态目录分叉: 运行时写 {d.get('runtime_state_dir')}，"
+                  f"采集器读 {w.get('reader_dir')} —— 运行时的 cell 永远到不了读数",
+                  file=sys.stderr)
+            return 5
     return 0
 
 
