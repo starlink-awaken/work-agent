@@ -16,7 +16,7 @@
 > - 订正结论与逐条对照：**§9 本机对照**
 > - 可复现的复核入口（只读）：`python3 scripts/memory_layer_probe.py --mode inventory`
 > - 边界：§1/§2/§4 的**结构与分类判断**仍然有效（那部分不依赖具体主机）；
->   **体量数字必须按 §9 重新读**，且注意 `~/Workspace` 与 `~/Documents` 是两台机器共有的路径，
+>   **体量数字必须按 §9 重新读**，且注意 Workspace 与 Documents 两个根目录是**两台机器共有的**，
 >   同一路径在两侧的体量也可能不同。
 
 ---
@@ -178,54 +178,90 @@ CI 机器与 `/usr/bin/python3` 都没有 → 闸门静默退化成「永远放�
 
 ---
 
+<!-- memory-layer-probe: ignore-below -->
+
 ## 9. 2026-10-22 订正：采样主机未标注导致的引用错误
 
 ### 9.1 发生了什么
 
 本台账 §1/§2/§8 通篇用「本机」指代采样对象，但**从未写明是哪台机器**。2026-10-22 的两份独立只读勘查
-（记忆与知识层、算力与硬件舰队）各自测出同一件事：
+（记忆与知识层、算力与硬件舰队）各自测出同一件事，随后用**同一个只读探针在两台机器上跑出决定性对照**：
 
 > **这些数字在 MacBook Pro 上，不在 Mac-mini 上。**
 
 后果是 §1/§2/§8 的体量被当作 mini 的现状被后续文档引用 —— 一处已经发生的引用错误。
 本节订正它，并给出可复现的复核入口。
 
-### 9.2 订正后的读法
+### 9.2 决定性对照：同一探针，两台机器（2026-10-22 实测）
+
+| 指标 | Mac-mini | MacBook Pro |
+|---|---:|---:|
+| 台账声明路径（去重后） | 70 条 | 70 条 |
+| 本机存在 | 38 | **62** |
+| 本机缺失 | 28 | **4** |
+| **按条数命中率** | **58%** | **94%** |
+| 声明体量合计（有可解析体量的 35 条） | 41.1 GiB | 41.1 GiB |
+| 本机实测合计 | **5.3 GiB** | **69.4 GiB** |
+| 体积比（实测 ÷ 声明） | **12.8%** | 168.6% |
+
+**读法**：同一份台账，在 MBP 上命中 94%，在 mini 上只有 58%。**采样机是 MBP，这已是验证结论，不是推断。**
+
+> ⚠️ 体积比在 MBP 上 >100% **不代表台账不准**：声明侧只统计了「有可解析声明体量」的路径，
+> 而实测侧是全量；且数据自 2026-10-21 起持续增长。**因此体积比在「实测远小于声明」时才是有效信号**
+> （mini 侧 12.8% ⇒ 真实差距**更大**，因为实测侧已是全量）。
+> **判断采样机应看命中率（58% vs 94%），不要只看体积比。**
+
+### 9.3 订正后的读法
 
 | 维度 | 结论 | 依据 |
 |---|---|---|
-| **§1「14 套真记忆层」** | 在 **MBP** 上是 14 套；**在 mini 上只有 7 套落地**（`funes` / `gbrain` / `orca` / `kilo` 大矿 / `mimocode` / `minerva` / `metaos` / `swarm` / `grok-memory-v2` / `trae` / `kems` 均不在 mini） | 逐条 `ls`/`du` 实测，见 §9.3 |
+| **§1「14 套真记忆层」** | 在 **MBP** 上是 14 套；**在 mini 上只有 7 套落地**（`funes` / `gbrain` / `orca` / `kilo` 大矿 / `mimocode` / `minerva` / `metaos` / `swarm` / `grok-memory-v2` / `trae` / `kems` 均不在 mini） | 逐条 `ls`/`du` 实测，见 §9.4 |
 | **§2 语料矿** | `kilo.db` 20.0 GB、`mimocode.db` 1.2 GB、`orca/ai-vault` 1.46 GB **全部不在 mini** | 同上 |
-| **§8 暴露面** | `agent-sessions` 38.1 GB / 241,570 文件 → mini 上按扫描器面清单实测 **16/19 根存在、合计 ≈9.2 GB**；`local-state` 9.64 GB → mini 上 **118 KiB**（MBP 侧实测 8.5 GB）；`~/.local/state/omostation/prod/event-ledger.sqlite3`（事件账本）**不在 mini** | 本轮双机 `du` + 扫描器面清单直算 |
+| **§8 暴露面** | `agent-sessions` 38.1 GB / 241,570 文件 → mini 上按扫描器面清单实测 **16/19 根存在、合计 ≈9.2 GB**；`local-state` 9.64 GB → mini 上 **118 KiB**（MBP 侧实测 8.5 GiB）；`~/.local/state/omostation/prod/event-ledger.sqlite3`（事件账本）**不在 mini** | 本轮双机 `du` + 扫描器面清单直算 |
 | **§1/§4 的结构与分类判断** | **仍然有效** —— 那部分不依赖具体主机 | 不受采样主机影响 |
 
-> ⚠️ `~/Workspace` 与 `~/Documents` 是**两台机器共有**的路径。同一路径在两侧的体量也可能不同
-> （例：`~/Workspace/.omo/state/agent-beliefs/` 台账记 348 KiB，mini 实测 2.1 MiB）。
+> ⚠️ Workspace 与 Documents 两个根目录是**两台机器共有的**。同一路径在两侧的体量也可能不同
+> （例：`~/Workspace/.omo/state/agent-beliefs/` 台账记 348 KiB，mini 实测 2.1 MiB，MBP 实测 11.1 MiB）。
 > 因此「共享路径」不等于「共享读数」。
 
-### 9.3 关键差异逐条对照（mini 实测，2026-10-22 · 探针输出）
+### 9.4 关键差异逐条对照（2026-10-22 双机实测 · 探针输出）
 
 > 体量口径：探针按**文件实际字节**累加（`du` 的块分配口径会偏大，两者差异已在下表体现）。
 
-| 台账声明 | 台账体量 | mini 实测 | 差 |
-|---|---:|---|---|
-| `~/.funes/memory/chunks.lance` | 8.8 GB | **不存在** | 整条缺失 |
-| `~/.local/share/kilo/kilo.db` | 20.0 GB | 2.4 MiB | 差 4 个数量级（**同名不同物**） |
-| `~/.local/state`（备份 + 隔离区） | 9.64 GB | 118 KiB | 差 5 个数量级 |
-| `~/.local/state/omostation/prod/event-ledger.sqlite3` | （§3 事件账本 3 MB） | **不存在** | 事件账本不在 mini |
-| `~/Library/Application Support/orca/ai-vault/` | 1.46 GB | **不存在** | 整条缺失 |
-| `~/.local/share/mimocode/mimocode.db` | 1.2 GB | **不存在** | 整条缺失 |
-| `~/.copilot/session-state/` | 5.1 GB | 370 B | 差 7 个数量级 |
-| `~/.grok/sessions` | 1.9 GB | 36 KiB | 差 5 万倍 |
-| `~/.zvec-grep/` | 8.1 GB | 244 MiB | 差 34 倍 |
-| `~/.codex/sessions` | 3.4 GB | 354 MiB | 差 10 倍 |
-| `~/.openclaw/` | 68 KB + 2.5 MB | 253 MiB | 差 100 倍 |
-| `~/.hermes/` | 4.8 GB | 2.5 GiB | 接近（结构结论仍成立） |
-| `~/Workspace/.omo/state/agent-beliefs/` | 348 KiB | 2.1 MiB | 差 6 倍（共享路径，两侧读数不同） |
-| `~/.claude-mem/` | 472 MB | 459 MiB | **一致** |
-| `~/.semantic_search/` | 87 MB | 87.1 MiB | **一致** |
+| 台账声明 | 台账体量 | mini 实测 | MBP 实测 | 判读 |
+|---|---:|---|---|---|
+| `~/.funes/memory/chunks.lance` | 8.8 GB | **不存在** | **8.9 GiB** | ✅ 对上 MBP |
+| `~/.local/share/kilo/kilo.db` | 20.0 GB | 2.4 MiB | **19.1 GiB** | ✅ 对上 MBP（mini 上同名不同物） |
+| `~/.local/state`（备份 + 隔离区） | 9.64 GB | 118 KiB | **8.5 GiB** | ✅ 对上 MBP |
+| `~/Library/Application Support/orca/ai-vault/` | 1.46 GB | **不存在** | **1.6 GiB** | ✅ 对上 MBP |
+| `~/.local/share/mimocode/mimocode.db` | 1.2 GB | **不存在** | **1.1 GiB** | ✅ 对上 MBP |
+| `~/.copilot/session-state/` | 5.1 GB | 370 B | **4.9 GiB** | ✅ 对上 MBP |
+| `~/.grok/sessions` | 1.9 GB | 36 KiB | **1.8 GiB** | ✅ 对上 MBP |
+| `~/.codex/sessions` | 3.4 GB | 354 MiB | **3.1 GiB** | ✅ 对上 MBP |
+| `~/.hermes/` | 4.8 GB | 2.5 GiB | **4.6 GiB** | ✅ 对上 MBP |
+| `~/.claude-mem/` | 472 MB | 459 MiB | **462 MiB** | 两机一致 |
+| `~/.semantic_search/` | 87 MB | 87.1 MiB | **87.1 MiB** | 两机一致 |
+| `~/.swarm/memory.db` | 168 KB | 不存在 | **168 KiB** | ✅ 对上 MBP |
+| `~/.kems/graph.sqlite` | 168 KB | 不存在 | **164 KiB** | ✅ 对上 MBP |
+| `~/.gbrain/brain.pglite` | 58 MB | 不存在 | **58.4 MiB** | ✅ 对上 MBP |
+| `~/.grok/memory-v2/` | 2.0 MB | 不存在 | **1.9 MiB** | ✅ 对上 MBP |
+| `~/.kimi-code/sessions` | 1.1 GB | 不存在 | **1.0 GiB** | ✅ 对上 MBP |
+| `~/.claude/MEMORY/` | 2.9 GB | 不存在 | **2.9 GiB** | ✅ 对上 MBP |
+| `~/.zvec-grep/` | 8.1 GB | 244 MiB | **67 MiB** | ⚠️ **两机都对不上**，见 §9.5 |
+| `~/.codebase-memory/` | 1.1 GB | 不存在 | 不存在 | ⚠️ **两机都对不上**，见 §9.5 |
+| `~/.local/share/zhixing-controller/artifacts` | 11 GB | 948 KiB | **1.0 GiB** | ⚠️ 台账疑有误记，见 §9.5 |
+| `~/.tokensave/` | 222 MB | 56 KiB | **5.4 MiB** | ⚠️ 两机都对不上，见 §9.5 |
 
-### 9.4 可复现的复核入口
+### 9.5 本节仍不吻合的条目（如实登记）
+
+有 4 条声明**在两台机器上都不吻合**：`~/.zvec-grep/`（声明 8.1 GB，实测 244 MiB / 67 MiB）、
+`~/.codebase-memory/`（声明 1.1 GB，两机皆无）、`~/.local/share/zhixing-controller/artifacts`
+（声明 11 GB，两机分别 948 KiB / 1.0 GiB）、`~/.tokensave/`（声明 222 MB，实测 56 KiB / 5.4 MiB）。
+
+三种可能，本节**不裁决**：① 台账采集时用的是别的口径（如把整个 `.cache` 计入）；② 数据此后被清理；
+③ 抄录错误。**这 4 条单独构成台账自身的可靠性缺口**，与「采样主机未标注」是两个独立问题。
+
+### 9.6 可复现的复核入口
 
 ```bash
 # 台账跨机对照（只读；输出每条声明路径在本机的存在性与实测体量）
@@ -241,11 +277,14 @@ python3 scripts/memory_layer_probe.py --mode all --json
 探针读的就是**本文**（从 markdown 里抽路径与体量），因此台账改动后复核结果自动跟随，不会产生第二份真相。
 它**只读**：不写文件、不改配置、不触碰记忆面（合同测试 `tests/test_memory_layer_probe.py` 锁住这一点）。
 
-**mini 上的实测结论**：台账声明 66 条路径，可解析 62 条，本机存在 35 条 —— **按条数命中率 56%，
-看起来过半，容易被忽略**；但**按体量算，声明合计 41.6 GiB vs 本机实测 5.3 GiB = 12.7%**。
-**按条数会骗人，按体量才看得见。**
+两台机器上跑同一条命令即可复现 §9.2 的对照：
+mini 得命中率 58% / 体积比 12.8%，MBP 得命中率 94%。
+**按条数会骗人（58% 看起来过半，容易被忽略），按体量与命中率一起看才看得见真相。**
 
-### 9.5 本节不裁决的事
+> 探针在本节起始处读到 `<!-- memory-layer-probe: ignore-below -->` 即停止收集 ——
+> 否则**订正段自己提到的路径**会被混进「台账声明」，形成自指污染（本轮真踩到过，已修）。
+
+### 9.7 本节不裁决的事
 
 本节只订正**事实口径**，不改变台账原有的三项待裁决事项（见 §6：Orca 收编还是下线、偏好 SSOT 归口、
 会话原始底料是否作为写入侧上游）。上层方案见

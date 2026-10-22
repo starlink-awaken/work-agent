@@ -25,6 +25,12 @@ def load_module():
 PROBE = load_module()
 
 
+def ledger_rows(text):
+    """把 parse_ledger 的返回摊平成 {路径: 行} 便于断言。"""
+    rows, _marker = PROBE.parse_ledger(text)
+    return {r['path']: r for r in rows}
+
+
 REGISTRY = """# 注释行，不影响解析
 apiVersion: l4/v1
 kind: DomainRegistry
@@ -153,7 +159,7 @@ class LedgerParsingContract(unittest.TestCase):
     """台账路径与声明体量的抽取。"""
 
     def setUp(self):
-        self.rows = {r['path']: r for r in PROBE.parse_ledger(LEDGER)}
+        self.rows = ledger_rows(LEDGER)
 
     def test_multiple_paths_pair_with_multiple_sizes_in_order(self):
         self.assertEqual(self.rows['~/.zvec-grep/']['declared_bytes'], int(8.1 * 1024 ** 3))
@@ -165,6 +171,12 @@ class LedgerParsingContract(unittest.TestCase):
         self.assertEqual(self.rows['~/.codex/archived_sessions']['declared_bytes'],
                          int(2.9 * 1024 ** 3))
 
+    def test_home_relative_shorthand_is_expanded(self):
+        """台账里 `.codex/memories/...` 是省略了 `~/` 的家目录写法。"""
+        rows = ledger_rows('| `~/.claude/LIFEOS/USER/` · `.trae/memory/user_profile.md` | x |')
+        self.assertIn('~/.trae/memory/user_profile.md', rows)
+        self.assertNotIn('~/.claude/LIFEOS/USER/.trae/memory/user_profile.md', rows)
+
     def test_prose_paths_are_captured(self):
         self.assertIn('~/.local/state', self.rows)
 
@@ -173,16 +185,36 @@ class LedgerParsingContract(unittest.TestCase):
 
     def test_single_size_in_a_cell_applies_to_every_path_in_that_cell(self):
         # 台账 §1 #14 就是这个写法：三个偏好副本、一个体量
-        rows = {r['path']: r for r in PROBE.parse_ledger(
-            '| 14 | `~/.trae/memory` · `~/.workbuddy/memory` · `~/.qwen/*` | 20–28 KB | x |')}
+        rows = ledger_rows(
+            '| 14 | `~/.trae/memory` · `~/.workbuddy/memory` · `~/.qwen/*` | 20–28 KB | x |')
         for path in ('~/.trae/memory', '~/.workbuddy/memory', '~/.qwen/*'):
             self.assertEqual(rows[path]['declared_bytes'], 28 * 1024)
 
     def test_unpairable_counts_are_not_guessed(self):
         # 三个路径但两个体量 → 无法一一对应，判为歧义而不是猜
-        rows = PROBE.parse_ledger('| `~/.a/x` · `~/.a/y` · `~/.a/z` | 5 GB · 6 GB | x |')
-        for row in rows:
+        rows = ledger_rows('| `~/.a/x` · `~/.a/y` · `~/.a/z` | 5 GB · 6 GB | x |')
+        for row in rows.values():
             self.assertIsNone(row['declared_bytes'])
+
+
+class IgnoreMarkerContract(unittest.TestCase):
+    """订正段落自带路径，不能混进「台账声明」——否则形成自指污染。"""
+
+    MARKER = '<!-- memory-layer-probe: ignore-below -->'
+
+    def test_paths_below_the_marker_are_not_collected(self):
+        text = ('| 1 | `~/.a/x` | 1 GB | x |\n'
+                + self.MARKER + '\n'
+                + '正文提到 `~/Documents` 与 `~/Workspace`。\n')
+        rows, marker = PROBE.parse_ledger(text)
+        self.assertIn('~/.a/x', [r['path'] for r in rows])
+        self.assertNotIn('~/Documents', [r['path'] for r in rows])
+        self.assertEqual(marker, self.MARKER)
+
+    def test_marker_is_absent_without_it(self):
+        rows, marker = PROBE.parse_ledger('| 1 | `~/.a/x` | 1 GB | x |\n')
+        self.assertIsNone(marker)
+        self.assertEqual(len(rows), 1)
 
 
 class IngestRootContract(unittest.TestCase):

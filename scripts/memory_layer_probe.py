@@ -43,6 +43,9 @@ DEFAULT_REGISTRY_RELPATH = os.path.join('@公共', '_control', 'L4-DOMAIN-REGIST
 BACKTICK_PATH_RE = re.compile(r'`(~[^`]+)`')
 # 任意反引号片段（用于把「相对片段」接回上一个绝对路径）
 BACKTICK_ANY_RE = re.compile(r'`([^`]+)`')
+# 台账里的「订正/对照」段落自带路径（如整树根 ~/Documents），会把对照结果混进「台账声明」，
+# 形成自指污染。台账在该段落前放一行标记，探针读到即停止收集。
+PROBE_IGNORE_MARKER = 'memory-layer-probe: ignore-below'
 # 体量字面量
 SIZE_RE = re.compile(r'(\d[\d.,]*)\s*(B|KB|MB|GB|TB|KiB|MiB|GiB|TiB)\b')
 # 单元格里的数字与单位（用于复合体量）
@@ -432,10 +435,15 @@ def sizes_to_bytes(sizes):
 def _cell_path_tokens(cell):
     """从单元格取出路径 token（出现顺序）。
 
-    · 只有 `~` 开头的才算路径起点（台账考的是家目录下的记忆层）；
-    · 紧随其后的相对片段（`archived_sessions`、`vectors/entities.lance`）
-      按「上一个 token 的**父目录**」补全 —— 这是台账里成对出现的写法；
-    · 含 `://` 的（如 `bos://memory/mos/*`）不是文件路径，跳过。
+    台账里的路径写法有三种前缀，分别处理：
+
+    · ``~/...``        —— 绝对家目录路径，直接收
+    · ``.codex/...``  —— **省略了 ``~/`` 的家目录简写**（台账里成片出现，
+      §5 还专门订正过同一处混淆），展开成 ``~/.codex/...``
+    · ``archived_sessions`` / ``vectors/entities.lance`` —— 相对片段，
+      按「上一个 token 的**父目录**」补全（台账里成对出现的写法）
+
+    含 `://` 的（如 `bos://memory/mos/*`）不是文件路径，跳过。
     """
     tokens = []
     for fragment in re.split(r'[·+]', cell):
@@ -444,6 +452,10 @@ def _cell_path_tokens(cell):
                 continue
             if token.startswith('~'):
                 tokens.append(token)
+            elif token.startswith('.'):
+                # 省略 ~/ 的家目录简写：`.codex/...` → `~/.codex/...`
+                suffix = token[2:] if token.startswith('./') else token
+                tokens.append('~/' + suffix)
             elif tokens and tokens[-1].startswith('~'):
                 # 相对片段：接在上一个路径的父目录下
                 parent = os.path.dirname(tokens[-1])
@@ -461,7 +473,11 @@ def parse_ledger(ledger_text):
     """
     rows = []
     seen = set()
+    stopped_at_marker = None
     for line in ledger_text.split('\n'):
+        if PROBE_IGNORE_MARKER in line:
+            stopped_at_marker = line.strip()
+            break
         is_row = line.lstrip().startswith('|')
         if is_row:
             cells = [c.strip() for c in line.strip().strip('|').split('|')]
@@ -496,7 +512,7 @@ def parse_ledger(ledger_text):
                     continue
                 seen.add(token)
                 rows.append({'path': token, 'declared_bytes': value})
-    return rows
+    return rows, stopped_at_marker
 
 
 def normalise_ledger_path(path):
@@ -543,9 +559,18 @@ def build_inventory_report(ledger_path, with_sizes=True):
         text = handle.read()
 
     groups = []
-    for entry in parse_ledger(text):
+    parsed_rows, stopped_at_marker = parse_ledger(text)
+    report['stopped_at_marker'] = stopped_at_marker
+    seen_resolved = {}
+    for entry in parsed_rows:
         path = entry['path']
         resolved_list = normalise_ledger_path(path)
+        # 同一实体可能被台账用不同写法重复声明（`~/.claude-mem` 与 `~/.claude-mem/`），
+        # 按解析后的绝对路径去重，否则体量会被重复计入。
+        key = tuple(resolved_list) if resolved_list else ('\x00unresolvable:%s' % path,)
+        if key in seen_resolved:
+            continue
+        seen_resolved[key] = True
         group = {
             'path': path,
             'declared_bytes': entry['declared_bytes'],
@@ -663,6 +688,9 @@ def print_inventory(report):
     host = report['host']
     print('本机：%s ｜ %s ｜ %s' % (host['hostname'], host['machine'], host['platform']))
     print('台账：%s' % report['ledger'])
+    if report.get('stopped_at_marker'):
+        print('已按标记停止收集：%s（该标记之后的内容不计入「台账声明」）' % (
+            report['stopped_at_marker'],))
     print()
     if not report['ledger_found']:
         print('! 未找到台账文件')
@@ -696,9 +724,11 @@ def print_inventory(report):
             human_bytes(summary['measured_bytes_total']),
             summary['volume_ratio'] * 100,
             summary['declared_paths_with_volume']))
+        print('  注：声明侧**只统计有可解析声明体量的路径**，实测侧是全量 —— '
+              '故本比值在「实测远小于声明」时是**差距的上界**，在「实测大于声明」时不可直接解读。')
         if summary['volume_ratio'] is not None and summary['volume_ratio'] < 0.5:
             print('  ⇒ 判定：**本台账描述的不是本机**。按条数命中率可能过半，'
-                  '但按体量算差一个数量级 ——')
+                  '但按体量算实测远小于声明 ——')
             print('     台账未标注采样主机，直接当「本机现状」读会得出错误结论。')
     elif summary['declared_bytes_total']:
         print('  声明体量合计：%s ｜ 本机实测合计：（--no-sizes 未统计）' % (
