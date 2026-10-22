@@ -135,10 +135,12 @@
   - `python3 scripts/memory_layer_probe.py --mode inventory` —— 台账声明的每条路径在本机是否存在、实测体量
   - `python3 scripts/memory_layer_probe.py --mode ingest` —— 谁在读 `~/Documents`、覆盖了哪些 `@域`、单位域/家庭域暴露体量
   - `--fail-on-unit-exposure` 时检出单位域暴露即退出码 2（CI 用）
+  - **登记**（可机检）：合同测试 **35 项** · 退出码 2
 - Agent Cell / W1 验收线读数只读探针（**不写文件、不调用 verifier**）：
   - `python3 scripts/agent_cell_probe.py --mode all` —— 那几条读数到底是「**真的是 0**」还是「**读不到**」，＋ 读数产物新鲜度（`generated_at`），＋ 写方/读方路径与 verifier 的接线状态
   - `--fail-on-stale` 读数过期退出码 2 / `--fail-on-unreadable` 存在「被当成 0 的读不到」退出码 3（CI 用）
   - `--fail-on-path-divergence` **状态目录分叉**退出码 5 —— 运行时（`projects/omo/src/omo/resident/cell_state.py` 的 `ROOT=parents[N]`）与采集器读的不是同一个目录；探针**从源码推导**写方路径，不写死
+  - **登记**（可机检）：合同测试 **30 项** · 退出码 2 / 3 / 5
 - 知识策展候选集只读探针（**不写文件、不读文件内容**，只看路径与 mtime）：
   - `python3 scripts/curation_candidates_probe.py` —— W1 ①「选取规则」的实测：按 mtime 窗口（7/14/30 天）× 类型限制（docx/pdf/md）算出**每个域**的候选数；**单位域与家庭域默认排除**
   - 域与 data_class 判定**复用** `scripts/memory_layer_probe.py`，域注册表 `L4-DOMAIN-REGISTRY.yaml` 是唯一 SSOT
@@ -146,9 +148,11 @@
     - 实测：纳入集近 14 天 108 条候选**自指 100%、文档燃料 0** —— 只按时间窗选会**让主环自转**
     - `--exclude-layers control,facts,knowledge,transient,deliverable` 排除自指层；`--fail-on-self-reference` 退出码 3（自指率超阈值）；`--fail-on-no-fuel` 退出码 4（有候选但文档燃料 = 0）
   - `--max-per-domain N` 输出候选清单（路径 + mtime + 大小 + 来源层）；`--fail-on-unit-exposure` 检出单位域候选即退出码 2（CI 用）
+  - **登记**（可机检）：合同测试 **39 项** · 退出码 2 / 3 / 4
 - kems 蒸馏链只读探针（**不写文件、不跑 kems 脚本、不读域内原始资料内容**）：  - `python3 scripts/kems_pipeline_probe.py` —— W1 ② 的实测：每域实例数（读 `~/.kems-pilot/domains/<域>/instances.yaml`）、管道状态快照年龄（`asof`）、域控制面年龄 —— **三者分开报，「停更」≠「从来没有」**
   - 蒸馏输入可见（`_control/*` 控制面为主 ＋ 少量 `_knowledge/` 原始件）→ ① 与 ② 之间缺「人工整理」这一步
   - `--fail-on-stale` 快照过期退出码 2 / `--fail-on-gate-alert` 门禁告警退出码 3 / `--fail-on-stale-control` 控制面停更退出码 4（CI 用）
+  - **登记**（可机检）：合同测试 **40 项** · 退出码 2 / 3 / 4
 - 卡片记录只读探针（**不写文件、不跑 `cards migrate`、只读 frontmatter 不读正文**）：
   - `python3 scripts/card_records_probe.py` —— **A3 主环（周回顾）的燃料**读数：可见卡片数 ＋ 唯一 id ＋ status 分布 ＋ 最新 mtime，**＋ 与 SSOT 库（`~/Workspace/data/cards/cards.db`）是否一致**
   - 实测：可见 **408** 张（唯一 id **392**，**7 个 id 重复 ＝ 16 张重复副本**）、最新 mtime 停在 **2026-09-17**、SSOT 只有 **2** 行 → **392 张孤儿记录**（卡片头自报 SSOT 在库里，但已不在）
@@ -164,6 +168,12 @@
     - 实测：**6 个生产写方里 4 个绕过回执**（`mof-enforce.py:266` / `mof-audit.py:173` / `audit_unified.py:239` / `opc-product-pipeline.py:40` 全是裸 `INSERT INTO cards`）；`card_history` **0 行**；读方 5 处里 1 处是**死读方**（审计工具找不到库）；`changed_by` **从未被写入**（`_record_history` 的 INSERT 只写 5 列）
     - ⚠ **`card_history` 0 行 ≠「还没裁决过」**，而是「**写方绕过了它**」—— 两者读数上长得一样，**必须同时查写方**
     - `--fail-on-broken-receipt` 退出码 6（有写方绕过回执 → 判红）；只扫生产代码（跳过 `tests/` 与 `test_*.py`）；**扫不到源码时 `changed_by_written` 保持 `None`（「读不到」≠「真的没写」）
+  - **登记**（可机检）：合同测试 **101 项** · 退出码 2 / 3 / 4 / 5 / 6
+- 方案自审只读探针（**不写文件、不跑测试、只读文档与源码文本**）：
+  - `python3 scripts/plan_coverage_probe.py` —— 把「**声明与执行之间的缝隙**」这条规律用在**方案自身**：`AGENTS.md` 的登记条目与实物对账（探针在不在、合同测试项数对不对、退出码源码里有没有），外加 §4 九个角度的**探针覆盖缺口**（哪些角度只有文字声明、没有机器可判的读数）
+  - 归属规则：**顶层 bullet 块**（块内第一个探针脚本路径）—— 散文里按「最近提及」归属不可靠（策展条目**复用**了记忆层探针，会把退出码记错）
+  - `--fail-on-plan-drift` 退出码 2（缺引用 / 未登记探针 / 项数对不上 / 退出码对不上 / **说多了**）
+  - **登记**（可机检）：合同测试 **22 项** · 退出码 2
 - 手机推送：`scripts/push_alert.sh "标题" "内容"`（未配 `.secrets/push-url` 则自动跳过）
 
 ## Project layout

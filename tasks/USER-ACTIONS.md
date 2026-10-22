@@ -251,6 +251,28 @@
   > `receipt_chain` 段 ＋ `--fail-on-broken-receipt` 退出码 6；101 项合同测试、
   > 变异 32/32 抓住、已接 CI）。**在你点头前不会改 omostation 仓的任何文件。**
 
+- [ ] **21. 双网关共用 `AETHERFORGE_API_KEY` —— 换成分机两把（安全项，不是风格项）**（2026-10-23 实测发现，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §4.1）
+  > **实测结论 `[已验证]`**：mini 与 MBP **各跑一个 aetherforge 网关**（均监听 `:4000`），
+  > 却**共用同一把 `AETHERFORGE_API_KEY`**；而 `OMLX_MODE` 一个 `legacy` 一个 `shadow`。
+  > 后果比「配置不统一」严重 —— **同一个 model id 在两个实例上落到不同物理机**：
+  > mini 的 `localhost:1234` 是 mini，MBP 的是 MBP。
+  > 路由表 200 条里 `ENG-LMSTUDIO-MACBOOKPRO` 占 **79** 条、`ENG-LMSTUDIO-Y7000P` **79** 条、
+  > `ENG-LMSTUDIO-MACMINI` 仅 **1** 条（`gpt-4o`）——
+  > **同一个对外模型名背后是三台不同的机器**。这是当前最大的隐性故障面。
+  >
+  > **需要你拍板/动手的两件事**：
+  > 1. **换 key** —— 生成**两把独立 key**（mini 一把、MBP 一把）并各自下发，
+  >    同时清掉 minimax/MBP 上的**两份明文**。
+  >    ⚠ **这是安全项**：共用一把 key 意味着**任何一台机器泄露就等于两台都泄露**，
+  >    且无法从服务端区分调用来源。
+  > 2. **定唯一网关宿主** —— 建议 **MBP 唯一**（128 GiB 内存；**唯一能到达
+  >    `192.168.77.0/24` 的机器** —— mini 对该网段 ping/22 全失败；派工端本来也必须在 MBP），
+  >    mini 降为 client。*若你更看重 mini 作为 Broker 宿主，也可反向 —— 但 key 仍必须分机。*
+  >
+  > **Agent 可立刻做、零授权**：把 §4.1 的现状做成**可复跑的只读探针**
+  > （§4.1 目前**没有任何探针** —— 这是 §5.13 自审实测出的 4 个缺口之一）。
+  > **在你给出新 key 之前，Agent 不会改任何网关配置、不会碰任何明文密钥。**
+
 ## 🟢 家庭侧盘点（2026-10-20 已由 Agent 只读完成，见 `reports/HOME-INVENTORY-20261020.md`）
 
 - [x] **5. M4 mini** → ✅ **M4 Pro / 24GB / macOS 27.0**，**已在运行** magpie + cockpit-mcp + aetherforge 网关 + ollama(4 模型) + omlx-embed。**不是空机器**（原记录「未盘点未部署」有误）。⚠️ swap 已用 6.8G/8G
