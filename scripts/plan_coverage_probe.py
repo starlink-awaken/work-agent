@@ -72,6 +72,23 @@ CLAIM_PATTERNS = (
 EXIT_CODE_RE = re.compile(r'退出码\s*\**\s*(\d+(?:\s*/\s*\d+)*)')
 EVIDENCE_TAGS = ('[已验证]', '[设计]', '[待核]', '[用户陈述]')
 
+# ── §0.1「一页底片」一致性 ─────────────────────────────────────
+# §0.1 是**唯一会被人整页读**的方案内容 —— 它落后了没人会发现：
+# §5.1–§5.28 有逐项留痕，§0.1 却可能停在三波之前（本轮实测：就是）。
+SHEET_HEADING_RE = re.compile(r'^###\s+0\.1\b', re.M)
+SECTION5_RE = re.compile(r'^###\s+(5\.\d+)\s+(.+?)\s*$', re.M)
+# §0.1 的角度行：`| **§4.5 集群 bot** | 一句话读数 | 判定 |`
+SHEET_ROW_RE = re.compile(r'^\|\s*\*\*§\s*4\.(\d+)[^|]*\*\*\s*\|(.*)$', re.M)
+ANGLE_REF_RE = re.compile(r'§\s*4\.(\d+)')
+SECTION5_REF_RE = re.compile(r'§\s*(5\.\d+)')
+# 「N 个探针」「N 个只读探针」—— 数字可以是阿拉伯或中文
+PROBE_COUNT_RE = re.compile(
+    r'([0-9]+|[一二三四五六七八九十]+)\s*个\s*(?:只读)?探针')
+CN_DIGITS = {'一': 1, '二': 2, '三': 3, '四': 4, '五': 5,
+             '六': 6, '七': 7, '八': 8, '九': 9}
+SHEET_ANGLES = ('4.1', '4.2', '4.3', '4.4', '4.5',
+                 '4.6', '4.7', '4.8', '4.9')
+
 
 def _now():
     return dt.datetime.now(dt.timezone.utc)
@@ -214,6 +231,131 @@ def collect_angles(text):
     return out
 
 
+# ── §0.1「一页底片」一致性 ─────────────────────────────────────
+
+def cn_to_int(text):
+    """中文数字 → int（支持 一…十、十一…十九、二十…二十九）。
+
+    ⚠ 「十二」是 **12** 不是 22 —— 十位为 1 时不写「一」。
+    """
+    if not text:
+        return None
+    if text.isdigit():
+        return int(text)
+    if '十' in text:
+        head, _, tail = text.partition('十')
+        tens = CN_DIGITS.get(head, 1) if head else 1
+        ones = CN_DIGITS.get(tail, 0) if tail else 0
+        return tens * 10 + ones
+    if len(text) == 1:
+        return CN_DIGITS.get(text)
+    return None
+
+
+def slice_between(text, start_pat, end_pat):
+    """取两个标题之间的正文（找不到起点 ⇒ None）。"""
+    m = re.search(start_pat, text, re.M)
+    if not m:
+        return None
+    start = m.start()
+    m2 = re.search(end_pat, text[start:], re.M)
+    end = start + (m2.start() if m2 else len(text) - start)
+    return text[start:end]
+
+
+def collect_section5_angles(text):
+    """§5.x 小节 → 它服务的 §4.y 角度（**标题里写明的**）。
+
+    ⚠ 判据必须锚定**标题**（声明处），不是正文里的提及 ——
+    推广规则第二十四版：「第一处匹配」在多份文档里永远是最危险的锚点。
+    §5.1–§5.13 的标题里没有 §4.y ⇒ 归属为 `None`（它们不属于任何单一角度）。
+    """
+    out = {}
+    for m in SECTION5_RE.finditer(text):
+        number, title = m.group(1), m.group(2)
+        refs = ANGLE_REF_RE.findall(title)
+        out[number] = ('4.' + refs[0]) if refs else None
+    return out
+
+
+def audit_sheet(text, probe_count):
+    """§0.1「一页底片」的三项对账。
+
+    ① **探针数声明** == 仓里实物探针数
+       （只扫「当前口径区」＝ §0.1 / §7 / §10 ——
+       **§5.x 是过程记录**，当年写「10 个探针」是对的，不算漂移）
+    ② **九个角度都在**（底片少了角度 = 有人没读那一页就下了结论）
+    ③ **每个角度行都能追到属于它的 §5.x 小节**
+       （**角度串味**检查：§4.5 的行不能引用 §5.27 —— 那是 §4.9 的读数）
+    """
+    out = {'probe_count_claims': [], 'rows': [], 'missing_angles': [],
+           'trace_mismatches': [], 'rows_without_trace': [],
+           'sections_scanned': [], 'verdict': 'UNKNOWN', 'detail': ''}
+    sheet = slice_between(text, SHEET_HEADING_RE.pattern, r'^##\s')
+    if sheet is None:
+        out['verdict'] = 'NO_SHEET'
+        out['detail'] = '方案里**没有 §0.1 一页底片**'
+        return out
+
+    current = [('§0.1', sheet)]
+    for label, s, e in (('§7', r'^##\s+7\.', r'^##\s+8\.'),
+                        ('§10', r'^##\s+10\.', r'^##\s+11\.')):
+        body = slice_between(text, s, e)
+        if body:
+            current.append((label, body))
+    for label, body in current:
+        out['sections_scanned'].append(label)
+        for m in PROBE_COUNT_RE.finditer(body):
+            claimed = cn_to_int(m.group(1))
+            if claimed is None:
+                continue
+            out['probe_count_claims'].append({
+                'section': label, 'claimed': claimed, 'actual': probe_count,
+                'matches': claimed == probe_count, 'text': m.group(0)})
+
+    sec5 = collect_section5_angles(text)
+    rows = []
+    for m in SHEET_ROW_RE.finditer(sheet):
+        angle = '4.' + m.group(1)
+        line = m.group(2)
+        refs = sorted(set(SECTION5_REF_RE.findall(line)))
+        traced, mismatched = [], []
+        for ref in refs:
+            owner = sec5.get(ref)
+            if owner is None:
+                continue          # §5.x 不归属任何角度 ⇒ 不参与串味判定
+            traced.append(ref)
+            if owner != angle:
+                mismatched.append({'ref': ref, 'owner': owner})
+        rows.append({'angle': angle, 'refs': refs, 'traced': traced,
+                     'mismatched': mismatched})
+    out['rows'] = rows
+    sheet_angles = {r['angle'] for r in rows}
+    out['missing_angles'] = [a for a in SHEET_ANGLES if a not in sheet_angles]
+    out['trace_mismatches'] = [
+        dict({'angle': r['angle']}, **mm) for r in rows for mm in r['mismatched']]
+    out['rows_without_trace'] = [r['angle'] for r in rows if not r['traced']]
+
+    bad_counts = [c for c in out['probe_count_claims'] if not c['matches']]
+    if bad_counts or out['missing_angles'] or out['trace_mismatches'] \
+            or out['rows_without_trace']:
+        out['verdict'] = 'DRIFTED'
+        parts = []
+        if bad_counts:
+            parts.append('%d 处探针数声明对不上' % len(bad_counts))
+        if out['missing_angles']:
+            parts.append('缺 %s' % '、'.join(out['missing_angles']))
+        if out['trace_mismatches']:
+            parts.append('%d 处角度串味' % len(out['trace_mismatches']))
+        if out['rows_without_trace']:
+            parts.append('%d 行追不到出处' % len(out['rows_without_trace']))
+        out['detail'] = '；'.join(parts)
+    else:
+        out['verdict'] = 'CONSISTENT'
+        out['detail'] = ('九角度齐备 · 每行都追得到自己的 §5.x · '
+                         '探针数 %d 对得上' % probe_count)
+    return out
+
 def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC):
     out = {
         'generated_at': _now().isoformat(timespec='seconds'),
@@ -330,6 +472,10 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC):
         out['plan_probes_not_registered'] = [
             p for p in plan_probes if p in registered_names]
 
+    # ── ⑥ §0.1「一页底片」一致性（这一页是人唯一会整页读的） ──
+    if plan_text is not None:
+        out['sheet'] = audit_sheet(plan_text, len(probes))
+
     # ── 汇总 ──
     # 「当前口径」= 该探针在登记处声明的**最大**项数
     # （历史小节可能声明过更小的值 —— 那是过程记录，不是当前基线）
@@ -355,6 +501,8 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC):
     probes_without_test = [p['probe'] for p in out['probe_inventory']
                            if not p.get('test_exists')]
     out['probes_without_test'] = probes_without_test
+    sheet = out.get('sheet') or {}
+    sheet_bad = bool(sheet.get('verdict') == 'DRIFTED')
     out['summary'] = {
         'probes_in_repo': len(out['probe_inventory']),
         'references_checked': len(out['references']),
@@ -368,10 +516,17 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC):
         'exit_code_claims_mismatched': len(exit_mismatch),
         'angles_total': len(out['angles']),
         'angles_without_probe': angles_without,
+        'sheet_verdict': sheet.get('verdict'),
+        'sheet_probe_count_mismatched': len(
+            [c for c in sheet.get('probe_count_claims', [])
+             if not c['matches']]),
+        'sheet_missing_angles': len(sheet.get('missing_angles', [])),
+        'sheet_trace_mismatched': len(sheet.get('trace_mismatches', [])),
+        'sheet_rows_without_trace': len(sheet.get('rows_without_trace', [])),
         'drifted': bool(out['missing_references'] or out['unregistered_probes']
                         or overstated or exit_mismatch
                         or out['current_claim_mismatches']
-                        or probes_without_test),
+                        or probes_without_test or sheet_bad),
     }
     return out
 
@@ -413,6 +568,23 @@ def render(data):
         tags = '  '.join(f'{k}×{v}' for k, v in a['evidence_tags'].items() if v)
         lines.append(f"    {flag} §{a['angle']} {a['name'][:24]}"
                      f"  探针={a['probes'] or '（无）'}  {tags}")
+    sheet = data.get('sheet') or {}
+    lines.append(f"  §0.1 一页底片: **{sheet.get('verdict')}** —— "
+                 f"{sheet.get('detail')}")
+    lines.append(f"    探针数声明: {len(sheet.get('probe_count_claims') or [])} 条"
+                 f"（扫 {'、'.join(sheet.get('sections_scanned') or [])}）"
+                 f" → 对不上 {s['sheet_probe_count_mismatched']} 条")
+    for c in sheet.get('probe_count_claims') or []:
+        if not c['matches']:
+            lines.append(f"    ✗ {c['section']}: 声明 {c['claimed']} 个探针"
+                         f" / 实际 {c['actual']} 个（{c['text']}）")
+    for a in sheet.get('missing_angles') or []:
+        lines.append(f"    ✗ §{a} 在底片里**没有这一行**")
+    for m in sheet.get('trace_mismatches') or []:
+        lines.append(f"    ✗ §{m['angle']} 的行引用了 §{m['ref']}"
+                     f"（那是 §{m['owner']} 的读数）—— **角度串味**")
+    for a in sheet.get('rows_without_trace') or []:
+        lines.append(f"    ✗ §{a} 的行**追不到属于自己的 §5.x 出处**")
     lines.append(f"  判定: {'**有漂移**' if s['drifted'] else '✓ 无漂移'}")
     return "\n".join(lines)
 

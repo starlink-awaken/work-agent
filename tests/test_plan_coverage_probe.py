@@ -289,5 +289,229 @@ class GateTests(Fixture):
         self.assertIn('angles', data)
 
 
+class SheetConsistencyTests(Fixture):
+    """§0.1「一页底片」的一致性（§5.29）。
+
+    ⚠ **这一页是人唯一会整页读的** —— 它落后了没人会发现。
+    三条判据：① 探针数声明 == 实物 ② 九角度齐备
+    ③ 每行都能追到**属于它自己**的 §5.x（角度串味检查）。
+    """
+
+    # —— 夹具：造一份带 §0.1 底片的方案文档 ——
+
+    # §5.x → 它服务的 §4.y（**照抄方案里的真实标题归属** ——
+    # 夹具必须反映真实结构，否则测的是「假结构」）
+    REAL_S5 = {
+        '5.13': None, '5.14': '4.5', '5.15': '4.1', '5.16': '4.4',
+        '5.17': '4.8', '5.18': '4.8', '5.19': '4.1', '5.20': '4.3',
+        '5.21': '4.8', '5.22': '4.2', '5.23': '4.6', '5.24': '4.3',
+        '5.25': '4.8', '5.26': '4.7', '5.27': '4.9', '5.28': '4.5',
+    }
+    # 每个角度的「主读数」小节
+    ANGLE_PRIMARY = {
+        '4.1': '5.15', '4.2': '5.22', '4.3': '5.20', '4.4': '5.16',
+        '4.5': '5.28', '4.6': '5.23', '4.7': '5.26', '4.8': '5.25',
+        '4.9': '5.27',
+    }
+
+    def _sheet_rows(self, overrides=None):
+        rows = {}
+        for ang, sec in self.ANGLE_PRIMARY.items():
+            rows[ang] = '**§%s** —— 读数' % sec
+        if overrides:
+            for k, v in overrides.items():
+                if v is None:
+                    rows.pop(k, None)
+                else:
+                    rows[k] = v
+        return rows
+
+    def _sec5_titles(self):
+        titles = {}
+        for key, owner in self.REAL_S5.items():
+            if owner is None:
+                titles[key] = '不归属任何角度的读数'
+            else:
+                titles[key] = '§%s 的读数：标题' % owner
+        return titles
+
+    def make_sheet_plan(self, rows=None, sec5_titles=None, current_extra='',
+                        probe_claims=None):
+        rows = self._sheet_rows() if rows is None else rows
+        titles = self._sec5_titles() if sec5_titles is None else sec5_titles
+        probe_claims = ([1] if probe_claims is None else probe_claims)
+
+        out = ['### 0.1 一页底片：九个角度\n\n',
+               '> 数字全部来自**%s 个只读探针**。\n\n' % '、'.join(
+                   str(c) for c in probe_claims),
+               '| 角度 | 读数 | 判定 |\n|---|---|---|\n']
+        for ang in sorted(rows):
+            out.append('| **§%s** | %s | 判定 |\n' % (ang, rows[ang]))
+        out.append('\n## 1. 诊断\n\n正文\n\n')
+
+        out.append('## 4. 九个角度\n\n')
+        for i in range(1, 10):
+            out.append('### 4.%d 角度%d\n- `scripts/x_probe.py`\n\n' % (i, i))
+        out.append('## 5. 三个波次\n\n')
+        out.append('### 5.1 不归属任何角度的读数\n这里提过 **10 个探针**，'
+                   '但它是**过程记录**，不该被当成现状核对。\n\n')
+        for key in sorted(titles, key=lambda s: float(s.split('.')[1])):
+            out.append('### %s %s\n正文\n\n' % (key, titles[key]))
+        out.append('## 7. 度量\n\n| 指标 | 现在 |\n|---|---|\n')
+        out.append('| 探针数 | %d 个探针 |\n' % len(probe_claims))
+        out.append(current_extra)
+        out.append('\n## 8. 不做什么\n\n正文\n')
+        self.write('docs/2026-10-22-GLOBAL-ITERATION-PLAN.md', ''.join(out))
+
+    def sheet(self):
+        return self.audit()['sheet']
+
+    # —— ① 判据本身 ——
+
+    def test_cn_to_int(self):
+        self.assertEqual(PROBE.cn_to_int('十'), 10)
+        self.assertEqual(PROBE.cn_to_int('十一'), 11)
+        self.assertEqual(PROBE.cn_to_int('十二'), 12)
+        self.assertEqual(PROBE.cn_to_int('二十'), 20)
+        self.assertEqual(PROBE.cn_to_int('二十二'), 22)
+        self.assertEqual(PROBE.cn_to_int('9'), 9)
+        self.assertIsNone(PROBE.cn_to_int('零'))
+
+    def test_section5_angles_come_from_the_title(self):
+        """归属必须锚定**标题**（声明处），不是正文里的提及。"""
+        text = ('### 5.28 §4.5 的第二个读数：标题\n'
+                '正文里提到 §4.9 与 §4.7，但标题才是声明处。\n')
+        out = PROBE.collect_section5_angles(text)
+        self.assertEqual(out['5.28'], '4.5')
+
+    def test_section5_without_angle_has_no_owner(self):
+        out = PROBE.collect_section5_angles('### 5.1 W0-2 的订正\n正文\n')
+        self.assertIsNone(out['5.1'])
+
+    # —— ② 整体判定 ——
+
+    def test_consistent_sheet_is_consistent(self):
+        self.make_probe('x_probe')
+        self.make_sheet_plan()
+        out = self.sheet()
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+        self.assertEqual(out['missing_angles'], [])
+        self.assertEqual(out['trace_mismatches'], [])
+        self.assertEqual(out['rows_without_trace'], [])
+
+    def test_missing_sheet_is_reported(self):
+        self.make_probe('x_probe')
+        self.make_plan()
+        out = self.sheet()
+        self.assertEqual(out['verdict'], 'NO_SHEET')
+
+    def test_probe_count_mismatch_is_reported(self):
+        self.make_probe('x_probe')
+        self.make_sheet_plan(probe_claims=[10])
+        out = self.sheet()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        bad = [c for c in out['probe_count_claims'] if not c['matches']]
+        self.assertTrue(bad)
+        self.assertEqual(bad[0]['claimed'], 10)
+        self.assertEqual(bad[0]['actual'], 1)
+
+    def test_chinese_numeral_probe_count_is_understood(self):
+        """「十个只读探针」必须被读成 10 —— 不能因为是中文就漏掉。"""
+        self.make_probe('x_probe')
+        self.write('docs/2026-10-22-GLOBAL-ITERATION-PLAN.md',
+                   '### 0.1 底片\n\n> 来自**十个只读探针**。\n\n'
+                   '## 1. 诊断\n\n正文\n')
+        out = self.sheet()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(out['probe_count_claims'][0]['claimed'], 10)
+
+    def test_historical_section5_count_is_not_drift(self):
+        """⚠ **§5.x 是过程记录** —— 当年写「10 个探针」是对的，**不许**报漂移。"""
+        self.make_probe('x_probe')
+        self.make_sheet_plan()
+        out = self.sheet()
+        bad = [c for c in out['probe_count_claims'] if not c['matches']]
+        self.assertEqual(bad, [])
+
+    def test_stale_count_in_section7_is_caught(self):
+        """**§7 也是「当前口径区」** —— 它的过期声明同样要被抓。"""
+        self.make_probe('x_probe')
+        self.make_sheet_plan(current_extra='\n| 另一个指标 | 3 个探针 |\n')
+        out = self.sheet()
+        bad = [c for c in out['probe_count_claims'] if not c['matches']]
+        self.assertTrue(bad)
+        self.assertIn('§7', [c['section'] for c in bad])
+
+    def test_missing_angle_is_reported(self):
+        self.make_probe('x_probe')
+        rows = self._sheet_rows()
+        rows.pop('4.7')
+        self.make_sheet_plan(rows=rows)
+        out = self.sheet()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(out['missing_angles'], ['4.7'])
+
+    def test_angle_trace_mismatch_is_reported(self):
+        """**角度串味**：§4.5 的行引用了 §5.27（那是 §4.9 的读数）。"""
+        self.make_probe('x_probe')
+        rows = self._sheet_rows({'4.5': '**§5.27** —— 读数'})
+        self.make_sheet_plan(rows=rows)
+        out = self.sheet()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(len(out['trace_mismatches']), 1)
+        self.assertEqual(out['trace_mismatches'][0]['angle'], '4.5')
+        self.assertEqual(out['trace_mismatches'][0]['ref'], '5.27')
+        self.assertEqual(out['trace_mismatches'][0]['owner'], '4.9')
+
+    def test_row_without_trace_is_reported(self):
+        """追不到出处的行 —— 底片里的话没有来源。"""
+        self.make_probe('x_probe')
+        rows = self._sheet_rows({'4.5': '没有引用任何 §5.x'})
+        self.make_sheet_plan(rows=rows)
+        out = self.sheet()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(out['rows_without_trace'], ['4.5'])
+
+    def test_ref_without_owner_does_not_count_as_mismatch(self):
+        """§5.13 这类**不归属任何角度**的小节，被行引用**不算串味**。"""
+        self.make_probe('x_probe')
+        rows = self._sheet_rows({'4.5': '**§5.13** 与 **§5.28** —— 读数'})
+        self.make_sheet_plan(rows=rows)
+        out = self.sheet()
+        self.assertEqual(out['trace_mismatches'], [])
+        self.assertNotIn('4.5', out['rows_without_trace'])
+
+    # —— ③ 接进门禁与渲染 ——
+
+    def test_sheet_drift_makes_the_gate_fail(self):
+        self.make_probe('x_probe')
+        self.make_sheet_plan(probe_claims=[99])
+        rc, _o, err = self.run_cli(['--fail-on-plan-drift'])
+        self.assertEqual(rc, 2)
+        self.assertIn('方案漂移', err)
+
+    def test_consistent_sheet_keeps_the_gate_green(self):
+        self.make_probe('x_probe')
+        self.make_sheet_plan()
+        rc, _o, _e = self.run_cli(['--fail-on-plan-drift'])
+        self.assertEqual(rc, 0)
+
+    def test_render_shows_the_sheet_line(self):
+        self.make_probe('x_probe')
+        self.make_sheet_plan()
+        _rc, out, _e = self.run_cli([])
+        self.assertIn('§0.1 一页底片', out)
+        self.assertIn('CONSISTENT', out)
+
+    def test_json_output_carries_the_sheet(self):
+        self.make_probe('x_probe')
+        self.make_sheet_plan()
+        _rc, out, _e = self.run_cli(['--json'])
+        data = json.loads(out)
+        self.assertIn('sheet', data)
+        self.assertEqual(data['sheet']['verdict'], 'CONSISTENT')
+        self.assertIn('sheet_verdict', data['summary'])
+
+
 if __name__ == '__main__':
     unittest.main()
