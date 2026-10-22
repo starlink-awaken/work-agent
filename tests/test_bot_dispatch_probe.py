@@ -725,5 +725,247 @@ class TestMeasureScript(Fixture):
         self.assertIsNotNone(out['error'])
 
 
+# ── 协议客户端（§5.28 · 推广规则第三十六/二十七版） ────────────────────
+
+class TestProtocolClient(Fixture):
+    """「派工端代码在不在」—— **必须区分「扫了没有」与「没有」**。"""
+
+    def _ws(self):
+        ws = self.repo / 'ws'
+        ws.mkdir(parents=True, exist_ok=True)
+        return ws
+
+    def test_client_found_when_code_mentions_protocol(self):
+        ws = self._ws()
+        (ws / 'projects' / 'app').mkdir(parents=True)
+        (ws / 'projects' / 'app' / 'client.py').write_text(
+            'PROTO = "lb-task/0.1"\nURL = "http://x:8080/jobs"\n')
+        out = PROBE.find_protocol_client(str(ws))
+        self.assertEqual(out['verdict'], 'CLIENT_EXISTS')
+        self.assertEqual(len(out['hits']), 1)
+        self.assertGreaterEqual(out['scanned_files'], 1)
+
+    def test_no_client_when_scanned_but_absent(self):
+        ws = self._ws()
+        (ws / 'projects').mkdir(parents=True)
+        (ws / 'projects' / 'other.py').write_text('x = 1\n')
+        out = PROBE.find_protocol_client(str(ws))
+        self.assertEqual(out['verdict'], 'NO_CLIENT')
+        self.assertEqual(out['hits'], [])
+        self.assertGreaterEqual(out['scanned_files'], 1)
+
+    def test_unknown_when_workspace_has_no_code_dirs(self):
+        """**推广规则第二十七版**：「没扫到东西」**不是**「没有客户端」。
+
+        workspace 不存在（CI 上就是这样）⇒ 必须报 `UNKNOWN`，
+        报 `NO_CLIENT` 就是一个**假 0**。
+        """
+        out = PROBE.find_protocol_client(str(self.repo / 'nowhere'))
+        self.assertEqual(out['verdict'], 'UNKNOWN')
+        self.assertNotEqual(out['verdict'], 'NO_CLIENT')
+        self.assertEqual(out['scanned_files'], 0)
+        # **必须说清「为什么」不可判** —— 「一个目录都没读到」与
+        # 「目录读到了但零个代码文件」是两回事。
+        self.assertIn('一个代码目录都没有', out['detail'])
+
+    def test_unknown_when_dirs_exist_but_zero_code_files(self):
+        """目录在、但一个代码文件都没有 ⇒ 同样**不可判**。"""
+        ws = self._ws()
+        (ws / 'projects').mkdir(parents=True)
+        (ws / 'projects' / 'README.md').write_text('# lb-task 协议说明\n')
+        out = PROBE.find_protocol_client(str(ws))
+        self.assertEqual(out['verdict'], 'UNKNOWN')
+        self.assertEqual(out['scanned_files'], 0)
+        self.assertIn('零个代码文件', out['detail'])
+
+    def test_markdown_is_not_a_client(self):
+        """**协议文档存在 ≠ 客户端实现存在** —— `.md` 不算客户端。"""
+        ws = self._ws()
+        (ws / 'projects').mkdir(parents=True)
+        (ws / 'projects' / 'TASK-PROTOCOL.md').write_text('# lb-task/0.1 协议\n')
+        (ws / 'projects' / 'x.py').write_text('y = 2\n')
+        out = PROBE.find_protocol_client(str(ws))
+        self.assertEqual(out['verdict'], 'NO_CLIENT')
+        self.assertEqual(out['hits'], [])
+        self.assertEqual(out['scanned_files'], 1)
+
+    def test_mesh_dispatcher_is_not_the_lb_task_client(self):
+        """**推广规则第三十六版**：`dispatcher.py` 找到了 ≠ 派工端可用。
+
+        compute_mesh 的 dispatcher **根本不是** lb-task 的客户端 ——
+        两者不是同一个协议。
+        """
+        ws = self._ws()
+        d = ws / 'projects' / 'aetherforge' / 'packages' / 'mesh' / 'src' \
+            / 'compute_mesh' / 'worker'
+        d.mkdir(parents=True)
+        (d / 'dispatcher.py').write_text(
+            'class ProviderDispatcher:\n    protocol = "compute_mesh"\n')
+        self.assertTrue(PROBE.find_dispatcher_code(str(ws)))
+        out = PROBE.find_protocol_client(str(ws))
+        self.assertEqual(out['verdict'], 'NO_CLIENT')
+        self.assertEqual(out['hits'], [])
+
+    def test_node_modules_is_skipped(self):
+        ws = self._ws()
+        nm = ws / 'projects' / 'app' / 'node_modules' / 'pkg'
+        nm.mkdir(parents=True)
+        (nm / 'client.js').write_text('const p = "lb-task";\n')
+        (ws / 'projects' / 'app').mkdir(parents=True, exist_ok=True)
+        (ws / 'projects' / 'app' / 'main.py').write_text('z = 3\n')
+        out = PROBE.find_protocol_client(str(ws))
+        self.assertEqual(out['scanned_files'], 1)
+        self.assertEqual(out['hits'], [])
+        self.assertEqual(out['verdict'], 'NO_CLIENT')
+
+
+# ── 身份（token）覆盖 ─────────────────────────────────────────────────
+
+class TestTokenCoverage(Fixture):
+    """「派工端要的 token 在不在」—— **读不到 ≠ 没有**。
+
+    ⚠ **只数文件名与存在性**，**绝不读内容**。
+    """
+
+    def _secrets(self, *names):
+        d = self.repo / '.secrets'
+        d.mkdir(parents=True, exist_ok=True)
+        for n in names:
+            (d / n).write_text('SECRET-VALUE-%s\n' % n)
+        return d
+
+    def _jobs_with_tokens(self, *names):
+        body = '#!/bin/bash\n'
+        for n in names:
+            body += ('T=$(cut -d= -f2 "$BASE/.secrets/%s")\n' % n)
+        self.write_jobs(body)
+
+    def test_paired_when_required_tokens_present(self):
+        self._jobs_with_tokens('worker-token-101', 'worker-token-102')
+        self._secrets('worker-token-101', 'worker-token-102')
+        out = PROBE.audit_token_coverage(str(self.repo))
+        self.assertEqual(out['verdict'], 'PAIRED')
+        self.assertEqual(out['required'],
+                         ['worker-token-101', 'worker-token-102'])
+        self.assertEqual(out['missing'], [])
+
+    def test_missing_token_is_reported(self):
+        self._jobs_with_tokens('worker-token-101', 'worker-token-102')
+        self._secrets('worker-token-101')
+        out = PROBE.audit_token_coverage(str(self.repo))
+        self.assertEqual(out['verdict'], 'MISSING')
+        self.assertEqual(out['missing'], ['worker-token-102'])
+
+    def test_unknown_when_secrets_dir_missing(self):
+        """**`.secrets/` 读不到 ⇒ 不可判** —— 报 `PAIRED` 是假绿。"""
+        self._jobs_with_tokens('worker-token-101')
+        out = PROBE.audit_token_coverage(str(self.repo))
+        self.assertEqual(out['verdict'], 'UNKNOWN')
+        self.assertNotEqual(out['verdict'], 'PAIRED')
+        self.assertFalse(out['secrets_readable'])
+
+    def test_unknown_when_dispatch_script_missing(self):
+        """派工端脚本读不到 ⇒ 不知道它要哪些 token ⇒ **不可判**。"""
+        self._secrets('worker-token-101')
+        (self.repo / JOBS).unlink()
+        out = PROBE.audit_token_coverage(str(self.repo))
+        self.assertEqual(out['verdict'], 'UNKNOWN')
+        self.assertFalse(out['dispatch_script_readable'])
+
+    def test_no_token_required_is_not_paired(self):
+        """脚本里一个 token 都不提 ⇒ 形态已变 ⇒ **不是**「token 都齐」。"""
+        self._secrets('worker-token-101')
+        out = PROBE.audit_token_coverage(str(self.repo))
+        self.assertEqual(out['verdict'], 'NO_TOKEN_REQUIRED')
+        self.assertEqual(out['required'], [])
+
+    def test_pve_token_is_not_a_worker_token(self):
+        """`pve-token` 是别的凭据 —— 混进来会把缺口算错。"""
+        self._jobs_with_tokens('worker-token-101')
+        self._secrets('worker-token-101', 'pve-token')
+        out = PROBE.audit_token_coverage(str(self.repo))
+        self.assertEqual(out['token_files'], ['worker-token-101'])
+        self.assertEqual(out['verdict'], 'PAIRED')
+
+    def test_fleet_token_gap_counts_fleet_size(self):
+        self._jobs_with_tokens('worker-token-101', 'worker-token-102')
+        self._secrets('worker-token-101', 'worker-token-102')
+        out = PROBE.audit_token_coverage(str(self.repo), fleet_size=5)
+        self.assertEqual(out['fleet_token_gap'], 3)
+
+    def test_fleet_token_gap_counts_existing_tokens_not_required(self):
+        """缺口按**已有的 token 个数**算 —— 不是按派工端**用掉的**个数。
+
+        否则「多备了 1 个 token」会被算成「缺口更大」。
+        """
+        self._jobs_with_tokens('worker-token-101', 'worker-token-102')
+        self._secrets('worker-token-101', 'worker-token-102',
+                      'worker-token-201')
+        out = PROBE.audit_token_coverage(str(self.repo), fleet_size=5)
+        self.assertEqual(out['fleet_token_gap'], 2)
+
+    def test_token_content_is_never_exposed(self):
+        """**探针输出绝不出现密钥明文** —— 只数文件名与存在性。"""
+        self._jobs_with_tokens('worker-token-101')
+        self._secrets('worker-token-101')
+        out = PROBE.audit_token_coverage(str(self.repo))
+        blob = json.dumps(out, ensure_ascii=False)
+        self.assertNotIn('SECRET-VALUE', blob)
+        self.assertNotIn('SECRET', blob)
+
+    def test_required_is_derived_from_source(self):
+        """「要哪些 token」**从派工端源码推导** —— 不写死。"""
+        self._jobs_with_tokens('worker-token-201')
+        self._secrets('worker-token-201')
+        out = PROBE.audit_token_coverage(str(self.repo))
+        self.assertEqual(out['required'], ['worker-token-201'])
+        self.assertEqual(out['verdict'], 'PAIRED')
+
+
+# ── 新增两段的渲染 ────────────────────────────────────────────────────
+
+class TestRenderNewSections(Fixture):
+    def test_render_shows_client_and_token_lines(self):
+        data = self.audit(mode='offline')
+        text = PROBE.render(data)
+        self.assertIn('客户端', text)
+        self.assertIn('身份(token)', text)
+
+    def test_render_reports_fleet_token_gap(self):
+        self.write_jobs('#!/bin/bash\n'
+                        'T=$(cut -d= -f2 "$BASE/.secrets/worker-token-101")\n')
+        d = self.repo / '.secrets'
+        d.mkdir(parents=True, exist_ok=True)
+        (d / 'worker-token-101').write_text('x\n')
+        data = self.audit(mode='offline')
+        self.assertEqual(data['summary']['fleet_token_gap'], 4)
+        self.assertIn('缺口', PROBE.render(data))
+
+    def test_summary_protocol_client_is_tri_state(self):
+        """不可判时 `protocol_client_exists` 必须是 **None**，不是 False。"""
+        data = self.audit(mode='offline')
+        self.assertIsNone(data['summary']['protocol_client_exists'])
+
+    def test_summary_token_coverage_is_tri_state(self):
+        data = self.audit(mode='offline')
+        self.assertIn(data['summary']['token_coverage'],
+                      ('UNKNOWN', 'NO_TOKEN_REQUIRED'))
+
+    def test_render_does_not_claim_client_when_undecided(self):
+        """不可判时**不许**渲染成「✓ 有客户端」—— 那是假绿。"""
+        data = self.audit(mode='offline')
+        text = PROBE.render(data)
+        self.assertNotIn('✓ 讲', text)
+        self.assertIn('不可判', text)
+
+    def test_audit_exposes_protocol_client_and_token_coverage(self):
+        """两段必须**真的**挂在输出上 —— 挂了空壳等于没挂。"""
+        data = self.audit(mode='offline')
+        self.assertIn('verdict', data['protocol_client'])
+        self.assertIn('scanned_files', data['protocol_client'])
+        self.assertIn('verdict', data['token_coverage'])
+        self.assertIn('required', data['token_coverage'])
+
+
 if __name__ == '__main__':
     unittest.main()

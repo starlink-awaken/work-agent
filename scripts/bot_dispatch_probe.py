@@ -259,6 +259,125 @@ def find_dispatcher_code(workspace):
     return sorted(hits)
 
 
+def find_protocol_client(workspace, protocol='lb-task'):
+    """**从源码推导**：有没有代码**讲这个协议**（当派工端用）。
+
+    ⚠ **推广规则第二十六版（2026-10-23）**：`find_dispatcher_code` 找到的是
+    **compute_mesh** 的 dispatcher —— 而 bot 池只讲 **lb-task/0.1**。
+    ⇒ **「找到了派工器代码」不等于「派工端可用」**：两者**根本不是同一个协议**。
+
+    ⚠ 只扫**代码**（`.py/.sh/.js/.ts`）—— **协议文档存在 ≠ 客户端实现存在**。
+
+    ⚠ **推广规则第二十七版（2026-10-23）**：「一个都没扫到」有两种完全不同的
+    含义 —— ① 扫过了，代码里确实没有（**真的 0**）② **根本没扫到东西**
+    （workspace 不存在／没有代码目录，CI 上就是这样）⇒ 后者必须报 `UNKNOWN`
+    （**不可判**），**不能**报 `NO_CLIENT` —— 那会是一个**假 0**。
+    """
+    hits = []
+    scanned = 0
+    roots_read = []
+    skip = ('node_modules', '.venv', 'venv', '__pycache__', 'site-packages',
+            '.git', 'dist', 'build')
+    for base in ('projects', 'packages', 'bin', 'scripts'):
+        root = os.path.join(workspace, base)
+        if not os.path.isdir(root):
+            continue
+        roots_read.append(base)
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = [d for d in dirnames if d not in skip]
+            for fn in filenames:
+                if not fn.endswith(('.py', '.sh', '.js', '.ts')):
+                    continue
+                full = os.path.join(dirpath, fn)
+                scanned += 1
+                try:
+                    with open(full, 'r', encoding='utf-8', errors='replace') as fh:
+                        body = fh.read()
+                except (OSError, IOError):
+                    continue
+                if protocol in body:
+                    hits.append(os.path.relpath(full, workspace))
+    if not roots_read:
+        verdict = 'UNKNOWN'
+        detail = ('workspace 下**一个代码目录都没有**（%s）⇒ **不可判**'
+                  '（没扫到 ≠ 没有客户端）' % workspace)
+    elif scanned == 0:
+        verdict = 'UNKNOWN'
+        detail = ('扫了 %s 个目录但**零个代码文件** ⇒ **不可判**'
+                  '（没扫到 ≠ 没有客户端）' % len(roots_read))
+    elif hits:
+        verdict = 'CLIENT_EXISTS'
+        detail = '有 %s 个文件讲这个协议' % len(hits)
+    else:
+        verdict = 'NO_CLIENT'
+        detail = ('扫了 %s 个代码文件，**零个**讲 `%s`'
+                  % (scanned, protocol))
+    return {'hits': sorted(hits), 'scanned_files': scanned,
+            'protocol': protocol,
+            'roots_read': roots_read,
+            'detail': detail,
+            'verdict': verdict}
+
+
+def audit_token_coverage(root, fleet_size=None, secrets_rel='.secrets'):
+    """**身份**段：派工端要用的 token，`.secrets/` 里有没有。
+
+    ⚠ **只数文件名与存在性**，**绝不读 token 内容、绝不打印**。
+    ⚠ 只算 **worker** token —— `pve-token` 之类是别的凭据，混进来会把缺口算错。
+
+    ⚠ **推广规则第二十七版（2026-10-23）**：「读不到」必须与「真的是 0」分开：
+    - 派工端脚本**读不到** ⇒ 不知道它要哪些 token ⇒ `UNKNOWN`（**不可判**），
+      **不能**报 `PAIRED`（那会把「没读到」算成「配齐了」）；
+    - 脚本**读到了但一个 token 都不提** ⇒ `NO_TOKEN_REQUIRED`
+      （这是脚本改了形态，**不是**「token 都齐」）。
+    """
+    out = {'secrets_dir': secrets_rel, 'secrets_readable': False,
+           'dispatch_script_readable': False,
+           'token_files': [], 'required': [], 'missing': [],
+           'fleet_size': fleet_size, 'fleet_token_gap': None,
+           'verdict': 'UNKNOWN', 'detail': ''}
+    secrets = os.path.join(root, secrets_rel)
+    if os.path.isdir(secrets):
+        out['secrets_readable'] = True
+        try:
+            names = sorted(os.listdir(secrets))
+        except OSError:
+            names = []
+        out['token_files'] = [n for n in names
+                              if n.lower().startswith('worker-token')]
+    required = []
+    text = _read(os.path.join(root, 'scripts', 'daily_jobs.sh'))
+    if text is not None:
+        out['dispatch_script_readable'] = True
+        for match in re.finditer(r'worker-token-([A-Za-z0-9_.-]+)', text):
+            filename = 'worker-token-%s' % match.group(1)
+            if filename not in required:
+                required.append(filename)
+    out['required'] = required
+    out['missing'] = [name for name in required
+                      if name not in out['token_files']]
+    if not out['dispatch_script_readable']:
+        out['verdict'] = 'UNKNOWN'
+        out['detail'] = ('派工端脚本读不到 ⇒ **不可判**'
+                         '（读不到 ≠ 没有 token）')
+    elif not out['secrets_readable']:
+        out['verdict'] = 'UNKNOWN'
+        out['detail'] = '`.secrets/` 读不到 ⇒ **不可判**（读不到 ≠ 没有 token）'
+    elif not required:
+        out['verdict'] = 'NO_TOKEN_REQUIRED'
+        out['detail'] = '派工端脚本里**一个 token 都不提** ⇒ 形态已变，**不可判**'
+    elif out['missing']:
+        out['verdict'] = 'MISSING'
+        out['detail'] = '派工端要 %s 个 worker token，缺 %s' % (
+            len(required), ' · '.join(out['missing']))
+    else:
+        out['verdict'] = 'PAIRED'
+        out['detail'] = '派工端要的 %s 个 worker token 都在' % len(required)
+    if fleet_size is not None and out['secrets_readable']:
+        out['fleet_token_gap'] = max(0, fleet_size - len(out['token_files']))
+    return out
+
+
 def classify_declared_state(evidence):
     """把一句「装机状态声明」归成三档。
 
@@ -677,6 +796,8 @@ def audit(root, mode='offline', ssh_alias=None, workspace=DEFAULT_WORKSPACE,
     else:
         verdict = 'OK'
 
+    protocol_client = find_protocol_client(workspace)
+    token_coverage = audit_token_coverage(root, len(pool['bots']))
     out = {
         'generated_at': _now(),
         'root': root,
@@ -689,6 +810,8 @@ def audit(root, mode='offline', ssh_alias=None, workspace=DEFAULT_WORKSPACE,
         'dispatch_targets': targets,
         'bot_target_names': bot_target_names,
         'dispatcher_code': find_dispatcher_code(workspace),
+        'protocol_client': protocol_client,
+        'token_coverage': token_coverage,
         'declared_inventory': inventory,
         'measured': measured.get('measured'),
         'measured_host': measured.get('host'),
@@ -723,6 +846,13 @@ def audit(root, mode='offline', ssh_alias=None, workspace=DEFAULT_WORKSPACE,
             'worker_down': bool(refused or unreachable or unhealthy),
             'identity_mismatch_flag': bool(identity_bad),
             'dispatch_unwired': unwired,
+            'protocol_client_exists': (
+                True if protocol_client.get('verdict') == 'CLIENT_EXISTS'
+                else (False if protocol_client.get('verdict') == 'NO_CLIENT'
+                      else None)),
+            'protocol_client_scanned': protocol_client.get('scanned_files'),
+            'token_coverage': token_coverage.get('verdict'),
+            'fleet_token_gap': token_coverage.get('fleet_token_gap'),
             'verdict': verdict,
         },
     }
@@ -743,6 +873,31 @@ def render(data):
     if data['bot_target_names']:
         lines.append('    目标名: ' + ', '.join(data['bot_target_names']))
     lines.append(f"  派工器代码: {data['dispatcher_code'] or '**没找到**'}")
+    pc = data.get('protocol_client') or {}
+    if pc.get('verdict') == 'NO_CLIENT':
+        lines.append('    ⚠ **找不到讲 `%s` 的客户端代码**'
+                     '（扫了 %s 个代码文件）'
+                     % (pc.get('protocol'), pc.get('scanned_files')))
+        if data.get('dispatcher_code'):
+            lines.append('    ⚠ 上面那个 `dispatcher.py` 讲的是 **compute_mesh**，'
+                         '**与 bot 池的 `%s` 不是同一个协议**'
+                         % pc.get('protocol'))
+    elif pc.get('verdict') == 'CLIENT_EXISTS':
+        lines.append('    ✓ 讲 `%s` 的客户端代码: %s'
+                     % (pc.get('protocol'),
+                        ' · '.join(os.path.basename(h)
+                                  for h in (pc.get('hits') or [])[:3])))
+    else:
+        lines.append('    ⚠ 客户端代码 **不可判** —— %s'
+                     % (pc.get('detail') or pc.get('verdict')))
+    tc = data.get('token_coverage') or {}
+    lines.append('  身份(token): **%s** —— %s' % (tc.get('verdict'),
+                                                     tc.get('detail')))
+    if tc.get('fleet_token_gap') is not None:
+        lines.append('    ⚠ 舰队 %s 台，worker token 只有 %s 个 ⇒ 缺口 %s'
+                     % (tc.get('fleet_size'),
+                        len(tc.get('token_files') or []),
+                        tc.get('fleet_token_gap')))
     lines.append(f"  第二份注册表: {data['asset_links'].get('source')}"
                  f" → {s['asset_entries']} 条指向该池，"
                  f"连线强度 **{s['asset_link']}**")

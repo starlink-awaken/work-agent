@@ -779,6 +779,56 @@
   > 合同测试 **38 项**、变异 **16/16 全被抓住**）。
   > **在你点头前，Agent 不改 crontab、不改生成器、不碰 `~/Workspace` 仓。**
 
+- [ ] **32. 派工链：派工端**其实早就在跑**，缺的是 **bot 的目标与身份**；而且**全工作区没有一个 `lb-task` 客户端**（2026-10-23 实测发现，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.28）
+  > **实测结论 `[已验证]`**（`python3 scripts/bot_dispatch_probe.py --mode fleet --ssh mbp` 只读）：
+  >
+  > **① §4.5 的标题「协议已部署，缺的只是派工端」已不准确 —— 派工端早就在跑。**
+  > 现役派工端是 **`scripts/daily_jobs.sh`**（已入 `origin/main`，commit `7c25b54`），
+  > 跑在 MBP 的 launchd `com.localbrain.daily-jobs.plist` 上：
+  > `curl -X POST "$1/jobs" -H "X-Token: $2"`，payload `{"cmd":"python3",…,"data_class":"public"}`，
+  > v0 同步执行、**只有 `succeeded` 才算通过**、失败 `exit 1`（不再静默）。
+  > ⚠ 它缺的只是 **① 目标**（**写死常量** `W101=.11` / `W102=.12`，**两台 PVE VM，bot 0 个**）
+  > **与 ② bot 的身份**。
+  >
+  > **② 全工作区零个 `lb-task` 客户端。** 扫 `~/Workspace` 下 `projects/ packages/ bin/ scripts/`
+  > 的 `.py/.sh/.js/.ts`：**9,999 个代码文件，零个讲 `lb-task`**。
+  > 找到的 `dispatcher.py` 讲的是 **compute_mesh provider**，**且无 daemon 在跑** ——
+  > **与 `lb-task` 不是同一个协议** ⇒ **「找到了派工器代码」≠「派工端可用」**。
+  > ⇒ ⚠ **照 §4.5 原文改（让 OMO Broker 去发）会撞「不新建 dispatcher」边界**
+  > ⇒ **正解：派工端保持现役形态，由 Broker **投递**任务给它**，不是 Broker 直接发协议。**
+  >
+  > **③ 身份：派工端要的都配齐了，但 bot 一台都没有。**
+  > `.secrets/` 只有 **2 个** worker token（`worker-token-101/102`），
+  > 派工端要的**正是这 2 个** ⇒ 判定 **`PAIRED`**（**不是**缺 token 导致的失败）。
+  > 但**舰队 5 台 ⇒ 缺口 3**，且**那 2 个是 VM 的、不是 bot 的**。
+  > （探针**只数文件名与存在性，绝不读 token 内容**。）
+  >
+  > **④ `data_class` 边界**：协议层**拒收** `unit-restricted` / `home-private`
+  > ⇒ **bot 池实际只能接 `public`**（及合规 `internal`）
+  > ⇒ **「知识策展链的重活放 bot 池」只在资料为 public 时成立**（这不是配错，是守第 2 条不变量）。
+  >
+  > **⑤ 接 bot 进派工目标清单的真实前置有 5 个**（不是「加一个目标」那么便宜）：
+  >
+  > | # | 前置 | 性质 |
+  > |---|---|---|
+  > | 1 | 造 5 个 bot token ＋ 与 bot 上 `/opt/lb-worker/app.py` 配对 | 要 **SSH 进 bot**（通道断，见 #22） |
+  > | 2 | bot-05 登录通道 ＋ **bot-02/03/04 空载 73–75 °C 物理处置** | **派工前必须先处置**（需你批准） |
+  > | 3 | `data_class` 边界（bot 只能接 `public`） | 设计如此，不是缺陷 |
+  > | 4 | 目标/token 是**写死常量** ⇒ 加 bot 是**改代码**不是改配置 | 要动 `daily_jobs.sh` |
+  > | 5 | 派工端必须落在 **MBP** | mini 到 `192.168.77.0/24` 全失败（结构性约束） |
+  >
+  > **需要你拍板的事**：
+  > 1. **bot 池接不接进派工目标清单？**（与 #22 合并决策）
+  > 2. **`data_class` 的口径要不要写进方案？** —— 建议写明「**bot 池 = public 专用**」，
+  >    免得以后把单位域资料排给它、然后被协议层拒收、还以为 worker 坏了。
+  > 3. **目标清单要不要从写死常量改成配置？**（改 `daily_jobs.sh` 读一份 targets 文件）
+  >    —— 这会动现役派工脚本，**建议先不动**，等真的接 bot 时一起改。
+  >
+  > **Agent 可立刻做、零授权**：这两段读数已做成**可复跑**
+  > （探针**扩展**而非新建：合同测试 **71 → 94 项**、变异 **22 → 41/41 全被抓住**，
+  > **未新增任何门禁/退出码**）。
+  > **在你点头前，Agent 不造 token、不改 `daily_jobs.sh`、不动 bot、不碰物理处置。**
+
 ## 🟢 家庭侧盘点（2026-10-20 已由 Agent 只读完成，见 `reports/HOME-INVENTORY-20261020.md`）
 
 - [x] **5. M4 mini** → ✅ **M4 Pro / 24GB / macOS 27.0**，**已在运行** magpie + cockpit-mcp + aetherforge 网关 + ollama(4 模型) + omlx-embed。**不是空机器**（原记录「未盘点未部署」有误）。⚠️ swap 已用 6.8G/8G
