@@ -185,6 +185,16 @@
 本仓已配置 `.github/workflows/project-check.yml`，在 PR 与指定分支 push 时运行离线检查；不以离线检查替代现场验收：
 
 - 先运行 `python3 scripts/project_check.py`（计划、资料、候选代码与 shell 语法检查）；新增运行能力按任务的负向、超时与恢复验收执行，记录未跑项。
+- **本地镜像 CI 的完整命令**（CI 跑的就是这两条，交 PR 前本地跑一遍可省一轮往返）：
+  `python3 scripts/project_check.py` ＋ `python3 -B -m unittest discover -s tests -p "test_*.py"`
+  （`-B` 必带；`discover -s tests -t .` 在本仓会报 `Start directory is not importable`）
+- **CI 的 run 长时间不出现时不要干等**（2026-10-23 实测）：本仓的 Actions 会出现
+  「`push` 事件不产生 run、PR 的 `head.sha` 不更新」的卡死状态 ——
+  判据是 `gh api repos/<owner>/<repo>/actions/runs?branch=<branch>` 里**查不到该 commit 的 run**
+  （不是 `queued`，是**根本没有**）。
+  此时**换一个新分支名重新开 PR**（`git push origin <sha>:refs/heads/<新分支>` → `gh pr create`），
+  `pull_request` 事件会正常触发并出 run；旧的 PR 直接 close。
+  ⚠ 别把「PR 的 `head.sha` 还停在旧 commit」当成推送失败 —— 用 `git ls-remote` 核对远端分支真实指向。
 - **解释器版本**：CI 的 `Project checks` 用 Python 3.13 跑 `tests/test_studio_native_benchmark.py`；该套件依赖 `asyncio.timeout`（3.11+），在 macOS 默认的 `/usr/bin/python3`（3.9.6）下会**整体跳过并给出原因**，不产生失败结论。其余套件 3.9 可跑；要覆盖该套件请用 `python3.13 -B -m unittest discover -s tests -p test_studio_native_benchmark.py`。`ops/studio/` 的脚本在 3.9 与 3.11+ 均可运行。
 
 - 改 shell 脚本先过语法检查：`bash -n scripts/<name>.sh`（本机未装 shellcheck，装了可加 `shellcheck scripts/*.sh`）
