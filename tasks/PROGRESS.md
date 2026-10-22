@@ -603,3 +603,357 @@ B2/B3 同源，已在 `db/models.py` 引入 `now_utc()` 统一时间戳来源（
 - **node-exporter 批量部署 `[已验证语法]`（候选，未跑）**：ssh 别名 um870/bot-01..05 已核对存在，无需改动。
 - 未跑项：所有部署/切换类脚本均未在任何节点执行（红线待批）；温度采集未接入引擎、schema 未入 live DB；
   PBS/UFW/NFS/telemetry 的现场验收全部未做。`project_check` 全绿（61 候选、DAG、shell 语法）。
+
+## 🔐 记忆体系密钥暴露面（2026-10-21 21:37 → 2026-10-22 08:05）
+
+### 一、2026-10-21 21:37–22:10：扫描器落地 + 实际脱敏（上一会话末段）
+
+- **工具**：`scripts/memory_secret_scan.py`（两档密钥闸）＋ `tests/test_memory_secret_scan.py`（11 例）＋
+  `.github/workflows/project-check.yml` 新增一步契约测试。判据取自 `local-ops/bin/secret-scan`，
+  **不调用被验对象（funes）自己的 ruleset** —— 判据不得与被验对象共享失效模式。
+- **发现（当场）**：① 21 处 Tier1 全部集中在本会话自身的 compaction 快照
+  （`snapshots/g000000000003--ctx_*.jsonl`，即自污染）；② mavis 运行态 SQLite
+  `~/.minimax/v2/sqlite/runtime-state.sqlite` 存 **11 把已登记密钥明文**（127 处命中，
+  分布在 `local_runtime_message_rows.data_json` 90 处 + `local_runtime_background_tasks.record_json` 37 处）。
+- **处置 `[已验证]`**：备份 → `~/.local/state/minimax-secret-backup-20261021-220818/`；
+  快照用既有 `funes-redact-file` 打码 **39 处**（已登记指纹 21 处）；
+  新写 `~/local-ops/bin/redact-sqlite-secrets` 做 SQLite 等长脱敏（+ JSON 完整性保险），
+  脱敏 **127 处**（已登记指纹 44 处），耗时 15.3s，**复检残留 0**，`pragma quick_check = ok`。
+- **遗留（当次未收尾）**：会话在验证后直接结束，**没有最终交付说明**；处置结论未落本台账。
+
+### 二、2026-10-22 复核：mcode 自身活体面已清零，但「原文副本」成了最大一层
+
+以 `memory_secret_scan.py` 自身判据复扫（只读，未改任何现场）：
+
+| 面 | 文件 | 体积 | Tier1 | Tier2 |
+|---|---|---|---|---|
+| 活体 `~/.minimax/v2/sessions` | 191 | 38.9 MB | **0** | **0** |
+| 活体 `~/.minimax/v2/sqlite` | 6 | 162.1 MB | **0** | 6 |
+| `~/.local/state` 全量 | 23,766 | **9.64 GB** | **873** | **4,583** |
+| └ `secret-sanitize-backup-20261021-210650` | 11 | 5.54 GB | **769** | 4,346 |
+| └ `funes-stale-quarantine-20261021` | 2 | 2.96 GB | 14 | 29 |
+| └ `minimax-secret-backup-20261021-220818` | 4 | 95 MB | 65 | 101 |
+| └ 其余 43 个文件 | 43 | 约 0.15 GB | 25 | 107 |
+
+> ⚠️ **上表只覆盖 mcode 自身的两个面**。`agent-sessions` / `agent-configs` 两个聚合面此前**从未真正扫过**
+> （见本节三的第三个静默零），所以「活体面已清零」**不适用于 agent 会话与配置面** —— 详见本节三。
+
+- **备份区之外的具体命中文件（Tier1=25，`[已验证]`）**：
+  `omostation/backups/20260812T115000+0800/{zcode-config.json(7), codex-config.toml(4),
+  claude-provider-settings.json(1), claude-3p-desktop-config.json(2)}`、
+  `omostation/backups/20260813T080745+0800/claude-3p-desktop-config.json(2)`、
+  `omostation/backups/20260812T154500+0800-claude-3p-cockpit/claude_desktop_config.json(2)`、
+  `omlxc/client-integration-20260814T0728+0800/opencode-v1.json(3)`、
+  `hermes-env-backup-20261007/{scribe,exec,chair,audit}.env(各1)`。
+  另 `~/.local/state/zsh/history` 有 Tier2 1 处。
+- **命中按密钥分布**：zhipu 系 4 个指纹（zhipu-leak-01/02/03 + zhipu）合计 **613 处 / 70%**，
+  其余为 kimi-code 40、minimax 27、opencode-go 28、scnet 15、search-firecrawl 14、github-gh 13、
+  search-brave 13、openrouter 13、kiwivm-bwg2/3 20、search-tavily 10、siliconflow 7、zhipu-0 4、
+  deepseek 56（**已轮换**，扫描器单独标出）。
+- **指纹归属**：密钥登记表现行 35 / 已轮换 1；`minimax-secret-backup` 命中的 11 个指纹中
+  **10 个属现行有效密钥**（zhipu-leak-01/02/03、zhipu、scnet、github-gh、
+  search-brave/tavily/firecrawl、kiwivm-bwg2），仅 `deepseek` 已轮换。
+- **结论**：**问题不在 mcode 的活体面，在副本**。备份/隔离区的唯一用途是回滚，而回滚恰好是把明文带回来的动作；
+  且它们**不在扫描面清单内**，所以「Tier1 零命中」给出的是假保证。
+- **本轮只读未做**：未删除任何备份、未轮换任何密钥、未推送任何分支。
+
+### 三、本轮修复（2026-10-22 08:05 → 08:40，只改本仓代码与文档）
+
+**四个静默零**（都是「看起来干净、实际没扫」或「闸门根本没在判定」）：
+
+| # | 静默零 | 症状 | 修法 |
+|---|---|---|---|
+| ① | 文本模式扫二进制 | `.lance` / `.sqlite` 假阴性 | 上一会话已修为按字节扫 |
+| ② | 面路径指向**单文件** | `os.walk` 对文件产出为空 → `files=0` / 零命中 | 改为文件路径直接扫 |
+| ③ | 面路径是**逗号聚合** | `os.path.exists(整串)` 恒为 False → **整个面被跳过** | 存在性改为逐根判断 |
+| ④ | 登记表依赖 **PyYAML** | `import yaml` 失败 → `load_known` 静默返回 `{}` → 全部降级 Tier2 → **Tier1 闸门结构上永不可能阻断** | 内置最小 YAML 解析器兜底；读空即退出码 2 |
+
+- **③ 是最严重的**：`agent-sessions`（21 个根：`.claude/projects` / `.codex` / `.kiro/sessions` / `.grok/sessions` /
+  `.copilot/session-state` / `.factory/sessions` …）与 `agent-configs` **一次都没真正跑过** ——
+  而它们正是 agent 会话语料的所在面。上一会话「活体面已清零」只对 mcode 自身的两个面成立。
+- **④ 只在本机不暴露**：PyYAML 装在 user site-packages（`~/Library/Python/3.15/...`），
+  CI 机器、`/usr/bin/python3`、别的账号都没有 → 闸门会静默退化成「永远放行」还打印「✅ Tier1 零命中」。
+- **本次改动**：
+  ① 补两个面 —— `mavis-runtime-db`（`~/.minimax/v2/sqlite`，快面，实跑 5.3s / Tier1=0）
+     与 `local-state`（`~/.local/state`，**非快面**，9.64GB / 23,766 文件 / 340s）。
+  ② 修 ②③④ 三个静默零（代码位置见 `scripts/memory_secret_scan.py` 的 `scan_surface` / `load_known` / `main`）。
+  ③ 面清单移除已不存在的 `~/.droid` 根（新测试当场抓到）。
+  ④ 契约测试 11 → **19 例**（新增 8 例：新面在册、`local-state` 不进快面、单文件面被扫、
+     聚合面被扫、聚合面各根存在、内置解析器读数、内置解析器与 PyYAML 一致、空登记表退出码 2）。
+  ⑤ 测试改用**自带检测器 mock**，不再依赖本机 `~/local-ops/bin/secret-scan` ——
+     上一会话加进 CI 的那一步本来跑上去必然是「缺少检测器」退出码 2（CI 机器没有它）。
+- **校正后的真实读数（只读复扫）**：
+
+| 面 | 文件 | 体积 | Tier1 | Tier2 |
+|---|---|---|---|---|
+| `mavis-sessions` | 191 | 38.9 MB | 0 | 0 |
+| `mavis-runtime-db` | 6 | 162.1 MB | 0 | 6→42（自污染，见下注） |
+| **`agent-sessions`** | 241,570 | **38.1 GB** | **995** | **13,576** |
+| `agent-configs`（相对上一面的差集） | 36,955 | 1.78 GB | **65** | 373 |
+| `local-state` | 23,766 | 9.64 GB | **873** | 4,583 |
+
+  **全机 Tier1 合计约 1,933 处** —— 活的 agent 会话与配置面（1,060 处）比备份副本（873 处）还多。
+  `agent-configs` 差集里的 65 处含**活体配置**：`~/.factory/settings.json`(5)、`~/.reasonix/.env`(1)、
+  `~/.reasonix/config.json`(1)、`~/.copilot/settings.json.bak-…`(8)、`~/.factory/snapshots`(14)、`~/.reasonix/projects`(6) 等。
+
+  **`agent-sessions` 按根拆分（Tier1 / Tier2）** —— 处置粒度用：
+
+  | 根 | 文件 | Tier1 | Tier2 |
+  |---|---|---|---|
+  | `~/.gemini` | 79,280 | **343** | 1,911 |
+  | `~/.claude/projects` | 779 | **184** | 85 |
+  | `~/.copilot/session-state` | 46,116 | **156** | 2,178 |
+  | `~/.grok/sessions` | 4,613 | 68 | 626 |
+  | `~/.hermes/sessions` | 476 | 65 | 0 |
+  | `~/.factory/sessions` | 385 | 57 | 10 |
+  | `~/.codebuddy` | 27,591 | 49 | 3,578 |
+  | `~/.openclaw` | 1,027 | 32 | 199 |
+  | `~/.kimi-code/sessions` | 2,967 | 20 | 530 |
+  | `~/.codex` | 44,877 | 9 | 4,294 |
+  | `~/.reasonix/sessions` | 441 | 6 | 11 |
+  | `~/.zcode` | 7,702 | 4 | 77 |
+  | `~/.pi` | 92 | 2 | 5 |
+  | `~/.kimi/sessions` · `~/.cline` · `~/.prime` · `~/.qoder` | 10,965 | **0** | 72 |
+  | **合计** | 241,570 | **995** | 13,576 |
+
+  > 注：`mavis-runtime-db` 的 Tier2 会随本会话自身 transcript 增长（会话里出现密钥形态字面量即被记 Tier2），
+  > **Tier1 结论不受影响**。因此 **`--strict` 不适用于会话面** —— Tier2 必须人工分诊，不能自动阻断。
+
+- **文档订正**：`docs/MEMORY-INVENTORY.md` §7 原称「密钥暴露面处置记录：`tasks/PROGRESS.md` 2026-10-21 段」，
+  当时该段**并不存在**（仅本段补上）；测试数由 11 改为 19；新增 §8 记录副本层与活体面校正。
+  `.omo/STATE.md` 与 `docs/START_HERE.md` 同步。
+- **验证**：`python3 scripts/project_check.py` → `PROJECT_CHECK_PASSED`；全量单测 149 项全过
+  （原 131 + 新 19）；本机与**模拟 CI 环境**（HOME 无 `~/local-ops`、无 PyYAML）各跑一遍 19 项，均通过；
+  `mavis-runtime-db` 与 `local-state` 实跑回归；待入库内容用本扫描器自查 Tier1=0 / Tier2=0；
+  内置解析器与 PyYAML 对真实注册表读数**完全一致**（36 指纹）。
+- **未做**：备份处置方式待用户拍板（删 / 移出本机 / 先轮换现行密钥）；密钥轮换需在各自厂商后台操作，
+  非本机可完成；分支未 push、PR 未开（按 `docs/GITHUB-MAINTENANCE.md` 须用户当次授权）。
+## 2026-10-22 15:20 · 第二层出网阻断：MBP 临时 NAT 硬绑 en10（只读核验，未改任何配置）
+
+承接 10-21 的核验。**发现 §2.2 只报了第一层阻断（PVE 防火墙），实际有两层。**
+
+### 事实
+
+```
+$ cat /etc/pf.anchors/mbp-nat
+nat on en10 from 192.168.77.0/24 to any -> (en10)
+```
+
+入口匹配 `en10`、出口也译到 `en10`，**规则硬绑接口名**。macOS 对 USB/Thunderbolt 网卡会重新编号，
+对不上名字即**静默失效**（pf 不报错、规则还在、流量却不再被 NAT）。
+
+- 2026-10-22 15:13 `ifconfig en10` → **接口不存在**；同一物理网卡现为 `en11`
+  （USB 10/100/1G/2.5G LAN，MAC `00:e0:4c:68:03:77`），**APIPA `169.254.121.6`**，未拿到单位网地址
+- 系统日志 2026-10-22 01:48–01:58 仍有 `interface: en10` 活跃流量 → 当时 NAT 正常
+- 每日闭环：08:00 时 `102-browser-check` succeeded（VM102 靠 MBP NAT 出了网）；
+  15:13 后 VM102 也返回 HTTP 000
+- `101.fw` mtime 仍 `2026-10-21 00:20:17`，**内容一字未改**；`en8` 实验网口始终在位
+
+### 推论
+
+**每日闭环成功率不是稳定健康信号** —— 随 MBP 物理位置与网卡编号漂移。
+今日「1/3 成功」= 08:00 时 MBP 尚在单位；换网后 NAT 规则失配，VM102 也一起断。
+
+| 层 | 位置 | 影响 | 何时存在 |
+|---|---|---|---|
+| 第 1 层 | PVE `101.fw` `policy_out: DROP` | 只影响 VM101 | 24/7，未修 |
+| 第 2 层 | MBP `pf nat` 绑 `en10` | **101+102 全部** | 仅当 MBP 在单位且网卡未重新编号 |
+
+**WISP 独立出口的价值因此更高一层**：切换后 VM 直指 `192.168.77.1`，不经 MBP 转发，
+**第 2 层整层消失**，也不会再有「网卡重新编号 → NAT 静默失效」。
+
+### 16:00 复测：接口角色定案 + 两条 15:13 结论被订正
+
+新增只读诊断脚本 `scripts/mbp-nat-anchor.sh` 后，拿到两个此前没有的事实。
+
+**接口角色（`networksetup -listallhardwareports`，跨接口重编号稳定）**
+
+| 接口 | 硬件端口 | 地址 | 角色 |
+|---|---|---|---|
+| `en8` | USB 10/100 LAN | `192.168.77.2` | **实验网口** |
+| `en11` | USB 10/100/1G/2.5G LAN | `192.168.17.248` | **单位办公网口**，且是**默认路由出口**（网关 `192.168.17.254`） |
+| `en0` | Wi-Fi | `192.168.44.114` | 次级默认路由（`192.168.40.254`） |
+
+**原 `en10` 就是现在 `en11` 那块卡** —— 脚本按硬件端口反查确认（`USB 10/100/1G/2.5G LAN` → `en11`）。
+后台日志佐证：`en10` 最后出现于 2026-10-22 15:21，同一块卡随后以 `en11` 出现且「has no specific unit」。
+
+**订正 1（事实）**：15:13 记的「`en11` 在 APIPA `169.254.121.6`、未拿到单位网地址」**已过期**。
+16:00 实测 `en11` 已取得单位网地址 `192.168.17.248`，且**是 MBP 当前默认路由**。
+→ 含义：MBP 此刻**在单位网路上**，其全部出向流量（不只是 NAT 转发）都经单位办公网。
+这与 `08-DECISIONS-AND-RISKS.md` K01（MBP 双网口合规性未获单位确认）叠加，属**已知的待确认项**，非本次新问题。
+
+**订正 2（推论）**：既然 `en10/en11` 是**单位办公网侧**、`en8` 才是实验网侧，
+那么 `nat on en10 from 192.168.77.0/24 to any -> (en10)` 的实际效果是
+**把实验网经单位办公网出网** —— 正是交接包红线里「个人实验网 ↔ 单位业务网跨域转发」那条。
+**因此「修好这条 NAT」= 恢复一条跨域通路，属红线动作，须单独批准；本轮不主动修。**
+正解仍是 WISP 切换后整层撤除。
+
+### 本轮新增交付物
+
+- `scripts/mbp-nat-anchor.sh` —— **只读**诊断脚本：查规则绑定接口是否还存在、当前出口接口、
+  实验网口、硬件端口映射，并打印候选规则与手动修复命令。**脚本永不自行修改系统**，退出码 1 = 静默失效已发生。
+  实测输出：`FAIL 接口 en10 不存在` + `原 en10 那块卡现在的接口名 = en11`。
+- `docs/MBP-NAT-ANCHOR.md` —— 完整变更单（目标 / 执行路径 / 影响 / 命令 / 备份 / 回滚 / 验证），
+  含「只修 NAT ≠ 修好」的提醒（VM101 的第 1 层阻断仍独立存在）。
+- `docs/UOS-ACCESS-CHECKLIST.md` —— UOS 只读盘点清单（可拷到那台机器本机跑）+ 15 项回填模板
+  + 三种场景后续路径 + 三条红线。**零授权交付物。**
+
+### 登记
+
+- `docs/WISP-CUTOVER.md` 新增 **§2.2**（含实测表与两层对照）+ **§2.3**（接口角色定案与红线提示）
+  + §5 风险表补一行
+- `tasks/USER-ACTIONS.md` #14 补注第二层与「成功率非稳定信号」
+- `tasks/USER-ACTIONS.md` 新增 **#15 单位 UOS 接入意向**（需本人回答三问）
+- `reports/PROJECT-STATUS-20261021-1600.md` 追加 **§10**（第二层阻断 + UOS 边界 + 16:00 复测订正），
+  报告正文改动后**重新登记 REVIEWED SHA**（`scripts/reports_catalog.py`）——
+  否则审阅范围会静默失效，这正是新增的 `tests/test_reports_registry.py` 要防的事
+
+### 零现场动作
+
+未改 pf、未改 PVE、未改网卡配置、未重启服务、未发通知。
+`ssh -n` 免密 sudo 不可用，`pfctl -s nat` 未能直接读取，规则内容取自 `/etc/pf.anchors/mbp-nat` 文件本体。
+新增脚本 `mbp-nat-anchor.sh` 全程只读：**未写 anchor、未 reload pf、未改任何系统配置**。
+
+### 16:10–16:15 探活假阴性 + bot-05 非预期掉线
+
+**假阴性（已修）**：16:0x 首次跑 `wisp-preflight.sh` 得到 `VM 101 不在线` / `VM 102 不在线` /
+`101.fw 不存在`，一度看起来像整段实验网掉线。实际是 **MBP 上陈旧 ARP 缓存**：
+
+```
+$ ping -c1 192.168.77.10   → No route to host
+$ arp -d 192.168.77.10
+$ ping -c2 192.168.77.10   → 2 packets received, 0.0% packet loss
+$ nc -z 192.168.77.10 8006 → 开放
+$ nc -z 192.168.77.21 22   → 开放
+```
+
+修法（`scripts/wisp-preflight.sh` / `scripts/wisp-verify.sh`）：新增 `probe_host()`，
+ping 失败先 `arp -d` 再重试，两次都失败才判离线；`ssh_to()` 同样加一次「清 ARP 后重试」。
+**输出必须捕获后再打印**，否则两次尝试的结果会拼接（修前出现过 `HTTP 000000`）。
+验证：主动清空 `.10/.11/.12` 的 ARP 后重跑，两台 VM 均正确判 `PASS 在线`，输出恢复为单值 `HTTP 000`。
+
+**bot-05 真掉线**：`192.168.77.25` 的 ARP 为 `(incomplete)`、ICMP 100% 丢包、TCP:22 不通；
+bot-01~04（`.21`~`.24`）ICMP 与 SSH 全部正常 → 排除交换机/链路/网线层面。
+`~/.localbrain-bot-expected-offline` 为空名单 → 属**非预期掉线**，巡检 `bot-05-down` 告警成立。
+需现场确认（断电/移动/接线松动），已登记 `tasks/USER-ACTIONS.md` #16。
+
+**16:11 预检基线**（`bash scripts/wisp-preflight.sh`，`FAIL=2 WARN=7`）：
+
+| 项 | 结果 |
+|---|---|
+| 候选出口网关 | ❌ FAIL —— `.1` 与 `.254` 均不可达（随身 WiFi 未接线） |
+| 双 VM 在线 | ✅ PASS（清 ARP 后） |
+| 双 VM 网关 | ⚠️ 仍是 `gw=192.168.77.2`（MBP NAT），切换时需改 |
+| 双 VM 出网 | ⚠️ `HTTP 000` |
+| PVE `101.fw` | ❌ FAIL —— `policy_out=DROP`，OUT 规则 0 条 |
+| PVE `102.fw` / `cluster.fw` | ✅ `policy_out=ACCEPT` |
+| MBP 转发 | ⚠️ `net.inet.ip.forwarding=1`，切换后需撤 |
+| 备份 / 快照 | ✅ 48h 内 4 个新备份；还原演练标记 2026-10-17；`backup-staging` 可用 |
+
+> 两个 FAIL 与「随身 WiFi 到货后一次做完」的计划一致：网关项等接线，防火墙项等出口方案定稿后合并处理。
+
+**16:13 verify 基线**（`bash scripts/wisp-verify.sh`，`FAIL=8`）：全部为「尚未切换」的预期状态
+（双 VM 网关未改、出网 000、101 出向仍封、MBP 转发仍开、默认出口仍经 `en11` 单位网、巡检 exit 1、今日闭环 0/3）。
+
+**附带观察**：MBP `en8`（USB 10/100 LAN）`netstat -ib` 的 `ierrors` 累计约 343 万，
+3 秒采样无增长 → 是历史累计值而非当前链路故障；但量级偏大，切换日若持续增长需查线缆/供电。
+
+### 16:20–16:50 溯源定案：`101.fw` 那次改动的来源已查清
+
+起因：`tasks/USER-ACTIONS.md` #14 里挂着一条「**是不是你或另一条线在那个时间点做的？请确认**」。
+本轮用现场证据把它查实，**不再需要靠回忆**。
+
+#### 证据链（全部 `[已验证]`）
+
+| # | 证据源 | 读数 | 推出什么 |
+|---|---|---|---|
+| 1 | `101.fw` mtime | `2026-10-21 00:20:17` | 改动时刻 |
+| 2 | PVE `/var/log/auth.log` | 00:19:56–00:20:08，6 个 `Accepted publickey for root from 192.168.77.2`（端口 64648/64652/64654/64655/64689/64694） | 来自 **本 MBP**（实验网口），**公钥**认证 |
+| 3 | 密钥指纹 | `SHA256:xJJvohciNgadBRqo1akA0zewqPnH5h+6yUGg0Lu2UI0` = `~/.ssh/id_ed25519_um870` | 用的是**本仓自己的密钥** |
+| 4 | 会话形态 | 无 TTY、秒级断开（64648 当秒即断） | **一次性命令**，非交互式 shell |
+| 5 | PVE `/root/.bash_history` | mtime 停在 `Oct 20 09:47`，全文 26 行无防火墙命令 | 交互式 shell 没参与 → 与 #4 互相印证 |
+| 6 | PVE `pveproxy/access.log*`（含轮转 5 代） | 全时段**零条** `firewall` 相关 GET/PUT/POST | **不是经 Web UI / API 改的** |
+| 7 | 同期 pveproxy | 每 2 秒轮询 `cluster/tasks`、`cluster/resources`、`qemu/102/status/current`、`rrddata`、`network-get-interfaces`，来源同为 `192.168.77.2` | 当时**本机浏览器开着 PVE 控制台** |
+| 8 | 仓内 `scripts/security/harden-firewall.sh` | 是 **UFW**（bot/UM870）脚本，`ufw --force reset` 那套，不碰 `/etc/pve/firewall`；且 19:03 才入库（晚于事件 19 小时） | 排除 |
+| 9 | mcode 会话记录 | 存在 `ssh um870 'cat > /etc/pve/firewall/cluster.fw' <<'EOF'`；`cluster.fw` mtime = `Oct 21 16:39`，含 `[IPSET sandboxvms]` + `IN DROP` | **同一手法直接写 PVE 防火墙文件**，与 #2~#7 完全同源 |
+| 10 | mcode / Claude Code / Codex / Gemini / Copilot / Grok / Factory 会话面全检索 `101.fw` | 只命中 10-21 的调查文本，**无原始写入命令** | 具体是哪一次会话已不可追溯 —— **不编造更细的归因** |
+
+#### 定案
+
+**这是本机上的一条 agent 线，用本仓密钥，直接写 PVE 防火墙文件造成的 —— 不是用户的 Web UI 误操作，
+也不是任何脚本的批量配置。** 「三线互相影响」由此得到实证。
+
+**方案定性随之改变：`policy_out: DROP` 是误配，不是有意加固 → 方案 A（恢复默认）是正解。**
+既然它从未是一次有意的安全决策，恢复**已记录在案的 10-20 之前状态**比新造一份 OUT 白名单更保守
+（方案 B 的白名单不全时任务照样超时，`docs/WISP-CUTOVER.md` §2.1 已警告）。
+
+**但仍不能单独只改 `101.fw`（理由比原来更硬）：**
+单独去掉 `policy_out: DROP` → VM101 出向放开，但**第二层 NAT 仍断**（en10→en11），VM101 依旧无出口；
+而一旦有人临时修好 MBP NAT（"临时续命"路径），VM101 就会**经单位办公网出网** = 跨域红线。
+单独改会造出「出向已开、出口未通」的半开状态，且堵着的那层一旦被绕过就跨域了。
+**正确顺序：WISP 切换（网关直指 77.1）→ 定稿 101.fw → 最后撤 MBP NAT。**
+
+#### 本轮新增交付物（治本 + 明早可用）
+
+| 文件 | 作用 |
+|---|---|
+| `scripts/security/pve-fw-backup.sh` | 改任何 `.fw` 前先备份：把 `/etc/pve/firewall/*.fw` 复制到 `/root/fw-backups/<时间戳>/` + `MANIFEST.txt`（含时间、原因、sha256）。**只加副本，不动规则。** |
+| `scripts/new-vm.sh` | 写 `$VMID.fw` **之前**自动调用同款备份并写 MANIFEST —— 把「agent 直接写防火墙文件」这条路径补上回滚点 |
+| `AGENTS.md` | 新增规则：改 `/etc/pve/firewall/*.fw` **必须先备份 + 在 PROGRESS 登记原因**，agent 不得无备份直写（附本次事故为理由） |
+| `scripts/wisp-cutover.sh` | 明早的一次性执行包，**默认 dry-run**：快照 → 备份防火墙 → 定稿 101.fw（方案 A 默认 / B 用 `--keep-policy-out`）→ 改双 VM 网关 → 重启并验证 → 打印撤 NAT 的手动命令与回滚 |
+
+#### 实跑验证
+
+```
+$ bash scripts/security/pve-fw-backup.sh "首次验证备份助手"
+/root/fw-backups/20261022164605
+# 目录内容：101.fw 102.fw cluster.fw + MANIFEST.txt（含 sha256 三份）
+$ bash scripts/wisp-cutover.sh          # dry-run
+[FAIL] 新出口网关 192.168.77.1 不可达 —— 随身 WiFi 未接线
+[PASS] VM 101/102 在线、PVE SSH 可达
+# 其余 6 步全部只打印将要执行的动作，未做任何改动
+```
+
+**本轮唯一一次远端写操作**：在 PVE 上新建 `/root/fw-backups/20261022164605/`（纯新增备份副本，
+未改任何防火墙规则、未 reload、未重启任何服务）。
+
+#### bot-05 订正
+
+原判定「非预期掉线、需现场确认」**已订正**：16:38:30 复测 ICMP + SSH 三连全通，**已自行恢复**，
+引擎拿到真实采集值（cpu 1.27 / mem 3.38% / 磁盘 206G）。掉线窗口 **07:52:29（最后温度读数）→ 16:2x**。
+**排除过热**：最高 70°C，远低于 80/90 阈值。最可能是上午散热维护期间关机、维护后漏开机
+（`~/.localbrain-bot-expected-offline` 备注恰为「2026-10-22 散热维护已结束」）——**此为推断，非实证**，
+已登记 `tasks/USER-ACTIONS.md` #16，只剩「是有意还是意外」这一问。
+
+### 16:55 报告来源索引：在有原件的 mini 上刷新（闭环）
+
+改了报告正文 → SHA 变 → `scripts/reports_catalog.py --check` 在**有原件的机器**上必然失败，
+这是设计（`REVIEWED` 字典的变更会计入扫描结果）。本轮把这个缺口闭环了。
+
+**为什么必须去 mini**：本 MBP **没有**那 6 份原件（`home-agent-plan-v3.zip`、两份织星全量包 zip、
+人本专册 docx/pdf），`materials/` 也不在本机。`--refresh` 的护栏会正确拒绝：
+「已有来源缺失；不能在无原件副本上缩减权威索引」。原件集中在 mini。
+
+**做法（不碰 mini 的主工作树）**：在 mini 上 `cp -a` 一份临时副本 → 切到本分支 →
+`--refresh` → 只把两个生成文件取回 → 删副本。mini 的 `~/Project/work-agent` 保持在 `main`，
+未切分支、未改文件（除既有 `?? .serena/`）。
+
+**实测 `[已验证]`（mini 上）**：
+
+```
+refresh 前 --check → FAIL: 公开来源发生变更或未收录；请审议后--refresh
+$ python3 scripts/reports_catalog.py --refresh
+REFRESH: 公开来源10份；local快照131份；未知来源0份
+refresh 后 --check → PASS: 公开来源与导航一致；当前local数量131
+```
+
+**取回后校验**：索引中 `PROJECT-STATUS-20261021-1600.md` 的 `sha256` =
+`5475ff562c9f5217829675612ff5432962431a7673ab1460a20df6e44bdfda34`，
+与本机 `shasum -a 256` 实测**逐字一致**，`review_status` = `REVIEWED`，
+10 份来源、未知来源 0 份。
+
+**变更**：`reports/source-catalog.json`（observed_at → `2026-10-22T08:55:29Z`，
+local 证据 7 → 131 —— mini 上真实数量）与 `reports/CATALOG.md`（报告 scope 补上第二层阻断与 §11 溯源）。
+
+**本轮在 mini 上的写操作**：仅 `/tmp/wb-refresh` 临时副本内的两个生成文件，
+以及副本删除；**mini 主工作树零改动**。

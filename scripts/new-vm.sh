@@ -17,6 +17,11 @@ qm set $VMID --scsi0 vm-fast:0,import-from=$IMAGE,iothread=1,discard=on && \
 qm resize $VMID scsi0 ${DISK}G && \
 qm set $VMID --ide2 vm-fast:cloudinit --ciuser root --sshkeys $KEYFILE \
   --ipconfig0 ip=$IP/24,gw=192.168.77.2 --nameserver '223.5.5.5 119.29.29.29' && \
+FWTS=\$(date +%Y%m%d%H%M%S) && mkdir -p /root/fw-backups/\$FWTS && \
+  cp -a /etc/pve/firewall/. /root/fw-backups/\$FWTS/ && \
+  echo \"backup_at: \$(date -Is)\" > /root/fw-backups/\$FWTS/MANIFEST.txt && \
+  echo \"reason: new-vm.sh created VM $VMID\" >> /root/fw-backups/\$FWTS/MANIFEST.txt && \
+  sha256sum /etc/pve/firewall/*.fw >> /root/fw-backups/\$FWTS/MANIFEST.txt 2>/dev/null; \
 printf '[RULES]\nIN ACCEPT -source 192.168.77.0/24 -p tcp -dport 22\nIN ACCEPT -source 192.168.77.0/24 -p icmp\n' > /etc/pve/firewall/$VMID.fw && \
 qm set $VMID --net0 virtio=BC:24:11:00:00:$IPOCT,bridge=vmbr0,firewall=1 && \
 qm start $VMID && echo CREATED $VMID $NAME $IP"
