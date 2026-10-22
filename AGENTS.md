@@ -208,7 +208,8 @@
   - `--mode offline`（默认，**CI 跑这个**：GitHub runner 上没有 bot 网段，跑 fleet 是假红）/ `--mode fleet` ＋ `--ssh mbp` / `--probe-ssh`（追加只读 `/etc/machine-id`，**默认关**）
   - `--fail-on-registry-drift` 退出码 2（**声明自相矛盾**）／`--fail-on-worker-down` 退出码 7／`--fail-on-identity-mismatch` 退出码 8／`--fail-on-unwired-dispatch` 退出码 9
   - **矛盾判红、缺口不判红**：「逐机还没连线」是**已登记的缺口**（`config/assets.json` 自己写着「尚未确认」），进 `registry_gaps` 不进 `registry_drift`
-  - **登记**（可机检）：合同测试 **71 项** · 退出码 2 / 7 / 8 / 9
+  - ⚠ **第二层读数（§5.28）**：**协议客户端**（扫 `~/Workspace` 的 `.py/.sh/.js/.ts` 找讲 `lb-task` 的代码 —— **`.md` 不算客户端**；**「没扫到」报 `UNKNOWN` 不报 `NO_CLIENT`** ⇒ 不许假 0）＋ **身份（token）覆盖**（**只数 `.secrets/` 里的文件名与存在性，绝不读内容**；只算 `worker-token-*`；「要哪些 token」**从 `daily_jobs.sh` 源码推导**；三态 `PAIRED`/`MISSING`/`UNKNOWN` ＋ `NO_TOKEN_REQUIRED`）。⚠ **「找到了派工器代码」≠「派工端可用」**（`compute_mesh` 与 `lb-task` 不是同一个协议）
+  - **登记**（可机检）：合同测试 **94 项** · 退出码 2 / 7 / 8 / 9
 - 模型/网关层只读探针（**不写文件、不改配置、输出里只有 key 指纹没有明文**）：
   - `python3 scripts/model_gateway_probe.py` —— §4.1 模型角度的**第一个读数**：双网关清单（进程/端口/launchd/guard）、**key 指纹对账**、路由表（`~/.config/omlxc/config.toml` 的模型/落点/后端 ＋ **多落点模型**）、各推理端点的模型清单、**逐条落点存在性核对**
   - **key 只出指纹**（sha256 前 16 位 ＋ 长度），**绝不输出明文**；判据取**运行进程 env**，**不取 Keychain** —— Keychain 锁着时读不到（实测 MBP 就是这样），只看它会得出「MBP 没有 key」的**错误结论**

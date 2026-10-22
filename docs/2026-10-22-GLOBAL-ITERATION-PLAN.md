@@ -298,16 +298,41 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 6. **注册表补全**：补 5 台 bot、NAS 实读、y7000p（实测 SSH 正常但表中 `reachability: UNKNOWN` 且 `allowed_actions: []`）、刷新 TTL、把 `control/billing/backup` 归口。
 7. **每日闭环要绿**：`daily-jobs` exit 1、`FAILED_TASKS=2`（fx / weather failed）、monitor exit 1 —— 这是**你日常闭环当前是红的**的直接证据，W0-8 处理。
 
-### 4.5 集群（bot 池）：**协议已部署，缺的只是派工端**（v2 最重要的降本结论）
+### 4.5 集群（bot 池）：**协议已部署，派工端也在跑 —— 缺的是 bot 的目标与身份**（v2 最重要的降本结论 · **2026-10-23 订正**）
 
-- **对应读数**：`scripts/bot_dispatch_probe.py`（**§4.5 的第一个读数**，见 §5.14）—— 派工目标里**有没有 bot**、bot 的 `GET /metrics` 工单数、逐机 `worker_id` 身份、声明 vs 实测。
+- **对应读数**：`scripts/bot_dispatch_probe.py`（**§4.5 的第一个读数**，见 §5.14；
+  **第二个读数**，见 **§5.28**）—— 派工目标里**有没有 bot**、bot 的 `GET /metrics` 工单数、
+  逐机 `worker_id` 身份、声明 vs 实测；**§5.28 再加两段**：**协议客户端在不在**
+  （扫代码找 `lb-task` 客户端）＋ **身份（token）覆盖**（`.secrets/` 里有没有）。
+
+- ⚠ **【§5.28 订正】本节标题原为「协议已部署，缺的只是派工端」—— 已不准确**：
+  **派工端早就在跑**（`scripts/daily_jobs.sh`，MBP 上的 launchd
+  `com.localbrain.daily-jobs.plist`，已入 `origin/main` commit `7c25b54`）。
+  它缺的只是 **① 目标**（写死指向两台 PVE VM，**bot 0 个**）**与 ② bot 的身份**
+  （`.secrets/` 只有 2 个 worker token，**是 VM 的、不是 bot 的**；舰队 5 台 ⇒ **缺口 3**）。
+  ⚠ 同时订正收口动作：**不是「让 OMO Broker 去派工」**（那会撞「不新建 dispatcher」边界），
+  **是「给现役派工端补目标与身份」** —— 这是一个**配置问题**，不是架构问题。
 
 - **在被端已就绪** `[已验证]`：5 台 bot（`192.168.77.21–25`）**全部**跑 `/opt/lb-worker/app.py`，监听 `0.0.0.0:8080`，实现标注 "Extended lb-task/0.1 Implementation"：`POST /jobs` + `GET /jobs/<id>` + **`data_class` 硬拒（`unit-restricted`/`home-private`）**。VM101/102 跑标准 `/opt/worker/app.py`（`PROTOCOL = "lb-task/0.1"`，`LEDGER=/tmp/jobs.jsonl`，同样有 `data_class` 白名单拒收），两侧 `/health` 均 **200 `{"ok":true}`**。
 - **但从未接过工**：`/opt/lb-worker/` 下**只有 `app.py` 一个文件，无 `jobs.jsonl`、无 ledger** ⇒ 零历史任务记录。`scripts/daily_jobs.sh` 的目标只有 `W101=http://192.168.77.11:8080` 与 `W102=http://192.168.77.12:8080` —— **bot 从未被派过工**。
+  ⚠ **【§5.28 补充】** 实测 bot 的 `/metrics` 是 `rejected: 0` ⇒ **从未被 POST 过**
+  （不是「发了被拒」）；且 `/metrics` **顶层多一个 `worker_id` 字段**（协议文档漂移）。
 - **OMO Broker 在 MBP**：`omo.resident.service_runner --daemon`（PID 69648）管任务状态，**不是算力派工器**。`packages/mesh/.../worker/dispatcher.py` 代码存在，但 mini/Studio 上**无 mesh daemon 进程**。
-- **收口动作**：**不新建 dispatcher**（`AGENTS.md` 明令）。派工由 OMO Broker 发起，经 `lb-task/0.1` 下发。
+  ⚠ **【§5.28 补充】** 实测扫 `~/Workspace` 下 **9,999 个代码文件**，
+  **讲 `lb-task` 的客户端一个都没有** ⇒ **「找到了派工器代码」≠「派工端可用」**
+  （那个 `dispatcher.py` 讲的是 **compute_mesh**，与 `lb-task` **不是同一个协议**）。
+- **收口动作**：**不新建 dispatcher**（`AGENTS.md` 明令）。
+  ⚠ **【§5.28 订正】原写「派工由 OMO Broker 发起，经 `lb-task/0.1` 下发」——
+  与现役实现不符**（现役派工端是 `daily_jobs.sh`，**它用的就是 `lb-task/0.1`**，
+  只是它不经过 Broker）。**正确形态：派工端保持 `daily_jobs.sh`（或抽成配置），
+  由 OMO Broker **投递任务**给它**，而不是由 Broker 直接发 `lb-task`。**
+  - ⚠ **接 bot 进目标清单有 5 个真实前置**（见 §5.28 ⑥）：造 bot token ＋ 配对、
+    bot-05 登录通道 ＋ bot-02/03/04 物理散热、`data_class` 边界、
+    **目标是写死常量（加 bot 是改代码不是改配置）**、派工端必须落在 MBP。
   - ⚠ **派工端必须落在 MBP**：mini 直连 `192.168.77.0/24` **全失败**（ping 与 22 均不通），MBP 经 `en8` 全通。**这是结构性约束**，直接决定 Broker 与派工端的部署位置。
   - W1 里的用法：知识策展链的**重活**（解析/批处理/只读抽样）放 bot 池，**推理**放 Studio/Y7000P，**编排**在 mini 的 Broker，**派工**在 MBP。
+    ⚠ **【§5.28 补充】**「重活放 bot 池」**只在资料是 `public` 时成立** ——
+    协议层**拒收** `unit-restricted` / `home-private`（守第 2 条不变量）。
 - **附带风险**：bot-02/03/04 **空载仍 73–75 °C**（2026-10-22「散热维护已结束」但热问题未解）。派工前需先做物理处置决策（**需你批准**，本方案不擅自动）。
 
 ### 4.6 任务：两本账合流
@@ -2577,6 +2602,173 @@ ImportError: cannot import name 'UTC' from 'datetime'
 > 「3.10+ 才有的语法」）根本没机会跑** ⇒ **一整类失败被漏掉，而测试是绿的。**
 > ⇒ **各条判据必须「都跑一遍」，不能互为前置条件。**
 > （这个 bug 是被**变异测试**逼出来的：M09「compile 失败不判」一开始漏网。）
+>
+> ⇒ **推广规则的第二十五版**：**各条判据必须「都跑一遍」，不能互为前置条件 ——
+> 短路会漏掉一整类失败，而测试是绿的。**
+
+### 5.28 §4.5 的第二个读数：派工端**存在**，但**全工作区零个 `lb-task` 客户端**、**身份只配了 2/5** —— 而 §4.5 写的是「派工由 OMO Broker 发起」（2026-10-23）
+
+§5.14 给 §4.5 配了第一个读数（`bot_dispatch_probe.py`），它问的是
+「**bot 有没有接过工**」。这一波再往**上游**问一层：**派工端本身是什么、它还在不在**。
+
+#### 为什么必须再往上游问一层
+
+§4.5 的原文是：
+
+> **收口动作**：**不新建 dispatcher**（`AGENTS.md` 明令）。**派工由 OMO Broker 发起，
+> 经 `lb-task/0.1` 下发。**
+
+这句话有**两个断言**：① 派工**由 OMO Broker 发起**；② 经 `lb-task/0.1` **下发**。
+§5.14 的读数**一条都没碰** —— 它只证明了「bot 侧收不到工单」，
+而「工单是谁发的、发的协议是什么」**至今没有任何读数**。
+**一个「收不到」可以由十种原因造成，而收口动作取决于原因是哪一种。**
+
+#### ① 派工端**存在** —— 是个 shell 脚本，不是 dispatcher
+
+**实测**：`scripts/daily_jobs.sh`（work-agent 仓，**已入 `origin/main`**，commit `7c25b54`）
+**就是现役派工端**，跑在 MBP 的 launchd `com.localbrain.daily-jobs.plist` 上。
+
+| 环节 | 实测事实 |
+|---|---|
+| 提交 | `curl -s --max-time 180 -X POST "$1/jobs" -H "Content-Type: application/json" -H "X-Token: $2" -d "$4"` |
+| 负载 | `{"cmd": "python3", "args": [...], "timeout": 120, "data_class": "public"}` |
+| 目标 | **写死常量**：`W101="http://192.168.77.11:8080"` / `W102="http://192.168.77.12:8080"`（**两台 PVE VM，不含 bot**） |
+| 凭据 | `cut -d= -f2 "$BASE/.secrets/worker-token-101"` / `worker-token-102` |
+| 判定 | v0 同步执行，**只有 `status=="succeeded"` 才算通过**；其余（failed/rejected/outcome_unknown/curl-fail/parse-err）**全部计入失败** |
+| 落地 | 结果写 `~/Results/localbrain/$DATE/<name>.json`；摘要进 `/tmp/localbrain-daily.log` |
+| 失败 | `FAILED_TASKS=$FAIL` ⇒ **exit 1**（失败**不再静默**） |
+
+⇒ **§4.5「缺的只是派工端」这句话，在今天已经不准确**：派工端**早就在跑**了。
+它缺的只是**目标**（只指向两台 VM）与**bot 的身份**。
+
+#### ② 但**全工作区没有一个 `lb-task` 客户端**
+
+探针扫 `~/Workspace` 下 `projects/ packages/ bin/ scripts/` 的
+`.py/.sh/.js/.ts`（跳过 venv/node_modules/site-packages 等）：
+
+| 读数 | 值 |
+|---|---|
+| 扫过的代码文件 | **9,999** |
+| **讲 `lb-task` 的** | **0** |
+| 讲 `compute_mesh` 的 dispatcher | **2 处**（`projects/aetherforge/packages/mesh/src/compute_mesh/worker/dispatcher.py` ＋ agora 副本）**且无 daemon 在跑** |
+
+⇒ **§4.5 的「派工由 OMO Broker 发起，经 `lb-task/0.1` 下发」与现役实现不符**：
+现役派工端**不是** OMO Broker，是 `daily_jobs.sh`；
+它**用的是** `lb-task/0.1`（端点与 payload 都对），但**它没有任何 Python/JS 客户端实现**
+—— 因为它本来就不需要：它就是 `curl`。
+
+⇒ ⚠ **这里有个必须说清的边界**：§4.5 说「不新建 dispatcher」，而**照 §4.5 原文改
+（让 Broker 去发）恰好会撞这条边界** ⇒ **正确的收口不是「让 Broker 接管派工」，
+是「给 `daily_jobs.sh` 补目标与身份」** —— 派工端**已经存在**，
+它是一个**配置问题**，不是**架构问题**。
+
+#### ③ 身份：派工端要的都配齐了，但**舰队 5 台、worker token 只有 2 个 ⇒ 缺口 3**
+
+| 读数 | 值 | 说明 |
+|---|---|---|
+| `.secrets/` 里的 worker token | **2**（`worker-token-101` / `worker-token-102`） | ⚠ **只数文件名与存在性，绝不读内容** |
+| 派工端要的 | **2** | **从 `daily_jobs.sh` 源码推导**（不写死） |
+| 判定 | **`PAIRED`** | 派工端要的 2 个都在 ⇒ **不是缺 token 导致的失败** |
+| **舰队规模** | **5** | `scripts/ops_engine/config/ops_config.json` 的 `bots_fleet` |
+| **缺口** | **3** | 舰队 5 台，worker token 只有 2 个 |
+
+⚠ **但这 2 个 token 是 VM101/VM102 的，不是 bot 的** ⇒
+**bot 一台的 token 都没有**。**「身份配齐」与「bot 有身份」是两回事。**
+
+#### ④ 协议文档漂移：bot 的 `/metrics` 比文档多一个字段
+
+实测 bot-01 的 `/metrics` 返回：
+
+```json
+{"worker_id": "bot-01", "metrics": {"total": 0, "succeeded": 0, "failed": 0, "rejected": 0, "by_cmd": {}}}
+```
+
+而 `docs/TASK-PROTOCOL.md` 写的是 `{total, succeeded, failed, rejected, by_cmd}` ——
+**顶层多了一个 `worker_id`**。⚠ 这是**协议文档落后于实现**（不是实现坏了）：
+探针按「文档里没有的字段也算读数」处理（`metrics` 子对象取 `total`，
+顶层 `worker_id` 另取）。
+
+⚠ 另外：`rejected: 0` 是个**有用的信号** —— 它说明 bot **从未被 POST 过**
+（被拒会进 `rejected`）⇒ 佐证 §5.14 的「派工目标里一个 bot 都没有」。
+
+#### ⑤ `data_class` 边界：bot 池实际**只能接 public**
+
+`docs/TASK-PROTOCOL.md` 的协议层拒收表：
+
+| `data_class` | 协议层行为 |
+|---|---|
+| `public` | 放行 |
+| `internal` | 放行 —— **仅限单位实验网内的可信调用方** |
+| `unit-restricted` | **协议层拒收**（worker 拒绝执行，防止单位资料进入个人执行域） |
+| `home-private` | v0 同上拒收 |
+
+现役 `daily_jobs.sh` 的 payload **一律 `data_class: "public"`**。
+
+⇒ ⚠ **§4.5 写的「知识策展链的重活放 bot 池」只在「资料是 public」时成立**：
+一旦重活要吃单位域或家庭域资料，**协议层直接拒收** —— 这**不是配错了，是设计如此**
+（它守的是第 2 条不变量「单位域事实不自动进家庭域管道」）。
+
+#### ⑥ 接 bot 进派工目标清单的**真实前置有 5 个**（不是 1 个）
+
+§5.14 说「bot 池从未接入派工目标」，看起来只要把目标改成 bot 就行。**实测不是**：
+
+| # | 前置 | 为什么是硬前置 |
+|---|---|---|
+| **1** | **造 5 个 bot token** ＋ 与 bot 上 `/opt/lb-worker/app.py` **配对** | `.secrets/` 现在只有 2 个 worker token，且是 VM 的；配对要 **SSH 进 bot** —— 而**通道断**（`Permission denied (publickey,password)`，#22） |
+| **2** | **bot-05 登录通道** ＋ **bot-02/03/04 物理散热** | bot-05 worker `:8080` **端口拒连**（`REFUSED` ＝ 主机在、端口无服务）；bot-02/03/04 **空载仍 73–75 °C** ⇒ **派工前必须先做物理处置**（需你批准） |
+| **3** | **`data_class` 边界** | 协议层**拒收** `unit-restricted` / `home-private` ⇒ bot 池实际只能接 `public`（及合规 `internal`） |
+| **4** | **目标/token 是写死常量** | 加 bot 是**改代码**（`W101=`/`W102=` ＋ `T101=`/`T102=`），**不是改配置** ⇒ 每次加机器都要动 `daily_jobs.sh` |
+| **5** | **派工端必须落在 MBP** | mini 到 `192.168.77.0/24` **全失败**（结构性约束，不是故障） |
+
+⇒ **§5.14 的 W1 验收线「至少 1 条 `lb-task/0.1` 作业从 MBP 派到 bot 并回执」，
+它的真实成本是上面这 5 件事，不是「加一个目标」。**
+
+#### ⑦ 探针与门禁
+
+- **扩展** `scripts/bot_dispatch_probe.py`（**不是新建** —— §5.14 已建；
+  本波是**第二层**，两段都是「只报告」）：
+  - `find_protocol_client(workspace, protocol='lb-task')` —— 扫**代码**找协议客户端
+    （**排除 `.md`** ⇒ **协议文档存在 ≠ 客户端实现存在**）；
+    ⚠ **判据从源码推导**：协议名是参数、目录清单是固定的四类代码目录、
+    **一个文件名都不写死**；
+    ⚠ **「没扫到」必须报 `UNKNOWN`（不可判），不能报 `NO_CLIENT`**
+    —— 否则 CI 上（没有 `~/Workspace`）会报出**假 0**。
+  - `audit_token_coverage(root, fleet_size, secrets_rel='.secrets')` ——
+    **只数文件名与存在性，绝不读 token 内容**；只算 `worker-token-*`
+    （`pve-token` 是别的凭据，混进来会把缺口算错）；
+    「要哪些 token」**从 `daily_jobs.sh` 源码推导**；
+    ⚠ **三态**：`PAIRED` / `MISSING` / `UNKNOWN`（`UNKNOWN` 覆盖
+    「`.secrets/` 读不到」**与**「派工端脚本读不到」）＋
+    `NO_TOKEN_REQUIRED`（脚本里一个 token 都不提 ⇒ **形态已变**，不是「都齐」）。
+- 合同测试 **71 → 94 项**；变异 **22 → 41 个，41/41 全被抓住**
+  （新增 19 个变异点；**其中 M25 第一版漏网** —— 两个分支 verdict 相同、
+  只有 `detail` 文案有别 ⇒ 补了「必须说清**为什么**不可判」的消息断言才抓住）。
+- ⚠ **只报告、不加退出码**（遵守 §4.9「不再加门禁」）。
+
+> **教训（第三十五例 ＋ 推广规则第二十六版）**：
+> 探针第一版报的是「**派工器代码：找到了**」（`dispatcher.py` 确实在）。
+> 但那个 `dispatcher.py` 讲的是 **compute_mesh provider**，**且无 daemon 在跑** ——
+> 而 bot 池讲的是 **`lb-task/0.1`**。
+> ⇒ **「找到了派工器代码」被当成了「派工端可用」** —— **两者根本不是同一个协议。**
+>
+> ⇒ **推广规则的第二十六版**：**「找到了 X 的代码」不等于「X 能用」——
+> 两者得是同一个协议、同一个角色、同一条链。**
+> ⚠ 这与推广规则第十九版（「两端对象集合取交集」）是**同一族**：
+> **先问「是不是同一个东西」，再问「通不通」。**
+
+> **教训（第三十六例 ＋ 推广规则第二十七版）**：
+> 判据「扫了 N 个代码文件，零个讲 `lb-task`」在**真机**上是对的，
+> 但**搬到 CI 上就是假 0** —— CI runner 没有 `~/Workspace`，
+> 扫到 **0 个文件**，而「0 个文件里有 0 个命中」与「没扫到」**长得一模一样**。
+> ⇒ **必须把「一个都没扫到」拆成两种**：
+> ① 扫过了，确实没有（**真 0**）② **根本没扫到东西**（**不可判**）。
+> ⚠ 这与推广规则第十六版（「写『不可判』之前先问判据存在吗」）同族，
+> 但方向相反：**这次是「判据跑不动」**。
+>
+> ⇒ **推广规则的第二十七版**：**「一个都没找到」有两种完全不同的含义 ——
+> 「找了，没有」与「没找」必须分开报；把后者报成前者，就是一个**假 0**。**
+> （⚠ 同一个坑在 §5.28 的身份段又出现了一次：`.secrets/` 读不到时，
+> 如果直接判 `PAIRED`，就是**假绿** —— 「读不到」被算成了「配齐了」。）
 
 ### W0 · 止血（1 周 · 除 W0-7 外零风险零批准 · 单仓内可闭环）
 
@@ -2724,7 +2916,7 @@ ImportError: cannot import name 'UTC' from 'datetime'
 | **统一召回入口数** | ↓ | 4（kos / gbrain / cockpit / funes）**—— 但「入口在」≠「入口背后有东西」** | 上轮实测 | 收到 1；funes 与 Workspace 零集成。⚠ **2026-10-23 订正（§5.24）**：4 个入口的命令路径**都在**，但**它们背后的索引彼此不一致**：kos MCP 读的那份在 **MBP 上 29,682 篇**、在 **mini 上连目录都没有**；包默认那份**MBP 13,588 篇 / mini 0 篇**；**L4 专用那份 `~/Documents/.kos-index.db` 两台都不存在** ⇒ **L4 的 8 个索引源（`@驾驶舱`/`@工作文档`/…）没进任何索引**。且 `schedule: manual` ⇒ **0 条调度**；`bridge.status: provisioned` ⇒ **Agora 尚未实现双索引聚合** ⇒ **「哪份是权威」没定过，先别收成 1 个** |
 | **记忆链两端交集**（v2.5 新增） | ↑ | **mini 0 篇 / MBP 29,682 篇** —— 摄入根覆盖 **5.3 GiB**（台账 70 条 / 本机存在 38 条）；⚠ **同一路径两台两个世界**，且**两处索引并存互不一致**（29,682 vs 13,588 篇，差 8 天）⇒ **「哪份是权威」没定过**；**L4 专用索引两台都不存在** ⇒ L4 知识没进任何索引；**无调度**（`schedule: manual`）· **无聚合**（`provisioned`）· **实体↔文档交叉表三处全 0** · 召回执行 **0 次**（§5.20） | `memory_layer_probe --mode fuel`（**§5.24**，读数带 `measured_from`） | ⚠ **不是「召回不好用」，是「没有一份索引是权威的」** —— 第二十版：**先确认这一层的数据从哪张表来，那张表在真机上被写了吗**（`kos_entity_docs` 恒为 0，用它当判据会把「有索引」误报成「没索引」） |
 | **规划层：日历 / 三个读数 / 入口**（v2.7 新增） | — | **日历 = 蓝图里一张 markdown 表**（蓝图自标 `DESYNCED`）· 今天在 **Y1Q1** · A1 重同步 **NOT_RESYNCED**（台账把日历还没到的 **Y1Q2/Y1Q3/Y1Q4 = 355 条**记成 done）· **三个读数只有一个是活的**（`ONE_LIVE_TWO_STATIC`：活 1 / 静态 2）· 台账 **544/534** vs 快照 **441/438**（矛盾）· **台账机读出口 `list --json` 必崩**（364 条 `done_at` 是 date）· 入口页停更 **31 天**，根因两层：**写的是别的文件** ＋ **cron 解释器 3.9.6 < 需要 3.11** | `planning_probe`（**§5.26**） | ⚠ **日历表自带「唯一验收问题」列，而三个读数没有一个在回答它** —— 规划层缺的不是「再收一个数」，是「让读数回答日历问的那个问题」；⚠ **日历还没到的窗口被记成 done**（蓝图 §2.2「时间作弊」）；⚠ **日志 mtime / 日志在不在都不是「cron 死没死」的判据**（第二十二版） |
-| **单位域条目进个人索引数** | ↓ | **20.5 GB / 19,679 文件**（`@工作文档` 及其嵌套子域，去重后） | `memory_layer_probe`（§5.1） | 目标 0（对应第 6 条不变量） || **bot 池工单数 / 回执率** | ↑ | **0（实测真的是 0**，4 台在听）＋ 派工目标里 **0 个 bot** ＋ 接线 `POOL_LEVEL_ONLY` | `bot_dispatch_probe`（§5.14） | 协议已部署，看的是有没有真活 |
+| **单位域条目进个人索引数** | ↓ | **20.5 GB / 19,679 文件**（`@工作文档` 及其嵌套子域，去重后） | `memory_layer_probe`（§5.1） | 目标 0（对应第 6 条不变量） || **bot 池工单数 / 回执率** | ↑ | **0（实测真的是 0**，4 台在听）＋ 派工目标里 **0 个 bot** ＋ 接线 `POOL_LEVEL_ONLY` | `bot_dispatch_probe`（§5.14） | 协议已部署，看的是有没有真活 || **派工链：协议客户端 / 身份覆盖**（v2.8 新增） | — | **协议客户端 = 0**（扫 9,999 个代码文件，**零个**讲 `lb-task`）＋ **`dispatcher.py` 讲的是 compute_mesh，不是同一个协议** ｜ **身份 = `PAIRED`**（派工端要的 2 个 worker token 都在）**但舰队 5 台 ⇒ 缺口 3**（且那 2 个是 VM 的、**bot 一个都没有**） ｜ 派工端**存在**（`daily_jobs.sh`，MBP launchd）**但目标是写死常量 ⇒ bot 0 个** ｜ `data_class` 协议层拒收 `unit-restricted`/`home-private` | `bot_dispatch_probe`（**§5.28**） | ⚠ **§4.5「缺的只是派工端」已订正** —— 派工端早就在跑，缺的是**目标与 bot 的身份**；⚠ **接 bot 有 5 个真实前置**（token 配对 / bot-05 登录 ＋ 散热 / `data_class` 边界 / 目标写死 / 派工端必须在 MBP）；⚠ **「找到了派工器代码」≠「派工端可用」**（第二十六版） |
 | **每日闭环红任务数** | ↓ | 2（fx / weather failed） | 上轮实测 | 日常闭环当前是红的（根因＝PVE 防火墙，#14） |
 | **重算成本** | ↓ | **十个探针全量 ≈ 23 秒/轮**（memory_layer 10.6 ＋ curation_candidates 8.6 ＋ goal_vision 1.9 ＋ card_records 1.2 ＋ 其余 < 0.3）；**加 fleet 形态**（SSH 到 MBP 实测）**≈ 28 秒** | 本轮计时 | 每个读数每周重算需多少分钟/多少 token —— **不是「未知」了** |
 | **闲置算力** | ↓ | bot **20 核 / 80 GiB，load 0.00–0.16，工单 0** ＋ VM 20 GiB ＋ 云 8 台近零负载（`gcp` 仍 `CONNECT_TIMEOUT`） | `bot_dispatch_probe` ＋ `compute_capability_probe` | 有工单流才算在用 |
@@ -2879,6 +3071,18 @@ bot **5 声明 / 4 在听 / 1 拒绝 / 工单 0 / 派工目标 0 个 bot / DRIFT
 **机制齐了、一次都没被走通**（调用次数 **0**）；
 而台账里那 2 条 `Outcome.Human.v1` **一条都不是人做的**
 （**通过「是人做的」四条判据 0 条**）⇒ **「本人裁决 = 0」比原先说的更精确**。
+**§4.5 的第二层读数**（2026-10-23，顺着 §5.14 的「bot 有没有接过工」往**上游**问一层）：
+**现役派工端存在** —— `scripts/daily_jobs.sh`（已入 `origin/main` commit `7c25b54`），
+跑在 MBP 的 launchd `com.localbrain.daily-jobs.plist` 上，
+`curl -X POST "$1/jobs" -H "X-Token: $2"`、payload `data_class:"public"`、
+v0 同步、**只有 `succeeded` 才算通过**、`FAILED_TASKS=$FAIL` ⇒ exit 1；
+**但目标是写死常量** `W101=.11` / `W102=.12`（**两台 PVE VM，bot 0 个**）；
+**全工作区零个 `lb-task` 客户端**（扫 **9,999** 个代码文件、零命中）——
+找到的 `dispatcher.py` 讲的是 **compute_mesh**、**无 daemon 在跑**，
+**与 `lb-task` 不是同一个协议**；
+**身份：派工端要的 2 个 worker token 都在（`PAIRED`）**，但**舰队 5 台 ⇒ 缺口 3**，
+且**那 2 个是 VM 的、bot 一台都没有**；
+**`data_class` 协议层拒收 `unit-restricted` / `home-private`** ⇒ bot 池实际只能接 `public`。
 
 **本方案本身是提案**：§2 四项是超时自动采纳的工作假设；§3.1 第 6 条不变量**待你点头**；§6 的 5 个 bet **尚未开**；§5 的波次**尚未排期**；W0-7 **尚未执行**。
 
@@ -2964,3 +3168,9 @@ bot **5 声明 / 4 在听 / 1 拒绝 / 工单 0 / 派工目标 0 个 bot / DRIFT
 | 调度/门禁/备份漂移 | `local-ops/README.md`、`~/.local/log/test-all.log`、`~/.local/share/local-ops/test-all/latest.json` |
 | 密钥暴露面 | 本仓 `scripts/secret_rotation_checklist.py` ＋ `~/local-ops/config/secrets/registry.yaml` |
 | Studio/本地模型运行态 | 本轮实机核实（venv 3.12.15、oMLX :8000、LM Studio :1234、ollama :11434、网关 :4000、magpie :3425） |
+| **现役派工端存在**（§5.28） | `scripts/daily_jobs.sh`（**已入 `origin/main`**，commit `7c25b54`）＋ MBP 的 launchd `com.localbrain.daily-jobs.plist`；`curl -X POST "$1/jobs" -H "X-Token: $2"`、payload `data_class:"public"`、v0 同步、**只有 `succeeded` 才算通过**、`FAILED_TASKS=$FAIL` ⇒ exit 1 |
+| **全工作区零个 `lb-task` 客户端**（§5.28） | 扫 `~/Workspace` 下 `projects/ packages/ bin/ scripts/` 的 `.py/.sh/.js/.ts` ⇒ **9,999 个代码文件、零个命中**；`find_protocol_client` 段（**`.md` 不算客户端** ⇒ 协议文档存在 ≠ 实现存在） |
+| **找到的 `dispatcher.py` 不是同一个协议**（§5.28） | `~/Workspace/projects/aetherforge/packages/mesh/src/compute_mesh/worker/dispatcher.py` ＋ agora 副本 ⇒ 讲 **compute_mesh provider**、**无 daemon 在跑**；bot 池讲 `lb-task/0.1` |
+| **身份覆盖：派工端要的配齐了，bot 一台都没有**（§5.28） | `.secrets/` 只数**文件名与存在性**：`worker-token-101` / `worker-token-102`（**是 VM 的**）；派工端要的**正是这 2 个** ⇒ `PAIRED`；**舰队 5 台 ⇒ 缺口 3**（`scripts/ops_engine/config/ops_config.json` 的 `bots_fleet`） |
+| **bot 的 `/metrics` 比协议文档多一个字段**（§5.28） | 实测 `{"worker_id":"bot-01","metrics":{…,"rejected":0,"by_cmd":{}}}` vs `docs/TASK-PROTOCOL.md` 的 `{total,succeeded,failed,rejected,by_cmd}`；⚠ `rejected:0` ⇒ **从未被 POST 过**（不是「发了被拒」） |
+| **`data_class` 协议层拒收表**（§5.28） | `docs/TASK-PROTOCOL.md`：`public` 放行 · `internal` 放行（仅单位实验网内可信调用方）· **`unit-restricted` / `home-private` 协议层拒收** |
