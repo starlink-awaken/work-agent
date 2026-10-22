@@ -87,7 +87,7 @@ PROBE_COUNT_RE = re.compile(
 CN_DIGITS = {'一': 1, '二': 2, '三': 3, '四': 4, '五': 5,
              '六': 6, '七': 7, '八': 8, '九': 9}
 SHEET_ANGLES = ('4.1', '4.2', '4.3', '4.4', '4.5',
-                 '4.6', '4.7', '4.8', '4.9')
+                 '4.6', '4.7', '4.8', '4.9', '4.10')
 
 
 def _now():
@@ -352,8 +352,9 @@ def audit_sheet(text, probe_count):
         out['detail'] = '；'.join(parts)
     else:
         out['verdict'] = 'CONSISTENT'
-        out['detail'] = ('九角度齐备 · 每行都追得到自己的 §5.x · '
-                         '探针数 %d 对得上' % probe_count)
+        out['detail'] = ('%d 个角度齐备 · 每行都追得到自己的 §5.x · '
+                         '探针数 %d 对得上'
+                         % (len(SHEET_ANGLES), probe_count))
     return out
 
 def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC):
