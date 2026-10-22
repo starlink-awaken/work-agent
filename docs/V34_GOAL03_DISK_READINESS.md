@@ -1,10 +1,13 @@
 # 28TB 硬盘 P0 与恢复准备单
 
-GOAL-03；当前 `NOT_RUN / AWAITING_PHYSICAL_ARRIVAL`。2026-10-21 是材料中的预计到货日，不证明实盘已接入。
+GOAL-03；当前 `P1 / DEVICE_PARTIAL_READY`。2026-10-22 20:00–20:04 CST 已核验 UM870 只接入 1 张 14TB：`/dev/sda` 为 TOSHIBA MG08ACA14TE，SN `71E0A08JFRVH`，14.0TB，经 RTL9201 USB 桥接。SMART health 与 short offline 自检均 PASSED；自检 20:01:24 CST 启动、20:03:29 CST 轮询为 `Completed without error`，当时温度 37°C（Min/Max 23/40）。该盘 `/dev/sda2` 已有 12.7T NTFS（label `Getea`，UUID `80602F19602F1606`），因此不能进入加密初始化。第二张 14TB 未出现；用户估计明天到货，到货后必须重新核验，不能按估计生效。证据在本地 ignored 目录 `reports/local/v34-goal03/um870-disk-preflight-20261022/`。
 
 2026-10-21T01:33:42Z（北京时间09:33）做了一次Studio只读连接观察：UID501、Mac17,14，`diskutil list -plist external physical`实际退出0，当次≥25TB候选数为0。SSH退出0、stderr为空；仅运行机型查询与外置物理盘枚举，未执行SMART、磁盘读块或写入。回执为`reports/local/v34-wave15/vault28-attachment-morning/receipt.json`，manifest摘要`d7047855dd5c8cfbe08600efe8a12a1fc7778e7ba2a7babf62d4db0ffc55ddf9`。这是300秒连接快照，不证明物流到货与否；过期或接线变化后不再用于设备准入，P0仍未启动。
 
 ## 已准备的检查工具
+
+2026-10-22 新增只读探针 `scripts/storage/um870-disk-preflight.sh`（本地或远程可连时执行），
+用于枚举磁盘容量、型号、序列号与已有占用，不读取块数据、不运行 SMART、不建池。可连通后先跑它，再按下方顺序推进。
 
 Studio于2026-10-20 17:13 UTC通过Homebrew预编译包安装smartmontools 7.5，安装、已安装版本查询及`/opt/homebrew/bin/smartctl --version`均退出0。仅完成工具安装，没有扫描设备或读取SMART。实际回执保留于本地`reports/local/v34-wave5/studio-smart-tools-install/`；七字段SHA `5d55fa778eff2031c4cf288d414fd4747072a25775ecbe14f44a5194112bf67b`。后续设备访问仍需按下列顺序核实目标及权限，不把工具版本当磁盘验收。
 
