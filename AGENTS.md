@@ -154,6 +154,8 @@
   - 实测：可见 **408** 张（唯一 id **392**，7 个 id 重复）、最新 mtime 停在 **2026-09-17**、SSOT 只有 **2** 行 → **392 张孤儿记录**（卡片头自报 SSOT 在库里，但已不在）
   - SQLite 以 `mode=ro&immutable=1` 打开 —— 绝不写库，也不生成 `-wal`/`-shm`
   - `--fail-on-ssot-divergence` 退出码 2（可见记录与 SSOT 不一致）/ `--fail-on-stale` 退出码 3（超过阈值天数没有新增）
+  - `--fail-on-no-scheduler` 退出码 4（**产出链两侧都没有 cron/launchd 条目** —— 实测：发布侧与创建侧**都没有**调度，卡片不会自己更新）；并检查**代码声明的 SSOT 路径**与审计工具的候选路径是否一致（实测**不一致** → 卡片审计从未跑成过）
+  - `--crontab-file` / `--agents-dir` 可注入调度表（复核备份与门禁测试用）
 - 手机推送：`scripts/push_alert.sh "标题" "内容"`（未配 `.secrets/push-url` 则自动跳过）
 
 ## Project layout

@@ -280,6 +280,7 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 | **W1 ② 蒸馏链实测化** | **已完成**（只读） | 新增 `scripts/kems_pipeline_probe.py`（只读，40 项合同测试，**变异 12/12 抓住**，已接 CI）＋ 方案 §5.6 订正四处：**「这一步是空的」是错的** —— 蒸馏跑通过，12 域 **133 条实例** ＋ **88 份 evidence**，但**链无调度**（crontab 35 条里 0 条跑它，停在 `asof 2026-10-09`）且**产物从不回流**到 `域/_knowledge/`；**上一轮口述的 266 条是错的（正好 2 倍）**，实测 **133**（纳入集 **55**）；**`_knowledge/<50-concepts\|30-execution\|10-systems>/` 不是幻觉**（在 `@学习进化` 下真实存在 **416 个文件**），但 kems 只读不写它 —— 上轮「从未存在过」的说法已订正 |
 | **W1 ① 选取规则二次订正（来源层）** | **已完成**（只读） | `scripts/curation_candidates_probe.py` 新增**来源分层**（依据域内权威模型 `~/Documents/@公共/_control/DOMAIN-META-MODEL.md` §3）＋ `--exclude-layers` / `--fail-on-self-reference`（退出码 3）/ `--fail-on-no-fuel`（退出码 4）；合同测试 20 → **39 项**，**变异 14/14 抓住**，已接 CI。方案 §5.7 订正：**§5.5 的规则数字全对，但选出来的东西不对** —— 纳入集 14 天 108 条候选**自指 100%、文档燃料 0**（`_knowledge` 82 ＋ `_control` 17 ＋ 交付物 4 ＋ 机器输出 4 ＋ `_entities` 1）→ **主环会自转**；纳入集 inbox 层只有 **6 个 manifest/CLAUDE.md**、**资料入口是空的**；60 天窗口**文档燃料 4 条**、**记录燃料 461 条**（全在 `@驾驶舱/CARDS/`）→ **A3 的选项因此改变**（卡片记录 vs 先建资料入口） |
 | **W1 第一步第 1 步（真实目录跑 verifier）** | **已完成**（本轮执行，零污染） | `~/Workspace/bin/ssot/agent-cell-pool-live-smoke.py` → `ok: true`、`cell_id: cell-0ae88a78b6bc`、`total_cells: 1`、`external_side_effects: none`；`agent-cell-semantic-smoke.py` → `ok: true`、`run_id: semantic-smoke-20261022T155435Z-af2c15ab54`；写入 `~/Workspace/.omo/state/agent-cell/`（已 gitignore），**`~/Workspace` 的 `git status` 前后完全一致**（39 条 dirty、md5 相同）→ 读方产物首次真实存在（cell 1 / roles 2 行 / receipt 1 行）。方案 §5.8 留痕：**但牵出第三个前置** —— omo 运行时 `ROOT=parents[3]`（`projects/omo/`）与 verifier/采集器 `ROOT=parents[2]`（workspace 根）**不是同一个目录**，运行时的真实 cell 永远到不了读数；探针新增**从源码推导**写方目录 ＋ `--fail-on-path-divergence`（退出码 5），合同测试 20 → **30 项**、**变异 9/9 抓住**、已接 CI |
+| **卡片产出链三处断点定位** | **已完成**（只读） | 查清 A3 燃料不更新的**原因**：① **创建侧无调度**（`mof-enforce.py:253` 是唯一还在写库的，无 cron/launchd）② **发布侧无调度**（`cards generate`/`cards daemon` 也无）③ **发布侧不清陈旧**（`cmd_generate` 只写不删 → 408 个孤儿 md 永远留盘）；外加**卡片审计从未审计过任何东西**（`omo_audit_cards.py:22-26` 的 3 个候选路径**都不存在**，真库由 `omo_cards.py:23` 的 `parents[4]` 推导）—— 但它**诚实地**报 `no card db found` 而非伪装成「0 张卡」。探针新增 `--fail-on-no-scheduler`（退出码 4）＋ SSOT 路径一致性检查 ＋ `--crontab-file`/`--agents-dir` 注入开关；合同测试 25 → **36 项**、**变异 23/23 抓住**、已接 CI。方案 §5.10 留痕：恢复「活燃料」需四件事（回灌 SSOT／补发布侧调度／补创建侧调度／修不清陈旧），**全部需你点头** |
 | **W0-5** Panorama 读数修复 | **阻塞** | 需与另一条会话协调 `~/Workspace`（**本轮复核：39 条 dirty、仍落后 114 commit**，两个采集器仍在改） |
 | **A3 主环转向 + 卡片燃料探针** | **已完成**（只读；拍板为超时自动采纳的工作假设） | **A3 = 以卡片记录为主环（周回顾）**；**单位域维持严格边界**（知识摄入带 `data_class`，单位域默认不进主环）—— 问卷超时自动采纳推荐项，按 §2 的规矩记为**工作假设**。新增 `scripts/card_records_probe.py`（只读，25 项合同测试，**变异 13/13 抓住**，已接 CI）＋ 方案 §5.9：**选完当场发现燃料本身坏了** —— 可见卡片 **408** 张（唯一 id **392**、7 个 id 重复）但最新 mtime 停在 **2026-09-17**（产出侧停 35 天），而卡片头自报的 SSOT `~/Workspace/data/cards/cards.db` **只有 2 行** → **392 张孤儿记录**；修复杠杆是 `omo_cards_migrate.py` 的 `cmd_migrate`（**写 SSOT，需你点头**）。W1 第一步因此多出**第 4 个前置** |
 | **W0-7** mini 内存止血 ＋ omlx 僵尸 pid | **阻塞** | 运行时变更，**需用户当次授权**（实测空闲 135 MiB / swap 4.6 G） |
@@ -759,6 +760,55 @@ W1 第 ① 步写的是「`~/Documents` 中本周新增/变更的 **N** 个文�
 > 两者任一不过关，**主环就不算启动**。
 > （探针六连：台账 → 门禁 → 选取规则 → 蒸馏链 → 来源层 → **卡片燃料**。）
 
+### 5.10 卡片产出链的三处断点（2026-10-23：查清了 A3 的燃料为什么不更新）
+
+§5.9 记的是燃料**坏了的现象**（408 张孤儿、产出停在 2026-09-17）。这一轮把**原因**查清了 ——
+产出链上有**三处断点**，任何一处断了，燃料都不会更新：
+
+| 断点 | 实测 | 证据 |
+|---|---|---|
+| ① **创建侧无调度** | crontab 与 launchd 里 **0 条**卡片相关条目。唯一还在写库的 `projects/ecos/src/ecos/ssot/tools/mof-enforce.py:253`（分层违规检查 → 造 `DEBT-ENFORCE-*` 卡）**既无 cron 也无 launchd** → 只在有人手动/agent 跑时才写（最近 2026-10-11 / 10-12） | `crontab -l`、`~/Library/LaunchAgents/` |
+| ② **发布侧无调度** | `cards generate` / `cards daemon` 同样 **0 条**调度 → md 视图停在 2026-09-17 | 同上 |
+| ③ **发布侧不清陈旧** | `cmd_generate` **只写不删**，且只生成 `status NOT IN (done,resolved,discarded,archived,superseded,cancelled)` 的卡 → SSOT 空了以后，**408 个孤儿 md 会永远留在盘上**，而每个都自称「SSOT 在 `data/cards/cards.db`」 | `omo_cards.py:505-572` |
+
+**外加一条：卡片审计从来没审计过任何东西。**
+
+`omo_audit_cards.py:22-26` 的 `DEFAULT_DB_PATHS` 列了三个候选路径：
+`~/Documents/@驾驶舱/data/cards/cards.db` · `~/Documents/驾驶舱/data/cards/cards.db` ·
+`~/.cards/cards.db` —— **三个都不存在**；真正的库在 `~/Workspace/data/cards/cards.db`
+（由 `omo_cards.py:23` 的 `parents[4]` 推导）。于是 `find_card_db()` 必然返回 None。
+
+**这一处是好的**：审计工具**诚实地**报了 `error: "no card db found"` ＋ `stale: 1`，
+**没有**把「读不到」说成「0 张卡」。但后果是**卡片子系统从未被真正审计过** ——
+每次都只能报「找不到库」，而**没人读那条错误**。
+
+**探针已能自己发现这三条**（`scripts/card_records_probe.py`）：
+
+- `--fail-on-no-scheduler`（退出码 **4**）：产出链两侧都没有 cron/launchd 条目 → 判红
+- **SSOT 路径一致性**：从源码推导 `omo_cards.py` 声明的路径，与 `omo_audit_cards.py`
+  的候选路径表比对 → `audit_can_find_ssot = False` 时判红
+- 新增 `--crontab-file` / `--agents-dir` 注入开关（便于复核备份与做门禁测试）
+- 合同测试 25 → **36 项**，**变异 23/23 全部抓住**
+
+**因此卡片系统要恢复成「活的燃料」，需要四件事（按顺序）**：
+
+| # | 动作 | 风险 | 授权 |
+|---|---|---|---|
+| 1 | **回灌 SSOT** —— `omo_cards_migrate.py` 的 `cmd_migrate` 把 392 张孤儿导回库 | 写 SSOT | **需你点头** |
+| 2 | **补发布侧调度** —— 一条 cron 让 `cards generate` 定期跑 | 写 md 视图 | **需你点头** |
+| 3 | **补创建侧调度** —— 让 `mof-enforce` 之类的检查定期造卡 | 写库 | **需你点头** |
+| 4 | **修 `cmd_generate` 不删陈旧文件**的缺陷（否则孤儿会再攒一轮） | 改 omostation 仓 | 落在 omostation 仓（另有 dirty） |
+
+> **教训（第十二例）**：**诚实报错 ≠ 检查有效。**
+> `omo_audit_cards.py` 找不到库时**没有**把「读不到」说成「0 张卡」—— 这点是对的；
+> 但它让「卡片审计」这个能力**长期处于「找不到库」状态而无人察觉**，
+> 因为**没人读那条错误**。
+> **推广规则的第七版**：**「报错」也要有读数。**
+> 一个子系统的健康检查若长期只报同一条错，它的结论是
+> 「**这个检查从来没跑成过**」，而不是「**检查通过了**」。
+> —— 这正是第 4 条不变量「只读报告器不获得写能力」的对面：
+> **只读报告器还得保证「有得可报」。**
+
 ### W0 · 止血（1 周 · 除 W0-7 外零风险零批准 · 单仓内可闭环）
 
 > 目标：**让文档不再说谎、让门禁重新有效、让通道数开始下降、让这台机器不再濒临换页**。除 W0-7 外全部 Agent 可自主完成。
@@ -1008,6 +1058,8 @@ W1 第 ① 步写的是「`~/Documents` 中本周新增/变更的 **N** 个文�
 | 域内来源分层模型（权威） | `~/Documents/@公共/_control/DOMAIN-META-MODEL.md` §3（控制面/事实面/知识面/资料面/归档/瞬时） |
 | 纳入集 14 天候选自指 100%、文档燃料 0 | `scripts/curation_candidates_probe.py` 来源分层读数（本轮实测） |
 | 纳入集 inbox 层只有 6 个 manifest/CLAUDE.md | `~/Documents/@*/_storage/inbox/`、`@*/_storage/01-Inbox/`、`@学习进化/_inbox/`（本轮逐目录实测） |
+| 卡片产出链**三处断点** | `crontab -l` 与 `~/Library/LaunchAgents/`（0 条卡片条目）、`omo_cards.py:505-572`（只写不删）、`projects/ecos/src/ecos/ssot/tools/mof-enforce.py:253` |
+| 卡片审计的候选路径**全不存在** | `omo_audit_cards.py:22-26` vs `omo_cards.py:23`（真库 `parents[4]` 推导） |
 | 记录燃料 461 条全在 `@驾驶舱/CARDS/` | 同上探针 60 天窗口 `working` 层（本轮实测） |
 | verifier 在真实目录跑通（ok=true，零污染） | `~/Workspace/bin/ssot/agent-cell-{pool-live,semantic}-smoke.py --json`（本轮实测） |
 | **agent-cell 状态目录分叉** | `projects/omo/src/omo/resident/cell_state.py`（`ROOT=parents[3]`）vs `~/Workspace/bin/ssot/agent-cell-*.py`（`ROOT=parents[2]`）；采集器读 `~/Workspace/.omo/state/agent-cell/`（`panorama-collect.py:2280,2390`） |
