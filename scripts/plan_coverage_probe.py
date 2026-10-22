@@ -10,7 +10,7 @@
   * 「`scripts/xxx.py`」—— 引用的文件可能根本不存在
   * §4 的九个角度 —— **正文里一个探针都没引用**，读数全在后面的订正小节里
 
-本探针做五件事：
+本探针做八件事：
 
   ① **引用存在性** —— `AGENTS.md`（本仓运行契约登记表）里提到的每个本仓
      `scripts/*.py` / `tests/*.py`，实际存在吗？
@@ -19,8 +19,11 @@
   ③ **数字对账** —— 方案声明的「N 项合同测试」与测试文件里的实际项数一致吗？
      特别盯**说多了**的（`overstated`）：那说明有人删了测试或探针退化了。
   ④ **退出码对账** —— 声明的「退出码 N」在探针源码里真的存在吗？
-  ⑤ **角度覆盖度** —— §4 的九个角度，各自有没有配只读探针？
+  ⑤ **角度覆盖度** —— §4 的十个角度，各自有没有配只读探针？
      **没有的列出来** —— 那是「只有文字声明、没有机器可判读数」的缺口。
+  ⑥ **§0.1 一页底片一致性** —— 那是**唯一会被人整页读**的一页（§5.29）。
+  ⑦ **§2 假设层 / §6 bet 层** —— 当前口径区不止一个（§5.31）。
+  ⑧ **§9 行动页一致性** —— 那是**用户唯一会照着做的入口**（§5.32）。
 
 **归属规则**：声明散落在散文里，靠行内提及不可靠。本探针用
 **「同小节内最近一次提到的探针」**来归属（行内有提及就用行内的），
@@ -104,6 +107,31 @@ CURRENT_ZONES = (
     ('§7', r'^##\s+7\.', r'^##\s+8\.'),
     ('§10', r'^##\s+10\.', r'^##\s+11\.'),
 )
+
+# ── §9「行动页」一致性 ───────────────────────────────────────────
+# §9 是**用户唯一会照着做的入口**：它把「现在要点哪些头」指向
+# `tasks/USER-ACTIONS.md` 里的条目编号。**它自己也会腐** ——
+# 本轮实测：它停在 #31（§5.28–§5.31 又产生了 5 条），
+# 抬头还写着「九角度」（§4.10 家庭域加进来之后）。
+ACTIONS_DOC = 'tasks/USER-ACTIONS.md'
+# USER-ACTIONS 的条目行：`- [ ] **14. 标题**`（勾选态 ＋ 编号）
+ACTION_ITEM_RE = re.compile(r'^- \[([ xX])\] \*\*([0-9]+[a-z]?)\.', re.M)
+# §9 正文里引用条目编号：`#14`。
+# ⚠ **边界必须严** —— 全文扫裸数字会误抓「12 张 → 7 件事」「73–75 °C」
+# 「§5.19」「W0-5」这类东西（推广规则第二十四版的同族问题）。
+# ⚠ 位数上限 **3**（条目编号真实上限远小于此）—— 再宽就会把
+# 「2026-10-23」这种日期切出来当编号（`\d{1,4}` 切不出 4 位纯数字，
+# 切 3 位时下一位是数字 ⇒ `\b` 不成立 ⇒ 安全）。
+ACTION_REF_RE = re.compile(r'(?<![\w/#.-])#(\d{1,3}[a-z]?)(?![\w.-])')
+# 声明行里的**裸编号**（`9b` 没写 `#`）—— 只在 USER-ACTIONS 声明行里取
+ACTION_BARE_REF_RE = re.compile(r'(?<![\w/#.-])(\d{1,3}[a-z]?)(?![\w.-])')
+UA_DECL_RE = re.compile(r'tasks/USER-ACTIONS\.md')
+# §9 标题里的「N 件事」
+ACTION_COUNT_RE = re.compile(r'([一二三四五六七八九十]+)\s*件')
+# §9 的顶层编号条目（`1. …`；缩进的子项不算）
+TOP_NUMBERED_RE = re.compile(r'^(\d+)\.\s', re.M)
+# §9 的刷新说明块 ＝ 标题后**第一个 blockquote 块**（声明处，不是散文）
+SECTION9_RE = re.compile(r'^##\s+9\..*?(?=^##\s+10\.)', re.M | re.S)
 
 
 def _now():
@@ -447,7 +475,190 @@ def audit_layers(text, angle_count):
     return out
 
 
-def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC):
+def _id_sort(text):
+    """条目编号排序键：`9b` → (9, 'b')，`34` → (34, '')。"""
+    m = re.match(r'^(\d+)([a-z]?)$', text)
+    if not m:
+        return (9999, text)
+    return (int(m.group(1)), m.group(2))
+
+
+def parse_action_items(text, plan_basename):
+    """`tasks/USER-ACTIONS.md` → 条目清单。
+
+    返回 `{'ids', 'pending', 'done', 'plan_scoped', 'plan_pending'}`：
+      ids          —— 全部条目编号（⚠ **不保证有序**：实测 #35 排在 #34 前面
+                      ⇒ 一律按**集合**比，不按序）
+      pending      —— 未完成（`- [ ]`）
+      done         —— 已完成（`- [x]`）
+      plan_scoped  —— 「方案产生」的条目（正文引用了本方案文档）
+      plan_pending —— 「方案产生」**且未完成**的条目
+
+    ⚠ 「方案产生」的判据 = **条目正文引用了本方案文档的文件名**
+       —— 从文档推导，**不写死条目编号**（改一条编号就漏判，比漏判更糟）。
+    ⚠ 条目正文 = 从该条目行到**下一个条目行**（含它自己的缩进子行）。
+    """
+    out = {'ids': [], 'pending': [], 'done': [],
+           'plan_scoped': [], 'plan_pending': []}
+    if not text:
+        return out
+    matches = list(ACTION_ITEM_RE.finditer(text))
+    for i, m in enumerate(matches):
+        num = m.group(2)
+        done = m.group(1).lower() == 'x'
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+        body = text[m.start():end]
+        out['ids'].append(num)
+        (out['done'] if done else out['pending']).append(num)
+        if plan_basename and plan_basename in body:
+            out['plan_scoped'].append(num)
+            if not done:
+                out['plan_pending'].append(num)
+    return out
+
+
+def first_blockquote_block(body):
+    """§9 标题之后的**第一个 blockquote 块** ＝ 它的「刷新说明块」。
+
+    ⚠ **不扫全文** —— `§5.23 再订正` 这类散文里也有数字，
+    拿散文当声明处会报假警报（推广规则第二十四版的同族问题）。
+    """
+    out, started = [], False
+    for line in (body or '').split('\n'):
+        s = line.strip()
+        if s.startswith('>'):
+            started = True
+            out.append(s)
+            continue
+        if not s:
+            if started:
+                break
+            continue
+        break
+    return '\n'.join(out)
+
+
+def audit_action_page(text, ua_text, plan_basename, angle_count):
+    """§9「行动页」的四项对账（§5.32）。
+
+    §9 是**用户唯一会照着做的入口**：它把「现在要点哪些头」指向
+    `tasks/USER-ACTIONS.md` 里的条目编号。**它自己也会腐** ——
+    本轮实测它停在 #31（§5.28–§5.31 又产生了 5 条），
+    抬头还写着「九角度」（§4.10 家庭域加进来之后）。
+
+    四条判据：
+      ① **漏项** —— 「方案产生且未完成」的待办，必须能从 §9 到达
+      ② **幽灵** —— §9 引用的编号，USER-ACTIONS 里必须真实存在
+      ③ **角度个数** —— §9 刷新说明块里声明的「N 角度」必须等于 §4 的实际角度数
+      ④ **条数自洽** —— §9 标题声明的「N 件事」必须等于 §9 里实际列出的条数
+
+    ⚠ **声明缺失也判红** —— 删掉一句声明就能让检查变空转，
+    那是**静默的洞**（§5.22 的教训：没有守着的判据等于没有判据）。
+    ⚠ 「已完成仍在列」**只报告、不判红** —— 它是**陈旧**不是**说谎**，
+    而且用户每勾掉一个盒子就会让 CI 变红 ⇒ 那是制造噪声，不是发现问题。
+    """
+    out = {'declared_ids': [], 'pending_plan_ids': [], 'missing': [],
+           'ghost': [], 'done_listed': [], 'pending_other': [],
+           'angle_claims': [], 'angle_count_mismatched': [],
+           'angle_claim_missing': True,
+           'heading_count_claimed': None, 'heading_count_actual': 0,
+           'heading_count_mismatched': False,
+           'heading_count_missing': True,
+           'items_total': 0, 'items_pending': 0, 'items_done': 0,
+           'verdict': 'UNKNOWN', 'detail': ''}
+
+    m = SECTION9_RE.search(text or '')
+    if m is None:
+        out['verdict'] = 'NO_ACTION_PAGE'
+        out['detail'] = '方案里**没有 §9 行动页**'
+        return out
+    lines = m.group(0).split('\n')
+    heading, body = lines[0], '\n'.join(lines[1:])
+
+    # ── ④ 标题声明的条数 ──
+    claims = ACTION_COUNT_RE.findall(heading)
+    if claims:
+        out['heading_count_claimed'] = cn_to_int(claims[0])
+        out['heading_count_missing'] = False
+    out['heading_count_actual'] = len(TOP_NUMBERED_RE.findall(body))
+    if out['heading_count_claimed'] is not None:
+        out['heading_count_mismatched'] = (
+            out['heading_count_claimed'] != out['heading_count_actual'])
+
+    # ── ③ 刷新说明块里的角度个数 ──
+    decl_block = first_blockquote_block(body)
+    for mm in ANGLE_COUNT_RE.finditer(decl_block):
+        claimed = cn_to_int(mm.group(1))
+        if claimed is None:
+            continue
+        out['angle_claims'].append({
+            'claimed': claimed, 'actual': angle_count,
+            'matches': claimed == angle_count, 'text': mm.group(0)})
+    out['angle_claim_missing'] = not out['angle_claims']
+    out['angle_count_mismatched'] = [
+        c for c in out['angle_claims'] if not c['matches']]
+
+    # ── ① ② §9 引用的条目编号 ──
+    declared = set(ACTION_REF_RE.findall(body))
+    for line in body.split('\n'):
+        if UA_DECL_RE.search(line):
+            declared |= set(ACTION_BARE_REF_RE.findall(line))
+    out['declared_ids'] = sorted(declared, key=_id_sort)
+
+    if not (ua_text or '').strip():
+        out['verdict'] = 'UNVERIFIABLE'
+        out['detail'] = ('读不到 `%s` ⇒ **不可判**'
+                         '（读不到 ≠ 0 ≠ 空；不拿空当「没漏项」）'
+                         % ACTIONS_DOC)
+        return out
+
+    items = parse_action_items(ua_text, plan_basename)
+    out['items_total'] = len(items['ids'])
+    out['items_pending'] = len(items['pending'])
+    out['items_done'] = len(items['done'])
+    all_ids = set(items['ids'])
+    pending_plan = set(items['plan_pending'])
+    out['pending_plan_ids'] = sorted(pending_plan, key=_id_sort)
+    out['missing'] = sorted(pending_plan - declared, key=_id_sort)
+    out['ghost'] = sorted(declared - all_ids, key=_id_sort)
+    out['done_listed'] = sorted(declared & set(items['done']), key=_id_sort)
+    out['pending_other'] = sorted(set(items['pending']) - pending_plan,
+                                  key=_id_sort)
+
+    bad = bool(out['missing'] or out['ghost']
+               or out['angle_count_mismatched'] or out['angle_claim_missing']
+               or out['heading_count_mismatched'] or out['heading_count_missing'])
+    if bad:
+        out['verdict'] = 'DRIFTED'
+        parts = []
+        if out['missing']:
+            parts.append('漏 %d 条待办（%s）' % (
+                len(out['missing']), '、'.join('#' + i for i in out['missing'])))
+        if out['ghost']:
+            parts.append('幽灵编号 %d 个（%s）' % (
+                len(out['ghost']), '、'.join('#' + i for i in out['ghost'])))
+        if out['angle_claim_missing']:
+            parts.append('没声明依据哪个底片')
+        if out['angle_count_mismatched']:
+            parts.append('%d 处角度个数声明对不上' % len(out['angle_count_mismatched']))
+        if out['heading_count_missing']:
+            parts.append('标题没声明条数')
+        if out['heading_count_mismatched']:
+            parts.append('标题说 %s 件事、实际列了 %d 件' % (
+                out['heading_count_claimed'], out['heading_count_actual']))
+        out['detail'] = '；'.join(parts)
+    else:
+        out['verdict'] = 'CONSISTENT'
+        out['detail'] = ('%d 条方案待办全部可达 · 引用 %d 个编号全是真条目 · '
+                         '角度 %d 一致 · 标题说 %s 件、实际 %d 件'
+                         % (len(pending_plan), len(declared), angle_count,
+                            out['heading_count_claimed'],
+                            out['heading_count_actual']))
+    return out
+
+
+def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
+          actions_doc=ACTIONS_DOC):
     out = {
         'generated_at': _now().isoformat(timespec='seconds'),
         'root': root,
@@ -571,6 +782,14 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC):
     if plan_text is not None:
         out['layers'] = audit_layers(plan_text, len(out['angles']))
 
+    # ── ⑧ §9「行动页」：用户唯一会照着做的入口（§5.32） ──
+    ua_text = _read(os.path.join(root, actions_doc))
+    out['documents'].append(
+        {'path': actions_doc, 'exists': ua_text is not None})
+    if plan_text is not None:
+        out['action_page'] = audit_action_page(
+            plan_text, ua_text, os.path.basename(plan_doc), len(out['angles']))
+
     # ── 汇总 ──
     # 「当前口径」= 该探针在登记处声明的**最大**项数
     # （历史小节可能声明过更小的值 —— 那是过程记录，不是当前基线）
@@ -600,6 +819,8 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC):
     sheet_bad = bool(sheet.get('verdict') == 'DRIFTED')
     layers = out.get('layers') or {}
     layers_bad = bool(layers.get('verdict') == 'DRIFTED')
+    action = out.get('action_page') or {}
+    action_bad = bool(action.get('verdict') == 'DRIFTED')
     out['summary'] = {
         'probes_in_repo': len(out['probe_inventory']),
         'references_checked': len(out['references']),
@@ -624,10 +845,19 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC):
         'layers_rows_without_source': len(layers.get('rows_without_source', [])),
         'layers_angle_count_mismatched': len(
             layers.get('angle_count_mismatched', [])),
+        'action_page_verdict': action.get('verdict'),
+        'action_page_missing': len(action.get('missing', [])),
+        'action_page_ghost': len(action.get('ghost', [])),
+        'action_page_done_listed': len(action.get('done_listed', [])),
+        'action_page_angle_count_mismatched': len(
+            action.get('angle_count_mismatched', [])),
+        'action_page_heading_count_mismatched': bool(
+            action.get('heading_count_mismatched')),
         'drifted': bool(out['missing_references'] or out['unregistered_probes']
                         or overstated or exit_mismatch
                         or out['current_claim_mismatches']
-                        or probes_without_test or sheet_bad or layers_bad),
+                        or probes_without_test or sheet_bad or layers_bad
+                        or action_bad),
     }
     return out
 
@@ -694,6 +924,28 @@ def render(data):
     for c in layers.get('angle_count_mismatched') or []:
         lines.append(f"    ✗ {c['zone']}: 声明 **{c['claimed']}** 个角度"
                      f" / 实际 **{c['actual']}** 个（{c['text']}）")
+    action = data.get('action_page') or {}
+    lines.append(f"  §9 行动页: **{action.get('verdict')}** —— "
+                 f"{action.get('detail')}")
+    for mid in action.get('missing') or []:
+        lines.append(f"    ✗ **#{mid}** 是方案产生且未完成的待办，"
+                     f"**§9 里到不了**（§9 是用户唯一会照着做的入口）")
+    for gid in action.get('ghost') or []:
+        lines.append(f"    ✗ **#{gid}** 在 `tasks/USER-ACTIONS.md` 里**不存在**")
+    for c in action.get('angle_count_mismatched') or []:
+        lines.append(f"    ✗ §9 声明 **{c['claimed']}** 个角度"
+                     f" / 实际 **{c['actual']}** 个（{c['text']}）")
+    if action.get('angle_claim_missing'):
+        lines.append("    ✗ §9 的刷新说明块**没有声明它依据哪个底片**"
+                     "（声明缺失 ＝ 真空，不是无漂移）")
+    if action.get('heading_count_missing'):
+        lines.append("    ✗ §9 的标题**没有声明条数**（无法核对）")
+    elif action.get('heading_count_mismatched'):
+        lines.append(f"    ✗ §9 标题说 **{action.get('heading_count_claimed')}** 件事"
+                     f" / 实际列了 **{action.get('heading_count_actual')}** 件")
+    if action.get('done_listed'):
+        lines.append(f"    · 报告（**不判红**）：§9 仍列着已完成条目 "
+                     f"{'、'.join('#' + i for i in action.get('done_listed'))}")
     lines.append(f"  判定: {'**有漂移**' if s['drifted'] else '✓ 无漂移'}")
     return "\n".join(lines)
 
@@ -703,11 +955,13 @@ def main(argv=None):
     ap.add_argument('--root', default=DEFAULT_ROOT, help='仓库根目录')
     ap.add_argument('--plan', default=PLAN_DOC)
     ap.add_argument('--agents', default=AGENTS_DOC)
+    ap.add_argument('--actions', default=ACTIONS_DOC,
+                    help='人工待办清单（§9 行动页的对账对象）')
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--fail-on-plan-drift', action='store_true',
                     help='方案/契约与实物有漂移时退出码 2')
     args = ap.parse_args(argv)
-    data = audit(args.root, args.plan, args.agents)
+    data = audit(args.root, args.plan, args.agents, args.actions)
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))
     else:
@@ -719,7 +973,9 @@ def main(argv=None):
               f"探针无合同测试 {s['probes_without_test']} 个 / "
               f"当前口径对不上 {s['current_claims_mismatched']} 条 / "
               f"退出码对不上 {s['exit_code_claims_mismatched']} 条 / "
-              f"说多了 {s['count_claims_overstated']} 条 —— "
+              f"说多了 {s['count_claims_overstated']} 条 / "
+              f"行动页漏 {s['action_page_missing']} 条 · "
+              f"幽灵编号 {s['action_page_ghost']} 个 —— "
               f"文档与实物已经对不上了", file=sys.stderr)
         return 2
     return 0
