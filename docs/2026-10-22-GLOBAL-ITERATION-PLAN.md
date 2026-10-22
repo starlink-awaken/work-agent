@@ -1,0 +1,471 @@
+# 个人数字大脑 · 全景迭代与优化方案（v2）
+
+**日期：** 2026-10-22 ｜ **起草：** 基础设施 Agent（mini 本机）｜ **状态：** 提案（**未写入任何台账 done，未派生 bet**）
+**适用范围：** `work-agent`（AI 基建）· `local-ops`（本机运行时）· `home-agent`（家庭域）· `omostation`（大脑）· `~/Documents`（知识）
+**上游依据：** `~/Workspace/docs/plans/2026-08-25-y1-value-loop-phase.md`（织星中段蓝图）、`~/Workspace/.omo/_knowledge/decisions/`（429 条决策）、本仓 `docs/ROADMAP.md`（七域 SSOT）/ `docs/DOC-LAYERS.md` / `.omo/plans/2026-10-19-landing-plan.md`
+
+> **本文件自己的防复发条款**（抄自蓝图 §10）：
+> 「拍板前不把本文写入台账 done，不派生 12 条新 bet。若开 bet，只开能对上日历验收问题的项，**总数仍宜 ≤ 5**。」
+> 本文遵守此条款：**它是一份提案与诊断，不是一份新的治理资产**。下文 §6 只给 5 个候选 bet，且需你当次授权后才开。
+
+> **v2 变更说明**：v1 基于「大脑 + 四仓边界」两份勘查。v2 并入**记忆/知识层**与**算力/硬件舰队**两份独立勘查（共 4 份只读勘查），并对关键断言逐条复核。v2 新增：**S8–S10 三个症状**、**第 6 条不变量（待你点头）**、**三个新 SSOT 收口**、**W0-6/W0-7/W0-8 三项止血动作**、**记忆侧与算力侧读数**。v1 的判断无一被推翻，但**记忆层与算力层的结论改变了两处排序**：W1 的执行面从「建设」降级为「接线」，W0 增加一项有即时风险的动作。
+
+---
+
+## 0. 一句话
+
+**你已经造出了一套罕见的、架构正确、治理完备的「数字大脑」；它现在的问题不是缺能力，而是**没有任何一个部件在**默认配置**下**真的为你在跑**。大脑侧 11 个门禁 8 个红、0 个 agent cell、0 个持久角色；记忆侧 25 万原始件加工成 438 篇（**加工率 0.2%**）、统一召回入口是**四个并列 MCP**；算力侧 20 核/80 GiB 的 bot 池 load 0.00、43 个模型的目录 RSS 94MB、mini 的 24 GiB 内存只剩 135 MiB 空闲（已 swap 4.6 GB）。
+
+**本方案的主张只有一条：先打通一条真实闭环（环 I），再谈扩能力。** 其余九个角度（模型 / agent / 记忆 / 算力 / 集群 / 任务 / 规划 / 目标 / 愿景）都是为这一条服务的子系统，不单独优化。
+
+---
+
+## 1. 诊断：同一个病，十个症状
+
+> 你的系统里没有十个独立问题。**十个症状同源**：*声明（declaration）与执行（execution）之间的缝隙，从未被当作验收对象*。
+> 你的大脑已经给它起过名字 —— ADR-0464「声明已达但执行未达：三类治理盲区」。
+
+| # | 症状 | 证据（`[已验证]`，来源见 §11） | 所属 |
+|---|---|---|---|
+| **S1** | 大脑门禁 11 个 8 个红；`agent_cells` **0** 个；`persistent_roles` **0** 个且 `integrity_ok=false`；`semantic_lifecycle` = **EMPTY**，`latest_run_id=null` | `~/Workspace/runtime/dashboard/agent-brief.json` → `health` | 大脑 |
+| **S2** | bet 台账 438/441 done（另一口径 534/544 done），而目标覆盖里 **`BUSINESS_VALUE = NOT_PROVEN`**；`ORCA_R0`/`MULTICA_AS0`/`RUFLO_RF0` = `NOT_ADMITTED` | `bin/plan/bet-ledger.py status` ＋ agent-brief `objective_coverage` | 大脑 |
+| **S3** | Memory OS 在注册表里 `phase10` 全 done、6 条 `bos://memory/mos/*` 路由齐全、ADR-0372 ACCEPTED，但**生产后端默认关闭**（`MOS_LIVE_KOS=1`/`MOS_LIVE_GBRAIN=1` 是 opt-in，默认 unset）→ 默认 recall 返回 fixture/stub，且当时**调用方无法分辨** | `packages/mos/src/mos/adapters/live_backends.py:5-6`、`observations.py:148` | 大脑 |
+| **S4** | ADR-0463 记录的三例同形缺口：**契约/校验已在代码里定义并被测试覆盖，但生产路径从不提供该值** | `.omo/_knowledge/decisions/0463-contract-without-production-producer.md` | 大脑 |
+| **S5** | fleet 侧 5/5 bot 全在线却**无派发方**；work-agent 61 个候选任务**全 planned** | `docs/ROADMAP.md:12` ＋ `.omo/task-pool.json` ＋ `tasks/PROGRESS.md` | 舰队 |
+| **S6** | 模型接入**三路并行、无 SSOT**：声明层 `bos://compute/aetherforge/infer`、实现层 `resident/inference_gateway.py`（LM Studio:1234 / Ollama:11434）、路由层 `model_router.py` 自述「卡 aetherforge 未实现」只有 Stub。**v2 补充的更硬证据**：mini 与 MBP 各跑一个 aetherforge 网关（`:4000`）且**共用同一把 API key**，但 `OMLX_MODE` 一个 `legacy` 一个 `shadow` ⇒ **同一个 model id 在两台实例上落到不同物理机** | `capability-providers.yaml:28-33`、`src/omo/model_router.py:3`、`packages/gateway/src/llm_gateway/route_scheduler.py`、本轮双机实测 | 大脑×舰队 |
+| **S7** | work-agent 自己的 `AGENTS.md` **运行契约全是幽灵**：4 个 `com.localbrain.*` LaunchAgent、`/tmp/localbrain-*.log`、`um870` SSH 别名、`~/Results/localbrain/` —— **一个都不存在**；`config/assets.json` 与同仓 `ROADMAP.md` 对 bot 池与 NAS 的记载**互相矛盾**（前者 UNKNOWN，后者实测在线）；`.secrets/bot-passwords.txt` 实为「名称 空格 密码」，而 `AGENTS.md` 声明格式是「名称=值」 | `AGENTS.md:41,45-49,90` ＋ `config/assets.json` ＋ 本轮实测 | 舰队 |
+| **S8** | **记忆台账跨机失真**：`docs/MEMORY-INVENTORY.md`（2026-10-21）称有 14 套记忆层、`agent-sessions` 38.1 GB、`~/.local/state` 9.64 GB —— 这些**本机一个都不存在**（本机 `~/.funes`/`~/.gbrain`/`orca`/`kilo.db`/`mimocode.db` 全无，`~/.local/state` 仅 272 K）；这些数字**在 MBP 上**（本轮两个独立勘查交叉印证：记忆层勘查与算力勘查各自测出「9.6 GB 实际在 MBP、mini 只有 272 K」）。台账**未标注采样主机** | `docs/MEMORY-INVENTORY.md:30,51,143-145` ＋ 本机 `ls`/`du` ＋ MBP 侧 `du` | 记忆 |
+| **S9** | **知识摄入层没有 data_class**：分级规则只落在 worker 任务协议层（`TASK-PROTOCOL.md` §4 拒收 `unit-restricted`/`home-private`），而**记忆 RBAC 只有 role×action、没有域维度**（`memory-rbac.yaml` 对 `data_class`/`unit-restricted` 零命中）；同时 `KOS_L4_ROOT` 默认就是 `~/Documents`、cockpit 的 `L4_DOCUMENTS_ROOT=/Users/xiamingxing/Documents` ⇒ **`@工作文档/卫健委` 16 GB 单位资料正躺在个人检索层的覆盖范围内**；且有一条通向 HF 私有数据集的出境链路（`funes` → `xiamingxing/funes-memory`），其闸门 `funes-secret-check` **只查密钥形态、对 `data_class` 零命中** | `packages/kos/src/kos/_default_workspace_config.py:26`、`~/.claude.json:1226`、`.omo/_truth/registry/memory-rbac.yaml`、`local-ops/bin/funes-push.sh:8,20-22` | 记忆×边界 |
+| **S10** | **算力侧的同病**：mini 的 24 GiB 里已用 23 G、空闲 **135 MiB**、swap **4.6 G/6 G**、swapouts 795869 —— 撑爆它的是**与 MBP 完全重复的两个 splash 模型**；而 mini 的 oMLX 声明 33 条端口，8081–8194 实际只有 `:8090` 在听、18 个 `run/*.pid` 全是残留（其中 `mistral-medium-128b.pid`=71719，该 PID 现属 `codex app-server-daemon`）；Studio 的 oMLX 有 **43 个模型目录但 RSS 仅 94 MB**（一个都没驻留）。**「有模型」≠「模型在跑」**，而且按 pid 文件判活会误判 | 本轮双机实测（`vm.swapusage`、`/v1/models`、`lsof`、`ps`） | 算力 |
+
+### 1.1 为什么这十条是同一个病
+
+它们都是**同一句话的变体**：
+
+> **「一个能力在文档/注册表/台账里被声明为可用，但没有任何机制保证它在默认形态下真的执行过一次。」**
+
+S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态（路由声明与实现分家，且**同一个模型名在两台网关下指向不同机器**），S7 是它最便宜也最危险的形态（**Agent 照着 AGENTS.md 做必然失败，还会以为已经做过**），S8 是它最阴险的形态（**台账自己跨了机器，却没写明**），S9 是它唯一带**安全后果**的形态（边界只在协议层，记忆层没有，于是单位资料正在被个人检索层摄入）。
+
+### 1.2 你自己已经写好了这件事
+
+| 你的判断 | 出处 | 我们的确认 |
+|---|---|---|
+| 「编排拓扑 FRAGMENTED，N 套调度器并行，缺唯一 dispatcher」 | 蓝图 §0 | ✅ mini 单机 **38 个 LaunchAgent** ＋ Workspace `bin/` **812 个可执行脚本** ＋ 9 个调度器脚本 ＋ crontab 30+ 条 |
+| 「信息形状 WRONG：中段过厚，感知/结果两端空」 | 蓝图 §0 | ✅ 中段（治理资产）极厚：429 条决策、425 份 spec、11 个门禁；两端（信号源、署名产出）空。v2 追加实测：`~/Documents` 60 G / 305,534 文件是**唯一真实信号源**，但加工率 0.2% |
+| 「产品形态 UNBUILT IN USE：日常仍是 670 个 bin」 | 蓝图 §0 | ✅ 全部 agent cell = 0，semantic lifecycle = EMPTY |
+| 「成熟度分数 NOT THE GOAL：T10 宣称 9.0 为声明领先」 | 蓝图 §0 | ✅ 现场 gate 3/11 通过，value 轴 NOT_PROVEN |
+| 「控制动作是**减少通道**（入口、调度器、评分器），让剩下的通道被环 I 充满」 | 蓝图 §6 | ✅ 本方案 §3–§5 全部按这条写 |
+| 「M1 职责即产品」 | 蓝图 | ✅ 与 S1 完全一致：0 个 agent cell ＝ 0 个产品 |
+
+**所以：不要新建架构。** 你的分层（eCOS v6 的 5+4+1+1）、你的治理（GaC 门禁、SSOT watcher、三轴证据矩阵）、你的账本（3 年 bet × 三轴证据）**都是对的**，蓝图对愿景/代码分层的判定是 `VALID` / `SOUND`。**唯一要改的是：让它们跑起来，并且只让一条通道跑。**
+
+> **v2 的一个重要降本结论**：你担心的两件最贵的事，其实**比想象的便宜**——
+> ① **bot 池不用建**：`lb-task/0.1` 扩展（含 `data_class` 硬拒）**已经部署在 5 台 bot 上**，监听 `:8080`；VM101/102 也都在跑标准 `lb-task/0.1`，`/health` 200。**缺的只是一个派工端。**
+> ② **统一召回不用建网关**：`MOS` 的 `routing.py` 已有 8 intent → backend 映射、RRF(k=60, limit=20)、2500 ms 预算。**缺的是接线与 data_class，不是新组件。**
+> 这两条把 W1 的执行面与记忆面从「建设」降级为「接线」，是本方案能压进三个波次的前提。
+
+---
+
+## 2. 四项拍板（你的选择，本方案据此展开）
+
+> ⚠️ **透明说明**：以下四项是蓝图 §10 原文列出的「需要主人拍板的四件事」，2026-08-25 写下至今未答。本轮以**问卷超时自动采纳**的方式全部取推荐项（每项第一选项为推荐且安全）。**它们是本方案的工作假设，不是你亲口确认过的结论**，任何一条翻案都会改动 §5–§7 的排序。
+
+| # | 问题 | 本方案采用 | 若翻案会改动什么 |
+|---|---|---|---|
+| **A1** | 是否接受日历重同步（承认现在在 Plan 的 Y1Q1，不是台账的 Y1Q3） | **接受**：以 Plan 日历为真实进度；台账完成度降级为「工程产出量」 | 全部波次的时间轴；§4.7 规划角度 |
+| **A2** | 是否接受 1 dispatcher + N backends | **接受**：OMO Broker 唯一入口；AGE-v2 / resident / BCOS / SEMA / 各 cron / 各 launchd / **aetherforge 双实例 / magpie 三实例** 冻结为后端、投影或仪表 | §3.1 目标架构；§5 W0 的通道收敛清单 |
+| **A3** | 主环选哪张卡 | **知识策展 / 周回顾**（吃 `~/Documents`；已有 `document-review` 契约与 scene-card lifecycle gate，样本累积路径最短）。**v2 复核后仍选它，但主环必须先补一段「最小蒸馏通道」**，理由见 §4.3 | §6 第一条闭环的具体内容；§7 记忆层的建设顺序 |
+| **A4** | 是否愿意每周打开一次 inbox 做真实裁决 | **愿意**：定为长周期唯一人因锚点 | §5 W1 的验收形态（人因样本是 30 样本门槛的唯一来源） |
+
+---
+
+## 3. 目标架构：一个大脑、一个入口、一份事实、三层记忆
+
+```
+┌────────────────────────────────────────────────────────────────────────────┐
+│  主人：意图 · 裁决 · 每周一次真实签字（唯一人因）                             │
+└───────────────┬────────────────────────────────────────────────────────────┘
+                │ ① 感知端（信号源已存在：~/Documents 60G，但加工率 0.2%）
+                ▼
+┌────────────────────────────────────────────────────────────────────────────┐
+│  唯一入口：OMO Broker（唯一 dispatcher）                                      │
+│  · 只此一个入口；其余全部降级为 backend / projection / instrument           │
+│  · 受理 → 立项 → 占位 → 执行 → 校验 → 采纳 → 落账（一条链，不七条）          │
+│  · 派工端必须落在「能到达单位网」的那台机器 = MBP（mini 无 192.168.77.0/24 路径）│
+└───┬──────────────┬──────────────┬──────────────┬─────────────┬───────────┘
+    │              │              │              │             │
+    ▼              ▼              ▼              ▼             ▼
+┌────────┐  ┌──────────┐  ┌──────────┐  ┌───────────┐  ┌──────────────┐
+│ 模型面 │  │ 记忆面    │  │ 算力面    │  │ 执行面     │  │ 结果面        │
+│ 单一网关│  │ 单一路由  │  │ 单一节点表 │  │ worker 协议 │  │ 署名产出      │
+│单一 key│  │ 存储/加工 │  │ 能力声明  │  │ lb-task    │  │ + 裁决        │
+│ (已就绪)│  │ /编排+分级│  │ + 占用    │  │ 0.1 (已部署)│  │ + 价值证据    │
+└────────┘  └──────────┘  └──────────┘  └───────────┘  └──────────────┘
+```
+
+### 3.1 不变量（既有五条不破坏 + 一条待你点头）
+
+1. **登记 ≠ 采集授权** —— `config/assets.json`（home+cloud）与 `scripts/ops_engine/config/ops_config.json`（work_lab）**不合并**（`docs/DOC-LAYERS.md` §4.4 已裁）。
+2. **单位域事实不自动进家庭域管道** —— 两域裁决路径各归各的 L1 台账，不做自动同步。
+3. **只读报告器不获得写能力** —— 密钥扫描/清单类工具保持只读、可进 CI；`secretctl`/Keychain 写路径与它分开。
+4. **家庭域授权独立于单位实验网** —— `home-agent` 不并入 work-agent/local-ops。
+5. **`config/ports.json` 不并入 omostation `port-registry.yaml`** —— 该裁决已由 `DOC-LAYERS.md` §4.3 做出且正确。
+
+> **建议新增第 6 条（需你点头才生效）**：
+> **「知识摄入与索引必须带 data_class；单位域资料默认不进个人检索层与个人记忆体。」**
+> 说明：这**不是推翻**第 ② 条，而是把第 ② 条从「资产/采集管道层」延伸到「知识摄入层」。理由是 S9 的实测：单位资料 16 GB 已经躺在 `~/Documents` 内，而 KOS 默认根就是 `~/Documents`、cockpit 的 `L4_DOCUMENTS_ROOT` 也指向它，记忆 RBAC 又没有域维度 —— 边界在记忆层**没有落点**。若你不同意第 6 条，则 S9 必须在 §8 负向清单里被显式接受为「已知且接受的风险」。
+
+### 3.2 六个 SSOT 收口（不是「统一成一张表」，是「每份事实只留一个可写点」）
+
+| 事实 | 现状（副本数 / 分裂面） | 收口后 | 动作 |
+|---|---|---|---|
+| 资产与可达性 | `assets.json`（23 条，8 条 specs 空、7 条 `observed_at` 为 null、**全表超过 24 h TTL**）＋ `ROADMAP.md`（实测）＋ `ops_config.json`（采集清单）＋ home-agent `reports/`；**5 台 bot 完全不在表内**（表内 `intel-mini-01..05` 是另一批 home 域候选设备） | **注册表 = 声明态**（`assets.json` 补 `observed_at`/specs/`control`/`billing`/`backup`）；**ROADMAP 只写完成度**；采集清单保持独立 | 补登记 + 修引用方向（`assets.json` 现在把权威指回 ROADMAP，形成循环引用） |
+| 端口 | `ports.json`（12）＋ `port-registry.yaml`（omostation 域内）＋ `services.yaml`（local-ops） | **不合并**；但 work-agent 的 `ports.json` 须补**重叠项消歧列**（8088/8000/9290/9222/4000 三处重叠） | 消歧表落地即可 |
+| 密钥 | `registry.yaml`（唯一权威）＋ 固化进 Markdown 的轮换清单（会静默过期）＋ dotfiles 明文 ＋ **`.secrets/bot-passwords.txt` 明文 5 台 bot 密码** ＋ **`AETHERFORGE_API_KEY` 双机共用且明文在 `magpie/providers.json`** ＋ **PVE API Token 已 401 失效** | **登记表唯一可写**；轮换清单**每次动态重算**（已有 `scripts/secret_rotation_checklist.py`），Markdown 只作快照并标注生成时间 | 快照加 `generated_at` ＋ 指纹校验；dotfiles/双机共用 key/PVE token 并入统一轮换清单 |
+| **模型网关与端点**（v2 新增） | aetherforge **×2**（mini + MBP，**同一把 key**，`OMLX_MODE` 分别 `legacy`/`shadow`）＋ magpie **×3**（mini/MBP/Studio `:3425`，且 mini 的 `studio-m5max` 指向 Studio 的 `:3425` ⇒ 嵌套两层）＋ oMLX **×3**（mini 全死）＋ LM Studio **×4** | **一个网关宿主 + 一把一机一 key**；magpie 单层（去掉 mini→Studio 嵌套）；oMLX 只保留活着的那套 | 定唯一网关宿主；**换 key**；解嵌套；清僵尸 pid |
+| **记忆召回入口**（v2 新增） | 四个记忆 MCP 并列（`~/.claude.json` 同时注册 `kos`/`gbrain`/`cockpit`/`funes`）；`funes` 与 `~/Workspace/projects` **零代码集成**；`memory-recall` skill frontmatter 自相矛盾（`status: active` + `lifecycle: history` + `type: ssot`）且**未注册进 `~/.claude.json`** | **单一路由入口**（复用 MOS `routing.py` 已有 8 intent + RRF，**不新建网关**）；`funes` 与 gbrain 收编到 `bos://memory/mos/*` 命名空间后 | 接线 + 改判据（把「按 pid/pid 文件判活」换成「按端口探活」） |
+| **域清单**（v2 新增） | 四份并存：`@公共/_control/L4-DOMAIN-REGISTRY.yaml`（12 域，自述另有 3 份）＋ `@驾驶舱/_control/CLAUDE-REGISTRY.md`（25 项）＋ `~/.config/l4-kernel/domains.toml`（31 项）＋ `@公共/_control/l4-kernel.md`（8 项，已归档） | **L4-DOMAIN-REGISTRY.yaml 唯一**，其余改投影 | 三份投影表改为从它生成 |
+
+---
+
+## 4. 九个角度的落位（都挂在同一条闭环上）
+
+### 4.1 模型：把三路收敛成一路，再把双网关收敛成单网关
+
+- **声明层**：`bos://compute/aetherforge/infer`（gateway=aetherforge/runtime=omlxc）；**实现层**：`resident/inference_gateway.py`（LM Studio:1234 / Ollama:11434）；**路由层**：`model_router.py` 自述「卡 aetherforge 未实现」只有 Stub。
+- **v2 实测的双实例问题（比 v1 的「三路」更具体也更贵）**：
+  - mini 与 MBP 各跑一个 aetherforge 网关（均监听 `:4000`），**共用同一把 `AETHERFORGE_API_KEY`**，但 `OMLX_MODE` 一个 `legacy` 一个 `shadow`。
+  - 后果：**同一个 model id 在两个实例上落到不同物理机** —— mini 的 `localhost:1234` 是 mini，MBP 的 `localhost:1234` 是 MBP。路由表 200 条里 `ENG-LMSTUDIO-MACBOOKPRO` 独占 79 条、`ENG-LMSTUDIO-Y7000P` 79 条、`ENG-LMSTUDIO-MACMINI` 仅 1 条（`gpt-4o`）—— **同一个对外模型名背后是三台不同的机器**。这是当前最大的隐性故障面。
+  - magpie **三个实例**（mini/MBP/Studio `:3425`），且 mini 的 `providers.json` 里 `studio-m5max → http://100.74.244.58:3425/v1` ⇒ **mini → Studio 嵌套两层网关**。
+  - oMLX **三处**：mini 声明 33 条端口，8081–8194 实际只有 `:8090` 在听，18 个 `run/*.pid` 全是残留（`mistral-medium-128b.pid`=71719 该 PID 已属 `codex app-server-daemon` ⇒ **按 pid 文件判活会误判成"在跑"**）；Studio 有 43 个模型目录但 `omlx-server` RSS 仅 94 MB；MBP 的 oMLX app 12 模型但 per-model 端口全 closed。
+  - 网关的 **A 分支**（解析别名 → 落 `model_ports` 则先试本机 omlx：端口通则直连，不通则 `omlxc load`，再失败退 LM Studio，再退 Ollama）在 mini 上**实质失效**：每次请求先空跑一轮本地连接，才落到兜底。**这就是「模型在磁盘不在内存」的机理，也是延迟来源。**
+- **收口动作（按顺序）**：
+  1. **定唯一网关宿主**。建议 **MBP** 唯一（理由：128 GiB 内存；**唯一能到达 `192.168.77.0/24` 的机器**——mini 对该网段 ping/22 全失败；派工端本来也必须在 MBP），mini 降为 client。*若你更看重 mini 作为 Broker 宿主，也可反向，但无论如何 **`AETHERFORGE_API_KEY` 必须分机换掉**，这是安全项不是风格项。*
+  2. **换 key**：双机共用 → 两把独立 key；minimax/MBP 两份明文清掉。
+  3. **解 magpie 嵌套**：去掉 mini → Studio 的 `studio-m5max` 这一跳，或明确「magpie 单层归属 + Studio 直连 oMLX」。
+  4. **`model_router.py` Stub → 真路由**（复用已有 `route_scheduler.py` 三层 Provider→Model→Node）。
+  5. **清 omlx 僵尸态**：退役 mini 的死端口集，判活逻辑改为**按端口探活**而非按 pid 文件。
+  6. **模型驻留择一**：同一对 splash（`qwen3.6-35b-a3b-splash` / `swift-1.5-qwen3.8-27b-splash`）在 mini 与 MBP 同时常驻，Studio 另有 splash 后端占约 20 GB —— **同一权重三份**。按「同模型双份 → 择一」处理，与 W0-7 合并。
+- **不做**：不新建模型网关（`AGENTS.md` 工程边界明令）；不新增第二套路由抽象；不在评测窗口内编译/装依赖。
+
+### 4.2 Agent：把 19 个 profile 收成 ≥1 个真在跑的 cell
+
+- **现状**：19 个治理 profile ＋ 25 个工作流 ＋ 5 个 resident 角色 ＋ 3 个 role（pending→admitted⇄suspended→revoked 状态机已实现），但 `agent_cells.total=0`、`persistent_roles.total=0`。
+- **收口动作**：**先有 1 个**，不是 19 个。选一个真实、每周发生、结果可验证的活（= A3 的知识策展/周回顾）作为第 0 号 cell 的职责，把它跑成 `admitted` 且有新鲜回执。
+- **判据**：`persistent_roles.total ≥ 1` 且 `agent_cells.active ≥ 1`，且 `semantic_lifecycle.verdict != EMPTY`、`latest_run_id != null`。**这四条就是 W1 的验收线。**
+- **v2 提醒**：`agent-sessions` 暴露面的 19 个 agent 目录是这条链的**产物落点**，不是「可检索记忆」。本机 17 根合计 ≈5.0 GB（`.codex` 3.1 G / `.gemini` 550 M / `.zcode` 391 M …），**与台账写的 38.1 GB / 241,570 文件不符**（那是 MBP，见 S8）。S3 修好之后，这条面的读数仍会失真 —— 必须同时区分「会话痕迹」与「长期记忆」。
+
+### 4.3 记忆：三层（不是八面），而且加工链必须先修
+
+**v2 复核后的核心结论：这一层的病不是「系统太多」，而是「链路断了」——架构完备 ≠ 落库。**
+
+| 层 | 归谁 | 内容 | 现状问题 |
+|---|---|---|---|
+| **L0 事实 SSOT** | `@*/_entities/facts/*.yaml`（8 类）＋ `@公共/_control/L4-DOMAIN-REGISTRY.yaml`（12 域）＋ `@个人/_knowledge/00-self/` | 精炼事实与本体 | 事实 SSOT 的落点本身在漂移（`05-rule.yaml` 记载 2026-10-21 才把根级 `_entities/` 迁入 `@个人`） |
+| **L1 语料层（只读）** | `@*/_storage` | 原始件 | **223,152 + 31,514 件原件**；`@工作文档/卫健委` **16 GB** 单位资料在此层 |
+| **L2 加工层** | `kems-v3`（`kems-intake.py` / `kems-frontmatter.py` / `kems-fusion.py` / `kems-aggregate.py` …）＋ `kems-v2/refresh-indexes.py` | 摄入、蒸馏、融合、索引 | ⚠️ **代码齐全，产出近零**：`@学习进化` 223,152 → **438** 篇 md（**0.20%**）、`@个人` 31,514 → **15** 篇（**0.05%**）；**221,311 个 .docx 从未被提炼过**，全部躺在 `_storage` |
+| **L3 检索层** | **MOS**（ADR-0372）＋ KOS ＋ gbrain ＋ funes | 实体、关系、语义检索 | ⚠️ MOS 是**唯一有完整契约**的一套（write/recall/forget/consolidate ＋ 8 intent 路由 ＋ RRF k=60 limit=20 ＋ 2500 ms 预算 ＋ dual_track ＋ RBAC ＋ `data_mode` 诚实性护栏），但**后端大半是 fixture**，`MOS_LIVE_*` 默认关；本机 KOS 索引 `kos_entities=37 / kos_relations=0 / kos_entity_docs=0` |
+| **L4 统一召回入口** | 应为 MOS 的 `bos://memory/mos/recall` | 唯一召回面 | 🔴 **当前是四个并列 MCP**：`~/.claude.json` 同时注册 `kos`/`gbrain`/`cockpit`/`funes`；`funes` 与 `~/Workspace/projects` **零代码集成**（grep 零命中）⇒ **没有统一召回、没有统一去重、没有统一溯源** |
+
+**旁路（不参与记忆分层，不要混进知识面）**：
+- **纯运行痕迹**：`~/.minimax/v2/sqlite/runtime-state.sqlite`（sessions 5 / message_rows 384 / preferences 3 / **agents 0** / queues 0）、`~/.minimax/background-tasks/`（196）、`~/.local/state`（mini 仅 272 K）、`~/.minimax/v2/sessions/2026` —— 无 recall 接口、生命周期短。
+- **不是记忆**：`~/.config/magpie`（网关 / 密钥真源 / 备份 / 417 skill）、`~/Documents/Codex`（代码检出物，22,515 文件）。
+
+**收口动作**：
+
+1. **默认路径必须真跑**（S3）—— 置 `MOS_LIVE_KOS=1` / `MOS_LIVE_GBRAIN=1`，让默认 recall 返回真实数据，并保留 `data_mode` 让调用方能分辨 live/fixture。**这是 ADR-0464 盲区一的判据，也是 30 样本的前提。**
+2. **接线而不是新建**：把四个记忆 MCP 收到 `bos://memory/mos/*` 命名空间**后面**，复用已有 `routing.py` 的 8 intent 映射与 RRF 融合。**明确不新建统一记忆网关**（§8）。
+3. **加工链先窄后宽**（A3 的前置）：**绝不全量跑 22 万 docx**。W1 只对「本周新增且类型受限」的 N 个文件跑 `kems-intake.py`（补 `title/date/status/owner` frontmatter）→ `kems-real-distill.py` → 落 `_knowledge/`。
+4. **数据分级下沉**（对应 §3.1 第 6 条）：给 MOS envelope 与 KOS 索引项加 `data_class` 字段，复用 `TASK-PROTOCOL.md` §4 的四级（`public`/`internal`/`unit-restricted`/`home-private`），单位域条目默认拒答。**同时给 funes 的出境闸补 `data_class` 检查**（现只查密钥形态）。
+5. **`memory_bridge.py` 的硬编码心智必须改**：`projects/omo/src/omo/digital_brain/memory_bridge.py:25` 硬编码「北邮CS硕士, 前大厂前端, 现卫健委信息化主管」，`:64-65` 硬编码 `timestamp: 2026-08-08` 与 `status: synchronized` ⇒ **「用户心智」目前是常量**，整个记忆层的地基是假的。
+6. **质量度量从 15 条扩到真实查询集**：`packages/mos/src/mos/eval_harness.py` 的 `EVAL_CASES` **实测 15 条**（三类：intent / preference_roundtrip / forget），docstring 自述「Not a production accuracy claim」；`cockpit/docs/command-audit/memory.recall.yaml` 10 个维度 `score: null`。**没有召回率、没有引用出处指标、没有真实查询集** ⇒ 记忆层的「效果」从未被度量过。
+7. **偏好 SSOT 归口**：本机实测 5 份副本（`.codex/memories/memory_summary.md`、`.qwen/global-memory.md`、`.openclaw/workspace/MEMORY.md`、`.workbuddy/memory/<uuid>_memory.md`、`.claude/LIFEOS/MEMORY/` 360 MB）；`cockpit` 的 `~/.workspace/data.db` 表 `brain_preferences` **0 行**。MOS 已把 `preference_self` 路由到 `gbrain_facts` —— **收口有现成落点，不需要新裁决。**
+
+### 4.4 算力：把「谁有什么能力」收成一张表，把「能不能用」留成授权
+
+**v2 实测总账**（本地可调度容量 ≈ 224 GiB RAM / 66 核 + 8 GB VRAM，其余全空）：
+
+| 资产 | 规格 | 现在在跑什么 | 利用率 | 判定 |
+|---|---|---|---|---|
+| mini（本机） | M4 Pro · 12C · **24 GiB** | 2 splash + 1 embed + 4 网关进程 | 🔴 **23 G 已用 / 空闲 135 MiB / swap 4.6 G / swapouts 795,869** | 过载 |
+| MBP | M5 Max · 18C · 128 GiB | 2 splash + oMLX(12) + ollama(0) + 网关×2 + OMO Broker | 🟡 load 11.97（fleet 最忙） | 中 |
+| Studio | M5 Max · 18C · 64 GiB | 1 splash 后端(≈20 GB) + oMLX(43 目录/**RSS 94 MB**) + magpie | 🟡 load 0.87，**63 G/64 G 已用** | 低 CPU / 高内存 |
+| Y7000P | RTX 4070 Laptop **8 GB** | LM Studio（显存 1.4/8.2 GB），ollama 未运行 | 🟡 轻 | 全网唯一独显，几乎闲置 |
+| **bot × 5** | 合计 **20 核 / 80 GiB** | 仅 systemd + `lb-worker` | 🔴 **load 0.00–0.16，100% 空闲** | 纯闲置 |
+| **VM101/102** | 10 核 / 20 GiB | `uvicorn` worker 待命（mem 400/365 MB） | 🔴 ≈0 | 纯待命 |
+| **云 8/9 台** | 累计约 15 GiB 内存 | 无业务进程 | 🔴 load ≤ 0.10 | 纯闲置（gcp 仍 CONNECT_TIMEOUT） |
+| NAS | — | 不可读（HTTP 451） | ⚪ 未知 | 容量/备份现状**无法确认** |
+
+**八条关键判断**：
+
+1. **真正承载推理的只有 3 台 Mac + 1 台 Y7000P。** 80% 的算力是死的：bot 池 80 GiB/20 核 ＋ VM 20 GiB/10 核 ＋ 8 台云主机全空转。
+2. **GPU 算力几乎为零**：全网唯一独显 8 GB 4070，显存只用了 1.4 GB，其余全靠 Apple 统一内存。
+3. **瓶颈不是算力，是内存与调度**：mini 24 GiB 同时常驻 2 个 splash → swap 4.6 G、空闲 135 MiB；而 Studio 63 G/64 G 已用，CPU load 却只有 0.87。**「内存紧张」和「CPU 闲置」是同一个错配的两面。**
+4. **模型在磁盘上，不在内存里**：Ollama 4 模型 43 GB **0 加载**；Studio oMLX 43 模型目录 RSS 94 MB；mini oMLX 33 条声明端口只活 1 个。**「有模型」≠「模型在跑」。**
+5. **路由层重复到会串机**：aetherforge ×2（同 key）＋ magpie ×3（嵌套两层）＋ oMLX ×3 ＋ LM Studio ×4 —— **同一 model id 在不同网关实例落到不同物理机**（详见 §4.1）。
+6. **执行池有协议无派工器**：见 §4.5。
+7. **存储是全局最脆弱环节**：mini 内置盘 81%（**且 26 GB `magpie-webdav` 备份落在内置盘上**）、MBP 内置 86%；**Lex 冷备与源同在 mini 一台机（不算冷备）**；14 TB 盘已到但 `sda2` 是 12.7 T **NTFS（已被占用，不能初始化）**且未挂载、不在 fstab，**第二张 14 TB 未到货**（无 `/dev/sdb`）；PBS `bot-05-pbs` 有存储配置但 `/etc/pve/jobs.cfg` **没有任何作业指向它**；**模型库（SHAREDMODEL 849 G）、备份、NAS、work-agent 现场证据全部在局域网，无任何异地副本**。
+8. **注册表与实物脱节**：`assets.json` 23 条里 **5 台 bot 完全不在表内**；8 条 `observed_specs` 为空、7 条 `observed_at` 为 null；**全部 23 条的 `control`/`billing`/`backup` 都是 `UNKNOWN`**（归属、费用、备份三项零登记）；`observation_ttl_hours: 24` 下**全表观测已过期**。
+
+**收口动作**：
+
+1. **能力表单一化**（声明态），但**采集授权保持分离**（不变量 ①）：omostation `compute/nodes.yaml` + `dynamic_nodes.json`、work-agent `assets.json`、local-ops `services.yaml` 合成为「节点提供什么能力」一张表；「是否授权采集」仍按 `ops_config.json` 独立。
+2. **mini 内存止血**（= W0-7，**需你点头**）：卸载与 MBP 重复的 2 个 splash，可释放约 20 GB。它同时是 Broker 宿主，内存耗尽会直接拖垮 W1 的编排面。
+3. **同模型双份 → 择一**：同一对 splash 三处驻留，按负载归属择一（MBP 128 G 或 Studio 64 G 二选一）。
+4. **嵌入层 4 套 → 1 套**：mini ollama（`qwen3-embedding:8b-q8` + `bge-m3`）、mini `omlx-embed`（`bge-small-zh-v1.5`）、LM Studio 侧（`nomic-embed-v1.5`/`embeddinggemma-2`/`bge-reranker-v2-m3`）、Studio oMLX（`Qwen3-Embedding-8B` 两个量化）。
+5. **冷备与异地**：Lex 与源同机不算冷备；模型库与备份**至少一项**要出局域网（14 TB 落位是前提，但 NTFS 处置需你决策）。
+6. **注册表补全**：补 5 台 bot、NAS 实读、y7000p（实测 SSH 正常但表中 `reachability: UNKNOWN` 且 `allowed_actions: []`）、刷新 TTL、把 `control/billing/backup` 归口。
+7. **每日闭环要绿**：`daily-jobs` exit 1、`FAILED_TASKS=2`（fx / weather failed）、monitor exit 1 —— 这是**你日常闭环当前是红的**的直接证据，W0-8 处理。
+
+### 4.5 集群（bot 池）：**协议已部署，缺的只是派工端**（v2 最重要的降本结论）
+
+- **在被端已就绪** `[已验证]`：5 台 bot（`192.168.77.21–25`）**全部**跑 `/opt/lb-worker/app.py`，监听 `0.0.0.0:8080`，实现标注 "Extended lb-task/0.1 Implementation"：`POST /jobs` + `GET /jobs/<id>` + **`data_class` 硬拒（`unit-restricted`/`home-private`）**。VM101/102 跑标准 `/opt/worker/app.py`（`PROTOCOL = "lb-task/0.1"`，`LEDGER=/tmp/jobs.jsonl`，同样有 `data_class` 白名单拒收），两侧 `/health` 均 **200 `{"ok":true}`**。
+- **但从未接过工**：`/opt/lb-worker/` 下**只有 `app.py` 一个文件，无 `jobs.jsonl`、无 ledger** ⇒ 零历史任务记录。`scripts/daily_jobs.sh` 的目标只有 `W101=http://192.168.77.11:8080` 与 `W102=http://192.168.77.12:8080` —— **bot 从未被派过工**。
+- **OMO Broker 在 MBP**：`omo.resident.service_runner --daemon`（PID 69648）管任务状态，**不是算力派工器**。`packages/mesh/.../worker/dispatcher.py` 代码存在，但 mini/Studio 上**无 mesh daemon 进程**。
+- **收口动作**：**不新建 dispatcher**（`AGENTS.md` 明令）。派工由 OMO Broker 发起，经 `lb-task/0.1` 下发。
+  - ⚠ **派工端必须落在 MBP**：mini 直连 `192.168.77.0/24` **全失败**（ping 与 22 均不通），MBP 经 `en8` 全通。**这是结构性约束**，直接决定 Broker 与派工端的部署位置。
+  - W1 里的用法：知识策展链的**重活**（解析/批处理/只读抽样）放 bot 池，**推理**放 Studio/Y7000P，**编排**在 mini 的 Broker，**派工**在 MBP。
+- **附带风险**：bot-02/03/04 **空载仍 73–75 °C**（2026-10-22「散热维护已结束」但热问题未解）。派工前需先做物理处置决策（**需你批准**，本方案不擅自动）。
+
+### 4.6 任务：两本账合流
+
+- **现状**：大脑 3 年 bet 台账（438/441 done）＋ work-agent 61 候选（全 planned）＋ `local-ops` 30 份 maintenance 记录 —— **三本账记同一件事的三面**。
+- **收口动作**：以 **bet ledger 为唯一「在做什么」**；work-agent 61 候选按蓝图规则**只映射不新建**（`.omo/task-pool.json` 已是映射表）；`local-ops` maintenance 降为**证据附件**（不再是任务源）。
+- **反复发条款**：本方案只开 **≤5 个** bet（见 §6），且每个都必须对上「日历验收问题」。
+
+### 4.7 规划：一套日历 + 三个读数
+
+- **现状**：三套坐标系（台账窗口 Y1Q1–Y3H2 ＝ 工程节奏；Plan 日历 ＝ 战略节奏；ROADMAP 七域完成度 ＝ 基建成熟度）。蓝图 §1 的原则是「只允许嵌套，不允许再长一套」。
+- **收口动作**：
+  - **日历层**（唯一时间轴）：Plan 日历；台账窗口按 A1 重同步。
+  - **读数层**（三个，不同义、不混用）：① 台账 = 工程产出量；② 目标覆盖 = 能力达成度（`BUSINESS_VALUE` 一栏才是价值）；③ 七域完成度 = 基建成熟度。
+  - **入口层**（人看的唯一一页）：Panorama Agent Brief —— **但它已停更一个月（`generated_at: 2026-09-21`）**，且其 `work_state`（441/438）与实时 `bet-ledger`（544/534）**互相矛盾**。这是 §5 W0 的必修项。
+- **v2 追加**：日常闭环的读数现在是**红的**（`FAILED_TASKS=2`）—— 规划层第一个要修的是「今天跑的东西有没有成功」，而不是「这个月完成了几项」。
+
+### 4.8 目标与愿景：一个北极星 + 一条闭合标志
+
+- **北极星**：沿用蓝图 §0「愿景 VALID，北极星与 2027-12-31 证伪条件不改」—— 本方案**不改**愿景，只改进度读数。
+- **环 I（价值环）闭合标志**（蓝图 §6）：「修订率开始有基线（S1），并在 Y2 下降」。
+- **落地翻译**：本方案的第一条闭环 = 每周对 `~/Documents` 的一批内容做**有署名的策展产出** → 你做**一次真实裁决** → 下一周的产出据裁决改进 → 记录**修订率基线**。30 条合格记录后，bet 的 `value` 轴才可能从 `NOT_PROVEN` 移动（`BET-Y1Q4-T7-01` 的 `gatekeeping.threshold_samples: 30`）。
+
+### 4.9 治理：把「增加规则」换成「减少通道」
+
+- **不做**：不再加门禁、不再派生 ADR（429 条已经够用）、不再加台账。
+- **做**：把 §3.2 的六处收口 + 下面 §5 W0 的通道清理做完，让通道数下降。
+- **判据**（蓝图 §6 环 II）：**bin 数与调度入口数下降**，而不是 scorecard 上升。
+- **v2 追加的「默认可执行率」定义**（B3 的判据，须能机读）：
+  - 模型侧：**路由表里声明的端点，实际端口可连的比例**（今天：omlx 声明 33 条，活 1 条；Studio 43 个模型目录、驻留 0 个）。
+  - 记忆侧：**默认 recall 返回 live 而非 fixture 的比例**（今天：`MOS_LIVE_*` 默认关 ⇒ ≈0）。
+  - 声明了 `observed_at` 但已过 TTL 的资产比例（今天：`assets.json` 23 条**全过期**）。
+
+---
+
+## 5. 三个波次
+
+### W0 · 止血（1 周 · 除 W0-7 外零风险零批准 · 单仓内可闭环）
+
+> 目标：**让文档不再说谎、让门禁重新有效、让通道数开始下降、让这台机器不再濒临换页**。除 W0-7 外全部 Agent 可自主完成。
+
+| # | 动作 | 归属 | 完成判据 |
+|---|---|---|---|
+| **W0-1** | 修 `work-agent/AGENTS.md` 的**幽灵运行契约**：4 个 `com.localbrain.*`、`/tmp/localbrain-*.log`、`um870` 别名、`~/Results/localbrain/` 整段标注为「历史环境（MBP 原址），本机未安装」，并新增「本机实际运行态」小节（9 个 `com.local.*` 归属表 + 5 条 cron + 38 个 launchd 的真实清单）；**同时修 `.secrets/bot-passwords.txt` 的格式声明**（实为「名称 空格 密码」，`AGENTS.md` 声明「名称=值」） | work-agent | 任何人照 AGENTS.md 操作不再指向不存在的路径；格式声明与实物一致 |
+| **W0-2** | 修**同仓自相矛盾**：`config/assets.json` 补 **5 台 bot（当前完全不在表内）**、NAS、y7000p（实测 SSH 正常但表里 `UNKNOWN`）的实测值（`observed_at`/`observed_specs`/`reachability`），把 `authority_path` 从循环引用改成真实证据源；`ROADMAP.md` 改为只写完成度 + 引用注册表；**顺带把 `control`/`billing`/`backup` 三项从全 `UNKNOWN` 归口到至少一台已知归属** | work-agent | `assets.json` 与 `ROADMAP.md` 对同一资产零矛盾；TTL 不再全表过期 |
+| **W0-3** | **恢复 local-ops 门禁有效性**：7 个 `new_red` 全部登记进 `KNOWN_RED` 并写原因（README:27 已有机制未执行）；`test-all` cron 的解释器与 pytest 依赖对齐（与本仓 3.9/3.13 教训同源） | local-ops | `known_red ≥ 7` 且新红为 0；门禁红从「17 failures + 51 errors」变为 0 |
+| **W0-4** | **消解 local-ops 调度双轨**：在 `local-ops/README.md` 增「运行态事实表」——声明位置（launchd 12 个）vs 实际位置（crontab 5 条）双列，并登记 crontab 区块由 **omostation `scheduler-compile.py` 生成**这一事实 | local-ops | 任何人能一眼看出「哪条调度真的在跑、谁生成的」 |
+| **W0-5** | **Panorama 读数修复**：刷新 `runtime/dashboard/agent-brief.json`（停更一个月）并解决它与实时 `bet-ledger` 的 441/438 vs 544/534 矛盾；把「日历真实进度」列为独立读数（承 A1） | omostation（**需与另一条会话协调，只读复核先行**） | Agent Brief 新鲜度 < 24h；两处读数口径一致且互相注明 |
+| **W0-6** | **记忆台账跨机标注 + 知识摄入边界只读探针**（v2 新增）：① `docs/MEMORY-INVENTORY.md` 增加「采样主机 / 采样时间」抬头，把 MBP 的数字**显式标注为「非本机」**，本机数字单列；② 在 work-agent 增加一个**纯只读**探针脚本，列出 `KOS_L4_ROOT` / `L4_DOCUMENTS_ROOT` 覆盖了哪些 `@域`、其中哪些是单位域（`@工作文档`）与家庭域（`@家庭生活`），并输出「当前会被个人检索层摄入的单位域体量」 | work-agent | 台账不再跨机失真；探针输出可复现，**不写任何记忆面**（守不变量 ③） |
+| **W0-7** | **mini 内存止血 + omlx 僵尸态清理**（v2 新增 · **需你点头**）：① 卸载与 MBP 重复的 2 个 splash 模型（释放约 20 GB）；② 退役 mini 的 18 个残留 `run/*.pid` 与其死端口集；③ 把判活逻辑从「读 pid 文件」改为「探端口」 | 本机运行时（**运行时变更，需你当次批准**） | mini 空闲内存 > 2 GiB 且 swap 使用归零；路由表声明的端点可连率 > 0 |
+| **W0-8** | **每日闭环回绿**（v2 新增）：修 `daily-jobs` 的 fx / weather 两个失败任务，让 `FAILED_TASKS` 从 2 → 0；`monitor` exit 1 一并解决 | local-ops | `/tmp/localbrain-daily-cron.log` 无 `failed`；`daily-jobs` 与 `monitor` exit 0 |
+
+> **W0 之外我明确不做**：不改任何节点配置、不动 PVE 防火墙、不重跑 install.sh（会改 `~/.local/bin` 入口，**需你批准**）、不充值/不切换外部账户（**需你批准**）、不动 omostation 的 43 条 dirty、**不处置 14 TB 盘的 NTFS（会毁数据）**、**不擅自做 bot 物理散热处置**。
+
+### W1 · 闭环（2–4 周 · 第一条真实业务 · 关键路径）
+
+> 目标：**产出一份带署名的真实产出 + 一次真实裁决 + 一条可机读回执**。
+
+**主环 = 知识策展 / 周回顾**（A3）。端到端（v2 依据实测修订）：
+
+```
+① 感知端（补上现在空的一端）
+   信号源 = ~/Documents 中本周新增/变更的 N 个文件（一个明确的选取规则，先窄后宽）
+   ⚠ 必须排除 @工作文档（单位域）—— 见 §3.1 第 6 条与 §8
+   ⚠ 先从 @学习进化 / @个人 里「本周新增 + 类型受限（docx/pdf/md）」中选，
+     绝不全量跑 22 万 docx
+   → 落 inbox（cockpit），带来源路径与 mtime
+② 蒸馏（v2 新增：这一步现在是空的，必须先跑通）
+   kems-intake.py（补 frontmatter: title/date/status/owner）
+     → kems-real-distill.py / kems-fusion.py
+   → _knowledge/<50-concepts|30-execution|10-systems>/*.md
+   ⚠ 每一步都必须带来源路径 + 指纹，否则后面无法裁决
+③ 脊柱（单一 dispatcher）
+   inbox → OMO Broker 受理 → 立项(bet) → 占位(claim) → 派工
+④ 执行（把闲置算力第一次用上 —— 协议已就绪，只差接线）
+   派工端 → MBP（唯一可达 192.168.77.0/24 的机器）
+     → lb-task/0.1 → VM101/102 → bot 池（5 台 load 0.00 的机器第一次有活干）
+   重活（解析/批处理/只读抽样）→ bot 池
+   推理（策展/摘要/判重）→ Studio oMLX / Y7000P（经 aetherforge 唯一入口）
+   编排与状态 → mini 的 Broker
+⑤ 校验（oracle）
+   独立 verifier：产出必须带「源文件路径 + 抽取依据 + 指纹」，可回溯到 ~/Documents 的具体行/段
+⑥ 采纳（人因，A4）
+   你每周一次：打开 inbox → 裁决（采纳/改/弃）→ 签字 → 写入 decision_outcome
+⑦ 回流（闭环标志）
+   下一周的策展据上周裁决改进；记录修订率基线
+   → 30 条合格记录后，bet 的 value 轴从 NOT_PROVEN 移动，lifecycle 有望 shadow → assisted
+```
+
+**W1 的验收线**（五条读数，全部可机读）：
+
+| 读数 | 现在 | W1 结束 |
+|---|---|---|
+| `persistent_roles.total` | 0 | **≥ 1** |
+| `agent_cells.active` | 0 | **≥ 1** |
+| `semantic_lifecycle.verdict` / `latest_run_id` | `EMPTY` / `null` | **非 EMPTY / 非 null** |
+| 合格真实使用记录数 | 0 | **≥ 1**（30 是 assisted 的门槛，不是 W1 的门槛） |
+| **bot 池有真实工单与回执**（v2 新增） | `/opt/lb-worker/` 只有 `app.py`，**零工单记录** | 至少 1 条 `lb-task/0.1` 作业从 MBP 派到 bot 并回执 |
+
+### W2 · 放大（1–3 月 · 算力与记忆的规模化）
+
+> 目标：**把一条闭环扩成常态**，并让 30 样本门槛达成。
+
+| 方向 | 动作 | 判据 |
+|---|---|---|
+| 算力 | 能力表单一化；同模型双份择一；嵌入层 4 套 → 1 套；**冷备与异地**（Lex 与源同机不算冷备，模型库/备份/NAS 目前零异地副本）；LB Studio(:1234) 无鉴权暴露按已登记项收紧 | 算力表单一；每次推理有可回溯的节点与模型；异地副本覆盖模型库或备份之一 |
+| 记忆 | **MOS 生产后端真开**（`MOS_LIVE_KOS=1`/`MOS_LIVE_GBRAIN=1`）；**四个 MCP 接到统一召回**（复用 `routing.py`，不新建网关）；**加工率从 0.2% 走到「每周 N 篇」**；`data_class` 下沉到 envelope 与索引项；funes 出境闸补 `data_class`；`memory_bridge` 硬编码心智改真实读取；记忆 SSOT 从两仓收一处 | 默认 recall 返回真实数据且 `data_mode` 可辨；记忆写入路径单一；单位域条目被拒答有日志 |
+| 记忆质量 | 把 15 条 fixture 扩成真实查询集，加**召回率**与**引用出处校验**（`knowledge-ref` 已有 ADR-0315 契约可挂）；`memory.recall.yaml` 10 维从 `null` 填成实数 | 有可复现的召回率基线与出处校验 |
+| 集群 | bot 池从「协议就绪」升级为「有工单流与完成回执」；按能力标签调度（探测/采集/预处理/冷备 —— ROADMAP 早有此设想，无派发方而已） | bot 池有真实工单流与完成回执 |
+| 价值 | 积累 30 样本，建立修订率基线 | value 轴首次出现 `PROVEN` |
+| 治理 | 按环 II 继续压通道数 | 调度入口数与 bin 数**下降**，scorecard 无关 |
+
+---
+
+## 6. 只开 5 个 bet（蓝图的防复发条款）
+
+> 「只开能对上日历验收问题的项，总数仍宜 ≤ 5。」以下 5 个直接对应 A1–A4 与 §5。
+
+| # | bet 草案 | 对应验收问题 | owner | 门槛 |
+|---|---|---|---|---|
+| **B1** | 口径归一：日历 / 台账 / 目标覆盖三读数分离并在 Agent Brief 显式并列 | A1 + S2 | 大脑侧 | 只读复核即可起草；**需你授权后由 omostation 流程开 bet** |
+| **B2** | 通道收敛：把 38 个 LaunchAgent + 5 条 cron + 9 个调度脚本 **+ aetherforge 双实例 + magpie 三实例 + 四个记忆 MCP** 映射到「后端/投影/仪表」三类，产出冻结清单 | A2 + S1 + S6 | 大脑侧 | 只需盘点与清单，**不动运行时** |
+| **B3** | 默认可执行性门：为「声明可用」的能力加一条判据 —— 默认 env 下有新鲜真实调用记录（ADR-0464 盲区一的产品化），先在**模型侧（端点可连率）与记忆侧（recall live 率）各 1 个能力**上试点 | S3 + S4 + S10 | 大脑侧 | 判据须可机读、可回放 |
+| **B4** | 第 0 号 agent cell：知识策展/周回顾，跑出第一份署名产出与第一份回执 | A3 + S1 | 大脑侧 | 依赖 B1/B2 的读数先能信 |
+| **B5** | 舰队侧接线：把 bot 池与两台 VM 接入 `lb-task/0.1` 派工端（**不新建 dispatcher**）。**v2 更新：协议与 data_class 守卫已在被端部署完毕，本 bet 只是接线 + 派工端落在 MBP** | A2 + S5 | work-agent 侧 | 协议已就绪；需在 W1 的第④步打通 |
+
+**明确不派生**：61 个候选任务不新建 bet（只映射）；429 条决策不新增；`materials/` 五份资料不导成正式任务；云端 VPS 清单不单开（并入 W0-2 的资产登记）；**记忆层的加工/接线不单开 bet**（并入 B3/B4，避免治理资产膨胀）。
+
+---
+
+## 7. 度量：怎么确认这次和以往不同（反「环 III 治理自指」）
+
+蓝图 §6 的环 III 警告：**治理状态 → 治理规则 → 治理分数 → 更多治理资产 → 当作价值**。所以度量必须**只盯外部事实**，不盯我们自己的分数。
+
+| 指标 | 方向 | 现在 | 来源 | 说明 |
+|---|---|---|---|---|
+| **通道数** | ↓ | 38 launchd + 812 bin + 9 调度器 + **2 网关 + 3 magpie + 4 记忆 MCP** | 实测 | 环 II 的闭合标志 |
+| **默认可执行率** | ↑ | 未测（模型侧端点可连 ≈ 1/33；记忆侧 recall live ≈ 0） | 新判据（B3） | 声明可用的能力里，默认 env 下真跑过的比例 |
+| **真在跑的 agent cell** | ↑ | 0 | agent-brief | 「M1 职责即产品」 |
+| **署名产出数 / 真实裁决数** | ↑ | 0 / 0 | 环 I | 产出必须带来源与指纹 |
+| **合格价值样本** | ↑ | 0 | bet value 轴 | 目标 30，**不得回填** |
+| **修订率** | 先有基线，后 ↓ | 无 | 裁决 vs 下一周产出 | 环 I 的闭合标志 |
+| **知识加工率**（v2 新增） | ↑ | `@学习进化` 0.20%（223,152 → 438）、`@个人` 0.05% | `_storage` vs `_knowledge` | 衡量「资料 → 知识」闸门是否真的开着 |
+| **统一召回入口数**（v2 新增） | ↓ | 4（kos / gbrain / cockpit / funes） | `~/.claude.json` | 收到 1；funes 与 Workspace 零集成 |
+| **单位域条目进个人索引数**（v2 新增） | ↓ | 16 GB（`@工作文档/卫健委` 在 `KOS_L4_ROOT` 覆盖范围内） | W0-6 探针 | 目标 0（对应第 6 条不变量） |
+| **bot 池工单数 / 回执率**（v2 新增） | ↑ | 0（`/opt/lb-worker/` 只有 app.py） | bot ledger | 协议已部署，看的是有没有真活 |
+| **每日闭环红任务数**（v2 新增） | ↓ | 2（fx / weather failed） | `localbrain-daily-cron.log` | 日常闭环当前是红的 |
+| **重算成本** | ↓ | 未知 | 新增读数 | 每个读数每周重算需多少分钟/多少 token |
+| **闲置算力** | ↓ | bot 80 GiB + VM 20 GiB + 云 8 台 | 资产表 | 有工单流才算在用 |
+| **决策通道数** | ↓ | 38 + 5 + 9 + 4 CLI agent + 2 网关 + 3 magpie | 实测 | A2 的收敛清单 |
+
+> **负向指标（同样要看）**：新写的文档数、新增的 ADR 数、新增的台账数、新增的 bet 数 —— 这四项本方案的目标是**零**。如果它们在长，说明环 III 在赢。
+> **v2 追加一条负向指标**：**新增的「治理表格」数**。本方案新增了 W0-6 的探针输出，但它**只能打印、不得落成新的台账文件**。
+
+---
+
+## 8. 不做什么（明确的负向清单）
+
+| 不做 | 理由 |
+|---|---|
+| 不新建 dispatcher / 生产任务库 / 模型网关 | `work-agent/AGENTS.md` 工程边界明令；A2 已定为「OMO Broker 唯一入口」 |
+| **不新建统一记忆网关** | `MOS` 的 `routing.py` 已有 8 intent→backend 映射、RRF(k=60, limit=20)、2500 ms 预算；缺的是**接线与 data_class**，不是新组件 |
+| **不全量加工 22 万 docx** | 加工链要先窄后宽；全量蒸馏既无算力也无裁决能力承接 |
+| **不把单位域资料喂进个人检索层**（除非你否掉第 6 条不变量） | S9：`KOS_L4_ROOT` 默认 `~/Documents` + `L4_DOCUMENTS_ROOT` 覆盖 16 GB 单位资料 |
+| 不合并 `assets.json` 与 `ops_config.json` | `DOC-LAYERS.md` §4.4 已裁（登记 ≠ 采集授权） |
+| 不把 `ports.json` 并入 omostation `port-registry.yaml` | `DOC-LAYERS.md` §4.3 已裁且正确 |
+| 不把 `home-agent` 并入 work-agent / local-ops | 家庭域授权独立于单位实验网 |
+| 不把只读报告器与 Keychain 写路径合并 | 会让只读工具继承写能力 |
+| 不新增决策文档 / ADR / bet（>5） | 蓝图 §10 防复发条款 |
+| 不改 `~/Workspace` 的 43 条 dirty、不动 omo 的 22 处 Phase 12 WIP | 另一条会话在途；**先抢救不先动** |
+| 不动 PVE 防火墙 / MBP NAT / WISP 切换 | 随身 WiFi 明天处理；且属红线 |
+| **不处置 14 TB 盘的 NTFS（`sda2` 12.7 T）** | 会毁数据；且第二张盘未到货，处置方案需你决策 |
+| **不擅自做 bot 物理散热处置**（空载 73–75 °C） | 物理动作，需你批准 |
+| 不充值、不改外部账户路由 | 需你批准 |
+| 不重跑 `local-ops/install.sh`（会改 `~/.local/bin` 入口） | 需你批准 |
+| 不动 `~/dotfiles` 的 2818 条未提交改动 | 第五仓，不在本次范围 |
+| **不在本轮改 mini/MBP 的模型驻留与网关进程**（除 W0-7 得你点头） | 运行时变更，需当次授权 |
+
+---
+
+## 9. 需要你现在就做的四件事
+
+1. **确认或改口 A1–A4**（§2）—— 特别是 A3（主环选知识策展 vs 工程 dogfood）与 A4（每周 inbox 的承诺）。这两条决定 W1 的内容与形态。
+2. **点头 W0-7**（mini 内存止血 + omlx 僵尸 pid）—— 这是本方案里**唯一有即时崩风险**的动作：mini 空闲内存 135 MiB、已 swap 4.6 GB、swapouts 795,869，而它正是 W1 的 Broker 宿主。不做这一项，W1 会在第一周就撞上换页。
+3. **给 W0-5 一个窗口**：我需要与另一条会话协调 `~/Workspace` 的读数修复（**只读复核先行，不碰 dirty**）。
+4. **明天随身 WiFi 到货后的第一动作**（与本方案并行，不冲突）：`bash scripts/wisp-preflight.sh`（**只读**，一次列清全部前置与阻断项）→ 再决定切换窗口。顺序不可颠倒：**WISP 切换 → 定稿 101.fw → 最后撤 MBP NAT**。
+
+---
+
+## 10. 本方案的证据与未验证项
+
+**已验证（本轮实测 · 四份独立勘查 + 关键断言逐条复核）**：
+大脑侧 —— 11 门禁 8 红、`agent_cells`/`persistent_roles` = 0、`semantic_lifecycle` EMPTY、`latest_run_id` null、bet 台账 438/441 与 544/534 两口径、Agent Brief 停更于 2026-09-21、MOS 生产后端为 opt-in（`live_backends.py:5-6`）、`model_router.py` 为 Stub、omo 22 处 Phase 12 WIP、Workspace 43 dirty 且本地落后 origin/main 114 提交、accepted Parser Spec 存在于 origin/main。
+舰队侧 —— mini 38 LaunchAgent + 812 bin 脚本 + 9 调度器、crontab 30+ 条、local-ops 12 plist 中 11 个未装 + 备份脚本副本漂移 + `test-all` 7 new_red、work-agent `AGENTS.md` 四处幽灵契约 ＋ `.secrets/bot-passwords.txt` 格式声明不符、bot 池与 NAS 的自相矛盾登记、密钥暴露面 Zhipu GLM 3 把 + GitHub token 1 把共 145 处 Tier1。
+记忆侧 —— `~/Documents` 60 G / 305,534 文件 / 16,405 目录；`@学习进化` 223,152→438（0.20%）、`@个人` 31,514→15（0.05%）；**221,311 个 .docx 全在 `_storage`**；`@工作文档/卫健委` **16 GB** 在 Documents 内；KOS 索引 `kos_entities=37 / relations=0 / entity_docs=0`；`KOS_L4_ROOT` 默认 `~/Documents`（`_default_workspace_config.py:26`）、cockpit `L4_DOCUMENTS_ROOT=/Users/xiamingxing/Documents`（`~/.claude.json:1226`）；`memory-rbac.yaml` 对 `data_class` **零命中**；四个记忆 MCP 并列、funes 与 Workspace 零集成；`funes-push.sh` 目标 `xiamingxing/funes-memory`、其闸 `funes-secret-check` 对 `data_class` **零命中**；`EVAL_CASES` **实测 15 条**；`memory-recall` skill frontmatter `status: active` + `lifecycle: history` + `type: ssot` 三者矛盾且未注册；偏好副本本机 5 份、`brain_preferences` 0 行；`memory_bridge.py:25,64-65` 硬编码心智。
+算力侧 —— mini 23 G 已用 / 空闲 **135 MiB** / swap **4.6 G**、swapouts 795,869；mini oMLX 声明 33 条、8081–8194 仅 `:8090` 在听、18 个残留 pid（`mistral-medium-128b.pid`=71719 已属 `codex app-server-daemon`）；Studio oMLX 43 模型目录 **RSS 94 MB**、63 G/64 G 已用、load 0.87；MBP load 11.97；bot ×5 合计 20 核/80 GiB **load 0.00–0.16**、bot-02/03/04 空载 73–75 °C；VM101/102 `/health` 200、mem 400/365 MB；云 8/9 可达且近零负载、gcp 仍 CONNECT_TIMEOUT；**aetherforge 双实例共用同一 `AETHERFORGE_API_KEY` 且 `OMLX_MODE` 不同、magpie 三实例且 mini→Studio 嵌套**；bot 端 `lb-task/0.1` 扩展与 `data_class` 守卫**已部署但零工单**（`/opt/lb-worker/` 只有 `app.py`）；**mini 直连 `192.168.77.0/24` 全失败、MBP 经 en8 全通**；mini 磁盘 81%（含 26 GB webdav 备份在内置盘）、MBP 86%、Lex 冷备与源同机；14 TB `sda2` 为 12.7 T NTFS 未挂载不在 fstab、第二张未到货；PBS `bot-05-pbs` 有存储无作业；`~/.local/state` **在 MBP 实测 8.5 G、mini 仅 272 K**；`assets.json` 23 条中 5 台 bot 不在表内、8 条 specs 空、**全表 control/billing/backup = UNKNOWN**、TTL 全表过期；PVE API Token 已 401 失效；`daily-jobs` FAILED_TASKS=2、`monitor` exit 1。
+
+**待核**（本方案不依赖，但会影响数字）：omo 22 处 WIP 是否通过测试；`~/Workspace` 43 条 dirty 的逐条归属；`com.local.work-agent.studio-pull-backup` 指向的 release `be0d7cac5278` 是否为最新；`docs/ROADMAP.md:10` 记的 Studio release `ededb1300e66` 与实装的关系；`home-agent/plan/` 声称的 13 项离线自检未执行；云端 9+ 台 VPS 的身份与计费归属；**MBP 侧 funes 8.8 GB / orca 1.46 GB / gbrain pglite / kilo 20 GB / mimocode 1.2 GB 的现状（台账数字来自那里，本轮未在 MBP 逐项复测）**；NAS 容量与备份现状（HTTP 451 不可读）；`@学习进化/_storage` 22 万文件未抽样内容；`aetherforge` 路由表 200 条与 `capability-providers.yaml` 的逐条对应关系；LM-Link mesh 的 79 模型在三机间的真实归属。
+
+**本方案本身是提案**：§2 四项是超时自动采纳的工作假设；§3.1 第 6 条不变量**待你点头**；§6 的 5 个 bet **尚未开**；§5 的波次**尚未排期**；W0-7 **尚未执行**。
+
+---
+
+## 11. 证据索引
+
+| 结论 | 出处 |
+|---|---|
+| 门禁 8 红 / 0 cell / EMPTY lifecycle / 3-11 通过 | `~/Workspace/runtime/dashboard/agent-brief.json` → `health` |
+| 目标覆盖 10 项、`BUSINESS_VALUE=NOT_PROVEN` | 同上 → `objective_coverage` |
+| bet 台账实时口径 544/534 | `bin/plan/bet-ledger.py status` |
+| bet 台账陈旧口径 441/438 | `agent-brief.json` → `work_state`（生成于 2026-09-21） |
+| 蓝图三环与「减少通道」 | `~/Workspace/docs/plans/2026-08-25-y1-value-loop-phase.md` §0/§6/§10 |
+| 需主人拍板四件事 | 同上 §10 |
+| MOS 生产后端为 opt-in | `packages/mos/src/mos/adapters/live_backends.py:5-6`、`observations.py:148` |
+| 契约有、生产方无（三例） | `.omo/_knowledge/decisions/0463-contract-without-production-producer.md` |
+| 模型三路、路由为 Stub | `capability-providers.yaml:28-33`、`src/omo/model_router.py:3`、`src/omo/resident/inference_gateway.py` |
+| aetherforge 双实例同 key / magpie 三实例嵌套 / 路由表 200 条 | `packages/gateway/src/llm_gateway/route_scheduler.py` ＋ 本轮双机实测 |
+| 记忆 8 面 / 跨两仓 / 硬编码心智 | `projects/omo/src/omo/digital_brain/memory_bridge.py:25,64-65` |
+| KOS 索引近空 | `sqlite3 ~/.kos/kos-index.sqlite` → `kos_entities/kos_relations/kos_entity_docs` |
+| Documents 根即 KOS 摄入根 | `packages/kos/src/kos/_default_workspace_config.py:26`、`~/.claude.json:1226` |
+| 记忆 RBAC 无域维度 | `.omo/_truth/registry/memory-rbac.yaml`（`data_class` 零命中） |
+| 四记忆 MCP 并列 / funes 零集成 | `~/.claude.json` → `mcpServers`；`grep -rn funes ~/Workspace/projects` |
+| funes 出境链路与闸门范围 | `local-ops/bin/funes-push.sh:8,20-22`、`local-ops/bin/funes-secret-check` |
+| 记忆质量仅 15 条 fixture | `packages/mos/src/mos/eval_harness.py` → `EVAL_CASES`（AST 计数 = 15） |
+| 记忆台账跨机失真 | `docs/MEMORY-INVENTORY.md:30,51,143-145` ＋ 本机 `ls`/`du` ＋ MBP 侧 `du` |
+| 加工率 0.20% / 0.05% | `find ~/Documents/@*/_storage -type f` vs `_knowledge/*.md` |
+| 单位资料 16 GB 在检索覆盖范围 | `du -sh ~/Documents/@工作文档/卫健委` |
+| bot 端协议已部署但零工单 | bot `/opt/lb-worker/`（仅 `app.py`）、`scripts/daily_jobs.sh` 目标仅 W101/W102 |
+| VM worker 标准 lb-task/0.1 | VM `/opt/worker/app.py`、`/health` 200 |
+| mini 无单位网路径 | mini → `192.168.77.0/24` ping/22 全失败；MBP 经 `en8` 全通 |
+| mini 内存过载与 swap | `vm.swapusage`、`vm_stat`、本轮实测 |
+| omlx 僵尸态与 PID 复用 | `~/omlx/conf/models.json`、`lsof -iTCP -sTCP:LISTEN`、`~/omlx/run/*.pid` |
+| Studio oMLX 43 模型 0 驻留 | Studio `ps` 实测 `omlx-server` RSS 94 MB |
+| 资产注册表缺口 | `config/assets.json` 23 条（本轮逐条核对）＋ `docs/ROADMAP.md` |
+| 存储与异地副本 | `docs/STORAGE_LAYOUT.md`、UM870 `lsblk`/`qm list`/`pvesm status`、`/etc/pve/jobs.cfg` |
+| 每日闭环红 | `/tmp/localbrain-daily-cron.log`、`/tmp/localbrain-monitor.log` |
+| 环 III 警告 | 蓝图 §6 |
+| 七域完成度 | 本仓 `docs/ROADMAP.md` |
+| 资料分层与两域 SSOT 裁决 | 本仓 `docs/DOC-LAYERS.md` §1/§4 |
+| B0–B6 阶段与工程边界 | 本仓 `.omo/plans/2026-10-19-landing-plan.md`、根 `AGENTS.md` |
+| 运行契约幽灵 | 本仓 `AGENTS.md:41,45-49,90` ＋ 本轮实测 |
+| 调度/门禁/备份漂移 | `local-ops/README.md`、`~/.local/log/test-all.log`、`~/.local/share/local-ops/test-all/latest.json` |
+| 密钥暴露面 | 本仓 `scripts/secret_rotation_checklist.py` ＋ `~/local-ops/config/secrets/registry.yaml` |
+| Studio/本地模型运行态 | 本轮实机核实（venv 3.12.15、oMLX :8000、LM Studio :1234、ollama :11434、网关 :4000、magpie :3425） |
