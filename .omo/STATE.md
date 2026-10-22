@@ -1,5 +1,34 @@
 # 本轮状态
 
+## 2026-10-22（21:15 CST · 全景迭代与优化方案 v2 落位：四份只读勘查 → 十症状）
+
+- **方案已落位**：`docs/2026-10-22-GLOBAL-ITERATION-PLAN.md`（v1 32,586 B → **v2 62,103 B**）。
+  这是**提案**，不是施工：§2 四项拍板是问卷超时自动采纳的**工作假设**，§3.1 第 6 条不变量**待用户点头**，
+  §6 的 5 个 bet **尚未开**，§5 的波次**尚未排期**。遵守蓝图 §10 防复发条款：
+  **未写入任何台账 done、未派生 bet、未新增 ADR、未新增台账。**
+- **诊断从 7 个症状扩到 10 个**（S1–S10），同一个病：*声明与执行之间的缝隙从未被当作验收对象*。
+  v2 新增三条：S8 记忆台账跨机失真、S9 知识摄入层无 `data_class`、S10 算力侧「有模型 ≠ 模型在跑」。
+- **两个降本结论（改变了 W1 的排序）**：
+  ① **bot 池不用建** —— `lb-task/0.1` 扩展（含 `data_class` 硬拒）**已部署在 5 台 bot 上**（监听 `:8080`），
+     VM101/102 也跑标准实现（`/health` 200），但 `/opt/lb-worker/` 只有 `app.py`、**零工单** ⇒ **缺的只是派工端**。
+  ② **统一召回不用建网关** —— `MOS` 的 `routing.py` 已有 8 intent→backend 映射、RRF(k=60, limit=20)、
+     2500 ms 预算，缺的是**接线与 `data_class`**。
+  ⇒ W1 的执行面与记忆面从「建设」降级为「接线」；派工端必须落在 **MBP**（mini 直连 `192.168.77.0/24` 全失败）。
+- **v2 最有价值的新证据**：`docs/MEMORY-INVENTORY.md` 的 14 套记忆层 / 38.1 GB / 9.6 GB **不在本机**，
+  实测在 **MBP**（本机只有 7 套、`~/.local/state` 仅 272 K）—— 两份**独立**勘查交叉印证，台账未标注采样主机。
+  另有 `KOS_L4_ROOT` 默认即 `~/Documents` ＋ `L4_DOCUMENTS_ROOT` 指向它 ⇒ **`@工作文档/卫健委` 16 GB
+  单位资料正落在个人检索层覆盖范围内**，而记忆 RBAC 对 `data_class` 零命中。
+- **算力实测**：mini 空闲内存 **135 MiB** / swap **4.6 G** / swapouts 795,869（撑爆它的是与 MBP 重复的两个 splash）；
+  **aetherforge 双实例共用同一把 `AETHERFORGE_API_KEY` 且 `OMLX_MODE` 不同**（同一 model id 落到不同物理机）；
+  magpie 三实例且 mini→Studio 嵌套两层；Studio oMLX 43 模型目录 **RSS 94 MB**；bot 池 20 核/80 GiB **load 0.00**。
+- **本批次只做只读勘查与文档**：未开 bet、未写台账 done、未新增 ADR；未卸载模型、未清 pid、未改网关进程或 key
+  （**W0-7 mini 内存止血待用户点头**，是唯一有即时崩风险的动作）；未动 `~/Workspace` 的 43 条 dirty 与
+  omo 的 22 处 Phase 12 WIP；未动 PVE 防火墙 / MBP NAT / WISP；未处置 14 TB 盘的 `Getea` NTFS（会毁数据）；
+  未充值、未重跑 `local-ops/install.sh`；未删备份、未轮换密钥（轮换须在厂商后台执行）。
+- **待用户四件事**：① 确认或改口 A1–A4（尤其 A3 主环 / A4 每周 inbox）；② 点头 W0-7；
+  ③ 给 W0-5（omostation Panorama 读数修复）一个协调窗口；④ 明天 WISP 先跑只读 `scripts/wisp-preflight.sh`，
+  顺序不可颠倒：**WISP 切换 → 定稿 101.fw → 最后撤 MBP NAT**。
+
 ## 2026-10-22（20:31 CST · Tombstone Guard 合成验证实测 2/8）
 
 - **合成检查器已建立**：`scripts/storage/tombstone_guard_synthetic_check.py` 只加载包内

@@ -1170,3 +1170,54 @@ local 证据 7 → 131 —— mini 上真实数量）与 `reports/CATALOG.md`（
 ### 本批次未做（不声称完成）
 
 未执行任何部署/切换类脚本；未改 PVE 防火墙 / MBP NAT / LaunchAgent / 引擎运行参数；未触碰权威 `~/Workspace`、未启动 Broker claim；未发通知；未删任何备份、未轮换任何密钥（轮换须在各自厂商后台操作）；未改写 git 历史。
+
+## 2026-10-22 21:15 · 全景迭代与优化方案 v2：四份只读勘查 + 十症状诊断
+
+### 一、本批次的性质
+
+**只读勘查 + 一份方案文档。没有机器变更、没有部署、没有切换、没有删除。**
+落位：[`docs/2026-10-22-GLOBAL-ITERATION-PLAN.md`](../docs/2026-10-22-GLOBAL-ITERATION-PLAN.md)（v1 32,586 B → v2 62,103 B）。
+
+**未写入任何台账 done、未派生 bet、未新增 ADR、未新增台账** —— 遵守蓝图 §10 防复发条款。
+方案只给 **5 个候选 bet（B1–B5）**，且**尚未开**，需用户当次授权后由 omostation 流程开。
+
+### 二、四份只读勘查（跨 4 个仓 + 本机 + 远端 fleet）
+
+| 勘查 | 范围 | 关键结论 |
+|---|---|---|
+| omo 大脑仓 | `~/Workspace` | HEAD 仍 `4602ddb9`、43 dirty；omo 是 submodule（`4810186` 是 omo HEAD，不是 Workspace HEAD）；accepted Parser Spec 确在 origin/main（本地落后 114 提交）→ 旧阻塞记录「结论对、归因错」；omo 22 处未提交 = Phase 12 WIP；记忆 8 面跨 2 仓；模型三路无 SSOT |
+| 四仓边界 | work-agent / local-ops / home-agent | work-agent `AGENTS.md` 的 4 个 `com.localbrain.*`、`/tmp/localbrain-*.log`、`um870` 别名、`~/Results/localbrain/` **全是幽灵**；local-ops 12 plist 中 11 个未装、实际调度是 cron 5 条（由 omostation `scheduler-compile.py` 生成）；home-agent **非 git 仓** |
+| 记忆与知识层 | `~/Documents` + 12 个记忆系统 | 60 G / 305,534 文件；`@学习进化` 223,152→**438**（0.20%）、`@个人` 31,514→**15**（0.05%）；**221,311 个 .docx 全在 `_storage` 从未被提炼**；KOS 索引 `entities=37 / relations=0 / docs=0`；**四个记忆 MCP 并列**（kos/gbrain/cockpit/funes），funes 与 Workspace 零集成；`EVAL_CASES` 仅 15 条 |
+| 算力与硬件 | 4 Mac + 5 bot + 2 VM + PVE + 9 云 | 真正承载推理的只有 3 台 Mac + 1 台 Y7000P；bot 池 20 核/80 GiB **load 0.00**；**mini 空闲内存 135 MiB / swap 4.6 G / swapouts 795,869**；**aetherforge 双实例共用同一 `AETHERFORGE_API_KEY` 且 `OMLX_MODE` 不同**；magpie 三实例且 mini→Studio 嵌套；Studio oMLX 43 模型目录 **RSS 94 MB** |
+
+### 三、本批次最有价值的三个结论
+
+1. **降本**：bot 池**不用建** —— `lb-task/0.1` 扩展（含 `data_class` 硬拒）**已部署在 5 台 bot 上**（监听 `:8080`），VM101/102 也跑标准实现（`/health` 200）；`/opt/lb-worker/` 只有 `app.py`、**零工单** ⇒ **缺的只是派工端**。统一召回**不用建网关** —— `MOS` 的 `routing.py` 已有 8 intent + RRF(k=60) + 2500 ms 预算，缺的是接线与 `data_class`。两条把 W1 的执行面与记忆面从「建设」降级为「接线」。
+2. **跨机失真（S8）**：两个**独立**勘查各自测出同一件事 —— `docs/MEMORY-INVENTORY.md` 的 14 套记忆层 / 38.1 GB / 9.6 GB **不在本机**，实测在 MBP（本机只有 7 套、`~/.local/state` 仅 272 K）。台账**未标注采样主机**。
+3. **边界只在协议层（S9）**：`TASK-PROTOCOL.md` §4 拒收 `unit-restricted`/`home-private`，但 `memory-rbac.yaml` 对 `data_class` **零命中**（只有 role×action）；`KOS_L4_ROOT` 默认即 `~/Documents`、cockpit `L4_DOCUMENTS_ROOT=/Users/xiamingxing/Documents` ⇒ **`@工作文档/卫健委` 16 GB 单位资料正落在个人检索层覆盖范围内**；且 funes → HF 私有数据集的出境闸 `funes-secret-check` 对 `data_class` **零命中**（只查密钥形态）。
+
+### 四、关键断言的独立复核（防止二手结论入库）
+
+方案里最硬的每条都**本机复算过**，不直接采信勘查 agent 的转述：
+`~/Documents` 60 G / 305,534；`@学习进化` 223,152 vs 438；`@个人` 31,514 vs 15；`@工作文档/卫健委` 16 G；
+`sqlite3 ~/.kos/kos-index.sqlite` → 37 / 0 / 0；`~/.claude.json:1226` → `L4_DOCUMENTS_ROOT=/Users/xiamingxing/Documents`；
+`memory-rbac.yaml` grep `data_class` → 0 命中；`funes-secret-check` grep `data_class` → 0 命中；
+`EVAL_CASES` **AST 精确计数 = 15**；`_default_workspace_config.py:26` → `KOS_L4_ROOT` 默认 `~/Documents`；
+`memory_bridge.py:25,64-65` → 硬编码「北邮CS硕士…卫健委信息化主管」+ `2026-08-08` + `synchronized`；
+`vm.swapusage` → 4,641.69M / 6,144M；`~/omlx/conf/models.json` → 33 条声明；8081–8194 实际仅 `:8090` 在听；`~/omlx/run/*.pid` → 18 个残留（`mistral-medium-128b.pid`=71719 已属 `codex app-server-daemon` ⇒ **按 pid 判活会误判成「在跑」**）。
+
+### 五、方案要点（详见文档）
+
+- **诊断从 7 个症状扩到 10 个**（S1–S10）：同源 —— *声明与执行之间的缝隙从未被当作验收对象*。
+- **建议新增第 6 条不变量（待用户点头）**：知识摄入与索引必须带 `data_class`；单位域资料默认不进个人检索层与个人记忆体。**不推翻**既有第 ② 条，是把它从「管道层」延伸到「知识摄入层」。
+- **三个波次**：W0 止血 8 项（W0-7 mini 内存止血与 omlx 僵尸 pid **需用户点头**，是唯一有即时崩风险的动作）；W1 闭环（主环＝知识策展/周回顾，**新增第②步蒸馏** —— 加工链现在是空的）；W2 放大。
+- **验收线 5 条**（W1）：`persistent_roles.total ≥ 1`、`agent_cells.active ≥ 1`、`semantic_lifecycle != EMPTY`、`latest_run_id != null`、**bot 池出现首条真实工单与回执**。
+- **负向指标**：新文档数 / 新 ADR 数 / 新台账数 / 新 bet 数 = **0**；v2 追加「新增治理表格数 = 0」。
+
+### 六、本批次未做（不声称完成）
+
+未开任何 bet、未写任何台账 done、未新增 ADR；未执行部署/切换/删除类脚本；
+未卸载任何模型、未清任何 pid、未改任何网关进程或 key（**W0-7 待用户点头**）；
+未动 `~/Workspace` 的 43 条 dirty 与 omo 的 22 处 Phase 12 WIP；未动 PVE 防火墙 / MBP NAT / WISP；
+未处置 14 TB 盘的 `Getea` NTFS（会毁数据）；未充值、未改外部账户路由；未重跑 `local-ops/install.sh`；
+未删任何备份、未轮换任何密钥（轮换须在各自厂商后台执行）；未动 `~/dotfiles`。
