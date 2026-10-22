@@ -40,3 +40,5 @@ v3.4 `memory_tombstone_guard.py` 的主记录、向量和FTS是内存dict，恢�
 5. Restic/VM另取真实仓库、快照/任务ID、隔离恢复目标及可启动/功能回执；文件SHA不能替代可恢复性。
 
 在fresh checkout的bin/scripts/docs、runtime源码/脚本指定后缀中未检索到Restic/vzdump/qmrestore接线；检索范围以外的主机配置、凭据和备份仓未读，因此不能断言全机没有配置。当前所有实际恢复与防复活验收保持NOT_RUN；3-2-1-1-0未获证明。
+
+包内 guard 的合成验证缺口已细化为8组隔离用例，见 [Tombstone Guard 合成验证缺口与验收用例](V34_TOMBSTONE_GUARD_SYNTHETIC_GAPS.md)。通过这些用例仍只证明包内实现，不等于原生 MOS、KEMS、GBrain、VM或真实备份恢复链验收。
