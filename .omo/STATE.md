@@ -1,5 +1,32 @@
 # 本轮状态
 
+## 2026-10-22（22:20 CST · W0-1 + W0-2 落地：AGENTS.md 运行契约登记 + 资产注册表对账）
+
+- **W0-1 已完成**：`AGENTS.md` 加「本文描述的是哪台机器」双机对照表 ＋ 新增 `## 运行契约登记` 表（**18 条**，
+  路径 → 主机归属 → mini 上是否存在）＋ `scripts/mini_inventory.sh` 扩展（LaunchAgent / cron / 契约标记 /
+  SSH 可达性）＋ 新增 `tests/test_agents_md_contracts.py`（10 项，**已接 CI**，**变异测试 5/5 全被抓**）。
+  **取证结论**：AGENTS.md 描述的是 **MBP 原址**环境 —— 那些契约在 MBP 上全部真实存在，
+  在 mini 上一个都不存在（`com.localbrain.*` 0 个、`um870` 别名根本不在 `~/.ssh/config`、
+  `~/.localbrain-*` / `~/Results/localbrain/` / `/tmp/localbrain-*.log` 全无、`.secrets/` 少一个文件）。
+  **修法不是加快照（快照必腐），而是让运行态指向命令、让路径必须登记。**
+- **W0-2 已完成（按订正后执行）**：**方案本身写错了三处**，执行时读 `fleet_observe.py` 的 `registry_errors()`
+  才发现 —— ①「补 5 台 bot」错：bot 池**已登记**在 `ops_config.json` 的 `bots_fleet`（单位域采集清单），
+  且资产 ID **硬编码 23 个**，加 bot 会让校验报错，塞进家庭域注册表还违反 `DOC-LAYERS.md` §4.4；
+  ②「把 `control`/`billing`/`backup` 归口」错：校验器**强制**这三项保持 `UNKNOWN`；
+  ③「补 NAS 实测值」错：注册表**禁止出现 IPv4**。
+  **订正已写进方案 §5.1 留痕** —— 教训：方案文档本身也会说谎，写完「该怎么做」必须去读校验规则。
+  实际改动：`y7000p` / `nas` 补实测规格与 `reachability`、`intel-mini-01..05` 断掉循环引用并说清未确认身份、
+  `ROADMAP.md` 的 NAS 与 Bot 池两行改为引用注册表。校验 → `REGISTRY_OK: 23 assets`。
+- **过程中抓到自身三处错误**：`expand()` 不查存在性（测试自己抓到的）、扫路径 token 用字符串拼接破坏反引号配对、
+  **`~/.config/l4-kernel/` 被我标成「双机存在」而实际只在 MBP**（又一个跨机混淆，已改）。
+- **W0 状态**：W0-1 ✅ / W0-2 ✅ / W0-6 ✅ 已完成；W0-3 / W0-4 / W0-8 未开始（零批准可自主推进，W0-3/W0-4 在
+  local-ops 仓，W0-8 是每日闭环 fx / weather 两个失败任务）；**W0-5 阻塞**（需与另一条会话协调 `~/Workspace`
+  的 43 条 dirty）；**W0-7 阻塞**（mini 内存止血 ＋ omlx 僵尸 pid，运行时变更**需用户当次授权**）。
+- **本批次未做**：未开 bet、未写台账 done、未新增 ADR；未动 `~/Documents` 任何内容；未改 `~/Workspace` 的 43 条 dirty；
+  未动 PVE 防火墙 / MBP NAT / WISP；未处置 14 TB 的 `Getea` NTFS；未卸载模型、未清 pid、未改网关或 key；
+  未改 `control`/`billing`/`backup`（校验器强制 UNKNOWN）；未充值、未重跑 `install.sh`；未删备份、未轮换密钥；
+  未动 local-ops 仓。
+
 ## 2026-10-22（21:55 CST · W0-6 落地：记忆层只读探针 + 台账采样主机订正）
 
 - **W0-6 已完成**（全局方案 v2 的零批准项，只读 + 文档，零机器变更）：

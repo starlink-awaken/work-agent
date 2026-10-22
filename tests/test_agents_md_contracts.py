@@ -1,0 +1,250 @@
+"""AGENTS.md 运行契约的合同测试：登记完整性与本机存在性。
+
+背景：AGENTS.md 曾把 MBP 原址的运行契约写成「本机事实」——`com.localbrain.*` LaunchAgent、
+`um870` SSH 别名、`~/.localbrain-*` 标记、`~/Results/localbrain/`、`/tmp/localbrain-*.log`
+在 mini 上**一个都不存在**，照着做必然失败。本测试把「路径 → 主机归属」的登记变成强制契约：
+
+  规则 1（到处都生效）：正文里出现的每个路径型 token 都必须在契约表内登记。
+  规则 2（mini 上生效）：标「mini 上存在＝是」的行，本机必须真的存在。
+  规则 3（mini 上生效）：标「mini 上存在＝否」的行，本机必须真的**不**存在。
+                        —— 装了就必须改表，否则文档当场说谎。
+  规则 4（到处都生效）：主机归属为 MBP 的行，不得声称 mini 上存在。
+  规则 5（到处都生效）：契约表不得有重复路径。
+"""
+from __future__ import annotations
+
+import glob
+import os
+import re
+import socket
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+AGENTS = ROOT / 'AGENTS.md'
+
+TABLE_START = '<!-- contract-table:start -->'
+TABLE_END = '<!-- contract-table:end -->'
+
+# 明确的 HTTP 端点路径：不是文件系统路径，不进契约表。
+# 每条都要写明理由 —— 这是显式豁免，不是漏登记。
+HTTP_ENDPOINT_TOKENS = {
+    '/api2/json': 'PVE API 路径，与 Web UI 同句出现',
+    '/health': 'worker 健康检查端点（HTTP 路径）',
+}
+
+# 契约表的列
+COL_PATH = 0
+COL_HOST = 1
+COL_MINI = 2
+
+
+def read_agents():
+    return AGENTS.read_text(encoding='utf-8')
+
+
+def split_sections(text):
+    """返回 (契约表文本, 正文文本)。用同长空格替换表格段，保持行内代码配对不被破坏。"""
+    start = text.find(TABLE_START)
+    end = text.find(TABLE_END)
+    if start < 0 or end < 0:
+        raise AssertionError('AGENTS.md 缺少契约表标记')
+    table = text[start:end]
+    body = text[:start] + (' ' * len(table)) + text[end:]
+    return table, body
+
+
+def inline_spans(text):
+    """逐行取行内代码片段 —— markdown 行内代码不跨行，逐行配对才不会串。"""
+    spans = []
+    for line in text.split('\n'):
+        spans.extend(re.findall(r'`([^`]+)`', line))
+    return spans
+
+
+def parse_table(table_text):
+    """解析契约表：返回 [{'path','host','mini','note'}]。"""
+    rows = []
+    for line in table_text.split('\n'):
+        stripped = line.strip()
+        if not stripped.startswith('|') or stripped.startswith('|---'):
+            continue
+        cells = [c.strip() for c in stripped.strip('|').split('|')]
+        if len(cells) < 4:
+            continue
+        if cells[COL_PATH] == '路径':      # 表头
+            continue
+        path = cells[COL_PATH].strip('`')
+        rows.append({
+            'path': path,
+            'host': cells[COL_HOST],
+            'mini': cells[COL_MINI],
+            'note': cells[3],
+        })
+    return rows
+
+
+def is_path_token(token):
+    """是否是需要登记的文件系统路径型 token。"""
+    if token in HTTP_ENDPOINT_TOKENS:
+        return False
+    if token.startswith(('~/', '$HOME/')):
+        return True
+    if token.startswith('/'):
+        # 绝对路径：至少两段，或末段带扩展名
+        if token.count('/') >= 2:
+            return True
+        return '.' in token.rsplit('/', 1)[-1]
+    return False
+
+
+def normalise(path):
+    """`$HOME/x` 与 `~/x` 是同一个路径，统一成 `~/` 形式再比较。"""
+    if path.startswith('$HOME/'):
+        return '~/' + path[len('$HOME/'):]
+    return path
+
+
+def expand(pattern):
+    """展开成**实际存在**的绝对路径列表（支持 glob）。"""
+    expanded = os.path.expanduser(normalise(pattern))
+    if '*' in expanded:
+        return sorted(p for p in glob.glob(expanded))
+    return [expanded] if os.path.exists(expanded) else []
+
+
+def on_mini():
+    return socket.gethostname() == 'Mac-mini'
+
+
+class ContractTableStructureContract(unittest.TestCase):
+    """契约表本身必须存在且可解析。"""
+
+    def setUp(self):
+        self.text = read_agents()
+
+    def test_markers_exist(self):
+        self.assertIn(TABLE_START, self.text)
+        self.assertIn(TABLE_END, self.text)
+
+    def test_table_parses_to_rows(self):
+        table, _body = split_sections(self.text)
+        rows = parse_table(table)
+        self.assertGreaterEqual(len(rows), 10, '契约表条目过少，说明登记表没维护')
+
+    def test_no_duplicate_paths(self):
+        table, _body = split_sections(self.text)
+        paths = [r['path'] for r in parse_table(table)]
+        dupes = {p for p in paths if paths.count(p) > 1}
+        self.assertEqual(dupes, set(), '契约表有重复路径')
+
+    def test_host_scope_is_declared(self):
+        """AGENTS.md 必须明确说清「本文描述的是哪台机器」。"""
+        self.assertIn('本文描述的是哪台机器', self.text)
+        self.assertIn('mini', self.text)
+        self.assertIn('MBP', self.text)
+
+
+class RegistrationCompletenessContract(unittest.TestCase):
+    """规则 1：正文里的每个路径型 token 都必须在契约表内登记。"""
+
+    def setUp(self):
+        self.text = read_agents()
+        self.table, self.body = split_sections(self.text)
+        self.rows = parse_table(self.table)
+        self.registered = {normalise(r['path']) for r in self.rows}
+
+    def test_every_path_token_is_registered(self):
+        tokens = {t for t in inline_spans(self.body) if is_path_token(t)}
+        unregistered = []
+        for token in sorted(tokens):
+            norm = normalise(token)
+            if norm in self.registered:
+                continue
+            # 允许被已登记项覆盖（前缀或 glob 母体）
+            covered = any(
+                norm.startswith(r.rstrip('*')) or r.startswith(norm)
+                for r in self.registered
+            )
+            if not covered:
+                unregistered.append(token)
+        self.assertEqual(
+            unregistered, [],
+            'AGENTS.md 里有未登记的路径契约：%s（新增路径必须先进契约表）' % unregistered)
+
+    def test_http_endpoint_exemptions_are_documented(self):
+        """豁免项必须真的出现在正文里 —— 否则豁免表自己在漂。"""
+        body_spans = set(inline_spans(self.body))
+        for token, reason in HTTP_ENDPOINT_TOKENS.items():
+            self.assertIn(token, body_spans,
+                          'HTTP 豁免项 %s 已不在正文里，应从豁免表移除' % token)
+            self.assertTrue(reason.strip(), 'HTTP 豁免项 %s 必须写明理由' % token)
+
+
+class MiniPresenceContract(unittest.TestCase):
+    """规则 2/3/4：在 mini 上，声明的「存在/不存在」必须与实物一致。"""
+
+    def setUp(self):
+        self.text = read_agents()
+        self.table, _body = split_sections(self.text)
+        self.rows = parse_table(self.table)
+
+    def test_mbp_only_assets_are_not_claimed_present(self):
+        """规则 4：主机归属 MBP 的行，不得声称 mini 上存在。"""
+        for row in self.rows:
+            if 'MBP' in row['host'] and row['mini'] == '是':
+                self.fail('契约表把 %s 标成 mini 上存在，但它的主机归属是 %s'
+                          % (row['path'], row['host']))
+
+    @unittest.skipUnless(on_mini(), '存在性核对只在 Mac mini 上有意义（契约表以 mini 为基准）')
+    def test_declared_presence_matches_reality(self):
+        """规则 2/3：声明为存在的必须存在，声明为不存在的必须不存在。"""
+        mismatches = []
+        for row in self.rows:
+            matches = expand(row['path'])
+            if row['mini'] == '是':
+                if not matches:
+                    mismatches.append('%s 声明 mini 上存在，实际不存在' % row['path'])
+            elif row['mini'] == '否':
+                if matches:
+                    mismatches.append('%s 声明 mini 上不存在，实际存在：%s'
+                                      % (row['path'], matches))
+            else:
+                mismatches.append('%s 的「mini 上存在」列取值非法：%s'
+                                  % (row['path'], row['mini']))
+        self.assertEqual(mismatches, [], '契约表与实物不符：\n  ' + '\n  '.join(mismatches))
+
+
+class GhostContractRegressionContract(unittest.TestCase):
+    """回归：这批幽灵契约必须**仍然**被标为「mini 上不存在」。
+
+    哪天有人把它们装到了 mini 上，这测试会失败并要求更新 AGENTS.md 与契约表 ——
+    这正是「文档不许说谎」想要的报警。
+    """
+
+    GHOSTS = (
+        '~/.ssh/id_ed25519_um870',
+        '~/.localbrain-bot-expected-offline',
+        '~/.localbrain-last-restore',
+        '~/Results/localbrain/',
+    )
+
+    def setUp(self):
+        self.text = read_agents()
+        self.table, _body = split_sections(self.text)
+        self.rows = {r['path']: r for r in parse_table(self.table)}
+
+    def test_ghosts_are_registered_as_absent_on_mini(self):
+        for ghost in self.GHOSTS:
+            self.assertIn(ghost, self.rows, '幽灵契约 %s 未登记' % ghost)
+            self.assertEqual(self.rows[ghost]['mini'], '否',
+                             '幽灵契约 %s 应标为 mini 上不存在' % ghost)
+
+    def test_mbp_scoped_contract_is_labelled(self):
+        """MBP 原址的那一段必须自我标注，不能让读者以为在 mini 上。"""
+        self.assertIn('MBP 原址', self.text)
+        self.assertIn('本机（Mac mini）实际状态', self.text)
+
+
+if __name__ == '__main__':
+    unittest.main()

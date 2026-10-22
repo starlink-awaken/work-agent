@@ -1308,3 +1308,76 @@ local 证据 7 → 131 —— mini 上真实数量）与 `reports/CATALOG.md`（
 未改 `L4_DOCUMENTS_ROOT`、未清任何索引 —— 摄入边界的**修复**属 W1/W2，需第 6 条不变量先获用户点头）；
 未改 `~/Workspace` 的 43 条 dirty；未动 PVE 防火墙 / MBP NAT / WISP；未处置 14 TB 盘的 `Getea` NTFS；
 未卸载模型、未清 pid、未改网关进程或 key（W0-7 待授权）；未充值、未重跑 `install.sh`；未删备份、未轮换密钥。
+
+## 2026-10-22 22:20 · W0-1 + W0-2 落地：AGENTS.md 运行契约登记 + 资产注册表对账
+
+### 一、性质
+
+**文档 + 只读脚本 + 一个注册表。零机器变更、零运行时变更、零配置生效。**
+执行对象是全局方案 v2 的 **W0-1** 与 **W0-2**（两者都是零批准项）。
+
+### 二、W0-1：AGENTS.md 的幽灵运行契约 —— 定位与修法
+
+**取证（mini + MBP 逐条实测）**：AGENTS.md 描述的是 **MBP 原址**环境；这些契约在 MBP 上**全部真实存在**，
+在 mini 上**一个都不存在**。不是「文档写错了」，是「文档没说是哪台机器」。
+
+| 契约 | mini | MBP |
+|---|---|---|
+| `com.localbrain.*` LaunchAgent（5 个） | ❌ 0 个 | ✅ 5 个（另有 `ops-engine`，共 87 个 LaunchAgent） |
+| `um870` SSH 别名 + `~/.ssh/id_ed25519_um870` | ❌ 别名根本不在 `~/.ssh/config`（`ssh -G` 是回落默认值） | ✅ `um870 → 192.168.77.10` |
+| `~/.localbrain-bot-expected-offline` / `~/.localbrain-last-restore` | ❌ | ✅ |
+| `~/Results/localbrain/` | ❌ | ✅ |
+| `/tmp/localbrain-*.log` | ❌ | ✅ 5 个 |
+| `.secrets/` | 3 个文件（**无** `bot-passwords.txt`） | 4 个文件 |
+
+**修法不是「加个快照」** —— 快照必然腐坏，正是本仓的病。改为：
+1. `AGENTS.md` 顶部加「**本文描述的是哪台机器**」双机对照表；
+2. 新增 `## 运行契约登记` 表（**18 条**）：路径 → 主机归属 → **mini 上是否存在**；
+3. 正文所有路径 token **必须**在表内登记；
+4. 运行态**指向命令**：`scripts/mini_inventory.sh` 扩展为输出 LaunchAgent 清单 / crontab 清单（按归属分组）/
+   契约标记存在性 / SSH 别名可达性 —— 快照留文档，事实留命令；
+5. `.secrets/bot-passwords.txt` 的格式声明订正为：**空格分隔**（不是 `=`），
+   且实测 6 行 = **5 行 `bot-XX <密码>`（2 字段）＋ 1 行 7 字段表头行（无 `#` 注释前缀，读时别当注释跳过）**。
+
+**新增 `tests/test_agents_md_contracts.py`（10 项合同测试，已接 CI）**，五条规则：
+登记完整性（到处生效）｜声明存在=必须存在（mini）｜声明不存在=必须不存在（mini）｜
+MBP 归属的行不得声称 mini 上存在｜契约表无重复路径。
+**变异测试 5/5 全部被抓**：谎报幽灵契约存在、正文塞未登记路径、删契约表标记、删主机适用性说明、
+谎报真实存在的路径为不存在。
+
+### 三、W0-2：资产注册表对账 —— **方案本身写错了三处**
+
+执行时先读 `scripts/fleet_observe.py` 的 `registry_errors()`，发现 v2 方案里 W0-2 的原始写法**三处会直接违反既有约束**：
+
+| # | v2 原始写法 | 为什么不行 | 订正后 |
+|---|---|---|---|
+| 1 | 「补 **5 台 bot**（当前完全不在表内）」 | bot 池**已登记**在 `scripts/ops_engine/config/ops_config.json` 的 `bots_fleet`（单位域只读采集清单，已获单位域授权）；`registry_errors` 把资产 ID **硬编码为 23 个**，加 bot 会让校验直接报错；塞进家庭域注册表还违反 `DOC-LAYERS.md` §4.4「两域两张表不得合并」 | 不加 bot；改为让 `intel-mini-01..05` 说清「与 bot 池是否同一批未确认」并指向 `ops_config.json` |
+| 2 | 「把 `control`/`billing`/`backup` 从全 `UNKNOWN` 归口」 | `registry_errors` **强制**这三项必须为 `UNKNOWN`，直到单独核验 | 不动 |
+| 3 | 「补 NAS 实测值」 | 注册表**禁止出现 IPv4**（对整份 JSON 做正则扫描） | 填不含 IP 的规格 |
+
+> **教训**：方案文档本身也会说谎。写下「该怎么做」后必须去读那段代码的**校验规则**，
+> 否则写出的指令一执行就违反仓库既有裁决。**这与「声明与执行的缝隙」是同一形状，只是发生在文档层。**
+> 已把订正写进方案 §5.1 留痕。
+
+**实际改动**（`python3 scripts/fleet_observe.py` → `REGISTRY_OK: 23 assets`）：
+- `y7000p`：补实测规格（`vram_mib: 8188`、`gpu_memory_used_mib: 1482`、`lm_studio_port`、ollama 未运行）＋
+  `observed_at` ＋ `reachability=SSH_VERIFIED`；**`allowed_actions` 仍为空**（未授权常态化采集，只记录一次性观测）
+- `nas`：补实测规格（小米 NAS `minasc74188`、服务 80/443/5000/445、**无 SSH**、容量不可读）＋
+  `reachability=HTTP_VERIFIED` ＋ `authority_path` 从循环引用改为 `reports/HOME-INVENTORY-20261020.md`
+- `intel-mini-01..05`：`role` 明确「逐机身份未确认、与单位实验网 bot 池是否同一批未确认」，
+  `authority_path` 改指 `scripts/ops_engine/config/ops_config.json`（**断掉 assets.json → ROADMAP 的循环**）
+- `docs/ROADMAP.md`：NAS 与 Bot 池两行改为**引用注册表**，不再重复登记规格
+
+### 四、过程中抓到的三处自身错误
+
+1. **`expand()` 无条件返回路径而不查存在性** —— 「不存在」断言永远失败。是新写的测试自己抓到的，已修为 glob/存在性判定。
+2. **扫路径 token 时用字符串拼接切表格** —— 破坏了反引号配对，漏扫一半。改为**逐行**取行内代码（markdown 行内代码本就不跨行）。
+3. **`~/.config/l4-kernel/` 被我标成「双机存在」** —— 实测**只在 MBP 上**。又一个跨机混淆（记忆层勘查把它当两机共有）。已改为 MBP / 否。
+   顺带确认：`$HOME/...` 与 `~/...` 是同一路径，测试里做了归一化。
+
+### 五、本批次未做（不声称完成）
+
+未开 bet、未写台账 done、未新增 ADR；**未动 `~/Documents` 任何内容**；未改 `~/Workspace` 的 43 条 dirty；
+未动 PVE 防火墙 / MBP NAT / WISP；未处置 14 TB 的 `Getea` NTFS；未卸载模型、未清 pid、未改网关进程或 key
+（W0-7 待授权）；未改 `control`/`billing`/`backup`（校验器强制 UNKNOWN）；未充值、未重跑 `install.sh`；
+未删备份、未轮换密钥；未动 local-ops 仓（W0-3/W0-4/W0-8 留待下一批）。
