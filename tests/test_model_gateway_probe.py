@@ -48,6 +48,12 @@ ROUTE_READ = {
     'backend_endpoints': ['http://127.0.0.1:1234'],
     'backend_list': [{'id': 'a', 'node_id': 'mbp',
                       'base_url': 'http://127.0.0.1:1234'}],
+    'model_ids': ['m1', 'm2'],
+    'placements_detail': [
+        {'placement_id': 'p1', 'model_id': 'm1', 'backend_id': 'a',
+         'backend_model_id': 'm1', 'base_url': 'http://127.0.0.1:1234',
+         'node_id': 'mbp', 'backend_known': True},
+    ],
 }
 
 
@@ -79,6 +85,12 @@ def collected(host='mini', key=None, key_state='READ', keychain_state='READ',
             'backend_endpoints': ['http://127.0.0.1:1234'],
             'backend_list': [{'id': 'a', 'node_id': 'mbp',
                               'base_url': 'http://127.0.0.1:1234'}],
+            'model_ids': ['m1', 'm2'],
+            'placements_detail': [
+                {'placement_id': 'p1', 'model_id': 'm1', 'backend_id': 'a',
+                 'backend_model_id': 'm1', 'base_url': 'http://127.0.0.1:1234',
+                 'node_id': 'mbp', 'backend_known': True},
+            ],
         })
     return {
         'host': host,
@@ -639,6 +651,69 @@ class TestEndpointScriptReal(Fixture):
         self.assertEqual(rec['models'], 2)
         self.assertEqual(rec['model_ids'], ['m1', 'm2'])
 
+    def test_inventory_api_is_read_and_differs_from_served(self):
+        """`/v1/models` 列**已加载**，`/api/v1/models` 列**已下载** —— 两者之差
+        就是「装了没加载」。这一层**必须真跑过**，否则它的变异抓不住。"""
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path.startswith('/api/v1/models'):
+                    payload = {'models': [{'key': 'm1'}, {'key': 'm9'}]}
+                else:
+                    payload = {'data': [{'id': 'm1'}]}
+                body = json.dumps(payload).encode()
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        srv = HTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        url = 'http://127.0.0.1:%d' % srv.server_address[1]
+        rec = self._run([url])[0]
+        self.assertEqual(rec['state'], 'READ')
+        self.assertEqual(rec['model_ids'], ['m1'])
+        self.assertEqual(rec['inventory_state'], 'READ')
+        self.assertEqual(rec['inventory'], ['m1', 'm9'])
+
+    def test_endpoint_without_inventory_api_reports_none(self):
+        """没有库存接口的后端（Ollama 等）⇒ `inventory_state` = `NONE`。"""
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path.startswith('/api/v1/models'):
+                    self.send_response(404)
+                    self.send_header('Content-Length', '0')
+                    self.end_headers()
+                    return
+                body = json.dumps({'data': [{'id': 'm1'}]}).encode()
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        srv = HTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        url = 'http://127.0.0.1:%d' % srv.server_address[1]
+        rec = self._run([url])[0]
+        self.assertEqual(rec['state'], 'READ')
+        self.assertEqual(rec['inventory_state'], 'NONE')
+        self.assertEqual(rec['inventory'], [])
+
 
 # ── 路由表解析（独立脚本，可单测） ────────────────────────────────
 
@@ -796,6 +871,329 @@ class TestGuardParsing(Fixture):
     def test_guard_flag_is_read(self):
         rec = collected(hardcoded=True)
         self.assertTrue(rec['guard']['hardcoded_key'])
+
+
+# ── 落点存在性核对：「声明的落点真在它声明的端点上」 ──────────────────
+#
+# 这一层以前**不可判** —— 探针只读了路由表的**计数**，没把每条落点拿去向
+# 它自己声明的端点核对。这一组测试守住的是它**容易骗自己的几个地方**：
+#   * **两个名字空间** —— `model_id` 是路由层的，`backend_model_id` 才是后端认的
+#   * **「端点没有」≠「没装」** —— `/v1/models` 在 LM Studio 上只列**已加载**的
+#   * **相似度门槛** —— `embedding` 是 `embeddinggemma-2:latest` 的子串，
+#     不设门槛就会把一个**真没有**的模型误判成「已下载未加载」
+#   * **读不到 ≠ 没有** —— 端点读不到只报缺口，**不判红**
+
+
+def placement(pid, mid, bm, url, backend_known=True, backend_id='b1'):
+    return {'placement_id': pid, 'model_id': mid, 'backend_id': backend_id,
+            'backend_model_id': bm, 'base_url': url, 'node_id': 'n1',
+            'backend_known': backend_known}
+
+
+def route_of(*placements, models=('m1', 'm2', 'm3', 'm4')):
+    return {'state': 'READ', 'models': len(models), 'placements': len(placements),
+            'model_ids': list(models),
+            'placements_detail': list(placements)}
+
+
+def endpoint(url, model_ids=(), inventory=None, state='READ'):
+    rec = {'url': url, 'state': state, 'models': len(model_ids),
+           'model_ids': list(model_ids)}
+    if inventory is None:
+        rec['inventory_state'] = 'NONE'
+        rec['inventory'] = []
+    else:
+        rec['inventory_state'] = 'READ'
+        rec['inventory'] = list(inventory)
+    return rec
+
+
+class TestPlacementVerification(unittest.TestCase):
+    """纯函数级：直接喂路由表与端点读数，不碰任何主机。"""
+
+    def test_exact_when_backend_model_id_is_served(self):
+        r = PROBE.verify_placements(
+            route_of(placement('p1', 'm1', 'm1', 'http://x')),
+            [endpoint('http://x', ['m1'])])
+        self.assertEqual(r['by_status']['EXACT'], 1)
+        self.assertEqual(r['exact'], 1)
+        self.assertEqual(r['verdict'], 'OK')
+
+    def test_backend_model_id_is_the_join_key_not_model_id(self):
+        """`model_id` 在清单里但 `backend_model_id` 不在 ⇒ **不是** EXACT。"""
+        r = PROBE.verify_placements(
+            route_of(placement('p1', 'm1', 'zzz', 'http://x')),
+            [endpoint('http://x', ['m1'])])
+        self.assertEqual(r['by_status'].get('EXACT'), None)
+        self.assertEqual(r['by_status']['ALIAS'], 1)
+
+    def test_hard_missing_when_neither_served_nor_in_inventory(self):
+        r = PROBE.verify_placements(
+            route_of(placement('p1', 'm1', 'm1', 'http://x')),
+            [endpoint('http://x', ['other'])])
+        self.assertEqual(r['by_status']['HARD_MISSING'], 1)
+        self.assertEqual(r['contradictions'], 1)
+        self.assertEqual(r['verdict'], 'DRIFT')
+
+    def test_no_inventory_api_means_served_list_is_the_truth(self):
+        """没有库存接口的后端（Ollama 等）⇒ 不在 served 清单就是真没有。"""
+        r = PROBE.verify_placements(
+            route_of(placement('p1', 'm1', 'm1', 'http://x')),
+            [endpoint('http://x', ['other'], inventory=None)])
+        self.assertEqual(r['by_status']['HARD_MISSING'], 1)
+
+    def test_downloaded_but_not_loaded_is_a_gap_not_a_contradiction(self):
+        r = PROBE.verify_placements(
+            route_of(placement('p1', 'm1', 'm1', 'http://x')),
+            [endpoint('http://x', ['other'], inventory=['m1', 'zzz'])])
+        self.assertEqual(r['by_status']['NOT_LOADED'], 1)
+        self.assertEqual(r['contradictions'], 0)
+        self.assertEqual(r['verdict'], 'OK')
+
+    def test_inventory_similarity_threshold_rejects_short_substring(self):
+        """`embedding` 是 `embeddinggemma-2:latest` 的子串 —— **不能**算已下载。"""
+        r = PROBE.verify_placements(
+            route_of(placement('p1', 'm1', 'embedding', 'http://x')),
+            [endpoint('http://x', ['other'],
+                      inventory=['embeddinggemma-2:latest'])])
+        self.assertEqual(r['by_status'].get('NOT_LOADED'), None)
+        self.assertEqual(r['by_status'].get('NOT_LOADED_MAYBE'), None)
+        self.assertEqual(r['by_status']['HARD_MISSING'], 1)
+
+    def test_inventory_similarity_accepts_quantization_suffix(self):
+        """`glm-4.6v-flash` vs 库存里的 `glm-4.6v-flash-mlx` ⇒ 近似命中。"""
+        r = PROBE.verify_placements(
+            route_of(placement('p1', 'm1', 'glm-4.6v-flash', 'http://x')),
+            [endpoint('http://x', ['other'],
+                      inventory=['glm-4.6v-flash-mlx'])])
+        self.assertEqual(r['by_status']['NOT_LOADED_MAYBE'], 1)
+        self.assertEqual(r['contradictions'], 0)
+
+    def test_inventory_publisher_prefix_is_stripped(self):
+        """`zai-org/glm-4.6v-flash` 的基名要能在库存里对上。"""
+        r = PROBE.verify_placements(
+            route_of(placement('p1', 'm1', 'zai-org/glm-4.6v-flash', 'http://x')),
+            [endpoint('http://x', ['other'], inventory=['glm-4.6v-flash'])])
+        self.assertEqual(r['by_status']['NOT_LOADED'], 1)
+
+    def test_dangling_backend_reference_is_a_contradiction(self):
+        r = PROBE.verify_placements(
+            route_of(placement('p1', 'm1', 'm1', None, backend_known=False,
+                               backend_id='ghost')),
+            [])
+        self.assertEqual(r['by_status']['DANGLING_BACKEND'], 1)
+        self.assertEqual(r['contradictions'], 1)
+
+    def test_unknown_model_reference_is_a_contradiction(self):
+        r = PROBE.verify_placements(
+            route_of(placement('p1', 'ghost-model', 'm1', 'http://x')),
+            [endpoint('http://x', ['m1'])])
+        self.assertEqual(r['by_status']['UNKNOWN_MODEL'], 1)
+        self.assertEqual(r['contradictions'], 1)
+
+    def test_unreadable_endpoint_is_a_gap_not_a_contradiction(self):
+        r = PROBE.verify_placements(
+            route_of(placement('p1', 'm1', 'm1', 'http://x')),
+            [endpoint('http://x', [], state='UNREACHABLE')])
+        self.assertEqual(r['by_status']['ENDPOINT_UNREADABLE'], 1)
+        self.assertEqual(r['contradictions'], 0)
+        self.assertEqual(r['unverifiable'], 1)
+        self.assertEqual(r['verdict'], 'UNDECIDED')
+
+    def test_not_probed_endpoint_is_a_gap(self):
+        r = PROBE.verify_placements(
+            route_of(placement('p1', 'm1', 'm1', 'http://x')), [])
+        self.assertEqual(r['by_status']['NOT_PROBED'], 1)
+        self.assertEqual(r['contradictions'], 0)
+
+    def test_route_unreadable_is_undecided_not_ok(self):
+        r = PROBE.verify_placements({'state': 'UNREADABLE'}, [])
+        self.assertEqual(r['verdict'], 'UNDECIDED')
+        self.assertEqual(r['contradictions'], 0)
+
+    def test_missing_placements_detail_is_undecided(self):
+        r = PROBE.verify_placements({'state': 'READ', 'models': 3}, [])
+        self.assertEqual(r['verdict'], 'UNDECIDED')
+        self.assertEqual(r['contradictions'], 0)
+
+    def test_rates_use_judged_placements_as_denominator(self):
+        """分母是**可判**落点数，不是总数 —— 不可判的不许稀释比率。"""
+        r = PROBE.verify_placements(
+            route_of(placement('p1', 'm1', 'm1', 'http://a'),
+                     placement('p2', 'm2', 'm2', 'http://b'),
+                     placement('p3', 'm3', 'm3', 'http://c')),
+            [endpoint('http://a', ['m1']), endpoint('http://b', ['other'],
+                                                    inventory=['m2'])])
+        # p3 没探 ⇒ 不可判；p1 可服务；p2 装了没加载
+        self.assertEqual(r['total'], 3)
+        self.assertEqual(r['unverifiable'], 1)
+        self.assertEqual(r['served_rate'], 0.5)
+        self.assertEqual(r['available_rate'], 1.0)
+
+    def test_per_backend_breakdown(self):
+        r = PROBE.verify_placements(
+            route_of(placement('p1', 'm1', 'm1', 'http://a'),
+                     placement('p2', 'm2', 'm2', 'http://a')),
+            [endpoint('http://a', ['m1'])])
+        slot = r['per_backend']['http://a']
+        self.assertEqual(slot['declared'], 2)
+        self.assertEqual(slot['exact'], 1)
+        self.assertEqual(slot['missing'], 1)
+
+    def test_unrouted_inventory_is_reported(self):
+        r = PROBE.verify_placements(
+            route_of(placement('p1', 'm1', 'm1', 'http://a')),
+            [endpoint('http://a', ['m1', 'extra1', 'extra2'])])
+        inv = r['unrouted_inventory']
+        self.assertEqual(inv['count'], 2)
+        self.assertEqual(inv['distinct_names'], 2)
+
+    def test_inventory_match_returns_exact_for_basename_equality(self):
+        hit = PROBE._inventory_match('google/gemma-4-e2b', ['google/gemma-4-e2b'])
+        self.assertEqual(hit[0], 'EXACT')
+
+    def test_inventory_match_returns_none_for_unrelated(self):
+        self.assertIsNone(PROBE._inventory_match('m1', ['zzz']))
+
+    def test_inventory_match_requires_similarity(self):
+        self.assertIsNone(
+            PROBE._inventory_match('embedding', ['embeddinggemma-2:latest']))
+
+
+class TestPlacementAuditIntegration(Fixture):
+    """探针整体（`audit()`）这一层：离线不许探端点、也不许判红。"""
+
+    def test_offline_mode_placement_verdict_is_undecided(self):
+        self.mock_route(by_alias={'mbp': ROUTE_READ})
+        self.mock_collect(local=collected(route_state='ABSENT'),
+                          peer=collected(host='mbp'))
+        data = self.audit(peer='mbp', mode='offline')
+        pv = data['placement_verification']
+        self.assertEqual(pv['verdict'], 'UNDECIDED')
+        self.assertEqual(pv['contradictions'], 0)
+        self.assertEqual(data['summary']['placement_verdict'], 'UNDECIDED')
+
+    def test_fleet_mode_reports_placement_verdict(self):
+        peer_route = dict(ROUTE_READ)
+        peer_route['backend_endpoints'] = ['http://127.0.0.1:1234']
+        self.mock_route(by_alias={'mbp': peer_route})
+        self.mock_collect(local=collected(route_state='ABSENT'),
+                          peer=collected(host='mbp'))
+        self.mock_endpoints([{'url': 'http://127.0.0.1:1234', 'state': 'READ',
+                              'models': 1, 'model_ids': ['m1'],
+                              'inventory_state': 'NONE', 'inventory': []}])
+        data = self.audit(peer='mbp', mode='fleet')
+        pv = data['placement_verification']
+        self.assertEqual(pv['exact'], 1)
+        self.assertEqual(pv['verdict'], 'OK')
+        self.assertEqual(data['summary']['placement_served_rate'], 1.0)
+
+    def test_render_contains_placement_section(self):
+        peer_route = dict(ROUTE_READ)
+        peer_route['backend_endpoints'] = ['http://127.0.0.1:1234']
+        self.mock_route(by_alias={'mbp': peer_route})
+        self.mock_collect(local=collected(route_state='ABSENT'),
+                          peer=collected(host='mbp'))
+        self.mock_endpoints([{'url': 'http://127.0.0.1:1234', 'state': 'READ',
+                              'models': 1, 'model_ids': ['m1'],
+                              'inventory_state': 'NONE', 'inventory': []}])
+        out = PROBE.render(self.audit(peer='mbp', mode='fleet'))
+        self.assertIn('落点存在性核对', out)
+        self.assertIn('当前可服务率', out)
+
+    def test_no_new_exit_code_is_introduced(self):
+        """**不再加门禁** —— 本轮不新增退出码，DRIFT 只报告不拦。"""
+        self.mock_route(by_alias={'mbp': ROUTE_READ})
+        self.mock_collect(local=collected(route_state='ABSENT'),
+                          peer=collected(host='mbp'))
+        peer_route = dict(ROUTE_READ)
+        peer_route['backend_endpoints'] = ['http://127.0.0.1:1234']
+        self.mock_route(by_alias={'mbp': peer_route})
+        self.mock_endpoints([{'url': 'http://127.0.0.1:1234', 'state': 'READ',
+                              'models': 0, 'model_ids': [],
+                              'inventory_state': 'NONE', 'inventory': []}])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = PROBE.main(['--root', str(self.repo), '--mode', 'fleet',
+                             '--peer', 'mbp'])
+        self.assertEqual(rc, 0)
+        self.assertIn('落点存在性核对', buf.getvalue())
+
+class TestPlacementRouteParsing(Fixture):
+    """路由表采集脚本：必须把逐条落点带出来，否则核对无从谈起。"""
+
+    def setUp(self):
+        super().setUp()
+        PROBE.read_route_table = self._real_read_route_table
+        self.toml = self.repo / 'config.toml'
+        self.toml.write_text(PLACEMENT_TOML, encoding='utf-8')
+
+    def test_placements_detail_is_emitted(self):
+        r = PROBE.read_route_table(path=str(self.toml))
+        self.assertEqual(r['state'], 'READ')
+        self.assertEqual(len(r['placements_detail']), 3)
+        p = r['placements_detail'][0]
+        self.assertEqual(p['backend_model_id'], 'm1')
+        self.assertEqual(p['base_url'], 'http://127.0.0.1:1234')
+        self.assertTrue(p['backend_known'])
+
+    def test_dangling_backend_is_flagged(self):
+        r = PROBE.read_route_table(path=str(self.toml))
+        d = {p['placement_id']: p for p in r['placements_detail']}
+        self.assertFalse(d['p-ghost']['backend_known'])
+        self.assertIsNone(d['p-ghost']['base_url'])
+
+    def test_model_ids_are_emitted(self):
+        r = PROBE.read_route_table(path=str(self.toml))
+        self.assertEqual(sorted(r['model_ids']), ['m1', 'm2', 'm3'])
+
+
+class TestEndpointInventoryScript(unittest.TestCase):
+    def test_endpoint_script_reads_inventory_api(self):
+        self.assertIn('/api/v1/models', PROBE.ENDPOINT_SCRIPT)
+
+    def test_endpoint_script_is_read_only_get(self):
+        self.assertNotIn('POST', PROBE.ENDPOINT_SCRIPT)
+        self.assertNotIn('urlopen(urllib.request.Request', PROBE.ENDPOINT_SCRIPT)
+
+    def test_inventory_script_catches_failures(self):
+        self.assertIn('except Exception', PROBE.ENDPOINT_SCRIPT)
+
+
+PLACEMENT_TOML = """schema_version = 1
+
+[[backends]]
+id = "mbp-lms"
+node_id = "mbp"
+base_url = "http://127.0.0.1:1234"
+
+[[models]]
+id = "m1"
+
+[[models]]
+id = "m2"
+
+[[models]]
+id = "m3"
+
+[[placements]]
+id = "p1"
+model_id = "m1"
+backend_id = "mbp-lms"
+backend_model_id = "m1"
+
+[[placements]]
+id = "p2"
+model_id = "m2"
+backend_id = "mbp-lms"
+backend_model_id = "m2"
+
+[[placements]]
+id = "p-ghost"
+model_id = "m3"
+backend_id = "ghost-backend"
+backend_model_id = "m3"
+"""
 
 
 if __name__ == '__main__':

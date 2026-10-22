@@ -294,6 +294,29 @@ multi = {}
 for mid, bids in model_backends.items():
     if len(bids) > 1:
         multi[mid] = sorted(b for b in bids if b)
+# 逐条落点明细 —— 「声明的落点真在它声明的端点上」这一层的核对依据。
+# 每条落点必须带上：**后端面模型名**（backend_model_id，后端真正认的名字）、
+# **它声明的端点**（base_url）与**后端是否存在**（backend_known）。
+# 少了 backend_model_id 就只能拿路由层面的 model_id 去比，那是两个不同的名字空间。
+model_ids = []
+for m in (d.get("models") or []):
+    if isinstance(m, dict) and m.get("id"):
+        model_ids.append(m["id"])
+placements_detail = []
+for pl in (d.get("placements") or []):
+    if not isinstance(pl, dict):
+        continue
+    bid = pl.get("backend_id")
+    b = backends.get(bid, {}) if bid else {}
+    placements_detail.append({
+        "placement_id": pl.get("id"),
+        "model_id": pl.get("model_id"),
+        "backend_id": bid,
+        "backend_model_id": pl.get("backend_model_id"),
+        "base_url": b.get("base_url"),
+        "node_id": b.get("node_id"),
+        "backend_known": bool(bid) and bid in backends,
+    })
 print(json.dumps({
     "state": "READ",
     "path": PATH,
@@ -308,6 +331,8 @@ print(json.dumps({
     "backend_list": [{"id": b.get("id"), "node_id": b.get("node_id"),
                       "base_url": b.get("base_url")}
                      for b in backends.values()],
+    "model_ids": model_ids,
+    "placements_detail": placements_detail,
 }, ensure_ascii=False))
 '''
 
@@ -462,7 +487,8 @@ import json, urllib.request, urllib.error
 URLS = __URLS__
 out = []
 for url in URLS:
-    rec = {"url": url, "state": None, "models": None, "model_ids": []}
+    rec = {"url": url, "state": None, "models": None, "model_ids": [],
+           "inventory_state": None, "inventory": []}
     try:
         with urllib.request.urlopen(url.rstrip("/") + "/v1/models", timeout=8) as r:
             data = json.loads(r.read(2000000).decode("utf-8", "replace"))
@@ -478,6 +504,21 @@ for url in URLS:
     except Exception as e:
         rec["state"] = "UNREACHABLE"
         rec["error"] = type(e).__name__
+    # ── 库存清单（只发 GET）────────────────────────────────────────
+    # `/v1/models` 在 LM Studio 上**只列已加载**的模型；
+    # `/api/v1/models` 列**已下载**的。两者之差 = 「装了但没加载」。
+    # 没有这个接口的后端（Ollama 等）⇒ served 清单就是全部。
+    try:
+        with urllib.request.urlopen(url.rstrip("/") + "/api/v1/models", timeout=8) as r:
+            inv = json.loads(r.read(16000000).decode("utf-8", "replace"))
+        items2 = inv.get("models") if isinstance(inv, dict) else None
+        keys = [str(m.get("key")) for m in (items2 or [])
+                if isinstance(m, dict) and m.get("key")]
+        rec["inventory_state"] = "READ"
+        rec["inventory"] = keys
+    except Exception:
+        rec["inventory_state"] = "NONE"
+        rec["inventory"] = []
     out.append(rec)
 print(json.dumps(out))
 '''
@@ -597,6 +638,250 @@ def endpoint_ambiguity(endpoint_results):
             'shared_examples': dict(list(sorted(shared.items()))[:10])}
 
 
+# ── 逐条落点核对：「声明的落点真在它声明的端点上」 ──────────────────
+#
+# ⚠ 这一层以前是**不可判**的：探针只读了路由表的**计数**（33 条落点），
+# 却**没把每条落点拿去向它自己声明的端点核对**。
+# 「端点 6/6 全 READ」只证明**端点活着**，不证明**它供得上路由表要的那些模型**。
+
+PLACEMENT_EXACT = 'EXACT'                      # 后端确实以这个名字提供该模型
+PLACEMENT_ALIAS = 'ALIAS'                      # 有这个模型，但名字对不上
+PLACEMENT_NOT_LOADED = 'NOT_LOADED'            # 库存里有，当前**没加载** ⇒ 缺口
+PLACEMENT_NOT_LOADED_MAYBE = 'NOT_LOADED_MAYBE'  # 名字近似，可能已下载 ⇒ 缺口
+PLACEMENT_HARD_MISSING = 'HARD_MISSING'        # 端点与库存**都没有** ⇒ **矛盾**
+PLACEMENT_DANGLING_BACKEND = 'DANGLING_BACKEND'  # 落点指向的后端不存在 ⇒ **矛盾**
+PLACEMENT_UNKNOWN_MODEL = 'UNKNOWN_MODEL'      # 落点引用的模型不在声明里 ⇒ **矛盾**
+PLACEMENT_NO_BACKEND_MODEL = 'NO_BACKEND_MODEL'  # 落点没写后端面名字 ⇒ **缺口**
+PLACEMENT_UNREADABLE = 'ENDPOINT_UNREADABLE'  # 端点读不到 ⇒ **缺口**
+PLACEMENT_NOT_PROBED = 'NOT_PROBED'            # 这个端点根本没测 ⇒ **缺口**
+
+#: **矛盾**（声明 ≠ 实测，且**不可能**靠「加载一下」救回来）—— 判红
+PLACEMENT_CONTRADICTIONS = (PLACEMENT_HARD_MISSING, PLACEMENT_DANGLING_BACKEND,
+                            PLACEMENT_UNKNOWN_MODEL)
+#: **缺口**（读不到 / 没测 / 只是没加载）—— **不判红**
+PLACEMENT_GAPS = (PLACEMENT_NO_BACKEND_MODEL, PLACEMENT_UNREADABLE,
+                  PLACEMENT_NOT_PROBED, PLACEMENT_NOT_LOADED,
+                  PLACEMENT_NOT_LOADED_MAYBE)
+
+#: 「库存里有」的**相似度门槛** —— 太松会把 `embedding` 匹到
+#: `embeddinggemma-2:latest` 上（那是两个模型）。
+_INVENTORY_SIMILARITY = 0.6
+
+
+def _norm_url(url):
+    return (url or '').strip().rstrip('/')
+
+
+def _basename(name):
+    """取最后一段（`zai-org/glm-4.6v-flash` → `glm-4.6v-flash`）。"""
+    return (name or '').strip().lower().rsplit('/', 1)[-1]
+
+
+def _inventory_match(bm, inventory):
+    """落点的后端面名字在库存清单里算不算「已下载」。
+
+    返回 `('EXACT', key)` / `('FUZZY', key)` / `None`。
+
+    ⚠ **相似度门槛是必要的**：`embedding` 是 `embeddinggemma-2:latest` 的子串，
+    不设门槛就会把一个**真没有**的模型误判成「已下载未加载」。
+    """
+    if not bm:
+        return None
+    want = str(bm).strip().lower()
+    want_base = _basename(want)
+    keys = [str(k).strip().lower() for k in (inventory or [])]
+    for k in keys:
+        if k == want or _basename(k) == want_base:
+            return ('EXACT', k)
+    for k in keys:
+        kb = _basename(k)
+        for a, b in ((want, k), (want_base, kb)):
+            if not a or not b:
+                continue
+            short, long = (a, b) if len(a) <= len(b) else (b, a)
+            if short in long and len(short) / float(len(long)) >= _INVENTORY_SIMILARITY:
+                return ('FUZZY', k)
+    return None
+
+
+def verify_placements(route, endpoints):
+    """**逐条核对「声明的落点真在它声明的端点上」**。
+
+    口径（**量的口径与数的来源写在同一句话里**）：
+    **分母**＝路由表声明的落点条数；
+    **分子**＝在该落点自己声明的端点上，实测能以 `backend_model_id`
+    （后端面名字）拿到该模型的那几条。
+
+    ⚠ **必须用 `backend_model_id` 而不是 `model_id` 去比**：
+    `model_id` 是**路由层**的名字，`backend_model_id` 才是**后端认**的名字
+    —— 两者是**两个不同的名字空间**，拿错就会得到一个假的「全都不存在」。
+
+    ⚠ **「端点没有」还要再分一层**：
+    `/v1/models` 在 LM Studio 上只列**已加载**的模型 ⇒ 「不在清单里」
+    **不等于**「没装」。所以还要读一份**库存清单**（`/api/v1/models`）：
+      · 库存里**精确**有 ⇒ **装了没加载**（JIT 按需加载能救 ⇒ **缺口，不判红**）
+      · 库存里**没有** ⇒ **模型压根没有**（**矛盾，判红**）
+    没有库存接口的后端（Ollama 等）⇒ served 清单就是全部 ⇒ 不在即真没有。
+
+    ⚠ **矛盾判红、缺口不判红**：
+    端点读不到 / 根本没测 ⇒ **读不到 ≠ 不存在**，只报缺口，不算失败。
+    """
+    out = {
+        'verdict': 'UNDECIDED',
+        'detail': '',
+        'total': 0, 'exact': 0, 'alias': 0, 'hard_missing': 0,
+        'not_loaded': 0, 'not_loaded_maybe': 0,
+        'contradictions': 0, 'gaps': 0, 'unverifiable': 0,
+        'served_rate': None, 'available_rate': None,
+        'by_status': {}, 'per_backend': {}, 'missing_examples': [],
+        'unrouted_inventory': {'count': 0, 'distinct_names': 0, 'examples': []},
+        'items': [],
+    }
+    if not route or route.get('state') != 'READ':
+        out['detail'] = '路由表读不到 ⇒ 这一层**不可判**（读不到 ≠ 没有落点）'
+        return out
+    details = route.get('placements_detail')
+    if not details:
+        out['detail'] = '路由表里没有 `placements_detail` ⇒ 这一层**不可判**'
+        return out
+
+    declared_models = set(route.get('model_ids') or [])
+    ep_index = {}
+    for e in endpoints or []:
+        u = _norm_url(e.get('url'))
+        if u and u not in ep_index:
+            ep_index[u] = e
+
+    items = []
+    per_backend = {}
+    for pl in details:
+        base = _norm_url(pl.get('base_url'))
+        mid = pl.get('model_id')
+        bm = pl.get('backend_model_id')
+        known = pl.get('backend_known')
+        if known is None:
+            known = bool(base)
+        ep = ep_index.get(base)
+        inv_hit = None
+        if not known:
+            status = PLACEMENT_DANGLING_BACKEND
+        elif mid and declared_models and mid not in declared_models:
+            status = PLACEMENT_UNKNOWN_MODEL
+        elif not bm:
+            status = PLACEMENT_NO_BACKEND_MODEL
+        elif ep is None:
+            status = PLACEMENT_NOT_PROBED
+        elif ep.get('state') != 'READ':
+            status = PLACEMENT_UNREADABLE
+        else:
+            ids = ep.get('model_ids') or []
+            if bm in ids:
+                status = PLACEMENT_EXACT
+            elif mid and mid in ids:
+                status = PLACEMENT_ALIAS
+            else:
+                if ep.get('inventory_state') == 'READ':
+                    inv_hit = _inventory_match(bm, ep.get('inventory'))
+                    if inv_hit and inv_hit[0] == 'EXACT':
+                        status = PLACEMENT_NOT_LOADED
+                    elif inv_hit:
+                        status = PLACEMENT_NOT_LOADED_MAYBE
+                    else:
+                        status = PLACEMENT_HARD_MISSING
+                else:
+                    # 没有库存接口 ⇒ served 清单就是全部 ⇒ 不在即真没有
+                    status = PLACEMENT_HARD_MISSING
+        rec = {'placement_id': pl.get('placement_id'), 'model_id': mid,
+               'backend_model_id': bm, 'base_url': base, 'status': status}
+        if inv_hit:
+            rec['inventory_match'] = {'kind': inv_hit[0], 'key': inv_hit[1]}
+        items.append(rec)
+        out['by_status'][status] = out['by_status'].get(status, 0) + 1
+        slot = per_backend.setdefault(
+            base or '?', {'declared': 0, 'exact': 0, 'alias': 0, 'missing': 0,
+                          'not_loaded': 0, 'unverifiable': 0,
+                          'endpoint_models': None, 'endpoint_inventory': None,
+                          'endpoint_state': None})
+        slot['declared'] += 1
+        if status == PLACEMENT_EXACT:
+            slot['exact'] += 1
+        elif status == PLACEMENT_ALIAS:
+            slot['alias'] += 1
+        elif status == PLACEMENT_HARD_MISSING:
+            slot['missing'] += 1
+        elif status in (PLACEMENT_NOT_LOADED, PLACEMENT_NOT_LOADED_MAYBE):
+            slot['not_loaded'] += 1
+        elif status in PLACEMENT_GAPS:
+            slot['unverifiable'] += 1
+        if ep is not None:
+            slot['endpoint_state'] = ep.get('state')
+            slot['endpoint_models'] = ep.get('models')
+            if ep.get('inventory_state') == 'READ':
+                slot['endpoint_inventory'] = len(ep.get('inventory') or [])
+
+    # ── 汇总 ───────────────────────────────────────────────────────
+    out['items'] = items
+    out['total'] = len(items)
+    out['exact'] = out['by_status'].get(PLACEMENT_EXACT, 0)
+    out['alias'] = out['by_status'].get(PLACEMENT_ALIAS, 0)
+    out['hard_missing'] = out['by_status'].get(PLACEMENT_HARD_MISSING, 0)
+    out['not_loaded'] = out['by_status'].get(PLACEMENT_NOT_LOADED, 0)
+    out['not_loaded_maybe'] = out['by_status'].get(PLACEMENT_NOT_LOADED_MAYBE, 0)
+    out['contradictions'] = sum(out['by_status'].get(k, 0)
+                                 for k in PLACEMENT_CONTRADICTIONS)
+    out['gaps'] = sum(out['by_status'].get(k, 0) for k in PLACEMENT_GAPS)
+    out['unverifiable'] = sum(out['by_status'].get(k, 0) for k in
+                              (PLACEMENT_NO_BACKEND_MODEL, PLACEMENT_UNREADABLE,
+                               PLACEMENT_NOT_PROBED))
+    judged = out['total'] - out['unverifiable']
+    if judged:
+        out['served_rate'] = round(out['exact'] / float(judged), 4)
+        out['available_rate'] = round(
+            (out['exact'] + out['alias'] + out['not_loaded']) / float(judged), 4)
+    out['per_backend'] = per_backend
+    out['missing_examples'] = [i for i in items
+                               if i['status'] == PLACEMENT_HARD_MISSING][:12]
+
+    # ── 反向缺口：**端点上有货，但路由表里没有落点** ────────────────
+    referenced = {}
+    for pl in details:
+        base = _norm_url(pl.get('base_url'))
+        names = referenced.setdefault(base, set())
+        for n in (pl.get('backend_model_id'), pl.get('model_id')):
+            if n:
+                names.add(n)
+    extra_pairs = []
+    distinct = set()
+    for e in endpoints or []:
+        if e.get('state') != 'READ':
+            continue
+        u = _norm_url(e.get('url'))
+        refs = referenced.get(u, set())
+        for m in e.get('model_ids') or []:
+            if m not in refs:
+                extra_pairs.append({'url': u, 'model_id': m})
+                distinct.add(m)
+    out['unrouted_inventory'] = {
+        'count': len(extra_pairs), 'distinct_names': len(distinct),
+        'examples': extra_pairs[:12]}
+
+    if out['contradictions']:
+        out['verdict'] = 'DRIFT'
+        out['detail'] = ('**%d 条落点的模型在端点与库存里都没有**'
+                         '（不可能靠「加载一下」救回来）'
+                         % out['contradictions'])
+    elif judged:
+        out['verdict'] = 'OK'
+        out['detail'] = ('%d 条可判落点没有硬矛盾（当前可服务 %d，'
+                         '装了没加载 %d）' % (judged, out['exact'],
+                                             out['not_loaded']))
+    else:
+        out['verdict'] = 'UNDECIDED'
+        out['detail'] = ('没有一条落点可判（端点未测 / 读不到）'
+                         ' ⇒ **不可判**，不是「全部存在」')
+    return out
+
+
 def config_drift(local, peer, registry):
     """**声明与实测**自相矛盾（CI 门禁能判的那一类）。
 
@@ -683,6 +968,7 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
             e['measured_from'] = (route_host if e.get('url') in loopback
                                   else 'local')
     ambiguity = endpoint_ambiguity(endpoints)
+    placements = verify_placements(route, endpoints)
 
     drift = config_drift(local_data, peer_data, registry)
 
@@ -713,10 +999,21 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
             'distinct_model_names': ambiguity['distinct_model_names'],
             'registry_ports': len(registry.get('ports') or []),
             'config_drift': len(drift),
+            'placement_verdict': placements.get('verdict'),
+            'placement_total': placements.get('total'),
+            'placement_exact': placements.get('exact'),
+            'placement_hard_missing': placements.get('hard_missing'),
+            'placement_not_loaded': placements.get('not_loaded'),
+            'placement_unverifiable': placements.get('unverifiable'),
+            'placement_served_rate': placements.get('served_rate'),
+            'placement_available_rate': placements.get('available_rate'),
+            'unrouted_inventory_count': (placements.get('unrouted_inventory')
+                                         or {}).get('count'),
         },
         'keys': keys,
         'route_table': route,
         'endpoint_ambiguity': ambiguity,
+        'placement_verification': placements,
         'config_drift': drift,
     }
     out['summary']['route_ambiguous'] = bool(route.get('multi_placement_count'))
@@ -784,6 +1081,48 @@ def render(data):
     else:
         lines.append('  ⚠ 离线模式：**未测**端点（不发网络请求）'
                      ' —— 有意为之，CI 上没有推理端点')
+    pv = data.get('placement_verification') or {}
+    if pv:
+        lines.append('  落点存在性核对（声明的落点真在它声明的端点上）: '
+                     '判定 **%s** —— %s' % (pv.get('verdict'), pv.get('detail')))
+        if pv.get('total'):
+            lines.append('    声明落点 %d 条 · **当前可服务 %d** · 装了没加载 %d'
+                         '（其中名字近似 %d）· **模型压根没有 %d** · 不可判 %d'
+                         % (pv.get('total', 0), pv.get('exact', 0),
+                            pv.get('not_loaded', 0), pv.get('not_loaded_maybe', 0),
+                            pv.get('hard_missing', 0), pv.get('unverifiable', 0)))
+            if pv.get('served_rate') is not None:
+                lines.append('    **当前可服务率 %.1f%%** · 含未加载 %.1f%%'
+                             '（分母＝可判落点数）'
+                             % (pv['served_rate'] * 100,
+                                (pv.get('available_rate') or 0) * 100))
+            for base, slot in sorted((pv.get('per_backend') or {}).items(),
+                                     key=lambda kv: -kv[1].get('declared', 0)):
+                lines.append('    · %-26s 声明 %2d / 可服务 %2d / 没加载 %2d / '
+                             '**没有 %2d**（端点 %s，模型数 %s，库存 %s）'
+                             % (base, slot.get('declared', 0), slot.get('exact', 0),
+                                slot.get('not_loaded', 0), slot.get('missing', 0),
+                                slot.get('endpoint_state') or '—',
+                                slot.get('endpoint_models')
+                                if slot.get('endpoint_models') is not None else '—',
+                                slot.get('endpoint_inventory')
+                                if slot.get('endpoint_inventory') is not None else '—'))
+            if pv.get('missing_examples'):
+                lines.append('    ⚠ **模型压根没有**（库存里也没有，例）：')
+                for m in pv['missing_examples'][:6]:
+                    lines.append('      · %s → %s @ %s'
+                                 % (m.get('placement_id'), m.get('backend_model_id'),
+                                    m.get('base_url')))
+            inv = pv.get('unrouted_inventory') or {}
+            if inv.get('count'):
+                lines.append('    ⚠ 反向缺口：端点上有货但路由表**没有落点** '
+                             '—— %d 条（不同模型名 %d 个）；'
+                             '这不等于坏（LM Link 池可能自行分流），'
+                             '但**路由表视角下这些模型不可达**'
+                             % (inv.get('count', 0), inv.get('distinct_names', 0)))
+                for ex in (inv.get('examples') or [])[:4]:
+                    lines.append('      · %s @ %s' % (ex.get('model_id'),
+                                                     ex.get('url')))
     if data['config_drift']:
         lines.append(f"  声明与实测矛盾: {len(data['config_drift'])} 处")
         for d in data['config_drift']:
