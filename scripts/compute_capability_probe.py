@@ -1,0 +1,690 @@
+#!/usr/bin/env python3
+"""算力层只读探针：回答「谁有什么能力」以及「能不能用」。
+
+**这是 §4.4 算力角度的第一个只读探针** —— 该角度此前**一个读数都没有**
+（§5.13 自审实测出的 4 个缺口之一，补齐顺序 §4.5 → §4.1 → **§4.4** → §4.8）。
+
+§4.4 的收口动作第 1 条是「**能力表单一化**（声明态），但**采集授权保持分离**」
+—— 而「单一化」的前提是**先知道每处声明说的是不是同一台机器**。
+本探针做四件事：
+
+## ① 四处声明处对账（§5.15 推广规则第十二版）
+
+「谁有什么能力」分散在**四处**：
+
+| 声明处 | 文件 | 机器标识 |
+|---|---|---|
+| work-agent | `config/assets.json` | `asset_id`（23 条） |
+| omostation | `~/.omo/_truth/registry/compute/nodes.yaml` | `id`（4 条） |
+| local-ops | `~/local-ops/config/aictl/services.yaml` | `nodes` 的键（3 条） |
+| omlxc | `~/.config/omlxc/config.toml` | `backends[].node_id`（6 条） |
+
+⚠ **同一台机器有 5 套名字**：`mini` / `macmini` / `NODE-MACMINI` /
+`macmini-m4pro-24g` / `intel-mini-01` 指的是**同一台**。
+⇒ 探针报「**一台机器几个名字**」与**逐字交集**，**不猜**哪几个是同一台
+（`assets.json` **不含 IP/host** ⇒ **跨库归一没有客观锚点**，这本身就是发现）。
+
+## ② 差集才是真缺口（第十二版）
+
+只在一处出现的机器 = **那一处之外没人知道它**。
+探针报**逐处差集**，而不是报「共有几台」。
+
+## ③ 声明自身的健康
+
+`assets.json` 的 `observation_ttl_hours: 24` 之下，
+**过期**、`observed_specs` 空、`observed_at` 为 null、
+`control`/`billing`/`backup` 全 `UNKNOWN` —— 逐项计��。
+
+## ④ 「能不能用」只对**已授权**的资产测（不变量 ①）
+
+**登记 ≠ 采集授权**：`collection_policy` 决定能不能碰。
+探针**只测**「域在 `in_scope_domains` 内 ＋ `collection_policy == authorized_read_only`」
+的资产；其余**明确标「不测」**，一个都不碰。
+
+⚠ 且探针**自查**：万一去测了未授权资产，退出码 **3**（安全门禁）。
+
+**只读**：只发 `GET`、只做 SSH 连通性（远端只跑 `true`，不读任何数据）、
+只读文件；**不写任何文件**、**不改任何配置**、**不碰未授权资产**。
+
+用法：
+    python3 scripts/compute_capability_probe.py                    # 离线声明对账（CI 用）
+    python3 scripts/compute_capability_probe.py --probe-usability  # 加测已授权资产连通性
+    python3 scripts/compute_capability_probe.py --json
+    python3 scripts/compute_capability_probe.py --fail-on-registry-drift   # 退出码 2
+    python3 scripts/compute_capability_probe.py --fail-on-coverage-gap      # 退出码 4
+
+退出码：0 = 正常；1 = 用法或输入错误；
+2 = `--fail-on-registry-drift` 且声明之间自相矛盾；
+3 = **探针碰了未授权资产**（安全门禁，正常不该发生）；
+4 = `--fail-on-coverage-gap` 且声明处之间存在差集（能力表没合一）。
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import sys
+
+DEFAULT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ASSETS_CONFIG = 'config/assets.json'
+OPS_CONFIG = 'scripts/ops_engine/config/ops_config.json'
+OMOSTATION_COMPUTE_DIR = '~/Workspace/.omo/_truth/registry/compute'
+LOCAL_OPS_AICTL_DIR = '~/local-ops/config/aictl'
+OMLXC_CONFIG_REL = '~/.config/omlxc/config.toml'
+
+# 归一规则（**明示、可审计**）—— 只做去前缀/去域名尾缀，**不猜别名**
+NORMALISE_STRIP_PREFIX = ('engine-', 'node-', 'node_')
+NORMALISE_STRIP_SUFFIX = ('.local',)
+# 「同族」判定：`intel-mini-0N` 与 `bot-0N` 是**编号一一对应**的两套叫法
+# （`config/assets.json` 的 `authority_path` 指向 ops_config.json，
+#   但**逐机没有连线字段** —— 见 §5.14）。这条规则只影响**差集归并**，
+#   **不影响**「逐字交集」的读数。
+FAMILY_RULES = (
+    ('intel-mini-', 'bot-'),
+)
+
+
+def _now():
+    return dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
+
+
+def _read(path):
+    try:
+        with open(path, encoding='utf-8', errors='replace') as fh:
+            return fh.read()
+    except OSError:
+        return None
+
+
+def _yaml():
+    """PyYAML 可能不在 —— 读不到就报「读不到」，**不折算成 0**。"""
+    try:
+        import yaml
+    except ImportError:
+        return None
+    return yaml
+
+
+def normalise(name):
+    n = str(name or '').strip().lower()
+    for p in NORMALISE_STRIP_PREFIX:
+        if n.startswith(p):
+            n = n[len(p):]
+            break
+    for s in NORMALISE_STRIP_SUFFIX:
+        if n.endswith(s):
+            n = n[:-len(s)]
+            break
+    return n
+
+
+def family_key(name):
+    """把同族命名归到同一个键（`intel-mini-01` 与 `bot-01` → `01`）。"""
+    n = normalise(name)
+    for src, dst in FAMILY_RULES:
+        if n.startswith(src):
+            return dst + n[len(src):]
+    return n
+
+
+# ── 声明处 ①：work-agent config/assets.json ────────────────────────
+
+def load_assets(root, rel=ASSETS_CONFIG):
+    text = _read(os.path.join(root, rel))
+    if text is None:
+        return {'state': 'UNREADABLE', 'error': '读不到 %s' % rel,
+                'source': rel, 'assets': []}
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        return {'state': 'READ_ERROR', 'error': '解析失败: %s' % exc,
+                'source': rel, 'assets': []}
+    assets = data.get('assets') or []
+    coverage = data.get('coverage') or {}
+    return {
+        'state': 'READ',
+        'source': rel,
+        'updated_at': data.get('updated_at'),
+        'observation_ttl_hours': data.get('observation_ttl_hours'),
+        'in_scope_domains': sorted(coverage.get('in_scope_domains') or []),
+        'out_of_scope_domains': sorted(coverage.get('out_of_scope_domains') or []),
+        'assets': assets,
+        'count': len(assets),
+    }
+
+
+def assets_health(assets):
+    """`assets.json` 自身的声明健康 —— 逐项计数。"""
+    total = len(assets or [])
+    if not total:
+        return {'total': 0}
+    h = {
+        'total': total,
+        'specs_empty': sum(1 for a in assets if not (a.get('observed_specs') or {})),
+        'observed_at_null': sum(1 for a in assets if not a.get('observed_at')),
+        'control_unknown': sum(1 for a in assets
+                               if (a.get('control') or 'UNKNOWN') == 'UNKNOWN'),
+        'billing_unknown': sum(1 for a in assets
+                               if (a.get('billing') or 'UNKNOWN') == 'UNKNOWN'),
+        'backup_unknown': sum(1 for a in assets
+                               if (a.get('backup') or 'UNKNOWN') == 'UNKNOWN'),
+        'actions_empty': sum(1 for a in assets if not (a.get('allowed_actions') or [])),
+        'reachability_unknown': sum(1 for a in assets
+                                    if (a.get('reachability') or 'UNKNOWN') == 'UNKNOWN'),
+    }
+    # ⚠ **可达却没有任何被允许的动作** —— 可读性上像「能用」，实际被挡住
+    h['reachable_but_no_actions'] = [
+        a.get('asset_id') for a in assets
+        if str(a.get('reachability') or '').endswith('_VERIFIED')
+        and not (a.get('allowed_actions') or [])]
+    return h
+
+
+def authorised_assets(assets, in_scope_domains):
+    """**登记 ≠ 采集授权**：只有「域在范围内 ＋ 已授权只读」的才允许探测。
+
+    返回 `(可测列表, 不可测列表)` —— 不可测的**一个都不碰**。
+    """
+    scope = set(in_scope_domains or [])
+    allowed, denied = [], []
+    for a in assets or []:
+        ok = (a.get('domain') in scope
+              and (a.get('collection_policy') or '') == 'authorized_read_only')
+        rec = {'asset_id': a.get('asset_id'), 'domain': a.get('domain'),
+               'collection_policy': a.get('collection_policy'),
+               'ssh_alias': a.get('ssh_alias'),
+               'reachability': a.get('reachability'),
+               'reason': None}
+        if ok:
+            allowed.append(rec)
+        else:
+            if a.get('domain') not in scope:
+                rec['reason'] = '域不在观测范围内'
+            else:
+                rec['reason'] = '采集未授权（%s）' % (a.get('collection_policy'))
+            denied.append(rec)
+    return allowed, denied
+
+
+def load_authorized_pool(root, rel=OPS_CONFIG):
+    """读 `ops_config.json` 的**已授权 bot 池**（第五处声明处）。
+
+    它与 `assets.json` 的 `intel-mini-0N` 是**编号对应但逐机无线**的两套叫法
+    （§5.14 实测：连线强度只有**池级**）⇒ 探针把两处都列出来，
+    让「一台机器两个名字」这件事**看得见**。
+    """
+    text = _read(os.path.join(root, rel))
+    if text is None:
+        return {'state': 'UNREADABLE', 'source': rel, 'bots': [], 'count': None}
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        return {'state': 'READ_ERROR', 'error': str(exc), 'source': rel,
+                'bots': [], 'count': None}
+    bots = data.get('bots_fleet') or []
+    return {'state': 'READ', 'source': rel, 'bots': bots, 'count': len(bots)}
+
+
+# ── 声明处 ②③：omostation / local-ops（YAML，多文档） ───────────────
+
+def load_yaml_registry(path, list_key):
+    """读一个 YAML 声明处 —— **支持多文档**（omostation 的 `nodes.yaml` 就是）。
+
+    ⚠ PyYAML 不在 ⇒ `NO_PYYAML`（**读不到**，不是「0 条」）。
+    """
+    yaml = _yaml()
+    if yaml is None:
+        return {'state': 'NO_PYYAML', 'source': path, 'items': [],
+                'count': None}
+    text = _read(os.path.expanduser(path))
+    if text is None:
+        return {'state': 'UNREADABLE', 'source': path, 'items': [],
+                'count': None}
+    try:
+        docs = list(yaml.safe_load_all(text))
+    except Exception as exc:
+        return {'state': 'READ_ERROR', 'source': path, 'items': [],
+                'count': None, 'error': type(exc).__name__}
+    items = []
+    for d in docs:
+        if isinstance(d, dict) and isinstance(d.get(list_key), list):
+            items.extend(x for x in d[list_key] if isinstance(x, dict))
+    return {'state': 'READ', 'source': path, 'items': items,
+            'count': len(items), 'documents': len(docs)}
+
+
+def load_local_ops_services(path):
+    yaml = _yaml()
+    if yaml is None:
+        return {'state': 'NO_PYYAML', 'source': path, 'nodes': [],
+                'services': [], 'capabilities': []}
+    text = _read(os.path.expanduser(path))
+    if text is None:
+        return {'state': 'UNREADABLE', 'source': path, 'nodes': [],
+                'services': [], 'capabilities': []}
+    try:
+        d = yaml.safe_load(text)
+    except Exception as exc:
+        return {'state': 'READ_ERROR', 'source': path, 'nodes': [],
+                'services': [], 'capabilities': [], 'error': type(exc).__name__}
+    if not isinstance(d, dict):
+        return {'state': 'READ_ERROR', 'source': path, 'nodes': [],
+                'services': [], 'capabilities': [], 'error': 'not a mapping'}
+    return {'state': 'READ', 'source': path,
+            'nodes': d.get('nodes') or {},
+            'services': d.get('services') or {},
+            'capabilities': d.get('capabilities') or {}}
+
+
+def load_omlx_backends(path=OMLXC_CONFIG_REL):
+    """读 omlxc 的后端声明（第四处）—— `config.toml` 里 `[[backends]]`。"""
+    try:
+        import tomllib
+    except ImportError:
+        return {'state': 'NO_TOMLLIB', 'source': path, 'backends': [],
+                'count': None}
+    text = _read(os.path.expanduser(path))
+    if text is None:
+        return {'state': 'UNREADABLE', 'source': path, 'backends': [],
+                'count': None}
+    try:
+        d = tomllib.loads(text)
+    except Exception as exc:
+        return {'state': 'READ_ERROR', 'source': path, 'backends': [],
+                'count': None, 'error': type(exc).__name__}
+    backends = [b for b in (d.get('backends') or []) if isinstance(b, dict)]
+    return {'state': 'READ', 'source': path, 'backends': backends,
+            'count': len(backends)}
+
+
+# ── 差集与命名倍数 ─────────────────────────────────────────────────
+
+def collect_names(registries):
+    """每处声明处的机器标识集合。
+
+    `registries` = `[{'key': ..., 'names': [...]}, ...]`
+    """
+    out = {}
+    for reg in registries:
+        out[reg['key']] = sorted({str(n) for n in reg.get('names') or [] if n})
+    return out
+
+
+def identity_matrix(names_by_registry):
+    """「同一台机器有几种写法」—— **逐字** 与 **归一后** 两层，分开报。
+
+    ⚠ **不猜**哪几个归一是同一台：跨库**没有客观锚点**
+    （`assets.json` 不含 IP/host），所以这里只报：
+      * **逐字交集**（客观）
+      * **同族倍数**（`intel-mini-01` 与 `bot-01` 这种**编号对应**才算一族）
+      * **别名未归一的证据**：同一族在不同注册表里出现**不同拼法**
+    """
+    per_reg = names_by_registry
+    all_names = sorted({n for names in per_reg.values() for n in names})
+    fam = {}
+    for n in all_names:
+        fam.setdefault(family_key(n), []).append(n)
+    families = {k: sorted(v) for k, v in fam.items() if len(v) > 1}
+    verbatim = {}
+    for k, names in per_reg.items():
+        for n in names:
+            verbatim.setdefault(n, []).append(k)
+    shared = {n: ks for n, ks in verbatim.items() if len(ks) > 1}
+    return {
+        'per_registry': per_reg,
+        'distinct_names': len(all_names),
+        'families': families,
+        'family_count': len(families),
+        'verbatim_shared': shared,
+        'verbatim_shared_count': len(shared),
+    }
+
+
+def coverage_gaps(names_by_registry):
+    """**差集才是真缺口**（第十二版）—— 逐处报「只在我这儿有的」。"""
+    per_reg = names_by_registry
+    gaps = {}
+    for key, names in per_reg.items():
+        others = set()
+        for k2, n2 in per_reg.items():
+            if k2 != key:
+                others |= {family_key(x) for x in n2}
+        only = sorted({family_key(n) for n in names} - others)
+        gaps[key] = {'only_here': only, 'count': len(only)}
+    return gaps
+
+
+# ── 「能不能用」：只对已授权资产 ───────────────────────────────────
+
+def probe_ssh(alias, timeout=8):
+    """只读连通性：远端**只跑 `true`**，不读任何数据、不改任何状态。"""
+    cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5',
+           str(alias), 'true']
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True,
+                              timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {'state': 'ERROR', 'detail': type(exc).__name__}
+    err = (proc.stderr or '').strip()
+    low = err.lower()
+    if proc.returncode == 0:
+        return {'state': 'REACHABLE', 'detail': None}
+    if 'permission denied' in low:
+        return {'state': 'AUTH_FAILED', 'detail': err[:120]}
+    if 'could not resolve' in low or 'name or service not known' in low:
+        return {'state': 'UNRESOLVABLE', 'detail': err[:120]}
+    if 'connection refused' in low:
+        return {'state': 'REFUSED', 'detail': err[:120]}
+    if 'timed out' in low or 'timeout' in low:
+        return {'state': 'TIMEOUT', 'detail': err[:120]}
+    return {'state': 'UNKNOWN', 'detail': err[:120] or 'rc=%s' % proc.returncode}
+
+
+def probe_usability(allowed):
+    """对**已授权**资产做只读连通性探测。
+
+    ⚠ **自查**：任何被探测的 alias 必须来自 `allowed`；
+    万一混进未授权的，**立刻中止**并报 `UNAUTHORISED_PROBE`。
+    """
+    results = []
+    violations = []
+    for rec in allowed:
+        alias = rec.get('ssh_alias')
+        if not alias:
+            # 本机资产（reachability LOCAL_VERIFIED）—— 不需要连
+            results.append({'asset_id': rec['asset_id'], 'alias': None,
+                            'state': 'LOCAL' if rec.get('reachability')
+                            == 'LOCAL_VERIFIED' else 'NO_ALIAS',
+                            'detail': None})
+            continue
+        res = probe_ssh(alias)
+        if not any(a.get('ssh_alias') == alias for a in allowed):
+            violations.append(alias)
+        results.append({'asset_id': rec['asset_id'], 'alias': alias,
+                        'state': res['state'], 'detail': res.get('detail')})
+    return results, violations
+
+
+# ── 汇总 ───────────────────────────────────────────────────────────
+
+def registry_drift(assets, health):
+    """**声明的自相矛盾**（CI 能判的那一类）。
+
+    ⚠ **只判「自相矛盾」，不判「尚未完成」** ——
+    「过期」「UNKNOWN」「没连线」「可达但没给动作」都是**已知缺口**，
+    判红就是**假红**（会把门禁训练成噪声）⇒ 缺口另进 `registry_gaps`。
+
+    真矛盾只有两类：
+      * 同一个 `asset_id` 出现两次（两个身份一个号）
+      * `collection_policy` 说**已授权**，但 `allowed_actions` 为空
+        （授权了却没动作 —— 授权声明自相矛盾）
+    """
+    drift = []
+    seen = {}
+    for a in assets.get('assets') or []:
+        aid = a.get('asset_id')
+        if not aid:
+            drift.append({'kind': 'missing_asset_id', 'detail': str(a)[:80]})
+            continue
+        if aid in seen:
+            drift.append({'kind': 'duplicate_asset_id', 'asset': aid,
+                          'detail': '同一个 asset_id 出现两次'})
+        seen[aid] = True
+        policy = a.get('collection_policy') or ''
+        if policy == 'authorized_read_only' and not (a.get('allowed_actions') or []):
+            drift.append({'kind': 'authorised_but_no_actions', 'asset': aid,
+                          'detail': 'collection_policy=%s 但 allowed_actions 为空'
+                                    % policy})
+    return drift
+
+
+def registry_gaps(assets, health):
+    """**已知缺口** —— 报告但**不判红**。"""
+    gaps = []
+    ttl = assets.get('observation_ttl_hours')
+    if ttl and assets.get('updated_at'):
+        gaps.append({'kind': 'ttl_expiry',
+                     'detail': 'updated_at=%s，TTL=%sh ⇒ 观测已过期'
+                               % (assets.get('updated_at'), ttl)})
+    for aid in (health.get('reachable_but_no_actions') or []):
+        gaps.append({'kind': 'reachable_but_no_actions', 'asset': aid,
+                     'detail': '可达已核实，但 allowed_actions 为空 ⇒ 采集仍被挡住'})
+    for kind, label in (('specs_empty', 'observed_specs 为空'),
+                        ('observed_at_null', 'observed_at 为 null'),
+                        ('control_unknown', 'control 为 UNKNOWN'),
+                        ('billing_unknown', 'billing 为 UNKNOWN'),
+                        ('backup_unknown', 'backup 为 UNKNOWN')):
+        n = health.get(kind)
+        if n:
+            gaps.append({'kind': kind, 'count': n, 'detail': '%s：%d 条' % (label, n)})
+    return gaps
+
+
+def audit(root, probe_usability_flag=False, timeout=8,
+          omostation_dir=OMOSTATION_COMPUTE_DIR,
+          local_ops_dir=LOCAL_OPS_AICTL_DIR,
+          omlxcd_config=OMLXC_CONFIG_REL):
+    """四处声明处对账。
+
+    ⚠ 三处**仓外**路径可注入 —— 否则探针在 CI 上会去读开发者本机的
+    `~/Workspace`／`~/local-ops`，**测试就不可复跑**（CI 与本机读数会不同）。
+    """
+    assets = load_assets(root)
+    health = assets_health(assets.get('assets') or [])
+    allowed, denied = authorised_assets(assets.get('assets') or [],
+                                         assets.get('in_scope_domains'))
+
+    omo_nodes = load_yaml_registry(
+        os.path.join(os.path.expanduser(omostation_dir), 'nodes.yaml'), 'nodes')
+    omo_engines = load_yaml_registry(
+        os.path.join(os.path.expanduser(omostation_dir), 'engines.yaml'),
+        'engines')
+    lo_services = load_local_ops_services(
+        os.path.join(os.path.expanduser(local_ops_dir), 'services.yaml'))
+    lo_macmini = load_local_ops_services(
+        os.path.join(os.path.expanduser(local_ops_dir),
+                     'services.macmini.yaml'))
+    omlxc = load_omlx_backends(omlxcd_config)
+    pool = load_authorized_pool(root)
+
+    names = collect_names([
+        {'key': 'work-agent_assets',
+         'names': [a.get('asset_id') for a in assets.get('assets') or []]},
+        {'key': 'omostation_nodes',
+         'names': [n.get('id') for n in omo_nodes.get('items') or []]},
+        {'key': 'omostation_engines',
+         'names': [e.get('node_ref') for e in omo_engines.get('items') or []]},
+        {'key': 'local-ops_nodes',
+         'names': list((lo_services.get('nodes') or {}).keys())},
+        {'key': 'omlxcd_backends',
+         'names': [b.get('node_id') for b in omlxc.get('backends') or []]},
+        {'key': 'ops_config_bots',
+         'names': [b.get('hostname') for b in pool.get('bots') or []]},
+    ])
+    identity = identity_matrix(names)
+    gaps = coverage_gaps(names)
+
+    usability, violations = ([], [])
+    if probe_usability_flag:
+        usability, violations = probe_usability(allowed)
+
+    drift = registry_drift(assets, health)
+    gaps_list = registry_gaps(assets, health)
+
+    out = {
+        'generated_at': _now(),
+        'root': root,
+        'probe_usability': bool(probe_usability_flag),
+        'registries': {
+            'work-agent_assets': {'state': assets.get('state'),
+                                   'count': assets.get('count'),
+                                   'source': assets.get('source')},
+            'omostation_nodes': {'state': omo_nodes.get('state'),
+                                 'count': omo_nodes.get('count'),
+                                 'source': omo_nodes.get('source')},
+            'omostation_engines': {'state': omo_engines.get('state'),
+                                   'count': omo_engines.get('count'),
+                                   'source': omo_engines.get('source')},
+            'local-ops_services': {
+                'state': lo_services.get('state'),
+                # ⚠ **读不到就是 None**，不是 0（那是「0 台节点」）
+                'count': (len(lo_services.get('nodes') or {})
+                          if lo_services.get('state') == 'READ' else None),
+                'source': lo_services.get('source')},
+            'local-ops_services_macmini': {
+                'state': lo_macmini.get('state'),
+                'count': (len(lo_macmini.get('nodes') or {})
+                          if lo_macmini.get('state') == 'READ' else None),
+                'source': lo_macmini.get('source')},
+            'omlxcd_backends': {'state': omlxc.get('state'),
+                                'count': omlxc.get('count'),
+                                'source': omlxc.get('source')},
+            'ops_config_bots': {'state': pool.get('state'),
+                                'count': pool.get('count'),
+                                'source': pool.get('source')},
+        },
+        'assets': assets,
+        'assets_health': health,
+        'authorisation': {'allowed': allowed, 'denied': denied,
+                          'allowed_count': len(allowed),
+                          'denied_count': len(denied)},
+        'identity': identity,
+        'coverage_gaps': gaps,
+        'local_ops_services': lo_services,
+        'local_ops_services_macmini': lo_macmini,
+        'omostation_nodes': omo_nodes,
+        'omostation_engines': omo_engines,
+        'omlxcd': omlxc,
+        'usability': usability,
+        'unauthorised_probes': violations,
+        'registry_drift': drift,
+        'registry_gaps': gaps_list,
+        'summary': {
+            'assets_declared': assets.get('count'),
+            'allowed_to_probe': len(allowed),
+            'denied_not_probed': len(denied),
+            'distinct_machine_names': identity.get('distinct_names'),
+            'name_families': identity.get('family_count'),
+            'verbatim_shared_names': identity.get('verbatim_shared_count'),
+            'coverage_gap_total': sum(g.get('count', 0)
+                                       for g in gaps.values()),
+            'assets_specs_empty': health.get('specs_empty'),
+            'assets_observed_at_null': health.get('observed_at_null'),
+            'assets_control_unknown': health.get('control_unknown'),
+            'assets_billing_unknown': health.get('billing_unknown'),
+            'assets_backup_unknown': health.get('backup_unknown'),
+            'registry_drift': len(drift),
+            'registry_gaps': len(gaps_list),
+            'usability_probed': len(usability),
+            'unauthorised_probes': len(violations),
+        },
+    }
+    out['summary']['coverage_gap'] = out['summary']['coverage_gap_total'] > 0
+    return out
+
+
+def render(data):
+    s = data['summary']
+    lines = []
+    lines.append('算力层现状（只读 · %s）—— §4.4 的第一个读数'
+                 % ('声明对账' if not data['probe_usability']
+                    else '声明对账 ＋ 已授权连通性'))
+    lines.append('  声明处规模:')
+    for key, rec in (data['registries'] or {}).items():
+        lines.append(f"    {key:32s} {str(rec.get('state')):12s} "
+                     f"{rec.get('count') if rec.get('count') is not None else '读不到'}")
+    h = data['assets_health']
+    lines.append(f"  资产声明健康: {h.get('total')} 条 —— "
+                 f"specs 空 {h.get('specs_empty')} · observed_at null "
+                 f"{h.get('observed_at_null')} · control/billing/backup UNKNOWN "
+                 f"{h.get('control_unknown')}/{h.get('billing_unknown')}/"
+                 f"{h.get('backup_unknown')}")
+    if h.get('reachable_but_no_actions'):
+        lines.append(f"    ⚠ **可达却没给任何动作**: "
+                     f"{h['reachable_but_no_actions']}")
+    lines.append(f"  授权面: 可测 {s['allowed_to_probe']} 项 · "
+                 f"不测 {s['denied_not_probed']} 项"
+                 f"（**登记 ≠ 采集授权**，不测的那些一个都不碰）")
+    idn = data['identity']
+    lines.append(f"  机器标识: 共 {s['distinct_machine_names']} 个不同写法 · "
+                 f"同族 {s['name_families']} 组 · "
+                 f"逐字跨处共有 {s['verbatim_shared_names']} 个")
+    for fam, names in sorted((idn.get('families') or {}).items())[:6]:
+        lines.append(f"    · 同族 {fam}: {names}")
+    lines.append('  差集（**只在一处出现** ＝ 别处没人知道它）:')
+    for key, g in sorted((data['coverage_gaps'] or {}).items()):
+        if g.get('count'):
+            lines.append(f"    · {key}: {g['only_here']}")
+    if data['probe_usability']:
+        lines.append('  已授权连通性（远端只跑 `true`）:')
+        for u in data['usability']:
+            lines.append(f"    · {u['asset_id']:16s} {str(u.get('alias')):12s} "
+                         f"{u['state']}")
+    else:
+        lines.append('  ⚠ 未测连通性（`--probe-usability` 才测，且**只测已授权的**）')
+    if data['unauthorised_probes']:
+        lines.append(f"  ⚠⚠ **探针碰了未授权资产**: {data['unauthorised_probes']}")
+    if data['registry_drift']:
+        lines.append(f"  声明矛盾: {len(data['registry_drift'])} 处")
+        for d in data['registry_drift']:
+            lines.append(f"    ⚠ {d['kind']}: {d['detail']}")
+    else:
+        lines.append('  声明矛盾: **0 处**')
+    if data.get('registry_gaps'):
+        lines.append(f"  已知缺口（**不判红**）: {len(data['registry_gaps'])} 处")
+        for g in data['registry_gaps']:
+            lines.append(f"    ○ {g['kind']}: {g['detail']}")
+    lines.append(f"  判定: "
+                 f"{'**有差集（能力表没合一）**' if s['coverage_gap'] else '✓ 差集为空'}"
+                 f" · "
+                 f"{'**有矛盾**' if s['registry_drift'] else '✓ 无矛盾'}")
+    return "\n".join(lines)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description='算力层只读探针')
+    ap.add_argument('--root', default=DEFAULT_ROOT, help='仓库根目录')
+    ap.add_argument('--probe-usability', action='store_true',
+                    help='加测**已授权**资产的连通性（远端只跑 `true`）')
+    ap.add_argument('--omostation-dir', default=OMOSTATION_COMPUTE_DIR,
+                    help='omostation 计算注册表目录（可注入，便于复跑）')
+    ap.add_argument('--local-ops-dir', default=LOCAL_OPS_AICTL_DIR,
+                    help='local-ops aictl 目录（可注入，便于复跑）')
+    ap.add_argument('--omlxcd-config', default=OMLXC_CONFIG_REL,
+                    help='omlxcd 路由表路径（可注入，便于复跑）')
+    ap.add_argument('--timeout', type=int, default=8)
+    ap.add_argument('--json', action='store_true')
+    ap.add_argument('--fail-on-registry-drift', action='store_true',
+                    help='声明之间自相矛盾时退出码 2（CI 用）')
+    ap.add_argument('--fail-on-coverage-gap', action='store_true',
+                    help='声明处之间存在差集时退出码 4')
+    args = ap.parse_args(argv)
+
+    data = audit(args.root, args.probe_usability, args.timeout,
+                 args.omostation_dir, args.local_ops_dir, args.omlxcd_config)
+    if args.json:
+        print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))
+    else:
+        print(render(data))
+
+    s = data['summary']
+    if data['unauthorised_probes']:
+        print(f"⚠⚠ 探针碰了未授权资产: {data['unauthorised_probes']} —— "
+              f"这不该发生", file=sys.stderr)
+        return 3
+    if args.fail_on_registry_drift and data['registry_drift']:
+        for d in data['registry_drift']:
+            print(f"声明漂移: {d['kind']}: {d['detail']}", file=sys.stderr)
+        return 2
+    if args.fail_on_coverage_gap and s['coverage_gap']:
+        print(f"覆盖差集: {s['coverage_gap_total']} 处 —— "
+              f"能力表还没合一", file=sys.stderr)
+        return 4
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

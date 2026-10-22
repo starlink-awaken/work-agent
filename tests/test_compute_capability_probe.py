@@ -1,0 +1,479 @@
+"""算力层只读探针的合同测试。
+
+这个探针回答的是「谁有什么能力」＋「能不能用」——
+它自己的合同测试必须守住**这一轮反复出现的那几条**：
+
+  * **登记 ≠ 采集授权** —— 未授权的资产**一个都不许碰**，探针还要**自查**
+  * **读不到 ≠ 0** —— 声明处读不到时，报数是 `None` 而不是「0 台」
+  * **矛盾判红、缺口不判红** —— TTL 过期 / 可达却没给动作 是**缺口**；
+    重复 asset_id / 授权了却没动作 才是**矛盾**
+  * **差集才是真缺口** —— 只在一处出现的机器要报出来
+  * **只读** —— 不写文件；默认不开 socket、不 ssh；SSH 探测远端**只跑 `true`**
+"""
+from __future__ import annotations
+
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import socket
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / 'scripts' / 'compute_capability_probe.py'
+
+
+def load_module():
+    spec = importlib.util.spec_from_file_location('compute_capability_probe',
+                                                  SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+PROBE = load_module()
+
+ASSETS = [
+    {'asset_id': 'mini', 'kind': 'physical', 'domain': 'home',
+     'ssh_alias': None, 'reachability': 'LOCAL_VERIFIED',
+     'collection_policy': 'authorized_read_only',
+     'allowed_actions': ['read_system_facts'], 'observed_specs': {'os': 'macOS'},
+     'observed_at': '2026-10-19T14:26:09Z', 'control': 'UNKNOWN',
+     'billing': 'UNKNOWN', 'backup': 'UNKNOWN'},
+    {'asset_id': 'mbp', 'kind': 'physical', 'domain': 'home',
+     'ssh_alias': 'mbp', 'reachability': 'SSH_VERIFIED',
+     'collection_policy': 'authorized_read_only',
+     'allowed_actions': ['read_system_facts'], 'observed_specs': {'os': 'macOS'},
+     'observed_at': '2026-10-19T14:26:09Z', 'control': 'UNKNOWN',
+     'billing': 'UNKNOWN', 'backup': 'UNKNOWN'},
+    {'asset_id': 'y7000p', 'kind': 'physical', 'domain': 'home',
+     'ssh_alias': 'y7000p', 'reachability': 'SSH_VERIFIED',
+     'collection_policy': 'skip_pending_authorization',
+     'allowed_actions': [], 'observed_specs': {}, 'observed_at': None,
+     'control': 'UNKNOWN', 'billing': 'UNKNOWN', 'backup': 'UNKNOWN'},
+    {'asset_id': 'um870', 'kind': 'physical', 'domain': 'work_lab',
+     'ssh_alias': None, 'reachability': 'UNKNOWN',
+     'collection_policy': 'skip_pending_authorization',
+     'allowed_actions': [], 'observed_specs': {}, 'observed_at': None,
+     'control': 'UNKNOWN', 'billing': 'UNKNOWN', 'backup': 'UNKNOWN'},
+    # ⚠ **域外但策略写着已授权** —— 这种最危险：域的边界优先于策略
+    {'asset_id': 'um870-vm101', 'kind': 'vm', 'domain': 'work_lab',
+     'ssh_alias': 'um870-vm101', 'reachability': 'SSH_VERIFIED',
+     'collection_policy': 'authorized_read_only',
+     'allowed_actions': ['read_system_facts'], 'observed_specs': {'os': 'Debian'},
+     'observed_at': '2026-10-20T11:18:53Z', 'control': 'UNKNOWN',
+     'billing': 'UNKNOWN', 'backup': 'UNKNOWN'},
+    # 与 `bot-01` 是**同族**（编号对应、逐机无线 —— §5.14 实测）
+    {'asset_id': 'intel-mini-01', 'kind': 'physical', 'domain': 'home',
+     'ssh_alias': None, 'reachability': 'UNKNOWN',
+     'collection_policy': 'skip_pending_authorization',
+     'allowed_actions': [], 'observed_specs': {}, 'observed_at': None,
+     'control': 'UNKNOWN', 'billing': 'UNKNOWN', 'backup': 'UNKNOWN'},
+]
+
+NODES_YAML = """status: active
+lifecycle: ssot
+---
+version: 1
+kind: compute_node_registry
+nodes:
+  - id: local-mac
+    type: host
+  - id: macmini
+    type: host
+  - id: y7000p
+    type: host
+"""
+
+ENGINES_YAML = """status: active
+---
+version: 1
+kind: compute_engine_registry
+engines:
+  - id: engine-omlx-local
+    node_ref: local-mac
+  - id: engine-ollama-macmini
+    node_ref: macmini
+"""
+
+SERVICES_YAML = """nodes:
+  mbp:
+    host: 127.0.0.1
+  macmini:
+    host: 100.64.110.118
+  y7000p:
+    host: 100.64.43.36
+services:
+  gateway: {}
+  omlxc: {}
+capabilities:
+  向量: embedding
+"""
+
+OMLXC_TOML = """[[backends]]
+id = "macmini-m4pro-24g-lm_studio"
+node_id = "macmini-m4pro-24g"
+base_url = "http://100.64.110.118:1234"
+"""
+
+
+class Fixture(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        base = Path(self._tmp.name)
+        self.repo = base / 'repo'
+        (self.repo / 'config').mkdir(parents=True)
+        (self.repo / 'scripts' / 'ops_engine' / 'config').mkdir(parents=True)
+        self.write_assets()
+        self.write_pool()
+        self.omo = base / 'omo'
+        self.omo.mkdir()
+        (self.omo / 'nodes.yaml').write_text(NODES_YAML, encoding='utf-8')
+        (self.omo / 'engines.yaml').write_text(ENGINES_YAML, encoding='utf-8')
+        self.lops = base / 'lops'
+        self.lops.mkdir()
+        (self.lops / 'services.yaml').write_text(SERVICES_YAML, encoding='utf-8')
+        (self.lops / 'services.macmini.yaml').write_text(SERVICES_YAML,
+                                                         encoding='utf-8')
+        self.omlxcd = base / 'config.toml'
+        self.omlxcd.write_text(OMLXC_TOML, encoding='utf-8')
+        self.missing = base / 'nowhere'
+
+    def write(self, rel, text):
+        p = self.repo / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding='utf-8')
+        return p
+
+    def write_assets(self, assets=None):
+        data = {
+            'schema_version': 'work-agent.assets/v1',
+            'updated_at': '2026-10-22',
+            'observation_ttl_hours': 24,
+            'coverage': {'in_scope_domains': ['home', 'cloud'],
+                         'out_of_scope_domains': ['work_lab']},
+            'assets': assets if assets is not None else ASSETS,
+        }
+        self.write('config/assets.json', json.dumps(data, ensure_ascii=False))
+
+    def write_pool(self):
+        bots = [{'ip': '192.168.77.%d' % (20 + i), 'hostname': 'bot-%02d' % i,
+                 'type': 'bot', 'role': 'idle'} for i in range(1, 6)]
+        self.write('scripts/ops_engine/config/ops_config.json',
+                   json.dumps({'bots_fleet': bots}, ensure_ascii=False))
+
+    def audit(self, **kw):
+        kw.setdefault('root', str(self.repo))
+        kw.setdefault('omostation_dir', str(self.omo))
+        kw.setdefault('local_ops_dir', str(self.lops))
+        kw.setdefault('omlxcd_config', str(self.omlxcd))
+        return PROBE.audit(**kw)
+
+    def run_cli(self, argv):
+        buf_out, buf_err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(buf_out), \
+                contextlib.redirect_stderr(buf_err):
+            rc = PROBE.main(['--root', str(self.repo),
+                             '--omostation-dir', str(self.omo),
+                             '--local-ops-dir', str(self.lops),
+                             '--omlxcd-config', str(self.omlxcd)]
+                            + list(argv))
+        return rc, buf_out.getvalue(), buf_err.getvalue()
+
+
+# ── 授权守卫（不变量 ①） ───────────────────────────────────────────
+
+class TestAuthorisationGuard(Fixture):
+    def test_unauthorised_assets_are_not_allowed(self):
+        allowed, denied = PROBE.authorised_assets(
+            ASSETS, ['home', 'cloud'])
+        self.assertEqual({a['asset_id'] for a in allowed}, {'mini', 'mbp'})
+        self.assertEqual({a['asset_id'] for a in denied},
+                         {'y7000p', 'um870', 'um870-vm101',
+                          'intel-mini-01'})
+
+    def test_out_of_scope_domain_is_denied(self):
+        allowed, denied = PROBE.authorised_assets(ASSETS, ['home', 'cloud'])
+        um870 = [d for d in denied if d['asset_id'] == 'um870'][0]
+        self.assertIn('范围', um870['reason'])
+
+    def test_skip_pending_authorization_is_denied(self):
+        _allowed, denied = PROBE.authorised_assets(ASSETS, ['home', 'cloud'])
+        y = [d for d in denied if d['asset_id'] == 'y7000p'][0]
+        self.assertIn('未授权', y['reason'])
+
+    def test_denied_assets_are_never_probed(self):
+        """未授权的**一个都不碰** —— 连别名都不该被 ssh。"""
+        probed = []
+
+        def fake(alias, timeout=8):
+            probed.append(alias)
+            return {'state': 'REACHABLE', 'detail': None}
+        original = PROBE.probe_ssh
+        PROBE.probe_ssh = fake
+        self.addCleanup(lambda: setattr(PROBE, 'probe_ssh', original))
+        data = self.audit(probe_usability_flag=True)
+        self.assertNotIn('y7000p', probed)
+        self.assertNotIn('um870', probed)
+        self.assertEqual(data['summary']['allowed_to_probe'], 2)
+        self.assertEqual(data['summary']['denied_not_probed'], 4)
+
+    def test_out_of_scope_domain_beats_authorized_policy(self):
+        """**域外即使写着「已授权」也不许探** —— 域的边界优先。"""
+        allowed, denied = PROBE.authorised_assets(ASSETS, ['home', 'cloud'])
+        self.assertNotIn('um870-vm101', {a['asset_id'] for a in allowed})
+        self.assertIn('um870-vm101', {d['asset_id'] for d in denied})
+
+    def test_probe_self_check_reports_no_violation(self):
+        data = self.audit(probe_usability_flag=True)
+        self.assertEqual(data['unauthorised_probes'], [])
+        self.assertEqual(data['summary']['unauthorised_probes'], 0)
+
+    def test_probe_self_check_blocks_exit_3(self):
+        """万一混进未授权资产 ⇒ 退出码 3（安全门禁）。"""
+        original = PROBE.probe_usability
+        PROBE.probe_usability = lambda allowed: (
+            [{'asset_id': 'y7000p', 'alias': 'y7000p', 'state': 'REACHABLE',
+              'detail': None}], ['y7000p'])
+        self.addCleanup(lambda: setattr(PROBE, 'probe_usability', original))
+        rc, _o, err = self.run_cli(['--probe-usability'])
+        self.assertEqual(rc, 3)
+        self.assertIn('未授权', err)
+
+    def test_local_asset_needs_no_alias(self):
+        original = PROBE.probe_ssh
+        PROBE.probe_ssh = lambda alias, timeout=8: {
+            'state': 'REACHABLE', 'detail': None}
+        self.addCleanup(lambda: setattr(PROBE, 'probe_ssh', original))
+        data = self.audit(probe_usability_flag=True)
+        by = {u['asset_id']: u for u in data['usability']}
+        self.assertEqual(by['mini']['state'], 'LOCAL')
+        self.assertIsNone(by['mini']['alias'])
+
+
+# ── 读不到 ≠ 0 ─────────────────────────────────────────────────────
+
+class TestUnreadableIsNotZero(Fixture):
+    def test_missing_registry_reports_none_count(self):
+        data = self.audit(omostation_dir=str(self.missing),
+                          local_ops_dir=str(self.missing),
+                          omlxcd_config=str(self.missing))
+        rec = data['registries']['omostation_nodes']
+        self.assertEqual(rec['state'], 'UNREADABLE')
+        self.assertIsNone(rec['count'])
+        self.assertIsNone(data['registries']['local-ops_services']['count'])
+
+    def test_missing_assets_file_is_error_not_empty(self):
+        os.remove(self.repo / 'config' / 'assets.json')
+        data = self.audit()
+        self.assertEqual(data['registries']['work-agent_assets']['state'],
+                         'UNREADABLE')
+        self.assertIsNone(data['registries']['work-agent_assets']['count'])
+
+    def test_broken_assets_json_is_read_error(self):
+        self.write('config/assets.json', '{not json')
+        data = self.audit()
+        self.assertEqual(data['registries']['work-agent_assets']['state'],
+                         'READ_ERROR')
+
+    def test_broken_yaml_is_read_error(self):
+        (self.omo / 'nodes.yaml').write_text('a: [unclosed', encoding='utf-8')
+        data = self.audit()
+        self.assertEqual(data['registries']['omostation_nodes']['state'],
+                         'READ_ERROR')
+
+
+# ── 矛盾 vs 缺口 ───────────────────────────────────────────────────
+
+class TestDriftVsGap(Fixture):
+    def test_ttl_expiry_is_a_gap_not_drift(self):
+        data = self.audit()
+        self.assertEqual(data['summary']['registry_drift'], 0)
+        kinds = [g['kind'] for g in data['registry_gaps']]
+        self.assertIn('ttl_expiry', kinds)
+
+    def test_reachable_but_no_actions_is_a_gap(self):
+        data = self.audit()
+        kinds = [g['kind'] for g in data['registry_gaps']]
+        self.assertIn('reachable_but_no_actions', kinds)
+        self.assertEqual(data['summary']['registry_drift'], 0)
+
+    def test_duplicate_asset_id_is_drift(self):
+        dup = ASSETS + [dict(ASSETS[0])]
+        self.write_assets(dup)
+        data = self.audit()
+        self.assertTrue(any(d['kind'] == 'duplicate_asset_id'
+                            for d in data['registry_drift']))
+
+    def test_authorised_but_no_actions_is_drift(self):
+        broken = [dict(a) for a in ASSETS]
+        broken[0]['allowed_actions'] = []
+        self.write_assets(broken)
+        data = self.audit()
+        self.assertTrue(any(d['kind'] == 'authorised_but_no_actions'
+                            for d in data['registry_drift']))
+
+    def test_drift_gate_returns_2(self):
+        broken = [dict(a) for a in ASSETS]
+        broken[0]['allowed_actions'] = []
+        self.write_assets(broken)
+        rc, _o, err = self.run_cli(['--fail-on-registry-drift'])
+        self.assertEqual(rc, 2)
+        self.assertIn('声明漂移', err)
+
+    def test_drift_gate_is_quiet_when_clean(self):
+        rc, _o, _e = self.run_cli(['--fail-on-registry-drift'])
+        self.assertEqual(rc, 0)
+
+
+# ── 同族与差集 ─────────────────────────────────────────────────────
+
+class TestIdentityAndCoverage(Fixture):
+    def test_bot_and_intel_mini_are_one_family(self):
+        """`bot-01` 与 `intel-mini-01` 是**同一族**（编号一一对应）。"""
+        self.assertEqual(PROBE.family_key('intel-mini-01'), 'bot-01')
+        self.assertEqual(PROBE.family_key('bot-01'), 'bot-01')
+
+    def test_unrelated_names_are_not_families(self):
+        self.assertNotEqual(PROBE.family_key('mini'), PROBE.family_key('mbp'))
+
+    def test_families_are_reported(self):
+        data = self.audit()
+        fams = data['identity']['families']
+        self.assertIn('bot-01', fams)
+        self.assertIn('intel-mini-01', fams['bot-01'])
+
+    def test_verbatim_shared_is_reported(self):
+        data = self.audit()
+        self.assertIn('y7000p', data['identity']['verbatim_shared'])
+
+    def test_only_here_gap_is_reported(self):
+        data = self.audit()
+        gaps = data['coverage_gaps']['work-agent_assets']['only_here']
+        self.assertIn('mini', gaps)
+
+    def test_coverage_gap_gate_returns_4(self):
+        rc, _o, err = self.run_cli(['--fail-on-coverage-gap'])
+        self.assertEqual(rc, 4)
+        self.assertIn('覆盖差集', err)
+
+    def test_normalise_strips_prefix_and_domain(self):
+        self.assertEqual(PROBE.normalise('engine-omlx-local'),
+                         'omlx-local')
+        self.assertEqual(PROBE.normalise('macmini.local'), 'macmini')
+        self.assertEqual(PROBE.normalise('NODE-MACMINI'), 'macmini')
+
+
+# ── 声明处解析 ─────────────────────────────────────────────────────
+
+class TestRegistryParsing(Fixture):
+    def test_multi_document_yaml_is_parsed(self):
+        rec = PROBE.load_yaml_registry(str(self.omo / 'nodes.yaml'), 'nodes')
+        self.assertEqual(rec['state'], 'READ')
+        self.assertEqual(rec['count'], 3)
+        self.assertEqual(rec['documents'], 2)
+
+    def test_engines_node_ref_is_used_as_name(self):
+        rec = PROBE.load_yaml_registry(str(self.omo / 'engines.yaml'), 'engines')
+        self.assertEqual({e['node_ref'] for e in rec['items']},
+                         {'local-mac', 'macmini'})
+
+    def test_local_ops_nodes_are_read(self):
+        rec = PROBE.load_local_ops_services(str(self.lops / 'services.yaml'))
+        self.assertEqual(rec['state'], 'READ')
+        self.assertEqual(sorted(rec['nodes']), ['macmini', 'mbp', 'y7000p'])
+
+    def test_omlxcd_backends_are_read(self):
+        rec = PROBE.load_omlx_backends(str(self.omlxcd))
+        self.assertEqual(rec['state'], 'READ')
+        self.assertEqual(rec['count'], 1)
+
+    def test_assets_health_counts(self):
+        h = PROBE.assets_health(ASSETS)
+        self.assertEqual(h['total'], 6)
+        self.assertEqual(h['specs_empty'], 3)
+        self.assertEqual(h['observed_at_null'], 3)
+        self.assertEqual(h['control_unknown'], 6)
+
+    def test_authorisation_counts(self):
+        data = self.audit()
+        self.assertEqual(data['summary']['allowed_to_probe'], 2)
+        self.assertEqual(data['summary']['denied_not_probed'], 4)
+
+
+# ── 只读性 ─────────────────────────────────────────────────────────
+
+class TestReadOnly(Fixture):
+    def test_default_opens_no_socket(self):
+        def boom(*a, **k):
+            raise AssertionError('默认不许发网络请求')
+        original = socket.socket
+        socket.socket = boom
+        self.addCleanup(lambda: setattr(socket, 'socket', original))
+        self.audit()
+
+    def test_default_runs_no_subprocess(self):
+        def boom(*a, **k):
+            raise AssertionError('默认不许起子进程')
+        original = subprocess.run
+        subprocess.run = boom
+        self.addCleanup(lambda: setattr(subprocess, 'run', original))
+        self.audit()
+
+    def test_probe_writes_no_file(self):
+        before = {p: p.read_bytes() for p in self.repo.rglob('*')
+                  if p.is_file()}
+        self.audit()
+        after = {p: p.read_bytes() for p in self.repo.rglob('*')
+                 if p.is_file()}
+        self.assertEqual(before, after)
+
+    def test_ssh_probe_runs_only_true(self):
+        """远端**只跑 `true`** —— 不读数据、不改状态。"""
+        captured = {}
+        original = subprocess.run
+
+        def fake(cmd, **kw):
+            captured['cmd'] = list(cmd)
+            return subprocess.CompletedProcess(cmd, 0, '', '')
+        subprocess.run = fake
+        self.addCleanup(lambda: setattr(subprocess, 'run', original))
+        PROBE.probe_ssh('mbp')
+        self.assertEqual(captured['cmd'][-1], 'true')
+        self.assertIn('BatchMode=yes', captured['cmd'])
+
+
+# ── 输出 ───────────────────────────────────────────────────────────
+
+class TestOutput(Fixture):
+    def test_json_is_machine_readable(self):
+        rc, out, _e = self.run_cli(['--json'])
+        self.assertEqual(rc, 0)
+        data = json.loads(out)
+        self.assertIn('summary', data)
+        self.assertIn('identity', data)
+
+    def test_render_shows_registries(self):
+        data = self.audit()
+        text = PROBE.render(data)
+        self.assertIn('work-agent_assets', text)
+        self.assertIn('ops_config_bots', text)
+
+    def test_render_shows_authorisation(self):
+        data = self.audit()
+        text = PROBE.render(data)
+        self.assertIn('登记 ≠ 采集授权', text)
+
+    def test_render_says_usability_unmeasured(self):
+        data = self.audit()
+        text = PROBE.render(data)
+        self.assertIn('未测连通性', text)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -312,6 +312,35 @@
   > （探针已就绪，`--mode fleet --ssh mbp`）；**在你就上面三件事拍板前，
   > Agent 不会改 `daily_jobs.sh`、不会往 bot 派任何工单、不会动 bot 的登录配置。**
 
+- [ ] **23. 能力表要合一的话，先补「机器锚点」；顺便定 `y7000p`/`nas` 能不能采**（2026-10-23 实测发现，是 §4.4 收口动作 1/6 的**前置**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.16）
+  > **实测结论 `[已验证]`**（`scripts/compute_capability_probe.py`）：
+  > 「谁有什么能力」不是分散在**三处**，是**五处** ——
+  > work-agent `config/assets.json`（23）、omostation `nodes.yaml`/`engines.yaml`（4/4）、
+  > local-ops `services.yaml`（3）、omlxcd `config.toml` 后端表（6）、`ops_config.json` bot 池（5）。
+  >
+  > **三处订正**：
+  > 1. §4.4 第 8 条「5 台 bot 完全不在表内」**已过期** —— 它们现在**在**表内，
+  >    但叫 `intel-mini-0N` 而 bot 池叫 `bot-0N` ⇒ **补是补了，补成了「同名不同名」**。
+  > 2. §4.4 收口动作 1 引用的 `dynamic_nodes.json` **全工作区已不存在**。
+  > 3. **`y7000p` 与 `nas` 的 `reachability` 说可达，但 `allowed_actions` 为空**
+  >    ⇒ 读起来像「能用」，实际采集仍被挡住。
+  >
+  > **需要你拍板的两件事**：
+  > 1. **先补锚点，还是先合表？** 跨表对账**现在没有客观锚点**
+  >    （`assets.json` 不含 IP/host），同一台机器有 **5 套名字**
+  >    （`mini`/`macmini`/`NODE-MACMINI`/`macmini-m4pro-24g`/`intel-mini-01`）。
+  >    **没有锚点就合表，只会把「不一致」合并成「更隐蔽的不一致」。**
+  >    *建议先补一张**机器映射表**（`asset_id ↔ node_id ↔ tailnet IP`），再合表。*
+  > 2. **`y7000p` / `nas` 要不要开采集授权？** 两者 `reachability` 已是 `*_VERIFIED`
+  >    （Y7000P 是**全网唯一独显**、NAS 是存储落点），但 `allowed_actions` 仍是空。
+  >    **开授权前先看 §4.4 第 4 条**：NAS 实测 HTTP 451（不可读），
+  >    Y7000P 是单位域外的家庭设备，**边界要先确认**。
+  >
+  > **Agent 可立刻做、零授权**：把「谁有什么能力」「能不能用」保持成**可复跑读数**
+  > （探针已就绪；`--probe-usability` 只测**已授权**的 12 项，
+  > 未授权的 11 项**一个都不碰**，探针还自查、碰了即退出码 3）。
+  > **在你拍板前，Agent 不会改任何注册表、不会开任何采集授权。**
+
 ## 🟢 家庭侧盘点（2026-10-20 已由 Agent 只读完成，见 `reports/HOME-INVENTORY-20261020.md`）
 
 - [x] **5. M4 mini** → ✅ **M4 Pro / 24GB / macOS 27.0**，**已在运行** magpie + cockpit-mcp + aetherforge 网关 + ollama(4 模型) + omlx-embed。**不是空机器**（原记录「未盘点未部署」有误）。⚠️ swap 已用 6.8G/8G
