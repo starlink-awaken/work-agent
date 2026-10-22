@@ -134,6 +134,9 @@
   - `python3 scripts/memory_layer_probe.py --mode inventory` —— 台账声明的每条路径在本机是否存在、实测体量
   - `python3 scripts/memory_layer_probe.py --mode ingest` —— 谁在读 `~/Documents`、覆盖了哪些 `@域`、单位域/家庭域暴露体量
   - `--fail-on-unit-exposure` 时检出单位域暴露即退出码 2（CI 用）
+- Agent Cell / W1 验收线读数只读探针（**不写文件、不调用 verifier**）：
+  - `python3 scripts/agent_cell_probe.py --mode all` —— 那几条读数到底是「**真的是 0**」还是「**读不到**」，＋ 读数产物新鲜度（`generated_at`），＋ 写方/读方路径与 verifier 的接线状态
+  - `--fail-on-stale` 读数过期退出码 2 / `--fail-on-unreadable` 存在「被当成 0 的读不到」退出码 3（CI 用）
 - 手机推送：`scripts/push_alert.sh "标题" "内容"`（未配 `.secrets/push-url` 则自动跳过）
 
 ## Project layout
