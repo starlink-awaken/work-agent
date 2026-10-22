@@ -362,7 +362,13 @@ class SheetConsistencyTests(Fixture):
         out.append('## 7. 度量\n\n| 指标 | 现在 |\n|---|---|\n')
         out.append('| 探针数 | %d 个探针 |\n' % len(probe_claims))
         out.append(current_extra)
-        out.append('\n## 8. 不做什么\n\n正文\n')
+        # ⚠ §5.35 起，§7 末尾必须带**负向指标段**、§8 必须带**负向清单** ——
+        # 否则这两页在新的对账段里是漂移的（负向指标是空的 ⇒ 没人约束）
+        out.append('\n> **负向指标（同样要看）**：新写的文档数、新增的 ADR 数、'
+                   '新增的台账数、新增的 bet 数。\n'
+                   '> **v2 追加**：**新增的「治理表格」数**。\n')
+        out.append('\n## 8. 不做什么\n\n| 不做 | 理由 |\n|---|---|\n')
+        out.append('| 不新增决策文档 / ADR / bet（>5） / 台账 / 治理表格 | §4.1 |\n')
         self.write('docs/2026-10-22-GLOBAL-ITERATION-PLAN.md', ''.join(out))
 
     def sheet(self):
@@ -556,7 +562,15 @@ class LayerConsistencyTests(Fixture):
         body.append('\n## 7. 度量\n\n| 指标 | 现在 |\n|---|---|\n')
         for claim in angle_claims:
             body.append('| 指标 | %s |\n' % claim)
-        body.append('\n## 8. 不做什么\n\n' + extra)
+        # ⚠ §5.35 起：§7 末尾必须带**负向指标段**、§8 必须带**负向清单**
+        body.append('\n> **负向指标（同样要看）**：新写的文档数、新增的 ADR 数、'
+                    '新增的台账数、新增的 bet 数。\n'
+                    '> **v2 追加**：**新增的「治理表格」数**。\n')
+        body.append('\n## 8. 不做什么\n\n| 不做 | 理由 |\n|---|---|\n'
+                    '| 不新增决策文档 / ADR / bet（>5） / 台账 / 治理表格 | §4.1 |\n')
+        # ⚠ `extra` 必须留在**文档末尾** —— 它落在 §2 区段内（§2 一直延伸到文末），
+        #    正是「散文不参与核对」那条测试的**前提**（删掉它 ⇒ 测试变成恒真）
+        body.append(extra)
         self.write('docs/2026-10-22-GLOBAL-ITERATION-PLAN.md', ''.join(body))
 
     def layers(self):
@@ -954,6 +968,360 @@ class ActionPageTests(Fixture):
         self.assertEqual(out['items_pending'], 3)
         self.assertEqual(out['items_done'], 1)
         self.assertEqual(len(out['pending_plan_ids']), 2)
+
+
+class MetricsPageTests(Fixture):
+    """§7 度量表 与 §8 负向清单 的对账（§5.35）。
+
+    ⚠ 这两页是**当前口径区**里最后两块没接机检的 ——
+    §0.1（§5.29）· §2/§6（§5.31）· §9（§5.32）都接了。
+    实测抓到：§7 有**一行挤了三个指标**（列数 17 ≠ 5）·
+    §8 有 **13/17 行追不到出处** · §7 的负向指标有两个词**在 §8 没有对应条款**。
+
+    ⚠ 本段**刻意不查数字对不对** —— CI 上的探针读数必然与本机不同，
+    拿它当判据是**恒红**（第三十四版）⇒ 只查**结构与出处**。
+    """
+
+    NEG_BLOCK = ('> **负向指标（同样要看）**：新写的文档数、新增的 ADR 数、'
+                 '新增的台账数、新增的 bet 数 —— 目标零。\n'
+                 '> **v2 追加**：**新增的「治理表格」数**。\n')
+
+    def _plan(self, metrics=None, prohibitions=None, rowcount=None,
+              neg_block=None, with_s7=True, with_s8=True):
+        metrics = metrics if metrics is not None else [
+            '| **甲** | ↑ | 1 | `x_probe`（**§5.1**） | 说明 |',
+            '| **乙** | ↓ | 2 | `y_probe`（**§5.2**） | 说明 |',
+        ]
+        prohibitions = prohibitions if prohibitions is not None else [
+            '| 不新增决策文档 / ADR / bet（>5） / 台账 / 治理表格 | 蓝图 §10 防复发条款 |',
+            '| 不新建统一记忆网关 | `DOC-LAYERS.md` §4.3 已裁 |',
+        ]
+        neg_block = self.NEG_BLOCK if neg_block is None else neg_block
+        body = ['## 4. 十个角度\n\n']
+        for i in range(1, 11):
+            body.append('### 4.%d 角度%d\n- `scripts/x_probe.py`\n\n' % (i, i))
+        body.append('## 5. 三个波次\n\n### 5.1 甲的读数\n\n正文\n\n'
+                    '### 5.2 乙的读数\n\n正文\n\n')
+        if with_s7:
+            body.append('## 7. 度量\n\n')
+            if rowcount is not None:
+                body.append('> 本表 **%d 行**。\n\n' % rowcount)
+            body.append('| 指标 | 方向 | 现在 | 来源 | 说明 |\n|---|---|---|---|---|\n')
+            body.extend(r + '\n' for r in metrics)
+            if neg_block:
+                body.append('\n' + neg_block)
+            body.append('\n')
+        if with_s8:
+            body.append('## 8. 不做什么\n\n')
+            body.append('| 不做 | 理由 |\n|---|---|\n')
+            body.extend(r + '\n' for r in prohibitions)
+            body.append('\n')
+        body.append('## 10. 证据\n\n正文\n\n')
+        self.write('docs/2026-10-22-GLOBAL-ITERATION-PLAN.md', ''.join(body))
+
+    def _base(self, **kw):
+        """一套**自洽**的仓：探针都登记、文档锚点都在、§7/§8 结构齐。"""
+        self.make_probe('x_probe')
+        self.make_probe('y_probe')
+        self.make_agents('- 条目一：\n  - `python3 scripts/x_probe.py` —— 说明\n'
+                         '- 条目二：\n  - `python3 scripts/y_probe.py` —— 说明\n')
+        self.write('docs/DOC-LAYERS.md', '# 分层\n')
+        self._plan(**kw)
+
+    def page(self):
+        return self.audit()['metrics_page']
+
+    # —— 基准 ——
+
+    def test_consistent_metrics_page_is_consistent(self):
+        self._base(rowcount=2)
+        out = self.page()
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+        self.assertEqual(out['metrics_rows'], 2)
+        self.assertEqual(out['prohibitions_rows'], 2)
+
+    def test_counts_are_reported(self):
+        """必须报清「行数 / 声明无锚点的行数」，否则看不出哪几格会腐。"""
+        self._base(rowcount=2,
+                   metrics=['| **甲** | ↑ | 1 | `x_probe`（**§5.1**） | 说明 |',
+                            '| **乙** | ↓ | 2 | 上轮实测 | 说明 |'])
+        out = self.page()
+        self.assertEqual(out['metrics_rows'], 2)
+        self.assertEqual(out['declared_only_rows'], ['乙'])
+        self.assertEqual(out['rows_without_source'], [])
+
+    # —— ① 结构 ——
+
+    def test_structure_broken_row_is_reported(self):
+        """§7 有一行挤了三个指标 ⇒ 列数 ≠ 表头列数。"""
+        self._base(metrics=['| **甲** | ↑ | 1 | `x_probe`（**§5.1**） | 说明 |',
+                            '| **乙** | ↓ | 2 | `y_probe`（**§5.2**） |',
+                            '| **丙** | ↑ | 3 | `x_probe`（**§5.1**） | 说明 |'])
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(len(out['structure_broken']), 1)
+        self.assertEqual(out['structure_broken'][0]['cols'], 4)
+
+    def test_duplicate_metric_is_reported(self):
+        self._base(metrics=['| **甲** | ↑ | 1 | `x_probe`（**§5.1**） | 说明 |',
+                            '| **甲** | ↓ | 2 | `y_probe`（**§5.2**） | 说明 |'])
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertIn('甲', out['duplicate_metrics'])
+
+    # —— ③ 方向 ——
+
+    def test_missing_direction_is_reported(self):
+        self._base(metrics=['| **甲** |  | 1 | `x_probe`（**§5.1**） | 说明 |'])
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertIn('甲', out['missing_direction'])
+
+    def test_direction_must_contain_an_arrow(self):
+        """方向列写了字但没有箭头 ⇒ 仍然不知道往哪边算变好。"""
+        self._base(metrics=['| **甲** | 慢慢来 | 1 | `x_probe`（**§5.1**） | 说明 |'])
+        self.assertIn('甲', self.page()['missing_direction'])
+
+    def test_direction_with_a_word_and_an_arrow_is_ok(self):
+        self._base(metrics=['| **甲** | 先有基线，后 ↓ | 1 | `x_probe`（**§5.1**） | 说明 |'])
+        self.assertEqual(self.page()['missing_direction'], [])
+
+    # —— ④ 出处可达 ——
+
+    def test_missing_probe_source_is_reported(self):
+        self._base(metrics=['| **甲** | ↑ | 1 | `gone_probe`（**§5.1**） | 说明 |'])
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertTrue(out['unreachable_sources'])
+        self.assertEqual(out['unreachable_sources'][0]['kind'], 'probe')
+        # ⚠ 「锚点坏了」≠「没有出处」—— 两件事必须分开报
+        self.assertNotIn('甲', out['rows_without_source'])
+
+    def test_broken_only_anchor_is_not_reported_as_no_source(self):
+        """只有「坏锚点」的行：它是**出处不可达**，不是「没有出处」。"""
+        self._base(metrics=['| **甲** | ↑ | 1 | `gone_probe` | 说明 |'])
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(out['unreachable_sources'][0]['ref'], 'gone_probe')
+        self.assertNotIn('甲', out['rows_without_source'])
+
+    def test_missing_section_source_is_reported(self):
+        self._base(metrics=['| **甲** | ↑ | 1 | `x_probe`（**§5.99**） | 说明 |'])
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(out['unreachable_sources'][0]['kind'], 'section')
+
+    def test_missing_doc_source_is_reported(self):
+        self._base(prohibitions=['| 不新建统一记忆网关 | `GONE.md` 已裁 |'])
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(out['prohibitions_unreachable_sources'][0]['kind'], 'doc')
+        self.assertEqual(out['prohibitions_without_source'], [])
+
+    def test_row_without_source_is_reported(self):
+        self._base(metrics=['| **甲** | ↑ | 1 | 来源不明 | 说明 |'])
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertIn('甲', out['rows_without_source'])
+
+    def test_declared_only_row_is_reported_but_not_drift(self):
+        """「上轮实测」是**诚实的声明**，不是缺口 ⇒ 报告但不判红。"""
+        self._base(metrics=['| **甲** | ↑ | 1 | 上轮实测 | 说明 |'])
+        out = self.page()
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+        self.assertEqual(out['declared_only_rows'], ['甲'])
+        self.assertEqual(out['rows_without_source'], [])
+
+    def test_anchors_are_read_from_the_source_column_only(self):
+        """出处锚定**声明处**（来源列），不是「提到它的地方」（现在列）。"""
+        self._base(metrics=['| **甲** | ↑ | 读数来自 `gone_probe` | 来源不明 | 说明 |'])
+        out = self.page()
+        self.assertEqual(out['unreachable_sources'], [])
+        self.assertIn('甲', out['rows_without_source'])
+
+    def test_probe_anchor_requires_the_script_to_exist(self):
+        """判据**能取到两个不同的值**：脚本在 ⇒ 绿；脚本没了 ⇒ 红。"""
+        self._base()
+        self.assertEqual(self.page()['verdict'], 'CONSISTENT')
+        os.remove(str(self.repo / 'scripts' / 'x_probe.py'))
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(out['unreachable_sources'][0]['ref'], 'x_probe')
+
+    def test_section10_anchor_does_not_match_section_10_5(self):
+        """`§10` 必须**不**匹配到 `§10.5` —— 那是另一个章节。"""
+        self._base(prohibitions=['| 不新增决策文档 / ADR / bet（>5） / 台账 / 治理表格 '
+                                 '| 蓝图 §10.5 防复发条款 |'])
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(out['prohibitions_unreachable_sources'][0]['ref'], '§10.5')
+
+    # —— ⑤ 行数对账 ——
+
+    def test_rowcount_mismatch_is_reported(self):
+        self._base(rowcount=5)
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertTrue(out['rowcount_mismatched'])
+        self.assertEqual(out['rowcount_claimed'], 5)
+        self.assertEqual(out['metrics_rows'], 2)
+
+    def test_rowcount_match_is_ok(self):
+        self._base(rowcount=2)
+        self.assertFalse(self.page()['rowcount_mismatched'])
+
+    def test_rowcount_claim_missing_is_not_drift(self):
+        """没声明行数 ⇒ 无从核对 ⇒ **不判红**（不是「声明缺失就红」）。"""
+        self._base()
+        out = self.page()
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+        self.assertIsNone(out['rowcount_claimed'])
+
+    # —— ⑥ 负向指标五词 ——
+
+    def test_negative_metric_block_missing_is_reported(self):
+        self._base(neg_block='')
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(len(out['negative_metrics']['missing_terms']), 5)
+
+    def test_negative_metric_term_missing_is_reported(self):
+        self._base(neg_block='> **负向指标**：新写的文档数、新增的 ADR 数。\n')
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertIn('台账', out['negative_metrics']['missing_terms'])
+        self.assertIn('治理表格', out['negative_metrics']['missing_terms'])
+
+    def test_negative_term_not_covered_in_section8_is_reported(self):
+        """§7 说「台账要为零」，§8 却没人禁止新建台账 ⇒ 负向指标是空的。"""
+        self._base(prohibitions=[
+            '| 不新增决策文档 / ADR / bet（>5） / 治理表格 | 蓝图 §10 防复发条款 |',
+            '| 不新建统一记忆网关 | `DOC-LAYERS.md` §4.3 已裁 |'])
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(out['negative_terms_uncovered'], ['台账'])
+
+    def test_negative_term_in_the_reason_column_also_counts(self):
+        self._base(prohibitions=[
+            '| 不新增决策文档 / ADR / bet（>5） / 治理表格 | 台账也归零 · 蓝图 §10 |',
+            '| 不新建统一记忆网关 | `DOC-LAYERS.md` §4.3 已裁 |'])
+        out = self.page()
+        self.assertEqual(out['negative_terms_uncovered'], [])
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+
+    # —— ⑦⑧⑨ §8 ——
+
+    def test_prohibition_without_source_is_reported(self):
+        self._base(prohibitions=[
+            '| 不新增决策文档 / ADR / bet（>5） / 台账 / 治理表格 | 蓝图 §10 防复发条款 |',
+            '| 不新建统一记忆网关 | 因为所以 |'])
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(out['prohibitions_without_source'], ['不新建统一记忆网关'])
+
+    def test_non_prohibition_is_reported(self):
+        """「不做」列写成肯定句 ⇒ 它其实是一条**要做的**事。"""
+        self._base(prohibitions=[
+            '| 不新增决策文档 / ADR / bet（>5） / 台账 / 治理表格 | 蓝图 §10 防复发条款 |',
+            '| 新建统一记忆网关 | `DOC-LAYERS.md` §4.3 已裁 |'])
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(out['non_prohibitions'], ['新建统一记忆网关'])
+
+    def test_prohibition_structure_broken_is_reported(self):
+        self._base(prohibitions=[
+            '| 不新增决策文档 / ADR / bet（>5） / 台账 / 治理表格 | 蓝图 §10 防复发条款 |',
+            '| 不新建统一记忆网关 | `DOC-LAYERS.md` §4.3 已裁 |',
+            '| 不重跑 install.sh |'])
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(len(out['prohibitions_structure_broken']), 1)
+
+    # —— ⑩ 掉出表格的行 ——
+
+    def test_orphan_row_is_reported(self):
+        """行首的 `|` 丢了 ⇒ markdown **在那里把表格截断** ⇒ 表格少了一半。"""
+        self._base()
+        path = self.repo / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md'
+        text = path.read_text(encoding='utf-8')
+        text = text.replace(
+            '| **乙** | ↓ | 2 | `y_probe`（**§5.2**） | 说明 |',
+            '**乙** | ↓ | 2 | `y_probe`（**§5.2**） | 说明 |')
+        path.write_text(text, encoding='utf-8')
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(len(out['orphan_rows']), 1)
+        self.assertEqual(out['orphan_rows'][0]['zone'], '§7')
+
+    def test_indented_table_is_not_an_orphan(self):
+        """缩进的嵌套表是**合法 markdown** ⇒ 不该报。"""
+        self._base()
+        path = self.repo / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md'
+        text = path.read_text(encoding='utf-8')
+        text = text.replace(
+            '| **乙** | ↓ | 2 | `y_probe`（**§5.2**） | 说明 |',
+            '  | **乙** | ↓ | 2 | `y_probe`（**§5.2**） | 说明 |')
+        path.write_text(text, encoding='utf-8')
+        out = self.page()
+        self.assertEqual(out['orphan_rows'], [])
+
+    def test_pipe_inside_a_path_is_not_an_orphan(self):
+        """路径里的 glob（`<a|b|c>`）不是单元格分隔符 ⇒ 不该报。"""
+        self._base()
+        path = self.repo / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md'
+        text = path.read_text(encoding='utf-8')
+        text = text.replace(
+            '| **乙** | ↓ | 2 | `y_probe`（**§5.2**） | 说明 |',
+            '**说明**：目录是 `_knowledge/<50-concepts|30-execution|10-systems>/`。')
+        path.write_text(text, encoding='utf-8')
+        out = self.page()
+        self.assertEqual(out['orphan_rows'], [])
+
+    # —— 缺页 ——
+
+    def test_missing_section7_is_reported(self):
+        self._base(with_s7=False)
+        out = self.page()
+        self.assertEqual(out['verdict'], 'NO_METRICS_PAGE')
+
+    def test_missing_section8_is_reported(self):
+        self._base(with_s8=False)
+        out = self.page()
+        self.assertEqual(out['verdict'], 'NO_PROHIBITIONS_PAGE')
+
+    # —— 门禁 ——
+
+    def test_metrics_drift_makes_the_gate_fail(self):
+        self._base(metrics=['| **甲** | ↑ | 1 | `gone_probe`（**§5.1**） | 说明 |'])
+        rc, _out, err = self.run_cli(['--fail-on-plan-drift'])
+        self.assertEqual(rc, 2)
+        self.assertIn('§7/§8', err)
+
+    def test_consistent_metrics_page_keeps_the_gate_green(self):
+        self._base(rowcount=2)
+        rc, _out, _e = self.run_cli(['--fail-on-plan-drift'])
+        self.assertEqual(rc, 0)
+
+    # —— 输出 ——
+
+    def test_json_output_carries_the_metrics_page(self):
+        self._base()
+        data = self.audit()
+        self.assertIn('metrics_page', data)
+        self.assertEqual(data['summary']['metrics_page_verdict'], 'CONSISTENT')
+        self.assertEqual(data['summary']['metrics_rows'], 2)
+        self.assertEqual(data['summary']['prohibitions_rows'], 2)
+
+    def test_render_shows_the_metrics_page_line(self):
+        self._base()
+        _rc, out, _e = self.run_cli([])
+        self.assertIn('§7 度量表 / §8 负向清单', out)
+
+    def test_render_lists_the_broken_row(self):
+        self._base(metrics=['| **甲** | ↑ | 1 | `x_probe`（**§5.1**） |',
+                            '| **乙** | ↓ | 2 | `y_probe`（**§5.2**） | 说明 |'])
+        _rc, out, _e = self.run_cli([])
+        self.assertIn('列数', out)
 
 
 if __name__ == '__main__':
