@@ -1,0 +1,842 @@
+#!/usr/bin/env python3
+"""模型/网关层只读探针：回答「同一台机器上的同一个模型名，到底落到哪台物理机」。
+
+**这是 §4.1 模型角度的第一个只读探针** —— 该角度此前**一个读数都没有**
+（§5.13 自审实测出的 4 个缺口之一，补齐顺序 §4.5 → **§4.1** → §4.4 → §4.8）。
+
+§4.1 原来的两句结论都**不可复跑**：
+
+  * 「mini 与 MBP **共用同一把** `AETHERFORGE_API_KEY`」—— 一次性人工盘点
+  * 「路由表 200 条，分布是 `ENG-LMSTUDIO-MACBOOKPRO` 79 / `Y7000P` 79 /
+    `MACMINI` 1」—— 同一个模型名背后是**三台不同的机器**
+
+而第一句是**安全项**：共用一把 key 意味着**任何一台机器泄露就等于两台都泄露**，
+且无法从服务端区分调用来源。
+
+## 三处必须分开的读数（这一轮反复出现的病）
+
+| 读数 | 「读不到」长什么样 | 「真的是共用」长什么样 |
+|---|---|---|
+| Keychain 里的 key | `UNREADABLE`（**锁着**／无 GUI 会话）⇒ **读不到 ≠ 没有** | — |
+| 运行进程 env 的 key | 进程没起 ⇒ `ABSENT` | 两台指纹**逐字相同** ⇒ 共用 |
+| 路由落点 | `route_table` 读不到 | 模型**确有多个 placement** ⇒ 落点由谁定要看清 |
+
+**MBP 就是这个病的活样本**：它的 Keychain 条目**存在**，但在 SSH 上下文里
+`security find-generic-password -w` **返回空**（keychain 锁着）——
+只看这一处会得出「MBP 没有 key」的**错误结论**；
+而**运行进程 env 里的指纹与 mini 完全相同**，这才是证据。
+
+## 两个模式（CI 能跑的前提）
+
+* `--mode offline`（默认）—— **只读本机**声明与运行态，**不发任何网络请求**。
+  CI 跑这个：GitHub runner 上既没有网关进程也没有 omlxc 路由表，
+  拿「没读到」判「共用 key」是**假红**。
+* `--mode fleet` —— 加测**推理端点**（各后端的 `/v1/models`）。
+* `--peer <alias>` —— 加测**对机**（经 ssh，只读同一份采集脚本）。
+
+**只读**：只发 `GET`、只读文件与进程表、**只输出 key 的指纹**；
+**不写任何文件**、**不碰任何密钥明文**、**不改任何配置**。
+
+用法：
+    python3 scripts/model_gateway_probe.py                        # 离线声明对账（CI 用）
+    python3 scripts/model_gateway_probe.py --mode fleet            # 加测推理端点
+    python3 scripts/model_gateway_probe.py --peer mbp              # 加测对机
+    python3 scripts/model_gateway_probe.py --json
+    python3 scripts/model_gateway_probe.py --fail-on-config-drift        # 退出码 2
+    python3 scripts/model_gateway_probe.py --peer mbp --fail-on-shared-key      # 退出码 3
+    python3 scripts/model_gateway_probe.py --fail-on-route-ambiguity          # 退出码 4
+
+退出码：0 = 正常；1 = 用法或输入错误；
+2 = `--fail-on-config-drift` 且声明与实测自相矛盾；
+3 = `--fail-on-shared-key` 且两台网关**共用同一把 key**（安全项）；
+4 = `--fail-on-route-ambiguity` 且有模型存在**多个落点**。
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import sys
+
+DEFAULT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PORTS_CONFIG = 'config/ports.json'
+GATEWAY_LABEL = 'com.aetherforge.gateway'
+PLIST_REL = '~/Library/LaunchAgents/%s.plist' % GATEWAY_LABEL
+GUARD_REL = '~/.local/bin/aetherforge-gw-guard'
+OMLXC_CONFIG_REL = '~/.config/omlxc/config.toml'
+KEYCHAIN_SERVICE = 'aetherforge-gateway'
+GATEWAY_PROCESS_HINT = 'llm_gateway.openai_proxy'
+DEFAULT_PEER = 'mbp'
+DEFAULT_MODE = 'offline'
+FINGERPRINT_LEN = 16
+
+# ── 采集脚本（同一份，本机与对机共用） ─────────────────────────────
+# ⚠ 必须**自包含**（只用标准库）、**只输出 JSON**、**绝不输出密钥明文**。
+# ⚠ 走 stdin 传给远端 —— 不能走命令行：远端 zsh 会把 `[...]` 当 glob 展开。
+COLLECT_SCRIPT = r'''
+import hashlib, json, os, re, socket, subprocess, sys
+
+PLIST = os.path.expanduser("~/Library/LaunchAgents/com.aetherforge.gateway.plist")
+GUARD = os.path.expanduser("~/.local/bin/aetherforge-gw-guard")
+TOML = os.path.expanduser("~/.config/omlxc/config.toml")
+SECRET_HINTS = ("KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL")
+
+
+def fp(value):
+    s = "" if value is None else str(value)
+    return {"fingerprint_sha256_%d" % FINGERPRINT: hashlib.sha256(s.encode()).hexdigest()[:FINGERPRINT],
+            "length": len(s), "empty": s == ""}
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return fh.read()
+    except OSError:
+        return None
+
+
+def run(cmd):
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+        return p.returncode, p.stdout or "", p.stderr or ""
+    except (OSError, subprocess.SubprocessError) as exc:
+        return 255, "", str(exc)
+
+
+def parse_plist():
+    try:
+        import plistlib
+    except ImportError:
+        return {"state": "NO_PLISTLIB"}
+    try:
+        with open(PLIST, "rb") as fh:
+            d = plistlib.load(fh)
+    except FileNotFoundError:
+        return {"state": "ABSENT", "path": PLIST}
+    except Exception as exc:
+        return {"state": "READ_ERROR", "path": PLIST, "error": type(exc).__name__}
+    env = d.get("EnvironmentVariables") or {}
+    safe = {}
+    for k, v in sorted(env.items()):
+        if any(h in k.upper() for h in SECRET_HINTS):
+            safe[k] = fp(v)
+        else:
+            safe[k] = v
+    return {"state": "READ", "path": PLIST, "label": d.get("Label"),
+            "program_arguments": d.get("ProgramArguments"),
+            "env": safe}
+
+
+def parse_guard():
+    text = read(GUARD)
+    if text is None:
+        return {"state": "ABSENT", "path": GUARD}
+    hardcoded = False
+    keychain_backed = False
+    services = []
+    for line in text.splitlines():
+        if "AETHERFORGE_API_KEY" not in line:
+            continue
+        if "find-generic-password" in line:
+            keychain_backed = True
+            m = re.search(r"find-generic-password\s+-s\s+(\S+)", line)
+            if m:
+                services.append(m.group(1))
+            continue
+        m = re.match(r"\s*(?:export\s+)?AETHERFORGE_API_KEY\s*=\s*(.+)", line)
+        if m:
+            rhs = m.group(1).strip()
+            if rhs.startswith(('"$(', '"${', "'$(", "'${", "$(" , "${")):
+                continue
+            if rhs in ('""', "''", '"" #'):
+                continue
+            hardcoded = True
+    return {"state": "READ", "path": GUARD, "hardcoded_key": hardcoded,
+            "keychain_backed": keychain_backed,
+            "keychain_services": sorted(set(services))}
+
+
+def gateway_processes():
+    rc, out, _e = run(["ps", "-eo", "pid=,command="])
+    procs = []
+    for line in out.splitlines():
+        if GATEWAY_HINT not in line:
+            continue
+        line = line.strip()
+        if not line:
+            continue
+        pid_s = line.split(None, 1)[0]
+        try:
+            pid = int(pid_s)
+        except ValueError:
+            continue
+        procs.append({"pid": pid, "cmd": line.split(None, 1)[1][:200]})
+    # 监听端口：一次 lsof，按 PID 归并
+    ports = {}
+    rc, out, _e = run(["lsof", "-nP", "-iTCP", "-sTCP:LISTEN"])
+    for line in out.splitlines()[1:]:
+        parts = line.split()
+        if len(parts) < 9:
+            continue
+        try:
+            pid = int(parts[1])
+        except ValueError:
+            continue
+        addr = parts[8]
+        port = None
+        if ":" in addr:
+            try:
+                port = int(addr.rsplit(":", 1)[1])
+            except ValueError:
+                port = None
+        if port is None:
+            continue
+        ports.setdefault(pid, []).append(port)
+    for p in procs:
+        p["listen_ports"] = sorted(set(ports.get(p["pid"], [])))
+    return procs
+
+
+def process_env_fingerprint(pid):
+    """运行进程 env 里的 key → **只出指纹**。"""
+    rc, out, _e = run(["ps", "eww", "-p", str(pid)])
+    if rc != 0 or not out:
+        return {"state": "UNREADABLE", "detail": "ps 读不到进程 env"}
+    for token in out.split():
+        if token.startswith("AETHERFORGE_API_KEY="):
+            value = token.split("=", 1)[1]
+            rec = fp(value)
+            rec["state"] = "READ"
+            return rec
+    return {"state": "ABSENT", "detail": "进程 env 里没有 AETHERFORGE_API_KEY"}
+
+
+def process_env_value(pid, name):
+    rc, out, _e = run(["ps", "eww", "-p", str(pid)])
+    if rc != 0:
+        return None
+    for token in out.split():
+        if token.startswith(name + "="):
+            return token.split("=", 1)[1]
+    return None
+
+
+def keychain_fingerprint():
+    rc, out, err = run(["security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-w"])
+    if rc != 0:
+        low = (err or "").lower()
+        if "could not find" in low or "unable to find" in low:
+            return {"state": "ABSENT"}
+        return {"state": "UNREADABLE", "detail": (err or "").strip()[:120] or "security 返回非零"}
+    value = out.strip()
+    if not value:
+        return {"state": "UNREADABLE", "detail": "条目存在但返回空（keychain 锁着／无交互会话）"}
+    rec = fp(value)
+    rec["state"] = "READ"
+    return rec
+
+
+out = {"host": socket.gethostname()}
+out["launchd"] = parse_plist()
+out["guard"] = parse_guard()
+procs = gateway_processes()
+out["gateway_processes"] = procs
+primary = procs[0] if procs else None
+out["key_fingerprints"] = {
+    "process_env": process_env_fingerprint(primary["pid"]) if primary else {"state": "NO_PROCESS"},
+    "keychain": keychain_fingerprint(),
+}
+declared_mode = ((out["launchd"].get("env") or {}).get("AETHERFORGE_OMLXC_MODE")
+                 if out["launchd"].get("state") == "READ" else None)
+actual_mode = process_env_value(primary["pid"], "AETHERFORGE_OMLXC_MODE") if primary else None
+out["omlx_mode"] = {"declared": declared_mode, "actual": actual_mode}
+print(json.dumps(out, ensure_ascii=False))
+'''
+
+
+ROUTE_SCRIPT = r'''
+import json, os, sys
+try:
+    import tomllib
+except ImportError:
+    print(json.dumps({"state": "NO_TOMLLIB"}))
+    sys.exit(0)
+PATH = os.path.expanduser(__PATH__)
+try:
+    with open(PATH, "rb") as fh:
+        d = tomllib.load(fh)
+except FileNotFoundError:
+    print(json.dumps({"state": "ABSENT", "path": PATH}))
+    sys.exit(0)
+except Exception as exc:
+    print(json.dumps({"state": "READ_ERROR", "path": PATH,
+                      "error": type(exc).__name__}))
+    sys.exit(0)
+backends = {}
+for b in d.get("backends") or []:
+    if isinstance(b, dict) and b.get("id"):
+        backends[b["id"]] = b
+per_backend = {}
+model_backends = {}
+for pl in d.get("placements") or []:
+    if not isinstance(pl, dict):
+        continue
+    bid = pl.get("backend_id")
+    b = backends.get(bid, {})
+    key = "%s|%s" % (b.get("node_id") or bid, b.get("base_url") or "?")
+    per_backend[key] = per_backend.get(key, 0) + 1
+    model_backends.setdefault(pl.get("model_id"), set()).add(bid)
+multi = {}
+for mid, bids in model_backends.items():
+    if len(bids) > 1:
+        multi[mid] = sorted(b for b in bids if b)
+print(json.dumps({
+    "state": "READ",
+    "path": PATH,
+    "models": len(d.get("models") or []),
+    "placements": len(d.get("placements") or []),
+    "backends": len(d.get("backends") or []),
+    "placements_per_backend": per_backend,
+    "multi_placement_models": multi,
+    "multi_placement_count": len(multi),
+    "backend_endpoints": sorted({b.get("base_url") for b in backends.values()
+                                 if b.get("base_url")}),
+    "backend_list": [{"id": b.get("id"), "node_id": b.get("node_id"),
+                      "base_url": b.get("base_url")}
+                     for b in backends.values()],
+}, ensure_ascii=False))
+'''
+
+
+def read_route_table(path=OMLXC_CONFIG_REL, ssh_alias=None, timeout=120):
+    """读**路由表**（omlxcd 的 `config.toml`）—— 只读，只发 JSON 出去。
+
+    ⚠ 独立成脚本（而不是塞进采集脚本）—— 因为**解析逻辑必须能被单测覆盖**：
+    塞在采集脚本里时，它既跑不到测试、变异也抓不住。
+    """
+    script = ROUTE_SCRIPT.replace('__PATH__', repr(path))
+    if ssh_alias:
+        cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
+               ssh_alias, pick_remote_python(ssh_alias), '-']
+    else:
+        cmd = [sys.executable, '-']
+    try:
+        proc = subprocess.run(cmd, input=script, capture_output=True,
+                              text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {'state': 'ERROR', 'error': str(exc)[:120]}
+    out = (proc.stdout or '').strip()
+    if not out:
+        return {'state': 'ERROR',
+                'error': (proc.stderr or '').strip()[:160] or '无输出'}
+    try:
+        return json.loads(out.splitlines()[-1])
+    except ValueError as exc:
+        return {'state': 'ERROR', 'error': '解析失败: %s' % exc}
+
+
+def _now():
+    return dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
+
+
+def _read(path):
+    try:
+        with open(path, encoding='utf-8', errors='replace') as fh:
+            return fh.read()
+    except OSError:
+        return None
+
+
+def _fingerprint(value):
+    import hashlib
+    s = '' if value is None else str(value)
+    return {'fingerprint_sha256_%d' % FINGERPRINT_LEN:
+            hashlib.sha256(s.encode()).hexdigest()[:FINGERPRINT_LEN],
+            'length': len(s), 'empty': s == ''}
+
+
+# ── 本仓自己声明的端口（CI 上也有 ⇒ 门禁不空转） ───────────────────
+
+def load_port_registry(root, ports_rel=PORTS_CONFIG):
+    """读本仓 `config/ports.json` 里**与网关相关的端口声明**。
+
+    这是**本仓的登记处** —— 「声明写在哪儿就对着哪儿核」。
+    """
+    text = _read(os.path.join(root, ports_rel))
+    if text is None:
+        return {'error': '读不到 %s' % ports_rel, 'ports': [], 'source': ports_rel}
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        return {'error': '解析 %s 失败: %s' % (ports_rel, exc), 'ports': [],
+                'source': ports_rel}
+    out = []
+    for p in data.get('ports') or []:
+        if not isinstance(p, dict):
+            continue
+        note = (p.get('note') or '') + ' ' + (p.get('service') or '') \
+            + ' ' + (p.get('name') or '')
+        if any(k in note for k in ('aetherforge', '网关', 'LLM', 'omlx', 'ollama')):
+            out.append({'port': p.get('port'), 'note': (p.get('note') or '')[:80],
+                        'host': p.get('host')})
+    return {'error': None, 'ports': out, 'source': ports_rel}
+
+
+# ── 采集（同一份脚本，本机与对机） ──────────────────────────────────
+
+# 对机上**选一个带 tomllib 的解释器** —— 系统 python3 可能是 3.9（无 tomllib），
+# 那会让路由表整段读不到（**读不到 ≠ 路由表是空的**）。
+PICK_PYTHON = (
+    'for p in /opt/homebrew/bin/python3 '
+    '/opt/homebrew/opt/python@3.13/bin/python3 '
+    '/opt/homebrew/opt/python@3.12/bin/python3 '
+    '/usr/local/bin/python3 /usr/bin/python3 python3; do '
+    '"$p" -c "import tomllib" >/dev/null 2>&1 && { echo "$p"; exit 0; }; '
+    'done; echo python3'
+)
+
+_PYTHON_CACHE = {}
+
+
+def pick_remote_python(alias):
+    """对机上带 `tomllib` 的解释器（找不到就退回 `python3`）。"""
+    if alias in _PYTHON_CACHE:
+        return _PYTHON_CACHE[alias]
+    cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
+           alias, PICK_PYTHON]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        out = (proc.stdout or '').strip().splitlines()
+        chosen = out[-1].strip() if out and out[-1].strip() else 'python3'
+    except (OSError, subprocess.SubprocessError):
+        chosen = 'python3'
+    _PYTHON_CACHE[alias] = chosen
+    return chosen
+
+
+def collect_host(ssh_alias=None, timeout=120):
+    """在**采集宿主**上跑那份固定只读脚本。
+
+    本机与对机**走同一段脚本**（stdin 喂入）—— 测量逻辑只有一份，
+    不会因为「本地版和远端版不一样」而对不上。
+    """
+    script = COLLECT_SCRIPT.replace('GATEWAY_HINT', repr(GATEWAY_PROCESS_HINT)) \
+                           .replace('KEYCHAIN_SERVICE', repr(KEYCHAIN_SERVICE)) \
+                           .replace('FINGERPRINT', str(FINGERPRINT_LEN))
+    if ssh_alias:
+        cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
+               ssh_alias, pick_remote_python(ssh_alias), '-']
+    else:
+        cmd = [sys.executable, '-']
+    try:
+        proc = subprocess.run(cmd, input=script, capture_output=True,
+                              text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {'measured': False, 'error': '采集失败: %s' % exc, 'data': None,
+                'host': ssh_alias or 'localhost'}
+    out = (proc.stdout or '').strip()
+    if proc.returncode != 0 or not out:
+        return {'measured': False,
+                'error': '采集脚本失败 rc=%s stderr=%s'
+                         % (proc.returncode, (proc.stderr or '').strip()[:200]),
+                'data': None, 'host': ssh_alias or 'localhost'}
+    try:
+        data = json.loads(out.splitlines()[-1])
+    except ValueError as exc:
+        return {'measured': False, 'error': '解析采集输出失败: %s' % exc,
+                'data': None, 'host': ssh_alias or 'localhost'}
+    return {'measured': True, 'error': None, 'data': data,
+            'host': ssh_alias or 'localhost'}
+
+
+# ── 端点实测（fleet 模式，只发 GET） ───────────────────────────────
+
+ENDPOINT_SCRIPT = r'''
+import json, urllib.request, urllib.error
+# URL 列表**填进脚本体** —— `python3 -` 的 stdin 是程序本身，不能再喂数据；
+# 而且远端 zsh 会把 `[...]` 当 glob 展开（实测 `bad pattern`）。
+URLS = __URLS__
+out = []
+for url in URLS:
+    rec = {"url": url, "state": None, "models": None, "model_ids": []}
+    try:
+        with urllib.request.urlopen(url.rstrip("/") + "/v1/models", timeout=8) as r:
+            data = json.loads(r.read(2000000).decode("utf-8", "replace"))
+        items = data.get("data") if isinstance(data, dict) else None
+        ids = [str(m.get("id")) for m in (items or [])
+               if isinstance(m, dict) and m.get("id")]
+        rec["state"] = "READ"
+        rec["models"] = len(ids)
+        rec["model_ids"] = ids
+    except urllib.error.HTTPError as e:
+        rec["state"] = "HTTP_ERROR"
+        rec["http_status"] = e.code
+    except Exception as e:
+        rec["state"] = "UNREACHABLE"
+        rec["error"] = type(e).__name__
+    out.append(rec)
+print(json.dumps(out))
+'''
+
+
+def probe_endpoints(urls, ssh_alias=None, timeout=120):
+    """在**指定宿主**上读这些端点的 `/v1/models` —— **只发 GET**。
+
+    ⚠ **端点必须归位测**：`127.0.0.1` 的端点只在对机宿主上才是「对机的」；
+    在 mini 上测 `127.0.0.1` 量的是 **mini 自己**。
+    这与「同一个探针换位置就是换读数」是同一件事（§5.15 第十六例）。
+    """
+    if not urls:
+        return []
+    script = ENDPOINT_SCRIPT.replace('__URLS__', json.dumps(list(urls)))
+    if ssh_alias:
+        cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
+               ssh_alias, pick_remote_python(ssh_alias), '-']
+    else:
+        cmd = [sys.executable, '-']
+    try:
+        proc = subprocess.run(cmd, input=script,
+                              capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return [{'url': u, 'state': 'ERROR', 'error': str(exc)[:80],
+                 'models': None, 'model_ids': []} for u in urls]
+    out = (proc.stdout or '').strip()
+    if proc.returncode != 0 or not out:
+        return [{'url': u, 'state': 'ERROR', 'models': None, 'model_ids': [],
+                 'error': (proc.stderr or '').strip()[:120]} for u in urls]
+    try:
+        return json.loads(out.splitlines()[-1])
+    except ValueError as exc:
+        return [{'url': u, 'state': 'ERROR', 'models': None, 'model_ids': [],
+                 'error': '解析失败: %s' % exc} for u in urls]
+
+
+def probe_endpoint(url, timeout=8):
+    """读一个推理端点的 `/v1/models` —— **只发 GET**。"""
+    import urllib.error
+    import urllib.request
+    try:
+        with urllib.request.urlopen(url.rstrip('/') + '/v1/models',
+                                    timeout=timeout) as r:
+            data = json.loads(r.read(2_000_000).decode('utf-8', 'replace'))
+    except urllib.error.HTTPError as exc:
+        return {'url': url, 'state': 'HTTP_ERROR', 'http_status': exc.code,
+                'models': None}
+    except Exception as exc:
+        return {'url': url, 'state': 'UNREACHABLE', 'error': type(exc).__name__,
+                'models': None}
+    items = data.get('data') if isinstance(data, dict) else None
+    ids = []
+    for m in (items or []):
+        if isinstance(m, dict) and m.get('id'):
+            ids.append(str(m['id']))
+    return {'url': url, 'state': 'READ', 'models': len(ids), 'model_ids': ids}
+
+
+# ── 交叉判定 ───────────────────────────────────────────────────────
+
+def key_fingerprint_of(collected):
+    """从一份采集结果里取「运行进程 env 的 key 指纹」。
+
+    ⚠ **只认进程 env**：Keychain 那条在锁着的上下文里会读不到，
+    拿它当准会得出「MBP 没有 key」的错误结论。
+    """
+    if not collected:
+        return None
+    kf = (collected.get('key_fingerprints') or {})
+    rec = kf.get('process_env') or {}
+    if rec.get('state') != 'READ':
+        return None
+    return rec.get('fingerprint_sha256_%d' % FINGERPRINT_LEN)
+
+
+def compare_keys(local, peer):
+    """两台网关的 key 是否**同一把**。
+
+    * 都是 READ 且指纹相同 ⇒ **共用**（安全项成立）
+    * 都是 READ 且不同 ⇒ 各自一把
+    * 任一读不到 ⇒ **None（读不到，不是「不共用」）**
+    """
+    lf = key_fingerprint_of(local)
+    pf = key_fingerprint_of(peer)
+    if lf is None or pf is None:
+        return {'verdict': 'UNDECIDED', 'local_fingerprint': lf,
+                'peer_fingerprint': pf,
+                'detail': '有一侧读不到运行进程 env 的 key ⇒ '
+                          '**读不到 ≠ 不共用**'}
+    if lf == pf:
+        return {'verdict': 'SHARED', 'local_fingerprint': lf,
+                'peer_fingerprint': pf,
+                'detail': '两台网关**共用同一把 key** —— 一台泄露即两台泄露，'
+                          '且无法从服务端区分调用来源'}
+    return {'verdict': 'DISTINCT', 'local_fingerprint': lf,
+            'peer_fingerprint': pf, 'detail': '两台各有一把不同的 key'}
+
+
+def endpoint_ambiguity(endpoint_results):
+    """**同一个模型名出现在几台机器上** —— 这就是「落点由谁定」。
+
+    路由表只管它声明的那几条落点；端点实际报出来的模型名若在多台机器上重复，
+    那么**落点就不由路由表决定**（LM Link 池自己决定）。
+    """
+    seen = {}
+    for e in endpoint_results or []:
+        if e.get('state') != 'READ':
+            continue
+        for mid in e.get('model_ids') or []:
+            seen.setdefault(mid, []).append(e.get('url'))
+    shared = {m: urls for m, urls in seen.items() if len(urls) > 1}
+    return {'endpoints_read': sum(1 for e in endpoint_results or []
+                                  if e.get('state') == 'READ'),
+            'distinct_model_names': len(seen),
+            'shared_model_names': len(shared),
+            'shared_examples': dict(list(sorted(shared.items()))[:10])}
+
+
+def config_drift(local, peer, registry):
+    """**声明与实测**自相矛盾（CI 门禁能判的那一类）。
+
+    只判「声明自相矛盾」，**不判「文档写的部署状态对不对」**——
+    后者是 §4.1 的**结论**，判红就是假红。
+    """
+    drift = []
+    for label, rec in (('local', local), ('peer', peer)):
+        if not rec:
+            continue
+        host = rec.get('host')
+        launchd = rec.get('launchd') or {}
+        guard = rec.get('guard') or {}
+        mode = rec.get('omlx_mode') or {}
+        if launchd.get('state') == 'READ' and mode.get('declared') is not None \
+                and mode.get('actual') is not None \
+                and mode.get('declared') != mode.get('actual'):
+            drift.append({'kind': 'omlx_mode_mismatch', 'host': host,
+                          'detail': 'plist 声明 %s vs 进程 env %s'
+                                    % (mode.get('declared'), mode.get('actual'))})
+        if guard.get('state') == 'READ' and guard.get('hardcoded_key'):
+            drift.append({'kind': 'hardcoded_api_key', 'host': host,
+                          'detail': 'guard 脚本里**硬写了** API key'})
+        procs = rec.get('gateway_processes') or []
+        if procs:
+            ports = set()
+            for p in procs:
+                ports.update(p.get('listen_ports') or [])
+            non_loopback = any(p.get('listen_ports') for p in procs)
+            kf = (rec.get('key_fingerprints') or {}).get('process_env') or {}
+            if non_loopback and kf.get('state') != 'READ':
+                drift.append({'kind': 'listening_without_key', 'host': host,
+                              'detail': '网关在监听 %s，但**读不到 key**'
+                                        % sorted(ports)})
+    return drift
+
+
+# ── 汇总 ───────────────────────────────────────────────────────────
+
+def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
+    local = collect_host(None, timeout)
+    peer_rec = None
+    if peer:
+        peer_rec = collect_host(peer, timeout)
+
+    registry = load_port_registry(root)
+    local_data = (local.get('data') or {})
+    peer_data = (peer_rec.get('data') or {}) if peer_rec else None
+
+    keys = compare_keys(local_data, peer_data) if peer_data else {
+        'verdict': 'UNDECIDED', 'local_fingerprint': key_fingerprint_of(local_data),
+        'peer_fingerprint': None,
+        'detail': '**没测对机** ⇒ 无法判定是否共用（读不到 ≠ 不共用）'}
+
+    # 路由表在**跑 omlxc 的那台**（MBP）—— 先读对机，读不到再读本机
+    peer_route = read_route_table(ssh_alias=peer) if peer else \
+        {'state': 'UNREADABLE', 'detail': '没测对机'}
+    local_route = read_route_table()
+    if peer_route.get('state') == 'READ':
+        route, route_host = peer_route, peer_rec.get('host') if peer_rec else peer
+    elif local_route.get('state') == 'READ':
+        route, route_host = local_route, local.get('host')
+    else:
+        # 两侧都没读到 ⇒ **如实报「读不到」**，并带上各自的状态
+        route = {'state': 'UNREADABLE',
+                 'detail': '本机 %s / 对机 %s' % (local_route.get('state'),
+                                                 peer_route.get('state'))}
+        route_host = peer_rec.get('host') if peer_rec else local.get('host')
+
+    endpoints = []
+    if mode == 'fleet':
+        loopback, remote = [], []
+        for url in route.get('backend_endpoints') or []:
+            host = url.split('://')[-1].split(':')[0]
+            (loopback if host in ('127.0.0.1', 'localhost', '::1')
+             else remote).append(url)
+        # loopback 端点**必须在路由表所在宿主上测**，否则量的是本机
+        if loopback and route_host:
+            endpoints.extend(probe_endpoints(loopback, route_host))
+        else:
+            endpoints.extend(probe_endpoints(loopback))
+        endpoints.extend(probe_endpoints(remote))
+        for e in endpoints:
+            e['measured_from'] = (route_host if e.get('url') in loopback
+                                  else 'local')
+    ambiguity = endpoint_ambiguity(endpoints)
+
+    drift = config_drift(local_data, peer_data, registry)
+
+    out = {
+        'generated_at': _now(),
+        'root': root,
+        'mode': mode,
+        'peer': peer,
+        'local_collect': local,
+        'peer_collect': peer_rec,
+        'registry': registry,
+        'route_table_host': route_host,
+        'endpoints': endpoints,
+        'summary': {
+            'local_measured': bool(local.get('measured')),
+            'peer_measured': bool(peer_rec and peer_rec.get('measured')),
+            'gateway_processes': len(local_data.get('gateway_processes') or []),
+            'peer_gateway_processes': len((peer_data or {}).get('gateway_processes') or []),
+            'key_verdict': keys.get('verdict'),
+            'key_shared': keys.get('verdict') == 'SHARED',
+            'route_table_state': route.get('state'),
+            'route_models': route.get('models'),
+            'route_placements': route.get('placements'),
+            'route_backends': route.get('backends'),
+            'multi_placement_models': route.get('multi_placement_count'),
+            'endpoints_read': ambiguity['endpoints_read'],
+            'shared_model_names': ambiguity['shared_model_names'],
+            'distinct_model_names': ambiguity['distinct_model_names'],
+            'registry_ports': len(registry.get('ports') or []),
+            'config_drift': len(drift),
+        },
+        'keys': keys,
+        'route_table': route,
+        'endpoint_ambiguity': ambiguity,
+        'config_drift': drift,
+    }
+    out['summary']['route_ambiguous'] = bool(route.get('multi_placement_count'))
+    return out
+
+
+def render(data):
+    s = data['summary']
+    lines = []
+    lines.append('模型/网关层现状（只读 · %s）—— §4.1 的第一个读数'
+                 % ('离线声明对账' if data['mode'] == 'offline' else '端点实测'))
+    local = data['local_collect'].get('data') or {}
+    peer = (data['peer_collect'] or {}).get('data') or {}
+    lines.append(f"  本机网关进程: {s['gateway_processes']} 个"
+                 f"  对机: {s['peer_gateway_processes']} 个"
+                 f"（对机{'已测' if s['peer_measured'] else '**未测**'}）")
+    launchd = local.get('launchd') or {}
+    guard = local.get('guard') or {}
+    mode = local.get('omlx_mode') or {}
+    if not data['local_collect'].get('measured'):
+        lines.append(f"  ⚠ 本机采集**失败**：{data['local_collect'].get('error')}")
+    if data.get('peer_collect') and not data['peer_collect'].get('measured'):
+        lines.append(f"  ⚠ 对机采集**失败**：{data['peer_collect'].get('error')}")
+    if launchd.get('state') == 'READ':
+        lines.append(f"  launchd: {launchd.get('label')}"
+                     f"  程序 {launchd.get('program_arguments')}")
+    else:
+        lines.append(f"  launchd: **{launchd.get('state')}**（读不到 ≠ 不存在）")
+    if guard.get('state') == 'READ':
+        lines.append(f"  guard: 硬写 key = {guard.get('hardcoded_key')}"
+                     f"  走 Keychain = {guard.get('keychain_backed')}"
+                     f"  service={guard.get('keychain_services')}")
+    lines.append(f"  OMLXC 模式: 声明 {mode.get('declared')} / 实测 {mode.get('actual')}")
+    keys = data['keys']
+    lines.append(f"  key 判定: **{keys.get('verdict')}** —— {keys.get('detail')}")
+    if keys.get('local_fingerprint'):
+        lines.append(f"    本机指纹 {keys['local_fingerprint']}"
+                     f"  对机指纹 {keys.get('peer_fingerprint') or '—'}")
+    route = data['route_table']
+    lines.append(f"  路由表（{data['route_table_host']}）: 状态 **{route.get('state')}**")
+    if route.get('state') == 'READ':
+        lines.append(f"    模型 {route.get('models')} · 落点 {route.get('placements')}"
+                     f" · 后端 {route.get('backends')}")
+        for b in (route.get('backend_list') or []):
+            lines.append(f"      · {b.get('node_id')} → {b.get('base_url')}")
+        for k, v in sorted((route.get('placements_per_backend') or {}).items(),
+                           key=lambda kv: -kv[1]):
+            lines.append(f"      {v:3d}  {k}")
+        if route.get('multi_placement_count'):
+            lines.append(f"    ⚠ **{route['multi_placement_count']} 个模型有多个落点**"
+                         f" —— 同一个模型名会落到不同物理机")
+            for m, bs in sorted((route.get('multi_placement_models') or {}).items())[:6]:
+                lines.append(f"      · {m} → {bs}")
+    amb = data['endpoint_ambiguity']
+    if data['mode'] == 'fleet':
+        lines.append(f"  端点实测: 读到 {amb['endpoints_read']} 个端点，"
+                     f"不同模型名 {amb['distinct_model_names']} 个，"
+                     f"**跨机器同名 {amb['shared_model_names']} 个**")
+        for e in data['endpoints']:
+            lines.append(f"    · {e.get('url')} → {e.get('state')}"
+                         f"（模型数 {e.get('models')}）")
+        if amb['shared_model_names']:
+            lines.append('    ⚠ **同一个模型名在多台机器上都存在** —— '
+                         '落点**不由路由表决定**（LM Link 池自行决定）')
+    else:
+        lines.append('  ⚠ 离线模式：**未测**端点（不发网络请求）'
+                     ' —— 有意为之，CI 上没有推理端点')
+    if data['config_drift']:
+        lines.append(f"  声明与实测矛盾: {len(data['config_drift'])} 处")
+        for d in data['config_drift']:
+            lines.append(f"    ⚠ {d['kind']} @{d.get('host')}: {d['detail']}")
+    else:
+        lines.append('  声明与实测矛盾: **0 处**')
+    verdict = {'SHARED': '**两台共用同一把 key（安全项）**',
+               'DISTINCT': '✓ 各有一把 key',
+               'UNDECIDED': '○ 未判定（读不到，不是「不共用」）'}.get(
+                   s['key_verdict'], s['key_verdict'])
+    lines.append(f"  判定: {verdict}")
+    return "\n".join(lines)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description='模型/网关层只读探针')
+    ap.add_argument('--root', default=DEFAULT_ROOT, help='仓库根目录')
+    ap.add_argument('--mode', choices=('offline', 'fleet'), default=DEFAULT_MODE,
+                    help='offline=只读本机（CI）；fleet=加测推理端点')
+    ap.add_argument('--peer', default=None,
+                    help='对机别名（如 mbp）—— 经它采集同一份只读脚本')
+    ap.add_argument('--timeout', type=int, default=120)
+    ap.add_argument('--json', action='store_true')
+    ap.add_argument('--fail-on-config-drift', action='store_true',
+                    help='声明与实测自相矛盾时退出码 2（CI 用）')
+    ap.add_argument('--fail-on-shared-key', action='store_true',
+                    help='两台网关共用同一把 key 时退出码 3（安全项）')
+    ap.add_argument('--fail-on-route-ambiguity', action='store_true',
+                    help='有模型存在多个落点时退出码 4')
+    args = ap.parse_args(argv)
+
+    data = audit(args.root, args.mode, args.peer, args.timeout)
+    if args.json:
+        print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))
+    else:
+        print(render(data))
+
+    s = data['summary']
+    if args.fail_on_config_drift and data['config_drift']:
+        for d in data['config_drift']:
+            print(f"声明漂移: {d['kind']} @{d.get('host')}: {d['detail']}",
+                  file=sys.stderr)
+        return 2
+    if args.fail_on_shared_key and s['key_shared']:
+        print(f"两台网关共用同一把 key（指纹 {data['keys'].get('local_fingerprint')}）"
+              f" —— 一台泄露即两台泄露", file=sys.stderr)
+        return 3
+    if args.fail_on_route_ambiguity and s['route_ambiguous']:
+        print(f"路由歧义: {s['multi_placement_models']} 个模型有多个落点"
+              f" —— 同一个模型名会落到不同物理机", file=sys.stderr)
+        return 4
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

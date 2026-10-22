@@ -48,6 +48,10 @@ jobs:
         run: python3 -B -m unittest discover -s tests -p test_plan_coverage_probe.py -v
       - name: Validate bot dispatch probe contracts (offline, no host access)
         run: python3 -B -m unittest discover -s tests -p test_bot_dispatch_probe.py -v
+      - name: Validate model gateway probe contracts (offline, no host access)
+        run: python3 -B -m unittest discover -s tests -p test_model_gateway_probe.py -v
+      - name: Validate model gateway declaration self-consistency (offline, no network)
+        run: python3 scripts/model_gateway_probe.py --mode offline --fail-on-config-drift
       - name: Validate bot dispatch registry self-consistency (offline, no network)
         run: python3 scripts/bot_dispatch_probe.py --mode offline --fail-on-registry-drift
       - name: Validate AGENTS.md runtime contract registry
