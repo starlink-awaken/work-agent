@@ -136,8 +136,14 @@
 - 记忆层只读探针（**不写文件、不碰记忆面**）：
   - `python3 scripts/memory_layer_probe.py --mode inventory` —— 台账声明的每条路径在本机是否存在、实测体量
   - `python3 scripts/memory_layer_probe.py --mode ingest` —— 谁在读 `~/Documents`、覆盖了哪些 `@域`、单位域/家庭域暴露体量
+  - `python3 scripts/memory_layer_probe.py --mode recall` —— §4.3 的**第三个读数**：**默认 env 下有没有被证明的真实召回执行**（读 omostation 自己写的只追加观测文件 `<state-root>/runtime/mos/observations.jsonl`）＋ **判据存不存在** ＋ **谁负责让它非 0**
+  - ⚠ **观测文件不存在 ≠ 读不到**：这个 seam **只在真实执行被证明时才写**（`data_mode == "fixture"` 一条都不写）⇒ **文件不存在 = 实测 0 次**，是**已判**，不是未知
+  - ⚠ **「有真实执行」≠「默认 env 下有」**：`default_env=false` 的记录只说明有人**显式开了开关**；默认 env 仍未被证明
+  - ⚠ **过期读数 ≠ 现状**：`--freshness-days`（默认 7）之外的老记录只判 `PROVEN_STALE`
+  - ⚠ **它证明的是「有没有被证明过」，不是「每次调用都是 live」的比例** —— 观测文件按 `MOS_SEAM_MIN_INTERVAL` 限流，**per-call 比例它给不出来**
+  - `--omostation-dir` / `--seam` / `--freshness-days` 可注入路径（**CI 与本机读数必须一致**）
   - `--fail-on-unit-exposure` 时检出单位域暴露即退出码 2（CI 用）
-  - **登记**（可机检）：合同测试 **35 项** · 退出码 2
+  - **登记**（可机检）：合同测试 **62 项** · 退出码 2 · **变异 25/25 全被抓住**
 - Agent Cell / W1 验收线读数只读探针（**不写文件、不调用 verifier**）：
   - `python3 scripts/agent_cell_probe.py --mode all` —— 那几条读数到底是「**真的是 0**」还是「**读不到**」，＋ 读数产物新鲜度（`generated_at`），＋ 写方/读方路径与 verifier 的接线状态
   - `--fail-on-stale` 读数过期退出码 2 / `--fail-on-unreadable` 存在「被当成 0 的读不到」退出码 3（CI 用）
