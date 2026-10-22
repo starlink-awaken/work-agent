@@ -153,6 +153,15 @@ DOC_ANCHOR_RE = re.compile(r'(?<![\w-])([A-Za-z0-9_\-]+\.md)\b')
 # 方案章节锚点：`§4.4` / `§10` / `§5.27`
 PLAN_SECTION_REF_RE = re.compile(r'§\s*(\d+(?:\.\d+)*)')
 
+# ── `tasks/USER-ACTIONS.md` 自身 ──────────────────────────────────
+# ⚠ **只查本仓自有前缀** —— `tasks/` `scripts/` `config/` `tests/`。
+#   `projects/` `bin/` `docs/` 是**跨仓**（omostation / local-ops 也有），
+#   `/opt/…` `/etc/…` 是**远端** ⇒ 机器判定不了，不纳入核对范围
+#   （与 `AGENTS.md` 契约表同一条规则：跨仓引用不查）。
+REPO_PATH_RE = re.compile(
+    r'`((?:tasks|scripts|config|tests)/[A-Za-z0-9_./-]+'
+    r'\.(?:md|sh|py|yaml|yml|json|txt|plist|fw))`')
+
 
 def _now():
     return dt.datetime.now(dt.timezone.utc)
@@ -808,6 +817,85 @@ def _orphan_rows(body):
     return out
 
 
+def audit_actions_file(ua_text, root):
+    """`tasks/USER-ACTIONS.md` **自身**的自检（§5.36）。
+
+    §9 段只把 USER-ACTIONS 当**被引用方**（§9 引的编号得在那儿存在）。
+    这一段反过来：**清单自己的毛病**也得有人管 ——
+    实测抓到**两个条目被整段复制成重复**（PR #69 追加 §5.34 实测时
+    插了完整副本，而不是往已有条目里追加）⇒
+    用户点完头勾掉一条、**另一条还挂着** ⇒ 那件事永远清不掉。
+
+    四条判据：
+      ① **编号唯一** —— 同一件事只有一个编号
+      ② **条目有内容** —— 编号之后不能是空的
+      ③ **`#N` 交叉引用存在** —— 正文里提到的另一个条目必须真实存在
+      ④ **本仓路径存在** —— 只查**本仓自有前缀**；⚠ 跨仓 / 远端路径
+         机器判定不了 ⇒ 不纳入核对范围
+    """
+    out = {'items': 0, 'duplicate_ids': [], 'empty_items': [],
+           'dangling_refs': [], 'missing_paths': [],
+           'repo_paths_checked': 0,
+           'verdict': 'UNKNOWN', 'detail': ''}
+    if not (ua_text or '').strip():
+        out['verdict'] = 'UNVERIFIABLE'
+        out['detail'] = '读不到 `%s` ⇒ **不可判**（读不到 ≠ 0 ≠ 空）' % ACTIONS_DOC
+        return out
+
+    matches = list(ACTION_ITEM_RE.finditer(ua_text))
+    out['items'] = len(matches)
+    ids = [m.group(2) for m in matches]
+    known = set(ids)
+    for num in sorted(set(ids)):
+        if ids.count(num) > 1:
+            out['duplicate_ids'].append(num)
+
+    for i, m in enumerate(matches):
+        num = m.group(2)
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(ua_text)
+        body = ua_text[m.start():end]
+        # ② 编号之后必须有内容（⚠ **不能用闭合的 `**` 判边界** ——
+        #    标题里本身可能带 `**…**`，边界不可靠）
+        head = body.split('\n', 1)[0]
+        parts = head.split('**', 2)
+        rest = parts[2] if len(parts) > 2 else ''
+        if not rest.strip('：: 。.，,（(「“"'):
+            out['empty_items'].append(num)
+        # ③ `#N` 交叉引用必须存在
+        # ⚠ 「引用自己」不必特判 —— 它**本来就��� `known` 里**
+        for ref in sorted(set(ACTION_REF_RE.findall(body))):
+            if ref not in known:
+                out['dangling_refs'].append({'item': num, 'ref': ref})
+        # ④ 本仓路径必须存在（**只查本仓自有前缀**）
+        for path in sorted(set(REPO_PATH_RE.findall(body))):
+            out['repo_paths_checked'] += 1
+            if not os.path.exists(os.path.join(root, path)):
+                out['missing_paths'].append({'item': num, 'path': path})
+
+    bad = bool(out['duplicate_ids'] or out['empty_items']
+               or out['dangling_refs'] or out['missing_paths'])
+    if bad:
+        out['verdict'] = 'DRIFTED'
+        parts = []
+        if out['duplicate_ids']:
+            parts.append('%d 个编号重复（%s）'
+                         % (len(out['duplicate_ids']),
+                            '、'.join('#' + i for i in out['duplicate_ids'])))
+        if out['empty_items']:
+            parts.append('%d 个条目没内容' % len(out['empty_items']))
+        if out['dangling_refs']:
+            parts.append('%d 个交叉引用悬空' % len(out['dangling_refs']))
+        if out['missing_paths']:
+            parts.append('%d 个本仓路径不存在' % len(out['missing_paths']))
+        out['detail'] = '；'.join(parts)
+    else:
+        out['verdict'] = 'CONSISTENT'
+        out['detail'] = ('%d 个条目编号唯一 · 每条都有内容 · 交叉引用全存在 · '
+                         '%d 处本仓路径全在'
+                         % (out['items'], out['repo_paths_checked']))
+    return out
+
+
 def audit_metrics_page(text, root):
     """§7 度量表 与 §8 负向清单 的对账（§5.35）。
 
@@ -1143,6 +1231,9 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
     if plan_text is not None:
         out['metrics_page'] = audit_metrics_page(plan_text, root)
 
+    # ── ⑩ USER-ACTIONS 清单自身（§5.36） ──
+    out['actions_file'] = audit_actions_file(ua_text, root)
+
     # ── 汇总 ──
     # 「当前口径」= 该探针在登记处声明的**最大**项数
     # （历史小节可能声明过更小的值 —— 那是过程记录，不是当前基线）
@@ -1176,6 +1267,8 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
     action_bad = bool(action.get('verdict') == 'DRIFTED')
     metrics = out.get('metrics_page') or {}
     metrics_bad = bool(metrics.get('verdict') == 'DRIFTED')
+    actions_file = out.get('actions_file') or {}
+    actions_bad = bool(actions_file.get('verdict') == 'DRIFTED')
     out['summary'] = {
         'probes_in_repo': len(out['probe_inventory']),
         'references_checked': len(out['references']),
@@ -1225,11 +1318,18 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
         'negative_terms_uncovered': len(
             metrics.get('negative_terms_uncovered', [])),
         'orphan_rows': len(metrics.get('orphan_rows', [])),
+        'actions_file_verdict': actions_file.get('verdict'),
+        'actions_file_duplicate_ids': len(
+            actions_file.get('duplicate_ids', [])),
+        'actions_file_dangling_refs': len(
+            actions_file.get('dangling_refs', [])),
+        'actions_file_missing_paths': len(
+            actions_file.get('missing_paths', [])),
         'drifted': bool(out['missing_references'] or out['unregistered_probes']
                         or overstated or exit_mismatch
                         or out['current_claim_mismatches']
                         or probes_without_test or sheet_bad or layers_bad
-                        or action_bad or metrics_bad),
+                        or action_bad or metrics_bad or actions_bad),
     }
     return out
 
@@ -1352,6 +1452,20 @@ def render(data):
     for b in metrics.get('prohibitions_structure_broken') or []:
         lines.append(f"    ✗ §8 第 {b['row']} 行有 **{b['cols']} 列**"
                      f"（表头 {b['expected']} 列）")
+    af = data.get('actions_file') or {}
+    lines.append(f"  USER-ACTIONS 清单自身: **{af.get('verdict')}** —— "
+                 f"{af.get('detail')}")
+    for num in af.get('duplicate_ids') or []:
+        lines.append(f"    ✗ **#{num}** 这个编号**出现了不止一次**"
+                     f"（用户勾掉一条、另一条还挂着 ⇒ 那件事清不掉）")
+    for d in af.get('dangling_refs') or []:
+        lines.append(f"    ✗ **#{d['item']}** 里引用的 **#{d['ref']}** "
+                     f"在清单里**不存在**")
+    for p in af.get('missing_paths') or []:
+        lines.append(f"    ✗ **#{p['item']}** 引用的 `{p['path']}` "
+                     f"**不存在**（本仓路径）")
+    for num in af.get('empty_items') or []:
+        lines.append(f"    ✗ **#{num}** 编号之后**没有内容**")
     if metrics.get('declared_only_rows'):
         lines.append(f"    · 报告（**不判红**）：§7 有 "
                      f"{len(metrics.get('declared_only_rows'))} 行声明无即时锚点"
@@ -1387,7 +1501,8 @@ def main(argv=None):
               f"说多了 {s['count_claims_overstated']} 条 / "
               f"行动页漏 {s['action_page_missing']} 条 · "
               f"幽灵编号 {s['action_page_ghost']} 个 · "
-              f"§7/§8 结构或出处 {s['metrics_page_verdict']} —— "
+              f"§7/§8 结构或出处 {s['metrics_page_verdict']} · "
+              f"USER-ACTIONS 清单自身 {s['actions_file_verdict']} —— "
               f"文档与实物已经对不上了", file=sys.stderr)
         return 2
     return 0

@@ -207,34 +207,6 @@
   > **118 项合同测试、变异 57/57 抓住、已接 CI**）。
   > **在你点头前不会写 SSOT、不会动 crontab。**
 
-- [ ] **18. 卡片系统恢复成「活的燃料」：回灌 SSOT ＋ 补两侧调度 ＋ 修不清陈旧**（2026-10-23 实测发现，是 A3 主环「周回顾」的**第 4 个前置**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.10）
-  > **实测结论 `[已验证]`**：`~/Documents/@驾驶舱/CARDS/` 有 **408** 张卡片 md，
-  > 最新 mtime 停在 **2026-09-17**（停更 **35 天**）；而每张卡头都自报
-  > 「SSOT 在 `data/cards/cards.db`」—— 那个库**只有 2 行** ⇒ **392 张孤儿记录**
-  > （SSOT 里已经没有它们了）。**产出链上有三处断点**：
-  > ① **创建侧无调度** —— 唯一还在写库的 `projects/ecos/src/ecos/ssot/tools/mof-enforce.py:253`
-  > 无 cron 也无 launchd；② **发布侧无调度** —— `cards generate` / `cards daemon` 同样 0 条；
-  > ③ **发布侧不清陈旧** —— `cmd_generate` **只写不删** → 孤儿 md 永远留盘。
-  > 外加：**卡片审计从未审计过任何东西** —— `omo_audit_cards.py:22-26` 的 3 个候选路径
-  > **全不存在**（真库由 `omo_cards.py:23` 的 `parents[4]` 推导）。
-  >
-  > **需要你点头的四件事（按顺序，前两件有写操作）**：
-  > 1. **回灌 SSOT** —— `omo_cards_migrate.py` 的 `cmd_migrate` 把 392 张孤儿导回库
-  >    （**写 SSOT**；需先确认与现有 2 行 `DEBT-ENFORCE-*` 的冲突处理）。
-  >    ⚠ **2026-10-23 再订正（§5.23）**：这件事**不只是「让燃料变新」，是「让裁决通道通」** ——
-  >    实测**周回顾选出来的 10 张卡，裁决写方一张也看不到**（读 md 视图 vs 写 SQLite SSOT，
-  >    **交集 = 0**），而 `omo_cards update` 查不到 id 就 `Card not found` ⇒ 返回 1
-  >    ⇒ **裁决这一步现在必然失败**。**不回灌，「走一次真实裁决」连第一步都迈不出去**
-  >    （哪怕裁决人、回执、署名全都齐了）。
-  > 2. **补发布侧调度** —— 一条 cron 定期跑 `cards generate`（**写 md 视图**）。
-  > 3. **补创建侧调度** —— 让 `mof-enforce` 之类定期造卡（**写库**）。
-  > 4. **修 `cmd_generate` 不删陈旧文件**的缺陷（否则孤儿会再攒一轮）——
-  >    **落在 omostation 仓**，那边当前 39 条 dirty、落后 origin/main 114 commit → 需先协调。
-  >
-  > **Agent 可立刻做、零授权**：只读盘点已做完（`scripts/card_records_probe.py`，
-  > **118 项合同测试、变异 57/57 抓住、已接 CI**）。
-  > **在你点头前不会写 SSOT、不会动 crontab。**
-
   >
   > **⚠ 2026-10-23 实测「点头之后会发生什么」（§5.34，探针只读推导，**未执行回灌**）**：
   >
@@ -556,56 +528,6 @@
   > **Agent 可立刻做、零授权**：这条读数已做成**可复跑**（探针 `--mode recall` 段，
   > 合同测试 **62 项**、变异 **25/25 全被抓住** —— 这个探针此前**没有**变异验证，本轮补上）。
   > **在你点头前，Agent 不改 omostation 仓、不开开关、不装包。**
-
-- [ ] **27. 「一次真实裁决」的机制早就齐了，只是**从来没被走过一次**；而台账里那 2 条 `Outcome.Human.v1` **一条都不是人做的**（2026-10-23 实测发现，**这是 #24 第 2 件事的确切落点**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.21）；**2026-10-23 再订正（§5.25）：「合格 episode」的真正判据是规范链 12 段，台账里一段都没有 ⇒ 做法必须是「新建 episode + 五步」，不是「三步」**
-  > **实测结论 `[已验证]`**（只读源码 + 只读台账）：
-  > **① Evidence 那一环的产出方找到了 —— 不用造机制：**
-  > `record_evidence()`（`projects/omo/src/omo/personal_episode.py:751`）的
-  > **唯一生产调用方**是 `cockpit/src/cockpit/web/api_workflow_mesh_operations.py:1140`
-  > （`POST /api/workflow-mesh/personal-episode/execute`），背后是**六个 CLI 子命令**：
-  > `cockpit workflow mesh personal setup / ingest / **confirm** / **draft** / **feedback** / status`。
-  > ⇒ **走一次 `confirm` → `draft` → `feedback --verdict accept` 就能产出三环齐备的 episode。**
-  > **但 `record_evidence()` 的实际调用次数是 0**（台账里连 `Evidence.LocalDraft` 都是 0）。
-  >
-  > **② 更严重的事：台账里那 2 条 `Outcome.Human.v1` 一条都不是人做的。**
-  >
-  > | episode | Decision→Outcome 间隔 | 载荷 | 判定 |
-  > |---|---|---|---|
-  > | `episode_d3f0b2f6…` | **1.62 毫秒** | `verdict: accept`、`review_duration_seconds: **45.0**`；Decision 的 `why_now` 明写「**测试**北极星 v2 因果事件流」 | **不是人做的** |
-  > | `episode-9cfa3ec3…` | **1.15 毫秒** | `source: **scene-outcome-bridge**`、`verdict` **硬编码** `accept`、`review_duration_seconds: null` | **不是人做的** |
-  >
-  > ⚠ **「复核 45 秒」与「间隔 1.62 毫秒」自相矛盾** —— 那 45.0 是**填进去的**。
-  > ⇒ **只要在台账里数一下 `event_type = 'Outcome.Human.v1'`，就会得到「本人裁决 2 次」这个
-  > **错误结论**，并据此以为环 I 已经启动** —— **这比「0 次」更危险：它看起来像进展。**
-  >
-  > **需要你点头 / 动手的四件事**：
-  > 1. **走一次真实裁决链**（**这一步只能你本人做** —— 裁决必须是真人，Agent 不能代劳）。
-  >    ⚠ **2026-10-23 订正（原写法「走三步」是错的）** —— 详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` **§5.25**：
-  >    ① **必须** `setup` → `ingest` → `confirm` → `draft` → `feedback` **五步**
-  >       （CLI：`cockpit workflow mesh personal setup / ingest / confirm / draft / feedback`），
-  >       **不是三步** —— `ingest` 不走，第 4 段 `DecisionProposed.v1` 就不存在，
-  >       `confirm()` 里的 `decision_row` 为 `None` ⇒ **第 5 段 `HumanAdjudication.v1` 根本不写**。
-  >    ② **必须新建 episode**，不能复用台账里那 3 个旧的 ——
-  >       `_ensure_canonical_mandate()` 要求 **授权的 sequence > 裁决的 sequence**，
-  >       而旧 episode 的 `Mandate.Granted.v1` 停在 **seq 15** ⇒ **第 6 段永远补不上** ⇒ 那个 episode 永久不合格。
-  >    ③ **走完要核对规范链读数**，不能只看「裁决段从 0 变 1」：
-  >       `scripts/goal_vision_probe.py` 的 **`canonical_chain` 段**应从 `CANONICAL_CHAIN_EMPTY`
-  >       变成 **`HAS_QUALIFYING_EPISODE`**，且该 episode **12 段逐段计数全部非 0**。
-  >       （⚠ 顺序/因果的细校验在 omo 环境，探针只读 SQLite 验不了。）
-  >    前置：cockpit 要在跑 ＋ omostation 仓要能执行（`~/Workspace` 仍 **39 条 dirty ＋ 落后 114 commit**）。
-  >    ✅ **机制是齐的**：`projects/cockpit/src/cockpit/tests/test_api_personal_episode.py` 的 golden flow
-  >    **已经逐字断言过** 12 段顺序相等 ＋ `causation_id` 逐段串联 ＋ `verify_chain().ok`。
-  > 2. **自动桥 `scene-outcome-bridge` 硬编码 `verdict: accept` 要不要改** ——
-  >    它把机器 closeout 写成 `Outcome.Human.v1`，**这是命名层的错误**，会持续污染台账
-  >    （要么换一个事件类型，要么在载荷里显式标 `actor=machine`）。**落 omostation 仓，需窗口。**
-  > 3. **「真实裁决通过判据」要不要升级成门禁** —— 本轮**故意没加**（遵守 §4.9「不再加门禁」），
-  >    只报告不拦；要拦需要新的退出码 ⇒ **要你点头**。
-  > 4. **#24 第 2 件事的口径订正** —— 从「造 Evidence 机制」改成「**走一次那五个子命令**」，
-  >    成本从「造机制」降到「跑一次」。**这一条已经落进 #24，不需要额外决定，只是同步。**
-  >
-  > **Agent 可立刻做、零授权**：这条读数已做成**可复跑**（探针 `adjudication` 段 ＋ **新增 `canonical_chain` 段**，
-  > 合同测试 **116 项**、变异 **57/57 全被抓住**）。
-  > **在你点头前，Agent 不代你裁决、不改 omostation 仓。**
 
 - [ ] **27. 「一次真实裁决」的机制早就齐了，只是**从来没被走过一次**；而台账里那 2 条 `Outcome.Human.v1` **一条都不是人做的**（2026-10-23 实测发现，**这是 #24 第 2 件事的确切落点**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.21）；**2026-10-23 再订正（§5.25）：「合格 episode」的真正判据是规范链 12 段，台账里一段都没有 ⇒ 做法必须是「新建 episode + 五步」，不是「三步」**
   > **实测结论 `[已验证]`**（只读源码 + 只读台账）：
