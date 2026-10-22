@@ -1045,3 +1045,55 @@ local 证据 7 → 131 —— mini 上真实数量）与 `reports/CATALOG.md`（
   或依赖 clamshell（外接显示器+电源+键鼠，当前检测到外接显示器与无线键盘，但属物理条件非配置）。
   不迁 PVE 的理由：PVE 无 GUI，迁过去会失去唯一通知通道（osascript 弹窗），且需把 SSH 私钥落到 PVE。
 - **P2-b 阈值 `[用户陈述]`**：维持经验值 bot/vm 93、host 98（dry_run=true 下选错风险低）。
+## 2026-10-22 19:40 · 双机仓库同步 + 分支合并 + 复盘（mini 与 MBP）
+
+**执行者**：基础设施 Agent（mini 本机）｜**授权**：用户当次明确指示「更新当前项目 + mbp 同项目也更新 + 有分支做合并处理 + 都弄到最新」
+**范围**：仓库与分支治理；**未触碰任何节点配置、未执行任何部署/切换类脚本、未触碰权威 `~/Workspace`**
+
+### 实际执行与回执 `[已验证]`
+
+| 侧 | 动作 | 回执 |
+|---|---|---|
+| mini | 勘查起点 | `main` = `496a6fc` = origin/main；工作区干净（仅未跟踪 `.serena/`）；远端 4 个非 main 分支 |
+| mini | 建独立 worktree | `~/Project/work-agent-wt/sync-egress-20261022`（与主工作目录物理隔离，原因见下方并发事故） |
+| mini | 合入 egress 分支 | `623d9e0` 是 origin/main 的后代 → 干净快进，+1492 行；提交 `2fb8d74`（补 `.gitignore` 忽略 `.serena/`） |
+| mini | 本地检查 | `project_check` → `PROJECT_CHECK_PASSED: 61 candidate tasks, DAG, sources, documents, shell syntax`；5 套件 OK；新增文件凭据扫描无命中 |
+| mini | PR + CI + 合入 | [PR #21](https://github.com/starlink-awaken/work-agent/pull/21)，CI `project-check pass 14s` → squash 合入 `ffe25cf`（19:19 CST） |
+| mini | 分支清理 | 删除 `feat/v34-merge-20261022`(`4f98f6e`)、`feat/sync-local-main-20261022`(`5691125`)、`fix/egress-second-layer-uos-20261022`(`623d9e0`)、`chore/sync-egress-20261022`(`2fb8d74`)；**保留** `prep/omo-studio-20261019`(`a991efa`) |
+| MBP | 勘查起点 | `fix/memory-secret-scan-surfaces` @ `d3c289f`；`main` 落后 8；**9 改 + 4 新文件未提交**（+932 行）；另有 egress worktree |
+| MBP | 提交并推送（用户授权） | `ffb77b2 feat(ops-engine): 温度监控接入引擎并加物理过温安全闸与节点掉线告警`；提交前 `test_thermal_guard` OK、`test_node_alerts` OK、4 既有套件 OK、`project_check` 全绿、凭据扫描无命中 |
+| MBP | 基线并入最新 main | `git merge origin/main` → 3 处冲突（`.omo/STATE.md`、`tasks/PROGRESS.md`、`.github/workflows/project-check.yml`）→ `9b3addd`；**两次 push CI 全绿**（14s / 19s） |
+| MBP | 清理 + 同步 | 删除已合入 main 的 egress worktree 与本地分支；`main` 快进到 `ffe25cf` = origin/main；`project_check` 全绿；工作区干净 |
+
+### 分支处置依据（合入前逐个核实，非按名字判断）
+
+| 分支 | 处置 | 依据 |
+|---|---|---|
+| `fix/egress-second-layer-uos-20261022` | **合入 main**（PR #21） | `git merge-base --is-ancestor` → origin/main 的后代；净增 +1492 行真实内容 |
+| `feat/v34-merge-20261022` | 删除（已覆盖） | 内容已由 main 的 #14 squash 合入；净差异为纯删除 |
+| `feat/sync-local-main-20261022` | 删除（已覆盖） | `git cherry` → `-`（patch-id 已在 main）；净差异仅一处换行符 |
+| `prep/omo-studio-20261019` | **保留** | 2026-10-21 治理记录：main 上游历史 SHA 可达性 + CI 覆盖 `prep/**` |
+
+> 删除的是远端分支引用，不是历史；已合入内容都在 main，`623d9e0` 等 SHA 仍可经 PR #21 的 `refs/pull/21/head` 取回。
+
+### 并发会话事故（本日最重要发现）`[已验证]`
+
+19:11–19:14 **另一条会话**在同一工作目录 `/Users/xiamingxing/Project/work-agent` 改
+`lib/scene_card_document.py` / `tests/test_scene_card_document.py`；我的一次 `git checkout -b`
+把它的分支顶掉，导致其 19:14:51 的提交 `fe623f6` 落到**我的**分支上。
+
+- **发现方式**：合并报 `not something we can merge` 并列出两个 M 文件，而几分钟前 `git status` 干净 → 查 `git reflog` 见我没建过的 `fix/scene-card-stream-parse` 与一条 19:14:51 commit。
+- **处置**（一条命令内完成，压缩竞态窗口）：`git branch -f fix/scene-card-stream-parse fe623f6` 归位提交 → `git checkout fix/scene-card-stream-parse` 归还 HEAD → 复位我方分支 → **我方后续全程改用独立 worktree**。
+- **结果**：其提交 `fe623f6` 完好，后独立成 [PR #20](https://github.com/starlink-awaken/work-agent/pull/20) 合入 main（`198815d`）；与本轮 PR #21 无重叠。**零工作丢失**。
+- **教训（转成硬约束）**：checkout 是全局副作用；实施一律独立 worktree；分支名带日期+用途且创建前查重；观察到非自己产生的改动立即停手排查。
+
+### 其他发现
+
+- **测试套件对 Python 版本敏感（未修）**：`tests/test_studio_native_benchmark.py` 在系统 python3（3.9.6）下 3 failures + 3 errors，CI 的 Python 3.13 全绿。**在 mini 的 main（无合并参与）同条件复现报错完全相同** → 版本差异，**非本轮合并引入的回归**。建议加 `skipIf(<3.11)` 或在 `AGENTS.md` 写明最低版本。
+- **`reports/PROJECT-STATUS-20261021-1600.md` 含已作废口令**：该口令 2026-10-20 已全量轮换作废，且同值本就在历史提交 `561cac9` 中可检出；与既有「私仓 + 不改写历史」决策一致，保留原文，本轮未新增暴露面。
+
+### 本轮未做（不声称完成）
+
+未执行任何部署/切换类脚本；未改 PVE 防火墙 / MBP NAT / LaunchAgent / 引擎运行参数；未触碰权威 `~/Workspace`、未启动 Broker claim；未发通知；未改写 git 历史；**MBP 那条分支只提交推送、未合入 main**。
+
+复盘与下一步计划全文：[`docs/2026-10-22-SYNC-RETROSPECTIVE.md`](../docs/2026-10-22-SYNC-RETROSPECTIVE.md)（P0 六项需用户动作 / P1 七项本仓可自主推进 / P2 观察项）。
