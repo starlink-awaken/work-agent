@@ -500,6 +500,63 @@
   > 合同测试 **105 项**、变异 **39/39 全被抓住**）。
   > **在你点头前，Agent 不代你裁决、不改 omostation 仓。**
 
+- [ ] **28. 「真在跑的 agent cell」= 0；读数里那个 1 是**冒烟产的**，而写方目录里还躺着**单元测试写进去的数据**（2026-10-23 实测发现，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.22）
+  > **实测结论 `[已验证]`**（只读源码 ＋ 只读状态目录）：
+  >
+  > **① 真 0，而且「读不到」与「真 0」必须严格分开：**
+  > 写方（由 `projects/omo/src/omo/resident/cell_state.py:12` 的
+  > `ROOT = Path(__file__).resolve().parents[3]` **推导**，不写死）是
+  > `projects/omo/.omo/state/agent-cell/cell_states.json` ——
+  > **文件存在、内容 `{}`（2 字节）⇒ 真 0**（不是未知）。
+  > ⚠ 若文件**不存在**才是「读不到」；两者混起来就会造出一个假 0。
+  >
+  > **② 读方那个 1 是冒烟测试产的 —— W1 验收线的两条都不成立：**
+  >
+  > | 读数 | 采集器读到的 | 真相 |
+  > |---|---|---|
+  > | `agent_cells` | 1 个 cell `cell-0ae88a78b6bc` | `context.intent.schema = "agent-cell-smoke-intent/v1"`；同目录 receipt 写着 **`value_claim: "NOT_PROVEN"`**、`smoke_id: smoke-20261022T155431Z-…`；文件 mtime 与 receipt 的 `finished_at` **逐秒吻合** |
+  > | `persistent_roles` | 2 条 | `role:agent-cell-semantic-planner` / `-executor` —— 是 `bin/ssot/agent-cell-semantic-smoke.py:27-28` 的**硬编码常量** |
+  >
+  > ⇒ **`agent_cells.active ≥ 1` 与 `persistent_roles.total ≥ 1` 在当前状态下都不成立。**
+  >
+  > **③ 更扎眼的一条：单元测试把数据写进了生产状态目录。**
+  > `projects/omo/tests/test_age_v2_memory_network.py` 里的 `MemoryNetwork()` **不带路径参数**
+  > ⇒ 默认目录 `ROOT=parents[3]` 正好是**写方那个目录**
+  > （`cell_memory_network.py:19-22`）。逐字比对：`published.jsonl` 的 8 条记录内容
+  > （`"Architecture decision: use microservices"` / `"Use Python for backend"` /
+  > `"Database optimization completed"` / `"Use React for frontend"`）
+  > **在整个工作区里只出现在两个地方**：那个测试文件，和这个生产状态目录。
+  > ⇒ **写方目录里的任何内容都不能默认当成生产事实。**
+  >
+  > **④ 「为什么是 0」的成因也要说准**：生产写方路径**存在**
+  > （`cell_pool.py:398` → `state_manager.save_state`，`enable_persistence` 默认 True），
+  > 但**没有任何在跑的生产进程持有 CellPool** —— 本机唯一在跑的
+  > `bin/ssot/resident-orchestrator-daemon.py`（pid 1435，自 10-18 起）里
+  > **零个** `CellPool` / `cell_handler` / `cell_state` 引用。
+  > ⇒ **真 0 是真的，但成因是「生产上没有活的写方路径」，不是「跑过又清零」。**
+  >
+  > **需要你点头 / 动手的五件事**：
+  > 1. **状态目录收敛** —— 运行时写 `projects/omo/.omo/state/agent-cell`，
+  >    采集器读 `~/Workspace/.omo/state/agent-cell` ⇒ **分叉**，
+  >    运行时的真实 cell 永远到不了读数。**落 omostation 仓，需窗口。**
+  > 2. **冒烟脚本不要写进采集器读的目录** ——
+  >    `bin/ssot/agent-cell-pool-live-smoke.py:22` 的 `DEFAULT_STATE_FILE`
+  >    正好指向那个目录 ⇒ 冒烟产物**直接污染读数**（本轮那个 1 就是它）。
+  >    建议：冒烟默认写临时目录，读数目录只留给生产。**落 omostation 仓，需窗口。**
+  > 3. **单元测试不得写生产状态目录** —— `MemoryNetwork()` / `CellStateManager()`
+  >    的默认路径要改成**必须显式注入**（或测试里统一指向临时目录）。
+  >    **落 omostation 仓，需窗口。**
+  > 4. **B4「第 0 号 agent cell」缺一条真实的生产 cell 生命周期** ——
+  >    要不要在 daemon（或某条真实业务链）里接一条真 cell？
+  >    这是 B4 的前置，**落 omostation 仓，需窗口**。
+  > 5. **「真在跑的 agent cell = 0」要不要升级成硬门禁** —— 本轮**故意没加**
+  >    （遵守 §4.9「不再加门禁」），只报告不拦；要拦需要新的退出码 ⇒ **要你点头**。
+  >
+  > **Agent 可立刻做、零授权**：这条读数已做成**可复跑**
+  > （`python3 scripts/agent_cell_probe.py --mode liveness`，
+  > 合同测试 **56 项**、变异 **36/36 全被抓住**）。
+  > **在你点头前，Agent 不改 omostation 仓、不动状态目录。**
+
 ## 🟢 家庭侧盘点（2026-10-20 已由 Agent 只读完成，见 `reports/HOME-INVENTORY-20261020.md`）
 
 - [x] **5. M4 mini** → ✅ **M4 Pro / 24GB / macOS 27.0**，**已在运行** magpie + cockpit-mcp + aetherforge 网关 + ollama(4 模型) + omlx-embed。**不是空机器**（原记录「未盘点未部署」有误）。⚠️ swap 已用 6.8G/8G

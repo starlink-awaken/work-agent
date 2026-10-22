@@ -21,10 +21,14 @@ W1 的验收线写着 `persistent_roles.total ≥ 1`、`agent_cells.active ≥ 1
 而机制本身是好的：两个 verifier（`bin/ssot/agent-cell-*.py`）都存在，
 在临时目录里能跑通完整生命周期并产出 `roles.jsonl` / receipt / cell state。
 
-**这个探针只回答两个问题**：
+**这个探针只回答三个问题**：
   ① W1 验收线要用的那几条读数，现在是「真的 0」还是「读不到」，读数本身新鲜不新鲜；
   ② verifier 的产物有没有真的落盘（落了多少 cell / role / receipt）——
-     这一条**不必等采集器刷新**就能给出真值。
+     这一条**不必等采集器刷新**就能给出真值；
+  ③ **「真在跑的 agent cell」到底是几个** —— 这一条**不能**看采集器读数：
+     采集器读的是**另一个目录**（状态目录分叉），而且**冒烟脚本把产物直接写进
+     那个目录** ⇒ 读数里那个 cell 是**冒烟测试**产的。
+     权威口径 = **写方**（由源码推导）的 `cell_states.json` ＋ **剔掉冒烟**。
 
 **只读**：不调用任何 verifier（它们会写状态）、不跑采集器（它会写产物）、
 不写任何文件、不改任何配置。
@@ -32,11 +36,13 @@ W1 的验收线写着 `persistent_roles.total ≥ 1`、`agent_cells.active ≥ 1
 用法：
     python3 scripts/agent_cell_probe.py --mode all
     python3 scripts/agent_cell_probe.py --mode readings --json
+    python3 scripts/agent_cell_probe.py --mode liveness        # 「真在跑的 cell」
     python3 scripts/agent_cell_probe.py --fail-on-unreadable   # CI 用
     python3 scripts/agent_cell_probe.py --fail-on-stale        # CI 用
 
 退出码：0 = 正常；1 = 用法或输入错误；2 = `--fail-on-stale` 且读数过期；
-3 = `--fail-on-unreadable` 且存在「被当成 0 的读不到」。
+3 = `--fail-on-unreadable` 且存在「被当成 0 的读不到」；
+5 = `--fail-on-path-divergence` 且运行时写方目录 ≠ 采集器读方目录。
 """
 from __future__ import annotations
 
@@ -332,61 +338,347 @@ def collect_wiring(workspace):
     }
 
 
+# ── 「真在跑的 agent cell」的权威口径 ─────────────────────────────
+#
+# ⚠ **不能拿采集器读数当这个答案**：
+#   · 采集器 fail-closed（工作区脏 / 落后 origin/main）⇒ 读数停更；
+#   · 采集器读的是**另一个目录**（状态目录分叉），
+#     而**冒烟脚本把产物直接写进那个目录**
+#     （`bin/ssot/agent-cell-pool-live-smoke.py` 的 `DEFAULT_STATE_FILE`）
+#     ⇒ 读数里那个 cell 是**冒烟测试**产的，**不是运行时产的**。
+#
+# 判据：**写方**（运行时真正写的那个目录，由源码推导）的 `cell_states.json`，
+# 并把**冒烟 cell**剔掉。
+#   · 写方文件**不存在**   ⇒ **不可判**（读不到 ≠ 0）
+#   · 写方文件**解析不了** ⇒ **不可判**
+#   · 写方文件**存在且是空对象** ⇒ **真 0**（运行时确实没写过任何 cell）
+#   · 写方有 N 个、剔掉冒烟后剩 M 个 ⇒ **真 M**
+#
+# ⚠ 「空对象」与「文件不存在」必须分开 —— 这是本轮唯一的新增判据。
+#   2026-10-22 实测：写方文件 2 字节 `{}`（存在）⇒ **真 0**；
+#   读方文件 2535 字节、1 个 cell，但 schema 全带 `agent-cell-smoke-*`
+#   ⇒ 那个 1 是**冒烟产的**，读数看上去有东西，**实际是 0**。
+
+SMOKE_MARKER = "smoke"
+# 冒烟脚本 `bin/ssot/agent-cell-semantic-smoke.py` 硬编码了两个角色名
+# （PLANNER / EXECUTOR 常量）—— 读方 roles.jsonl 里命中它们的行是冒烟产的。
+# ⚠ 这是**命名启发式**，不是铁证：因此角色列表也原样输出，让人能自己判。
+SMOKE_ROLE_MARKERS = ("smoke", "agent-cell-semantic")
+
+VERDICT_ACTIVE = "RUNTIME_ACTIVE"      # 写方有非冒烟 cell
+VERDICT_ZERO = "RUNTIME_ZERO"          # 写方存在且为空对象 ⇒ 真 0
+VERDICT_UNRESOLVABLE = "UNRESOLVABLE"  # 读不到 ⇒ 不可判（≠ 0）
+
+
+def _cell_self_signals(cell):
+    """cell **自证**是不是冒烟 —— 写在 cell 体内的 schema 名最可靠。
+
+    实测：`context.intent.schema = "agent-cell-smoke-intent/v1"`。
+    """
+    signals = []
+    if not isinstance(cell, dict):
+        return signals
+    ctx = cell.get("context")
+    ctx = ctx if isinstance(ctx, dict) else {}
+    for section in ("intent", "plan", "result"):
+        part = ctx.get(section)
+        part = part if isinstance(part, dict) else {}
+        schema = part.get("schema")
+        if schema:
+            signals.append(str(schema))
+    for key in ("cell_id", "episode_id"):
+        if cell.get(key):
+            signals.append(str(cell[key]))
+    return signals
+
+
+def _is_smoke_cell(cell):
+    """这个 cell 是不是**冒烟测试**产的。"""
+    return any(SMOKE_MARKER in s.lower() for s in _cell_self_signals(cell))
+
+
+def _is_smoke_role(role):
+    """这个 persistent role 是不是冒烟脚本造的（**命名启发式**）。"""
+    if not isinstance(role, dict):
+        return False
+    rid = str(role.get("role_id") or "")
+    return any(m in rid.lower() for m in SMOKE_ROLE_MARKERS)
+
+
+def _load_cells(path):
+    """读 `cell_states.json` ⇒ `(状态, cell 列表, 非 cell 项数)`。
+
+    状态：`ABSENT`（文件不存在）／`UNREADABLE`（有文件但不是合法 cell_states）／`READ`。
+    ⚠ **文件不存在与空对象是两件事**：前者「读不到」，后者「真 0」。
+    """
+    if not path or not os.path.isfile(path):
+        return "ABSENT", [], 0
+    raw = _read_text(path)
+    if raw is None:
+        return "UNREADABLE", [], 0
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        return "UNREADABLE", [], 0
+    if not isinstance(parsed, dict):
+        # 不是 `{cell_id: {...}}` 结构 ⇒ 读不懂，不能当 0
+        return "UNREADABLE", [], 0
+    cells = []
+    others = 0
+    for key, value in parsed.items():
+        if isinstance(value, dict) and ("cell_id" in value or "state" in value):
+            cell = dict(value)
+            if not cell.get("cell_id"):
+                cell["cell_id"] = key
+            cells.append(cell)
+        else:
+            others += 1
+    return "READ", cells, others
+
+
+def _load_roles(path):
+    """读 `semantic/roles.jsonl` ⇒ `(状态, 角色列表, 坏行数)`。"""
+    if not path or not os.path.isfile(path):
+        return "ABSENT", [], 0
+    raw = _read_text(path)
+    if raw is None:
+        return "UNREADABLE", [], 0
+    roles = []
+    malformed = 0
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            malformed += 1
+            continue
+        if isinstance(rec, dict):
+            roles.append(rec)
+        else:
+            malformed += 1
+    return "READ", roles, malformed
+
+
+def _published_cell_ids(published_path):
+    """写方 `memory-network/published.jsonl` 里提到的 cell_id。"""
+    ids = []
+    raw = _read_text(published_path)
+    if not raw:
+        return ids
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        cid = rec.get("cell_id") if isinstance(rec, dict) else None
+        if cid and cid not in ids:
+            ids.append(str(cid))
+    return ids
+
+
+def collect_liveness(workspace, runtime_state_dir=None):
+    """**真在跑的 agent cell**（权威口径：写方 ＋ 剔掉冒烟）。
+
+    ⚠ 判据只看**写方**（运行时真正写的目录，由源码推导）。
+    读方（采集器读的目录）只作对照 —— 它的内容**可能全是冒烟产物**。
+    """
+    reader = os.path.join(workspace, READER_RELPATH)
+    source = "CALLER"
+    if runtime_state_dir is None:
+        source = "DERIVED"
+        runtime_state_dir = derive_runtime_state_dir(workspace).get(
+            "runtime_state_dir")
+
+    out = {
+        "runtime_state_dir": runtime_state_dir,
+        "runtime_state_dir_source": source,
+        "runtime_states_path": (os.path.join(runtime_state_dir, "cell_states.json")
+                                if runtime_state_dir else None),
+        "runtime_state": None,
+        "runtime_cells_total": None,
+        "runtime_cells_non_smoke": None,
+        "runtime_smoke_cells": None,
+        "runtime_non_cell_entries": None,
+        "active_cell_ids": [],
+        "reader_states_path": os.path.join(reader, "cell_states.json"),
+        "reader_state": None,
+        "reader_cells_total": None,
+        "reader_cells_non_smoke": None,
+        "reader_smoke_cells": None,
+        "smoke_cell_ids": [],
+        "reader_roles_path": os.path.join(reader, "semantic", "roles.jsonl"),
+        "reader_roles_state": None,
+        "reader_roles_total": None,
+        "reader_smoke_roles": None,
+        "reader_role_ids": [],
+        "reader_roles_malformed": None,
+        "published_cell_ids": [],
+        "published_cells_not_in_states": [],
+        "verdict": VERDICT_UNRESOLVABLE,
+        "detail": "",
+    }
+
+    if not runtime_state_dir:
+        out["detail"] = ("推导不出运行时写方目录（源码缺失）⇒ **不可判**"
+                         "（不能拿读方的数字当运行时的事实）")
+        return out
+
+    r_state, r_cells, r_others = _load_cells(out["runtime_states_path"])
+    d_state, d_cells, _d_others = _load_cells(out["reader_states_path"])
+    ro_state, ro_roles, ro_bad = _load_roles(out["reader_roles_path"])
+    out["runtime_state"] = r_state
+    out["reader_state"] = d_state
+    out["reader_roles_state"] = ro_state
+
+    if r_state == "READ":
+        r_smoke = [c for c in r_cells if _is_smoke_cell(c)]
+        r_live = [c for c in r_cells if not _is_smoke_cell(c)]
+        out["runtime_cells_total"] = len(r_cells)
+        out["runtime_cells_non_smoke"] = len(r_live)
+        out["runtime_smoke_cells"] = len(r_smoke)
+        out["runtime_non_cell_entries"] = r_others
+        out["active_cell_ids"] = sorted(str(c.get("cell_id")) for c in r_live)
+    if d_state == "READ":
+        d_smoke = [c for c in d_cells if _is_smoke_cell(c)]
+        d_live = [c for c in d_cells if not _is_smoke_cell(c)]
+        out["reader_cells_total"] = len(d_cells)
+        out["reader_cells_non_smoke"] = len(d_live)
+        out["reader_smoke_cells"] = len(d_smoke)
+        out["smoke_cell_ids"] = sorted(str(c.get("cell_id")) for c in d_smoke)
+    if ro_state == "READ":
+        out["reader_roles_total"] = len(ro_roles)
+        out["reader_smoke_roles"] = sum(1 for r in ro_roles if _is_smoke_role(r))
+        out["reader_role_ids"] = sorted(
+            str(r.get("role_id")) for r in ro_roles if r.get("role_id"))
+        out["reader_roles_malformed"] = ro_bad
+
+    published = _published_cell_ids(
+        os.path.join(runtime_state_dir, "memory-network", "published.jsonl"))
+    out["published_cell_ids"] = published
+    known = set(out["active_cell_ids"])
+    out["published_cells_not_in_states"] = sorted(
+        cid for cid in published if cid not in known)
+
+    if r_state == "ABSENT":
+        out["verdict"] = VERDICT_UNRESOLVABLE
+        out["detail"] = ("写方 `cell_states.json` 不存在 ⇒ **不可判**"
+                         "（读不到 ≠ 0）")
+    elif r_state == "UNREADABLE":
+        out["verdict"] = VERDICT_UNRESOLVABLE
+        out["detail"] = "写方 `cell_states.json` 解析不了 ⇒ **不可判**"
+    else:
+        out["verdict"] = (VERDICT_ACTIVE if out["runtime_cells_non_smoke"]
+                          else VERDICT_ZERO)
+        out["detail"] = ("运行时写方 %d 个 cell，剔掉冒烟后 **%d 个**"
+                         % (out["runtime_cells_total"],
+                            out["runtime_cells_non_smoke"]))
+        if out["reader_cells_total"] and not out["reader_cells_non_smoke"]:
+            out["detail"] += ("；⚠ 采集器读的目录里有 %d 个 cell，**但全是冒烟**"
+                              " ⇒ 读数看上去有东西，**实际是 0**"
+                              % out["reader_cells_total"])
+        if out["reader_roles_total"] and out["reader_smoke_roles"] == out["reader_roles_total"]:
+            out["detail"] += ("；⚠ 读方 %d 条 persistent role **全是冒烟角色**"
+                              " ⇒ `persistent_roles.total ≥ 1` 也**不成立**"
+                              % out["reader_roles_total"])
+        if out["published_cells_not_in_states"]:
+            out["detail"] += ("；⚠ 写方旁证提到 cell %s，**主账里一个都没有**"
+                              " ⇒ 旁证与实物对不上"
+                              % ", ".join(out["published_cells_not_in_states"]))
+    return out
+
+
 def render(data):
     lines = []
-    r = data.get("readings", {})
-    w = data.get("wiring", {})
     lines.append("Agent Cell / W1 验收线读数（只读）")
-    gen = data.get("generated_at")
-    age = data.get("age_hours")
-    if gen:
-        stale = "  ⚠ 过期" if data.get("stale") else "  新鲜"
-        lines.append(f"  读数产物 generated_at = {gen}（{age} 小时前{stale}）")
-    else:
-        lines.append("  读数产物：缺失")
-    for name, v in r.items():
-        total = v.get("total")
+    if "readings" in data:
+        gen = data.get("generated_at")
+        age = data.get("age_hours")
+        if gen:
+            stale = "  ⚠ 过期" if data.get("stale") else "  新鲜"
+            lines.append(f"  读数产物 generated_at = {gen}（{age} 小时前{stale}）")
+        else:
+            lines.append("  读数产物：缺失")
+        for name, v in data["readings"].items():
+            total = v.get("total")
+            lines.append(
+                f"  · {name}: state={v.get('state')} total={total} "
+                f"active={v.get('active')} verdict={v.get('verdict')}"
+            )
+            if v.get("state") == STATE_UNREADABLE:
+                lines.append("      ↳ 这是「读不到」，不是「真的是 0」"
+                             "—— 不能拿它当验收基线")
+    w = data.get("wiring")
+    if w:
+        c = w.get("collector_gate", {})
+        lines.append("  采集器 fail-closed 守卫：")
         lines.append(
-            f"  · {name}: state={v.get('state')} total={total} "
-            f"active={v.get('active')} verdict={v.get('verdict')}"
+            f"    HEAD == origin/main ? {c.get('head_is_origin_main')}   工作区干净 ? "
+            f"{'是' if c.get('worktree_dirty') is False else ('否' if c.get('worktree_dirty') else '未知')}"
         )
-        if v.get("state") == STATE_UNREADABLE:
-            lines.append("      ↳ 这是「读不到」，不是「真的是 0」—— 不能拿它当验收基线")
-    c = w.get("collector_gate", {})
-    lines.append("  采集器 fail-closed 守卫：")
-    lines.append(
-        f"    HEAD == origin/main ? {c.get('head_is_origin_main')}   工作区干净 ? "
-        f"{'是' if c.get('worktree_dirty') is False else ('否' if c.get('worktree_dirty') else '未知')}"
-    )
-    lines.append(
-        f"    → 采集器现在会{'跑' if c.get('collector_would_run') else '拒绝刷新读数'}"
-    )
-    lines.append("  写方 / 读方路径：")
-    lines.append(f"    写方 {w.get('writer_dir')} 存在={w.get('writer_dir_exists')}"
-                 f"  cell_states 空={w.get('writer_cell_states_empty')}")
-    lines.append(f"    读方 {w.get('reader_dir')} 存在={w.get('reader_dir_exists')}"
-                 f"  roles.jsonl 存在={w.get('reader_roles_jsonl_exists')}")
-    lines.append(f"    读方产物（采集器的读数源）: cell 数={w.get('reader_cell_count')}"
-                 f"  roles 行数={w.get('reader_roles_jsonl_lines')}"
-                 f"  receipt 行数={w.get('reader_receipt_lines')}")
-    lines.append(f"    写方侧已见 cell_id: {w.get('writer_published_cell_ids')}")
-    d = w.get("runtime_state_derivation", {})
-    lines.append(f"    运行时 ROOT 推导: {d.get('root_expr')} → {d.get('runtime_root')}")
-    lines.append(f"    运行时状态目录: {d.get('runtime_state_dir')}"
-                 f"  cell_states 空={w.get('runtime_cell_states_empty')}")
-    if w.get("state_dir_divergent"):
-        lines.append(f"    ⚠ **状态目录分叉**：运行时写 {d.get('runtime_state_dir')}，"
-                     f"采集器读 {w.get('reader_dir')}")
-        lines.append("      → 运行时的真实 cell 永远到不了读数；"
-                     "读方里的 cell 只可能来自 verifier（smoke）")
-    else:
-        lines.append("    ✓ 写方与读方同一目录")
+        lines.append(
+            f"    → 采集器现在会{'跑' if c.get('collector_would_run') else '拒绝刷新读数'}"
+        )
+        lines.append("  写方 / 读方路径：")
+        lines.append(f"    写方 {w.get('writer_dir')} 存在={w.get('writer_dir_exists')}"
+                     f"  cell_states 空={w.get('writer_cell_states_empty')}")
+        lines.append(f"    读方 {w.get('reader_dir')} 存在={w.get('reader_dir_exists')}"
+                     f"  roles.jsonl 存在={w.get('reader_roles_jsonl_exists')}")
+        lines.append(f"    读方产物（采集器的读数源）: cell 数={w.get('reader_cell_count')}"
+                     f"  roles 行数={w.get('reader_roles_jsonl_lines')}"
+                     f"  receipt 行数={w.get('reader_receipt_lines')}")
+        lines.append(f"    写方侧已见 cell_id: {w.get('writer_published_cell_ids')}")
+        d = w.get("runtime_state_derivation", {})
+        lines.append(f"    运行时 ROOT 推导: {d.get('root_expr')} → {d.get('runtime_root')}")
+        lines.append(f"    运行时状态目录: {d.get('runtime_state_dir')}"
+                     f"  cell_states 空={w.get('runtime_cell_states_empty')}")
+        if w.get("state_dir_divergent"):
+            lines.append(f"    ⚠ **状态目录分叉**：运行时写 {d.get('runtime_state_dir')}，"
+                         f"采集器读 {w.get('reader_dir')}")
+            lines.append("      → 运行时的真实 cell 永远到不了读数；"
+                         "读方里的 cell 只可能来自 verifier（smoke）")
+        else:
+            lines.append("    ✓ 写方与读方同一目录")
+
+    lv = data.get("liveness")
+    if lv:
+        lines.append("  「真在跑的 agent cell」（权威口径 = 写方 ＋ 剔掉冒烟）：")
+        lines.append(f"    写方 cell_states: {lv.get('runtime_states_path')}")
+        lines.append(f"      状态={lv.get('runtime_state')}  "
+                     f"共 {lv.get('runtime_cells_total')} 个 → "
+                     f"剔冒烟后 **{lv.get('runtime_cells_non_smoke')} 个**"
+                     f"（冒烟 {lv.get('runtime_smoke_cells')} 个）")
+        lines.append(f"    读方 cell_states: {lv.get('reader_states_path')}")
+        lines.append(f"      状态={lv.get('reader_state')}  "
+                     f"共 {lv.get('reader_cells_total')} 个 → "
+                     f"剔冒烟后 {lv.get('reader_cells_non_smoke')} 个"
+                     f"（冒烟 {lv.get('reader_smoke_cells')} 个）")
+        if lv.get("reader_smoke_cell_ids"):
+            lines.append(f"      冒烟 cell: {lv.get('smoke_cell_ids')}")
+        lines.append(f"    读方 persistent roles: 共 {lv.get('reader_roles_total')} 条"
+                     f"（冒烟角色 {lv.get('reader_smoke_roles')} 条）"
+                     f"  {lv.get('reader_role_ids')}")
+        if lv.get("published_cell_ids"):
+            lines.append(f"    写方旁证 cell_id: {lv.get('published_cell_ids')}")
+        if lv.get("published_cells_not_in_states"):
+            lines.append(f"      ⚠ 这些 cell **主账里没有** → "
+                         f"{lv.get('published_cells_not_in_states')}")
+        verdict = lv.get("verdict")
+        mark = {"RUNTIME_ACTIVE": "**有活的**", "RUNTIME_ZERO": "**真 0**",
+                "UNRESOLVABLE": "**不可判**"}.get(verdict, verdict)
+        lines.append(f"    ⇒ 判定 {verdict}（{mark}）")
+        lines.append(f"      {lv.get('detail')}")
     return "\n".join(lines)
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Agent Cell / W1 验收线只读探针")
-    ap.add_argument("--mode", choices=("readings", "wiring", "all"), default="all")
+    ap.add_argument("--mode", choices=("readings", "wiring", "liveness", "all"),
+                    default="all")
     ap.add_argument("--workspace-root", default=os.path.expanduser("~/Workspace"))
     ap.add_argument("--json", action="store_true", help="只输出 JSON")
     ap.add_argument("--fail-on-stale", action="store_true",
@@ -405,8 +697,11 @@ def main(argv=None):
     data = {}
     if args.mode in ("readings", "all"):
         data.update(collect_readings(workspace))
-    if args.mode in ("wiring", "all"):
+    if args.mode in ("wiring", "liveness", "all"):
         data["wiring"] = collect_wiring(workspace)
+        # 运行时写方目录**由源码推导**（`collect_liveness` 内部自己推导）——
+        # 写死路径就是「声明与执行脱节」的成因。
+        data["liveness"] = collect_liveness(workspace)
 
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))

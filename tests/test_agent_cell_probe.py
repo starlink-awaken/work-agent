@@ -77,6 +77,56 @@ class WorkspaceFixture(unittest.TestCase):
             mn.mkdir(parents=True, exist_ok=True)
             (mn / 'subscriptions.json').write_text(json.dumps(subs), encoding='utf-8')
 
+    def write_runtime_src(self, parents_n=3):
+        """运行时写方的**源码** —— 目录是从它推导出来的，不许写死。"""
+        src = self.ws / 'projects' / 'omo' / 'src' / 'omo' / 'resident' / 'cell_state.py'
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_text(
+            'from pathlib import Path\n'
+            f'ROOT = Path(__file__).resolve().parents[{parents_n}]\n'
+            'STATE_DIR = ROOT / ".omo/state/agent-cell"\n', encoding='utf-8')
+        return src
+
+    def write_reader_state(self, cells=None, roles=None):
+        """采集器读的目录（写方 ≠ 读方，这是本轮的核心事实）。"""
+        base = self.ws / '.omo' / 'state' / 'agent-cell'
+        base.mkdir(parents=True, exist_ok=True)
+        if cells is not None:
+            (base / 'cell_states.json').write_text(json.dumps(cells), encoding='utf-8')
+        if roles is not None:
+            sem = base / 'semantic'
+            sem.mkdir(parents=True, exist_ok=True)
+            with (sem / 'roles.jsonl').open('w', encoding='utf-8') as fh:
+                for rec in roles:
+                    fh.write(json.dumps(rec) + '\n')
+
+    @staticmethod
+    def smoke_cell(cell_id='cell-0ae88a78b6bc'):
+        """实测形态的冒烟 cell：`context.intent.schema` 带 smoke 字样。"""
+        return {
+            'cell_id': cell_id,
+            'state': 'idle',
+            'episode_id': None,
+            'context': {
+                'intent': {'schema': 'agent-cell-smoke-intent/v1'},
+                'plan': {'schema': 'agent-cell-smoke-plan/v1'},
+                'result': {'schema': 'agent-cell-smoke-result/v1'},
+            },
+        }
+
+    @staticmethod
+    def live_cell(cell_id='cell-9f2b1c7d40ae'):
+        """正常 cell：schema 不含 smoke。"""
+        return {
+            'cell_id': cell_id,
+            'state': 'busy',
+            'episode_id': 'episode-real-20261022T000000Z-aaaaaa',
+            'context': {
+                'intent': {'schema': 'agent-cell-intent/v1'},
+                'plan': {'schema': 'agent-cell-plan/v1'},
+            },
+        }
+
     def snapshot_tree(self):
         """目录树快照：相对路径 → (大小, mtime_ns)。"""
         out = {}
@@ -291,6 +341,270 @@ class RuntimeStateDerivationTests(WorkspaceFixture):
         self._write_cell_state_src(parents_n=3)
         w = PROBE.collect_wiring(str(self.ws))
         self.assertTrue(w['runtime_cell_states_empty'])
+
+
+class LivenessTests(WorkspaceFixture):
+    """「真在跑的 agent cell」—— 权威口径：**写方 ＋ 剔掉冒烟**。
+
+    2026-10-22 实测踩到的坑，锁在这里：
+
+      · 采集器读的目录里有 1 个 cell，但它的 schema 全带 `agent-cell-smoke-*`
+        ⇒ 那是**冒烟测试**产的，不是运行时产的；
+      · 写方（源码推导的那个目录）的 `cell_states.json` 存在且是**空对象**
+        ⇒ 这是**真 0**，不是「读不到」。
+
+    ⚠ 「文件不存在」与「空对象」是两件事 —— 混起来就会造出一个假 0。
+    """
+
+    def test_absent_writer_state_is_unresolvable_not_zero(self):
+        """写方文件**不存在** ⇒ 读不到 ⇒ 不可判，**不是 0**。"""
+        self.write_runtime_src()
+        lv = PROBE.collect_liveness(str(self.ws))
+        self.assertEqual(lv['runtime_state'], 'ABSENT')
+        self.assertEqual(lv['verdict'], PROBE.VERDICT_UNRESOLVABLE)
+        self.assertNotEqual(lv['verdict'], PROBE.VERDICT_ZERO)
+
+    def test_empty_object_writer_state_is_genuine_zero(self):
+        """写方文件**存在且是空对象** ⇒ 真 0（与上面那条严格分开）。"""
+        self.write_runtime_src()
+        self.write_writer_state(cell_states='{}')
+        lv = PROBE.collect_liveness(str(self.ws))
+        self.assertEqual(lv['runtime_state'], 'READ')
+        self.assertEqual(lv['runtime_cells_total'], 0)
+        self.assertEqual(lv['runtime_cells_non_smoke'], 0)
+        self.assertEqual(lv['verdict'], PROBE.VERDICT_ZERO)
+
+    def test_unreadable_writer_state_is_unresolvable(self):
+        """写方文件坏掉 ⇒ 读不懂 ⇒ 不可判。"""
+        self.write_runtime_src()
+        self.write_writer_state(cell_states='{not json')
+        lv = PROBE.collect_liveness(str(self.ws))
+        self.assertEqual(lv['runtime_state'], 'UNREADABLE')
+        self.assertEqual(lv['verdict'], PROBE.VERDICT_UNRESOLVABLE)
+
+    def test_non_mapping_states_file_is_unreadable(self):
+        """写方不是 `{cell_id: {...}}` 结构 ⇒ 读不懂 ⇒ 不可判（不能当 0）。"""
+        self.write_runtime_src()
+        self.write_writer_state(cell_states='[]')
+        lv = PROBE.collect_liveness(str(self.ws))
+        self.assertEqual(lv['runtime_state'], 'UNREADABLE')
+        self.assertEqual(lv['verdict'], PROBE.VERDICT_UNRESOLVABLE)
+
+    def test_non_cell_entries_are_not_counted_as_cells(self):
+        """cell_states 里混入非 cell 的项（metadata）时不能虚增 cell 数。"""
+        self.write_runtime_src()
+        self.write_writer_state(cell_states=json.dumps({
+            '__meta__': {'note': 'x'},
+            'cell-9f2b1c7d40ae': self.live_cell(),
+        }))
+        lv = PROBE.collect_liveness(str(self.ws))
+        self.assertEqual(lv['runtime_cells_total'], 1)
+        self.assertEqual(lv['runtime_non_cell_entries'], 1)
+
+    def test_cell_id_falls_back_to_the_map_key(self):
+        """cell 体内没有 cell_id 时，用键名补 —— 否则追不到是哪一个。"""
+        self.write_runtime_src()
+        self.write_writer_state(cell_states=json.dumps(
+            {'cell-abc123': {'state': 'busy'}}))
+        lv = PROBE.collect_liveness(str(self.ws))
+        self.assertEqual(lv['active_cell_ids'], ['cell-abc123'])
+
+    def test_missing_source_cannot_be_judged(self):
+        """推不出运行时写哪儿 ⇒ 不可判；**不能**退回写死路径假装有答案。"""
+        lv = PROBE.collect_liveness(str(self.ws))
+        self.assertIsNone(lv['runtime_state_dir'])
+        self.assertEqual(lv['verdict'], PROBE.VERDICT_UNRESOLVABLE)
+        self.assertIn('推导不出', lv['detail'])
+
+    def test_smoke_cell_in_writer_is_not_counted_as_live(self):
+        """写方里就算有冒烟 cell，也**不算**在跑。"""
+        self.write_runtime_src()
+        self.write_writer_state(cell_states=json.dumps(
+            {'cell-0ae88a78b6bc': self.smoke_cell()}))
+        lv = PROBE.collect_liveness(str(self.ws))
+        self.assertEqual(lv['runtime_cells_total'], 1)
+        self.assertEqual(lv['runtime_smoke_cells'], 1)
+        self.assertEqual(lv['runtime_cells_non_smoke'], 0)
+        self.assertEqual(lv['active_cell_ids'], [])
+        self.assertEqual(lv['verdict'], PROBE.VERDICT_ZERO)
+
+    def test_detail_reports_totals_and_non_smoke_separately(self):
+        """detail 里的两个数不能互相顶替 —— 「共几个」和「几个是活的」是两回事。"""
+        self.write_runtime_src()
+        self.write_writer_state(cell_states=json.dumps({
+            'cell-0ae88a78b6bc': self.smoke_cell(),
+            'cell-9f2b1c7d40ae': self.live_cell(),
+        }))
+        lv = PROBE.collect_liveness(str(self.ws))
+        self.assertIn('2 个 cell', lv['detail'])
+        self.assertIn('**1 个**', lv['detail'])
+
+    def test_live_cell_counts_as_active(self):
+        """正常 cell ⇒ 判定 RUNTIME_ACTIVE，且 id 要能追到。"""
+        self.write_runtime_src()
+        self.write_writer_state(cell_states=json.dumps(
+            {'cell-9f2b1c7d40ae': self.live_cell()}))
+        lv = PROBE.collect_liveness(str(self.ws))
+        self.assertEqual(lv['runtime_cells_non_smoke'], 1)
+        self.assertEqual(lv['runtime_smoke_cells'], 0)
+        self.assertEqual(lv['active_cell_ids'], ['cell-9f2b1c7d40ae'])
+        self.assertEqual(lv['verdict'], PROBE.VERDICT_ACTIVE)
+
+    def test_verdict_never_comes_from_the_reader_dir(self):
+        """读方有**正常** cell、写方是空的 ⇒ 仍必须判真 0。
+
+        这是本轮最核心的一条：判据只看写方。
+        读方那个 cell 只可能来自 verifier/冒烟脚本。
+        """
+        self.write_runtime_src()
+        self.write_writer_state(cell_states='{}')
+        self.write_reader_state(cells={'cell-9f2b1c7d40ae': self.live_cell()})
+        lv = PROBE.collect_liveness(str(self.ws))
+        self.assertEqual(lv['reader_cells_non_smoke'], 1)
+        self.assertEqual(lv['runtime_cells_non_smoke'], 0)
+        self.assertEqual(lv['verdict'], PROBE.VERDICT_ZERO)
+
+    def test_reader_smoke_only_is_called_out(self):
+        """读方全是冒烟 ⇒ 必须在 detail 里喊「看着有东西，实际是 0」。"""
+        self.write_runtime_src()
+        self.write_writer_state(cell_states='{}')
+        self.write_reader_state(cells={'cell-0ae88a78b6bc': self.smoke_cell()})
+        lv = PROBE.collect_liveness(str(self.ws))
+        self.assertEqual(lv['reader_cells_total'], 1)
+        self.assertEqual(lv['reader_smoke_cells'], 1)
+        self.assertEqual(lv['reader_cells_non_smoke'], 0)
+        self.assertIn('全是冒烟', lv['detail'])
+        self.assertEqual(lv['smoke_cell_ids'], ['cell-0ae88a78b6bc'])
+
+    def test_reader_roles_all_smoke_breaks_the_acceptance_line(self):
+        """读方 persistent role 全是冒烟 ⇒ `persistent_roles.total ≥ 1` 不成立。"""
+        self.write_runtime_src()
+        self.write_writer_state(cell_states='{}')
+        self.write_reader_state(roles=[
+            {'role_id': 'role:agent-cell-semantic-planner'},
+            {'role_id': 'role:agent-cell-semantic-executor'},
+        ])
+        lv = PROBE.collect_liveness(str(self.ws))
+        self.assertEqual(lv['reader_roles_total'], 2)
+        self.assertEqual(lv['reader_smoke_roles'], 2)
+        self.assertIn('persistent_roles', lv['detail'])
+
+    def test_reader_roles_non_smoke_is_not_counted_as_smoke(self):
+        """正常角色不能被误判成冒烟角色。"""
+        self.write_runtime_src()
+        self.write_writer_state(cell_states='{}')
+        self.write_reader_state(roles=[{'role_id': 'role:planner'}])
+        lv = PROBE.collect_liveness(str(self.ws))
+        self.assertEqual(lv['reader_roles_total'], 1)
+        self.assertEqual(lv['reader_smoke_roles'], 0)
+
+    def test_malformed_role_lines_are_counted(self):
+        """坏行必须被算出来 —— 不能悄悄少算然后当成「就 1 条」。"""
+        self.write_runtime_src()
+        self.write_writer_state(cell_states='{}')
+        sem = self.ws / '.omo' / 'state' / 'agent-cell' / 'semantic'
+        sem.mkdir(parents=True)
+        (sem / 'roles.jsonl').write_text(
+            '{"role_id":"role:planner"}\nnot-json\n', encoding='utf-8')
+        lv = PROBE.collect_liveness(str(self.ws))
+        self.assertEqual(lv['reader_roles_total'], 1)
+        self.assertEqual(lv['reader_roles_malformed'], 1)
+
+    def test_reader_roles_absent_is_not_zero(self):
+        """roles.jsonl 不在 ⇒ 读不到，不是「0 条角色」。"""
+        self.write_runtime_src()
+        self.write_writer_state(cell_states='{}')
+        lv = PROBE.collect_liveness(str(self.ws))
+        self.assertEqual(lv['reader_roles_state'], 'ABSENT')
+        self.assertIsNone(lv['reader_roles_total'])
+
+    def test_published_cells_absent_from_states_are_flagged(self):
+        """旁证（published）提到 cell，主账里却没有 ⇒ 对不上，必须报出来。"""
+        self.write_runtime_src()
+        self.write_writer_state(cell_states='{}',
+                                published=[{'cell_id': 'cell-001', 'content': 'x'}])
+        lv = PROBE.collect_liveness(str(self.ws))
+        self.assertEqual(lv['published_cell_ids'], ['cell-001'])
+        self.assertEqual(lv['published_cells_not_in_states'], ['cell-001'])
+        self.assertIn('旁证与实物对不上', lv['detail'])
+
+    def test_published_cell_ids_are_deduplicated(self):
+        """同一个 cell 发布多条记忆 —— 旁证里只能算一个 cell。"""
+        self.write_runtime_src()
+        self.write_writer_state(cell_states='{}', published=[
+            {'cell_id': 'cell-001', 'content': 'a'},
+            {'cell_id': 'cell-001', 'content': 'b'},
+        ])
+        lv = PROBE.collect_liveness(str(self.ws))
+        self.assertEqual(lv['published_cell_ids'], ['cell-001'])
+
+    def test_published_cell_present_in_states_is_not_flagged(self):
+        """旁证与主账一致时不该误报。"""
+        self.write_runtime_src()
+        self.write_writer_state(cell_states=json.dumps(
+            {'cell-9f2b1c7d40ae': self.live_cell()}),
+            published=[{'cell_id': 'cell-9f2b1c7d40ae', 'content': 'x'}])
+        lv = PROBE.collect_liveness(str(self.ws))
+        self.assertEqual(lv['published_cells_not_in_states'], [])
+
+    def test_smoke_marker_only_matches_on_schema(self):
+        """cell_id 里带 smoke 也算冒烟（自证信号之一）。"""
+        cell = self.live_cell()
+        cell['cell_id'] = 'cell-smoke-0001'
+        self.assertTrue(PROBE._is_smoke_cell(cell))
+
+    def test_live_cell_is_not_mistaken_for_smoke(self):
+        """正常 cell 不能被误判成冒烟。"""
+        self.assertFalse(PROBE._is_smoke_cell(self.live_cell()))
+
+    def test_smoke_detection_does_not_look_into_handoff_log(self):
+        """handoff_log 里带 smoke 字样**不足以**判定 —— 只看 cell 自身的 schema。"""
+        cell = self.live_cell()
+        cell['handoff_log'] = [{'context': {'intent': {
+            'schema': 'agent-cell-smoke-intent/v1'}}}]
+        self.assertFalse(PROBE._is_smoke_cell(cell))
+
+
+class LivenessModeTests(WorkspaceFixture):
+    """`--mode liveness` 的接线与渲染。"""
+
+    def _run(self, extra):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = PROBE.main(['--workspace-root', str(self.ws)] + extra)
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_liveness_mode_emits_the_verdict(self):
+        self.write_runtime_src()
+        self.write_writer_state(cell_states='{}')
+        rc, out, _e = self._run(['--mode', 'liveness'])
+        self.assertEqual(rc, 0)
+        self.assertIn('RUNTIME_ZERO', out)
+        self.assertIn('真 0', out)
+
+    def test_liveness_mode_does_not_claim_missing_readings(self):
+        """liveness 模式没读读数产物 —— 不能说成「读数产物：缺失」。"""
+        self.write_runtime_src()
+        self.write_writer_state(cell_states='{}')
+        _rc, out, _e = self._run(['--mode', 'liveness'])
+        self.assertNotIn('读数产物：缺失', out)
+
+    def test_json_has_liveness_section(self):
+        self.write_runtime_src()
+        self.write_writer_state(cell_states='{}')
+        _rc, out, _e = self._run(['--mode', 'liveness', '--json'])
+        data = json.loads(out)
+        self.assertIn('liveness', data)
+        self.assertEqual(data['liveness']['verdict'], PROBE.VERDICT_ZERO)
+
+    def test_liveness_leaves_no_write_side_effects(self):
+        """只读性：liveness 路径也不能落任何文件（守不变量 ③）。"""
+        self.write_runtime_src()
+        self.write_writer_state(cell_states='{}',
+                                published=[{'cell_id': 'cell-001', 'content': 'x'}])
+        before = self.snapshot_tree()
+        self._run(['--mode', 'liveness', '--json'])
+        self.assertEqual(self.snapshot_tree(), before, "liveness 留下了写副作用")
 
 
 class PathDivergenceExitCodeTests(WorkspaceFixture):
