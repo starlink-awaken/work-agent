@@ -370,6 +370,9 @@
   >    并把设计文档/bet 里指向 `weekly-value-report.py` 的**声明**改成它。
   > 2. **让一次真实裁决产出「三环齐备」的个人 episode** —— Decision 与 Outcome 已有，
   >    **缺的是 Evidence 那一环**（裁决的证据对象）。这才是「接通一次真实裁决链」的**真正落点**。
+  >    ⚠ **2026-10-23 §5.21 订正**：**产出方已经找到了，不用造机制** ——
+  >    `cockpit workflow mesh personal confirm` → `draft` → `feedback --verdict accept`
+  >    三个子命令就够，**只是从来没被走过一次**。详见 **#27**。
   > 3. **定义并生产「信号面」** —— `signal.ingested` **从无写入方** ⇒ `signals_count` 恒 0 ⇒
   >    状态仍会是 `not_ready`。**信号从哪来是产品决定**，不是改几行代码。
   > 4. **给周采纳快照补调度** ＋ **订正 `BET-Y1Q4-T7-01` 的登记处**（`verify` 命令指向
@@ -459,6 +462,43 @@
   > **Agent 可立刻做、零授权**：这条读数已做成**可复跑**（探针 `--mode recall` 段，
   > 合同测试 **62 项**、变异 **25/25 全被抓住** —— 这个探针此前**没有**变异验证，本轮补上）。
   > **在你点头前，Agent 不改 omostation 仓、不开开关、不装包。**
+
+- [ ] **27. 「一次真实裁决」的机制早就齐了，只是**从来没被走过一次**；而台账里那 2 条 `Outcome.Human.v1` **一条都不是人做的**（2026-10-23 实测发现，**这是 #24 第 2 件事的确切落点**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.21）
+  > **实测结论 `[已验证]`**（只读源码 + 只读台账）：
+  > **① Evidence 那一环的产出方找到了 —— 不用造机制：**
+  > `record_evidence()`（`projects/omo/src/omo/personal_episode.py:751`）的
+  > **唯一生产调用方**是 `cockpit/src/cockpit/web/api_workflow_mesh_operations.py:1140`
+  > （`POST /api/workflow-mesh/personal-episode/execute`），背后是**六个 CLI 子命令**：
+  > `cockpit workflow mesh personal setup / ingest / **confirm** / **draft** / **feedback** / status`。
+  > ⇒ **走一次 `confirm` → `draft` → `feedback --verdict accept` 就能产出三环齐备的 episode。**
+  > **但 `record_evidence()` 的实际调用次数是 0**（台账里连 `Evidence.LocalDraft` 都是 0）。
+  >
+  > **② 更严重的事：台账里那 2 条 `Outcome.Human.v1` 一条都不是人做的。**
+  >
+  > | episode | Decision→Outcome 间隔 | 载荷 | 判定 |
+  > |---|---|---|---|
+  > | `episode_d3f0b2f6…` | **1.62 毫秒** | `verdict: accept`、`review_duration_seconds: **45.0**`；Decision 的 `why_now` 明写「**测试**北极星 v2 因果事件流」 | **不是人做的** |
+  > | `episode-9cfa3ec3…` | **1.15 毫秒** | `source: **scene-outcome-bridge**`、`verdict` **硬编码** `accept`、`review_duration_seconds: null` | **不是人做的** |
+  >
+  > ⚠ **「复核 45 秒」与「间隔 1.62 毫秒」自相矛盾** —— 那 45.0 是**填进去的**。
+  > ⇒ **只要在台账里数一下 `event_type = 'Outcome.Human.v1'`，就会得到「本人裁决 2 次」这个
+  > **错误结论**，并据此以为环 I 已经启动** —— **这比「0 次」更危险：它看起来像进展。**
+  >
+  > **需要你点头 / 动手的四件事**：
+  > 1. **走一次真实裁决链**（**这一步只能你本人做** —— 裁决必须是真人，Agent 不能代劳）。
+  >    前置：cockpit 要在跑 ＋ omostation 仓要能执行（`~/Workspace` 仍 **39 条 dirty ＋ 落后 114 commit**）。
+  >    完成后 `scripts/goal_vision_probe.py` 的 `adjudication` 段应当从「0 条通过」变成「1 条通过」。
+  > 2. **自动桥 `scene-outcome-bridge` 硬编码 `verdict: accept` 要不要改** ——
+  >    它把机器 closeout 写成 `Outcome.Human.v1`，**这是命名层的错误**，会持续污染台账
+  >    （要么换一个事件类型，要么在载荷里显式标 `actor=machine`）。**落 omostation 仓，需窗口。**
+  > 3. **「真实裁决通过判据」要不要升级成门禁** —— 本轮**故意没加**（遵守 §4.9「不再加门禁」），
+  >    只报告不拦；要拦需要新的退出码 ⇒ **要你点头**。
+  > 4. **#24 第 2 件事的口径订正** —— 从「造 Evidence 机制」改成「**走一次那三个子命令**」，
+  >    成本从「造机制」降到「跑一次」。**这一条已经落进 #24，不需要额外决定，只是同步。**
+  >
+  > **Agent 可立刻做、零授权**：这条读数已做成**可复跑**（探针 `adjudication` 段，
+  > 合同测试 **105 项**、变异 **39/39 全被抓住**）。
+  > **在你点头前，Agent 不代你裁决、不改 omostation 仓。**
 
 ## 🟢 家庭侧盘点（2026-10-20 已由 Agent 只读完成，见 `reports/HOME-INVENTORY-20261020.md`）
 
