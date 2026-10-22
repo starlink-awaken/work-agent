@@ -204,6 +204,14 @@
   - `--probe-usability` 加测**已授权**资产的连通性（远端**只跑 `true`**，不读数据）；`--omostation-dir` / `--local-ops-dir` / `--omlxcd-config` 可注入路径（**CI 与本机读数必须一致**）
   - `--fail-on-registry-drift` 退出码 2 / `--fail-on-coverage-gap` 退出码 4
   - **登记**（可机检）：合同测试 **39 项** · 退出码 2 / 3 / 4
+- 目标与愿景只读探针（**不写文件、只读源码文本推导仪表要什么**）：
+  - `python3 scripts/goal_vision_probe.py` —— §4.8 目标与愿景角度的**第一个读数**：北极星**声明处对账**（同一组数字被 6 处各写一遍）＋ 环 I 闭合标志判定（**产出 ∩ 本人裁决 ∩ 据裁决改进**）＋ 闭合标志**仪表**与事件台账的 **schema 对账** ＋ bet 台账三轴分布 ＋ 目标 bet 的**登记处对账**
+  - 实测：**北极星 6 处声明完全一致（0 漂移）**，三元组 = `2027-12-31` / `12 周` / `3 条`；环 I 闭合标志 **NOT_ESTABLISHED** —— 署名产出 **8** → 本人裁决 **0** → 据裁决改进 **0** ⇒ **合格记录 0**；连续达标周数 **0 / 12**
+  - ⚠ **闭合标志永远测不出来**：仪表 `bin/bc-os/weekly-value-report.py` 找 `signal_event` / `outcome_event` / `events` 三张表，而事件台账**只有一张 `event_log`**（`event_type='Outcome.Human.v1'`）⇒ 仪表恒为 `unmeasured`，「连续 12 周」的计数器**从来没启动过**
+  - ⚠ **判据不重新发明**：采纳率/状态公式**复用** `BET-Y1Q4-T4-03` 已有的仪表设计（`docs/superpowers/specs/2026-09-05-weekly-adoption-meter-design.md`），探针只回答「它今天测得出来吗」
+  - ⚠ **矛盾判红、缺口不判红**：蓝图/台账/快照链**读不到**是**缺口**；声明处数值不一致 / 仪表 schema 对不上 / 台账样本数与实测不符 / bet 引用的路径在实物里不存在 ⇒ **矛盾**
+  - `--fail-on-vision-drift` 退出码 2（声明处数值不一致，**或本方案擅自改了愿景**）／`--fail-on-ledger-drift` 退出码 3（台账样本数 ≠ 实测）／`--fail-on-meter-drift` 退出码 4（仪表与台账 schema 对不上）／`--fail-on-claim-drift` 退出码 5（bet 引用的路径在实物里不存在）
+  - **登记**（可机检）：合同测试 **78 项** · 退出码 2 / 3 / 4 / 5
 - 手机推送：`scripts/push_alert.sh "标题" "内容"`（未配 `.secrets/push-url` 则自动跳过）
 
 ## Project layout

@@ -54,11 +54,20 @@ jobs:
         run: python3 scripts/model_gateway_probe.py --mode offline --fail-on-config-drift
       - name: Validate compute capability probe contracts (offline, no host access)
         run: python3 -B -m unittest discover -s tests -p test_compute_capability_probe.py -v
+      - name: Validate goal/vision probe contracts (offline, no host access)
+        run: python3 -B -m unittest discover -s tests -p test_goal_vision_probe.py -v
       - name: Validate compute capability declaration self-consistency (offline, no network)
         run: >-
           python3 scripts/compute_capability_probe.py
           --omostation-dir /nonexistent --local-ops-dir /nonexistent
           --omlxcd-config /nonexistent --fail-on-registry-drift
+      - name: Validate goal/vision declaration self-consistency (offline, no network)
+        run: >-
+          python3 scripts/goal_vision_probe.py
+          --workspace /nonexistent --fail-on-vision-drift
+          --fail-on-ledger-drift --fail-on-meter-drift --fail-on-claim-drift
+      - name: Validate plan self-audit consistency (offline, no network)
+        run: python3 scripts/plan_coverage_probe.py --fail-on-plan-drift
       - name: Validate bot dispatch registry self-consistency (offline, no network)
         run: python3 scripts/bot_dispatch_probe.py --mode offline --fail-on-registry-drift
       - name: Validate AGENTS.md runtime contract registry

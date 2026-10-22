@@ -341,6 +341,39 @@
   > 未授权的 11 项**一个都不碰**，探针还自查、碰了即退出码 3）。
   > **在你拍板前，Agent 不会改任何注册表、不会开任何采集授权。**
 
+- [ ] **24. 闭合标志的仪表与事件台账 **schema 对不上** ⇒ 愿景证伪永远测不出来**（2026-10-23 实测发现，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.17）
+  > **实测结论 `[已验证]`**（`scripts/goal_vision_probe.py`）：
+  > **判据、仪表、快照链、回执 —— 一个都不缺**，但仪表读的数据源**早就不存在了**：
+  >
+  > | | 仪表 `bin/bc-os/weekly-value-report.py` 要的 | 事件台账实际有的 |
+  > |---|---|---|
+  > | 表 | `signal_event` / `outcome_event` / `events` | **`event_log`**（单表，`event_type` 判别） |
+  > | 事件类型 | `signal.ingested` / `outcome.resolved` | **`Outcome.Human.v1`**（+ `Episode.Decision.v1` 等 6 种） |
+  >
+  > ⇒ 仪表实测输出 `blockers: ["ledger-no-signal-table","ledger-no-outcome-table"]`
+  > ⇒ 状态**恒为 `unmeasured`** ⇒ 蓝图 §0 的证伪条件
+  > 「到 2027-12-31 **连续 12 周**每周 ≥ 3 条被本人采纳」**的计数器从来没启动过**。
+  > 快照链 `docs/reports/weekly-value-snapshots.jsonl` 停在 `2026-W36`（2 条，2026-09-05），
+  > **47 天没动**，且**没有任何调度**在跑它。
+  >
+  > **环 I 三段链的实测**：署名产出 **8** → 本人裁决 **0**（8 条全是 `journey-auto-complete` 自动 actor）
+  > → 据裁决改进 **0**（`revision_diff` 全空）⇒ **合格记录 0**。
+  > 那 8 条还集中在 **2026-09-23 的 6 秒窗口**内 —— 是 1 次批量写入，不是 8 次裁决。
+  >
+  > **需要你点头的三件事**（**全部落在 omostation 仓，`~/Workspace` 39 条 dirty ＋ 落后 114 commit，需你给窗口**）：
+  > 1. **修仪表与台账的 schema 对齐** —— 二选一：改仪表去读 `event_log`（推荐，**不动台账**），
+  >    或给台账补回 `signal_event`/`outcome_event` 两张表（动台账，代价大）。
+  >    ⚠ **改仪表**还要顺带解决 `binding=true` 这个字段 —— 真实事件里**根本没有** `binding`。
+  > 2. **给周采纳快照补调度** —— 没有调度，周数永远不会自己往前走。
+  > 3. **订正 `BET-Y1Q4-T7-01` 的登记处** —— 它的 `verify` 命令指向
+  >    `docs/scene-cards/v2/document-review.yaml`（**真身无 `v2/` 层**）⇒ 那条「测试计划」**永远返回 0**；
+  >    `done_note` 声称交付的 `docs/operations/document-review-outcome-tracking.md`
+  >    已被搬进 `.omo/_archive/operations-2026H1/`。**回执（7 个 `receipt://`）全在，只剩路径过期。**
+  >
+  > **Agent 可立刻做、零授权**：把这条读数保持成**可复跑门禁**
+  > （探针已就绪：`--fail-on-meter-drift` 退出码 4 / `--fail-on-ledger-drift` 退出码 3 /
+  > `--fail-on-claim-drift` 退出码 5）。**在你点头前，Agent 不改 omostation 仓的任何文件。**
+
 ## 🟢 家庭侧盘点（2026-10-20 已由 Agent 只读完成，见 `reports/HOME-INVENTORY-20261020.md`）
 
 - [x] **5. M4 mini** → ✅ **M4 Pro / 24GB / macOS 27.0**，**已在运行** magpie + cockpit-mcp + aetherforge 网关 + ollama(4 模型) + omlx-embed。**不是空机器**（原记录「未盘点未部署」有误）。⚠️ swap 已用 6.8G/8G
