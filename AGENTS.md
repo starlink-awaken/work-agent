@@ -195,6 +195,15 @@
   - `--fail-on-config-drift` 退出码 2（**声明与实测自相矛盾**）／`--fail-on-shared-key` 退出码 3（**共用同一把 key**，安全项）／`--fail-on-route-ambiguity` 退出码 4
   - **矛盾判红、缺口不判红**：「共用 key」是**安全项**（单独判定），**不是**声明漂移
   - **登记**（可机检）：合同测试 **66 项** · 退出码 2 / 3 / 4
+- 算力层只读探针（**不写文件、只测已授权资产、不碰未授权**）：
+  - `python3 scripts/compute_capability_probe.py` —— §4.4 算力角度的**第一个读数**：**五处**声明处对账（work-agent `config/assets.json` ＋ omostation `nodes.yaml`/`engines.yaml` ＋ local-ops `services.yaml` ＋ omlxc `config.toml` ＋ `ops_config.json` 的 bot 池）＋ **声明健康** ＋ **「能不能用」**
+  - ⚠ **登记 ≠ 采集授权**（不变量 ①）：只测「域在 `in_scope_domains` 内 **且** `collection_policy == authorized_read_only`」的资产；其余**明确标「不测」**，一个都不碰。探针**自查**，万一碰了未授权的**退出码 3**（安全门禁）
+  - ⚠ **域的边界优先于策略**：`domain` 不在范围内时，**即使写着 `authorized_read_only` 也不探**
+  - ⚠ **差集才是真缺口**（§5.15 第十二版）：只在一处出现的机器 ＝ 别处没人知道它；「一台机器几个写法」用**明示的归一规则**算，**不猜**别名（跨库**没有客观锚点** —— `assets.json` 不含 IP/host）
+  - ⚠ **矛盾判红、缺口不判红**：重复 `asset_id` / 授权了却没动作 ＝ **矛盾**（退出码 2）；TTL 过期 / 可达却没给动作 / `control`·`billing`·`backup` UNKNOWN ＝ **缺口**（不判红）
+  - `--probe-usability` 加测**已授权**资产的连通性（远端**只跑 `true`**，不读数据）；`--omostation-dir` / `--local-ops-dir` / `--omlxcd-config` 可注入路径（**CI 与本机读数必须一致**）
+  - `--fail-on-registry-drift` 退出码 2 / `--fail-on-coverage-gap` 退出码 4
+  - **登记**（可机检）：合同测试 **39 项** · 退出码 2 / 3 / 4
 - 手机推送：`scripts/push_alert.sh "标题" "内容"`（未配 `.secrets/push-url` 则自动跳过）
 
 ## Project layout
