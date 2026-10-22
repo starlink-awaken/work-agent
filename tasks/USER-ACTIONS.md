@@ -493,7 +493,7 @@
   > 合同测试 **62 项**、变异 **25/25 全被抓住** —— 这个探针此前**没有**变异验证，本轮补上）。
   > **在你点头前，Agent 不改 omostation 仓、不开开关、不装包。**
 
-- [ ] **27. 「一次真实裁决」的机制早就齐了，只是**从来没被走过一次**；而台账里那 2 条 `Outcome.Human.v1` **一条都不是人做的**（2026-10-23 实测发现，**这是 #24 第 2 件事的确切落点**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.21）
+- [ ] **27. 「一次真实裁决」的机制早就齐了，只是**从来没被走过一次**；而台账里那 2 条 `Outcome.Human.v1` **一条都不是人做的**（2026-10-23 实测发现，**这是 #24 第 2 件事的确切落点**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.21）；**2026-10-23 再订正（§5.25）：「合格 episode」的真正判据是规范链 12 段，台账里一段都没有 ⇒ 做法必须是「新建 episode + 五步」，不是「三步」**
   > **实测结论 `[已验证]`**（只读源码 + 只读台账）：
   > **① Evidence 那一环的产出方找到了 —— 不用造机制：**
   > `record_evidence()`（`projects/omo/src/omo/personal_episode.py:751`）的
@@ -516,18 +516,31 @@
   >
   > **需要你点头 / 动手的四件事**：
   > 1. **走一次真实裁决链**（**这一步只能你本人做** —— 裁决必须是真人，Agent 不能代劳）。
+  >    ⚠ **2026-10-23 订正（原写法「走三步」是错的）** —— 详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` **§5.25**：
+  >    ① **必须** `setup` → `ingest` → `confirm` → `draft` → `feedback` **五步**
+  >       （CLI：`cockpit workflow mesh personal setup / ingest / confirm / draft / feedback`），
+  >       **不是三步** —— `ingest` 不走，第 4 段 `DecisionProposed.v1` 就不存在，
+  >       `confirm()` 里的 `decision_row` 为 `None` ⇒ **第 5 段 `HumanAdjudication.v1` 根本不写**。
+  >    ② **必须新建 episode**，不能复用台账里那 3 个旧的 ——
+  >       `_ensure_canonical_mandate()` 要求 **授权的 sequence > 裁决的 sequence**，
+  >       而旧 episode 的 `Mandate.Granted.v1` 停在 **seq 15** ⇒ **第 6 段永远补不上** ⇒ 那个 episode 永久不合格。
+  >    ③ **走完要核对规范链读数**，不能只看「裁决段从 0 变 1」：
+  >       `scripts/goal_vision_probe.py` 的 **`canonical_chain` 段**应从 `CANONICAL_CHAIN_EMPTY`
+  >       变成 **`HAS_QUALIFYING_EPISODE`**，且该 episode **12 段逐段计数全部非 0**。
+  >       （⚠ 顺序/因果的细校验在 omo 环境，探针只读 SQLite 验不了。）
   >    前置：cockpit 要在跑 ＋ omostation 仓要能执行（`~/Workspace` 仍 **39 条 dirty ＋ 落后 114 commit**）。
-  >    完成后 `scripts/goal_vision_probe.py` 的 `adjudication` 段应当从「0 条通过」变成「1 条通过」。
+  >    ✅ **机制是齐的**：`projects/cockpit/src/cockpit/tests/test_api_personal_episode.py` 的 golden flow
+  >    **已经逐字断言过** 12 段顺序相等 ＋ `causation_id` 逐段串联 ＋ `verify_chain().ok`。
   > 2. **自动桥 `scene-outcome-bridge` 硬编码 `verdict: accept` 要不要改** ——
   >    它把机器 closeout 写成 `Outcome.Human.v1`，**这是命名层的错误**，会持续污染台账
   >    （要么换一个事件类型，要么在载荷里显式标 `actor=machine`）。**落 omostation 仓，需窗口。**
   > 3. **「真实裁决通过判据」要不要升级成门禁** —— 本轮**故意没加**（遵守 §4.9「不再加门禁」），
   >    只报告不拦；要拦需要新的退出码 ⇒ **要你点头**。
-  > 4. **#24 第 2 件事的口径订正** —— 从「造 Evidence 机制」改成「**走一次那三个子命令**」，
+  > 4. **#24 第 2 件事的口径订正** —— 从「造 Evidence 机制」改成「**走一次那五个子命令**」，
   >    成本从「造机制」降到「跑一次」。**这一条已经落进 #24，不需要额外决定，只是同步。**
   >
-  > **Agent 可立刻做、零授权**：这条读数已做成**可复跑**（探针 `adjudication` 段，
-  > 合同测试 **105 项**、变异 **39/39 全被抓住**）。
+  > **Agent 可立刻做、零授权**：这条读数已做成**可复跑**（探针 `adjudication` 段 ＋ **新增 `canonical_chain` 段**，
+  > 合同测试 **116 项**、变异 **57/57 全被抓住**）。
   > **在你点头前，Agent 不代你裁决、不改 omostation 仓。**
 
 - [ ] **28. 「真在跑的 agent cell」= 0；读数里那个 1 是**冒烟产的**，而写方目录里还躺着**单元测试写进去的数据**（2026-10-23 实测发现，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.22）
