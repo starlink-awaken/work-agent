@@ -1339,6 +1339,28 @@
   > - ⇒ **顺带**：`omlx daemon reload` **是被文档化的空操作**（CLI docstring 承诺「in-place reload」，
   >   实现只做「磁盘配置 vs 进程已加载配置」的 sha256 比对 ⇒ 回你一句「run `omlxc daemon restart` to apply it」）
   >   ⇒ **改配置必须 `restart`**；但 `reload` 是个好仪器（改完报 `stale`、重启完报 `reloaded`）。
+  >
+  > ⚠⚠⚠ **2026-10-24 再订正（§5.68）—— ② 的分支已经推上去了，但「合进 main」仍待你拍板**
+  > - **已推远端**：`fix/omlx-app-version-bound-0.8`（`1f75cf5`，1 文件 1 行）·
+  >   **`fix/runtime-compat-20261024`（`dc70cab`，3 commit）** —— 后者含「版本上界 ＋ E1/E2 ＋ API 异常日志」三件事。
+  >   ⚠ **推法**：在**独立 worktree** `/Users/xiamingxing/Project/omlcx-compat-20261024` 上做的
+  >   ⇒ **主工作区 `~/Workspace/projects/omlxc` 的他人 dirty（`~/Workspace/projects/omlxc/scripts/compute-mesh-pulse.py`）一行没碰**。
+  > - ⚠⚠⚠ **顺带查实一件更值得记的事：那一行改动「从未跑过测试」** ——
+  >   2026-10-23 手工改已装包 ＋ 开源码分支，**两处都没跑过测试套件**。
+  >   §5.68 全量跑出来：`tests/unit/test_omlx_app_adapter.py::test_discovery_fails_closed_on_status_or_version_drift[status_response6]`
+  >   **红** —— 拒绝清单里还写着 `0.7.0` 不合法，而**新上界 `(0,8,0)` 下 `0.7.0` 已合法** ⇒ 夹具已对齐到 `0.8.0`。
+  >   ⇒ ⇒ **一行改动 ＋ 一句注释 ＋ 零测试 ⇒ 它悄悄改了一个契约。**
+  >   ⇒ ⇒ **这比我这次改的两处更值得记**：前两处是「写错了」，这一处是「写对了也没人知道它对不对」。
+  > - ⇒ **现在只剩两件要你定**：
+  >   ① **要不要把这两个分支合进 `omlcx` 的 `main`** ——
+  >   ⚠ **该仓 `main` 落后 origin/main 14 个提交**，且主工作区有他人未提交改动 ⇒ **合并口径要你定**（我不会去动他人 dirty）。
+  >   ⇒ **不合并的代价**（要你知道，不是吓你）：**已装包的补丁仍然是手工改的** ⇒ **重装 `omlxc` 即全灭**；
+  >   ⇒ **合并的收益**：重装后配置仍成立，且 `omlx-app` 后端不再依赖「某个人记得手动改一行」。
+  >   ② **`:8000` 归谁保活三选一**（GUI 在保 · launchd headless 退出码 3 · ensure-loop 需先修）—— **结论不变**。
+  > - ✅ **Agent 可立刻做、零授权**：探针第 7 层的版本兼容性机检**已生效**（越界并入 `config_drift`，**退出码 2，未加新退出码**）——
+  >   ⇒ **「再升一次 oMLX App 又静默毒死整个后端」现在会被自动发现。**
+  > - ⇒ **本波在 omlxc 仓做的改动全部有据可查**：源码分支已推 ＋ 已装包留了带时间戳的备份
+  >   （`adapters/lmstudio.py.bak-20261024T063807` · `api/app.py.bak-20261024T064551`）⇒ **每一步都能回滚**。
 - [ ] **39. MBP 的 `lm_studio` 后端 12 条落点全灭 —— 病根在 omlc 适配器，且「装好了」这个前提有 5 条是假的**（2026-10-23 夜，**§5.45 → §5.47 → §5.50 三次定位**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.47 与 §5.50）
   > **⚠⚠⚠ 2026-10-23 再订正（§5.50）：本条最早的版本说「那 12 条落点的模型**早已装在库存里**」—— 那是错的，已作废。**
   > ⇒ **「装好了」这个前提，对 12 条里的 5 条不成立。**
@@ -1510,6 +1532,56 @@
   > - ⇒ **本条现在只剩两件事没做**：**D1 两条**（`minicpm-v-4.6` · `google/gemma-4-26b-a4b-qat` ⇒ 建软链 ＋ `omlx app sync --apply` ⇒ **要碰 `~/omlx`，需窗口**）
   >   与 **路径 E**（修 omlxc 源码 ⇒ 治 `lm_studio` 的病根 ⇒ **剩下 8 条**）。
   >   ⚠⚠⚠ **但 E 现在多了一层前置**：见 **#38** —— **`omlx-app` 后端整体靠一个「手改已装包」的补丁撑着**，**重装即全灭**。
+  >
+  > ⚠⚠⚠⚠⚠ **2026-10-24 重大进展（§5.68）—— 路径 E 已治本三层，`lm_studio` 后端从「整片死」变成「全部 fresh」**
+  > - **病根是三层，不是一层**（逐层读到了源码）：
+  >   ① **崩溃本身** —— `adapters/lmstudio.py` 的 `discover()` 在 `readiness_probe="state"` 分支
+  >     **无条件**写 `generation_ready = True`；而 `domain/protocols.py` 的 `CapabilitySnapshot` 校验器规定
+  >     「`generation_ready` 必须同时有 reachability ＋ compatibility ＋ **a model**」
+  >     ⇒ LM Studio 空闲时库存为空 ⇒ **校验失败 ⇒ `ValueError` 逃逸出探活 ⇒ `_fail_stale` ⇒ 整个后端级 stale**。
+  >   ② **库存取错了「面」** —— 适配器读的是 `GET /v1/models`，那是 **OpenAI 兼容面、只列当前已加载的模型**，
+  >     空闲时是**空数组**（实测 MBP：**磁盘上 96 个已下载模型，`/v1/models` 的 `data` 是 `[]`**）；
+  >     而原生面 `GET /api/v1/models` 列**全部已下载**，**它的 `key` 就是路由表用的那个 id**
+  >     （**与 12 条落点的 `backend_model_id` 逐字对得上**）。
+  >   ③ **加载路径另需一条通道** —— `_run_control` → `_ssh_argv` ⇒ **没有 `ssh_target` ＋ `known_hosts_file`，
+  >     连 `lms load` 都发不出去**；且 **LM Studio 没有 REST 加载端点**
+  >     （`/api/v1/models/load` · `/api/v1/models/{key}/load` · `/api/v1/load` **全 404**，OpenAPI 文档 `paths` 为空）
+  >     ⇒ ⇒ **JIT 加载只能走 SSH 控制通道**。
+  > - **⇒⇒⇒ 路径 E 的完整形状是四层，本波做了三层**：
+  >   | 层 | 在哪 | 是什么 | 状态 |
+  >   |---|---|---|---|
+  >   | **E1** | omlxc 源码 | `generation_ready = model_available`（1 行）⇒ 不再无模型而宣称能生成 | ✅ **已上线** |
+  >   | **E2** | omlxc 源码 | 空库存时用原生面 `/api/v1/models` 兜底（约 20 行）⇒ 「已下载但未加载」不再凭空消失 | ✅ **已上线** |
+  >   | **E3** | `config.toml` | **全部 14 条**缺 `memory_gb` 的落点补上 | ✅ **已上线**（**9 条有实测值**；**5 条的模型根本不在那台机上 ⇒ 留空是诚实的**）|
+  >   | **C2** | `config.toml` | 给 MBP 这条后端补 `control_endpoint` ＋ `known_hosts_file` | ⛔ **新开 MBP 自己的 SSH 通道 ⇒ 访问控制红线 ⇒ 要你点头** |
+  > - ⇒ ⇒ **E1＋E2＋E3 让这批落点「说实话」（可见、可判、失败可诊断），但没有 C2 它们仍然「加载不了」**
+  >   ⇒ ⇒ **C2 才是让它们真能服务的钥匙**（**而且它改不了 E1/E2 已带来的收益 —— 那部分是独立成立的**）。
+  > - ⇒ **实测（`measured_from 2026-10-24 06:54` · MBP）**：
+  >   | 项 | 改前 | 改后 |
+  >   |---|---|---|
+  >   | **`lm_studio` 探活失败**（每 47 秒一次）| **3346 次**（末次 06:37:49）| **3346 次，delta = 0**（200 秒 / 4 个探活周期零新增）⇒ **停了** |
+  >   | `err.log` 体积 | 55 102 278 B | 55 107 539 B（**只多了我那一条请求的日志**）|
+  >   | **模型级可路由** | 14/28 | **23/28** |
+  >   | **本机落点可路由**（稳态分母）| 6/18 | **15/18** |
+  >   | **全舰队 stale 落点数** | **12**（一个后端整片死）| **0**（**六个后端全部 fresh**）|
+  >   | **诚实性** | 坏模型和好模型一起死 | **`zai-org/glm-4.6v-flash` 单独不可用**（它**真的不在盘上**）⇒ 系统第一次能区分「模型不在」与「后端坏了」|
+  >   | 新可见 lm_studio 路由请求 | —— | 返回 **409 `insufficient_capacity`（可读）** 而非 500 |
+  > - ⇒ ⚠ **那 5 条没补 `memory_gb` 的落点（诚实留空）**：`qwen3.5:9b-32k`×2 · `zai-org/glm-4.6v-flash` ·
+  >   `glm-4.7-flash:q4_k_m` · `qllama/bge-reranker-v2-m3:q4_k_m` ⇒ **它们的模型根本不在那台机上 ⇒ 无从测量**。
+  > - ⚠ **顺手修掉一个「不可诊断」缺口**：`api/app.py` 的**裸 `except Exception`** 把真异常整个吞掉
+  >   ⇒ 客户端只看到 `E900 internal service error`，**日志里一行都没有、连 request-id 都查不到**
+  >   ⇒ 已改成 `_logger.exception(...)`（带方法、路径、request-id；**响应体不变**，仍不泄漏内部细节）
+  >   ⇒ **这次能定位根因，全靠这一行。**
+  > - ⇒ **本条现在只剩两件要你点头/给窗口**：
+  >   **① C2**（补 `control_endpoint` ＋ `known_hosts_file` ⇒ **新开 MBP 自己的 SSH 通道 ⇒ 访问控制红线**）
+  >   **② D1 两条软链**（`minicpm-v-4.6` · `google/gemma-4-26b-a4b-qat` ⇒ 建软链 ＋ `omlx app sync --apply` ⇒ **要碰 `~/omlx`，需窗口**）。
+  > - ⇒ **本波没做的**（不声称完成）：**没开 SSH 控制通道**（C2）· **没合并到 `omlcx` 的 `main`**（见 **#38**）·
+  >   **没碰 `~/Workspace` 主工作区的他人 dirty** · **没改 `~/omlx`** · **没下载权重** ·
+  >   **没在 work-agent 加探针 / 退出码 / 门禁 / 台账·ADR·bet**。
+  > - ⇒ **新推广规则**（§5.68 ⑧）：**145**「后端级 stale 是最贵的故障形态 —— 一个探活断言的错误会把整个后端的所有落点判死，
+  >   而且每 45 秒重演、每 47 秒写一条日志、19 天写下 3346 条 ⇒ 探活里每个布尔量都要与快照校验器逐条对齐」·
+  >   **146**「同一个系统的两个面可能给出互相矛盾的答案（`/v1/models` 空 vs `/api/v1/models` 有 96 个，
+  >   差别是『已加载』与『已下载』）⇒ 动手前先确认你读的是哪个面」。
 
 - [ ] **40. 路由表里有一整块配置**根本没人读** —— `policies` 的 9 个字段 + `legacy_extensions` 全是死配置**（2026-10-23 夜，**§5.45**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.45）
   > **实测结论 `[已验证]`**（omlc 全仓 grep，排除 `.venv`/`.git`/`__pycache__`）：
