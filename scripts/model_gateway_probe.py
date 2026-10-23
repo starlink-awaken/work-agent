@@ -591,6 +591,174 @@ def read_request_metrics(ssh_alias=None, path=OMLXC_STATE_REL, timeout=60):
     return summarize_request_metrics(data)
 
 
+# ── 可路由模型数（§5.43）──────────────────────────────────────────
+#
+# ⚠ **为什么不能只看路由表**：路由表声明 28 个模型，但那是**声明**。
+#   omlxcd 自己的模型清单（`GET /api/v1/models`）才带**运行态**：
+#   `available` / `ready` / `loaded` / `authorized`。
+#   ⇒ 实测（MBP）：**28 个里只有 8 个真能选出候选**，
+#     其中 **MBP 本机只有 1 个**（LM Studio 上唯一加载着的 splash）。
+#   ⚠ **加载着 ≠ 可路由** —— `mythos-fast` 就是 `loaded=True` 却
+#     `available=False`（实物在、声明说不行）。
+#
+# ⚠ **只用 GET**：绝不调用 `/models/{id}/load`、绝不调用 `routes/plan`
+#   （后者可能触发按需加载 ⇒ **有副作用**）。
+
+OMLXC_SOCK_REL = '~/.config/omlxc/omlxcd.sock'
+
+MODELS_SCRIPT = r"""
+import http.client, json, os, socket, sys
+
+class UnixHTTP(http.client.HTTPConnection):
+    def __init__(self, path, timeout=30):
+        http.client.HTTPConnection.__init__(self, "localhost", timeout=timeout)
+        self._unix_path = path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self._unix_path)
+
+sock_path = os.path.expanduser(sys.argv[1])
+try:
+    con = UnixHTTP(sock_path, timeout=30)
+    con.request("GET", "/api/v1/models")
+    resp = con.getresponse()
+    raw = resp.read().decode("utf-8", "replace")
+    data = json.loads(raw)
+except Exception as exc:
+    print(json.dumps({"state": "READ_ERROR", "error": type(exc).__name__}))
+    sys.exit(0)
+items = (data.get("data") or {}).get("items")
+if not isinstance(items, list):
+    print(json.dumps({"state": "READ_ERROR", "error": "NO_ITEMS"}))
+    sys.exit(0)
+rows = []
+for it in items:
+    pl = []
+    for p in (it.get("placement_states") or []):
+        pl.append({"placement_id": p.get("placement_id"),
+                   "backend_id": p.get("backend_id"),
+                   "available": bool(p.get("available")),
+                   "ready": bool(p.get("ready")),
+                   "authorized": bool(p.get("authorized"))})
+    rows.append({"id": it.get("id"),
+                 "available": bool(it.get("available")),
+                 "ready": bool(it.get("ready")),
+                 "loaded": bool(it.get("loaded")),
+                 "authorized": bool(it.get("authorized")),
+                 "fresh": bool(it.get("fresh")),
+                 "placements": pl})
+print(json.dumps({"state": "READ", "models": rows}, ensure_ascii=False))
+"""
+
+
+def summarize_model_availability(data):
+    """模型清单 → **可路由模型数**（§5.43，**纯函数** —— 便于单测钉住）。
+
+    ⚠ **可路由 ＝ `available` ∧ `ready`** —— **加载着不等于可路由**。
+    ⚠ **「加载了却不可路由」单独计数** —— 那是**实物在、声明说不行**，
+      与「声明有、实物没有」方向相反，是**另一种缝**。
+    ⚠ **读不到 ⇒ 不可判**（不是「0 个可路由」）。
+    """
+    if not isinstance(data, dict) or data.get('state') != 'READ':
+        return {'state': (data or {}).get('state', 'UNKNOWN'),
+                'detail': (data or {}).get('detail', '读不到'),
+                'total': None, 'routable': None,
+                'loaded_but_unavailable': None, 'unauthorized': None,
+                'per_backend': {}, 'routable_ids': [],
+                'loaded_but_unavailable_ids': [],
+                'verdict': 'UNDECIDED', 'models': []}
+    models = data.get('models') or []
+    total = len(models)
+    routable = []
+    loaded_but_unavailable = []
+    unauthorized = []
+    per_backend = {}
+    for m in models:
+        mid = m.get('id')
+        if m.get('available') and m.get('ready'):
+            routable.append(mid)
+        elif m.get('loaded'):
+            loaded_but_unavailable.append(mid)
+        if not m.get('authorized'):
+            unauthorized.append(mid)
+        for p in m.get('placements') or []:
+            bid = p.get('backend_id')
+            if not bid:
+                continue
+            rec = per_backend.setdefault(
+                bid, {'placements': 0, 'routable': 0,
+                      'loaded_but_unavailable': 0})
+            rec['placements'] += 1
+            if p.get('available') and p.get('ready'):
+                rec['routable'] += 1
+            elif m.get('loaded'):
+                rec['loaded_but_unavailable'] += 1
+    out = dict(data)
+    out['total'] = total
+    out['routable'] = len(routable)
+    out['routable_ids'] = sorted(x for x in routable if x)
+    out['loaded_but_unavailable'] = len(loaded_but_unavailable)
+    out['loaded_but_unavailable_ids'] = sorted(
+        x for x in loaded_but_unavailable if x)
+    out['unauthorized'] = len(unauthorized)
+    out['per_backend'] = per_backend
+    out['verdict'] = ('OK' if total and len(routable) == total
+                      else 'DEGRADED')
+    out['detail'] = ('%d 个模型里 **%d 个真能选出候选**' % (total, len(routable))
+                     if total else '模型清单是空的')
+    if loaded_but_unavailable:
+        out['detail'] += '；⚠ **%d 个「加载着却不可路由」**（%s）' % (
+            len(loaded_but_unavailable),
+            '、'.join(out['loaded_but_unavailable_ids'][:4]))
+    return out
+
+
+def read_model_availability(ssh_alias=None, sock_rel=OMLXC_SOCK_REL,
+                            timeout=90):
+    """读 omlxcd 的**模型清单**（只读 `GET /api/v1/models`）—— 可路由模型数（§5.43）。
+
+    ⚠ 这是**运行时**读数 ⇒ 读不到就是**不可判**，不是「0 个可路由」。
+    ⚠ **只走 Unix socket + GET** ⇒ 不发网络请求、不触发按需加载。
+    ⚠ `ssh_alias` 为空 ⇒ **读本机**；本机没有这个 socket ⇒ **不可判**
+      （CI runner 上就是这样 ⇒ **不造假读数**）。
+    """
+    script = MODELS_SCRIPT
+    if ssh_alias:
+        cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
+               ssh_alias, pick_remote_python(ssh_alias), '-', sock_rel]
+        try:
+            proc = subprocess.run(cmd, input=script, capture_output=True,
+                                  text=True, timeout=timeout)
+        except (OSError, subprocess.SubprocessError) as exc:
+            return summarize_model_availability(
+                {'state': 'READ_ERROR', 'error': str(exc)[:120]})
+        out = (proc.stdout or '').strip().splitlines()
+    else:
+        sock = os.path.expanduser(sock_rel)
+        if not os.path.exists(sock):
+            return summarize_model_availability(
+                {'state': 'UNDECIDED',
+                 'detail': '本机没有 %s ⇒ 可路由模型数**不可判**' % sock_rel})
+        try:
+            proc = subprocess.run([sys.executable, '-B', '-c', script, sock],
+                                  capture_output=True, text=True, timeout=timeout)
+        except (OSError, subprocess.SubprocessError) as exc:
+            return summarize_model_availability(
+                {'state': 'READ_ERROR', 'error': str(exc)[:120]})
+        out = (proc.stdout or '').strip().splitlines()
+    if not out:
+        return summarize_model_availability(
+            {'state': 'UNDECIDED', 'detail': '对机没有输出 ⇒ 不可判'})
+    try:
+        data = json.loads(out[-1])
+    except ValueError:
+        return summarize_model_availability(
+            {'state': 'READ_ERROR', 'error': '解析失败'})
+    return summarize_model_availability(data)
+
+
 # ── 端口归属（§5.41）：监听归属 / 服务归属 / 锚点表归属 ──────────────
 
 ANCHOR_CONFIG = 'config/machine-anchors.json'
@@ -1283,6 +1451,19 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
                        else {'state': 'UNDECIDED',
                              'detail': '没测对机 ⇒ 请求成功率**不可判**'})
 
+    # 可路由模型数（§5.43）—— omlxcd 自己的模型清单（**只读 GET**）
+    # ⚠ 路由表在**跑 omlxc 的那台**：对机读到了路由表就问对机，
+    #   本机读到了路由表（本机就是那台）就问本机，两边都没有 ⇒ **不可判**。
+    if peer:
+        model_availability = read_model_availability(peer)
+    elif route.get('state') == 'READ':
+        model_availability = read_model_availability(None)
+    else:
+        model_availability = {'state': 'UNDECIDED',
+                              'detail': '没读到路由表 ⇒ 可路由模型数**不可判**'}
+    # ⚠ **不并入 config_drift** —— 这是**运行时可用性**，不是配置漂移
+    #   （并进去会把「内存紧张」误报成「配置写错了」）⇒ 只报告、不拦（§4.9）。
+
     # 端口归属（§5.41）—— **离线可判**（锚点表 + 端口登记都在本仓）
     anchors = load_anchor_index(root)
     attribution = attribute_ports(registry.get('all_ports') or [],
@@ -1331,6 +1512,11 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
             'requests_24h_ok': request_metrics.get('window_success'),
             'requests_24h_rate': request_metrics.get('window_rate'),
             'requests_last_success': request_metrics.get('last_success'),
+            'routable_state': model_availability.get('state'),
+            'routable_total': model_availability.get('total'),
+            'routable_count': model_availability.get('routable'),
+            'routable_loaded_but_unavailable': model_availability.get(
+                'loaded_but_unavailable'),
             'placement_verdict': placements.get('verdict'),
             'placement_total': placements.get('total'),
             'placement_exact': placements.get('exact'),
@@ -1350,6 +1536,7 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
         'port_attribution': attribution,
         'route_name_audit': route_names,
         'request_metrics': request_metrics,
+        'model_availability': model_availability,
         'anchor_index': {'state': anchors.get('state'),
                          'count': anchors.get('count'),
                          'source': anchors.get('source'),
@@ -1428,6 +1615,24 @@ def render(data):
     else:
         lines.append(f"  端到端请求成功率: ⚠ **{rm.get('state')}**"
                      f"（{rm.get('detail') or rm.get('error') or '读不到'}）—— **不可判**")
+    ma = data.get('model_availability') or {}
+    if ma.get('state') == 'READ':
+        rate = (ma.get('routable') / ma.get('total')) if ma.get('total') else None
+        lines.append(f"  可路由模型数（§5.43）: **{ma.get('routable')} / "
+                     f"{ma.get('total')}**"
+                     + (f" = **{rate * 100:.1f}%**" if rate is not None else '')
+                     + f"　判定 **{ma.get('verdict')}**")
+        if ma.get('loaded_but_unavailable'):
+            lines.append(f"    ⚠ **{ma['loaded_but_unavailable']} 个「加载着却不可路由」**"
+                         f"（{'、'.join(ma.get('loaded_but_unavailable_ids') or [])[:80]}）"
+                         f" —— **实物在、声明说不行**")
+        for bid, rec in sorted((ma.get('per_backend') or {}).items(),
+                                key=lambda kv: -kv[1]['placements']):
+            lines.append(f"    · {bid}: 落点 {rec['placements']} · "
+                         f"可路由 {rec['routable']}")
+    else:
+        lines.append(f"  可路由模型数（§5.43）: ⚠ **{ma.get('state')}**"
+                     f"（{ma.get('detail') or ma.get('error') or '读不到'}）—— **不可判**")
     pa = data.get('port_attribution') or {}
     lines.append(f"  端口归属（§5.41 · {data['registry'].get('total_ports')} 条登记）: "
                  f"已归一 **{s.get('ports_attributed')}** · "

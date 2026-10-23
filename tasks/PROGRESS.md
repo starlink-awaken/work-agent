@@ -1592,3 +1592,90 @@ MBP 归属的行不得声称 mini 上存在｜契约表无重复路径。
 未改 `~/.config/omlxc/config.toml`（**运行时变更，需当次授权**）；未卸载任何模型；未改网关；
 未写 `state.db`；**未动 `.omo/STATE.md`**（另一条会话的运行记录）；未动 `~/Workspace`；未动 `~/Documents`；
 未开 `y7000p`/`nas` 采集授权；未核 omostation 的 `port-registry.yaml`。
+
+## 2026-10-23 · §5.43 可路由模型数：**「加载着」≠「可路由」，探活会一票否决整个后端**
+
+### 一、性质
+
+**只读诊断（MBP）＋ 一个既有探针的第三层扩展 ＋ 对 §5.42 的自我纠错**；
+**未改路由表、未重启任何进程、未加载任何模型、未卸载任何模型、未改网关、未写 `state.db`**。
+
+### 二、起因：本来是去查「谁在要 `reasoning`」
+
+§5.42 报「近 24h 端到端成功率 15.0%」并归因为「客户端要的档位 `reasoning` 不在路由表」。
+本波去查**请求方** ⇒ 结果查出来的**不是它**，而是**整条根因链**。
+
+### 三、自我纠错（三条，两条是错的）
+
+| §5.42 的说法 | 实测 | 判定 |
+|---|---|---|
+| 「客户端要的 `reasoning` 不在路由表 ⇒ 每次 `no_candidate`」 | `routes/plan model_id=reasoning` → **E404 model not configured** ⇒ `reasoning` **不是 omlxcd 的模型名**，是**网关自己的档位名**（门面 opus/reasoning/general），网关**本地映射**成 `mythos-fast`；**网关日志里 `no_candidate` 出现 0 次** | ❌ **归因错了** |
+| 「真正卡的是路由链 15% 成功率」 | omlxcd 层 **15%**、**网关层 100%**（POST 全部 200）⇒ **口径错了** | ❌ |
+| 「W0-7（内存止血）是假优先级」 | MBP `swap 13.25G/14G`、`PhysMem 137G used / 仅 2516M unused` | ❌ **优先级要翻回来** |
+
+### 四、根因链（每一环只读实测）
+
+1. **oMLX App 的推理整台挂死** —— 对 `127.0.0.1:8000` 发 `max_tokens=1`：
+   `mythos-fast` **首字节 2.86s 后卡住、90s 超时、返回体为空**；
+   `coding-next` / `qwen-3.6-35b` / `gemma-4-e2b-it-mlx-8bit` / `embedding` **全部 25s 挂死**；
+   **同机 LM Studio 0.049s 返回**。进程：`omlx.server` **0.0% CPU、RSS 366 MB、无子进程**。
+2. **探活必然超时** —— `config.toml` 里 `probe_model_id="mythos-fast"`、`probe_timeout_seconds=10.0`。
+3. **omlxcd 一票否决整个后端** —— `backend probe timed out/failed: mbp-m5-max-128g-omlx-app`
+   ⇒ 该后端 **8 个落点全灭** ⇒ **27/28 选不出候选** ⇒ `no_candidate`（**6,364 次，至今仍在持续**）。
+4. **全部落云端** —— 网关反复 `mythos-fast failed [cloud_upstream]: oMLX App/legacy 本地后端不可用,
+   无 LM Link 兜底, 无 Ollama 兜底`（**418** 次）⇒ **POST 仍全部 200** ⇒ **用户看不出，账单在涨**。
+5. **断点不是配置改出来的** —— `config_revision` 恒为 `scheduler-v1`；`config.toml` mtime **2026-10-10**；
+   成功时间线：**10-22 08:00Z 前** 11–12 次/小时零失败 → **08:00Z 起** 33–36 次/小时零成功。
+
+### 五、可路由模型数（探针第 6 层）
+
+| 读数 | 值 |
+|---|---|
+| 路由表声明模型数 | **28** |
+| **真能选出候选**（`available ∧ ready`） | **8 = 28.6%** |
+| **加载着却不可路由** | **1** —— `mythos-fast`（`loaded=True`、`authorized=True`、但 `available=False`） |
+| **MBP 本机** | **22 落点 → 1 可路由（4.5%）** |
+| **mini + y7000p** | **11 落点 → 8 可路由（72.7%）** |
+
+⇒ **128 GB 的旗舰机是本地推理链上最闲的一台。**
+
+### 六、过程中抓到的三处自身缺陷
+
+1. ⚠ **归因是编造的** —— 我把「网关日志里的 `model=reasoning`」与「omlxcd 账里的 `no_candidate`」
+   串成因果。**证伪手段只有一个：问当事人**（`routes/plan` 到底认不认这个名字）
+   ⇒ 推广规则**第六十四版**。
+2. ⚠ **反推被请求的名字是错的** —— 我曾用 `rejection_json` 的键按 `--` 切前缀来反推「请求名」，
+   实际上那些键是**落点名**（`coder-precise--mac-mini-m4-24g-lm_studio`）⇒ **全错**。
+   ⇒ **`route_audits` 不记「被请求的名字」⇒ 事后判不出「谁要了什么」**（工程缺口）。
+3. ⚠ **返回路径形状不一致** —— `read_model_availability()` 的几个早退分支直接返回裸字典，
+   没有 `routable` 等归一化键 ⇒ 合同测试抓到 ⇒ 已让**所有**返回路径都过
+   `summarize_model_availability()`（**兜底链自己也要被核对**）。
+
+### 七、落点
+
+- `scripts/model_gateway_probe.py`：新增 `read_model_availability()`（**Unix socket + `GET`**）
+  ＋ `summarize_model_availability()`（**纯函数**）＋ 汇总/渲染接线。
+  ⚠ **不并入 `config_drift`**（运行时可用性 ≠ 配置漂移）⇒ **未加新退出码**（§4.9）。
+- `tests/test_model_gateway_probe.py`：**126 → 135 项**。
+- `AGENTS.md`：登记第 6 层 ＋ 四条判据边界 ＋ 测试项数/变异数。
+- 方案：**§5.43 新段** ＋ **§5.42 的订正标注** ＋ §4.1 底片 ＋ 层级表（**可路由层**）
+  ＋ §7 度量行 ＋ §11 证据行（11 行）＋ §9 第 2 项订正。
+- `tasks/USER-ACTIONS.md`：**#37 重写**（第一版与第二版的建议都建立在错误诊断上）。
+
+### 八、门禁（本机复算，非转述）
+
+- `plan_coverage_probe --fail-on-plan-drift` → **exit 0**
+- `model_gateway_probe --mode offline --peer mbp --fail-on-config-drift` → **exit 2**（既有退出码）
+- `model_gateway_probe --mode offline`（**无 peer**）→ **exit 0** ＋ 可路由层判 **`UNDECIDED`**
+- `unittest`（本探针模块）→ **135 项 OK**（原 126）
+- **变异 10/10 全被抓住**（M01–M10）
+- ⚠ **M07 首轮是等价变异**（夹具里 `available=True` 的落点同时 `ready=True` ⇒ 区分不开）
+  ⇒ 已补一条能区分的用例（`available=True` 但 `ready=False`）⇒ 重跑后被抓住。
+
+### 九、本批次未做（不声称完成）
+
+未重启任何进程；未加载任何模型；未卸载任何模型；未改 `~/.config/omlxc/config.toml`；
+未改网关；未写 `state.db`；**未动 `.omo/STATE.md`**、未动 `~/Workspace`、未动 `~/Documents`；
+未开 `y7000p`/`nas` 采集授权；未核 omostation 的 `port-registry.yaml`。
+⚠ **本波发了 5 次极小的本地推理请求**（`max_tokens=1`）用于定位挂死 ——
+**这是诊断代价，不是业务流量**，记在此处不隐瞒。
