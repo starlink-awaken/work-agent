@@ -2602,3 +2602,80 @@ H1–H5 `home_domain` · U1–U5 `curation_candidates`（逐条判据见方案 �
 ### 五、本批次未做（不声称完成）
 
 未改任何探针的判定逻辑；**未新增门禁、未新增退出码、未新增台账/ADR/bet**。
+
+## 2026-10-24 凌晨 · §5.55 跨机读数对账：**同一路径在两台机器上是两个世界**
+
+### 一、做了什么
+
+对 **10 个探针**在 mini 与 MBP 各跑一次 `--json` ⇒ 展平标量 ⇒ 逐项比
+⇒ **10 个探针里 9 个有差异**，**只有 1 个探针出现了真矛盾**。
+
+⚠ 对账脚本是**临时脚本、不入库**（一次性的量具，不是仓库资产）
+⇒ **不新增第 14 个探针**（避免动「探针数 13」声明与 §0.1 / §7 / §10）。
+
+### 二、结果总表
+
+| 探针 | 比较项 | **结论类差异** | 列表展开类 | 判读 |
+|---|---|---|---|---|
+| `card_records_probe` | 6443 | **29** | 100 | 卡片 SSOT **2 行 / 36 行**；**调度器集合零交集** |
+| `agent_cell_probe` | 429 | **24** | 363 | mini 采集器报 **UNREADABLE**；MBP 有 **359** |
+| `compute_capability_probe` | 763 | **2** | 0 | 两边**同为不可判**，原因不同 |
+| `bot_dispatch_probe` | 662 | **2** | 0 | 扫到 **10000** / **8084** 个代码文件；两边都 `NO_CLIENT` |
+| `goal_vision_probe` | 4590 | **70** | 4149 | ⚠ **唯一真矛盾** |
+| `curation_candidates_probe` | 198 | **31** | 4 | `~/Documents` 是**两份不同的知识库** |
+| `channel_probe` | 802 | **23** | 479 | 通道数基线两机不同 ⇒ 跨机不可比 |
+| `home_domain_probe` | 66 | **28** | 0 | 家庭域读数 **mini 更全**（**30** 份 / **0** 份） |
+| `kems_pipeline_probe` | — | — | — | ⚠ **不可比**（MBP 无 kems 根 ⇒ exit 1 且无 JSON） |
+| `memory_layer_probe` | 587 | **225** | 0 | 记忆库存 **38** 组 / **62** 组（**5.7 GB** / **76.4 GB**） |
+
+### 三、唯一的一处真矛盾：采纳率 170.0 的**分子全是假的**
+
+MBP 同一份输出里：`adoption_rate=170.0`、`principal_outcomes=170`，
+但 `human_verified=0`、`machine_authored=170`。
+
+⇒ **根因在写方**：`scene-outcome-bridge` 把**自动生成**的 `scene_outcomes`
+复制进台账 `Outcome.Human.v1` 命名空间（台账 **170** 条里 **169** 条
+`source=scene-outcome-bridge`）；**115 条 `actor='human'` 的署名裁决一条都没进台账**
+（按 `(run_id, scene_id)` 配对，交集 **0**）。
+
+⇒ ⇒ **闭环判定的四个条件全部来自面 1（`actor` 字段 = 自述）**，
+面 3（自称权威的事件台账）**未参与**闭环判定。
+
+### 四、修法（只报不改判 · 不加退出码）
+
+`goal_vision_probe` 增报：`adoption.human_verified` / `machine_authored` /
+`adoption_rate_mixed`（**三态**）/ `outcome_event` ／
+`closure.evidence_faces` / `closure.evidence_conflict`。
+
+⚠ 顺带修掉一条更隐蔽的缝：`audit_closure` 原来**写死** `Outcome.Human.v1`，
+而 `audit_episodes` 用**源码推导**的事件名 ⇒ 现在两边**共用同一个推导值**。
+
+⇒ 修后 MBP 读数：`adoption_rate=170.0` ＋「通过人做判据的 **0** 条」
+＋ `mixed=True`（比率作废）＋ `evidence_conflict=True`。
+
+### 五、三处方法学自我订正
+
+1. ⚠ **「`scanned_files=10000` 像被截断」—— 我错了**：独立复算
+   `8587 + 927 + 486 = 10000` ⇒ **恰好 10000**，是巧合。
+2. ⚠ **差异条数要先问「差的是结论还是数据量」**：`card_records` 143 → **29**；
+   `memory_layer` 338 → **225**（113 条是**下标排序噪声**）。
+3. ⚠ **「不可比」≠「相同」**：MBP 的 `kems_pipeline_probe` 是**不可比**，不是「0 差异」。
+
+### 六、读数
+
+| 项 | 值 |
+|---|---|
+| mini 全量套件 | **1463 项 OK**（skipped=7） |
+| `goal_vision` 合同测试 | **126 项**（+10） |
+| 新增变异 | **V63–V68 = 6/6 全被抓住**（goal_vision 变异 57 → **63**） |
+
+⇒ ⇒ **推广规则第九十六版**（跨机比较前先确认字段是不是机器作用域的）·
+**第九十七版**（同一个数字被两个判据否定时以更严的为准，且必须并排报）·
+**第九十八版**（结论成立 ≠ 证据来自哪一面；并排的两个数必须同源）。
+
+### 七、本批次未做（不声称完成）
+
+**未改任何探针的既有判定**（只加报数）；**未新增门禁、未新增退出码、
+未新增台账/ADR/bet**。
+⚠ **采集器侧**的一条缝（mini 的 `agent_cells.total=0` 与 `state=UNREADABLE` 并排）
+**本波只记录、未改** ⇒ 假 0 在采集器不在探针 ⇒ 另起一波。

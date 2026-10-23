@@ -1541,5 +1541,205 @@ class TestAdjudicationIntegration(Fixture):
         self.assertIsNone(a['adjudication']['outcome_events'])
 
 
+class TestAdoptionBasisAndEvidenceFaces(Fixture):
+    """§5.55：**采纳率**必须与「严格判据下的人裁决数」**并排**。
+
+    ⚠ 病根（实测 MBP，2026-10-24）：`scene-outcome-bridge` 把**自动生成**的
+    `scene_outcomes` 复制进台账的 `Outcome.Human.v1` 命名空间 ⇒
+    命名空间 **170** 条，**通过「是人做的」四条判据的 0 条** ⇒
+    `adoption_rate=170.0` 的**分子全是假的**（推广规则第八十四版）。
+
+    ⚠ 而**环 I 闭环判定**的四个条件**全部来自面 1**
+    （`scene_outcomes` 的 `actor` 字段 = **自述**）⇒
+    「闭环成立」与「权威面里有本人裁决」**不是同一件事**。
+
+    ⚠ 另一条缝（同一波修掉）：`audit_closure` 原来**写死** `Outcome.Human.v1`，
+    而 `audit_episodes` 用**源码推导**的事件名 ⇒ 两个口径量的可能不是
+    同一个事件类型 ⇒ 并排报就会自相矛盾。
+    """
+
+    PROD = 'omo-personal-episode-v9'
+    #: 源码推导出来的 Outcome 事件名（`EPISODE_SRC` 里写死 v9）
+    OUTCOME_V9 = 'Outcome.Human.v9'
+
+    def setUp(self):
+        super().setUp()
+        src = self.ws / 'projects/omo/src/omo'
+        src.mkdir(parents=True)
+        (src / 'personal_episode.py').write_text(EPISODE_SRC, encoding='utf-8')
+
+    # ── 夹具 ──
+    def _ledger(self, rows):
+        """rows = [(event_type, episode_id, occurred_at, payload)]"""
+        p = self.ws / 'runtime/omo/event-ledger.sqlite3'
+        if p.exists():
+            p.unlink()
+        con = sqlite3.connect(str(p))
+        con.execute(
+            'CREATE TABLE event_log (sequence INTEGER PRIMARY KEY AUTOINCREMENT,'
+            ' event_id TEXT, event_type TEXT, episode_id TEXT, principal_id TEXT,'
+            ' producer TEXT, occurred_at TEXT, payload_json TEXT)')
+        for i, (etype, eid, ts, payload) in enumerate(rows):
+            con.execute(
+                'INSERT INTO event_log (event_id, event_type, episode_id,'
+                ' principal_id, producer, occurred_at, payload_json)'
+                ' VALUES (?,?,?,?,?,?,?)',
+                ('e%d' % i, etype, eid, 'principal:xiamingxing', self.PROD, ts,
+                 json.dumps(payload, ensure_ascii=False)))
+        con.commit()
+        con.close()
+        return p
+
+    def _human_scene(self):
+        """面 1：`actor` 自述 human · 跨两周 · 有修订 ⇒ 闭环四条件齐备。"""
+        self.write_scene([
+            {'scene_id': 'document-review', 'actor': 'human',
+             'adjudication': 'revised', 'revision_diff': '改了措辞',
+             'ts': '2026-10-01T09:00:00Z'},
+            {'scene_id': 'document-review', 'actor': 'human',
+             'adjudication': 'accepted', 'revision_diff': 'x',
+             'ts': '2026-10-08T09:00:00Z'},
+        ])
+
+    def _machine_outcomes(self, n=2, event_type=None):
+        """**自动桥**写的裁决事件 —— 名字写着 Human，人裁决判据全不过。"""
+        et = event_type or self.OUTCOME_V9
+        rows = [('Episode.Decision.v9', 'ep%d' % i,
+                 '2026-10-09T14:52:25.290192Z',
+                 {'decision': 'closeout', 'source': 'scene-outcome-bridge'})
+                for i in range(n)]
+        rows += [(et, 'ep%d' % i, '2026-10-09T14:52:25.291343Z',
+                  {'verdict': 'accept', 'source': 'scene-outcome-bridge',
+                   'review_duration_seconds': None}) for i in range(n)]
+        return rows
+
+    # ── 断言 ──
+    def test_adoption_counts_the_derived_outcome_event_not_the_hardcoded_one(self):
+        """⚠ 同一个数，必须出自**同一条 SQL 条件**（§5.55）。
+
+        夹具里同时放 **5 条 `Outcome.Human.v1`**（诱饵）和
+        **2 条 `Outcome.Human.v9`**（源码推导的真事件）⇒
+        写死 v1 会数成 5。
+        """
+        rows = [('Outcome.Human.v1', 'decoy%d' % i, '2026-10-01T00:00:00Z',
+                 {'verdict': 'accept'}) for i in range(5)]
+        rows += self._machine_outcomes(2)
+        self._ledger(rows)
+        d = self.audit()
+        ad = d['closure']['adoption']
+        self.assertEqual(ad['outcome_event'], self.OUTCOME_V9)
+        self.assertEqual(ad['principal_outcomes'], 2)
+        self.assertEqual(ad['strict_outcome_events'], 2)
+
+    def test_strict_count_is_reported_next_to_the_namespace_count(self):
+        """**两个数必须并排** —— 否则读者会把命名空间条数当成人裁决数。"""
+        rows = [('signal.ingested', 's0', '2026-10-01T00:00:00Z', {})]
+        rows += self._machine_outcomes(2)
+        self._ledger(rows)
+        self._human_scene()
+        d = self.audit()
+        ad = d['closure']['adoption']
+        self.assertEqual(ad['principal_outcomes'], 2)
+        self.assertEqual(ad['human_verified'], 0)
+        self.assertEqual(ad['machine_authored'], 2)
+
+    def test_mixed_numerator_marks_the_rate_invalid(self):
+        """⚠ **分子混进假的 ⇒ 整个比率作废**（推广规则第八十四版）。"""
+        rows = [('signal.ingested', 's0', '2026-10-01T00:00:00Z', {})]
+        rows += self._machine_outcomes(2)
+        self._ledger(rows)
+        self._human_scene()
+        d = self.audit()
+        ad = d['closure']['adoption']
+        self.assertEqual(ad['adoption_rate'], 2.0)
+        self.assertIs(ad['adoption_rate_mixed'], True)
+        self.assertIn('比率作废', ad['adoption_rate_note'])
+
+    def test_all_human_numerator_is_not_mixed(self):
+        """全部通过判据 ⇒ 不是混的。"""
+        rows = [('signal.ingested', 's0', '2026-10-01T00:00:00Z', {}),
+                ('Episode.Decision.v9', 'epH', '2026-10-20T09:00:00Z',
+                 {'why_now': '真实业务触发'}),
+                (self.OUTCOME_V9, 'epH', '2026-10-20T09:12:30Z',
+                 {'verdict': 'accept', 'review_duration_seconds': 210.0})]
+        self._ledger(rows)
+        self._human_scene()
+        d = self.audit()
+        ad = d['closure']['adoption']
+        self.assertEqual(ad['human_verified'], 1)
+        self.assertIs(ad['adoption_rate_mixed'], False)
+
+    def test_unreadable_criterion_leaves_mixed_unknown(self):
+        """⚠ **读不到 ≠ 0 ≠ 空** —— 判据读不到时，「是否混进假的」是**不可判**，
+        不能报成 `False`（那等于说「没混」）。"""
+        c = PROBE.audit_closure(
+            str(self.scene), str(self.value),
+            str(self.ws / 'runtime/omo/event-ledger.sqlite3'), 'document-review')
+        ad = c['adoption']
+        self.assertIsNone(ad['human_verified'])
+        self.assertIsNone(ad['adoption_rate_mixed'])
+        self.assertIn('不可判', ad['adoption_rate_note'])
+
+    def test_evidence_faces_names_which_face_judged_the_closure(self):
+        """⚠ **结论成立**与**结论的证据来自哪一面**是两件事。"""
+        rows = [('signal.ingested', 's0', '2026-10-01T00:00:00Z', {})]
+        rows += self._machine_outcomes(2)
+        self._ledger(rows)
+        self._human_scene()
+        d = self.audit()
+        ef = d['closure']['evidence_faces']
+        self.assertEqual(ef['closure_conditions_from'], 'scene_outcomes')
+        self.assertIs(ef['authoritative_face_involved_in_closure'], False)
+        self.assertEqual(ef['authoritative_face_human_verified'], 0)
+
+    def test_evidence_conflict_is_flagged_when_self_asserted_human_but_zero_verified(self):
+        """自述说「人裁决过」＋ 权威面 0 条 ⇒ **显式报冲突**。"""
+        rows = [('signal.ingested', 's0', '2026-10-01T00:00:00Z', {})]
+        rows += self._machine_outcomes(2)
+        self._ledger(rows)
+        self._human_scene()
+        d = self.audit()
+        c = d['closure']
+        self.assertIs(c['conditions']['adjudicated_by_principal'], True)
+        self.assertIs(c['evidence_conflict'], True)
+        self.assertTrue(c['evidence_conflict_note'])
+
+    def test_no_conflict_when_strict_agrees(self):
+        """严格判据与自述一致 ⇒ 不报冲突。"""
+        rows = [('signal.ingested', 's0', '2026-10-01T00:00:00Z', {}),
+                ('Episode.Decision.v9', 'epH', '2026-10-20T09:00:00Z',
+                 {'why_now': '真实业务触发'}),
+                (self.OUTCOME_V9, 'epH', '2026-10-20T09:12:30Z',
+                 {'verdict': 'accept', 'review_duration_seconds': 210.0})]
+        self._ledger(rows)
+        self._human_scene()
+        d = self.audit()
+        self.assertIs(d['closure']['evidence_conflict'], False)
+
+    def test_summary_exposes_the_pair_side_by_side(self):
+        """摘要里也必须并排 —— 摘要才是被人整页读的地方。"""
+        rows = [('signal.ingested', 's0', '2026-10-01T00:00:00Z', {})]
+        rows += self._machine_outcomes(2)
+        self._ledger(rows)
+        self._human_scene()
+        d = self.audit()
+        s = d['summary']
+        self.assertEqual(s['adoption_rate'], 2.0)
+        self.assertEqual(s['adoption_human_verified'], 0)
+        self.assertIs(s['adoption_rate_mixed'], True)
+        self.assertIs(s['evidence_conflict'], True)
+
+    def test_render_shows_the_rate_is_invalid(self):
+        """文字输出也要说 —— 有人只看 render，不看 JSON。"""
+        rows = [('signal.ingested', 's0', '2026-10-01T00:00:00Z', {})]
+        rows += self._machine_outcomes(2)
+        self._ledger(rows)
+        self._human_scene()
+        d = self.audit()
+        text = PROBE.render(d)
+        self.assertIn('比率作废', text)
+        self.assertIn('证据面冲突', text)
+
+
 if __name__ == '__main__':
     unittest.main()
