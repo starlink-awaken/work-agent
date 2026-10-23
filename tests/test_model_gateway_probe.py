@@ -420,6 +420,56 @@ class TestDeclarationVsMeasured(Fixture):
 
 # ── 路由歧义 ───────────────────────────────────────────────────────
 
+class TestRouteNameDeadConfigWiring(Fixture):
+    """**死配置里的假红，仍留在 `config_drift` 里**（§5.49）。
+
+    ⚠⚠ **本波刻意不改退出码** —— 「要不要不再为死配置判红」属于 `#40`
+    ⇒ **会改 `--fail-on-config-drift` 的退出码行为 ⇒ 要你点头**。
+    ⇒ ⇒ 这里把「**退出码行为不变**」**钉死**，免得以后有人顺手改掉而没人发现。
+    """
+
+    def _route(self):
+        return {
+            'state': 'READ', 'models': 2, 'placements': 1,
+            'model_ids': ['coding-next', 'qwen3.6-35b-a3b-splash'],
+            'placements_detail': [
+                {'placement_id': 'p1', 'model_id': 'coding-next',
+                 'backend_id': 'b1', 'backend_model_id': 'coding-next',
+                 'base_url': 'http://127.0.0.1:1234', 'node_id': 'n1',
+                 'backend_known': True}],
+            'backend_list': [{'id': 'b1', 'node_id': 'n1',
+                              'base_url': 'http://127.0.0.1:1234'}],
+            'policy_refs': {
+                'fallbacks_values': ['missing-a'],
+                'presets_values': ['missing-b'],
+                'presets_keys_not_models': ['chat'],
+                'ollama_fallbacks_other_namespace': ['qwen3.5:9b'],
+            },
+        }
+
+    def test_dead_config_drift_still_enters_config_drift(self):
+        """⚠⚠ **退出码行为不许变**（本波只分开报，不删红）。"""
+        self.mock_route(by_alias={'mbp': self._route()})
+        data = self.audit(peer='mbp')
+        kinds = [d.get('kind') for d in data['config_drift']]
+        self.assertIn('route_name_missing', kinds)
+
+    def test_summary_separates_dead_and_live(self):
+        self.mock_route(by_alias={'mbp': self._route()})
+        data = self.audit(peer='mbp')
+        s = data['summary']
+        self.assertEqual(s['route_names_missing'], 2)
+        self.assertEqual(s['route_names_missing_dead_config'], 2)
+        self.assertEqual(s['route_names_missing_live'], 0)
+
+    def test_render_shows_the_split(self):
+        self.mock_route(by_alias={'mbp': self._route()})
+        data = self.audit(peer='mbp')
+        text = PROBE.render(data)
+        self.assertIn('死配置里的悬空引用', text)
+        self.assertIn('真红 0 条', text)
+
+
 class TestRouteAmbiguity(Fixture):
     def test_multi_placement_is_flagged(self):
         self.mock_route(by_alias={'mbp': ROUTE_READ})
@@ -1563,6 +1613,56 @@ class TestRouteNameAudit(unittest.TestCase):
             refs={'fallbacks_values': ['qwen3.6-35b-a3b-splash']}))
         self.assertEqual(out['verdict'], 'DRIFT')
         self.assertEqual(out['missing'][0]['name'], 'qwen3.6-35b-a3b-splash')
+
+    def test_missing_name_in_a_policies_bucket_is_dead_config(self):
+        """⚠⚠ **`policies` 里的悬空引用是假红**（§5.49）。
+
+        ⚠ §5.45 已查实：`policies` 整块在 omlxc 里**没有运行时消费方**
+        ⇒ **这些名字从来不会被解析** ⇒ **它们不导致任何请求被拒**
+        ⇒ ⇒ 「名字缺失 ⇒ 请求在候选阶段被拒」这个断言**是错的**。
+        """
+        out = PROBE.audit_route_names(self.route(
+            models=['coding-next'],
+            refs={'fallbacks_values': ['qwen3.6-35b-a3b-splash']}))
+        self.assertTrue(out['drift'][0]['dead_config'])
+        self.assertEqual(out['drift'][0]['bucket'], 'fallbacks_values')
+        self.assertEqual(out['dead_config_missing'], 1)
+        self.assertEqual(out['live_missing'], 0)
+
+    def test_classification_is_data_driven(self):
+        """⚠ **分类必须来自那张桶表**，不能写死在代码里 ⇒ 否则改表就失效。"""
+        original = PROBE.DEAD_CONFIG_BUCKETS
+        PROBE.DEAD_CONFIG_BUCKETS = ()
+        try:
+            out = PROBE.audit_route_names(self.route(
+                models=['coding-next'],
+                refs={'fallbacks_values': ['qwen3.6-35b-a3b-splash']}))
+        finally:
+            PROBE.DEAD_CONFIG_BUCKETS = original
+        self.assertFalse(out['drift'][0]['dead_config'])
+        self.assertEqual(out['dead_config_missing'], 0)
+        self.assertEqual(out['live_missing'], 1)
+
+    def test_dead_and_live_counts_add_up_to_the_total(self):
+        out = PROBE.audit_route_names(self.route(
+            models=['coding-next'],
+            refs={'fallbacks_values': ['a', 'b'],
+                  'presets_values': ['c']}))
+        self.assertEqual(len(out['missing']), 3)
+        self.assertEqual(out['dead_config_missing'] + out['live_missing'], 3)
+
+    def test_detail_says_the_split(self):
+        """⚠ **读数必须自己讲清楚**「哪几条是死配置」和「真红几条」。"""
+        out = PROBE.audit_route_names(self.route(
+            models=['coding-next'],
+            refs={'fallbacks_values': ['a']}))
+        self.assertIn('死配置', out['detail'])
+        self.assertIn('真红', out['detail'])
+
+    def test_unreadable_route_reports_zero_counts(self):
+        out = PROBE.audit_route_names(self.route(state='UNREADABLE'))
+        self.assertEqual(out['dead_config_missing'], 0)
+        self.assertEqual(out['live_missing'], 0)
 
     def test_present_name_is_ok(self):
         out = PROBE.audit_route_names(self.route(
