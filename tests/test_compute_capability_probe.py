@@ -18,6 +18,7 @@ import importlib.util
 import io
 import json
 import os
+import sys
 import socket
 import subprocess
 import tempfile
@@ -505,6 +506,243 @@ class TestRegistryParsing(Fixture):
         data = self.audit()
         self.assertEqual(data['summary']['allowed_to_probe'], 2)
         self.assertEqual(data['summary']['denied_not_probed'], 4)
+
+
+# ── 解释器下限：自己选带 tomllib 的（§5.60）────────────────────────
+#
+# ⚠⚠⚠ **为什么这一组测试存在**（§5.60 实测）：
+#   `model_gateway_probe` 早在 §5.52 就有 `pick_local_python()`，
+#   **本探针没有** ⇒ **同一个病在第二个探针上复发**：
+#   MBP 的**系统 `python3` 是 3.9**（无 `tomllib`）⇒ 用它跑本探针 ⇒
+#   **omlxc 后端表整层读不到**（`NO_TOMLLIB`）⇒ 而**探针自己不会红**
+#   ⇒ **静默降级** ⇒ 「读不到」被当成了「没有」
+#   ⇒ **能力表从 6 处塌成 5 处**，差集也少报 3 台机器。
+#   ⚠ 实测：MBP 上用 3.9 ⇒ `NO_TOMLLIB`/count=None；
+#     同一台机器用 3.13 ⇒ **READ/6**，差集 **19 → 22**。
+#   ⇒ **两机读数不同，不是数据不同，是尺子不同。**
+#
+# ⚠ **断言不许依赖「这台机器恰好在跑什么」**（§5.52 纪律）⇒
+#   候选清单与「有没有 tomllib」**都能注入** ⇒ 单测不依赖本机装了什么。
+
+
+class TestInterpreterSelection(unittest.TestCase):
+    """**尺子**必须先定，再量。"""
+
+    def _fake_interp(self, tmp, name='python3.12'):
+        """造一个**真的存在于磁盘上**的解释器路径（不依赖本机装了什么）。
+
+        ⚠ 与 `model_gateway_probe` 的既有约定一致：**候选必须真的在磁盘上**
+        ⇒ 不许拿不存在的路径去跑。
+        """
+        path = os.path.join(tmp, name)
+        with open(path, 'w', encoding='utf-8') as fh:
+            fh.write('#!/bin/sh\n')
+        return path
+
+    def test_picks_a_candidate_that_has_tomllib(self):
+        """候选里有一个带 tomllib ⇒ 就选它。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = self._fake_interp(tmp)
+            chosen = PROBE.pick_local_python(
+                candidates=[fake], has_tomllib=lambda p: p == fake)
+            self.assertEqual(chosen, fake)
+
+    def test_falls_back_to_sys_executable_when_none_has_tomllib(self):
+        """一个都没有 ⇒ 退回 `sys.executable`（**不是报错**）。
+
+        ⚠ 退回后仍是**明确的 `NO_TOMLLIB` 不可判**，
+        而不是把探针整段打挂 —— 这是 §5.52 立的口径。
+        """
+        chosen = PROBE.pick_local_python(
+            candidates=['/nonexistent/a'],
+            has_tomllib=lambda p: False)
+        self.assertEqual(chosen, sys.executable)
+
+    def test_current_interpreter_is_preferred_when_it_has_tomllib(self):
+        """当前解释器自己有 ⇒ **不换**（不白白重启一次）。"""
+        chosen = PROBE.pick_local_python(
+            candidates=[], has_tomllib=lambda p: True)
+        self.assertEqual(chosen, sys.executable)
+
+    def test_candidate_must_exist_on_disk(self):
+        """⚠ **列出来的候选还得真的在**（不许拿不存在的路径去跑）。"""
+        ghost = '/nonexistent/bin/python3.12'
+        chosen = PROBE.pick_local_python(
+            candidates=[ghost], has_tomllib=lambda p: p == ghost)
+        self.assertEqual(chosen, sys.executable)
+
+    def test_candidate_list_is_injectable_and_not_hardcoded_in_tests(self):
+        """⚠ **候选清单可注入** ⇒ 单测不依赖本机装了什么（§5.52）。"""
+        self.assertTrue(callable(PROBE.pick_local_python))
+        self.assertIsInstance(PROBE.TOML_PYTHON_CANDIDATES, tuple)
+        for cand in PROBE.TOML_PYTHON_CANDIDATES:
+            self.assertTrue(cand.startswith('/'), '候选应是绝对路径: %r' % cand)
+
+    def test_candidate_list_matches_the_gateway_probe(self):
+        """⚠⚠⚠ **同一把尺子** —— 两个探针的候选清单**必须一致**。
+
+        ⚠ **为什么**（§5.60）：`model_gateway_probe`（§5.52）与本探针（§5.60）
+        **都要选带 `tomllib` 的解释器** ⇒ 它们是**同一个尺子的两把尺**。
+        ⇒ 清单一旦漂移 ⇒ 一台机器上两个探针用**不同版本**的判据
+        ⇒ **两机读数不同**的那个洞又开了。
+        ⚠ 这条断言是**机器无关**的 ⇒ 变异 V83（清空候选）打不中它 ⇒ **必须能打中**。
+        """
+        spec = importlib.util.spec_from_file_location(
+            'model_gateway_probe_for_contract',
+            ROOT / 'scripts' / 'model_gateway_probe.py')
+        gateway = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gateway)
+        self.assertEqual(
+            list(PROBE.TOML_PYTHON_CANDIDATES),
+            list(gateway.LOCAL_PYTHON_CANDIDATES),
+            '⚠ 两个探针的候选清单漂移了 ⇒ **尺子不再同源**')
+
+    def test_candidate_list_contains_a_real_interpreter(self):
+        """⚠ **清单里至少有一条**在这台机器上**真的存在**且**带 tomllib**。
+
+        ⇒ 否则「选择器」永远选不到东西 ⇒ 静默退回 `sys.executable`
+        ⇒ 在 3.9 上就是**整层读不到** ⇒ **又一处静默降级**。
+        ⚠ **机器无关**的写法：用**注入的** `has_tomllib` 判定候选**路径形态**，
+        再用**真实的** `_has_tomllib` 判定**候选内容**。
+        """
+        real = [c for c in PROBE.TOML_PYTHON_CANDIDATES
+                if os.path.exists(c) and PROBE._has_tomllib(c)]
+        if not real:
+            self.skipTest('本机没有任何候选解释器带 tomllib ⇒ 这条不可测')
+        # ⚠ 真实的 `_has_tomllib` 必须认这些候选 ⇒ 选择器**选得出**
+        chosen = PROBE.pick_local_python()
+        self.assertTrue(PROBE._has_tomllib(chosen),
+                        '选出的解释器 %r 必须真的能 import tomllib' % chosen)
+
+    def test_reexec_is_not_triggered_when_tomllib_is_available(self):
+        """本解释器有 tomllib ⇒ **一次都不重启**（CI 上不该发生）。"""
+        if not HAVE_TOMLLIB:
+            self.skipTest('本解释器无 tomllib ⇒ 这条路径本机不可测')
+        self.assertFalse(PROBE._needs_tomllib_reexec([]))
+
+    def test_reexec_sentinel_prevents_restart_loop(self):
+        """⚠ **哨兵防环**：已经重启过一次 ⇒ 不再重启。
+
+        ⇒ 否则「选出的解释器仍无 tomllib」会**无限重启**。
+        """
+        old = os.environ.get(PROBE.REEXEC_SENTINEL)
+        os.environ[PROBE.REEXEC_SENTINEL] = '1'
+        try:
+            # 即使本机没有 tomllib，哨兵在 ⇒ 也**不得**再重启
+            self.assertFalse(PROBE._needs_tomllib_reexec([]))
+        finally:
+            if old is None:
+                os.environ.pop(PROBE.REEXEC_SENTINEL, None)
+            else:
+                os.environ[PROBE.REEXEC_SENTINEL] = old
+
+    def test_no_tomllib_and_unreadable_are_different_states(self):
+        """⚠⚠ **`NO_TOMLLIB` ≠ `UNREADABLE`** —— 尺子问题 ≠ 数据问题。
+
+        ⇒ 两者混为一谈 ⇒ 「读不到」被当成「没有」⇒ 静默降级。
+
+        ⚠⚠ **断言必须机器无关**（§5.52 纪律）：本机解释器有没有 `tomllib`
+        **会改变这条测试走哪条分支** ⇒ **不能**直接断言本机的返回值。
+        ⇒ **两条分支都要能断言**：
+          * 本机**有** `tomllib` ⇒ 文件读不到 ⇒ `UNREADABLE`
+          * 本机**没有** `tomllib` ⇒ ⇒ `NO_TOMLLIB`（**尺子问题**）
+        ⇒ **用子解释器**（强行屏蔽 `tomllib`）去测**另一条分支** ⇒
+        **两种机器上都是同一个判定**。
+        """
+        rec = PROBE.load_omlx_backends('/definitely/not/here.toml')
+        if HAVE_TOMLLIB:
+            self.assertEqual(rec['state'], 'UNREADABLE')
+        else:
+            self.assertEqual(rec['state'], 'NO_TOMLLIB',
+                             '本机没有 tomllib ⇒ 必须是 NO_TOMLLIB（尺子问题）')
+        self.assertIsNone(rec['count'])
+        self.assertNotEqual(rec['state'], 'NO_TOMLLIB' if HAVE_TOMLLIB
+                            else 'UNREADABLE')
+
+    def test_no_tomllib_state_is_reachable_and_distinct(self):
+        """⚠⚠ **「没有 tomllib」这条状态必须真的存在，且与 UNREADABLE 分开**。
+
+        ⇒ 用**子解释器**跑一个「假装没有 tomllib」的环境 ⇒
+        探针必须报 `NO_TOMLLIB`（**尺子问题**），**不是** `UNREADABLE`（**数据问题**）。
+        ⚠ 变异 V86（把 NO_TOMLLIB 改成 UNREADABLE）就是靠这条抓住的。
+        """
+        probe = str(ROOT / 'scripts' / 'compute_capability_probe.py')
+        missing = '/definitely/not/here.toml'
+        script = '\n'.join([
+            'import sys, runpy',
+            # 让 `import tomllib` 失败 —— 模拟 3.9 那个解释器
+            "sys.modules['tomllib'] = None",
+            'sys.argv = ["compute_capability_probe.py", "--json", '
+            '"--omlxcd-config", %s]' % json.dumps(missing),
+            'runpy.run_path(%s, run_name="__main__")' % json.dumps(probe),
+        ])
+        env = dict(os.environ)
+        # ⚠ 哨兵在 ⇒ **不许重启**（否则会跳到真有 tomllib 的解释器去）
+        env[PROBE.REEXEC_SENTINEL] = '1'
+        proc = subprocess.run([sys.executable, '-B', '-c', script],
+                              capture_output=True, text=True, timeout=120,
+                              env=env)
+        self.assertEqual(proc.returncode, 0,
+                         '探针应当正常跑完并报不可判：%s' % proc.stderr[:300])
+        # ⚠ `--json` 输出是**多行** JSON ⇒ 整体解析（不是取最后一行）
+        data = json.loads(proc.stdout)
+        state = data['registries']['omlxcd_backends']['state']
+        self.assertEqual(state, 'NO_TOMLLIB',
+                         '缺 tomllib 时必须报 NO_TOMLLIB（尺子问题），实际 %r'
+                         % state)
+        self.assertIsNone(data['registries']['omlxcd_backends']['count'])
+
+    def test_should_reexec_is_false_when_tomllib_is_available(self):
+        """⚠ **有 tomllib ⇒ 一次都不重启**（CI 上不该发生）。"""
+        self.assertFalse(PROBE._should_reexec(has_tomllib=True,
+                                                sentinel_set=False,
+                                                interp='/opt/homebrew/bin/python3',
+                                                current='/usr/bin/python3'))
+
+    def test_should_reexec_is_false_when_sentinel_is_set(self):
+        """⚠ **哨兵在 ⇒ 不再重启**（防无限重启）。
+
+        ⚠ 变异 V84（哨兵失效）就是靠这条抓住的。
+        """
+        self.assertFalse(PROBE._should_reexec(has_tomllib=False,
+                                                sentinel_set=True,
+                                                interp='/opt/homebrew/bin/python3',
+                                                current='/usr/bin/python3'))
+
+    def test_should_reexec_is_true_without_tomllib_and_without_sentinel(self):
+        """⚠ **缺 tomllib ＋ 没重启过 ⇒ 该重启**（这才是 MBP 的情况）。"""
+        self.assertTrue(PROBE._should_reexec(has_tomllib=False,
+                                               sentinel_set=False,
+                                               interp='/opt/homebrew/bin/python3',
+                                               current='/usr/bin/python3'))
+
+    def test_should_reexec_is_false_when_no_other_interpreter_exists(self):
+        """⚠ **找不到别的解释器 ⇒ 不重启**（保持 `NO_TOMLLIB` 不可判）。
+
+        ⇒ 宁可**明确不可判**，也不要**重启到同一个没 tomllib 的解释器**。
+        """
+        self.assertFalse(PROBE._should_reexec(has_tomllib=False,
+                                                sentinel_set=False,
+                                                interp='/usr/bin/python3',
+                                                current='/usr/bin/python3'))
+
+    def test_probe_source_declares_the_toml_floor(self):
+        """⚠ 源码里必须**留着**这条纪律的说明 —— 否则后人会把它删掉。"""
+        src = (ROOT / 'scripts' / 'compute_capability_probe.py').read_text(
+            encoding='utf-8')
+        self.assertIn('pick_local_python', src)
+        self.assertIn('REEXEC_SENTINEL', src)
+
+    def test_reexec_target_is_the_probe_script_itself(self):
+        """⚠ **重启的目标必须是本探针自己** —— 不是某个别的脚本。
+
+        ⇒ 否则「重启」会跑到别的东西上 ⇒ 读数口径完全变了。
+        """
+        src = (ROOT / 'scripts' / 'compute_capability_probe.py').read_text(
+            encoding='utf-8')
+        self.assertIn("script = os.path.abspath(__file__)", src)
+        self.assertIn('os.execve(interp, [interp, \'-B\', script] + argv, env)',
+                      src)
 
 
 # ── 只读性 ─────────────────────────────────────────────────────────

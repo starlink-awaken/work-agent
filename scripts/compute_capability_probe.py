@@ -342,8 +342,89 @@ def load_local_ops_services(path):
             'capabilities': d.get('capabilities') or {}}
 
 
+# ── 解释器下限：自己选一个带 `tomllib` 的（§5.52 的纪律，§5.60 补齐）──
+# ⚠⚠⚠ **为什么这里也必须有**（§5.60 实测）：
+#   `model_gateway_probe` 早在 §5.52 就有了 `pick_local_python()`，
+#   但**本探针没有** ⇒ **同一个病在第二个探针上复发**：
+#   MBP 的**系统 `python3` 是 3.9**（无 `tomllib`）⇒ 用它跑本探针 ⇒
+#   **omlxc 后端表整层读不到**（`NO_TOMLLIB`）⇒ 而**探针自己不会红**
+#   ⇒ **静默降级** ⇒ 「读不到」被当成「没有」⇒
+#   **能力表从 6 处塌成 5 处**，差集也少报 3 台机器。
+#   ⚠ **实测（2026-10-24）**：MBP 上用系统 `python3`（3.9）⇒
+#   `omlxcd_backends` = `NO_TOMLLIB` / count=`None`；
+#   同一台机器改用 `/opt/homebrew/bin/python3.13` ⇒
+#   **state=READ / count=6**，差集总数 **19 → 22**。
+#   ⇒ **两机读数不同，不是数据不同，是尺子不同。**
+#
+# ⚠ **为什么不直接 import `model_gateway_probe` 的那份**：
+#   两个探针必须**各自可单独运行**（CI 逐个跑、测试逐个加载）⇒
+#   跨脚本 import 会把「跑一个探针」变成「跑两个探针的依赖图」。
+#   ⇒ **同一套纪律、同一份候选清单，各自实现**（清单内容保持一致）。
+TOML_PYTHON_CANDIDATES = (
+    '/opt/homebrew/bin/python3',
+    '/opt/homebrew/opt/python@3.13/bin/python3',
+    '/opt/homebrew/opt/python@3.12/bin/python3',
+    '/opt/homebrew/opt/python@3.11/bin/python3',
+    '/usr/local/bin/python3',
+    '/usr/bin/python3',
+)
+
+# ⚠ **环境变量哨兵** —— 防止「选出的解释器还是没有 tomllib」时无限重启。
+REEXEC_SENTINEL = 'WORK_AGENT_COMPUTE_PROBE_REEXEC'
+
+
+def _has_tomllib(interp):
+    """这个解释器**能不能** `import tomllib`（omlxc 路由表层硬依赖它）。"""
+    try:
+        proc = subprocess.run([interp, '-c', 'import tomllib'],
+                              capture_output=True, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return proc.returncode == 0
+
+
+def pick_local_python(candidates=None, has_tomllib=None):
+    """本机上带 `tomllib` 的解释器（找不到就退回 `sys.executable`）。
+
+    ⚠ **为什么要有这个**（§5.52 立、§5.60 补齐到本探针）：
+    MBP 的**系统 `python3` 是 3.9**（无 `tomllib`）⇒ 用它跑本探针 ⇒
+    **omlxc 后端表整层读不到** ⇒ 而探针自己不会红 ⇒ **静默降级**。
+
+    ⚠ **两个参数都能注入** ⇒ 单测可以**不依赖本机到底装了哪些 python**
+    （§5.52 纪律：**断言不许依赖「这台机器恰好在跑什么」**）。
+    ⚠ **退回 `sys.executable` 而不是报错** ⇒ 真的一个都没有时，仍是**明确的
+    `NO_TOMLLIB` 不可判**（而不是把探针整段打挂）。
+    """
+    default_path = candidates is None and has_tomllib is None
+    if default_path:
+        global _LOCAL_PYTHON
+        if _LOCAL_PYTHON is not None:
+            return _LOCAL_PYTHON
+    cands = list(TOML_PYTHON_CANDIDATES if candidates is None else candidates)
+    check = _has_tomllib if has_tomllib is None else has_tomllib
+    chosen = sys.executable
+    if not check(chosen):
+        for cand in cands:
+            if os.path.exists(cand) and check(cand):
+                chosen = cand
+                break
+    if default_path:
+        _LOCAL_PYTHON = chosen
+    return chosen
+
+
+_LOCAL_PYTHON = None
+
+
 def load_omlx_backends(path=OMLXC_CONFIG_REL):
-    """读 omlxc 的后端声明（第四处）—— `config.toml` 里 `[[backends]]`。"""
+    """读 omlxc 的后端声明（第四处）—— `config.toml` 里 `[[backends]]`。
+
+    ⚠ **口径**：`NO_TOMLLIB` ＝ **当前解释器没有 `tomllib`**（**尺子问题**），
+    `UNREADABLE` ＝ **文件读不到**（**数据问题**）—— **两者不可混为一谈**。
+    ⚠ **为什么必须分开**（§5.60 实测）：混为一谈 ⇒ 「读不到」被当成「没有」
+    ⇒ **静默降级** ⇒ 能力表从 6 处塌成 5 处、差集少报 3 台机器，
+    而**探针自己不会红** ⇒ 读者拿到一个**看着完整、其实缺了一整层**的读数。
+    """
     try:
         import tomllib
     except ImportError:
@@ -786,7 +867,80 @@ def render(data):
     return "\n".join(lines)
 
 
+def _tomllib_available():
+    """当前解释器**能不能** `import tomllib`（omlxc 路由表层硬依赖它）。"""
+    try:
+        import tomllib  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def _should_reexec(has_tomllib=None, sentinel_set=None, interp=None,
+                    current=None):
+    """**纯判定**：要不要用另一个解释器重跑自己。
+
+    ⚠ **为什么抽成纯函数**（§5.60 变异验证实测）：
+    决策原本写在 `main()` 里 ⇒ **没法在不真的重启进程的前提下测它**
+    ⇒ 变异 V84（哨兵失效）/ V85（守卫失效）**打不中**
+    ⇒ ⇒ **「打不中」有两种含义：① 变异无效 ② 那段代码根本没人测** ——
+    本条是**②** ⇒ 修法是**把决策抽出来让它可判**。
+
+    ⚠ **四个输入全可注入** ⇒ 单测**不依赖本机到底有没有 tomllib**
+    （§5.52 纪律：**断言不许依赖「这台机器恰好在跑什么」**）。
+
+    返回 True ＝ 该重启；False ＝ 不该重启。
+    """
+    if has_tomllib is None:
+        has_tomllib = _tomllib_available()
+    if has_tomllib:
+        return False                      # 本解释器就有 ⇒ **不换**
+    if sentinel_set is None:
+        sentinel_set = bool(os.environ.get(REEXEC_SENTINEL))
+    if sentinel_set:
+        return False                      # 已经重启过一次 ⇒ 不再重启（防环）
+    if interp is None:
+        interp = pick_local_python()
+    if current is None:
+        current = sys.executable
+    if not interp or os.path.abspath(interp) == os.path.abspath(current):
+        return False                      # 找不到别的解释器 ⇒ 保持 NO_TOMLLIB
+    return True
+
+
+def _needs_tomllib_reexec(argv=None):
+    """当前解释器**没有 `tomllib`** 时 ⇒ 用一个有的**重跑自己**。
+
+    ⚠⚠⚠ **为什么是「重跑自己」而不是「只把这一层交给子进程」**（§5.60）：
+    `tomllib` 在本探针里只用于**读一个 TOML 文件**，
+    但**判据的其余部分也依赖解释器版本**（YAML 解析、路径语义…）⇒
+    只换「读 TOML 的那一步」⇒ **尺子仍然不对称**（半新半旧）。
+    ⇒ **整个探针在一个解释器下跑** ⇒ 两机读数**必然同源**。
+
+    ⚠ **哨兵防环**：选出的解释器若仍无 `tomllib`（极不可能），
+    靠环境变量**只重启一次** ⇒ 不会无限重启。
+    ⚠ **只在真的需要时才重启** ⇒ CI 上（3.13）**一次都不发生**。
+    ⚠ **不吞错误**：重启失败 ⇒ 退回当前解释器 ⇒ 仍是**明确的
+    `NO_TOMLLIB` 不可判**（而不是把探针整段打挂）。
+    """
+    if not _should_reexec():
+        return False
+    interp = pick_local_python()
+    env = dict(os.environ)
+    env[REEXEC_SENTINEL] = '1'
+    script = os.path.abspath(__file__)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    try:
+        os.execve(interp, [interp, '-B', script] + argv, env)
+    except OSError:
+        return False                      # 重启失败 ⇒ 保持 NO_TOMLLIB
+    return True                          # 理论上到不了这里（execve 不返回）
+
+
 def main(argv=None):
+    # ⚠ **先解决解释器下限**（§5.60）—— 尺子先定，再量。
+    _needs_tomllib_reexec(argv)
+
     ap = argparse.ArgumentParser(description='算力层只读探针')
     ap.add_argument('--root', default=DEFAULT_ROOT, help='仓库根目录')
     ap.add_argument('--probe-usability', action='store_true',

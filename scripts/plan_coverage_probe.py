@@ -85,8 +85,13 @@ SHEET_ROW_RE = re.compile(r'^\|\s*\*\*§\s*4\.(\d+)[^|]*\*\*\s*\|(.*)$', re.M)
 ANGLE_REF_RE = re.compile(r'§\s*4\.(\d+)')
 SECTION5_REF_RE = re.compile(r'§\s*(5\.\d+)')
 # 「N 个探针」「N 个只读探针」—— 数字可以是阿拉伯或中文
+# ⚠⚠⚠ **序数不是计数**（§5.60 实测踩到）：
+#   「**第二**个探针上复发」里的「二个探针」是**序数**（指第 2 个），
+#   **不是**「声明有 2 个探针」⇒ 原正则把它当计数 ⇒ **假红**。
+#   ⇒ 前面带「第」的**排除掉**。
+# ⚠ **反向检查**：「第 13 个探针」也**不是**计数声明（它指某一个）⇒ 同样排除。
 PROBE_COUNT_RE = re.compile(
-    r'([0-9]+|[一二三四五六七八九十]+)\s*个\s*(?:只读)?探针')
+    r'(?<!第)([0-9]+|[一二三四五六七八九十]+)\s*个\s*(?:只读)?探针')
 CN_DIGITS = {'一': 1, '二': 2, '三': 3, '四': 4, '五': 5,
              '六': 6, '七': 7, '八': 8, '九': 9}
 SHEET_ANGLES = ('4.1', '4.2', '4.3', '4.4', '4.5',
@@ -103,6 +108,23 @@ MEASURED_FROM_RE = re.compile(r'measured_from[`\s]*(\d{4}-\d{2}-\d{2})')
 UNDEFINED_WINDOW_RE = re.compile(r'近\s*24\s*[hH]')
 WINDOW_DEFINED_RE = re.compile(
     r'(日历窗|真滚动|滚动窗|rolling_24h|calendar_from|窗口起点|窗口定义)')
+# ⚠⚠⚠ ⑥ **「不可判」必须分清两种原因**（§5.60）——
+#   §5.60 实测：同一台机器、同一个文件，
+#   用系统 `python3`（3.9，无 tomllib）⇒ **`NO_TOMLLIB`**（**尺子问题**），
+#   用 `python3.13` ⇒ **`READ` / 6 条**（**数据问题**：文件真在）。
+#   ⇒ 两者混为一谈 ⇒ **静默降级** ⇒ 一份「看着完整、其实缺了一整层」的读数，
+#     而**没有任何一个退出码会告诉你**。
+#   ⇒ ⇒ **§0.1 上写「不可判」必须写清是哪一种**：
+#     **尺子问题**（工具不行：解释器/依赖/权限）vs **数据问题**（东西不在）。
+UNDECIDABLE_RE = re.compile(r'不可判')
+# ⚠ 判据词表必须**宽到能覆盖真实的写法**、**窄到不能糊弄**：
+#   「尺子」侧：工具/解释器/依赖/版本/权限/读不到这一层本身
+#   「数据」侧：文件不存在/目录不存在/该台机器上没这个/缺这条声明
+UNDECIDABLE_CAUSE_RE = re.compile(
+    r'(尺子|工具|解释器|tomllib|NO_TOMLLIB|依赖|版本|权限'
+    r'|文件不存在|目录不存在|不存在|没这个|缺这条|缺这个'
+    r'|UNDECIDED|UNREADABLE|MISSING|NO_SOURCE|NO_TOMLLIB'
+    r'|不可读|未锚定|读不到这一层)')
 
 # ── §2 拍板层 / §6 bet 层 ────────────────────────────────────────
 # §0.1 之外，方案里还有两层「当前口径区」：
@@ -403,6 +425,7 @@ def audit_sheet(text, probe_count):
     out = {'probe_count_claims': [], 'rows': [], 'missing_angles': [],
            'trace_mismatches': [], 'rows_without_trace': [],
            'rows_without_measured_from': [], 'rows_with_undefined_window': [],
+           'rows_with_unclassified_undecidable': [],
            'sections_scanned': [], 'verdict': 'UNKNOWN', 'detail': ''}
     sheet = slice_between(text, SHEET_HEADING_RE.pattern, r'^##\s')
     if sheet is None:
@@ -465,12 +488,22 @@ def audit_sheet(text, probe_count):
         r['angle'] for r in rows
         if UNDEFINED_WINDOW_RE.search(r['line'])
         and not WINDOW_DEFINED_RE.search(r['line'])]
+    # ⚠⚠⚠ ⑥ **「不可判」必须分清尺子问题与数据问题**（§5.60）——
+    #   「不可判」本身**不是错**（读不到就是读不到），
+    #   **错的是不写清是哪一种** ⇒ 读者不知道该信几分
+    #   ⇒ 而 §5.60 实测：这两种在**同一台机器、同一个文件**上都能出现
+    #   ⇒ ⇒ **只写「不可判」＝ 把两种不同的读数混成一个**
+    out['rows_with_unclassified_undecidable'] = [
+        r['angle'] for r in rows
+        if UNDECIDABLE_RE.search(r['line'])
+        and not UNDECIDABLE_CAUSE_RE.search(r['line'])]
 
     bad_counts = [c for c in out['probe_count_claims'] if not c['matches']]
     if bad_counts or out['missing_angles'] or out['trace_mismatches'] \
             or out['rows_without_trace'] \
             or out['rows_without_measured_from'] \
-            or out['rows_with_undefined_window']:
+            or out['rows_with_undefined_window'] \
+            or out['rows_with_unclassified_undecidable']:
         out['verdict'] = 'DRIFTED'
         parts = []
         if bad_counts:
@@ -487,11 +520,15 @@ def audit_sheet(text, probe_count):
         if out['rows_with_undefined_window']:
             parts.append('%d 行用了没定义窗口的「近 24h」'
                          % len(out['rows_with_undefined_window']))
+        if out['rows_with_unclassified_undecidable']:
+            parts.append('%d 行只写「不可判」却没分清尺子/数据问题'
+                         % len(out['rows_with_unclassified_undecidable']))
         out['detail'] = '；'.join(parts)
     else:
         out['verdict'] = 'CONSISTENT'
         out['detail'] = ('%d 个角度齐备 · 每行都追得到自己的 §5.x · '
                          '每行都写了测量时刻 · 每行都写清了窗口口径 · '
+                         '「不可判」都分清了尺子/数据问题 · '
                          '探针数 %d 对得上'
                          % (len(SHEET_ANGLES), probe_count))
     return out
@@ -1542,6 +1579,8 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
             sheet.get('rows_without_measured_from', [])),
         'sheet_rows_with_undefined_window': len(
             sheet.get('rows_with_undefined_window', [])),
+        'sheet_rows_with_unclassified_undecidable': len(
+            sheet.get('rows_with_unclassified_undecidable', [])),
         'layers_verdict': layers.get('verdict'),
         'layers_rows_without_source': len(layers.get('rows_without_source', [])),
         'layers_angle_count_mismatched': len(
@@ -1648,6 +1687,9 @@ def render(data):
                      f"（那是 §{m['owner']} 的读数）—— **角度串味**")
     for a in sheet.get('rows_without_trace') or []:
         lines.append(f"    ✗ §{a} 的行**追不到属于自己的 §5.x 出处**")
+    for a in sheet.get('rows_with_unclassified_undecidable') or []:
+        lines.append(f"    ✗ §{a} 的行只写「不可判」却**没分清是尺子问题还是数据问题**"
+                     f"（§5.60：同一台机器上这两种都会出现 ⇒ 混着写＝静默降级）")
     layers = data.get('layers') or {}
     lines.append(f"  §2/§6 假设层与 bet 层: **{layers.get('verdict')}** —— "
                  f"{layers.get('detail')}")

@@ -508,6 +508,85 @@ class SheetConsistencyTests(Fixture):
         data = json.loads(out)
         self.assertEqual(data['summary']['sheet_rows_with_undefined_window'], 1)
 
+    # —— ⑥ **「不可判」必须分清尺子问题与数据问题**（§5.60）——
+
+    def test_bare_undecidable_is_drift(self):
+        """⚠ 只写「不可判」而**不说是哪一种** ⇒ 判红。
+
+        ⚠⚠ **为什么**（§5.60 实测）：同一台机器、同一个文件，
+        用系统 `python3`（3.9，无 tomllib）⇒ `NO_TOMLLIB`（**尺子问题**），
+        用 `python3.13` ⇒ `READ` / 6 条（**数据问题**：文件真在）。
+        ⇒ 两种都叫「不可判」⇒ 读者不知道该信几分
+        ⇒ ⇒ **必须写清是哪一种**。
+        """
+        self.make_probe('x_probe')
+        self.make_sheet_plan(rows=self._sheet_rows(
+            overrides={'4.4': '**§5.16** —— 某处不可判'
+                              '（`measured_from 2026-10-24`）'}))
+        out = self.sheet()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(out['rows_with_unclassified_undecidable'], ['4.4'])
+        self.assertIn('不可判', out['detail'])
+
+    def test_undecidable_with_a_cause_is_accepted(self):
+        """写清是**哪一种**不可判 ⇒ 算数（尺子侧与数据侧都认）。"""
+        self.make_probe('x_probe')
+        self.make_sheet_plan(rows=self._sheet_rows(
+            overrides={'4.4': '**§5.16** —— 不可判（**尺子问题**：解释器无 tomllib）'
+                              '（`measured_from 2026-10-24`）'}))
+        out = self.sheet()
+        self.assertEqual(out['rows_with_unclassified_undecidable'], [])
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+
+    def test_undecidable_with_a_data_cause_is_accepted(self):
+        """**数据问题**侧也要认（文件不存在 / 目录不存在 / MISSING …）。"""
+        self.make_probe('x_probe')
+        self.make_sheet_plan(rows=self._sheet_rows(
+            overrides={'4.4': '**§5.16** —— 不可判（**数据问题**：文件不存在）'
+                              '（`measured_from 2026-10-24`）'}))
+        out = self.sheet()
+        self.assertEqual(out['rows_with_unclassified_undecidable'], [])
+
+    def test_json_output_carries_the_unclassified_undecidable_rows(self):
+        """摘要里也要能看见「几行只写不可判却没分清原因」。"""
+        self.make_probe('x_probe')
+        self.make_sheet_plan(rows=self._sheet_rows(
+            overrides={'4.4': '**§5.16** —— 某处不可判'
+                              '（`measured_from 2026-10-24`）'}))
+        _rc, out, _e = self.run_cli(['--json'])
+        data = json.loads(out)
+        self.assertEqual(
+            data['summary']['sheet_rows_with_unclassified_undecidable'], 1)
+
+    def test_ordinal_probe_count_is_not_a_count_claim(self):
+        """⚠⚠ **序数不是计数**（§5.60 实测踩到）。
+
+        ⇒ 「**第二个**探针上复发」里的「二个探针」被当成了
+        「声明有 2 个探针」⇒ **假红**。
+        ⚠ 这条是**假红**，不是漏检 ⇒ 与「漏检」相反的方向，也必须守住。
+        """
+        self.make_probe('x_probe')
+        self.make_sheet_plan(rows=self._sheet_rows(
+            overrides={'4.4': '**§5.16** —— 病在第二个探针上复发'
+                              '（`measured_from 2026-10-24`）'}))
+        out = self.sheet()
+        self.assertEqual(out['verdict'], 'CONSISTENT',
+                         '序数「第二个探针」不该被当成探针数声明 ⇒ 假红')
+        # ⚠ **不得出现 claimed == 2 的声明**（夹具自带的那些是 1）
+        self.assertNotIn(2, [c['claimed'] for c in out['probe_count_claims']])
+
+    def test_real_probe_count_claim_is_still_checked(self):
+        """⚠ **修假红不许把真检漏掉** —— 「10 个探针」仍要照常核对。"""
+        self.make_probe('x_probe')
+        self.make_sheet_plan(rows=self._sheet_rows(
+            overrides={'4.4': '**§5.16** —— 本仓共 10 个探针'
+                              '（`measured_from 2026-10-24`）'}))
+        out = self.sheet()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        bad = [c for c in out['probe_count_claims'] if not c['matches']]
+        self.assertTrue(bad)
+        self.assertEqual(bad[0]['claimed'], 10)
+
     def test_probe_count_mismatch_is_reported(self):
         self.make_probe('x_probe')
         self.make_sheet_plan(probe_claims=[10])
