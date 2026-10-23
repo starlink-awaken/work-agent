@@ -24,6 +24,19 @@
 
 ## 2026-10-23（接手执行 · W0-7 运行时止血 + W0-5 只读复核留痕）
 
+- **W1 步骤 3「状态目录收敛」已完成候选并通过 CI**：在 `omo` 的独立 worktree 建立
+  `fix/agent-cell-state-root-convergence`，把 `cell_state.py`、`cell_memory_network.py`、
+  `cell_governance.py` 的 Agent Cell 写面统一改为调用时解析
+  `omo_paths.state_root() / .omo/state/agent-cell/...`；未声明 profile 时落在
+  `~/Workspace`，与采集器读方同址，声明 `OMOSTATION_STATE_ROOT` 时仍可隔离。
+  新增 resolver 落点合同测试；`work-agent` 探针合同同步识别新 resolver。
+  本地定向 **170 passed**（AGE-v2、resident state-root、scenario），
+  `agent_cell_probe` 合同 **57 passed**，`project_check` 61 tasks passed；
+  PR [#222](https://github.com/starlink-awaken/omostation-omo/pull/222) 的
+  lint / test / test-cov **全绿**。
+  **边界**：生产主树 `~/Workspace/projects/omo` 仍是旧路径和 22 条既有 dirty；
+  当前探针仍正确退出 5（分叉）。未合并 PR、未同步生产主树、未触发 Broker。
+
 - **W1 第 1 步「真实目录跑 verifier」已完成并二次复核**：`~/Workspace` 内用
   `/opt/homebrew/bin/python3` 依次执行 `bin/ssot/agent-cell-pool-live-smoke.py --json` 与
   `bin/ssot/agent-cell-semantic-smoke.py --json`，两次均 `ok: true` 且
