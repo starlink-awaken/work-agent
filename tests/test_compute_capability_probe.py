@@ -525,6 +525,113 @@ class TestRegistryParsing(Fixture):
 #   候选清单与「有没有 tomllib」**都能注入** ⇒ 单测不依赖本机装了什么。
 
 
+class TestReexecNeverReplacesTheCaller(unittest.TestCase):
+    """⚠⚠⚠ **「重启自己」只许发生在脚本入口**（§5.68 实测踩到）。
+
+    ⚠⚠⚠ **病**：`_needs_tomllib_reexec` 用 `os.execve` ⇒ **它替换整个进程映像**。
+    ⇒ 有人在**进程内**调 `main()`（**合同测试就是**），
+    而当前解释器又**没有 `tomllib`**（MBP 的系统 `python3` 是 **3.9**）
+    ⇒ ⇒ **调用方的进程被直接换掉**
+    ⇒ **它后面的代码一行都不执行**，**退出码变成探针的退出码**（常常是 **0**）
+    ⇒ ⇒ **测试套件「跑完了」却一行 summary 都没有**
+    ⇒ **静默零比红更危险** —— 它看起来是绿的。
+
+    ⚠ **断言不许依赖「这台机器恰好在跑什么」**（§5.52 纪律）⇒
+    「要不要重启」与「换进程」**都注入** ⇒ 本机有没有 `tomllib` 都不影响。
+    """
+
+    def _patched(self, argv0, should_reexec=True):
+        """把 `sys.argv[0]` 摆成 `argv0`，并把「换进程」换成**探针**。"""
+        import unittest.mock as _m
+        old_argv = list(sys.argv)
+        self.addCleanup(lambda: sys.__setattr__('argv', old_argv))
+        sys.argv = [argv0] + old_argv[1:]
+        spy = _m.Mock(side_effect=OSError('blocked by contract test'))
+        p1 = _m.patch.object(PROBE, '_should_reexec',
+                             return_value=should_reexec)
+        p2 = _m.patch.object(PROBE.os, 'execve', spy)
+        p1.start()
+        p2.start()
+        self.addCleanup(p1.stop)
+        self.addCleanup(p2.stop)
+        return spy
+
+    def test_in_process_call_never_replaces_the_caller_process(self):
+        """⚠⚠⚠ **进程内调用 ⇒ 绝不换掉调用方**（哪怕它「该重启」）。
+
+        ⇒ 这条是**静默零**的唯一防线：
+        破了它，**套件会静默退出 0、一行 summary 都没有**。
+
+        ⚠⚠⚠ **判据必须落在「换进程有没有被调用」上**（§5.68 变异验证实测）：
+        只断言「返回值是 False」**打不中真正的变异** ——
+        因为 `os.execve` 失败时也返回 False ⇒ **「闸拒绝了」与「换失败了」不可分**
+        ⇒ ⇒ 那是一条**等价变异**（打不中不算数）。
+        """
+        spy = self._patched('/some/other/program.py', should_reexec=True)
+        self.assertFalse(PROBE._needs_tomllib_reexec([]))
+        self.assertEqual(spy.call_count, 0,
+                         '⚠⚠⚠ 进程内调用**不许**换掉调用方的进程'
+                         '（`os.execve` 一旦发生 ⇒ 调用方后面的代码全不执行）')
+
+    def test_script_entrypoint_still_reexecs(self):
+        """⚠ **脚本入口时「重启自己」必须照旧发生** —— 那是 §5.60 的本意。
+
+        ⇒ 这条钉住「修复没有把 §5.60 的能力一起关掉」。
+        """
+        probe = str(ROOT / 'scripts' / 'compute_capability_probe.py')
+        spy = self._patched(probe, should_reexec=True)
+        try:
+            PROBE._needs_tomllib_reexec([])
+        except OSError:
+            pass                       # 探针的 execve 被我挡住 ⇒ 正常
+        self.assertEqual(spy.call_count, 1,
+                         '脚本入口时**必须**仍然重启自己（§5.60 的尺子同源）')
+
+    def test_entrypoint_detection_is_true_for_the_probe_script(self):
+        """入口判定：argv[0] 就是这个脚本 ⇒ **是入口**。"""
+        probe = str(ROOT / 'scripts' / 'compute_capability_probe.py')
+        old = sys.argv
+        self.addCleanup(lambda: sys.__setattr__('argv', old))
+        sys.argv = [probe]
+        self.assertTrue(PROBE._is_script_entrypoint())
+
+    def test_entrypoint_detection_is_false_for_another_program(self):
+        """入口判定：argv[0] 是别的程序 ⇒ **不是入口**。"""
+        old = sys.argv
+        self.addCleanup(lambda: sys.__setattr__('argv', old))
+        sys.argv = ['/usr/bin/python3', '-m', 'unittest']
+        self.assertFalse(PROBE._is_script_entrypoint())
+
+    def test_entrypoint_detection_is_false_when_argv_is_empty(self):
+        """入口判定：`sys.argv` 为空（嵌入式解释器）⇒ **不是入口**。"""
+        old = sys.argv
+        self.addCleanup(lambda: sys.__setattr__('argv', old))
+        sys.argv = []
+        self.assertFalse(PROBE._is_script_entrypoint())
+
+    def test_main_returns_to_its_caller_in_process(self):
+        """⚠⚠⚠ **端到端**：`main()` 进程内被调用 ⇒ **调用方还活着**。
+
+        ⇒ 这条直接对应实测症状：
+        「`MARKER-AFTER` 永远不打印」⇒ 进程被换掉 ⇒ 套件静默退出 0。
+
+        ⚠⚠⚠ **判据同样落在「换进程有没有被调用」上** ——
+        只断言「`main()` 返回了整数」**打不中真正的变异**
+        （`os.execve` 被 mock 挡住时它**照样返回**）⇒ 那也是等价变异。
+        """
+        import unittest.mock as _m
+        old = sys.argv
+        self.addCleanup(lambda: sys.__setattr__('argv', old))
+        sys.argv = ['/usr/bin/python3', '-m', 'unittest']
+        spy = _m.Mock(side_effect=OSError('must not be called'))
+        with _m.patch.object(PROBE, '_should_reexec', return_value=True), \
+                _m.patch.object(PROBE.os, 'execve', spy):
+            rc = PROBE.main(['--root', str(ROOT)])
+        self.assertIsInstance(rc, int)
+        self.assertEqual(spy.call_count, 0,
+                         '⚠⚠⚠ `main()` 进程内被调用 ⇒ **绝不许**换掉调用方')
+
+
 class TestInterpreterSelection(unittest.TestCase):
     """**尺子**必须先定，再量。"""
 
