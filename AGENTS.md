@@ -386,9 +386,24 @@
   - ⚠ **权威采纳口径＝合格个人 episode**（Decision ＋ **Evidence** ＋ Outcome 三者齐备），**不是**「裁决事件条数」；判据**从 omostation 源码推导**（`personal_episode.py` 的常量与门槛），源码读不到时用**带标注的默认值**
   - ⚠ **事件类型名写着 `Human` ≠ 人做的**（§5.21）：探针新增 **`adjudication` 段** —— 逐条裁决事件判「**是不是人做的**」，四条可机检判据：① 载荷有 `review_duration_seconds` ② 载荷**没有**自动桥标记（`source`）③ Decision→Outcome 间隔 ≥ **人类反应下限**（默认 1 秒，**辅证**）④ Decision 的 `why_now`/`request_id` **不是测试**标记。实测台账里那 2 条 `Outcome.Human.v1` **一条都不是人做的**（1 条 Decision 标着「测试」、1 条来自 `scene-outcome-bridge` 硬编码 `accept`；两条 Decision→Outcome 间隔都 **< 1.2 毫秒**）⇒ **本人裁决的真实计数是 0**。⚠ **读不到台账 ⇒ 分母也报「未知」，不是 0**
   - ⚠ **「合格 episode」的真正判据是**规范链 12 段**（§5.25）：探针新增 **`canonical_chain` 段** —— 判据**从源码推导**（`personal_episode_helpers.py` 的 `leg_types` 顺序 ＋ `personal_episode.py` 的事件常量，**一个事件名都不硬编码**），四态判定 `UNRESOLVABLE`／`CANONICAL_CHAIN_EMPTY`／`NO_QUALIFYING_EPISODE`／`HAS_QUALIFYING_EPISODE`；**legacy 形态（`Episode.Decision.v1`／`Outcome.Human.v1`／`Evidence.LocalDraft.v1`）单列计数且**不让 episode 合格**（`omo_adjudication.py:73`：「legacy projection cannot qualify」）。实测台账 20 行里**规范链 12 段一段都没有** ⇒ 合格 0/3，**§5.18 的「决策 3 条」按规范链算是 0 条**。⚠ **读不到台账/读不到判据源码 ⇒ `UNRESOLVABLE`，不许报成「空」**；⚠ 本段**只验「齐备」，顺序/因果的细校验在 omo 环境**，探针只读 SQLite 验不了
+  - ⚠ **采纳率必须与「严格判据下的人裁决数」并排**（§5.55）——
+    实测（MBP）：`closure.adoption.adoption_rate=170.0`、`principal_outcomes=170`，
+    而同一份输出里 `episodes.adjudication.human_verified=0`、`machine_authored=170`
+    ⇒ **分子全是假的 ⇒ 整个比率作废**（推广规则第八十四版）。
+    ⚠ **根因在写方**：`scene-outcome-bridge` 把**自动生成**的 `scene_outcomes`
+    复制进台账的 `Outcome.Human.v1` 命名空间；**115 条 `actor='human'` 的署名裁决
+    一条都没进台账** ⇒ 闭环判定的四个条件**全部来自面 1（`actor` 字段 = 自述）**，
+    面 3（自称权威的事件台账）**未参与**。
+    ⇒ 探针因此新增 `adoption.human_verified` / `adoption_rate_mixed`（**三态**）／
+    `adoption.outcome_event` ＋ `closure.evidence_faces` / `closure.evidence_conflict`
+    ⇒ **只报不拦**（不改正文判定、不加退出码）。
+  - ⚠ **并排的两个数必须出自同一条 SQL 条件**（§5.55）——
+    `audit_closure` 原来**写死** `Outcome.Human.v1`，而 `audit_episodes` 用
+    **源码推导**的事件名 ⇒ 两个口径量的可能不是同一个事件类型
+    ⇒ 现在两边**共用同一个推导值**（推广规则第九十八版）。
   - ⚠ **矛盾判红、缺口不判红**：蓝图/台账/快照链**读不到**是**缺口**；声明处数值不一致 / 仪表 schema 对不上 / 台账样本数与实测不符 / bet 引用的路径在实物里不存在 ⇒ **矛盾**
   - `--fail-on-vision-drift` 退出码 2（声明处数值不一致，**或本方案擅自改了愿景**）／`--fail-on-ledger-drift` 退出码 3（台账样本数 ≠ 实测）／`--fail-on-meter-drift` 退出码 4（仪表与台账 schema 对不上）／`--fail-on-claim-drift` 退出码 5（bet 引用的路径在实物里不存在）
-  - **登记**（可机检）：合同测试 **116 项** · 退出码 2 / 3 / 4 / 5 · **变异 57/57 全被抓住**
+  - **登记**（可机检）：合同测试 **126 项** · 退出码 2 / 3 / 4 / 5 · **变异 63/63 全被抓住**（§5.55 层 **V63–V68 6/6**）
 - 规划层只读探针（**不写文件、只读蓝图/台账/快照/cron 文本，不执行被检查的脚本**）：
   - `python3 scripts/planning_probe.py --mode all` —— §4.7 规划角度的**第一个读数**：**日历层**（Plan 日历到底是什么 · 今天在哪个窗口 · 台账窗口有没有按 A1 重同步 · 日历表自带的「唯一验收问题」列）＋ **读数层**（三个读数各自**是不是活的**）＋ **入口层**（Panorama Agent Brief 停更的**根因**）
   - 实测（mini，2026-10-23）：日历层 = **`MARKDOWN_TABLE_IN_BLUEPRINT`**（**不是**可执行的日程源，就是蓝图里一张 markdown 表）· 蓝图自标战略时间 **`DESYNCED`** · 今天在 **Y1Q1** · A1 重同步 **NOT_RESYNCED** —— **台账把日历还没到的 Y1Q2/Y1Q3/Y1Q4（355 条 bet）记成了 done**；台账另有 **6 个窗口**在日历里**没有对应行**
@@ -477,6 +492,19 @@
   ⇒ ⇒ **模块级隔离 `HOME`**（`setUpModule` / `tearDownModule`，用完还原）
   ⇒ **一处不漏**，比逐个用例加 `patch.dict` 更难漏。
   ⇒ ⚠⚠⚠ **一次偶发只记「未复现、未查清」，不许写「已修」**（推广规则第九十五版）。
+- ⚠⚠⚠⚠ **读数必须逐条标机器**（§5.55）——
+  ⚠ **跨机比较读数前，先确认该字段是不是机器作用域的** ——
+  不然会把「两个世界」当成「两个结论」（推广规则第九十六版）。
+  实测：同一个探针在 mini 与 MBP 各跑一次，**10 个探针里 9 个有差异**；
+  卡片 SSOT **2 行 vs 36 行** · agent cell **读不到 vs 359** ·
+  `~/Documents` **两份不同的知识库** · **调度器集合都不同**
+  ⇒ **同一路径在两台机器上是两个世界**。
+  ⚠ **「不可比」不等于「相同」** —— MBP 上 `kems_pipeline_probe` 因
+  **kems 根目录不存在**而 **exit 1 且无 JSON** ⇒ 那一格是**不可比**。
+  ⚠ **下标展平会造出假差异** —— 列表必须**按稳定键配对**；
+  按下标比对时 `memory_layer` 的假差异占 **113 / 338**。
+  ⚠ **别急着说「被上限截断」** —— 实测 `scanned_files=10000` 看着像截断，
+  独立复算却是 `8587 + 927 + 486 = 10000` ⇒ **恰好 10000**，是巧合。
 - ⚠⚠⚠ **每份测试文件都必须接进 CI**（§5.52）——
   实测曾有 **6 份**（`test_channel_probe` / `test_home_domain_probe` /
   `test_infra_node_type` / `test_node_alerts` / `test_planning_probe` /

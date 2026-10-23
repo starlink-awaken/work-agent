@@ -1060,8 +1060,21 @@ def classify_actor(actor):
 
 
 def audit_closure(scene_outcomes_path, value_evidence_path, event_ledger_path,
-                  target_scene):
-    """数「合格记录」与环 I 三段链。"""
+                  target_scene, adjudication=None, outcome_event=None):
+    """数「合格记录」与环 I 三段链。
+
+    ⚠ `adjudication` = `audit_episodes()` 的裁决段（**严格判据**：逐条判
+    「是不是人做的」）—— §5.55 起**必须**并排带进来：
+    `Outcome.Human.v1` **命名空间**里有多少条，与**通过判据的有多少条**，
+    是**两个数**，不并排就会把前者当成后者。
+
+    ⚠ `outcome_event` = **源码推导**的 Outcome 事件名（§5.55）——
+    原来这里写死 `Outcome.Human.v1`，而 `audit_episodes` 用的是
+    `personal_episode.py` 里的常量 ⇒ **两个口径量的可能不是同一个事件类型**
+    ⇒ 并排报就会得出「分子 0 / 分母 2」这种自相矛盾的话。
+    ⚠ **同一个数，必须出自同一条 SQL 条件**（推广规则第九十八版）。
+    """
+    outcome_event = outcome_event or OUTCOME_HUMAN_EVENT
     scenes = _read_jsonl(scene_outcomes_path)
     ev = _read_jsonl(value_evidence_path)
 
@@ -1143,7 +1156,7 @@ def audit_closure(scene_outcomes_path, value_evidence_path, event_ledger_path,
             try:
                 rows = list(con.execute(
                     "SELECT occurred_at, payload_json FROM event_log "
-                    "WHERE event_type = ?", (OUTCOME_HUMAN_EVENT,)))
+                    "WHERE event_type = ?", (outcome_event,)))
                 all_types = list(con.execute(
                     "SELECT event_type, COUNT(*) FROM event_log GROUP BY 1"))
                 adoption['readable'] = True
@@ -1186,6 +1199,47 @@ def audit_closure(scene_outcomes_path, value_evidence_path, event_ledger_path,
             finally:
                 con.close()
     out['adoption'] = adoption
+
+    # ── 面 3 的对面：把「严格判据」与「命名空间条数」并排（§5.55） ──
+    # ⚠⚠ **推广规则第九十七版（2026-10-24）**：**同一个数字被两个判据同时否定时，
+    #   以更严的那个为准，且必须把两者并排报出来** ——
+    #   「事件类型名写着 `Human`」≠「人做的」（§5.21）判过一次，
+    #   但**采纳率那一栏从来没跟判据并排过** ⇒ 读者会把
+    #   `adoption_rate=170.0` 读成「本人采纳了 170 次」。
+    #   实测（MBP，§5.55）：命名空间 **170** 条，
+    #   **通过「是人做的」四条判据的 0 条** ⇒ 分子混进假的
+    #   ⇒ **整个比率作废**（推广规则第八十四版）。
+    adj = adjudication or {}
+    strict_hv = adj.get('human_verified')
+    strict_ma = adj.get('machine_authored')
+    strict_total = adj.get('outcome_events')
+    adoption['human_verified'] = strict_hv
+    adoption['machine_authored'] = strict_ma
+    adoption['strict_outcome_events'] = strict_total
+    adoption['outcome_event'] = outcome_event
+    adoption['adoption_rate_basis'] = 'outcome_human_namespace'
+    if strict_hv is None or strict_total is None:
+        # ⚠ 读不到判据 ⇒ **不可判**，不是「没混进假的」（读不到 ≠ 0 ≠ 空）
+        adoption['adoption_rate_mixed'] = None
+        adoption['adoption_rate_note'] = (
+            '读不到「是人做的」判据 ⇒ **比率是否混进假的不可判**'
+            '（读不到 ≠ 没混）')
+    elif strict_hv < strict_total:
+        adoption['adoption_rate_mixed'] = True
+        adoption['adoption_rate_note'] = (
+            '`Outcome.Human.v1` 命名空间 %s 条里，只有 %s 条通过「是人做的」判据 '
+            '（%s 条机器生成）⇒ **分子混进假的 ⇒ 整个比率作废**'
+            '（推广规则第八十四版）%s'
+            % (strict_total, strict_hv,
+               strict_ma if strict_ma is not None else '?',
+               '（分母为 0 ⇒ 比率本身没算出来；一旦有分母就是假的）'
+               if adoption.get('adoption_rate') is None else ''))
+    else:
+        adoption['adoption_rate_mixed'] = False
+        adoption['adoption_rate_note'] = (
+            '`Outcome.Human.v1` 命名空间 %s 条**全部**通过「是人做的」判据'
+            % strict_total)
+
     out['surfaces'].append({
         'surface': 'event_ledger_outcome_human', 'readable': adoption['readable'],
         'count': adoption['principal_outcomes'],
@@ -1207,6 +1261,31 @@ def audit_closure(scene_outcomes_path, value_evidence_path, event_ledger_path,
     out['closure_established'] = all(conditions.values())
     out['verdict'] = ('ESTABLISHED' if out['closure_established']
                       else 'NOT_ESTABLISHED')
+
+    # ── 证据面账（§5.55）：闭环判定的证据来自哪个面？权威面参与了没有？ ──
+    # ⚠ **推广规则第九十八版（2026-10-24）**：**「结论成立」与「结论的证据来自哪一面」
+    #   是两件事** —— 只报结论不报出处，读者会把「闭环成立」当成
+    #   「权威面里也有本人裁决」。实测（MBP）：闭环判定的四个条件
+    #   **全部来自面 1（`scene_outcomes` 的 `actor` 字段 = 自述）**，
+    #   面 3（自称权威的事件台账）**未参与** ⇒ 权威面里本人裁决 **0** 条。
+    out['evidence_faces'] = {
+        'closure_conditions_from': 'scene_outcomes',
+        'closure_conditions_field': 'actor（**自述** —— 字段写着 human ≠ 人做的）',
+        'authoritative_face_from': 'event_ledger_outcome_human',
+        'authoritative_face_human_verified': strict_hv,
+        'authoritative_face_involved_in_closure': False,
+        'note': ('环 I 闭合判定的四个条件**全部来自面 1（`scene_outcomes` 的 `actor` 字段 = 自述）**；'
+                 '面 3（自称权威的事件台账）**未参与**闭环判定 ⇒ '
+                 '**「闭环成立」不等于「权威面里有本人裁决」**'),
+    }
+    # ⚠ **矛盾显式报出**（不改成退出码 —— 遵守「不再加门禁」）
+    out['evidence_conflict'] = bool(
+        conditions.get('adjudicated_by_principal')
+        and strict_hv is not None and strict_hv == 0)
+    out['evidence_conflict_note'] = (
+        '闭环条件说「本人裁决过」（自述面），而**权威面里通过判据的本人裁决是 0 条**'
+        ' ⇒ 两个面说的不是同一批记录 ⇒ **必须并排读**'
+        if out['evidence_conflict'] else '')
     return out
 
 
@@ -1458,7 +1537,9 @@ def audit(root, workspace, blueprint_rel, site_rels, ledger_path,
     snapshots = audit_snapshots(snapshot_log_path)
     scheduler = audit_scheduler(crontab_path, agents_dir)
     closure = audit_closure(scene_outcomes_path, value_evidence_path,
-                            event_ledger_path, target_scene)
+                            event_ledger_path, target_scene,
+                            adjudication=(episodes.get('adjudication') or {}),
+                            outcome_event=episodes.get('outcome_event'))
     measured = closure['chain'].get('target_scene_samples', 0)
     ledger = audit_ledger(ledger_path, target_bet, target_scene, measured)
     claims = audit_claims(ledger_path, target_bet, workspace)
@@ -1552,6 +1633,11 @@ def audit(root, workspace, blueprint_rel, site_rels, ledger_path,
             'required_consecutive_weeks': 12,
             'principal_outcomes': closure['adoption'].get('principal_outcomes'),
             'qualifying_records': closure['adoption'].get('qualifying_records'),
+            # ⚠ §5.55：采纳率**必须**与「严格判据下的人裁决数」并排出现在摘要里
+            'adoption_rate': closure['adoption'].get('adoption_rate'),
+            'adoption_human_verified': closure['adoption'].get('human_verified'),
+            'adoption_rate_mixed': closure['adoption'].get('adoption_rate_mixed'),
+            'evidence_conflict': closure.get('evidence_conflict'),
             'drift_total': len(drift),
             'gap_total': len(gaps),
         },
@@ -1598,6 +1684,18 @@ def render(data):
     lines.append('    仪表状态: %s（%s）' % (
         ad.get('meter_status'), '信号面为 0 ⇒ fail-closed' if
         ad.get('signal_events') == 0 else '有信号'))
+    # ⚠ §5.55：采纳率**必须**与「严格判据下的人裁决数」并排打印
+    lines.append('    采纳率: %s（分子＝`Outcome.Human.v1` 命名空间 %s 条）'
+                 '· 通过「是人做的」判据的 **%s** 条 · 机器生成 %s 条' % (
+                     ad.get('adoption_rate'), ad.get('principal_outcomes'),
+                     ad.get('human_verified'), ad.get('machine_authored')))
+    if ad.get('adoption_rate_mixed') is True:
+        lines.append('    ⚠⚠ **比率作废**：%s' % ad.get('adoption_rate_note'))
+    elif ad.get('adoption_rate_mixed') is None:
+        lines.append('    ⚠ 比率是否混进假的：**不可判**（%s）' % (
+            ad.get('adoption_rate_note') or ''))
+    if c.get('evidence_conflict'):
+        lines.append('    ⚠⚠⚠ **证据面冲突**：%s' % c.get('evidence_conflict_note'))
 
     m = data['meter']
     lines.append('  闭合标志仪表: %s' % (
