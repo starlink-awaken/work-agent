@@ -25,9 +25,27 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / '.github/workflows/project-check.yml'
 REQUIREMENTS = ROOT / 'requirements-dev.txt'
 
-# ⚠ **标准库模块名** —— 3.10+ 有 `sys.stdlib_module_names`；
-# 3.9（MBP 的系统 python3）没有 ⇒ **这里必须自己兜住**。
+# ⚠ **标准库模块名** —— 必须**按运行中的解释器**推导，不能写死一份名单：
+#   ① `sys.stdlib_module_names` 只在 **3.10+** 有（**3.9 没有** ⇒ MBP 的系统 python3）
+#   ② 就算写死一份名单，也**永远追不上**新版本新增的模块
+#      （实测踩过：`asyncio` 不在名单里 ⇒ 在 3.9 上被误判成「第三方依赖」）
+# ⇒ ⇒ **两个来源取并集**：属性（若有）＋ **标准库目录的实际清单**
+#     （`sysconfig.get_paths()['stdlib']`）⇒ **每个版本都精确**。
 _STDLIB = set(getattr(sys, 'stdlib_module_names', ()))
+try:
+    import sysconfig
+    import os as _os
+    _stdlib_dir = sysconfig.get_paths().get('stdlib')
+    if _stdlib_dir and _os.path.isdir(_stdlib_dir):
+        for _entry in _os.listdir(_stdlib_dir):
+            if _entry.startswith('.') or _entry == '__pycache__':
+                continue
+            if _entry.endswith('.py'):
+                _STDLIB.add(_entry[:-3])
+            elif _os.path.isdir(_os.path.join(_stdlib_dir, _entry)):
+                _STDLIB.add(_entry)
+except Exception:  # pragma: no cover - sysconfig 不可用时的兜底
+    pass
 _STDLIB |= {
     '__future__', 'argparse', 'ast', 'base64', 'codecs', 'collections',
     'contextlib', 'copy', 'csv', 'datetime', 'difflib', 'fnmatch', 'functools',
@@ -40,7 +58,10 @@ _STDLIB |= {
     'uuid', 'warnings', 'weakref', 'xml', 'zipfile', 'dataclasses', 'enum',
     'statistics', 'concurrent', 'queue', 'ctypes', 'email', 'html', 'plistlib',
     'pwd', 'zoneinfo', 'calendar', 'tokenize', 'tomllib', 'builtins', 'db',
-    'alerts', 'collectors', 'main',
+    'alerts', 'collectors', 'main', 'asyncio', 'contextvars', 'graphlib',
+    'multiprocessing', 'venv', 'curses', 'doctest', 'pdb', 'distutils',
+    'idlelib', 'tkinter', 'turtle', 'wsgiref', 'xmlrpc', 'ensurepip',
+    'encodings', 'site', 'site-packages', 'lib2to3',
 }
 
 

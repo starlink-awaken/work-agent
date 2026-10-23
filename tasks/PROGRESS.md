@@ -2462,13 +2462,35 @@ MBP @ 1ad18ad: Ran 1405 tests … FAILED (failures=12, errors=11, skipped=16)
 ⇒ 另加一条**任何机器都能抓住**的断言（钉住「解析到的是注入的那个」）
 ⇒ 变异 **V62 1/1 被抓住**。
 
-### 六、读数
+### 五之三、第二轮：接进 CI 之后**又抓出 6 个东西**
+
+| # | 抓出来的东西 | 修法 |
+|---|---|---|
+| E | `test_channel_probe` **一接进 CI 就红**（mini 绿 / Ubuntu 红）⇒ cron PATH 硬编码 ⇒ 判定依赖本机 `/usr/bin/python3` 版本 | `audit_reachability` 的两个搜索路径**可注入** |
+| F | `datetime.fromisoformat` 在 **3.11 前只认 3/6 位小数秒** ⇒ `'...00.5Z'` 在 3.9 上直接 ValueError | 五个探针内联**同一个归一化**（小数秒补到 6 位） |
+| G | 测试里直接 `subprocess.run([sys.executable, …])` ⇒ 3.9 上跑不出 TOML 解析 | 测试改走 `PROBE.pick_local_python()` |
+| H | fuel 用例**没隔离 `HOME`** ⇒ 读到本机 `~/.claude.json` 的 kos 声明（MBP 上索引有 29682 篇） | 用例**同时隔离 `HOME`** |
+| I | 台账门禁 4 条用例**需要台账能被解析** | 加 `@requires_yaml` |
+| J | `test_ci_contract` 的标准库名单写死 ⇒ 3.9 上 `asyncio` 被误判成第三方 | 改为**按运行解释器的标准库目录**推导 |
+
+⚠⚠⚠ **顺带抓到一个「静默零」**：归一化函数改到**远端脚本字符串内部**时漏了一行
+⇒ 脚本里 `NameError` ⇒ 被 `except Exception: continue` **吞成「这一行不算」**
+⇒ 窗口计数变 **0** 而**探针不红** ⇒ **裸 `except` 收紧成 `except (ValueError, TypeError)`**
+⇒ **推广规则第九十三版**。
+
+### 六、读数（**全部实测**）
 
 | 项 | 值 |
 |---|---|
-| mini 全量 | **1448 项 OK**（skipped=7） |
+| mini 全量（3.15） | **1448 项 OK**（skipped=7） |
+| **MBP 全量（3.12，未装 PyYAML）** | **1448 项 OK（skipped=47）** ⇒ **0 红** |
+| **MBP 全量（系统 3.9，未装 PyYAML）** | **1448 项 OK（skipped=17）** ⇒ **0 红** |
 | 变异 | **V55–V62 8/8 全被抓住** |
 | `plan_coverage --fail-on-plan-drift` | exit 0 |
+| `project_check` | exit 0 |
+
+⇒ ⇒ **skip 计数三处不一样（7 / 47 / 17）正是设计意图**：
+**差异摆在明面上，而不是混成一句「OK」。**
 
 ⇒ ⇒ **推广规则第九十一版**：**「套件全绿」是机器相关的结论，不是仓库属性** ——
 必须写清「在哪台机器、哪个解释器、装了什么依赖下全绿」。

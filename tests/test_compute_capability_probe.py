@@ -137,6 +137,20 @@ except ImportError:  # pragma: no cover - 取决于机器装没装
 requires_yaml = unittest.skipUnless(
     HAVE_YAML, '缺 PyYAML ⇒ 这一层**不可用**（**不可用 ≠ 通过**）')
 
+
+# ⚠⚠⚠ **§5.52：TOML 解析是 3.11+ 的标准库**（`tomllib`）⇒
+# MBP 的**系统 `python3` 是 3.9** ⇒ **这一层在 3.9 上不可用**。
+# ⇒ 按 doctrine「**缺口不判红、读不到 ≠ 0**」⇒ **显式 skip 并写明理由**。
+try:
+    import tomllib  # noqa: F401
+    HAVE_TOMLLIB = True
+except ImportError:  # pragma: no cover - 取决于机器的解释器版本
+    HAVE_TOMLLIB = False
+
+requires_tomllib = unittest.skipUnless(
+    HAVE_TOMLLIB, '本解释器无 tomllib（3.11+ 才有）⇒ TOML 层**不可用**（**不可用 ≠ 通过**）')
+
+
 class Fixture(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -446,6 +460,7 @@ class TestRegistryParsing(Fixture):
         self.assertEqual(rec['state'], 'READ')
         self.assertEqual(sorted(rec['nodes']), ['macmini', 'mbp', 'y7000p'])
 
+    @requires_tomllib
     def test_omlxcd_backends_are_read(self):
         rec = PROBE.load_omlx_backends(str(self.omlxcd))
         self.assertEqual(rec['state'], 'READ')

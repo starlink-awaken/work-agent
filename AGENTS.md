@@ -460,7 +460,15 @@
   ⚠ **缺依赖 ⇒ 显式 skip 并写明理由**，不是 error、更不是静默 0 条
     （`scripts/memory_secret_scan.py` 早有先例：它自己写明了
     「换台机器（CI、/usr/bin/python3、别人的账号）import yaml 就失败」）。
-  ⚠ 这两条由 `tests/test_portability_contract.py` 机检钉住。
+  ⚠ **探针不许因「解释器版本」给出不同判定** —— 典型是
+    `datetime.fromisoformat`：**3.11 前只认 3/6 位小数秒**
+    ⇒ `'...T09:00:00.5Z'` 在 **3.9** 上直接 ValueError
+    ⇒ **五个探针**（`goal_vision` / `compute_capability` / `model_gateway` /
+    `planning` / `agent_cell`）现在**统一把小数秒补到 6 位**再解析。
+  ⚠ **裸 `except Exception` 是「静默零」的制造机** ⇒ 远端脚本里宁可
+    `except (ValueError, TypeError)`：让「代码坏了」**红出来**，
+    而不是变成一个没人看的 0（推广规则第九十三版）。
+  ⚠ 这几条由 `tests/test_portability_contract.py` 机检钉住。
 - ⚠⚠⚠ **每份测试文件都必须接进 CI**（§5.52）——
   实测曾有 **6 份**（`test_channel_probe` / `test_home_domain_probe` /
   `test_infra_node_type` / `test_node_alerts` / `test_planning_probe` /

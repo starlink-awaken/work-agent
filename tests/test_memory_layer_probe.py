@@ -585,7 +585,13 @@ class IndexFuelContract(unittest.TestCase):
             idx = os.path.join(tmp, 'kos', 'kos-index.sqlite')
             self.make_index(idx, entities=[('e1', 'bos://x')])
             buffer = io.StringIO()
-            with mock.patch.dict(os.environ, {'KOS_HOME': os.path.join(tmp, 'kos')},
+            with mock.patch.dict(os.environ,
+                                 {'KOS_HOME': os.path.join(tmp, 'kos'),
+                                  # ⚠⚠⚠ **§5.52：必须连 `HOME` 一起隔离** ——
+                                  # 探针会读 `~/.claude.json` 的 kos 声明
+                                  # （MBP 上**那台机器真的有**，索引里有 29682 篇文档
+                                  #  ⇒ 判定从「没有已索引文档」翻成「有」⇒ **测的是机器**）
+                                  'HOME': tmp},
                                  clear=False):
                 with contextlib.redirect_stdout(buffer):
                     PROBE.main(['--mode', 'fuel', '--json'])
@@ -604,7 +610,13 @@ class IndexFuelContract(unittest.TestCase):
                 handle.write('index:\n  db_path: %s\n'
                              % os.path.join(tmp, 'l4.db'))
             buffer = io.StringIO()
-            with mock.patch.dict(os.environ, {'KOS_HOME': os.path.join(tmp, 'kos')},
+            with mock.patch.dict(os.environ,
+                                 {'KOS_HOME': os.path.join(tmp, 'kos'),
+                                  # ⚠⚠⚠ **§5.52：必须连 `HOME` 一起隔离** ——
+                                  # 探针会读 `~/.claude.json` 的 kos 声明
+                                  # （MBP 上**那台机器真的有**，索引里有 29682 篇文档
+                                  #  ⇒ 判定从「没有已索引文档」翻成「有」⇒ **测的是机器**）
+                                  'HOME': tmp},
                                  clear=False):
                 with contextlib.redirect_stdout(buffer):
                     rc = PROBE.main(['--mode', 'fuel', '--kos-control', control])

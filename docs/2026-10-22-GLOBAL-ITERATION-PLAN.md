@@ -5263,6 +5263,7 @@ MBP @ 1ad18ad: Ran 1405 tests … FAILED (failures=12, errors=11, skipped=16)
 ⇒ **23 条红是既有的**，§5.50 之后变成 22 条（本波净减 1）⇒ **不是本波引入的**。
 
 #### ② 拆开：23 条红其实是 **4 个病因**（不是 23 个问题）
+> ⚠ **后来又查出两个**（E/F）—— 见 §5.52 的「第二轮」，合计 **6 个病因**。
 
 | # | 病因 | 表现 | 性质 |
 |---|---|---|---|
@@ -5270,6 +5271,8 @@ MBP @ 1ad18ad: Ran 1405 tests … FAILED (failures=12, errors=11, skipped=16)
 | B | MBP 的 `python3.12` **没有 PyYAML** | 三个探针的 **YAML 层整层不可用** | 环境缺口 |
 | C | MBP **真的在跑 omlxcd** | 「没给对机 ⇒ 不可判」的断言**在真机上不成立** | **测试的缝**（测环境） |
 | D | MBP **没装 `pytest`** | 场景卡那 17 条断言**在 `unittest discover` 下从来没跑过** | **更隐蔽的假绿** |
+| E | 探针**用硬编码的 cron PATH** 解析裸 `python3` | 判定**依赖这台机器的 `/usr/bin/python3` 版本**（macOS 3.9.6 / Ubuntu 3.12） | **探针的缝**（接进 CI 时当场抓出） |
+| F | `datetime.fromisoformat` 在 **3.11 前只认 3/6 位小数秒** | `'...T09:00:00.5Z'` 在 3.9 上**直接 ValueError** ⇒ **同一个探针两台机器判定不同** | **探针的缝**（标准库版本敏感） |
 
 ⇒ ⚠⚠⚠ **D 最危险**：`import pytest` 成功时，`unittest discover` **收集不到**
 pytest 风格的**模块级 `test_*` 函数** ⇒ 那 17 条断言**一次都没跑过**，
@@ -5314,14 +5317,38 @@ cron 的裸 `python3` ⇒ **判定依赖这台机器的 `/usr/bin/python3` 是�
 ⇒ ⇒ **MBP 上那 18 条从红变成「带理由的 skipped」** ⇒ **两台机器都是绿的，
 但差异体现在 skipped 计数里 ⇒ 看得见**。
 
-#### ⑤ 读数
+#### ⑤ 第二轮：把 6 份漏接的测试接进 CI 之后，**又抓出两个病因**
+
+| # | 抓出来的东西 | 修法 |
+|---|---|---|
+| E | `test_channel_probe` **一接进 CI 就红**（mini 绿 / Ubuntu 红）⇒ `audit_reachability` 读**硬编码的** cron PATH ⇒ 判定**依赖本机 `/usr/bin/python3` 版本** | `audit_reachability(..., cron_path=..., launchd_path=...)` **两个搜索路径可注入**（默认值不变 ⇒ 行为零变化） |
+| F | `datetime.fromisoformat` 在 **3.11 前只认 3/6 位小数秒** ⇒ `'...T09:00:00.5Z'` 在 3.9 上**直接 ValueError** ⇒ **同一个探针两台机器判定不同** | 五个探针（`goal_vision` / `compute_capability` / `model_gateway` / `planning` / `agent_cell`）内联**同一个归一化**（小数秒补到 6 位）⇒ **3.9 与 3.11+ 行为一致** |
+| G | 测试里**直接** `subprocess.run([sys.executable, …])` 跑探针脚本 ⇒ 3.9 上跑不出 TOML 解析 | 测试改走 **`PROBE.pick_local_python()`** ⇒ 与探针**同一把尺子** |
+| H | `test_memory_layer_probe` 的 fuel 用例**没隔离 `HOME`** ⇒ 探针读到**本机 `~/.claude.json`** 的 kos 声明 ⇒ MBP 上索引里有 **29682 篇**文档 ⇒ 判定从「没有已索引文档」翻成「有」 | 用例**同时隔离 `HOME`** ⇒ 测的是行为不是机器 |
+| I | 台账门禁的 4 条用例**需要台账能被解析**（缺 PyYAML ⇒ 台账读不到 ⇒ 按设计「不算矛盾」⇒ 退出 0） | 加 **`@requires_yaml`** ⇒ 缺依赖时**带理由跳过**（12 → 16 条） |
+| J | `test_ci_contract` 的标准库名单**写死** ⇒ 3.9 上 `asyncio` 被误判成第三方依赖 | 改为**按运行解释器的标准库目录**推导（`sysconfig` ＋ `sys.stdlib_module_names` 取并集）⇒ **每个版本都精确** |
+
+⇒ ⚠⚠⚠ **顺带抓到一个「静默零」**：把归一化函数改到**远端脚本字符串内部**时，
+漏了一行 ⇒ 脚本里 `NameError` ⇒ 被 `except Exception: continue` **吞成「这一行不算」**
+⇒ 窗口计数变成 **0** 而**探针不红**。
+⇒ ⇒ **裸 `except Exception` 收紧成 `except (ValueError, TypeError)`**
+⇒ **连「名字写错」都不许被吞成静默零**（推广规则第九十三版）。
+
+#### ⑥ 读数（**全部实测**，不是预期）
 
 | 项 | 值 |
 |---|---|
-| mini 全量 | **1442 项 OK**（skipped=7） |
-| MBP 全量（3.12，**未装 PyYAML**） | 预期 **0 红**，skipped 里多出 **36 条**（6 + 12 + 17 + 1），**每条带理由** |
-| 变异 | **V55–V61 7/7 全被抓住** |
+| mini 全量（python 3.15） | **1448 项 OK**（skipped=7） |
+| **MBP 全量（3.12，未装 PyYAML）** | **1448 项 OK（skipped=47）** ⇒ **0 红** |
+| **MBP 全量（系统 3.9，未装 PyYAML）** | **1448 项 OK（skipped=17）** ⇒ **0 红** |
+| 变异 | **V55–V62 8/8 全被抓住** |
 | `plan_coverage --fail-on-plan-drift` | **exit 0** |
+| `project_check` | **exit 0** |
+
+⇒ ⇒ ⚠⚠ **skip 计数在三处不一样（7 / 47 / 17）⇒ 这正是设计意图**：
+**差异被摆在明面上，而不是混成一句「OK」** ——
+「缺 PyYAML」「缺 tomllib」「这台机器在跑 omlxcd」**各自留下带理由的跳过记录**。
+⇒ ⇒ **「全绿」现在对三台机器/两个解释器都成立，且每一条跳过都说得出为什么。**
 
 ⇒ ⇒ **本波未改任何探针的判定逻辑、未加退出码、未加门禁、未加台账/ADR/bet。**
 
@@ -5332,6 +5359,10 @@ cron 的裸 `python3` ⇒ **判定依赖这台机器的 `/usr/bin/python3` 是�
 ⇒ **推广规则第九十二版**：**「有测试」不等于「测试在起作用」** ——
 「**接进 CI**」和「**被 runner 收集到**」是两件事：
 pytest 风格的模块级函数在 `unittest discover` 下**收集不到** ⇒ 静默的零覆盖。
+⇒ **推广规则第九十三版**：**裸 `except Exception` 是「静默零」的制造机** ——
+它会把「名字写错」「函数不存在」一并吞成「这一行不算」⇒ 读数变 0 而**探针不红**。
+⇒ **能收窄就收窄**（`except (ValueError, TypeError)`）⇒ 让「代码坏了」**红出来**，
+而不是变成一个没人看的 0。
 
 
 ## 6. 只开 5 个 bet（蓝图的防复发条款）
