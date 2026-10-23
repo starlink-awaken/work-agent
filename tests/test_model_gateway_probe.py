@@ -123,6 +123,7 @@ class Fixture(unittest.TestCase):
         self.mock_collect(local=collected())
         self.mock_route(default={'state': 'ABSENT'})
         self.mock_endpoints([])
+        self.mock_diagnostics({'state': 'UNDECIDED', 'detail': '未注入'})
         original_pick = PROBE.pick_remote_python
         PROBE.pick_remote_python = lambda alias: 'python3'
         self.addCleanup(lambda: setattr(PROBE, 'pick_remote_python',
@@ -206,6 +207,25 @@ class Fixture(unittest.TestCase):
         original = PROBE.read_version_compat
         PROBE.read_version_compat = fake
         self.addCleanup(lambda: setattr(PROBE, 'read_version_compat', original))
+        return fake
+
+    def mock_diagnostics(self, result):
+        """后端探活健康读数（§5.45）—— 固定结果，不发网络请求。
+
+        ⚠ **默认注入**：不默认 mock 的话，每个 `audit(peer='mbp')` 用例都会真连一次 MBP
+        （Unix socket 走 ssh）⇒ 套件变慢、且**测试会碰真机器**。
+        """
+        def fake(ssh_alias=None, sock_rel=None, timeout=90):
+            if isinstance(result, dict):
+                # ⚠ **必须过归一函数** —— 否则注入的原始字典没有 `verdict` 等键
+                #   ⇒ 读数形状不一致 ⇒ 早退路径与正常路径对不上（§5.44 踩过的坑）。
+                return PROBE.summarize_backend_diagnostics(result)
+            return PROBE.summarize_backend_diagnostics(
+                {'state': 'UNDECIDED', 'detail': '未注入'})
+        original = PROBE.read_backend_diagnostics
+        PROBE.read_backend_diagnostics = fake
+        self.addCleanup(lambda: setattr(PROBE, 'read_backend_diagnostics',
+                                        original))
         return fake
 
     def audit(self, **kw):
@@ -1817,6 +1837,135 @@ class TestVersionCompatDriftWiring(Fixture):
         data = self.audit(peer='mbp')
         self.assertFalse(any(d['kind'] == 'backend_version_out_of_bounds'
                              for d in data['config_drift']))
+
+
+class TestBackendDiagnostics(unittest.TestCase):
+    """**后端探活健康**（§5.45）—— **「后端死了」与「模型不在」是两回事**。
+
+    ⚠ **为什么要有这一层**：§5.43 只能报「可路由少了」，说不出「**谁被判死了、因为什么**」。
+    ⚠ **两种不可用的处置完全相反** ⇒ 必须分开报：
+      · **后端级（kill）** ⇒ **整个后端的落点全灭** ⇒ 要修后端
+      · **模型级（degrade）** ⇒ 只有那一个模型不可用 ⇒ 要修模型或加载它
+    """
+
+    @staticmethod
+    def _data(outcomes_by_node):
+        return {'state': 'READ',
+                'nodes': [{'node_id': nid, 'available': True, 'loaded': False,
+                           'ready': True, 'authorized': True,
+                           'outcomes': [{'code': c, 'count': n}
+                                        for c, n in outcomes]}
+                          for nid, outcomes in outcomes_by_node.items()]}
+
+    def test_probe_failed_is_backend_kill(self):
+        """⚠ **探活失败 ⇒ 整个后端被判死**（这正是 §5.45 在 MBP 上实测到的）。"""
+        out = PROBE.summarize_backend_diagnostics(
+            self._data({'mbp-m5-max-128g': [('probe_failed', 1),
+                                            ('available', 1)]}))
+        self.assertEqual(out['killed_backends'], 1)
+        self.assertEqual(out['verdict'], 'DEGRADED')
+        self.assertEqual(out['killed_nodes'][0]['node_id'], 'mbp-m5-max-128g')
+        self.assertIn('probe_failed', out['killed_nodes'][0]['codes'])
+
+    def test_model_unavailable_is_not_backend_kill(self):
+        """⚠ **模型级降级不是后端判死** —— 混为一谈会把「修模型」说成「修后端」。"""
+        out = PROBE.summarize_backend_diagnostics(
+            self._data({'mbp-m5-max-128g': [('model_unavailable', 2),
+                                            ('available', 1)]}))
+        self.assertEqual(out['killed_backends'], 0)
+        self.assertEqual(out['degraded_models'], 2)
+        self.assertEqual(out['verdict'], 'OK')
+
+    def test_generation_not_ready_is_model_level(self):
+        out = PROBE.summarize_backend_diagnostics(
+            self._data({'n1': [('generation_not_ready', 1)]}))
+        self.assertEqual(out['killed_backends'], 0)
+        self.assertEqual(out['degraded_models'], 1)
+
+    def test_mixed_codes_are_split(self):
+        """⚠ **同一个节点上两种码并存** ⇒ 两个数要分开。"""
+        out = PROBE.summarize_backend_diagnostics(
+            self._data({'n1': [('probe_failed', 1), ('model_unavailable', 1)],
+                        'n2': [('available', 2)]}))
+        self.assertEqual(out['killed_backends'], 1)
+        self.assertEqual(out['degraded_models'], 1)
+        self.assertEqual(len(out['killed_nodes']), 1)
+
+    def test_timeout_and_authorization_are_kills(self):
+        for code in ('timeout', 'authorization_denied', 'incompatible',
+                     'unreachable', 'stale'):
+            out = PROBE.summarize_backend_diagnostics(
+                self._data({'n1': [(code, 1)]}))
+            self.assertEqual(out['killed_backends'], 1,
+                             '%s 应当算后端级判死' % code)
+
+    def test_counts_are_summed_per_node(self):
+        out = PROBE.summarize_backend_diagnostics(
+            self._data({'n1': [('probe_failed', 2), ('available', 1)]}))
+        node = out['nodes'][0]
+        self.assertEqual(node['outcomes']['probe_failed'], 2)
+        self.assertEqual(node['killed'], 2)
+
+    def test_malformed_outcome_is_ignored(self):
+        """⚠ **形状不对的条目不许把读数带歪**（count 不是 int / code 缺失）。"""
+        data = {'state': 'READ',
+                'nodes': [{'node_id': 'n1', 'outcomes': [
+                    {'code': 'probe_failed', 'count': 'two'},
+                    {'count': 5},
+                    {'code': 'available', 'count': 1}]}]}
+        out = PROBE.summarize_backend_diagnostics(data)
+        self.assertEqual(out['killed_backends'], 0)
+        self.assertEqual(out['nodes'][0]['outcomes'], {'available': 1})
+
+    def test_unreadable_is_undecided(self):
+        """⚠ **读不到 ⇒ 不可判**，不许报「0 个后端死了」。"""
+        out = PROBE.summarize_backend_diagnostics({'state': 'ABSENT'})
+        self.assertEqual(out['verdict'], 'UNDECIDED')
+        self.assertIsNone(out['killed_backends'])
+
+    def test_offline_is_undecided(self):
+        out = PROBE.read_backend_diagnostics(None)
+        self.assertEqual(out['verdict'], 'UNDECIDED')
+        self.assertIsNone(out['killed_backends'])
+
+    def test_script_uses_get_only(self):
+        """⚠ **只读**：只用 GET，绝不调写端点、绝不触发按需加载。"""
+        self.assertIn('GET', PROBE.DIAG_SCRIPT)
+        for forbidden in ('POST', 'PUT', 'DELETE', '/load', '/unload'):
+            self.assertNotIn(forbidden, PROBE.DIAG_SCRIPT)
+
+
+class TestBackendDiagnosticsWiring(Fixture):
+    """**判死要报出来，但不许变成配置漂移** —— 它是运行时状态（§4.9）。"""
+
+    KILLED = {'state': 'READ',
+              'nodes': [{'node_id': 'mbp-m5-max-128g', 'available': True,
+                         'loaded': False, 'ready': True, 'authorized': True,
+                         'outcomes': [{'code': 'probe_failed', 'count': 1},
+                                      {'code': 'available', 'count': 1}]}]}
+
+    def test_killed_backend_is_reported(self):
+        self.mock_collect(local=collected())
+        self.mock_diagnostics(self.KILLED)
+        data = self.audit(peer='mbp')
+        self.assertEqual(data['backend_diagnostics']['killed_backends'], 1)
+        self.assertEqual(data['backend_diagnostics']['verdict'], 'DEGRADED')
+
+    def test_killed_backend_is_not_config_drift(self):
+        """⚠ **运行时状态 ≠ 配置漂移** ⇒ 不并入 `config_drift`（同第 6 层的归属）。"""
+        self.mock_collect(local=collected())
+        self.mock_diagnostics(self.KILLED)
+        data = self.audit(peer='mbp')
+        kinds = {d.get('kind') for d in data['config_drift']}
+        self.assertNotIn('backend_probe_failed', kinds)
+        self.assertNotIn('backend_diagnostics', kinds)
+
+    def test_undecided_does_not_crash_audit(self):
+        self.mock_collect(local=collected())
+        self.mock_diagnostics({'state': 'UNDECIDED', 'detail': '没测对机'})
+        data = self.audit(peer='mbp')
+        self.assertEqual(data['backend_diagnostics']['verdict'], 'UNDECIDED')
+        self.assertIsNone(data['backend_diagnostics']['killed_backends'])
 
 
 if __name__ == '__main__':

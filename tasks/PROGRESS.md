@@ -1964,3 +1964,97 @@ if raw_status != "ok" or version is None or not (self._minimum_version <= versio
 **未改 mini 上那份源码副本**（仍是 `(0, 7, 0)` ⇒ 两机副本不一致 ⇒ 正确修法是两台从同一个 commit 取）；
 **未 remount 外置卷**（MBP 重启后已自愈 ⇒ remount 属无谓风险）；
 **未加新门禁、未加新退出码、未新增台账/ADR/bet**。
+
+## 2026-10-23 夜 · §5.45 后端探活健康：**「后端死了」与「模型不在」是两回事**，而且**路由表里有一整块死配置**
+
+### 一、性质
+
+**全程只读诊断（MBP ＋ omlc 源码）＋ 一个既有探针的第五层扩展 ＋ 对 §5.42/§5.43 的两次归因订正**。
+**未改 `config.toml`、未改路由表、未动 LM Studio 的加载状态、未改 launchd/cron、未删守卫、未改 omlxc 源码。**
+
+### 二、起因：§5.44 修完之后，还剩 12 条落点一条都不能用
+
+`mbp-m5-max-128g-lm_studio`：**12 条落点，可路由 0**。
+§5.43 当时把它记成「LM Studio 库存 75 → 1，只剩 splash」⇒ **把因果搞反了**。
+
+### 三、真因（一）：omlc 自己的一个 pydantic 校验 bug
+
+`omlxcd` 日志逐字：
+
+```
+pydantic_core.ValidationError: 1 validation error for CapabilitySnapshot
+  Value error, generation_ready requires reachability, compatibility, and a model
+```
+
+| 步 | 出处 | 内容 |
+|---|---|---|
+| 1 | `config/schema.py:184` | `readiness_probe: Literal["state","generation"] = "state"` ⇒ **默认 state** |
+| 2 | `adapters/lmstudio.py:581-586` | state 模式 ⇒ 「可用性只看运行时原生状态接口」⇒ 声明 `generation_ready = True` |
+| 3 | `adapters/lmstudio.py:567` | `model_available = bool(models)` ⇒ 本机 LM Studio 此刻 `/v1/models` 返回 `{"data": []}` ⇒ **False** |
+| 4 | `CapabilitySnapshot` 校验器 | `generation_ready=True` ⇒ 必须 reachability + compatibility + **至少一个 model** |
+| 5 | ⇒ | **三者矛盾** ⇒ `discover()` 抛 ValidationError ⇒ `_probe_backend` 捕获 ⇒ `backend probe failed` ⇒ `_fail_stale(backend.id)` ⇒ **该后端全部 placement `available=False`** |
+
+⇒ **连加载着的 `qwen3.6-35b-a3b-splash` 一起灭**（`loaded=True` 却 `available=False`）
+⇒ **自锁**（判死 ⇒ 不派活 ⇒ 没流量 ⇒ JIT 不加载 ⇒ 清单更空 ⇒ 更失败）
+⇒ ⚠ **`probe_model_id` 在 state 模式下用不上**（`probe_id` 只在 generation 分支用）⇒ 配它没用
+⇒ ⚠ **对照组**：macmini / y7000p 的 LM Studio 后端**一个模型都没加载却 `available=True ready=True`**
+⇒ **问题在 MBP 本机这个实例，不在接口**（推广规则第七十四版）
+
+### 四、真因（二）：**`policies` 整块在 omlxc 里没有运行时消费方**
+
+omlc 全仓 grep（排除 `.venv`/`.git`/`__pycache__`）：
+
+| 配置 | 运行时消费方 |
+|---|---|
+| `models`（28）· `placements`（33）· `backends`（6）· `nodes`（3） | ✅ **真正决定路由的就是这四块** |
+| `policies.idle_ttl_seconds` | ✅ **唯一一个**（`daemon/composition.py:1459`） |
+| `presets`（7 档位）· `fallbacks`（6 条）· `ollama_fallbacks` · `resident_models` · `sampling_defaults` · `default_profile` · `thinking_enabled` · `remote_resident` · `thinking_settings` · `legacy_extensions` | ❌ **全都没有** —— 只在 `config/schema.py`（定义）· `config/migration.py`（legacy 导入）· `config/loading.py`/`config/io.py`（解码与写回）· `tests/unit/test_config_*` · 文档 |
+
+⇒ **兜底链不是 `policies.fallbacks`，是 `scheduler/planner.py` 的 `candidate_ids`（候选落点链）**。
+
+⇒ ⚠⚠ **由此订正 §5.42/§5.43 的两处归因**：
+① §5.42「**兜底链自己也是断的**」⇒ ❌ 真话是「**兜底链根本没接**」（死配置里的悬空引用，改它不影响运行时）；
+② §5.42/§5.43「splash 是被 `fallbacks.coding-next` 按需拉起的」⇒ ❌ **归因错**（引用的是死配置块）。
+③ §5.43「`reasoning` → E404」的**结论对、理由要改**：omlxcd **没有档位概念** ⇒ E404 是**设计如此**。
+
+⇒ ⚠ **连带的门禁问题**：探针把那 3 条悬空引用判成 `config_drift`（退出码 2）⇒ **既然是死配置，这就是假红**
+⇒ 而 §5.44 刚把「版本越界」并进 `config_drift` ⇒ **真红会被假红淹没**（推广规则第七十五版）
+⇒ ⚠ **本波不改这个判定**（判据要跨仓 ＋ 会改既有退出码行为 ⇒ 需点头 ⇒ `#40`）。
+
+### 五、落点：探针第 8 层「后端探活健康」
+
+- `read_backend_diagnostics()` ＋ `summarize_backend_diagnostics()`（**纯函数**）＋ `DIAG_SCRIPT`
+  （**只** `GET` Unix socket 的 `/api/v1/nodes` 与 `/api/v1/nodes/{id}/diagnostics`）。
+- **后端级判死**（`probe_failed`/`timeout`/`authorization_denied`/`incompatible`/`unreachable`/`stale`）
+  与**模型级降级**（`model_unavailable`/`generation_not_ready`/`runtime_unknown`/`not_probed`）**分两桶报**。
+- **只报告、不拦**（运行时状态 ≠ 配置漂移）；**不猜是哪个后端**（诊断按节点聚合，不带 `backend_id`）。
+- ⚠ **测试夹具顺手改好**：给 `Fixture` 加 `mock_diagnostics()` �� **默认注入**
+  ⇒ 不默认 mock 的话，每个 `audit(peer='mbp')` 用例都会真连一次 MBP（Unix socket 走 ssh）
+  ⇒ 套件变慢、且**测试会碰真机器**。
+
+### 六、只读预演：三件事的精确修法
+
+1. **`#37` 的 3 条坏引用** —— 性质已订正为**死配置里的悬空引用**；逐条给出候选修法与依据；
+   ⚠ **顺序**：先修 `lm_studio` 后端 ⇒ 再定 `policies` 是清理还是接线 ⇒ 最后才轮到这 3 条。
+2. **`#38` 的「删守卫」** —— ⚠ **删守卫 ≠ 删脚本**：那个脚本有**两件事**（(A) `:8000` 保活 · (B) `placement_stuck` 守卫）；
+   (B) 根因已修可退役，但 (A) 也失效 ⇒ **真正的问题是「`:8000` 归谁保活」**。
+3. **`:8000` 的宿主不唯一** —— `com.local.omlx-headless` **`runs = 3768`**、`last exit code = 3`、
+   `spawn scheduled`；而实际服务 `:8000` 的是 **PID 925，父进程 735 = oMLX.app GUI**
+   ⇒ **launchd 的 KeepAlive 根本没保住 `:8000`，是 GUI 在保，两个机制在抢同一个端口**
+   ⇒ **这解释了 §5.43 那次「重启后 `:8000` 一度 120+ 秒未起」** ——
+   `kickstart` 踢的是**那个正在失败重试的 job**，真正服务的进程是 GUI 派生的那个 ⇒ **两个竞争者互相踩**。
+
+### 七、门禁（本机复算）
+
+- `plan_coverage_probe --fail-on-plan-drift` → **exit 0**
+- `model_gateway_probe --mode offline --peer mbp` → 后端探活层 **DEGRADED**（**1 个后端被判死** · `probe_failed`）
+- `model_gateway_probe --mode offline`（无 peer）→ **exit 0** ＋ 第 8 层判 `UNDECIDED`
+- `unittest`（本探针模块）→ **165 项 OK**（原 152）
+- **变异 V11–V18 8/8 全被抓住**
+
+### 八、本批次未做（不声称完成）
+
+未改 `config.toml`、未改路由表、未动 LM Studio 的加载状态、未改 launchd/cron、未删守卫、
+未改 omlxc 源码的校验 bug（那个仓 main 落后 14 ＋ 他人 dirty ⇒ 需窗口）、
+**未改探针对死配置的判定**（要跨仓取证 ＋ 会改既有退出码行为 ⇒ 需点头 ⇒ `#40`）、
+未新增门禁、未新增退出码、未新增台账/ADR/bet。

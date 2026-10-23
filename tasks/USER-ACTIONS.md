@@ -1202,19 +1202,33 @@
   > ⇒ **越界并入既有 `config_drift`（退出码 2，未加新退出码）**
   > ⇒ 「需要人记得改的常量」从此不再靠人记得（推广规则第六十七版）。
   >
-  > **所以本条剩下的是**（顺序）：
-  > 1. **修 3 条指向不存在模型的引用**（`fallbacks.embed-bge-m3 → bge-m3-mlx` ·
-  >    `fallbacks.mythos-fast → qwythos-9b-…` · `presets.chat → qwen-3.8-27b`）
-  >    —— **是真缺陷，但只占 3/19，不是主因**（改 MBP 的 `~/.config/omlxc/config.toml`，**需当次授权**）。
+  > **所以本条剩下的是**（顺序已按 §5.45 订正）：
+  > 1. ⚠⚠ **【§5.45 订正：3 条坏引用的性质变了】** —— 全仓 grep 查实：**omlxcd 的 `policies` 整块
+  >    **没有运行时消费方**（`presets` / `fallbacks` / `ollama_fallbacks` / `resident_models` /
+  >    `sampling_defaults` / `legacy_extensions` 只出现在 schema、migration、测试、文档里；
+  >    生产代码**只有 `daemon/composition.py:1459` 读 `policies.idle_ttl_seconds`**）。
+  >    ⇒ **真正决定路由的是 `models` ＋ `placements` ＋ `backends` ＋ `nodes`**；
+  >    ⇒ **兜底链不是 `policies.fallbacks`，是 `scheduler/planner.py` 的 `candidate_ids`**。
+  >    ⇒ ⇒ **改这 3 条不影响任何运行时行为** ⇒ 它们是**死配置里的悬空引用**，不是「兜底链断了」。
+  >    ⇒ ⇒ **也订正 §5.42/§5.43 的两条归因**：①「兜底链自己也是断的」❌（真话是「**根本没接**」）；
+  >    ②「splash 是被 `fallbacks.coding-next` 按需拉起的」❌（它引用的是死配置块 ⇒ 真凶另找）。
+  >    ⇒ **所以这 3 条从「次因」降级为「最后做」**，处置见 **[#40](tasks/USER-ACTIONS.md)**。
   > 2. **W0-7 的内存优先级要翻回来**（§5.43 推翻 §5.42）—— MBP 的内存压力是**上游**：
   >    `swap 13.25G/14G` ＋ `PhysMem 137G used / 仅 2516M unused` ⇒ **内存止血不是假优先级，是真上游**。
-  > 3. **「补一条 `reasoning` 档位」继续降级** —— `reasoning` 是**网关的档位名**，网关**已经能映射**
-  >    （近 5000 行日志里 **52 次 `model=reasoning` 全部成功**）⇒ **补进 omlxcd 的 models 表
-  >    解决不了任何一个失败请求**。只有当有客户端**直接对 omlxc** 要这个名字时才需要。
-  > 4. **本波新增的两个收尾动作**（删自愈守卫 ＋ 源码仓推不推）⇒ 已立为独立条目 **[#38](tasks/USER-ACTIONS.md)**。
-  > 5. ⚠ **剩下的最大缺口不是本地，是 LM Studio**：`mbp-m5-max-128g-lm_studio` **12 个落点只有 1 个可路由**
-  >    （库存 75 → 1，只剩 splash）⇒ **要你定的是「要不要把常驻模型加载回来」（吃内存）**
-  >    —— 我不能替你选（加载会占内存、不加载则这 12 个落点继续不可用）。
+  > 3. **「补一条 `reasoning` 档位」继续降级 —— 而且理由要换**：`reasoning` 是**网关的档位名**，
+  >    网关**已经能映射**（近 5000 行日志里 **52 次 `model=reasoning` 全部成功**）；
+  >    ⚠ **omlxcd 根本没有档位概念**（`policies.presets` 没人读）⇒ `E404` 是**设计如此**，不是「映射断了」。
+  >    ⇒ **补进 omlxcd 的 models 表解决不了任何一个失败请求**。
+  > 4. **本波新增的两个收尾动作**（`:8000` 宿主 ＋ 源码仓推不推）⇒ 已立为独立条目 **[#38](tasks/USER-ACTIONS.md)**。
+  > 5. ⚠⚠ **【§5.45 订正】剩下的最大缺口不是「模型没加载」，是**后端被判死**：**
+  >    `mbp-m5-max-128g-lm_studio` 的 **12 条落点一条都不能用**，而 §5.43 记的「库存 75 → 1」
+  >    **把因果搞反了**。真因是 **omlc 自己的一个 pydantic 校验 bug**：
+  >    `readiness_probe` 默认 `"state"` ⇒ 适配器声明 `generation_ready=True`，
+  >    但 `CapabilitySnapshot` 的校验器要求「`generation_ready=True` ⇒ 必须有 model」，
+  >    而本机 LM Studio 此刻清单为空 ⇒ **`discover()` 抛 ValidationError ⇒ 整个后端被一票否决**
+  >    ⇒ **连加载着的 `qwen3.6-35b-a3b-splash` 一起灭**。
+  >    ⇒ **而且它自锁**（被判死 ⇒ 不派活 ⇒ 没流量 ⇒ JIT 不加载 ⇒ 清单更空 ⇒ 更失败）。
+  >    ⇒ **修法与授权见新条目 [#39](tasks/USER-ACTIONS.md)**。
   >
   > **Agent 可立刻做、零授权**：这两层读数已做成**可复跑**
   > （探针 `summarize_model_availability` / `read_model_availability`，**只用 `GET` ＋ Unix socket**；
@@ -1226,15 +1240,34 @@
   > ⚠ **本条与 #25 是两件事**：#25 查的是**落点**（模型在不在它声明的端点上）；
   > 本条查的是**运行时能不能选出候选**（选出来了没有）—— **两者可以同时为真**。
 
-- [ ] **38. §5.44 的两个收尾：让那个**每小时空转**的自愈守卫退休 ＋ 源码仓那一行推不推**（2026-10-23 夜，**§5.44**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.44）
-  > **背景（都是这一波的副产品，Agent 不能替你决定）**：
-  > ① **自愈守卫 `~/.local/bin/omlx-ensure-loop.sh` 的 `placement_stuck` 守卫可以退休了** ——
-  >    它自己的源码里逐字写着「**TODO: omlxc 修复后删除守卫**」，
-  >    判据是「omlx-app 后端上有 `loaded and available is False` 的 placement」——
-  >    **那正是 §5.44 修掉的那个病** ⇒ **现在它永远不会触发**，只会**每小时空转一次**。
-  >    ⚠ **它空转的样子很能说明问题**：`~/.omlx/logs/ensure-loop.log` 里三次「守卫触发 … 重启 oMLX」
+- [ ] **38. §5.44/§5.45 的两个收尾：**`:8000` 归谁保活** ＋ 源码仓那一行推不推**（2026-10-23 夜，**§5.44 ＋ §5.45**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.44 ＋ §5.45）
+  > **背景（都是这两波的副产品，Agent 不能替你决定）**：
+  > ① ⚠⚠ **【§5.45 订正】「删守卫」这件事本身问错了 —— 该问的是「`:8000` 归谁保活」**
+  >    `~/.local/bin/omlx-ensure-loop.sh` 有**两件事**，不是一件：
+  >    · **(A) `:8000` 保活**（`port_up` 失败 ⇒ `omlx start`）
+  >    · **(B) `placement_stuck` 守卫**（源码里逐字写着「**TODO: omlxc 修复后删除守卫**」）
+  >    ⇒ **(B) 现在永远不会触发**（那正是 §5.44 修掉的病）⇒ **可以退役**；
+  >    ⇒ ⚠ **但只删 (B) 会丢掉 (A)**；而 **(A) 现在也失效** —— `:8000` 一直 up（`port_up` 恒真），
+  >    就算 down，`"$OMLX" start` 也**连不上 oMLX.app 的 control socket（GUI 进程已死）**
+  >    ⇒ `~/.omlx/logs/ensure-loop.log` 里三次「守卫触发 … 重启 oMLX」
   >    **全部失败于 `Port 8000 is in use by PID 8967`** ⇒ **它从来没成功重启过任何东西**。
-  >    ⚠ **删它要动 launchd / cron 入口** ⇒ 属于「改调度入口」，**需你点头**。
+  >    ⚠ **而且它现在压根没在跑** —— 由 `.zprofile` 播种（每开一个登录终端播种一次），
+  >    MBP 重启后没有新的登录 shell ⇒ `ps` 里没有这个进程。
+  >    ⇒ **真正的抉择点在别处（`:8000` 的宿主不唯一）**：
+  >    · `com.local.omlx-headless`（launchd，`KeepAlive=true`）**`runs = 3768`**、
+  >      `last exit code = 3`、`state = spawn scheduled` ⇒ **它在疯狂重试并失败**；
+  >    · **实际在服务 `:8000` 的是 `omlx-server` PID 925，其父进程是 oMLX.app 的 GUI（PID 735）**
+  >      ⇒ **launchd 的 KeepAlive 根本没保住 `:8000`，是 GUI 在保** ⇒ **两个保活机制在抢同一个端口**。
+  >    ⇒ ⚠ **这也解释了 §5.43 那次「重启后 `:8000` 一度 120+ 秒未起」** ——
+  >    `launchctl kickstart -k gui/501/com.local.omlx-headless` **踢的是那个正在失败重试的 job**，
+  >    真正服务的进程是 GUI 派生的那个 ⇒ **两个竞争者互相踩**。
+  >    ⇒ **所以要你定的不是「删不删脚本」，而是三选一**：
+  >    ① **oMLX.app GUI**（现在的事实）② **launchd headless**（需先查清它为什么 `exit 3`）
+  >    ③ **ensure-loop**（需先让它真能拉起）。
+  >    ⇒ **无论选哪个**，退役动作都包括：删 `placement_stuck` 段 ＋ 清 `.zprofile:52-53` 的播种
+  >    ＋ 清 `~/.omlx/run/ensure-loop.pid` 与 `/tmp/.omlx-server-ensure.lock` 残留锁
+  >    ＋ 归档 `~/.omlx/logs/ensure-loop.log`。
+  >    ⚠ **动 launchd / `.zprofile` / 调度入口 ⇒ 需你点头。**
   > ② **源码仓 `~/Workspace/projects/omlxc` 的那一行要不要推远端** ——
   >    本波在 MBP 上开了分支 **`fix/omlx-app-version-bound-0.8`**（commit **`1f75cf5`**，
   >    **只含 1 个文件 / 1 行**，他人未提交改动**未被卷入**），**未推远端**。
@@ -1252,8 +1285,72 @@
   > **只** `GET /api/status` ＋ 读一个源码文件）⇒ **越界会判红**
   > （并入既有 `config_drift`，**退出码 2，未加新退出码**）。
   > ⇒ **「再升一次 oMLX App 又静默毒死整个后端」这件事，现在会被自动发现。**
+- [ ] **39. MBP 的 `lm_studio` 后端 12 条落点全灭 —— 是 omlc 自己一个 pydantic 校验 bug，不是配置**（2026-10-23 夜，**§5.45**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.45）
+  > **实测结论 `[已验证]`**（MBP，只读）：
+  > | 项 | 值 |
+  > |---|---|
+  > | omlxcd 诊断 | `mbp-m5-max-128g`：`available` ×1 · `model_unavailable` ×1 · **`probe_failed` ×1** |
+  > | 该后端落点 | **12 条，可路由 0**（含 `qwen3.6-35b-a3b-splash` —— **加载着却 `available=False`**） |
+  > | LM Studio `/v1/models` | `{"data": []}` —— **一个已加载模型都没有**（库存 86 个） |
+  > | 日志 | `pydantic ValidationError: generation_ready requires reachability, compatibility, and a model`（**每 ~45 秒一次**） |
+  > | 源码链 | `~/Workspace/projects/omlxc/src/omlxc/config/schema.py:184`（`readiness_probe` 默认 `"state"`）→ `~/Workspace/projects/omlxc/src/omlxc/adapters/lmstudio.py:581-586`（state 模式声明 `generation_ready=True`）→ `~/Workspace/projects/omlxc/src/omlxc/adapters/lmstudio.py:567`（`model_available = bool(models)`）→ `CapabilitySnapshot` 校验器（`generation_ready=True` ⇒ 必须有 model）⇒ **三者矛盾 ⇒ `discover()` 抛异常 ⇒ `_fail_stale` ⇒ 整个后端判死** |
+  >
+  > ⇒ **它自锁**：被判死 ⇒ 不派活 ⇒ LM Studio 没流量 ⇒ JIT 不加载 ⇒ 清单更空 ⇒ 校验更失败。
+  > ⇒ ⚠ **`probe_model_id` 在 state 模式下用不上**（`probe_id` 只在 generation 分支用）⇒ **配它解决不了**。
+  > ⇒ ⚠ **对照组**：macmini / y7000p 的 LM Studio 后端**一个模型都没加载却 `available=True ready=True`**
+  > ⇒ **问题在 MBP 本机这个实例，不在接口**。
+  >
+  > **两条修法（我建议先 A）**：
+  > **A. 打破自锁（零代码、当次授权即可）** —— 让 MBP 的 LM Studio **至少加载一个模型**：
+  > - 目标：让 `/v1/models` 非空 ⇒ `model_available=True` ⇒ 校验通过 ⇒ 后端恢复 ⇒ 12 条落点恢复候选资格
+  > - 命令：`lms load <key>`（**MBP 本机**执行；⚠ 注意 `mini`/`studio` 上的 `lms` **跨机命中 MBP**，别在别的机器上执行）
+  > - 选型：库存里**最小**的可加载模型（`minicpm5-1b-mlx` 0.58 GB / `bge-m3-mlx` 0.31 GB / `kokoro-82m` 0.36 GB）
+  > - 影响：吃内存（0.3–0.6 GB 级别）；改的是 LM Studio 的运行时加载状态
+  > - 备份：不需要（加载状态可 `lms unload` 回退）
+  > - 回滚：`lms unload <key>`
+  > - 验证：`curl -s http://127.0.0.1:1234/v1/models` 非空 ＋
+  >   `python3 -B scripts/model_gateway_probe.py --mode offline --peer mbp` 的
+  >   「后端探活健康」变 **OK** ＋ 「可路由模型数」上抬
+  > **B. 根治（改 omlxc 源码，需窗口 + 授权）** —— 修 `CapabilitySnapshot` 的校验器，
+  > 或让 state 模式在无模型时**不声明** `generation_ready=True`。
+  > ⚠ 那个仓 **main 落后 origin/main 14 个提交** ＋ 有**他人未提交改动**
+  > ⇒ 动手前要先给我一个窗口，且**只改那一处**。
+  >
+  > **Agent 可立刻做、零授权**：**探针第 8 层已机检这件事**
+  > （`read_backend_diagnostics` / `summarize_backend_diagnostics`，**只 `GET` Unix socket**；
+  > **后端级判死与模型级降级分两桶**；合同测试 **165 项**、变异 **V11–V18 8/8 全被抓住**；
+  > **只报告、不拦** ⇒ 未加新退出码）。
+  > ⇒ **「哪个后端被判死了、因为什么」从此不用再靠翻日志猜。**
+
+- [ ] **40. 路由表里有一整块配置**根本没人读** —— `policies` 的 9 个字段 + `legacy_extensions` 全是死配置**（2026-10-23 夜，**§5.45**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.45）
+  > **实测结论 `[已验证]`**（omlc 全仓 grep，排除 `.venv`/`.git`/`__pycache__`）：
+  > | 配置 | 有没有运行时消费方 |
+  > |---|---|
+  > | `models`（28）· `placements`（33）· `backends`（6）· `nodes`（3） | ✅ **真正决定路由的就是这四块** |
+  > | `policies.idle_ttl_seconds` | ✅ **唯一一个**（`daemon/composition.py:1459`） |
+  > | `policies.presets`（7 档位）· `fallbacks`（6 条）· `ollama_fallbacks` · `resident_models` · `sampling_defaults` · `default_profile` · `thinking_enabled` · `remote_resident` · `thinking_settings` · `legacy_extensions` | ❌ **全都没有** —— 只出现在 `~/Workspace/projects/omlxc/src/omlxc/config/schema.py`（定义）· `~/Workspace/projects/omlxc/src/omlxc/config/migration.py`（legacy 导入）· `~/Workspace/projects/omlxc/src/omlxc/config/loading.py`/`~/Workspace/projects/omlxc/src/omlxc/config/io.py`（解码与写回）· `~/Workspace/projects/omlxc/tests/unit/test_config_*` · 文档 |
+  >
+  > ⇒ **兜底链不是 `policies.fallbacks`，是 `scheduler/planner.py` 的 `candidate_ids`（候选落点链）**。
+  > ⇒ ⇒ **那 3 条「名字对账」的红是死配置里的悬空引用** ⇒ **改它不影响任何运行时行为**。
+  > ⇒ ⇒ ⚠ **假红会淹没真红**：§5.44 刚把「版本越界」并进 `config_drift`，而 `config_drift` 里**常驻着这 3 条假红**
+  > ⇒ **真红会看不见**（推广规则第七十五版）。
+  >
+  > **要你定的**（三条路，各有代价）：
+  > ① **清理死配置** —— 把 `policies` 那块没用的字段从 `~/.config/omlxc/config.toml` 删掉，
+  >    路由表从此**只说它真会做的事**（推荐：零行为变更、少一份会误导人的声明）。
+  > ② **真正接线** —— 改 omlxc 让 `presets`/`fallbacks` 生效（档位名进 omlxc）⇒
+  >    **这是产品口径**：档位归**网关**（现状，已验证 52 次全成功）还是归 **omlxcd**？
+  >    ⇒ **我倾向 ①**：网关已经在做档位映射了，omlxcd 再做一套就是**两处真相**。
+  > ③ **让探针不再为死配置判红** —— 判据要跨仓（omlc 源码不在本仓，CI 上无法自证）
+  >    ⇒ 需要把「哪些 `policies` 字段有消费方」做成**本仓可机检的登记**，探针据此降级；
+  >    ⚠ **这会改既有退出码行为**（MBP 上 `--fail-on-config-drift` 从 2 变 0）⇒ **需你点头**。
+  >
+  > **Agent 可立刻做、零授权**：**§5.42/§5.43 的两处归因已在方案里订正**
+  > （「兜底链自己也是断的」⇒「**根本没接**」；「splash 是被 `fallbacks.coding-next` 拉起的」⇒ **归因错**）。
+  > ⚠ **本波没有改探针的判定** —— 改它要跨仓取证 ＋ 会改既有退出码行为 ⇒ 等你定。
 
 ## 🟢 家庭侧盘点（2026-10-20 已由 Agent 只读完成，见 `reports/HOME-INVENTORY-20261020.md`）
+
 
 - [x] **5. M4 mini** → ✅ **M4 Pro / 24GB / macOS 27.0**，**已在运行** magpie + cockpit-mcp + aetherforge 网关 + ollama(4 模型) + omlx-embed。**不是空机器**（原记录「未盘点未部署」有误）。⚠️ swap 已用 6.8G/8G
 - [x] **6. HA 盒子** → ❌ **已停机**：192.168.31.5 全端口关闭，无 mDNS 广播。**旧地址已失效**
