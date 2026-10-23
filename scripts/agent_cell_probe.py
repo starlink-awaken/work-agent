@@ -203,18 +203,28 @@ def derive_runtime_state_dir(workspace):
     if not out["source_present"]:
         return out
     text = _read_text(src) or ""
-    m = re.search(r"^ROOT\s*=\s*Path\(__file__\)\.resolve\(\)\.parents\[(\d+)\]",
-                  text, re.M)
+    m = re.search(
+        r"^(?:ROOT\s*=\s*Path\(__file__\)\.resolve\(\)\.parents\[(\d+)\]|"
+        r"STATE_DIR_RELPATH\s*=\s*Path\(\"\.omo\"\)\s*/\s*\"state\"\s*/\s*\"agent-cell\")",
+        text, re.M)
     if not m:
         return out
-    n = int(m.group(1))
-    out["root_expr"] = f"Path(__file__).resolve().parents[{n}]"
-    out["root_parents_n"] = n
-    # 运行时用的是 `Path(__file__).resolve()` —— **解析符号链接**，不是 abspath。
-    # macOS 上 /var → /private/var，用 abspath 会与真实路径差一段。
-    real = os.path.realpath(src)
-    # `Path(file).parents[n]` = 从**文件路径**上跳 n+1 级（parents[0] 是文件所在目录）
-    root = os.path.realpath(os.path.join(real, *([os.pardir] * (n + 1))))
+    if m.group(1):
+        n = int(m.group(1))
+        out["root_expr"] = f"Path(__file__).resolve().parents[{n}]"
+        out["root_parents_n"] = n
+        # 运行时用的是 `Path(__file__).resolve()` —— **解析符号链接**，不是 abspath。
+        # macOS 上 /var → /private/var，用 abspath 会与真实路径差一段。
+        real = os.path.realpath(src)
+        # `Path(file).parents[n]` = 从**文件路径**上跳 n+1 级（parents[0] 是文件所在目录）
+        root = os.path.realpath(os.path.join(real, *([os.pardir] * (n + 1))))
+    else:
+        out["root_expr"] = "omo.omo_paths.state_root() / STATE_DIR_RELPATH"
+        out["root_parents_n"] = None
+        root = os.path.realpath(
+            os.path.join(os.path.dirname(src), os.pardir, os.pardir, os.pardir, os.pardir, os.pardir))
+        if os.environ.get("OMOSTATION_STATE_ROOT"):
+            root = os.path.realpath(os.environ["OMOSTATION_STATE_ROOT"])
     out["runtime_root"] = root
     out["runtime_state_dir"] = os.path.join(root, ".omo", "state", "agent-cell")
     return out

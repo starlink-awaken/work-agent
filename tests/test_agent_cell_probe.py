@@ -334,6 +334,20 @@ class RuntimeStateDerivationTests(WorkspaceFixture):
         self.assertTrue(w['runtime_state_derivation']['source_present'])
         self.assertFalse(w['state_dir_divergent'])
 
+    def test_state_root_resolver_matches_workspace_collector(self):
+        """新写方 resolver 未声明 profile 时，必须与 workspace 根采集器同址。"""
+        src = self.ws / 'projects' / 'omo' / 'src' / 'omo' / 'resident' / 'cell_state.py'
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_text(
+            'from pathlib import Path\n'
+            'from omo.omo_paths import state_root\n'
+            'STATE_DIR_RELPATH = Path(".omo") / "state" / "agent-cell"\n',
+            encoding='utf-8')
+        self.assertEqual(
+            PROBE.derive_runtime_state_dir(str(self.ws))['runtime_root'],
+            str(self.ws.resolve()))
+        self.assertFalse(PROBE.collect_wiring(str(self.ws))['state_dir_divergent'])
+
     def test_runtime_cell_states_empty_is_reported(self):
         base = self.ws / 'projects' / 'omo' / '.omo' / 'state' / 'agent-cell'
         base.mkdir(parents=True, exist_ok=True)
