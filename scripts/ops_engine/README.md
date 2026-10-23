@@ -221,6 +221,7 @@ python3 -B -m unittest discover -s tests -p test_ops_engine.py -v
 | 温度告警刷屏 | 阈值是否低于该机型空载温度（bot 实测 47–77°C）；靠 `alerts.cooldown_seconds` 防抖 |
 | 节点掉线没告警 | 查 `alerts_log` 有无 `node_offline`；v0.3 起掉线=critical 并弹窗。若整段时间日志都没有行，是引擎没在跑（见下） |
 | 日志整段空白 | 引擎跑在 MBP 上，MBP 睡眠即停巡；`sleep 0` 只是当前被 caffeinate 阻止，非永久配置 |
+| 健康节点反复 `node_recovered` 刷屏 | 查日志有无 `[DB] persist failed` / `CHECK constraint`——落库失败曾把健康节点反复标离线（bot-05 `type=infra` 撞旧 CHECK，已由 `_migrate_nodes_type_infra` 重建表修复）；`upsert` 失败现在只记日志、不改判在线态 |
 
 ## 🔮 后续方向
 
