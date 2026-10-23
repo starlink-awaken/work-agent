@@ -314,6 +314,24 @@ class TestUnreadableIsNotZero(Fixture):
         self.assertEqual(data['registries']['work-agent_assets']['state'],
                          'READ_ERROR')
 
+    def test_no_pyyaml_is_not_zero(self):
+        """⚠⚠⚠ **§5.53：这条断言原来不存在** ——
+        「**缺 PyYAML ⇒ 读不到，不是 0 条**」这条 doctrine
+        **只在 `UNREADABLE` 那条路径上被测过**，
+        **`NO_PYYAML` 这条路径没人测** ⇒ 把它折算成 0 也不会有人发现。
+        ⇒ ⇒ **显式把 yaml 拿掉**（猴补 `_yaml`）⇒ 断的是「**读不到**」这一支。
+
+        ⚠ **不依赖本机装没装 PyYAML** ⇒ 夹具猴补 ⇒ **在每台机器上都成立**。
+        """
+        original = PROBE._yaml
+        PROBE._yaml = lambda: None
+        self.addCleanup(lambda: setattr(PROBE, '_yaml', original))
+        rec = PROBE.load_yaml_registry('/nonexistent/nodes.yaml', 'nodes')
+        self.assertEqual(rec['state'], 'NO_PYYAML')
+        self.assertIsNone(rec['count'],
+                          '⚠⚠ **读不到 ≠ 0** —— 缺依赖时 count 必须是 None')
+        self.assertEqual(rec['items'], [])
+
     @requires_yaml
     def test_broken_yaml_is_read_error(self):
         (self.omo / 'nodes.yaml').write_text('a: [unclosed', encoding='utf-8')
@@ -381,6 +399,16 @@ class TestIdentityAndCoverage(Fixture):
         fams = data['identity']['families']
         self.assertIn('bot-01', fams)
         self.assertIn('intel-mini-01', fams['bot-01'])
+        # ⚠⚠⚠ **§5.53：这一条是「变异打不中」逼出来的** ——
+        # 原来只断言 `assertIn` ⇒ 把「只出现一次的名字」也算成「族」**照样绿**
+        # ⇒ **「同族倍数」这条判据根本没被钉住**。
+        # ⇒ ⇒ **单例族不许进 `families`**（族＝**同一种写法的多个别名**）。
+        self.assertNotIn('mini', fams,
+                         '⚠⚠ 只出现一次的名字不是「族」⇒ 不该进 families')
+        for key, names in fams.items():
+            self.assertGreaterEqual(len(names), 2,
+                                    '⚠⚠ 族 %s 只有 %d 个别名 ⇒ 不是族'
+                                    % (key, len(names)))
 
     @requires_yaml
     def test_verbatim_shared_is_reported(self):

@@ -256,5 +256,92 @@ class GhostContractRegressionContract(unittest.TestCase):
         self.assertIn('本机（Mac mini）实际状态', self.text)
 
 
+
+# ── 规则 6（§5.53）：每个探针都必须登记**变异验证** ──────────────────────
+
+TOP_BULLET_RE = re.compile(r'^- \S')
+PROBE_PATH_RE = re.compile(r'scripts/([a-z][a-z0-9_]*_probe)\.py')
+MUTATION_RE = re.compile(r'变异\s*\**\s*([0-9]+)\s*/\s*([0-9]+)')
+
+
+def parse_bullet_blocks(text):
+    """顶层 bullet → 块（块 = 一条顶层 `- ` ＋ 它的缩进子行）。
+
+    与 `scripts/plan_coverage_probe.py` 的同名函数**同义** ——
+    AGENTS.md 里每个探针一个条目，声明都在自己那条目里。
+    """
+    blocks = []
+    cur = None
+    for line in text.splitlines():
+        if TOP_BULLET_RE.match(line):
+            if cur:
+                blocks.append(cur)
+            cur = [line]
+        elif cur is not None:
+            if line.startswith('  ') or not line.strip():
+                cur.append(line)
+            else:
+                blocks.append(cur)
+                cur = None
+    if cur:
+        blocks.append(cur)
+    return ['\n'.join(b) for b in blocks]
+
+
+class MutationVerificationContract(unittest.TestCase):
+    """规则 6：**每个探针都必须有变异验证的登记**（§5.53）。
+
+    ⚠⚠⚠ **为什么要有这条**：§5.53 实测 —— 仓内约定写的是
+    「**每个探针配合同测试 ＋ 变异验证 ＋ 接 CI**」，
+    实测**有 4 个探针（`kems_pipeline` / `home_domain` / `bot_dispatch` /
+    `compute_capability`）有合同测试、有接 CI，却从来没有任何变异验证**
+    ⇒ **合计 266 条断言可以被悄悄废掉而没人发现**。
+
+    ⇒ ⇒ 把「必须声明变异验证」变成**机检**：少一个探针没声明 ⇒ CI 当场红。
+    """
+
+    def setUp(self):
+        self.text = read_agents()
+        self.blocks = parse_bullet_blocks(self.text)
+
+    def test_every_probe_block_declares_mutation_verification(self):
+        missing = []
+        for block in self.blocks:
+            m = PROBE_PATH_RE.search(block)
+            if not m:
+                continue
+            # ⚠ **归属取「块内第一个」探针路径** —— 与
+            # `scripts/plan_coverage_probe.py` 的 `block_probe` 同义：
+            # 策展条目里**复用了** `scripts/memory_layer_probe.py`，
+            # 若按「块内出现的所有探针」归属 ⇒ 策展的退出码会记到记忆层头上。
+            probe = m.group(1)
+            # 该块自己的登记行（`- **登记**…`）才算数；正文里别处提到不算
+            reg = [ln for ln in block.splitlines() if '**登记**' in ln]
+            if not any(MUTATION_RE.search(ln) for ln in reg):
+                missing.append(probe)
+        self.assertEqual(
+            missing, [],
+            '⚠⚠ 这些探针**没有登记变异验证** ⇒ 它们的断言可以被悄悄废掉：%s'
+            % missing)
+
+    def test_declared_mutation_counts_are_not_zero(self):
+        """⚠ **不许登记「0/0」** —— 那是「没做」伪装成「做了」。"""
+        for block in self.blocks:
+            m = PROBE_PATH_RE.search(block)
+            if not m:
+                continue
+            for ln in block.splitlines():
+                if '**登记**' not in ln:
+                    continue
+                m = MUTATION_RE.search(ln)
+                if not m:
+                    continue
+                caught, total = int(m.group(1)), int(m.group(2))
+                self.assertGreater(caught, 0,
+                                   '⚠⚠ 变异登记写了 %d/%d ⇒ 实际是「没做」' % (caught, total))
+                self.assertEqual(caught, total,
+                                 '⚠⚠ 变异登记是 %d/%d ⇒ **有变异打不中**（推广规则：'
+                                 '变异必须全被抓住才算数）' % (caught, total))
+
 if __name__ == '__main__':
     unittest.main()
