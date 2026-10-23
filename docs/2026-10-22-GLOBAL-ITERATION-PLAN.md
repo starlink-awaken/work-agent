@@ -6925,6 +6925,7 @@ pydantic_core.ValidationError: 1 validation error for CapabilitySnapshot
 | `zai-org/glm-4.6v-flash` | 不在清单 | 全盘搜 `glm-4.6` **零命中** | ❌ **真没有** |
 
 ⇒ ⇒⇒ **11/12 实物在磁盘上，只有 1 条真的没有。**
+> ⚠ **【§5.66 补一层】这是「实物在」（L1）⇒ **不等于「能救」**（L3）** ⇒ 实测 **只有 6 条**能被 omlx-app 服务 ⇒ **「最多救 11 条」订正为「最多救 6 条」**。
 ⇒ ⇒⇒ **§5.47 / §5.50 的「最多救 7 条 / 5 条救不回来」被证伪。**
 
 ⇒ **根因不是「库存不准」，是「拿索引当实物」的**第二层**：
@@ -6953,7 +6954,10 @@ pydantic_core.ValidationError: 1 validation error for CapabilitySnapshot
 ⇒ **模型级 `available=true`**；`minicpm-v-4.6` 同理（macmini 的落点可用）⇒
 **模型级可用性 =「任一落点可用」** ⇒ **不可用的那条会被拒，可用的那条胜出**。
 
-**11 条可救清单**（每条 = 一次软链 + 一条落点 ⇒ **零下载 · 零常驻内存**）`[已验证]`：
+**11 条实物在盘上的清单**（每条 = 一次软链 + 一条落点 ⇒ **零下载 · 零常驻内存**）`[已验证]`：
+> ⚠⚠⚠ **【§5.66 订正 —— 下面这 11 条是「实物在」（L1），不是「能救」（L3）】**
+> **其中只有 6 条能被 omlx-app 服务**：4 条 splash 被 app 源码**明确跳过**、1 条是 GGUF（外部引擎）、1 条真没有
+> ⇒ ⇒ **「最多救 11 条」订正为「最多救 6 条」**（**D0 四条只改 `config.toml` 一个文件 8 行**，D1 两条要建软链）⇒ 详见 §5.66。
 
 | # | `model_id` | 实物（`/Volumes/Model/LMStudio/…`） | 体积 |
 |---|---|---|---|
@@ -7281,7 +7285,198 @@ pydantic_core.ValidationError: 1 validation error for CapabilitySnapshot
 ⇒ 差多少项**先问「我的量具对不对」**，再问「那台机器对不对」
 （**推广规则第一百一十二版的同族**：差异先分诊「量具 / 时刻 / 环境」）。
 
+### 5.66 「实物在」要问**三层** —— 路径 D 的精确形状，和一个被高估了两轮的数（2026-10-24）
 
+#### ① 起因：路径 D 要落地，得先知道「**能不能被目标运行时加载**」
+
+§5.64 把「实物在不在」复算了一遍（**11/12 实物在盘上**），§5.65 把它落进了探针。
+⇒ 但**路径 D 要做的事是「把落点挪到 `omlx-app` 后端」** ——
+⇒ ⇒ **那还差第三层**：**实物在** ＋ **能被 oMLX App 这个 MLX 运行时加载** 是两件事。
+
+#### ② 三层判据（本波的结论）
+
+| 层 | 问题 | 判据 |
+|---|---|---|
+| **L1 在不在** | 磁盘上有这个模型的目录吗？ | 文件系统盘点（§5.65） |
+| **L2 是不是同一份** | 它和 app 侧已服务的那份，**是同一份权重**吗？ | **realpath 相同** 或 **文件清单＋`config.json` 哈希相同** |
+| **L3 能不能被加载** | oMLX App（MLX 运行时）**认这个目录吗**？ | 读 **app 自己的 loader 源码** |
+
+⚠⚠⚠ **L1 单独用 ⇒ 会高估「能救」** —— 本波实测：**12 条里 L1 过 11 条，但 L3 只过 6 条**。
+
+#### ③ ⚠⚠⚠ L2：**体积不能判「同一份」**，realpath ＋ 哈希才能
+
+§5.65 实测过体积不可靠（声明 1.2 GB vs 实物 2.3 GB，**差 92%**）。
+本波用**两种强判据**复核 `[已验证]`（MBP）：
+
+| 对 | 判据 | 结果 |
+|---|---|---|
+| `qwen/qwen3-coder-next` ↔ app 的 `coding-next` | **realpath 相同** | **同一实物** ✔ |
+| `google/gemma-4-e2b` ↔ app 的 `gemma-4-e2b-it-mlx-8bit` | **realpath 相同** | **同一实物** ✔ |
+| `baai-bge-reranker-v2-m3-mlx` ↔ app 的 `baai-bge-reranker-v2-m3-mlx-fp16` | **realpath 相同** | **同一实物** ✔ |
+| `minicpm-v-4.6` ↔ `weights-local/vision/minicpm-v-4.6-4bit` | `config.json` **sha256 相同**（`a093e5e9…`），文件数差 15 | **同一份权重**（差的是零散小文件）✔ |
+| `qwen3.6-35b-a3b-splash` ↔ app 的 `qwen-3.6-35b` | **realpath 不同**（splash 包 vs `weights-local/reasoning/qwen3.6-35b-a3b-4bit`） | ⚠ **不是同一份** ⇒ 见 ④ |
+
+#### ④ ⚠⚠⚠⚠⚠ L3 的实锤：**app 自己的源码写明它跳过谁、替代物是谁**
+
+`/Applications/oMLX.app/Contents/Resources/omlx/model_discovery.py:1793-1815` **原文**：
+
+```python
+# Prebuilt Splash packages, by their manifest's format, and the MLX model
+# that holds the same weights. Splash stopped loading packages in 1.3.1.
+_SPLASH_PACKAGE_REPLACEMENTS = {
+    "splash-packed-q4": "mlx-community/Qwen3.8-27B-4bit",
+    "splash-packed-q4-moe": "mlx-community/Qwen3.6-35B-A3B-4bit",
+}
+
+def _skip_splash_package(folder: Path) -> bool:
+    """Log and skip a Splash package, which nothing loads any more."""
+    ...
+    logger.warning(f"Skipping {folder}: a Splash package, a prebuilt format Splash "
+                   f"stopped loading in 1.3.1; {replacement} holds the same weights")
+```
+
+⇒ ⇒⇒ **那 4 条「splash」模型不是普通 MLX 目录**，它们的实测结构是
+`manifest.json`（带每文件 sha256）＋ `layout.json`（逐层字节偏移/dtype/shape）＋
+`target/`（44 层）＋ `draft/`（投机解码草稿模型）＋ `tokenizer/`
+⇒ **既无 `config.json` 也无 `.safetensors`**。
+
+⇒ **实测那 4 个目录的 `manifest.format.name`** `[已验证]`：
+
+| 目录 | `format.name` | app 行为 |
+|---|---|---|
+| `incoai/Qwen3.6-35B-A3B-Splash` | `splash-packed-q4-moe` | **跳过** |
+| `incoai/Qwen3.8-27B-Splash` | `splash-packed-q4` | **跳过** |
+| `ezoushen/ornith-1.5-35b-a3b-splash` | `splash-packed-q4-moe` | **跳过** |
+| `SiliconSpecies/Swift-1.5-Qwen3.8-27b-Splash` | `splash-packed-q4` | **跳过** |
+
+⇒ ⚠⚠⚠ **⇒ 软链进 `app-models` 对这 4 条是确定无效的**（不是「未证明」，是**源码写明跳过**）。
+
+⚠ **替代物在不在本地** `[已验证]`：
+`mlx-community/Qwen3.8-27B-4bit` 与 `mlx-community/Qwen3.6-35B-A3B-4bit`
+**都不在 MBP 的 LM Studio 库里** ⇒ ⇒ **app 源码说的「replacement」是 HF 仓库 id**。
+⚠ **但** `weights-local/reasoning/qwen3.6-35b-a3b-4bit` **在** ⇒
+⇒ **`qwen3.6-35b-a3b-splash` 的替代物本地已经有了**（就是 app 已服务的 `qwen-3.6-35b`）
+⇒ ⇒ **这一条零下载可救**；而 `qwen3.8-27b-splash` 的替代物**本地没有 ⇒ 要真下载 17 GB**。
+
+⚠ **GGUF 也不是这条路**：`omlx/model_discovery.py:417` 写着
+`model_format: str | None = None  # "gguf": served by an external engine only`
+⇒ ⇒ **`qwopus3.8-27b-flash-1m`（纯 GGUF）由外部引擎服务，omlx-app 自己不做推理**
+⇒ ⇒ **它挪到 omlx-app 也不会被服务**。
+
+#### ⑤ ⇒⇒⇒ **路径 D 的精确形状**（12 条落点，逐条判定）
+
+| # | `backend_model_id` | L1 在不在 | L3 app 加载 | ⇒ **怎么救** |
+|---|---|---|---|---|
+| 1 | `google/gemma-4-e2b` | ✔ | ✔ | **D0**：改指 omlx-app 的 `gemma-4-e2b-it-mlx-8bit`（**同一 realpath**）|
+| 2 | `qwen3.6-35b-a3b-splash` | ✔ | ⚠ **app 跳过 splash** | **D0**：改指 omlx-app 的 `qwen-3.6-35b`（**官方替代物，本地已有**）⇒ ⚠ **是「等价替代」不是「同一份」**（见 ⑦）|
+| 3 | `qwen/qwen3-coder-next` | ✔ | ✔ | **D0**：改指 omlx-app 的 `coding-next`（**同一 realpath**）|
+| 4 | `baai-bge-reranker-v2-m3-mlx` | ✔ | ✔ | **D0**：改指 omlx-app 的 `baai-bge-reranker-v2-m3-mlx-fp16`（**同一 realpath**）|
+| 5 | `minicpm-v-4.6` | ✔ | ✔（结构齐） | **D1**：建软链（`config.json` ＋ safetensors 齐）|
+| 6 | `google/gemma-4-26b-a4b-qat` | ✔ | ✔（结构齐） | **D1**：建软链 |
+| 7 | `qwen3.8-27b-splash` | ✔ | ❌ **app 跳过 splash** | ❌ **救不了**（替代物 `Qwen3.8-27B-4bit` 本地没有 ⇒ 要真下载 17 GB）|
+| 8 | `ornith-1.5-35b-a3b-splash` | ✔ | ❌ **app 跳过 splash** | ❌ **救不了**（同上）|
+| 9 | `swift-1.5-qwen3.8-27b-splash` | ✔ | ❌ **app 跳过 splash** | ❌ **救不了**（同上）|
+| 10 | `qwopus3.8-27b-flash-1m` | ✔ | ❌ **GGUF 走外部引擎** | ❌ **救不了**（挪后端也不被服务）|
+| 11 | `zai-org/glm-4.6v-flash` | ❌ | — | ❌ **真没有**（全盘搜 `glm-4.6` 零命中）|
+| 12 | `gemma-4-e2b-it-mlx-8bit` | ✔ | ✔（**已在 omlx-app**）| **无收益**（模型级已可用）|
+
+⇒ ⇒⇒ **「最多救 11 条」再次收紧为「最多救 6 条」**：
+**D0 = 4 条**（**只改 `~/.config/omlxc/config.toml` 一个文件 · 8 行 · 零软链 · 零下载 · 不碰 `~/omlx`**）
+＋ **D1 = 2 条**（要建软链 ＋ `omlx app sync --apply`）
+⇒ **救不了 5 条** ＋ **无收益 1 条** = 12 ✔
+
+#### ⑥ D0 的**确切 diff**（沙箱算出，**真实配置一个字节没动**）
+
+`[设计]`（**只改副本**：`~/.config/omlxc/config.toml` → `/tmp/xm/config.D0.toml`，**未写回**）：
+
+```diff
+ [[placements]]
+ id = "gemma-4-e2b-it-mlx-8bit--mbp-m5-max-128g-lm_studio"
+ model_id = "gemma-4-e2b-it-mlx-8bit"
+-backend_id = "mbp-m5-max-128g-lm_studio"
+-backend_model_id = "google/gemma-4-e2b"
++backend_id = "mbp-m5-max-128g-omlx-app"
++backend_model_id = "gemma-4-e2b-it-mlx-8bit"
+
+ [[placements]]
+ id = "qwen3.6-35b-a3b-splash--mbp-m5-max-128g-lm_studio"
+ model_id = "qwen3.6-35b-a3b-splash"
+-backend_id = "mbp-m5-max-128g-lm_studio"
+-backend_model_id = "qwen3.6-35b-a3b-splash"
++backend_id = "mbp-m5-max-128g-omlx-app"
++backend_model_id = "qwen-3.6-35b"
+
+ [[placements]]
+ id = "qwen3-coder-next--mbp-m5-max-128g-lm_studio"
+ model_id = "qwen/qwen3-coder-next"
+-backend_id = "mbp-m5-max-128g-lm_studio"
+-backend_model_id = "qwen/qwen3-coder-next"
++backend_id = "mbp-m5-max-128g-omlx-app"
++backend_model_id = "coding-next"
+
+ [[placements]]
+ id = "baai-bge-reranker-v2-m3-mlx--mbp-m5-max-128g-lm_studio"
+ model_id = "baai-bge-reranker-v2-m3-mlx"
+-backend_id = "mbp-m5-max-128g-lm_studio"
+-backend_model_id = "baai-bge-reranker-v2-m3-mlx"
++backend_id = "mbp-m5-max-128g-omlx-app"
++backend_model_id = "baai-bge-reranker-v2-m3-mlx-fp16"
+```
+
+⇒ **执行路径**：备份 `config.toml`（带时间戳）→ 写入上面 8 行 → **`omlxc daemon restart`**（**重启服务 ⇒ 需当次批准**）
+→ **只读验证**：`GET http://127.0.0.1:8000/v1/models` ＋ `GET ~/.config/omlxc/omlxcd.sock/api/v1/models`
+（看这 4 个模型级 `available` 是否变 `true`）→ **回滚**：恢复备份 ⇒ 再 `omlx daemon restart`。
+
+⚠ **执行前要知道的三件事**（都还没验）：
+① **`id` 字段仍带 `lm_studio` 字样**（cosmetic，但会让读数认不出归属 ⇒ **建议一并改名**）；
+② **`omlx-app` 后端的落点从 8 条变 12 条** —— §5.44 实测 8/8 可用 ⇒ **12 条未验**；
+③ **`qwen-3.6-35b` 是「等价替代」不是「同一份」**（见 ⑦）。
+
+#### ⑦ ⚠ 一处**真正需要你判断**的语义：splash 微调要不要放弃
+
+`qwen3.6-35b-a3b-splash` 的实物是 **LM Studio 的 splash 包**（`splash-packed-q4-moe` 格式），
+而 **oMLX App 从 1.3.1 起直接跳过这种包**（源码写明）⇒
+⇒ **要救它，只能改指等价的 `qwen-3.6-35b`（`weights-local/reasoning/qwen3.6-35b-a3b-4bit`）**。
+⚠ **但「splash」很可能是某个特定的微调版** ⇒ ⇒ **用 4bit 通用权重替代，会丢掉那个微调**
+⇒ ⇒ **这是产品判断，不是工程判断** ⇒ **要你点头**（或你自己更清楚 splash 是什么）。
+
+#### ⑧ ⇒⇒⇒ **收益**（`measured_from 2026-10-24`）
+
+| 项 | 现在 | D0 后 | D0+D1 后 |
+|---|---|---|---|
+| 模型级可路由 | **14/28** | **18/28** | **20/28** |
+| lm_studio 后端落点 | 12（全 stale） | **8** | 8 |
+| omlx-app 后端落点 | 8（全可用） | **12** | **14** |
+| 要下载的权重 | — | **0 GB** | 0 GB |
+| 要改的文件 | — | **1 个（8 行）** | 1 个 ＋ `~/omlx`（2 软链 ＋ `conf/models.json`） |
+
+⚠⚠ **必须说清**：**D0 只是把落点挪到另一个后端** ——
+**`lm_studio` 后端的病根（pydantic 校验 ⇒ 后端级 stale）一个字都没修**
+⇒ ⇒ **D0 之后，`lm_studio` 那剩下的 8 条仍然全灭** ⇒ ⇒ **路径 E（治本）依然要做**。
+
+#### ⑨ 本波**没有**做的事（不声称完成）
+
+**真实配置一个字节没动**（diff 只在 `/tmp/xm/config.D0.toml` 的副本上算）·
+**没重启任何服务** · **没建任何软链** · **没改 `~/omlx`** · **没下载任何权重** ·
+**没动 `lm_studio` 后端的病根** · **未加探针 / 未加退出码 / 未加门禁 / 未新增台账·ADR·bet** ·
+**未改任何既有判定逻辑**。
+
+#### ⑩ ⇒ ⇒⇒ **三条新推广规则**
+
+⇒ **推广规则第一百三十七版**：
+**「实物在」要问三层** —— **在不在（文件系统）· 是不是同一份（realpath/哈希）· 能不能被目标运行时加载**
+⇒ **只答第一层 ⇒ 必然高估「能救」**
+⇒ 本波实测：**L1 过 11 条，L3 只过 6 条** ⇒ **差 5 条**。
+
+⇒ **推广规则第一百三十八版**：
+**「是不是同一份」用 realpath 与文件级哈希判，不用体积** ——
+体积实测**最大差 92%**（声明 1.2 GB / 实物 2.3 GB）⇒ 体积只配当**证据**，不当判据。
+
+⇒ **推广规则第一百三十九版**：
+**被治理系统自己的源码，往往直接写着「它跳过谁、替代物是谁」** ——
+`model_discovery.py:1793` 的 `_SPLASH_PACKAGE_REPLACEMENTS` 一行，
+**否定了四条落点的全部抢救方案**（软链过去也加载不了）
+⇒ ⇒ **找处方前先读它的 loader，不要按「看起来像模型目录」去猜**。
 ## 6. 只开 5 个 bet（蓝图的防复发条款）
 
 
@@ -7533,9 +7728,13 @@ pydantic_core.ValidationError: 1 validation error for CapabilitySnapshot
 > `com.omlxc.daemon.err.log` 里 **3223 次**、**每 47 秒一次**的
 > `pydantic ValidationError: generation_ready requires reachability, compatibility, and a model`
 > ⇒ probe 抛 ⇒ `_fail_stale` ⇒ **后端级 stale** ⇒ 12 条全被 STALE 拒；
-> ⇒ ⚠⚠⚠ **旧的 A′ / C1 / C2 三条路全部作废** ⇒ **真二选一**：**D（落点改指 omlx-app，零下载零常驻内存，最多 11 条）**
+> ⇒ ⚠⚠⚠ **旧的 A′ / C1 / C2 三条路全部作废** ⇒ **真二选一**：**D（落点改指 omlx-app）**
 > vs **E（修 omlxc 源码，治本，需窗口）**；
-> ⚠ **且 §5.64 翻案了「5 条救不回来」—— 11/12 实物在盘上**；
+> ⚠ **§5.66 把 D 的形状算准了**：**D0 = 4 条（只改 `config.toml` 一个文件 8 行 · 零软链 · 零下载）**
+> ＋ **D1 = 2 条（要建软链）** ⇒ **「最多救 11 条」订正为「最多救 6 条」**
+> （**11 条是「实物在」，不是「能救」** —— 4 条 splash 被 app 源码**明确跳过** · 1 条 GGUF 走外部引擎 · 1 条真没有）
+> ⇒ **模型级可路由 14/28 → 18/28（D0）或 20/28（D0+D1）**；
+> ⚠ **但 D 不修 `lm_studio` 的病根** ⇒ **剩下的 8 条仍全灭 ⇒ 路径 E 依然要做**；
 > ⚠ **§5.65 把翻案落进了探针** ⇒ **探针读数与手工核对收敛到 11**（桶只说索引层面））·
 > **#40**（`policies` 整块是死配置 —— **清理还是接线**，外加「让探针不再为死配置判红」；
 > ⚠ **§5.64 补了一条判据**：**「指向不存在」无害、**「指向当前不可用」才有害**（一接线就是 3 条真死链）**）·
@@ -7806,6 +8005,7 @@ v0 同步、**只有 `succeeded` 才算通过**、`FAILED_TASKS=$FAIL` ⇒ exit 
 | **§5.49 不动退出码，且该行为被钉死**（§5.49） | 这 3 条**仍留在 `config_drift`** ⇒ `--fail-on-config-drift` 在 MBP 上**仍是 exit 2** ⇒ 符合 §4.9「不再加门禁」；⇒ **「要不要不再为死配置判红」属 `#40`**（会改退出码行为 ⇒ 要点头）；⇒ **变异 V44 专门破坏它 ⇒ 必须被抓住** ⇒ 免得以后有人顺手改掉而没人发现 |
 | **「库存」是混的：索引 / 已下载清单 / 设备归属，三者不同**（§5.50 · **§5.65 再加一层**） | MBP 实测：`/api/v1/models` **79 个 key**（索引，混着「已下载」「索引残留」「LM Link 引用」）· `lms ls --json` **96 条**（**已下载清单**，带 `path`，相对 `settings.json` 的 `downloadsFolder = /Volumes/Model/LMStudio`）· `lms ls` 文本的 **DEVICE 列**显示三个来源：**`Local`（内置盘）/ `bogon`（外置卷）/ `xia-y7000p`（另一台机器）** ⇒ ⇒ **「库存里有」≠「在这台机器上」≠「文件在」**；⚠⚠⚠ **§5.65 再加一层**：**清单里的 `path` 字段本身**也是一层索引 ⇒ 它对 **4 条**是**过时/异形**的（错的仓库名 · 压根不在清单里 · 指向文件而实物是目录 · 指向不存在的仓库目录）⇒ ⇒ **「路径解析不到」≠「机器上没有」** |
 | **探针第 9 层「模型归属层」实测**（§5.50 · **§5.65 语义纠正**） | MBP 本机 **12 条** `mbp-m5-max-128g-lm_studio` 落点 ⇒ ⚠⚠⚠ **§5.65 改口径**：旧读数 `LOCAL_PRESENT 7 · PHANTOM 4 · ABSENT 1` **是假读数**（§5.64 已证伪）⇒ **新四桶 = `LOCAL_PRESENT` 7 · `INDEX_STALE` 4 · `NOT_INDEXED` 1 · `REMOTE_ONLY` 0**，**另有 4 条在文件系统上找到了候选目录**（库里有 **34** 个模型目录）⇒ ⇒ **「有实物」的下界 = 7 + 4 = 11** ⇒ **与 §5.64 的手工逐条核对一致**（唯一没有候选的正是 `zai-org/glm-4.6v-flash`）；⚠ **桶名从 `PHANTOM`/`ABSENT` 改为 `INDEX_STALE`/`NOT_INDEXED`**（旧名在说它已经不再是的东西）⇒ **历史读数不可与新读数直接比较**；另 **15 条**其它 kind（`omlx_app` 8 ＋ `ollama` 7）与 **6 条**远端后端的落点 ⇒ **明确不可判** |
+| **「实物在」要问三层；在不在 ≠ 是不是同一份 ≠ 能不能被加载**（§5.66） | MBP 实测：12 条 `lm_studio` 落点 **L1（文件系统）过 11 条**，**但 L3（能不能被 omlx-app 这个 MLX 运行时加载）只过 6 条** ⇒ **「最多救 11 条」订正为「最多救 6 条」**；**L3 的实锤是 app 自己的源码** —— `/Applications/oMLX.app/Contents/Resources/omlx/model_discovery.py:1793` 的 `_SPLASH_PACKAGE_REPLACEMENTS` **写明 Splash 包在 1.3.1 起不再加载、直接跳过**（实测那 4 个目录的 `manifest.format.name` = `splash-packed-q4` / `splash-packed-q4-moe`）⇒ **软链进 `app-models` 也加载不了**；同文件 `:417` 写着 `model_format="gguf": served by an external engine only` ⇒ **GGUF 那条挪后端也不被服务**；**L2（是不是同一份）用 realpath 判**：3 条与 app 侧已服务的模型**同一 realpath**、1 条 `config.json` sha256 相同；⇒ ⇒ **路径 D = D0 四条（只改 `config.toml` 一个文件 8 行 · 零软链 · 零下载）＋ D1 两条（建软链）** ⇒ **模型级可路由 14/28 → 18/28（D0）→ 20/28（D0+D1）**；⚠ **D 不修 `lm_studio` 的病根 ⇒ 剩下 8 条仍全灭 ⇒ 路径 E 依然要做** |
 | **两处收窄与一条硬约束**（§5.50） | ⚠ **只判 LM Studio 系 kind**（`omlx_app` 走自己的软链目录、`ollama` 走 pull 清单 ⇒ 用 LM Studio 的清单判它们**必然假红**，实测第一次跑就 **16 条假 ABSENT**）· ⚠ **只判 peer 本机的落点**（**归属的主体是「谁拥有这个文件」** ⇒ 远端后端的模型本来就不在本机 ⇒ 用本机清单判它**必然假红**）· ⚠⚠⚠ **必须跑在对机上**（§5.41 实测**本机的 `lms` 会跨机命中 MBP** ⇒ 本机跑会拿到别的机器的清单） |
 | **「套件全绿」此前只对 mini 成立**（§5.52） | mini（M3）：`Ran 1414 tests … OK (skipped=7)`；MBP 同一次提交（`fd77b30`）：`Ran 1415 tests … FAILED (failures=11, errors=11, skipped=16)`；MBP 回退到 `1ad18ad`（§5.49）同样红（`failures=12, errors=11`）⇒ **23 条红是既有的**，**不是本波引入的** |
 | **四个病因**（§5.52） | ① MBP 系统 `python3` = **3.9.6**（**无 `tomllib`**）⇒ 探针路由表整层 `NO_TOMLLIB` ② MBP 的 `python3.12` **无 PyYAML**（但 `python3.11`=3.11.14 / `python3.12`=3.12.13 / `/opt/homebrew/bin/python3`=3.15.0 **都在**）③ MBP **真的在跑 omlxcd** ⇒ 「没给对机 ⇒ 不可判」的断言在真机上不成立 ④ MBP **无 `pytest`** ⇒ 场景卡 17 条断言**在 `unittest discover` 下从来没跑过**（**静默的零覆盖**） |
