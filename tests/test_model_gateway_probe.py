@@ -196,6 +196,18 @@ class Fixture(unittest.TestCase):
         PROBE.probe_endpoints = fake
         self.addCleanup(lambda: setattr(PROBE, 'probe_endpoints', original))
 
+    def mock_version_compat(self, result):
+        """版本兼容性读数（§5.44）—— 固定结果，不发网络请求。"""
+        def fake(ssh_alias=None, status_url=None, adapter_glob=None,
+                 timeout=90):
+            if isinstance(result, dict):
+                return result
+            return {'state': 'UNDECIDED', 'detail': '未注入'}
+        original = PROBE.read_version_compat
+        PROBE.read_version_compat = fake
+        self.addCleanup(lambda: setattr(PROBE, 'read_version_compat', original))
+        return fake
+
     def audit(self, **kw):
         kw.setdefault('root', str(self.repo))
         return PROBE.audit(**kw)
@@ -1637,6 +1649,174 @@ class TestRealRouteNames(unittest.TestCase):
         self.assertIn(data['route_name_audit']['verdict'],
                       ('UNDECIDED', 'OK', 'DRIFT'))
         self.assertEqual(data['request_metrics']['state'], 'UNDECIDED')
+
+
+class TestVersionCompat(unittest.TestCase):
+    """**后端版本 vs 适配器兼容上界**（§5.44）—— 越界 ⇒ 整个后端被判死。
+
+    ⚠ 同一个病已经复发两次（2026-08-26 的 0.6.2、2026-10-23 的 0.7.2），
+    而每一次的后果都是：**端到端 100% 成功（云兜底）、本地算力 0% 在用**。
+    ⇒ 这一层必须能**机检**。
+    """
+
+    def test_in_range_is_ok(self):
+        out = PROBE.summarize_version_compat({
+            'state': 'READ', 'app_version': (0, 7, 2),
+            'min_version': (0, 5, 0), 'max_version': (0, 8, 0)})
+        self.assertEqual(out['verdict'], 'OK')
+        self.assertTrue(out['compatible'])
+
+    def test_above_upper_bound_is_out_of_bounds(self):
+        """⚠ **越上界** —— 这正是 0.7.2 对 (0,7,0) 的情形。"""
+        out = PROBE.summarize_version_compat({
+            'state': 'READ', 'app_version': (0, 7, 2),
+            'min_version': (0, 5, 0), 'max_version': (0, 7, 0)})
+        self.assertEqual(out['verdict'], 'OUT_OF_BOUNDS')
+        self.assertFalse(out['compatible'])
+        self.assertIn('0.7.2', out['detail'])
+
+    def test_below_lower_bound_is_out_of_bounds(self):
+        out = PROBE.summarize_version_compat({
+            'state': 'READ', 'app_version': (0, 4, 9),
+            'min_version': (0, 5, 0), 'max_version': (0, 8, 0)})
+        self.assertEqual(out['verdict'], 'OUT_OF_BOUNDS')
+
+    def test_upper_bound_is_exclusive(self):
+        """⚠ 比较是**严格小于** ⇒ 版本**等于**上界也算越界。"""
+        out = PROBE.summarize_version_compat({
+            'state': 'READ', 'app_version': (0, 7, 0),
+            'min_version': (0, 5, 0), 'max_version': (0, 7, 0)})
+        self.assertEqual(out['verdict'], 'OUT_OF_BOUNDS')
+
+    def test_incomplete_triple_is_undecided(self):
+        """⚠ **读不全 ⇒ 不可判**（读不到 ≠ 兼容，也 ≠ 不兼容）。"""
+        out = PROBE.summarize_version_compat({
+            'state': 'READ', 'app_version': (0, 7, 2)})
+        self.assertEqual(out['verdict'], 'UNDECIDED')
+        self.assertIsNone(out['compatible'])
+
+    def test_unreadable_is_undecided(self):
+        out = PROBE.summarize_version_compat({'state': 'ABSENT'})
+        self.assertEqual(out['verdict'], 'UNDECIDED')
+        self.assertIsNone(out['compatible'])
+
+    def test_offline_is_undecided(self):
+        out = PROBE.read_version_compat(None)
+        self.assertEqual(out['verdict'], 'UNDECIDED')
+
+    def test_script_only_reads(self):
+        """⚠ **只读**：一次 GET + 读一个源码文件；不许调任何写端点。"""
+        self.assertIn('urlopen', PROBE.VERSION_SCRIPT)
+        for forbidden in ('/load', '/unload', 'POST', 'PUT', 'DELETE'):
+            self.assertNotIn(forbidden, PROBE.VERSION_SCRIPT)
+
+    def test_fmt_version(self):
+        self.assertEqual(PROBE.fmt_version((0, 7, 2)), '0.7.2')
+        self.assertEqual(PROBE.fmt_version(None), 'None')
+
+
+class TestVersionScriptParsing(unittest.TestCase):
+    """**远端脚本本身也要被测**（§5.44）。
+
+    ⚠ **这一段一开始是零覆盖的**：只有 `summarize_version_compat()`（纯函数）被测到，
+    而**「从 `/api/status` 解析版本号」＋「从适配器源码解析上下界」这两步在远端脚本里**，
+    **一行都没被执行过** ⇒ 变异 V08（版本解析坏掉）／V09（上界读不到）**打不中**。
+    ⇒ 那不是「变异无效」，是**这一段根本没有覆盖** ⇒ 这里补上。
+
+    ⚠ **本地真跑那段脚本**（不连网）：`file://` URL ＋ 临时适配器文件 ⇒ **hermetic**，
+    CI 上也能跑（不依赖 MBP、不依赖 omlxcd）。
+    """
+
+    ADAPTER = ('DEFAULT_MINIMUM_VERSION = (0, 5, 0)\n'
+               'DEFAULT_MAXIMUM_VERSION = (0, 8, 0)\n')
+
+    def _run(self, status_json, adapter_src=None, adapter_exists=True):
+        with tempfile.TemporaryDirectory() as tmp:
+            status = os.path.join(tmp, 'status.json')
+            with open(status, 'w', encoding='utf-8') as fh:
+                fh.write(status_json)
+            adapter = os.path.join(tmp, 'omlx_app.py')
+            if adapter_exists:
+                with open(adapter, 'w', encoding='utf-8') as fh:
+                    fh.write(adapter_src or '')
+            else:
+                adapter = os.path.join(tmp, 'nope', 'omlx_app.py')
+            proc = subprocess.run(
+                [sys.executable, '-c', PROBE.VERSION_SCRIPT,
+                 'file://' + status, adapter],
+                capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr[:400])
+        lines = [ln for ln in (proc.stdout or '').splitlines() if ln.strip()]
+        self.assertTrue(lines, '远端脚本没有任何输出')
+        return json.loads(lines[-1])
+
+    def test_parses_app_version_and_bounds(self):
+        """**版本号与上下界都要解析对** —— 解析坏掉 ⇒ 越界永远看不出来。"""
+        out = self._run('{"version": "0.7.2"}', self.ADAPTER)
+        self.assertEqual(out.get('app_version'), [0, 7, 2])
+        self.assertEqual(out.get('min_version'), [0, 5, 0])
+        self.assertEqual(out.get('max_version'), [0, 8, 0])
+
+    def test_two_digit_version_is_parsed(self):
+        out = self._run('{"version": "0.7"}', self.ADAPTER)
+        self.assertEqual(out.get('app_version'), [0, 7, 0])
+
+    def test_status_without_version_is_not_faked(self):
+        """⚠ **没有版本字段 ⇒ 不许编一个 0.0.0 出来**。"""
+        out = self._run('{"status": "ok"}', self.ADAPTER)
+        self.assertIsNone(out.get('app_version'))
+        self.assertEqual(PROBE.summarize_version_compat(out)['verdict'],
+                         'UNDECIDED')
+
+    def test_adapter_without_bounds_is_undecided(self):
+        """⚠ **适配器里读不到上下界 ⇒ 不可判**，不是「兼容」。"""
+        out = self._run('{"version": "0.7.2"}', 'X = 1\n')
+        self.assertIsNone(out.get('min_version'))
+        self.assertIsNone(out.get('max_version'))
+        self.assertEqual(PROBE.summarize_version_compat(out)['verdict'],
+                         'UNDECIDED')
+
+    def test_missing_adapter_file_is_undecided(self):
+        """⚠ **找不到适配器文件 ⇒ 不可判**（不许当成「没有上界 ⇒ 兼容」）。"""
+        out = self._run('{"version": "0.7.2"}', adapter_exists=False)
+        self.assertEqual(PROBE.summarize_version_compat(out)['verdict'],
+                         'UNDECIDED')
+
+
+class TestVersionCompatDriftWiring(Fixture):
+    """**越界必须判红** —— 它要并入 `config_drift`（沿用退出码 2）。"""
+
+    OUT = {'state': 'READ', 'app_version': (0, 7, 2),
+           'min_version': (0, 5, 0), 'max_version': (0, 7, 0),
+           'verdict': 'OUT_OF_BOUNDS', 'compatible': False,
+           'detail': '⚠ oMLX App 0.7.2 超出适配器兼容上界 0.7.0'}
+
+    def test_out_of_bounds_becomes_drift(self):
+        self.mock_collect(local=collected())
+        self.mock_version_compat(self.OUT)
+        data = self.audit(peer='mbp')
+        self.assertTrue(any(d['kind'] == 'backend_version_out_of_bounds'
+                            for d in data['config_drift']))
+
+    def test_in_range_is_not_drift(self):
+        self.mock_collect(local=collected())
+        self.mock_version_compat({'state': 'READ', 'app_version': (0, 7, 2),
+                                  'min_version': (0, 5, 0),
+                                  'max_version': (0, 8, 0),
+                                  'verdict': 'OK', 'compatible': True,
+                                  'detail': '在范围内'})
+        data = self.audit(peer='mbp')
+        self.assertFalse(any(d['kind'] == 'backend_version_out_of_bounds'
+                             for d in data['config_drift']))
+
+    def test_undecided_is_not_drift(self):
+        """⚠ **读不到不判红** —— 不可判不是矛盾。"""
+        self.mock_collect(local=collected())
+        self.mock_version_compat({'state': 'UNDECIDED', 'verdict': 'UNDECIDED',
+                                  'detail': '没测对机'})
+        data = self.audit(peer='mbp')
+        self.assertFalse(any(d['kind'] == 'backend_version_out_of_bounds'
+                             for d in data['config_drift']))
 
 
 if __name__ == '__main__':
