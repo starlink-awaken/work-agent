@@ -920,5 +920,91 @@ class RecallCliContract(unittest.TestCase):
                              '探针不得包含写操作：%s' % forbidden)
 
 
+# ── 机器身份必须**跨解释器稳定**（§5.61）────────────────────────────
+#
+# ⚠⚠⚠ **为什么**（§5.61 实测）：**同一台机器、同一份数据**，
+#   不同解释器给出**不同的平台串**：
+#     `/usr/bin/python3`（3.9.6）→ `'macOS-27.0-arm64-arm-64bit'`
+#     `python3`（3.15）        → `'macOS-27.0-arm64-arm-64bit-Mach-O'`
+# ⇒ **那是 CPython 的行为变更，不是机器不同**
+# ⇒ 用它当「这是哪台机器」的标识 ⇒ **同一台机器被认成两台**
+# ⇒ 而跨机对账（§5.57）要靠**稳定键**配对 ⇒ **配对键会漂**
+# ⇒ ⇒ 判据：标识必须由 `uname()` 的三个字段拼成（**跨版本一致**）。
+
+class TestHostIdentityIsInterpreterStable(unittest.TestCase):
+    """**这台机器是谁** —— 不许因解释器版本而变。"""
+
+    def _host(self):
+        """跑一遍 inventory 的 host 段（不碰真实数据）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = Path(tmp) / 'MEMORY-INVENTORY.md'
+            ledger.write_text('# 记忆台账\n', encoding='utf-8')
+            rep = PROBE.build_inventory_report(str(ledger))
+            return rep['host']
+
+    def test_platform_is_built_from_uname_fields(self):
+        """⚠ `platform` 必须由 **system-release-machine** 拼成。"""
+        h = self._host()
+        self.assertEqual(
+            h['platform'],
+            '%s-%s-%s' % (h['system'], h['release'], h['machine']))
+
+    def test_platform_raw_is_kept_but_separate(self):
+        """⚠ 原值**留着可审计**，但**不许**和稳定标识混为一谈。"""
+        h = self._host()
+        self.assertIn('platform_raw', h)
+        self.assertNotEqual(h['platform_raw'], '')   # 非空
+        # ⚠ **两个字段必须能区分** —— 否则等于没修
+        self.assertNotEqual(h['platform_raw'], h['platform'])
+
+    def test_platform_does_not_contain_the_mach_o_suffix(self):
+        """⚠⚠ **`-Mach-O` 后缀是 3.15 才有的** ⇒ 稳定标识里不许出现它。
+
+        ⇒ 这条断言是**跨解释器**的：3.9 与 3.15 上都必须成立。
+        """
+        h = self._host()
+        self.assertNotIn('-Mach-O', h['platform'])
+
+    def test_host_fields_are_stable_across_interpreters(self):
+        """⚠⚠⚠ **实测**：用两个解释器各跑一次 ⇒ 标识**必须逐字相同**。
+
+        ⚠ 这是本波的核心断言 —— 它**真的**跨解释器跑（不是模拟）。
+        ⚠ **没有第二个解释器 ⇒ 显式 skip 并写明理由**（§5.52 纪律：
+        **缺依赖 ⇒ 显式 skip，不是静默 0 条**）。
+        """
+        import subprocess
+        import sys
+        cands = ['/usr/bin/python3', '/opt/homebrew/bin/python3',
+                 '/usr/local/bin/python3']
+        others = [p for p in cands
+                  if os.path.exists(p) and os.path.realpath(p) !=
+                  os.path.realpath(sys.executable)]
+        if not others:
+            self.skipTest('本机没有第二个解释器 ⇒ 跨解释器一致性本机不可测')
+        script = (
+            'import importlib.util, json, sys, tempfile\n'
+            'from pathlib import Path\n'
+            'spec = importlib.util.spec_from_file_location("mlp", %r)\n'
+            'm = importlib.util.module_from_spec(spec)\n'
+            'spec.loader.exec_module(m)\n'
+            'import tempfile as t\n'
+            'with t.TemporaryDirectory() as tmp:\n'
+            '    p = Path(tmp) / "L.md"\n'
+            '    p.write_text("# x\\n", encoding="utf-8")\n'
+            '    rep = m.build_inventory_report(str(p))\n'
+            'print(json.dumps(rep["host"], ensure_ascii=False, sort_keys=True))\n'
+        ) % str(SCRIPT)
+        mine = json.dumps(self._host(), ensure_ascii=False, sort_keys=True)
+        for interp in others:
+            proc = subprocess.run([interp, '-B', '-c', script],
+                                  capture_output=True, text=True, timeout=120)
+            self.assertEqual(proc.returncode, 0,
+                             '%s 跑不动探针：%s' % (interp, proc.stderr[:200]))
+            theirs = json.loads((proc.stdout or '').strip().splitlines()[-1])
+            self.assertEqual(
+                json.loads(mine)['platform'], theirs['platform'],
+                '⚠⚠ 同一台机器在 %s 上被认成了另一个标识 ⇒ '
+                '跨机对账的配对键会漂' % interp)
+
 if __name__ == '__main__':
     unittest.main()

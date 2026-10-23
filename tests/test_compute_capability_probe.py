@@ -733,6 +733,30 @@ class TestInterpreterSelection(unittest.TestCase):
         self.assertIn('pick_local_python', src)
         self.assertIn('REEXEC_SENTINEL', src)
 
+    def test_sentinel_name_is_a_literal_cross_process_contract(self):
+        """⚠⚠⚠ **哨兵的名字是跨进程契约** —— 必须用**字面量**钉住。
+
+        ⇒ ⚠ **为什么不能用符号引用来测**：
+        测试里写 `PROBE.REEXEC_SENTINEL` ⇒ **改名后测试也跟着改**
+        ⇒ 变异（把名字打错）**永远抓不住**。
+        ⇒ 而这个名字要跨**进程**传（父进程设、子进程读）⇒
+        **它是一个对外契约**，不是实现细节。
+
+        ⚠ **打错的后果**：子进程**认不出哨兵** ⇒ **再重启一次**
+        ⇒ **无限重启**（§5.60 修的正是这个）。
+        """
+        self.assertEqual(PROBE.REEXEC_SENTINEL,
+                         'WORK_AGENT_COMPUTE_PROBE_REEXEC',
+                         '⚠⚠ 哨兵名是**跨进程契约** ⇒ 改名 = 契约破坏 '
+                         '⇒ 子进程认不出 ⇒ 无限重启')
+
+    def test_sentinel_name_is_actually_read_from_the_environment(self):
+        """⚠ 源码必须真的**从环境变量**读哨兵（不是从别处）。"""
+        src = (ROOT / 'scripts' / 'compute_capability_probe.py').read_text(
+            encoding='utf-8')
+        self.assertIn('os.environ.get(REEXEC_SENTINEL)', src)
+        self.assertIn("env[REEXEC_SENTINEL] = '1'", src)
+
     def test_reexec_target_is_the_probe_script_itself(self):
         """⚠ **重启的目标必须是本探针自己** —— 不是某个别的脚本。
 
