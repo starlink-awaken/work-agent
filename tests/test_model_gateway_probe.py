@@ -124,6 +124,8 @@ class Fixture(unittest.TestCase):
         self.mock_route(default={'state': 'ABSENT'})
         self.mock_endpoints([])
         self.mock_diagnostics({'state': 'UNDECIDED', 'detail': '未注入'})
+        self.mock_request_metrics({'state': 'UNDECIDED', 'detail': '未注入'})
+        self.mock_model_availability({'state': 'UNDECIDED', 'detail': '未注入'})
         original_pick = PROBE.pick_remote_python
         PROBE.pick_remote_python = lambda alias: 'python3'
         self.addCleanup(lambda: setattr(PROBE, 'pick_remote_python',
@@ -225,6 +227,38 @@ class Fixture(unittest.TestCase):
         original = PROBE.read_backend_diagnostics
         PROBE.read_backend_diagnostics = fake
         self.addCleanup(lambda: setattr(PROBE, 'read_backend_diagnostics',
+                                        original))
+        return fake
+
+    def mock_request_metrics(self, result):
+        """端到端请求账读数（§5.42/§5.46）—— 固定结果，不发网络请求。
+
+        ⚠ **默认注入**：不默认 mock 的话，每个 `audit(peer='mbp')` 用例都会**真 SSH 一次**
+        ⇒ 套件慢、**测试会碰真机器**、**CI 上读不到就是不可判**（§5.46）。
+        """
+        def fake(ssh_alias=None, path=None, timeout=60):
+            if isinstance(result, dict):
+                return PROBE.summarize_request_metrics(result)
+            return PROBE.summarize_request_metrics(
+                {'state': 'UNDECIDED', 'detail': '未注入'})
+        original = PROBE.read_request_metrics
+        PROBE.read_request_metrics = fake
+        self.addCleanup(lambda: setattr(PROBE, 'read_request_metrics', original))
+        return fake
+
+    def mock_model_availability(self, result):
+        """可路由模型清单读数（§5.43）—— 固定结果，不发网络请求。
+
+        ⚠ 同上：**默认注入** —— 否则 `audit(peer='mbp')` 会真连一次 omlxcd（Unix socket）。
+        """
+        def fake(ssh_alias=None, sock_rel=None, timeout=90):
+            if isinstance(result, dict):
+                return PROBE.summarize_model_availability(result)
+            return PROBE.summarize_model_availability(
+                {'state': 'UNDECIDED', 'detail': '未注入'})
+        original = PROBE.read_model_availability
+        PROBE.read_model_availability = fake
+        self.addCleanup(lambda: setattr(PROBE, 'read_model_availability',
                                         original))
         return fake
 
@@ -1468,6 +1502,203 @@ class TestRequestMetricsReader(unittest.TestCase):
                                                 'total': {}})
         self.assertIsNone(out['window_rate'])
         self.assertEqual(out['window_total'], 0)
+
+
+# ── 真滚动 24 小时窗（§5.46）────────────────────────────────────────
+#
+# ⚠ **为什么这一段要单独测远端脚本**：§5.44 已经吃过一次亏 ——
+#   「纯函数被测到」**不等于**「远端那段逻辑被测到」。
+#   §5.46 的滚动窗切分**就在远端脚本里** ⇒ 只测 `summarize_request_metrics()`
+#   ⇒ 变异「切窗逻辑坏掉」**打不中** ⇒ 那是**零覆盖**，不是变异无效
+#   ⇒ 推广规则第七十一版。
+#
+# ⚠ **本地真跑那段脚本**（不连网）：临时 SQLite 库 ⇒ **hermetic**，
+#   CI 上也能跑（不依赖 MBP、不依赖 omlxcd）。
+
+
+class TestRollingWindowScript(unittest.TestCase):
+    """**滚动窗切分逻辑**（§5.46）—— 在**远端脚本**里，本地真跑。
+
+    ⚠ **这一段一开始也是零覆盖**：只有 `summarize_request_metrics()`（纯函数）
+    被测到，而**「按真实时刻切 24 小时」这一步在远端脚本里**一行都没被执行过
+    ⇒ 变异「切窗坏掉」打不中 ⇒ **先补覆盖**（第七十一版）。
+    """
+
+    @staticmethod
+    def _iso(hours_ago, tz=None):
+        """**相对现在**造一个 ISO 时间戳（微秒＋时区偏移，忠于真实格式）。"""
+        import datetime as dt
+        base = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours_ago)
+        if tz is not None:
+            base = base.astimezone(tz)
+        return base.isoformat()
+
+    def _run(self, rows):
+        """在临时 SQLite 库上真跑远端脚本，返回它打印的 JSON。"""
+        import sqlite3
+        with tempfile.TemporaryDirectory() as tmp:
+            db = os.path.join(tmp, 'state.db')
+            con = sqlite3.connect(db)
+            try:
+                con.execute('CREATE TABLE request_metrics (id INTEGER PRIMARY KEY, '
+                            'success INTEGER, error_code TEXT, observed_at TEXT)')
+                for success, error_code, ts in rows:
+                    con.execute('INSERT INTO request_metrics '
+                                '(success, error_code, observed_at) '
+                                'VALUES (?,?,?)', (success, error_code, ts))
+                con.commit()
+            finally:
+                con.close()
+            script = PROBE.REQUEST_SCRIPT.replace('__PATH__', repr(db))
+            proc = subprocess.run([sys.executable, '-'], input=script,
+                                  capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr[:400])
+        lines = [ln for ln in (proc.stdout or '').splitlines() if ln.strip()]
+        self.assertTrue(lines, '远端脚本没有任何输出')
+        return json.loads(lines[-1])
+
+    def test_only_rows_inside_the_window_are_counted(self):
+        """⚠ **24 小时外的不许算进来** —— 算进来就是「近 24h 成功率」在撒谎。"""
+        out = self._run([
+            (1, None, self._iso(1)),      # 窗内·成功
+            (0, 'no_candidate', self._iso(23)),   # 窗内·失败
+            (1, None, self._iso(25)),      # 窗外
+            (1, None, self._iso(49)),      # 窗外
+        ])
+        roll = out.get('rolling_24h') or {}
+        self.assertEqual(roll.get('n'), 2)
+        self.assertEqual(roll.get('ok'), 1)
+
+    def test_window_is_cut_by_real_time_not_by_string(self):
+        """⚠ **带时区偏移的时间戳必须按真实时刻判**。
+
+        `observed_at` 形如 `2026-10-23T13:10:10.197135+00:00` ⇒ **带微秒带偏移**
+        ⇒ 纯字符串比较会**错序** ⇒ 窗外的那行会被算进窗内。
+        """
+        import datetime as dt
+        tz8 = dt.timezone(dt.timedelta(hours=8))
+        out = self._run([
+            (1, None, self._iso(1, tz8)),      # 真实时刻在窗内（本地钟点差 8 小时）
+            (1, None, self._iso(25, tz8)),     # 真实时刻在窗外
+        ])
+        roll = out.get('rolling_24h') or {}
+        self.assertEqual(roll.get('n'), 1)
+
+    def test_naive_timestamp_is_treated_as_utc(self):
+        """⚠ **没有时区的时间戳**不许被丢掉 —— 丢了就是**少算**（假低成功率）。"""
+        import datetime as dt
+        naive = (dt.datetime.now(dt.timezone.utc)
+                 - dt.timedelta(hours=2)).replace(tzinfo=None).isoformat()
+        out = self._run([(1, None, naive)])
+        roll = out.get('rolling_24h') or {}
+        self.assertEqual(roll.get('n'), 1)
+        self.assertEqual(roll.get('ok'), 1)
+
+    def test_unparseable_timestamp_is_skipped_not_counted(self):
+        """⚠ **解析不了的时间戳不许混进窗口** —— 它既不是成功也不是失败。"""
+        out = self._run([
+            (1, None, self._iso(1)),
+            (1, None, 'not-a-timestamp'),
+        ])
+        roll = out.get('rolling_24h') or {}
+        self.assertEqual(roll.get('n'), 1)
+
+    def test_reasons_are_broken_down_inside_the_window(self):
+        """⚠ **拒因分布也必须切在同一个窗里** —— 否则读数会自相矛盾。"""
+        out = self._run([
+            (0, 'no_candidate', self._iso(2)),
+            (0, 'no_candidate', self._iso(3)),
+            (0, 'backend_failure', self._iso(4)),
+            (0, 'stale', self._iso(30)),   # 窗外，不该出现
+        ])
+        roll = out.get('rolling_24h') or {}
+        reasons = dict(roll.get('reasons') or [])
+        self.assertEqual(reasons.get('no_candidate'), 2)
+        self.assertEqual(reasons.get('backend_failure'), 1)
+        self.assertNotIn('stale', reasons)
+
+    def test_cut_timestamp_is_reported(self):
+        """⚠ **窗口起点必须报出来** —— 没有起点的「近 24h」没法复核。"""
+        out = self._run([(1, None, self._iso(1))])
+        cut = (out.get('rolling_24h') or {}).get('cut')
+        self.assertTrue(cut, '滚动窗没有报窗口起点')
+        import datetime as dt
+        parsed = dt.datetime.fromisoformat(cut)
+        self.assertIsNotNone(parsed.tzinfo, '窗口起点必须带时区')
+
+
+class TestRollingWindowSummary(unittest.TestCase):
+    """**两个窗口，两个口径**（§5.46）—— 汇总层不许把它们混成一个。"""
+
+    def test_rolling_rate_is_computed(self):
+        out = PROBE.summarize_request_metrics({
+            'state': 'READ',
+            'day': [{'d': '2026-10-22', 'n': 626, 'ok': 98}],
+            'total': {'n': 31049, 'ok': 23225},
+            'rolling_24h': {'n': 815, 'ok': 14, 'reasons': [],
+                            'cut': '2026-10-22T14:15:25+00:00'},
+            'last_success': '2026-10-23T14:12:00+00:00'})
+        self.assertEqual(out['rolling_24h_total'], 815)
+        self.assertEqual(out['rolling_24h_success'], 14)
+        self.assertAlmostEqual(out['rolling_24h_rate'], 14 / 815.0, places=6)
+        self.assertEqual(out['rolling_24h_cut'], '2026-10-22T14:15:25+00:00')
+
+    def test_window_label_is_not_24h(self):
+        """⚠⚠ **老标签在说谎** —— 日历窗（昨天零点起 ≈37h）**不是**滚动 24h。
+        留着 `'24h'` 这个标签 ⇒ **读数会被当成滚动窗引用** ⇒ 假读数。"""
+        out = PROBE.summarize_request_metrics({'state': 'READ', 'day': [],
+                                                'total': {}})
+        self.assertEqual(out['window'], 'calendar_from_yesterday_midnight')
+        self.assertNotEqual(out['window'], '24h')
+
+    def test_unreadable_leaves_rolling_fields_none(self):
+        """⚠ **读不到 ≠ 0** —— 滚动窗读不到必须是「未知」，不是「零成功」。"""
+        out = PROBE.summarize_request_metrics({'state': 'ABSENT'})
+        self.assertIsNone(out['rolling_24h_total'])
+        self.assertIsNone(out['rolling_24h_success'])
+        self.assertIsNone(out['rolling_24h_rate'])
+
+    def test_empty_rolling_window_has_no_rate(self):
+        """⚠ **零行 ⇒ 没有比率**，不是「0%」。"""
+        out = PROBE.summarize_request_metrics({
+            'state': 'READ', 'day': [], 'total': {},
+            'rolling_24h': {'n': 0, 'ok': 0, 'reasons': [], 'cut': 'x'}})
+        self.assertEqual(out['rolling_24h_total'], 0)
+        self.assertIsNone(out['rolling_24h_rate'])
+
+
+class TestRollingWindowWiring(Fixture):
+    """**读数要能到得了人眼前** —— 汇总 JSON ＋ 渲染文本。"""
+
+    def test_audit_carries_the_rolling_numbers(self):
+        self.mock_request_metrics({
+            'state': 'READ',
+            'day': [{'d': '2026-10-22', 'n': 1108, 'ok': 112}],
+            'total': {'n': 31049, 'ok': 23225},
+            'rolling_24h': {'n': 815, 'ok': 14, 'reasons': [],
+                            'cut': '2026-10-22T14:15:25+00:00'},
+            'last_success': '2026-10-23T14:12:00+00:00'})
+        data = self.audit(peer='mbp')
+        self.assertEqual(data['summary']['requests_rolling_24h'], 815)
+        self.assertEqual(data['summary']['requests_rolling_24h_ok'], 14)
+
+    def test_render_shows_both_windows(self):
+        """⚠⚠ **两个窗都要渲染出来** —— 只渲染一个 ⇒ 读者无从分辨哪个是哪个。"""
+        self.mock_request_metrics({
+            'state': 'READ',
+            'day': [{'d': '2026-10-22', 'n': 1108, 'ok': 112}],
+            'total': {'n': 31049, 'ok': 23225},
+            'rolling_24h': {'n': 815, 'ok': 14,
+                            'reasons': [['no_candidate', 793]],
+                            'cut': '2026-10-22T14:15:25+00:00'},
+            'last_success': '2026-10-23T14:12:00+00:00'})
+        data = self.audit(peer='mbp')
+        text = PROBE.render(data)
+        self.assertIn('真滚动 24h', text)
+        self.assertIn('非滚动 24h', text)
+        self.assertIn('815', text)
+        # ⚠ **老标签不许再出现** —— 「（近 24h）」是那个说谎的标签
+        self.assertNotIn('（近 24h）', text)
 
 
 class TestModelAvailability(unittest.TestCase):

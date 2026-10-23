@@ -530,10 +530,43 @@ reasons = q("SELECT error_code, COUNT(*) n FROM request_metrics "
             "GROUP BY error_code ORDER BY n DESC LIMIT 10")
 last_ok = q("SELECT observed_at FROM request_metrics WHERE success=1 "
             "ORDER BY rowid DESC LIMIT 1")
+# ── 真滚动 24 小时窗（§5.46）────────────────────────────────────
+# ⚠ **为什么不用 SQL 直接比**：`observed_at` 形如 `2026-10-23T13:10:10.197135+00:00`
+#   （**带微秒、带时区偏移**）⇒ 纯字符串比较会在**时区偏移不同**时错序。
+#   ⇒ 这里用**日历粗筛（≥7 天，含边界）** 拉小体积，再在 **Python 侧按真实时刻切 24 小时**。
+recent = q("SELECT observed_at, success, error_code FROM request_metrics "
+           "WHERE substr(observed_at,1,10) >= date('now','-7 day')")
+import datetime
+_cut = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=24)
+roll_total = 0
+roll_ok = 0
+roll_reasons = {}
+for _r in recent:
+    _ts = _r.get('observed_at')
+    if not _ts:
+        continue
+    try:
+        _d = datetime.datetime.fromisoformat(_ts)
+    except Exception:
+        continue
+    if _d.tzinfo is None:
+        _d = _d.replace(tzinfo=datetime.timezone.utc)
+    if _d <= _cut:
+        continue
+    roll_total += 1
+    if _r.get('success'):
+        roll_ok += 1
+    else:
+        _ec = _r.get('error_code') or '(none)'
+        roll_reasons[_ec] = roll_reasons.get(_ec, 0) + 1
+roll = {"n": roll_total, "ok": roll_ok,
+        "reasons": sorted(roll_reasons.items(), key=lambda kv: -kv[1])[:10],
+        "cut": _cut.isoformat()}
 print(json.dumps({"state": "READ", "path": DB,
                   "total": (total or [{}])[0],
                   "day": day, "daily": daily,
                   "reasons": reasons,
+                  "rolling_24h": roll,
                   "last_success": (last_ok or [{}])[0].get("observed_at")},
                  ensure_ascii=False))
 """
@@ -542,25 +575,42 @@ print(json.dumps({"state": "READ", "path": DB,
 def summarize_request_metrics(data):
     """请求账 → 汇总读数（**纯函数** —— 便于单测钉住，§5.42）。
 
-    ⚠ 「近 24h」用 `substr(observed_at,1,10) >= date('now','-1 day')` 判 ——
-    ⚠ **不能用 `observed_at > datetime('now','-1 day')`**：前者是 `T` 分隔、
-      后者是空格分隔 ⇒ **字符串比较会把全部历史都算进来**（本波自己踩过一次，
-      差点把「24 小时零成功」这个**假读数**写进台账）。
+    ⚠⚠ **两个窗口，两个口径，别混用（§5.46 订正）**：
+      · `window_*` ＝ **日历窗**（昨天零点起，≈ 37 小时）——
+        SQL 用 `substr(observed_at,1,10) >= date('now','-1 day')` 判。
+        ⚠ **不能用 `observed_at > datetime('now','-1 day')`**：前者是 `T` 分隔、
+          后者是空格分隔 ⇒ **字符串比较会把全部历史都算进来**（§5.42 自己踩过一次，
+          差点把「24 小时零成功」这个**假读数**写进台账）。
+      · `rolling_24h_*` ＝ **真滚动 24 小时窗** —— 在远端用 Python 按**真实时刻**切
+        （`observed_at` 带微秒与时区偏移 ⇒ 纯字符串比较会错序）。
+    ⇒ ⚠ **引用成功率必须说清是哪个窗**：故障恢复后**滚动窗会先变差**
+      （分母继续进失败、成功只从修复那一刻开始涨）⇒ **必须同时给短窗**（第六十九版）。
     """
     if not isinstance(data, dict) or data.get('state') != 'READ':
         return {'state': (data or {}).get('state', 'UNKNOWN'),
                 'detail': (data or {}).get('detail', '读不到'),
                 'window_total': None, 'window_success': None,
-                'window_rate': None}
+                'window_rate': None,
+                'rolling_24h_total': None, 'rolling_24h_success': None,
+                'rolling_24h_rate': None}
     day = data.get('day') or []
     total = data.get('total') or {}
     day_n = sum(int(r.get('n') or 0) for r in day)
     day_ok = sum(int(r.get('ok') or 0) for r in day)
     out = dict(data)
-    out['window'] = '24h'
+    out['window'] = 'calendar_from_yesterday_midnight'
     out['window_total'] = day_n
     out['window_success'] = day_ok
     out['window_rate'] = (day_ok / day_n) if day_n else None
+    roll = data.get('rolling_24h') or {}
+    r_n = roll.get('n')
+    r_ok = roll.get('ok')
+    out['rolling_24h_total'] = r_n
+    out['rolling_24h_success'] = r_ok
+    out['rolling_24h_rate'] = ((r_ok / r_n) if (r_n and r_ok is not None)
+                               else None)
+    out['rolling_24h_reasons'] = roll.get('reasons')
+    out['rolling_24h_cut'] = roll.get('cut')
     out['lifetime_total'] = total.get('n')
     out['lifetime_success'] = total.get('ok')
     return out
@@ -1848,6 +1898,9 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
             'requests_24h': request_metrics.get('window_total'),
             'requests_24h_ok': request_metrics.get('window_success'),
             'requests_24h_rate': request_metrics.get('window_rate'),
+            'requests_rolling_24h': request_metrics.get('rolling_24h_total'),
+            'requests_rolling_24h_ok': request_metrics.get('rolling_24h_success'),
+            'requests_rolling_24h_rate': request_metrics.get('rolling_24h_rate'),
             'requests_last_success': request_metrics.get('last_success'),
             'routable_state': model_availability.get('state'),
             'routable_total': model_availability.get('total'),
@@ -1954,14 +2007,22 @@ def render(data):
         lines.append(f"    ⚠ {d['kind']}: {d['detail']}")
     rm = data.get('request_metrics') or {}
     if rm.get('state') == 'READ':
+        r_rate = rm.get('rolling_24h_rate')
+        lines.append(f"  端到端请求成功率（**真滚动 24h**，§5.46）: "
+                     f"**{rm.get('rolling_24h_success')} / {rm.get('rolling_24h_total')}**"
+                     + (f" = **{r_rate * 100:.1f}%**" if r_rate is not None else '')
+                     + (f"　窗口起点 {rm.get('rolling_24h_cut')}"
+                        if rm.get('rolling_24h_cut') else ''))
+        for r in (rm.get('rolling_24h_reasons') or [])[:5]:
+            lines.append(f"    · 拒因 `{r[0]}` × {r[1]}")
         rate = rm.get('window_rate')
-        lines.append(f"  端到端请求成功率（近 24h）: "
+        lines.append(f"  端到端请求成功率（**日历窗**：昨天零点起 ≈37h，非滚动 24h）: "
                      f"**{rm.get('window_success')} / {rm.get('window_total')}**"
-                     + (f" = **{rate * 100:.1f}%**" if rate is not None else '')
-                     + (f"　最后一次成功 {rm.get('last_success')}"
-                        if rm.get('last_success') else ''))
+                     + (f" = **{rate * 100:.1f}%**" if rate is not None else ''))
         for r in (rm.get('reasons') or [])[:5]:
             lines.append(f"    · 拒因 `{r.get('error_code')}` × {r.get('n')}")
+        lines.append(f"  · 最后一次成功 {rm.get('last_success')}"
+                     if rm.get('last_success') else '')
     else:
         lines.append(f"  端到端请求成功率: ⚠ **{rm.get('state')}**"
                      f"（{rm.get('detail') or rm.get('error') or '读不到'}）—— **不可判**")
