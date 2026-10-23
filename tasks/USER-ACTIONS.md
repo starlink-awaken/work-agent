@@ -39,7 +39,17 @@
   > **不做就记住一条：** 私钥一旦丢失，用 PVE 上的 `recovery-key/id_ed25519_um870.bak` 恢复。若将来真的要做，顺序必须是 **先建用户级 ssh-agent → 再 `ssh-add --apple-use-keychain` → 再改 `~/.ssh/config` 的 `Host *`（脚本用裸 IP 调，单独 `Host um870` 段不生效）→ 最后才 `ssh-keygen -p` → 最后验证 `sync-backups.sh` 仍跑通**，缺一步就会打挂备份作业。（已用一次性测试密钥实测：密钥在 agent 内时 `BatchMode=yes` 下会走 `Offering public key: ... explicit agent`，不会提示口令）
 ## 🟠 需要你批准的动作（Agent 已备好方案，等你点头）
 
-- [ ] **14. VM101 出网被 PVE 防火墙全封 —— 修复方案二选一**（**P0，2026-10-21 新发现**，根因已定位，详见 `tasks/PROGRESS.md` 末节）
+- [x] **14. VM101 出网被 PVE 防火墙全封 —— 已修复（2026-10-23 出口切换一并定稿）**（**P0，2026-10-21 发现 → 10-23 关闭**）
+  > **✅ 2026-10-23 17:0x 切换执行完毕，出网实测恢复：** CPE-S01 随身 WiFi LAN 改 `192.168.77.1`
+  > （浏览器自动化登后台改的）→ 网线入交换机 → `wisp-cutover.sh --apply --yes`（快照+防火墙备份先行）→
+  > 双 VM 网关/DNS 切 `.1` → **每日闭环重跑 3/3 全绿**（fx/weather/browser-check 拿到真实数据）→
+  > `wisp-verify.sh` VM 出网/NTP/转发全 PASS。
+  > **执行中发现并修复一个脚本缺陷**：`--nameserver "77.1,223.5.5.5"` 逗号串被 cloud-init 渲染成单个
+  > 字符串 → netplan malformed → VM 无默认路由。已在两台 VM 内重写 netplan（地址拆列表）+
+  > 禁用 cloud-init 网络管理（长寿静态 VM 用手工 netplan 更稳）。
+  > **101.fw 最终形态**：`policy_in: DROP` + 入站仅实验网 22/8080/icmp/123；出站开放（方案 A）。
+  > 防火墙改动前有备份（`/root/fw-backups/rehearse-20261023100200/`，含快照回滚点）。
+  > **剩余尾巴**：撤 MBP pf 残留规则需 sudo（见 B4 提示），转发已关、功能上 NAT 早已失效。
   > **⏸ 2026-10-21 决定：暂缓修复，等随身 WiFi 到货后与出口切换一并处理**（用户当次明确指示）。
   > **为何暂缓是对的（不是搁置）：** 出口切换（`docs/WISP-CUTOVER.md`）本来就要重定出向路径
   > （撤 MBP 临时 NAT、新增随身 WiFi 出口），届时 `101.fw` 的 `policy_out` 需要按新架构一次性定稿。

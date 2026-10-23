@@ -1777,3 +1777,42 @@ bot-05 `type=infra`、CHECK 含 infra、快照 **8/8 在线**；再跑周期 0 �
 
 **预存问题（非本轮引入，未修）**：`test_model_gateway_probe` 等探针套件在本机跑有红
 （3.13 下也有 1 失败），因部分合同测试读本机实时状态，与 CI 干净环境不同——归探针会话处理。
+
+## 2026-10-23 17:1x · 出口切换完成（随身 WiFi）+ 舰队迁移 + bot-05 定案 + WoL 实测
+
+**出口切换（随身 WiFi CPE-S01）`[已验证]`**
+- CPE LAN `192.168.100.1` → **`192.168.77.1`**（playwright 浏览器自动化登后台修改，DHCP 池 77.100-200 避开静态段）；
+  网线入交换机；`wisp-preflight` FAIL=1（即待修的 101.fw 全封，切换本身会修）→
+  `wisp-cutover.sh --apply --yes`（顺序：快照 → fw 备份 → 101.fw 定稿 → 双 VM 网关/DNS → 重启验证）。
+- **执行中发现并修复脚本缺陷**：`--nameserver "77.1,223.5.5.5"` 逗号串被 cloud-init 渲染成单个字符串 →
+  netplan malformed → VM 无默认路由（出网 FAIL 的根因）。两台 VM 内重写 netplan（地址拆列表）+
+  `99-disable-network-config.cfg` 禁用 cloud-init 网络管理（长寿静态 VM 手工 netplan 更稳）。
+- **实测**：双 VM `default via 192.168.77.1`、出网 **HTTP 200/200**、NTP 同步、worker `{"ok":true}` ×2；
+  **每日闭环重跑 3/3 全绿**（fx 6.688 / 上海天气 / browser-check）——P0 #14 关闭。
+- `101.fw` 最终形态：`policy_in: DROP` + 入站仅实验网 22/8080/icmp/123，出站开放（方案 A）；
+  防火墙备份在 `/root/fw-backups/rehearse-20261023100200/`（含快照回滚点）。
+- **未完**：MBP pf 残留规则清理需 sudo（转发已关，NAT 功能早已失效，不阻塞）；
+  MBP 双网口合规性（K01）仍 open。
+
+**舰队迁移与关闭** `[已验证]`：迁机柜全程按序关机（bot×5 → VM qm shutdown 完全停止 → UM870），
+8/8 下线确认；上电后 7/8 自愈、VM 自启。
+
+**bot-05（PBS 宿主）定案** `[已验证]`：昨夜"反复掉线"为 CHECK 约束事故（见上条 11:10 记录）；
+今天上电即数秒断电（网卡未及初始化）→ 与 bot-04 **对调电源适配器**后稳定运行（10 分钟监控窗口
+54-58°C、负载回落、PBS 8007 在听、uptime 连续）→ **结论：原适配器坏，机器本体健康**。
+bot-04 现用嫌疑适配器运行中，引擎盯着，掉了会告警。
+
+**WoL 实测通过** `[已验证]`：bot-01 挂起（忙碌检查修复后正常放行——常驻 lb-worker 不再误判）→
+魔术包 ×3 → **5 秒内响应**，uptime 连续（1:14 持续走表，非重启）。`on_critical=sleep` 前置达成，
+切换动作待演练期观察后进行。
+
+**备份调度兜底** `[已验证]`：今早 09:00 同步因 MBP 关机被 launchd 静默跳过（日历任务错过不补）→
+手动补跑 `SYNC_OK` + plist 加 `StartInterval=21600`（错过开机即补；原 plist 备份为
+`com.localbrain.backup-sync.plist.bak-20261023`）→ kickstart 实测 `SYNC_OK` + exit 0。
+
+**引擎双挂修正** `[已验证]`：MBP 连 CPE WiFi 期间 en0/en8 同网段双 attach，ping 走 WiFi 死路 →
+引擎假"掉线"告警 7 条 → 关闭 en0 WiFi 后 ping 全恢复、强制周期 **8/8 在线**。
+
+**第二块 14T 盘** `[已验证]`：UM870 主板**无 SATA 控制器**（lspci 为空），sda 系 USB 盒
+（RTL9201 桥接）挂载；第二块盘在 USB/PCIe 所有总线均不可见 → 等用户确认接法
+（裸盘插主板此路不通，需带 12V 独立供电的 USB 盒）。
