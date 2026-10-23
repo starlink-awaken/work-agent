@@ -438,5 +438,79 @@ class ReadOnlyTests(Fixture):
         self.assertEqual(seen, [], '探针打开了文件内容')
 
 
+class VerdictTests(Fixture):
+    """**读数必须自带判定**（§5.63）—— 此前这个探针的 JSON **只有数、没有判定**。
+
+    ⚠⚠⚠ **为什么这是真缺口**：§5.63 的盲区普查量到
+    `curation_candidates_probe` 与 `kems_pipeline_probe` 两个探针
+    **一个判定点都没有** ⇒ 读的人拿到 JSON **看不出「这轮过没过」**
+    ⇒ 而它们的退出码条件（自指 / 无燃料 / 单位域暴露 / 管道停更）**只在退出码里**。
+    ⇒ ⇒ **判定必须长在读数里**（只报不改判 ⇒ 退出码仍由 `--fail-on-*` 决定）。
+    """
+
+    def test_report_always_carries_a_verdict(self):
+        r = self.report()
+        self.assertIn('verdict', r, '⚠⚠ 读数里没有判定')
+        self.assertIn(r['verdict'], ('OK', 'SELF_REFERENCE', 'NO_FUEL'),
+                      '⚠⚠ 判定值不在词表内：%r' % r['verdict'])
+        self.assertIsInstance(r['verdict_conditions'], list)
+        self.assertIsInstance(r['verdict_notes'], list)
+
+    def test_clean_tree_is_ok(self):
+        """⚠ 没有候选 ⇒ 没问题（⚠ **不是**「无燃料」—— 无燃料要「有候选但燃料 0」）。"""
+        r = self.report()
+        self.assertEqual(r['verdict'], 'OK')
+        self.assertEqual(r['verdict_conditions'], [])
+
+    def test_no_fuel_is_reported_when_candidates_are_all_own_output(self):
+        """⚠⚠ **有候选但文档燃料 = 0** ⇒ 捞到的全是管道自己的产物 ⇒ `NO_FUEL`。"""
+        self.make('@个人/record.docx')      # working 层 = 记录燃料，不是文档燃料
+        r = self.report()
+        self.assertEqual(r['summary']['document_fuel_by_window']['30'], 0)
+        self.assertGreater(r['summary']['effective_candidates_by_window']['30'], 0)
+        self.assertEqual(r['verdict'], 'NO_FUEL')
+        self.assertIn('NO_FUEL', r['verdict_conditions'])
+
+    def test_self_reference_is_reported_when_ratio_reaches_threshold(self):
+        """⚠⚠ **自指率触顶** ⇒ 主环自转 ⇒ `SELF_REFERENCE`。"""
+        self.make('@个人/_control/plan.md')   # control 层 = 自指层
+        r = self.report()
+        self.assertGreaterEqual(
+            r['summary']['self_reference_ratio_by_window']['30'], 1.0)
+        self.assertEqual(r['verdict'], 'SELF_REFERENCE')
+        self.assertIn('SELF_REFERENCE', r['verdict_conditions'])
+
+    def test_unit_exposure_is_a_note_not_a_failure(self):
+        """⚠⚠⚠ **单位域暴露是「事实」，不是「失败」** —— 边界其实守住了。
+
+        ⚠ 源码依据：`unit_exposure` 在 `cls == 'unit-restricted'` 分支里追加，
+        而那些候选**同时被计入 `excluded_unit_by_window`** ⇒ **压根没进候选集**
+        ⇒ 把它当首要判定 ⇒ 读数看起来像「边界被突破」⇒ **误导**。
+        ⇒ ⇒ 它必须进 `verdict_notes`，**不许**进 `verdict`。
+        """
+        self.make('@工作文档/u.docx')
+        r = self.report()
+        self.assertTrue(r['summary']['unit_exposure'])
+        self.assertIn('UNIT_EXPOSURE', r['verdict_notes'])
+        self.assertNotIn('UNIT_EXPOSURE', r['verdict_conditions'])
+        self.assertNotEqual(r['verdict'], 'UNIT_EXPOSURE')
+
+    def test_verdict_does_not_change_exit_codes(self):
+        """⚠⚠⚠ **只报不改判** —— 加了判定之后，退出码行为必须**一字不变**。
+
+        ⇒ 同一棵树、同一组参数，判定在场与不在场都该给出同一个退出码。
+        """
+        self.make('@个人/_control/plan.md')
+        self.make('@工作文档/u.docx')
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = PROBE.main(['--root', str(self.root), '--registry',
+                             str(self.registry), '--json'])
+        self.assertEqual(rc, 0, '⚠⚠ 默认（不带 --fail-on-*）应当 exit 0')
+        payload = json.loads(out.getvalue())
+        self.assertEqual(payload['verdict'], 'SELF_REFERENCE')
+        self.assertIn('UNIT_EXPOSURE', payload['verdict_notes'])
+
+
 if __name__ == '__main__':
     unittest.main()

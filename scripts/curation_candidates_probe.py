@@ -211,8 +211,45 @@ def collect(root, registry, windows, types, include):
     return rows
 
 
+def compute_verdict(summary, self_reference_threshold=1.0):
+    """**读数必须自带判定**（§5.63）。
+
+    ⚠⚠⚠ **只报不改判**：退出码仍由 `--fail-on-*` 决定 ⇒ 本函数**不改变任何退出码**。
+
+    ⚠⚠⚠ **「单位域暴露」是「事实」，不是「失败」** —— 查了源码：
+    `unit_exposure` 在 **`cls == 'unit-restricted'` 分支**里追加，
+    而那些候选**同时被计入 `excluded_unit_by_window`** ⇒
+    **边界是守住了的**（它们压根没进候选集）⇒
+    把它当首要判定 ⇒ 读数看起来像「边界被突破」⇒ **误导**。
+    ⇒ ⇒ **判定只报健康度**（主环自转 / 无燃料）；
+    **暴露事实单列**，不混进判定。
+
+    ⚠ **退出码是「CI 红线」，比判定更严**：
+    `--fail-on-unit-exposure` 见到单位域材料就退 2（那是**审计红线**，
+    不是「这一轮坏了」）⇒ ⇒ **判定与退出码口径不同，本函数写明了**。
+    """
+    conditions = []
+    notes = []
+    if summary.get('unit_exposure'):
+        notes.append('UNIT_EXPOSURE')
+    key = summary.get('widest_window')
+    ratio = (summary.get('self_reference_ratio_by_window') or {}).get(key)
+    if ratio is not None and ratio >= self_reference_threshold:
+        conditions.append('SELF_REFERENCE')
+    fuel = (summary.get('document_fuel_by_window') or {}).get(key, 0)
+    total = (summary.get('effective_candidates_by_window') or {}).get(key, 0)
+    if fuel == 0 and total > 0:
+        conditions.append('NO_FUEL')
+    verdict = conditions[0] if conditions else 'OK'
+    detail = '、'.join(conditions) if conditions else '无异常条件'
+    if notes:
+        detail += '（另有事实：%s —— **边界仍守住**，它们被排除在候选集外）' \
+                  % '、'.join(notes)
+    return verdict, conditions, detail, notes
+
+
 def build_report(root, registry, windows, types, include, max_per_domain,
-                 exclude_layers=()):
+                 exclude_layers=(), self_reference_threshold=1.0):
     rows = collect(root, registry, windows, types, include)
     exclude_layers = tuple(exclude_layers)
     summary = {
@@ -321,7 +358,7 @@ def build_report(root, registry, windows, types, include, max_per_domain,
             (self_ref / eff_total) if eff_total else None
         summary['effective_candidates_by_window'][key] = eff_total
 
-    return {
+    report = {
         'generated_at': _now().isoformat(timespec='seconds'),
         'root': root,
         'registry': registry,
@@ -334,6 +371,15 @@ def build_report(root, registry, windows, types, include, max_per_domain,
         'domains': rows,
         'summary': summary,
     }
+    # ⚠⚠⚠ **读数必须自带判定**（§5.63）—— 此前这个探针的 JSON **只有数、没有判定**
+    #   ⇒ 读的人看不出「这轮过没过」⇒ 判定必须长在读数里。
+    verdict, conditions, detail, notes = compute_verdict(
+        summary, self_reference_threshold)
+    report['verdict'] = verdict
+    report['verdict_conditions'] = conditions
+    report['verdict_notes'] = notes
+    report['verdict_detail'] = detail
+    return report
 
 
 def render(report):
@@ -436,7 +482,8 @@ def main(argv=None):
         return 1
 
     report = build_report(root, registry, windows, types, include, args.max_per_domain,
-                          exclude_layers)
+                          exclude_layers,
+                          self_reference_threshold=args.self_reference_threshold)
     # ⚠⚠⚠ **读数必须自带出处**（§5.62）：测量时刻 + 机器身份。
     report['provenance'] = provenance()
     if args.json:
