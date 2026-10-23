@@ -128,14 +128,14 @@
 | `~/.localbrain-*` | MBP | 否 | `~/.localbrain-bot-expected-offline` 与 `~/.localbrain-last-restore` 的通配写法 |
 | `~/.kems-pilot/` | mini | 是 | kems 蒸馏链的**数据面**（`domains/<域>/instances.yaml` ＋ `evidence/`）；**只在 mini 上存在**（MBP 无此目录），且**无调度**（crontab 35 条里 0 条跑它） |
 | `/etc/machine-id` | bot | 否 | 逐机身份的**地面真值**；bot 派工端探针 `--probe-ssh` 只读它（**默认关** —— bot 的登录通道当前是断的） |
-| `~/.config/omlxc/config.toml` | MBP | 否 | omlxc 守护进程的**路由表**（模型→落点→后端）；**只在 MBP 上**（mini 没有 omlxc），是模型层「声明的表」 |
-| `~/.config/omlxc/state.db` | MBP | 否 | omlxc 的**请求账**（§5.42）—— `request_metrics`（近 24h 成功率）＋ `route_audits`（拒因）；⚠ **只读**（**`mode=ro`**，WAL 库不能 `immutable=1`）；**只在 MBP 上** |
+| `~/.config/omlxc/config.toml` | 双机 | 是 | omlxc 守护进程的**路由表**（模型→落点→后端），是模型层「声明的表」；⚠⚠⚠ **2026-10-24 07:22 起 mini 上也有了**（另一条并发会话在 mini 上重装了 omlxc，留有 `config.toml.pre-rebuild-20261024T073412` / `config.toml.prebaseline-20261024T072352` 备份）⇒ **原「只在 MBP 上」的声明已过期**；⚠ **两台各有一份，内容不同** ⇒ 读数必须按机器取 |
+| `~/.config/omlxc/state.db` | 双机 | 是 | omlxc 的**请求账**（§5.42）—— `request_metrics`（近 24h 成功率）＋ `route_audits`（拒因）；⚠ **只读**（**`mode=ro`**，WAL 库不能 `immutable=1`）；⚠⚠⚠ **2026-10-24 07:37 起 mini 上也有了**（随那次第重装一并出现）⇒ **原「只在 MBP 上」的声明已过期**；⚠ **两台各有一份，读数不同源** ⇒ **跨机对账前先确认读的是哪台** |**只在 MBP 上** |
 | `~/.claude.json` | 双机 | 是 | MCP 注册清单（**kos / gbrain / cockpit / funes** 四个记忆入口的声明处）；**读数必须按机器取** —— 两台的 `mcpServers.kos.env.KOS_HOME` 指向的索引**一份存在一份不存在** |
 | `~/.kos` | 双机 | 是 | KOS 索引的**包默认 home**（`kos-index.sqlite`）；⚠ **同一个路径在两台机器上是两个世界** —— **mini 73 KB 空壳（连 `documents` 表都没有 ⇒ 0 篇）**，**MBP 213 MB / 13,588 篇** |
 | `config/machine-anchors.json` | 双机 | 是 | **机器锚点表**（§5.40）：跨线的「同一台机器」判定基准 —— `asset_id` ⇄ `fleet_name` ⇄ `hostname` ⇄ **物理身份**（machine-id / IOPlatformUUID）⇄ 端点；**只读、不授予任何动作** |
 | `~/.config/omlxc/omlxcd.sock` | MBP | 否 | omlxcd 的 **Unix socket API**（§5.43 第 6 层读数源：只 `GET` `/api/v1/models`）—— ⚠ **绝不调** `/models/{id}/load`、**绝不调** `routes/plan`（后者可能触发按需加载 ⇒ **有副作用**）⇒ 有合同测试钉住；**只在 MBP 上** |
-| `~/.local/share/uv/tools/omlxc/lib/python3.13/site-packages/omlxc/adapters/omlx_app.py` | MBP | 否 | **版本兼容上界就在这个文件里**（§5.44）：`DEFAULT_MINIMUM_VERSION` / `DEFAULT_MAXIMUM_VERSION` —— ⚠ **改了必须重启 `com.omlxc.daemon` 才生效**；**只在 MBP 上**（mini 没有这个 uv 工具安装） |
-| `~/Workspace/projects/omlxc/src/omlxc/adapters/omlx_app.py` | 双机 | 是 | **同一个文件的源码仓副本**（两台各一份）—— ⚠ **§5.44 只改了 MBP 那份** ⇒ **mini 那份仍是 `(0, 7, 0)`**（运行上无影响：mini 没有 omlxcd） |
+| `~/.local/share/uv/tools/omlxc/lib/python3.13/site-packages/omlxc/adapters/omlx_app.py` | 双机 | 是 | **版本兼容上界就在这个文件里**（§5.44）：`DEFAULT_MINIMUM_VERSION` / `DEFAULT_MAXIMUM_VERSION` —— ⚠ **改了必须重启 `com.omlxc.daemon` 才生效**；⚠⚠⚠ **2026-10-24 07:22 起 mini 上也有了**（另一条并发会话在 mini 上重装了 uv 工具）⇒ **原「只在 MBP 上」的声明已过期**；⚠ **实测两台上界都已是 `(0, 8, 0)`**（MBP 是手改的，mini 是重装带来的）⇒ **「手改已装包」的补丁不再只在一台** |
+| `~/Workspace/projects/omlxc/src/omlxc/adapters/omlx_app.py` | 双机 | 是 | **同一个文件的源码仓副本**（两台各一份）—— ⚠⚠⚠ **2026-10-24 实测：两台上界都已是 `(0, 8, 0)`** ⇒ **「§5.44 只改了 MBP 那份、mini 那份仍是 `(0, 7, 0)`」这句话已过期**（mini 那份随那次第重装一并更新） |
 | `scripts/_provenance.py` | 双机 | 是 | **读数出处的唯一真源**（§5.62）：`measured_from`（**只许是时间戳**）＋ `machine_id`（**必须含机器区分位 `uname().node`**）＋ `machine_node` ＋ OS 三字段；**13 个探针的 JSON 顶层都带这一块**（`_provenance` 的 import 必须是**真模块级 import** —— 探针内嵌着发到远端执行的采集脚本，注进字符串会让远端 `ImportError`） |
 <!-- contract-table:end -->
 
