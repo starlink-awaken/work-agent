@@ -591,7 +591,7 @@ class TestModelOwnership(unittest.TestCase):
             script = (PROBE.MODEL_STORE_SCRIPT
                       .replace('__LMS__', repr(str(fake)))
                       .replace('__SETTINGS__', repr(str(settings))))
-            proc = subprocess.run([sys.executable, '-'], input=script,
+            proc = subprocess.run([PROBE.pick_local_python(), '-'], input=script,
                                   capture_output=True, text=True, timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stderr[:300])
         out = json.loads(proc.stdout.strip().splitlines()[-1])
@@ -862,7 +862,7 @@ class TestEndpointScriptReal(Fixture):
 
     def _run(self, urls):
         script = PROBE.ENDPOINT_SCRIPT.replace('__URLS__', json.dumps(urls))
-        proc = subprocess.run([sys.executable, '-'], input=script,
+        proc = subprocess.run([PROBE.pick_local_python(), '-'], input=script,
                               capture_output=True, text=True, timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stderr[:400])
         return json.loads(proc.stdout.strip().splitlines()[-1])
@@ -1914,7 +1914,7 @@ class TestRollingWindowScript(unittest.TestCase):
             finally:
                 con.close()
             script = PROBE.REQUEST_SCRIPT.replace('__PATH__', repr(db))
-            proc = subprocess.run([sys.executable, '-'], input=script,
+            proc = subprocess.run([PROBE.pick_local_python(), '-'], input=script,
                                   capture_output=True, text=True, timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stderr[:400])
         lines = [ln for ln in (proc.stdout or '').splitlines() if ln.strip()]
@@ -2227,7 +2227,7 @@ chat = ["qwen-3.8-27b"]
             with open(path, 'w', encoding='utf-8') as fh:
                 fh.write(self.TOML)
             script = PROBE.ROUTE_SCRIPT.replace('__PATH__', repr(path))
-            proc = subprocess.run([sys.executable, '-'], input=script,
+            proc = subprocess.run([PROBE.pick_local_python(), '-'], input=script,
                                   capture_output=True, text=True, timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stderr[:300])
         return json.loads(proc.stdout.strip().splitlines()[-1])
@@ -2290,7 +2290,7 @@ chat = ["qwen-3.8-27b"]
             with open(path, 'w', encoding='utf-8') as fh:
                 fh.write(toml)
             script = PROBE.ROUTE_SCRIPT.replace('__PATH__', repr(path))
-            proc = subprocess.run([sys.executable, '-'], input=script,
+            proc = subprocess.run([PROBE.pick_local_python(), '-'], input=script,
                                   capture_output=True, text=True, timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stderr[:300])
         raw = proc.stdout
@@ -2402,7 +2402,7 @@ class TestVersionScriptParsing(unittest.TestCase):
             else:
                 adapter = os.path.join(tmp, 'nope', 'omlx_app.py')
             proc = subprocess.run(
-                [sys.executable, '-c', PROBE.VERSION_SCRIPT,
+                [PROBE.pick_local_python(), '-c', PROBE.VERSION_SCRIPT,
                  'file://' + status, adapter],
                 capture_output=True, text=True, timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stderr[:400])

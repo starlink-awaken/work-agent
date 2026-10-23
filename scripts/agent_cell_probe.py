@@ -82,11 +82,28 @@ def _now():
     return dt.datetime.now(dt.timezone.utc)
 
 
+# ⚠⚠⚠ **让 ISO 时间解析与解释器版本无关**（§5.52）——
+# Python 3.11 之前 `datetime.fromisoformat` **只认 3 位或 6 位的小数秒**
+# ⇒ `'...T09:00:00.5Z'` 在 **3.9** 上**直接 ValueError**
+# ⇒ **同一个探针在两台机器上给出不同的判定**（MBP 的系统 `python3` 正是 3.9）。
+# ⇒ ⇒ **小数秒统一补到 6 位** ⇒ 3.9 与 3.11+ 行为一致。
+_RE_FRAC = re.compile(r'\.(\d+)')
+
+
+def _normalize_iso(text):
+    """ISO-8601 文本 ⇒ **跨解释器版本一致**的形态（小数秒补到 6 位）。"""
+    m = _RE_FRAC.search(text)
+    if not m:
+        return text
+    return text[:m.start()] + '.' + (m.group(1) + '000000')[:6] + text[m.end():]
+
+
 def _parse_ts(value):
     if not value or not isinstance(value, str):
         return None
     try:
-        return dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return dt.datetime.fromisoformat(
+            _normalize_iso(value.replace("Z", "+00:00")))
     except ValueError:
         return None
 

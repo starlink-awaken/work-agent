@@ -814,6 +814,21 @@ last_ok = q("SELECT observed_at FROM request_metrics WHERE success=1 "
 recent = q("SELECT observed_at, success, error_code FROM request_metrics "
            "WHERE substr(observed_at,1,10) >= date('now','-7 day')")
 import datetime
+# ⚠⚠⚠ **让 ISO 时间解析与解释器版本无关**（§5.52）——
+# Python 3.11 之前 `datetime.fromisoformat` **只认 3 位或 6 位的小数秒**
+# ⇒ 同一个探针在 3.9 与 3.11+ 上会给出**不同的窗口读数**。
+# ⚠⚠ **这段代码跑在对机上** ⇒ **必须自带这一份**（不能依赖宿主机的模块）。
+import re as _re
+_RE_FRAC = _re.compile(r'\.(\d+)')
+
+
+def _normalize_iso(text):
+    m = _RE_FRAC.search(text)
+    if not m:
+        return text
+    return text[:m.start()] + '.' + (m.group(1) + '000000')[:6] + text[m.end():]
+
+
 _cut = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=24)
 roll_total = 0
 roll_ok = 0
@@ -823,8 +838,10 @@ for _r in recent:
     if not _ts:
         continue
     try:
-        _d = datetime.datetime.fromisoformat(_ts)
-    except Exception:
+        _d = datetime.datetime.fromisoformat(_normalize_iso(_ts))
+    except (ValueError, TypeError):
+        # ⚠⚠ **不许写裸 `except Exception`** —— 那样连「名字写错」都会被
+        # 吞成「这一行不算」⇒ **静默零**（§5.52：静默零比红更危险）。
         continue
     if _d.tzinfo is None:
         _d = _d.replace(tzinfo=datetime.timezone.utc)

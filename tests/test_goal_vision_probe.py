@@ -1247,6 +1247,7 @@ class TestGates(Fixture):
             '--fail-on-vision-drift'])
         self.assertEqual(r.returncode, 2, r.stderr)
 
+    @requires_yaml
     def test_ledger_drift_gate_exits_3(self):
         """台账声明 0 条，实测 1 条 ⇒ 漂移。"""
         self.write_scene([
@@ -1259,6 +1260,7 @@ class TestGates(Fixture):
             '--fail-on-ledger-drift'])
         self.assertEqual(r.returncode, 3, r.stderr)
 
+    @requires_yaml
     def test_ledger_drift_gate_is_green_when_counts_match(self):
         self.write_scene([
             {'scene_id': 'document-review', 'actor': 'journey-auto-complete',
@@ -1271,6 +1273,7 @@ class TestGates(Fixture):
             '--fail-on-ledger-drift'])
         self.assertEqual(r.returncode, 0, r.stderr)
 
+    @requires_yaml
     def test_ledger_drift_gate_is_green_when_surface_unreadable(self):
         """读不到 ≠ 漂移 —— 快照面读不到时门禁必须放行。"""
         r = self._run([
@@ -1283,6 +1286,7 @@ class TestGates(Fixture):
             '--workspace', str(self.ws), '--fail-on-meter-drift'])
         self.assertEqual(r.returncode, 4, r.stderr)
 
+    @requires_yaml
     def test_claim_drift_gate_exits_5(self):
         r = self._run([
             '--workspace', str(self.ws), '--target-bet', 'BET-X-01',
