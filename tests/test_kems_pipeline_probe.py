@@ -495,5 +495,87 @@ class ReadOnlyTests(Fixture):
                              f'探针出现了执行外部脚本的手段: {forbidden}')
 
 
+class ReadingVerdictTests(Fixture):
+    """**读数必须自带判定**（§5.63）—— 此前这个探针的 JSON **只有数、没有判定**。
+
+    ⚠⚠⚠ **为什么这是真缺口**：§5.63 的盲区普查量到
+    `kems_pipeline_probe` 与 `curation_candidates_probe` 两个探针
+    **一个判定点都没有** ⇒ 读的人拿到 JSON **看不出「这轮过没过」**
+    ⇒ 而它们的退出码条件（管道停更 / gate 告警 / 控制面停更）**只在退出码里**。
+    ⇒ ⇒ **判定必须长在读数里**（只报不改判 ⇒ 退出码仍由 `--fail-on-*` 决定）。
+    """
+
+    VERDICTS = ('OK', 'STALE_PIPELINE', 'GATE_ALERT', 'STALE_CONTROL',
+                'NO_STATUS')
+
+    def test_collect_always_carries_a_verdict(self):
+        d = self.collect()
+        self.assertIn('verdict', d, '⚠⚠ 读数里没有判定')
+        self.assertIn(d['verdict'], self.VERDICTS,
+                      '⚠⚠ 判定值不在词表内：%r' % d['verdict'])
+        self.assertIsInstance(d['verdict_conditions'], list)
+        self.assertIsInstance(d['verdict_detail'], str)
+
+    def test_fresh_everything_is_ok(self):
+        self.make_domain('personal', '@个人')
+        self.write_status(domains=[self.pipeline_entry('personal', gate='OK')])
+        d = self.collect()
+        self.assertEqual(d['verdict'], 'OK')
+        self.assertEqual(d['verdict_conditions'], [])
+
+    def test_stale_pipeline_status_is_reported(self):
+        """⚠⚠ 管道状态快照过期 ⇒ `STALE_PIPELINE`（与退出码 2 同源）。"""
+        self.make_domain('personal', '@个人')
+        old = (dt.date.today() - dt.timedelta(days=90)).isoformat()
+        self.write_status(asof=old, domains=[self.pipeline_entry('personal')])
+        d = self.collect()
+        self.assertTrue(d['pipeline_status_stale'])
+        self.assertEqual(d['verdict'], 'STALE_PIPELINE')
+        self.assertIn('STALE_PIPELINE', d['verdict_conditions'])
+
+    def test_gate_alert_is_reported(self):
+        """⚠⚠ gate 告警 ⇒ `GATE_ALERT`（与退出码 3 同源）。"""
+        self.make_domain('personal', '@个人')
+        self.write_status(domains=[self.pipeline_entry('personal', gate='ALERT')])
+        d = self.collect()
+        self.assertEqual(d['verdict'], 'GATE_ALERT')
+        self.assertIn('GATE_ALERT', d['verdict_conditions'])
+
+    def test_stale_control_is_reported(self):
+        """⚠⚠ 控制面停更 ⇒ `STALE_CONTROL`（与退出码 4 同源）。"""
+        self.make_domain('personal', '@个人', control_age_days=90)
+        self.write_status(domains=[self.pipeline_entry('personal', gate='OK')])
+        d = self.collect()
+        self.assertEqual(d['verdict'], 'STALE_CONTROL')
+        self.assertIn('STALE_CONTROL', d['verdict_conditions'])
+
+    def test_missing_status_snapshot_is_not_ok(self):
+        """⚠⚠⚠ **「读不到」不许被当成「没异常」**（§5.6：「停更」≠「从来没有」）。
+
+        ⚠ 源码依据：管道状态快照**不存在** ⇒ `pipeline_status_age_days` 是 `None`
+        ⇒ `pipeline_status_stale` 本来就是 `False`
+        ⇒ **光看 stale 会把它当成「没问题」** ⇒ 必须显式报 `NO_STATUS`。
+        """
+        self.make_domain('personal', '@个人')
+        d = self.collect()
+        self.assertFalse(d['pipeline_status_present'])
+        self.assertFalse(d['pipeline_status_stale'],
+                         '⚠⚠ 快照缺失时 stale 本来就该是 False（读不到 ≠ 过期）')
+        self.assertEqual(d['verdict'], 'NO_STATUS')
+        self.assertIn('NO_STATUS', d['verdict_conditions'])
+
+    def test_verdict_does_not_change_exit_codes(self):
+        """⚠⚠⚠ **只报不改判** —— 加了判定之后，退出码行为必须**一字不变**。"""
+        self.make_domain('personal', '@个人')
+        old = (dt.date.today() - dt.timedelta(days=90)).isoformat()
+        self.write_status(asof=old, domains=[self.pipeline_entry('personal')])
+        rc, out, _err = self.run_cli(['--json'])
+        self.assertEqual(rc, 0, '⚠⚠ 默认（不带 --fail-on-*）应当 exit 0')
+        payload = json.loads(out)
+        self.assertEqual(payload['verdict'], 'STALE_PIPELINE')
+        rc, _out, _err = self.run_cli(['--json', '--fail-on-stale'])
+        self.assertEqual(rc, 2, '⚠⚠ `--fail-on-stale` 的退出码必须是 2（不能被改动）')
+
+
 if __name__ == '__main__':
     unittest.main()

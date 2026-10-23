@@ -222,7 +222,8 @@ def _evidence_freshness(kems_root):
             'newest_mtime': _fmt_ts(newest)}
 
 
-def collect(kems_root, registry, stale_days):
+def _collect_raw(kems_root, registry, stale_days):
+    """**采集本体**（不含判定）—— 判定由 `compute_verdict` 统一算（§5.63）。"""
     kems_root = os.path.abspath(os.path.expanduser(kems_root))
     status_path = os.path.join(kems_root, PIPELINE_STATUS)
     status = _read_json(status_path)
@@ -329,6 +330,42 @@ def collect(kems_root, registry, stale_days):
     }
 
 
+def compute_verdict(data):
+    """**读数必须自带判定**（§5.63）。
+
+    ⚠⚠⚠ **只报不改判**：退出码仍由 `--fail-on-*` 决定 ⇒ 本函数**不改变任何退出码**。
+    ⚠⚠ **「读不到」不许被当成「没异常」**（§5.6：「停更」≠「从来没有」）：
+    管道状态快照**不存在** ⇒ `pipeline_status_stale` 本来就是 `False`
+    （`status_age_days` 是 `None`）⇒ **光看 stale 会把它当成「没问题」**。
+    ⇒ ⇒ 这里**显式补一条 `NO_STATUS`**（读不到 ＝ 不可判）。
+    ⚠ **优先级 = 「发现」先于「不可判」** ⇒ 有真问题时先报真问题，
+    但**条件全列出来**，不让任何一个被藏起来。
+    """
+    summary = data.get('summary') or {}
+    conditions = []
+    if data.get('pipeline_status_stale'):
+        conditions.append('STALE_PIPELINE')
+    if summary.get('gate_alert_domains'):
+        conditions.append('GATE_ALERT')
+    if summary.get('stale_control_domains'):
+        conditions.append('STALE_CONTROL')
+    if not data.get('pipeline_status_present'):
+        conditions.append('NO_STATUS')
+    verdict = conditions[0] if conditions else 'OK'
+    detail = ('、'.join(conditions) if conditions else '无异常条件')
+    return verdict, conditions, detail
+
+
+def collect(kems_root, registry, stale_days):
+    """采集 + **自带判定**（§5.63）—— 读数里必须看得出「这轮过没过」。"""
+    data = _collect_raw(kems_root, registry, stale_days)
+    verdict, conditions, detail = compute_verdict(data)
+    data['verdict'] = verdict
+    data['verdict_conditions'] = conditions
+    data['verdict_detail'] = detail
+    return data
+
+
 def render(data):
     s = data['summary']
     lines = []
@@ -395,6 +432,7 @@ def main(argv=None):
 
     data = collect(kems_root, registry, args.max_stale_days)
     # ⚠⚠⚠ **读数必须自带出处**（§5.62）：测量时刻 + 机器身份。
+    #   （判定 `verdict` 已由 `collect()` 一并带上 —— §5.63）
     data['provenance'] = provenance()
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))
