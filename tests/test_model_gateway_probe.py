@@ -1438,6 +1438,119 @@ class TestRequestMetricsReader(unittest.TestCase):
         self.assertEqual(out['window_total'], 0)
 
 
+class TestModelAvailability(unittest.TestCase):
+    """**可路由模型数**（§5.43）—— **加载着 ≠ 可路由**。
+
+    ⚠ 这层量的是「路由表**声明**的模型里，真能选出候选的有几个」——
+    实测（MBP）：**28 个里只有 8 个**，且本机 22 个落点只有 1 个能路由。
+    """
+
+    @staticmethod
+    def model(mid, available=False, ready=False, loaded=False,
+              authorized=True, placements=()):
+        return {'id': mid, 'available': available, 'ready': ready,
+                'loaded': loaded, 'authorized': authorized, 'fresh': True,
+                'placements': list(placements)}
+
+    @staticmethod
+    def place(pid, backend, available=False, ready=False, authorized=True):
+        return {'placement_id': pid, 'backend_id': backend,
+                'available': available, 'ready': ready,
+                'authorized': authorized}
+
+    def test_routable_requires_available_and_ready(self):
+        """⚠ **两个都要** —— 只看 `available` 会把「有货但没准备好」算进去。"""
+        data = {'state': 'READ', 'models': [
+            self.model('a', available=True, ready=True,
+                       placements=[self.place('p1', 'b1', True, True)]),
+            self.model('b', available=True, ready=False),
+            self.model('c', available=False, ready=True),
+        ]}
+        out = PROBE.summarize_model_availability(data)
+        self.assertEqual(out['total'], 3)
+        self.assertEqual(out['routable'], 1)
+        self.assertEqual(out['routable_ids'], ['a'])
+        self.assertEqual(out['verdict'], 'DEGRADED')
+
+    def test_loaded_but_unavailable_is_counted_separately(self):
+        """⚠ **加载着却不可路由** —— 那是「实物在、声明说不行」，
+        与「声明有、实物没有」**方向相反** ⇒ 必须单独计数，不能混进不可路由里。"""
+        data = {'state': 'READ', 'models': [
+            self.model('mythos-fast', available=False, ready=False, loaded=True,
+                       placements=[self.place('p', 'b-omlx-app')]),
+            self.model('other', available=False, ready=False, loaded=False),
+        ]}
+        out = PROBE.summarize_model_availability(data)
+        self.assertEqual(out['routable'], 0)
+        self.assertEqual(out['loaded_but_unavailable'], 1)
+        self.assertEqual(out['loaded_but_unavailable_ids'], ['mythos-fast'])
+        self.assertIn('mythos-fast', out['detail'])
+
+    def test_per_backend_breakdown(self):
+        """按后端归类 —— **本机 22 个落点只有 1 个能路由**这件事要看得见。"""
+        data = {'state': 'READ', 'models': [
+            self.model('a', available=True, ready=True,
+                       placements=[self.place('p1', 'b-local', True, True)]),
+            self.model('b', loaded=True,
+                       placements=[self.place('p2', 'b-local')]),
+            self.model('c', placements=[self.place('p3', 'b-remote', True, True)]),
+        ]}
+        out = PROBE.summarize_model_availability(data)
+        self.assertEqual(out['per_backend']['b-local']['placements'], 2)
+        self.assertEqual(out['per_backend']['b-local']['routable'], 1)
+        self.assertEqual(out['per_backend']['b-local']['loaded_but_unavailable'], 1)
+        self.assertEqual(out['per_backend']['b-remote']['routable'], 1)
+
+    def test_per_backend_also_requires_ready(self):
+        """⚠ **按后端归类同样要 `ready`** —— 只看 `available` 会把
+        「有货但没准备好」的落点算成可路由 ⇒ **与模型级口径不一致**。"""
+        data = {'state': 'READ', 'models': [
+            self.model('a', available=False, ready=False,
+                       placements=[self.place('p1', 'b-local', True, False)]),
+        ]}
+        out = PROBE.summarize_model_availability(data)
+        self.assertEqual(out['per_backend']['b-local']['placements'], 1)
+        # available=True 但 ready=False ⇒ **不是**可路由
+        self.assertEqual(out['per_backend']['b-local']['routable'], 0)
+        self.assertEqual(out['routable'], 0)
+
+    def test_unreadable_is_undecided_not_zero(self):
+        """⚠ **读不到 ⇒ 不可判**，不是「0 个可路由」（§5.42 第五十九版推广规则）。"""
+        out = PROBE.summarize_model_availability({'state': 'ABSENT'})
+        self.assertEqual(out['verdict'], 'UNDECIDED')
+        self.assertIsNone(out['total'])
+        self.assertIsNone(out['routable'])
+        self.assertIsNone(out['loaded_but_unavailable'])
+
+    def test_all_routable_is_ok(self):
+        data = {'state': 'READ', 'models': [
+            self.model('a', available=True, ready=True,
+                       placements=[self.place('p1', 'b1', True, True)]),
+        ]}
+        out = PROBE.summarize_model_availability(data)
+        self.assertEqual(out['verdict'], 'OK')
+        self.assertEqual(out['routable'], 1)
+
+    def test_unauthorized_is_counted(self):
+        data = {'state': 'READ', 'models': [
+            self.model('a', authorized=False),
+        ]}
+        out = PROBE.summarize_model_availability(data)
+        self.assertEqual(out['unauthorized'], 1)
+
+    def test_offline_is_undecided(self):
+        """没测对机 ⇒ **不可判**，不许报 0。"""
+        out = PROBE.read_model_availability(None)
+        self.assertEqual(out['state'], 'UNDECIDED')
+        self.assertIsNone(out['routable'])
+
+    def test_script_uses_get_only(self):
+        """⚠ **只用 GET** —— 绝不调 `/models/{id}/load`（会触发按需加载 ⇒ 有副作用）。"""
+        self.assertIn('GET', PROBE.MODELS_SCRIPT)
+        self.assertNotIn('/load', PROBE.MODELS_SCRIPT)
+        self.assertNotIn('routes/plan', PROBE.MODELS_SCRIPT)
+
+
 class TestRouteScriptParsing(unittest.TestCase):
     """**真跑** ROUTE_SCRIPT（本地喂一份 TOML）—— 分桶逻辑必须被覆盖。
 

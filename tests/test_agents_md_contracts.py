@@ -33,6 +33,8 @@ HTTP_ENDPOINT_TOKENS = {
     '/health': 'worker 健康检查端点（HTTP 路径）',
     '/v1/models': '推理端点的 OpenAI 兼容「已加载模型」清单（HTTP 路径）',
     '/api/v1/models': 'LM Studio 的「已下载模型」库存清单（HTTP 路径）',
+    '/models/{id}/load': 'omlxcd 的「加载模型」端点（HTTP 路径）—— **明确不调用**：'
+                         '探针只用 `GET`，调它会触发按需加载（§5.43）',
 }
 
 # 契约表的列
