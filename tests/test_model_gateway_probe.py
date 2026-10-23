@@ -471,16 +471,22 @@ class TestRouteNameDeadConfigWiring(Fixture):
 
 
 class TestModelOwnership(unittest.TestCase):
-    """**模型归属层**（§5.50）—— 落点引用的模型，**实物在哪台机器、文件在不在**。
+    """**模型归属层**（§5.50 · §5.65 语义纠正）—— 落点引用的模型，
+    **实物在哪台机器、文件在不在**。
 
     ⚠⚠ **同一个症状、四种病因**（与 §5.46 的「回执不是一个数」、§5.46 的「两个窗口」同型）：
 
     | 桶 | 含义 | 能不能救 |
     |---|---|---|
     | `LOCAL_PRESENT` | 实物**在这台机器**上，只是没加载 | ✅ **能**（加载通道 / 加载动作） |
-    | `REMOTE_ONLY` | 实物**在别的设备**上（LM Link 引用） | ⚠ **路由挂本机就是错的** |
-    | `PHANTOM` | 清单里有、**这台机器上没有文件**（索引残留） | ❌ **连「装一下」都不成立** |
-    | `ABSENT` | 清单里**压根没有** | ❌ 压根没有 |
+    | `REMOTE_ONLY` | **本机取不到**（登记来自别的设备，剥掉设备前缀后路径仍不存在） | ⚠ **路由挂本机就是错的** |
+    | `INDEX_STALE` | **索引里有，但它指的那个位置没有文件** | ⚠ **不能断定「机器上没有」** |
+    | `NOT_INDEXED` | **索引里压根没有这一条** | ⚠ **同样不能断定「机器上没有」** |
+
+    ⚠⚠⚠ **§5.65 的语义纠正**：旧版把后两个桶叫 `PHANTOM` / `ABSENT`
+    ⇒ 而 §5.64 实测**证伪了它们**（12 条里 **11 条实物在盘上**，只是索引指不到）
+    ⇒ ⇒ **旧桶名在说谎** ⇒ 现在桶**只描述索引层面**，
+    「实物层面」交给 `fs_candidates`（文件系统盘点）来回答。
     """
 
     @staticmethod
@@ -498,9 +504,9 @@ class TestModelOwnership(unittest.TestCase):
         }
 
     @staticmethod
-    def ownership(models):
+    def ownership(models, inventory=None):
         return {'state': 'READ', 'downloads_folder': '/vol/LMStudio',
-                'models': models}
+                'models': models, 'fs_inventory': list(inventory or [])}
 
     def test_no_peer_is_undecided_not_empty(self):
         """⚠⚠ **没有对机 ⇒ 不可判** —— 本机的 `lms` 会跨机命中别的机器（§5.41）。"""
@@ -512,28 +518,31 @@ class TestModelOwnership(unittest.TestCase):
             self.route(mids=('m1',)),
             self.ownership({'m1': [{'path': 'p/m1', 'exists': True,
                                      'remote_only': False}]}))
-        self.assertEqual(out['by_bucket']['LOCAL_PRESENT'], 1)
+        self.assertEqual(out['by_bucket'].get('LOCAL_PRESENT'), 1)
         self.assertEqual(out['total'], 1)
 
-    def test_phantom_is_inventory_without_files(self):
-        """⚠⚠ **清单有、本机无文件 ⇒ 连「装一下」都不成立** ⇒ 不是缺口。"""
+    def test_index_stale_is_not_a_verdict_about_the_machine(self):
+        """⚠⚠⚠ **索引有、路径解析不到 ⇒ 只是「索引指旧了」**，
+        **不是「这台机器上没有」** ⇒ 桶名必须说清是哪一层。"""
         out = PROBE.audit_model_ownership(
             self.route(mids=('m1',)),
             self.ownership({'m1': [{'path': 'p/m1', 'exists': False,
                                      'remote_only': False}]}))
-        self.assertEqual(out['by_bucket']['PHANTOM'], 1)
+        self.assertEqual(out['by_bucket'].get('INDEX_STALE'), 1)
+        self.assertNotIn('PHANTOM', out['by_bucket'])
 
     def test_remote_only_is_a_device_prefix(self):
         out = PROBE.audit_model_ownership(
             self.route(mids=('m1',)),
             self.ownership({'m1': [{'path': 'devid:p/m1', 'exists': False,
                                      'remote_only': True}]}))
-        self.assertEqual(out['by_bucket']['REMOTE_ONLY'], 1)
+        self.assertEqual(out['by_bucket'].get('REMOTE_ONLY'), 1)
 
-    def test_absent_when_not_in_the_list(self):
+    def test_not_indexed_when_not_in_the_list(self):
         out = PROBE.audit_model_ownership(
             self.route(mids=('m1',)), self.ownership({}))
-        self.assertEqual(out['by_bucket']['ABSENT'], 1)
+        self.assertEqual(out['by_bucket'].get('NOT_INDEXED'), 1)
+        self.assertNotIn('ABSENT', out['by_bucket'])
 
     def test_local_entry_wins_over_remote_entry(self):
         """⚠ **同一个模型有多条登记**（本机一份 ＋ 另一台一份）⇒ **本机有就算本机有**。"""
@@ -542,7 +551,7 @@ class TestModelOwnership(unittest.TestCase):
             self.ownership({'m1': [
                 {'path': 'devid:p/m1', 'exists': False, 'remote_only': True},
                 {'path': 'p/m1', 'exists': True, 'remote_only': False}]}))
-        self.assertEqual(out['by_bucket']['LOCAL_PRESENT'], 1)
+        self.assertEqual(out['by_bucket'].get('LOCAL_PRESENT'), 1)
 
     def test_other_kinds_are_not_judged(self):
         """⚠⚠ **用 LM Studio 的清单去判 `omlx_app` 的落点 ⇒ 必然假红** ⇒ 不判。"""
@@ -551,7 +560,7 @@ class TestModelOwnership(unittest.TestCase):
             self.ownership({}))
         self.assertEqual(out['total'], 0)
         self.assertEqual(out['skipped_other_kind'], 1)
-        self.assertEqual(out['by_bucket'].get('ABSENT'), None)
+        self.assertEqual(out['by_bucket'].get('NOT_INDEXED'), None)
 
     def test_remote_backends_are_not_judged(self):
         """⚠⚠ **归属的主体是「哪个设备拥有这个文件」** ⇒
@@ -567,6 +576,7 @@ class TestModelOwnership(unittest.TestCase):
                                                           'error': 'X'})
         self.assertEqual(out['state'], 'ERROR')
         self.assertEqual(out['total'], 0)
+
 
     def test_model_store_script_runs_locally(self):
         """⚠⚠ **远端脚本必须被真跑过**（§5.44/§5.48 的教训）——
@@ -585,12 +595,14 @@ class TestModelOwnership(unittest.TestCase):
                 '#!/bin/sh\ncat <<\'JSON\'\n'
                 '[{"modelKey":"m1","path":"pub/m1","sizeBytes":10},'
                 '{"modelKey":"m2","path":"pub/m2","sizeBytes":10},'
-                '{"modelKey":"m3","path":"devid:pub/m3","sizeBytes":10}]\n'
+                '{"modelKey":"m3","path":"devid:pub/m3","sizeBytes":10},'
+                '{"modelKey":"m4","path":"devid:pub/m1","sizeBytes":10}]\n'
                 'JSON\n')
             fake.chmod(0o755)
             script = (PROBE.MODEL_STORE_SCRIPT
                       .replace('__LMS__', repr(str(fake)))
-                      .replace('__SETTINGS__', repr(str(settings))))
+                      .replace('__SETTINGS__', repr(str(settings)))
+                      .replace('__DEPTH__', repr(PROBE.LMS_SCAN_DEPTH)))
             proc = subprocess.run([PROBE.pick_local_python(), '-'], input=script,
                                   capture_output=True, text=True, timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stderr[:300])
@@ -600,7 +612,212 @@ class TestModelOwnership(unittest.TestCase):
         self.assertTrue(out['models']['m1'][0]['exists'])
         self.assertFalse(out['models']['m2'][0]['exists'])
         self.assertTrue(out['models']['m3'][0]['remote_only'])
+        # ⚠⚠⚠ **§5.65 的第二个真 bug：设备前缀必须剥掉再解析路径** ——
+        # `m4` 的登记来自另一台设备，但它剥掉前缀后指向的目录**就在本机库里**
+        # ⇒ 旧实现会把它判成「实物不在」⇒ **系统性低估「本机有实物」**。
+        self.assertEqual(out['models']['m4'][0]['rel_path'], 'pub/m1')
+        self.assertTrue(out['models']['m4'][0]['exists'],
+                        '设备前缀剥掉后路径存在 ⇒ 必须判 exists=True')
+        self.assertTrue(out['models']['m4'][0]['remote_only'])
+        self.assertEqual(out['models']['m3'][0]['rel_path'], 'pub/m3')
+        self.assertFalse(out['models']['m3'][0]['exists'])
 
+    def test_model_store_script_reports_a_filesystem_inventory(self):
+        """⚠⚠⚠ **「实物在不在」必须落到文件系统**（§5.65 · 推广规则第一百二十八版）
+        ⇒ 采集脚本必须把**模型目录清单 + 递归字节和**报出来。"""
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            store = base / 'LMStudio'
+            (store / 'pub').mkdir(parents=True)
+            (store / 'pub' / 'm1').mkdir()
+            (store / 'pub' / 'm1' / 'weights.safetensors').write_text('x' * 7)
+            (store / 'pub' / 'notamodel').mkdir()
+            settings = base / 'settings.json'
+            settings.write_text(json.dumps({'downloadsFolder': str(store)}))
+            fake = base / 'lms'
+            fake.write_text('#!/bin/sh\necho \'[]\'\n')
+            fake.chmod(0o755)
+            script = (PROBE.MODEL_STORE_SCRIPT
+                      .replace('__LMS__', repr(str(fake)))
+                      .replace('__SETTINGS__', repr(str(settings)))
+                      .replace('__DEPTH__', repr(PROBE.LMS_SCAN_DEPTH)))
+            proc = subprocess.run([PROBE.pick_local_python(), '-'], input=script,
+                                  capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr[:300])
+        out = json.loads(proc.stdout.strip().splitlines()[-1])
+        inv = out['fs_inventory']
+        paths = [i['path'] for i in inv]
+        self.assertIn('pub/m1', paths)
+        # ⚠ **不是模型目录的文件夹不许混进盘点** ⇒ 否则候选会被噪音淹没
+        self.assertNotIn('pub/notamodel', paths)
+        self.assertEqual([i['bytes'] for i in inv if i['path'] == 'pub/m1'], [7])
+
+class TestModelOwnershipFsCandidates(unittest.TestCase):
+    """**「实物在不在」必须落到文件系统**（§5.65 · 推广规则第一百二十八版）。
+
+    ⚠⚠⚠ **§5.64 证伪了「索引说没有 ⇒ 机器上没有」** ⇒
+    索引判不到的落点，必须去**只读盘点**里找**候选**。
+    ⇒ 但**候选是候选** ⇒ **不得据此把桶改成「实物在」**。
+    """
+
+    @staticmethod
+    def route(mids):
+        return {
+            'state': 'READ',
+            'backend_list': [{'id': 'b1', 'node_id': 'n1',
+                              'base_url': 'http://127.0.0.1:1234',
+                              'kind': 'lm_studio'}],
+            'placements_detail': [
+                {'placement_id': 'p%d' % (i + 1), 'model_id': mid,
+                 'backend_id': 'b1', 'backend_model_id': mid,
+                 'base_url': 'http://127.0.0.1:1234', 'node_id': 'n1',
+                 'backend_known': True}
+                for i, mid in enumerate(mids)],
+        }
+
+    @staticmethod
+    def ownership(models, inventory=None):
+        return {'state': 'READ', 'downloads_folder': '/vol/LMStudio',
+                'models': models, 'fs_inventory': list(inventory or [])}
+
+    # ── 候选匹配规则本身（纯函数） ──────────────────────────────
+    def test_tokens_drop_single_char_parts(self):
+        """⚠ **长度 1 的 token 必须丢掉** —— `4`/`8` 在模型名里到处都是
+        ⇒ 留着会让候选匹配到一堆无关目录。"""
+        self.assertEqual(PROBE._ownership_tokens('gemma-4-e2b'),
+                         {'gemma', 'e2b'})
+        self.assertEqual(PROBE._ownership_tokens('qwen3.6-35b-a3b-splash'),
+                         {'qwen3', '35b', 'a3b', 'splash'})
+
+    def test_candidate_requires_token_subset(self):
+        """⚠⚠ **纯 token 集包含** —— 不猜、不加权、不用体积。
+
+        ⚠⚠ **夹具必须让「包含」与「相等」可区分** —— 若模型名与目录名
+        **切出同一组 token** ⇒ 「⊆」与「＝」判不出来 ⇒ 那一段就没人测。
+        ⇒ 用**真实的配对**（§5.64 实测）：模型 id 比目录名**短**
+        （`google/gemma-4-e2b` vs `gemma-4-E2B-it-MLX-8bit`）。
+        """
+        inv = [{'path': 'lmstudio-community/gemma-4-E2B-it-MLX-8bit',
+                'bytes': 5900000000}]
+        hits = PROBE.match_fs_candidates('google/gemma-4-e2b', inv)
+        self.assertEqual(len(hits), 1)
+        self.assertNotIn(
+            'lmstudio-community/gemma-4-E2B-it-MLX-8bit',
+            [h['path'] for h in PROBE.match_fs_candidates('glm-4.6v-flash', inv)])
+        # ⚠ **多一个 token 就必须不匹配** —— 「包含」不是「相等」
+        self.assertEqual(
+            PROBE.match_fs_candidates('google/gemma-4-e2b-ultra', inv), [])
+
+    def test_candidate_does_not_use_size(self):
+        """⚠⚠⚠ **体积不参与判定** —— §5.65 实测声明 1.2 GB / 实物 2.3 GB（差 92%）
+        ⇒ 体积只是**证据**，不是判据。"""
+        inv = [{'path': 'pub/aa-bb', 'bytes': 1}]
+        hits = PROBE.match_fs_candidates('aa-bb', inv)
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0]['bytes'], 1)
+
+    def test_candidate_ignores_empty_token_set(self):
+        """⚠ **模型名切不出 token ⇒ 不给候选**（空集 ⊆ 任何集合 ⇒ 会匹配一切）。"""
+        self.assertEqual(PROBE.match_fs_candidates('4', []), [])
+        self.assertEqual(
+            PROBE.match_fs_candidates('4', [{'path': 'x/yy', 'bytes': 1}]), [])
+
+    # ── 端到端：桶 + 计数 ──────────────────────────────────────
+    def test_index_stale_with_a_candidate_is_still_index_stale(self):
+        """⚠⚠⚠ **候选不许把桶改成「实物在」** —— 桶只说索引层面。"""
+        out = PROBE.audit_model_ownership(
+            self.route(['gemma-4-e2b-it-mlx-8bit']),
+            self.ownership(
+                {'gemma-4-e2b-it-mlx-8bit': [
+                    {'path': 'p/x', 'exists': False, 'remote_only': False}]},
+                inventory=[{'path': 'lmstudio-community/gemma-4-E2B-it-MLX-8bit',
+                            'bytes': 5900000000}]))
+        self.assertEqual(out['by_bucket'].get('INDEX_STALE'), 1)
+        self.assertEqual(out['candidate_matched'], 1)
+        self.assertEqual(out['fs_inventory_count'], 1)
+        ex = out['examples'][0]
+        self.assertEqual(ex['fs_candidates'][0]['path'],
+                         'lmstudio-community/gemma-4-E2B-it-MLX-8bit')
+
+    def test_no_inventory_means_no_candidates(self):
+        """⚠⚠ **读不到文件系统 ⇒ 没有候选** ⇒ **不许拿「没候选」当「机器上没有」**。"""
+        out = PROBE.audit_model_ownership(
+            self.route(['gemma-4-e2b-it-mlx-8bit']),
+            self.ownership(
+                {'gemma-4-e2b-it-mlx-8bit': [
+                    {'path': 'p/x', 'exists': False, 'remote_only': False}]}))
+        self.assertEqual(out['candidate_matched'], 0)
+        self.assertEqual(out['fs_inventory_count'], 0)
+
+    def test_two_placements_can_share_one_candidate_directory(self):
+        """⚠⚠⚠ **多个落点指向同一个候选目录** ⇒ 路由表**声明了同一个实物两次**
+        ⇒ 这是**新的一层**，必须报出来，不能吞掉。"""
+        out = PROBE.audit_model_ownership(
+            self.route(['gemma-4-e2b-it-mlx-8bit', 'google/gemma-4-e2b']),
+            self.ownership(
+                {'gemma-4-e2b-it-mlx-8bit': [
+                    {'path': 'p/x', 'exists': False, 'remote_only': False}],
+                 'google/gemma-4-e2b': [
+                     {'path': 'p/y', 'exists': False, 'remote_only': False}]},
+                inventory=[{'path': 'lmstudio-community/gemma-4-E2B-it-MLX-8bit',
+                            'bytes': 5900000000}]))
+        self.assertEqual(out['candidate_matched'], 2)
+        self.assertEqual(out['candidate_shared_paths'], 1)
+        detail = out['candidate_shared_detail']
+        self.assertEqual(detail[0]['path'],
+                         'lmstudio-community/gemma-4-E2B-it-MLX-8bit')
+        self.assertEqual(sorted(detail[0]['models']),
+                         ['gemma-4-e2b-it-mlx-8bit', 'google/gemma-4-e2b'])
+
+    def test_a_sole_candidate_is_not_counted_as_shared(self):
+        """⚠⚠⚠ **共享**的定义是「**多个**落点指向同一个目录」⇒
+        **独占候选不算共享** ⇒ 这条必须单独可测（否则 `>1` 判据没人守）。"""
+        out = PROBE.audit_model_ownership(
+            self.route(['gemma-4-e2b-it-mlx-8bit', 'qwen/qwen3-coder-next']),
+            self.ownership(
+                {'gemma-4-e2b-it-mlx-8bit': [
+                    {'path': 'p/x', 'exists': False, 'remote_only': False}],
+                 'qwen/qwen3-coder-next': [
+                     {'path': 'p/y', 'exists': False, 'remote_only': False}]},
+                inventory=[{'path': 'a/gemma-4-E2B-it-MLX-8bit', 'bytes': 1},
+                           {'path': 'b/Qwen3-Coder-Next-MLX-4bit', 'bytes': 2}]))
+        self.assertEqual(out['candidate_matched'], 2)
+        self.assertEqual(out['candidate_shared_paths'], 0)
+        self.assertEqual(out['candidate_shared_detail'], [])
+
+    def test_multiple_candidates_are_flagged_ambiguous(self):
+        """⚠⚠ **候选 >1 ⇒ 歧义** ⇒ 必须标出来，不许挑一个当答案。"""
+        out = PROBE.audit_model_ownership(
+            self.route(['gemma-4-e2b-it-mlx-8bit']),
+            self.ownership(
+                {'gemma-4-e2b-it-mlx-8bit': [
+                    {'path': 'p/x', 'exists': False, 'remote_only': False}]},
+                inventory=[{'path': 'a/gemma-4-E2B-it-MLX-8bit', 'bytes': 1},
+                           {'path': 'b/gemma-4-e2b-it-mlx-8bit', 'bytes': 2}]))
+        self.assertEqual(out['candidate_matched'], 1)
+        self.assertEqual(out['candidate_ambiguous'], 1)
+
+    def test_local_present_does_not_look_for_candidates(self):
+        """⚠ 已经是「实物在」了 ⇒ 不必再找候选。"""
+        out = PROBE.audit_model_ownership(
+            self.route(['m1']),
+            self.ownership({'m1': [{'path': 'p/m1', 'exists': True,
+                                     'remote_only': False}]},
+                          inventory=[{'path': 'p/m1', 'bytes': 1}]))
+        self.assertEqual(out['candidate_matched'], 0)
+
+    def test_detail_says_index_is_not_the_machine(self):
+        """⚠⚠⚠ 读数里必须**明说**「索引指不到 ≠ 机器上没有」⇒ 否则又会被读成后者。"""
+        out = PROBE.audit_model_ownership(
+            self.route(['gemma-4-e2b-it-mlx-8bit']),
+            self.ownership(
+                {'gemma-4-e2b-it-mlx-8bit': [
+                    {'path': 'p/x', 'exists': False, 'remote_only': False}]},
+                inventory=[{'path': 'lmstudio-community/gemma-4-E2B-it-MLX-8bit',
+                            'bytes': 5900000000}]))
+        self.assertIn('索引指不到', out['detail'])
+        self.assertIn('机器上没有', out['detail'])
 
 class TestRouteAmbiguity(Fixture):
     def test_multi_placement_is_flagged(self):

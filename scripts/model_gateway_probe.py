@@ -394,6 +394,90 @@ import json, os, subprocess, sys
 
 LMS = os.path.expanduser(__LMS__)
 SETTINGS = os.path.expanduser(__SETTINGS__)
+SCAN_DEPTH = int(__DEPTH__)
+
+
+def strip_device_prefix(path):
+    """LM Link 的另一台设备：path 形如 "<deviceId>:<publisher>/<model>"。
+
+    ⚠⚠⚠ **设备前缀必须剥掉再解析路径**（§5.65 实测的**第二个真 bug**）——
+    旧实现把带前缀的整串当相对路径去 `os.path.join(downloadsFolder, p)`
+    ⇒ **拼出来的路径必然不存在** ⇒ **凡是 LM Link 条目都被判成「实物不在」**
+    ⇒ 而实测它们剥掉前缀后**指向的目录就在本机库里**（`incoai/Qwen3.6-35B-A3B-Splash` 等）
+    ⇒ ⇒ **旧读数在系统性地低估「本机有实物」**。
+
+    ⇒ 返回 `(device_id, 库内相对路径)`；没有前缀时 device_id 为空。
+    """
+    if not path:
+        return "", ""
+    head = path.split("/", 1)[0]
+    if ":" in head:
+        device, _, rest = path.partition(":")
+        return device, rest
+    return "", path
+
+
+def _looks_like_model(path):
+    """这个目录像不像一个模型目录（而不是随便一个文件夹）。"""
+    try:
+        names = os.listdir(path)
+    except OSError:
+        return False
+    for name in names:
+        if name == "config.json":
+            return True
+        if name.endswith(".safetensors") or name.endswith(".gguf"):
+            return True
+    return False
+
+
+def _dir_bytes(path):
+    """目录的递归字节和（只 stat，不读文件内容）。
+
+    ⚠ `os.walk` 默认 **不跟随 symlink** ⇒ 不会顺着软链跑飞或成环。
+    """
+    total = 0
+    for root, _dirs, files in os.walk(path):
+        for name in files:
+            try:
+                total += os.path.getsize(os.path.join(root, name))
+            except OSError:
+                pass
+    return total
+
+
+def scan_library(root, max_depth):
+    """**只读盘点**：模型库里的每一个模型目录 ＋ 它的递归字节和。
+
+    ⚠⚠ **只报事实，不做匹配** —— 「哪个目录是哪个模型」由探针侧的
+    **确定性 token 规则**去对（§5.65）；这里只负责把「**盘上到底有什么**」摆出来。
+    ⇒ 这就是推广规则第一百二十八版的落点：
+    **判「实物在不在」必须落到文件系统**，不能停在索引。
+    ⚠ 深度有界（默认 3 层）⇒ 不会顺着软链或深目录跑飞。
+    """
+    out = []
+    if not root or not os.path.isdir(root):
+        return out
+    stack = [(root, 0)]
+    while stack:
+        current, depth = stack.pop()
+        try:
+            entries = os.listdir(current)
+        except OSError:
+            continue
+        for name in entries:
+            if name.startswith("."):
+                continue
+            full = os.path.join(current, name)
+            if not os.path.isdir(full):
+                continue
+            if _looks_like_model(full):
+                out.append({"path": os.path.relpath(full, root),
+                            "bytes": _dir_bytes(full)})
+            elif depth + 1 < max_depth and not os.path.islink(full):
+                stack.append((full, depth + 1))
+    return out
+
 
 try:
     with open(SETTINGS, encoding="utf-8") as fh:
@@ -436,23 +520,23 @@ for m in models:
     if not key:
         continue
     p = m.get("path") or ""
-    dev = m.get("deviceIdentifier")
-    # ⚠ LM Link 的另一台设备：path 形如 "<deviceId>:<publisher>/<model>"
-    remote = bool(p) and not p.startswith("/") and ":" in p.split("/")[0]
-    if p.startswith("/"):
-        full = p
-    elif p:
-        full = os.path.join(dl, p)
+    device, rel = strip_device_prefix(p)
+    if rel.startswith("/"):
+        full = rel
+    elif rel:
+        full = os.path.join(dl, rel)
     else:
         full = ""
     exists = bool(full) and os.path.exists(full)
     out.setdefault(key, []).append({
-        "path": p, "device": dev, "exists": exists,
-        "remote_only": remote, "size_bytes": m.get("sizeBytes"),
+        "path": p, "rel_path": rel, "device": device, "exists": exists,
+        "remote_only": bool(device), "size_bytes": m.get("sizeBytes"),
         "type": m.get("type"),
     })
 print(json.dumps({"state": "READ", "downloads_folder": dl,
-                  "models": out}, ensure_ascii=False))
+                  "models": out,
+                  "fs_inventory": scan_library(dl, SCAN_DEPTH)},
+                 ensure_ascii=False))
 '''
 
 
@@ -466,10 +550,17 @@ def read_model_ownership(ssh_alias=None, timeout=240):
     ⚠ **数据源是 `lms ls --json`**（不是 `/api/v1/models`）——
     后者是 LM Studio 的**索引**，**混着**「已下载」「索引残留」「另一台设备的 LM Link 引用」；
     前者才是**已下载清单**，且带 `path`（相对 `downloadsFolder`）⇒ **能落地核对文件在不在**。
+
+    ⚠⚠⚠ **§5.65 订正：索引路径**不能**当判据** ——
+    ① **设备前缀必须剥掉**再解析（否则 LM Link 条目**必然**判「不存在」）；
+    ② **索引路径解析不到 ≠ 机器上没有**（§5.64 实测：12 条里有 4 条索引指不到，
+    其中 3 条实物在**别的目录**下）⇒ ⇒ **必须同时做一次只读的文件系统盘点**
+    （`fs_inventory`）⇒ **判据落到文件系统**（推广规则第一百二十八版）。
     """
     script = (MODEL_STORE_SCRIPT
               .replace('__LMS__', repr(LMS_BIN))
-              .replace('__SETTINGS__', repr(LMS_SETTINGS)))
+              .replace('__SETTINGS__', repr(LMS_SETTINGS))
+              .replace('__DEPTH__', repr(LMS_SCAN_DEPTH)))
     if not ssh_alias:
         return {'state': 'UNDECIDED',
                 'detail': '**没有对机就不判** —— 本机的 `lms` 会跨机命中别的机器'
@@ -501,17 +592,60 @@ def _is_loopback_url(url):
     return False
 
 
+def _ownership_tokens(text):
+    """归一化 token：按**非字母数字**切分，**只留长度 ≥ 2 的**。
+
+    ⚠ **为什么丢掉长度 1 的**：单个数字/字母（`4`/`8`/`a`）在模型名里到处都是
+    ⇒ 留着会让「候选」匹配到一堆无关目录。
+    ⚠ **为什么不做数字边界拆分**：`qwopus3.8` 拆成 `qwopus3` + `8` 之后
+    `qwopus3` 已经不是原样 ⇒ 反而对不上 ⇒ **只按分隔符切**。
+    ⚠ **长度 ≥2 的 token 集合** ⇒ 纯函数、无外部状态 ⇒ 可单测、可变异。
+    """
+    parts = re.split(r'[^a-z0-9]+', str(text or '').lower())
+    return {p for p in parts if len(p) >= 2}
+
+
+def match_fs_candidates(model_id, inventory):
+    """在**只读盘点**里给这个模型找候选目录。
+
+    ⇒ **纯 token 集包含**（模型的每个 token 都得出现在目录名里）——
+    **不猜、不加权、不用体积**。
+    ⚠⚠⚠ **为什么不用体积**：§5.65 实测，路由表声明的 `size_gb` 与实物字节数
+    **最大差 92%**（`baai-bge-reranker-v2-m3-mlx` 声明 **1.2 GB**、实物 **2.3 GB**）
+    ⇒ **体积不是可靠判据** ⇒ 只把它当**证据**报出来，不参与判定。
+    ⚠ **返回的是「候选」不是「实物」** —— 多个落点可能指向同一个目录
+    ⇒ **绝不据此判「实物在」**。
+    """
+    want = _ownership_tokens(str(model_id or '').split('/')[-1])
+    if not want:
+        return []
+    hits = []
+    for item in (inventory or []):
+        name = str(item.get('path') or '').split('/')[-1]
+        if want <= _ownership_tokens(name):
+            hits.append(item)
+    return hits
+
+
 def audit_model_ownership(route, ownership):
-    """**逐条落点：这个模型实物在哪、文件在不在**（§5.50）。
+    """**逐条落点：这个模型实物在哪、文件在不在**（§5.50 · §5.65 订正）。
 
     ⇒ **四个桶**（处置方向各不相同，混报就是错的）：
 
     | 桶 | 含义 | 该怎么办 |
     |---|---|---|
-    | `LOCAL_PRESENT` | **实物在这台机器上，只是没加载** | ✅ **能救**（加载通道 / 加载动作） |
-    | `REMOTE_ONLY` | **实物在另一台设备上**（LM Link 引用） | ⚠ **路由挂本机就是错的** ⇒ 要改指向或删落点 |
-    | `PHANTOM` | **清单里有、这台机器上没有文件**（索引残留） | ❌ **连「装一下」都不成立** ⇒ 要真下载或删落点 |
-    | `ABSENT` | **清单里压根没有** | ❌ **压根没有** ⇒ 换模型或删落点 |
+    | `LOCAL_PRESENT` | **实物在这台机器上**（路径解析得到、文件真的在），只是没加载 | ✅ **能救**（加载通道 / 加载动作） |
+    | `REMOTE_ONLY` | **本机取不到**（登记来自别的设备，且剥掉设备前缀后路径仍不存在） | ⚠ **路由挂本机就是错的** ⇒ 要改指向或删落点 |
+    | `INDEX_STALE` | **索引里有、但它指的那个位置没有文件**（索引指旧了 / 指错仓库名） | ⚠ **不能断定「机器上没有」** ⇒ 要看 `fs_candidates` |
+    | `NOT_INDEXED` | **索引里压根没有这一条** | ⚠ **同样不能断定「机器上没有」** ⇒ 要看 `fs_candidates` |
+
+    ⚠⚠⚠ **§5.65 的语义纠正（这是本节最重要的一处）**：
+    旧版把 `PHANTOM` / `ABSENT` 当成「**实物不在**」用，
+    ⇒ 而 §5.64 实测**证伪了它**（12 条里 **11 条实物在盘上**，
+    只是**索引指不到**）⇒ ⇒ **旧桶名在说谎** ⇒
+    **桶现在只描述「索引层面是什么」，不再声称「实物层面没有」**。
+    ⇒ 「实物在不在」改由 **`fs_candidates`**（文件系统盘点里的候选）来回答，
+    而它是**候选级别**的下界，**不是判定**。
 
     ⚠ **只报告、不拦** ⇒ **不改任何退出码**。
     ⚠ **读不到归属 ⇒ 不可判**（不是「没有」）。
@@ -520,6 +654,11 @@ def audit_model_ownership(route, ownership):
         'state': 'UNDECIDED', 'detail': '没读到模型归属 ⇒ 不可判',
         'by_bucket': {}, 'total': 0, 'examples': [],
         'downloads_folder': None,
+        # ⚠⚠ **文件系统盘点**（§5.65）—— 判据落到文件系统的落点
+        'fs_inventory_count': 0,
+        'candidate_matched': 0,
+        'candidate_ambiguous': 0,
+        'candidate_shared_paths': 0,
     }
     if not ownership or ownership.get('state') != 'READ':
         out['detail'] = ('模型归属读不到 ⇒ **不可判**（不是「没有模型」）'
@@ -529,7 +668,9 @@ def audit_model_ownership(route, ownership):
             out['detail'] = '模型归属读数失败：%s' % ownership.get('error')
         return out
     models = ownership.get('models') or {}
+    inventory = ownership.get('fs_inventory') or []
     out['downloads_folder'] = ownership.get('downloads_folder')
+    out['fs_inventory_count'] = len(inventory)
     # ⚠⚠⚠ **只判「用 LM Studio 的模型库」的后端**（§5.50）——
     #   `omlx_app` 的模型在**它自己的软链目录**里、`ollama` 在 **Ollama 的 pull 清单**里
     #   ⇒ 用 LM Studio 的清单去判它们 ⇒ **必然判 ABSENT** ⇒ **那是新的假红**。
@@ -544,6 +685,9 @@ def audit_model_ownership(route, ownership):
     examples = []
     skipped_other_kind = 0
     skipped_remote_backend = 0
+    candidate_matched = 0
+    candidate_ambiguous = 0
+    candidate_paths = {}
     for pl in (route.get('placements_detail') or []):
         mid = pl.get('backend_model_id')
         bid = pl.get('backend_id')
@@ -562,14 +706,25 @@ def audit_model_ownership(route, ownership):
         out['total'] += 1
         entries = models.get(mid) or []
         if not entries:
-            bucket = 'ABSENT'
+            bucket = 'NOT_INDEXED'
         elif any(e.get('exists') for e in entries):
             bucket = 'LOCAL_PRESENT'
         elif any(e.get('remote_only') for e in entries):
             bucket = 'REMOTE_ONLY'
         else:
-            bucket = 'PHANTOM'
+            bucket = 'INDEX_STALE'
         buckets[bucket] = buckets.get(bucket, 0) + 1
+        # ⚠⚠⚠ **索引判不到时，去文件系统找候选**（§5.65）——
+        #   这才是「实物在不在」的落点 ⇒ **不能停在索引**（推广规则第一百二十八版）。
+        candidates = []
+        if bucket in ('INDEX_STALE', 'NOT_INDEXED'):
+            candidates = match_fs_candidates(mid, inventory)
+            if candidates:
+                candidate_matched += 1
+            if len(candidates) > 1:
+                candidate_ambiguous += 1
+            for cand in candidates:
+                candidate_paths.setdefault(cand.get('path'), []).append(mid)
         if bucket != 'LOCAL_PRESENT' and len(examples) < 12:
             examples.append({
                 'placement_id': pl.get('placement_id'),
@@ -578,17 +733,33 @@ def audit_model_ownership(route, ownership):
                 'base_url': pl.get('base_url'),
                 'bucket': bucket,
                 'paths': [e.get('path') for e in entries][:3],
+                # ⚠ **候选是「有嫌疑」，不是「实物在」** ⇒ 必须与桶名分开记
+                'fs_candidates': [
+                    {'path': c.get('path'), 'bytes': c.get('bytes')}
+                    for c in candidates][:4],
             })
     out['state'] = 'READ'
     out['by_bucket'] = buckets
     out['examples'] = examples
     out['skipped_other_kind'] = skipped_other_kind
     out['skipped_remote_backend'] = skipped_remote_backend
+    out['candidate_matched'] = candidate_matched
+    out['candidate_ambiguous'] = candidate_ambiguous
+    # ⚠⚠⚠ **多个落点指向同一个候选目录** —— 这是**新的一层**：
+    #   它意味着路由表**声明了同一个实物两次**（§5.64 实测：`google/gemma-4-e2b`
+    #   与 `gemma-4-e2b-it-mlx-8bit` 指向同一个 5.9 GB 目录）⇒ 必须报出来。
+    shared = {p: mids for p, mids in candidate_paths.items() if len(mids) > 1}
+    out['candidate_shared_paths'] = len(shared)
+    out['candidate_shared_detail'] = [
+        {'path': p, 'models': sorted(set(mids))} for p, mids in sorted(shared.items())]
     out['detail'] = ('%d 条落点（**本机** LM Studio 系后端）的模型归属：%s'
                      % (out['total'],
                         ' · '.join('%s %d' % (k, v)
                                    for k, v in sorted(buckets.items()))
                         or '没有可判的落点'))
+    if candidate_matched:
+        out['detail'] += ('（**另有 %d 条在文件系统上找到了候选目录** ⇒ '
+                          '**索引指不到 ≠ 机器上没有**）' % candidate_matched)
     if skipped_other_kind:
         out['detail'] += ('（另有 %d 条其它 kind 的落点**不可判**'
                           '—— 它们的模型不在这份清单里）' % skipped_other_kind)
@@ -693,6 +864,11 @@ OMLXC_STATE_REL = '~/.config/omlxc/state.db'
 #: （MBP 实测：`/Volumes/Model/LMStudio`）⇒ 清单里的 `path` 是**相对它**的 ⇒ 能落地核对。
 LMS_BIN = '~/.local/bin/lms'
 LMS_SETTINGS = '~/.lmstudio/settings.json'
+
+#: ⚠⚠ **模型库盘点的深度上限**（§5.65）——
+#: MBP 实测：模型目录在 `downloadsFolder/<publisher>/<model>` = **相对第 2 层**
+#: ⇒ 默认 3 层足够，且**有界** ⇒ 不会顺着深目录或软链跑飞。
+LMS_SCAN_DEPTH = 3
 
 #: **哪些后端 kind 的模型库是 LM Studio 的**（§5.50）——
 #: ⇒ **只有这些 kind 的落点**才用 `lms ls --json` 的清单去判「实物在不在」；
@@ -2371,16 +2547,28 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
             #   **按需加载走不通** ⇒ 它不是缺口，是**矛盾** ⇒ 不许算进可用率。
             'placement_not_loaded_unreachable': placements.get(
                 'not_loaded_unreachable'),
-            # ⚠⚠ **模型归属层（§5.50）** —— 四个桶分开报
+            # ⚠⚠ **模型归属层（§5.50 · §5.65 语义纠正）** —— 桶分开报
+            # ⚠ **桶名改了**：`PHANTOM`/`ABSENT` 说的是「索引层面没有」，
+            #   而**不是**「实物层面没有」⇒ 改名以免继续被读成后者。
             'model_ownership_total': ownership_audit.get('total'),
             'model_ownership_local_present': (
                 (ownership_audit.get('by_bucket') or {}).get('LOCAL_PRESENT')),
             'model_ownership_remote_only': (
                 (ownership_audit.get('by_bucket') or {}).get('REMOTE_ONLY')),
-            'model_ownership_phantom': (
-                (ownership_audit.get('by_bucket') or {}).get('PHANTOM')),
-            'model_ownership_absent': (
-                (ownership_audit.get('by_bucket') or {}).get('ABSENT')),
+            'model_ownership_index_stale': (
+                (ownership_audit.get('by_bucket') or {}).get('INDEX_STALE')),
+            'model_ownership_not_indexed': (
+                (ownership_audit.get('by_bucket') or {}).get('NOT_INDEXED')),
+            # ⚠⚠⚠ **「索引指不到、但文件系统上有候选」的条数**（§5.65）——
+            #   这是**实物在不在的下界**（候选级别），**不是判定**。
+            'model_ownership_candidate_matched': (
+                ownership_audit.get('candidate_matched')),
+            'model_ownership_candidate_ambiguous': (
+                ownership_audit.get('candidate_ambiguous')),
+            'model_ownership_candidate_shared_paths': (
+                ownership_audit.get('candidate_shared_paths')),
+            'model_ownership_fs_inventory_count': (
+                ownership_audit.get('fs_inventory_count')),
             'placement_unverifiable': placements.get('unverifiable'),
             'placement_served_rate': placements.get('served_rate'),
             'placement_available_rate': placements.get('available_rate'),
@@ -2614,21 +2802,37 @@ def render(data):
                 for ex in (inv.get('examples') or [])[:4]:
                     lines.append('      · %s @ %s' % (ex.get('model_id'),
                                                      ex.get('url')))
-        # ⚠⚠⚠ **模型归属层（§5.50）** —— 「这个模型实物在哪、文件在不在」
+        # ⚠⚠⚠ **模型归属层（§5.50 · §5.65）** —— 「这个模型实物在哪、文件在不在」
         #   ⇒ **四个桶处置方向完全不同，混报就是错的**
+        #   ⇒ ⚠ **桶只说「索引层面」；「实物层面」由 `fs_candidates` 回答**
         mo = data.get('model_ownership') or {}
         if mo.get('state') == 'READ':
             b = mo.get('by_bucket') or {}
-            lines.append('  模型归属层（§5.50）: 判定 **%s** —— %s'
-                         % ('OK' if not (b.get('REMOTE_ONLY') or b.get('PHANTOM')
-                                        or b.get('ABSENT')) else 'DRIFT',
+            lines.append('  模型归属层（§5.65）: 判定 **%s** —— %s'
+                         % ('OK' if not (b.get('REMOTE_ONLY')
+                                        or b.get('INDEX_STALE')
+                                        or b.get('NOT_INDEXED')) else 'DRIFT',
                             mo.get('detail')))
             lines.append('    · **本机有实物、只是没加载 %d**（✅ 真能救）'
-                         ' · **在别的设备上 %d**（⚠ 路由挂本机就是错的）'
-                         ' · **清单有、本机无文件 %d**（❌ 连「装一下」都不成立）'
-                         ' · **清单里压根没有 %d**'
+                         ' · **本机取不到 %d**（⚠ 路由挂本机就是错的）'
+                         ' · **索引指到的地方没有 %d**（⚠ **不等于机器上没有**）'
+                         ' · **索引里压根没有 %d**（⚠ **同样不等于机器上没有**）'
                          % (b.get('LOCAL_PRESENT', 0), b.get('REMOTE_ONLY', 0),
-                            b.get('PHANTOM', 0), b.get('ABSENT', 0)))
+                            b.get('INDEX_STALE', 0), b.get('NOT_INDEXED', 0)))
+            cm = mo.get('candidate_matched') or 0
+            if cm:
+                lines.append('    · ⚠⚠ **但文件系统盘点在盘上找到了 %d 条的候选目录**'
+                             '（库里有 %d 个模型目录）⇒ **索引指不到 ≠ 机器上没有**'
+                             % (cm, mo.get('fs_inventory_count') or 0))
+                shared = mo.get('candidate_shared_detail') or []
+                if shared:
+                    lines.append('    · ⚠⚠⚠ **另有 %d 个候选目录被多个落点同时指向**'
+                                 ' ⇒ 路由表**声明了同一个实物两次**'
+                                 % len(shared))
+                    for row in shared[:3]:
+                        lines.append('      · %s ← %s'
+                                     % (row.get('path'),
+                                        ' / '.join(row.get('models') or [])))
             for m in (mo.get('examples') or [])[:6]:
                 lines.append('      · %s → %s（%s）%s'
                              % (m.get('backend_model_id'),
@@ -2636,6 +2840,10 @@ def render(data):
                                 m.get('bucket'),
                                 ('  ' + (m.get('paths') or [''])[0][:60])
                                 if m.get('paths') else ''))
+                for cand in (m.get('fs_candidates') or [])[:2]:
+                    lines.append('        候选目录：%s（%.1f GB）'
+                                 % (cand.get('path'),
+                                    (cand.get('bytes') or 0) / 1e9))
         else:
             lines.append('  模型归属层（§5.50）: ⚠ **%s** —— %s'
                          % (mo.get('state') or 'UNDECIDED',
