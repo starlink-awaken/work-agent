@@ -380,6 +380,215 @@ print(json.dumps({
 '''
 
 
+MODEL_STORE_SCRIPT = r'''
+import json, os, subprocess, sys
+
+LMS = os.path.expanduser(__LMS__)
+SETTINGS = os.path.expanduser(__SETTINGS__)
+
+try:
+    with open(SETTINGS, encoding="utf-8") as fh:
+        dl = json.load(fh).get("downloadsFolder")
+except Exception as exc:
+    print(json.dumps({"state": "ERROR",
+                      "error": "读 settings 失败: %s" % type(exc).__name__}))
+    sys.exit(0)
+if not dl:
+    print(json.dumps({"state": "ERROR",
+                      "error": "settings 里没有 downloadsFolder"}))
+    sys.exit(0)
+
+try:
+    proc = subprocess.run([LMS, "ls", "--json"], capture_output=True,
+                          text=True, timeout=150)
+except Exception as exc:
+    print(json.dumps({"state": "ERROR",
+                      "error": "跑 lms 失败: %s" % type(exc).__name__}))
+    sys.exit(0)
+if proc.returncode != 0:
+    print(json.dumps({"state": "ERROR",
+                      "error": (proc.stderr or "lms ls 失败")[:160]}))
+    sys.exit(0)
+try:
+    models = json.loads(proc.stdout)
+except ValueError:
+    print(json.dumps({"state": "ERROR", "error": "lms ls --json 解析失败"}))
+    sys.exit(0)
+if not isinstance(models, list):
+    print(json.dumps({"state": "ERROR",
+                      "error": "lms ls --json 不是数组"}))
+    sys.exit(0)
+
+out = {}
+for m in models:
+    if not isinstance(m, dict):
+        continue
+    key = m.get("modelKey")
+    if not key:
+        continue
+    p = m.get("path") or ""
+    dev = m.get("deviceIdentifier")
+    # ⚠ LM Link 的另一台设备：path 形如 "<deviceId>:<publisher>/<model>"
+    remote = bool(p) and not p.startswith("/") and ":" in p.split("/")[0]
+    if p.startswith("/"):
+        full = p
+    elif p:
+        full = os.path.join(dl, p)
+    else:
+        full = ""
+    exists = bool(full) and os.path.exists(full)
+    out.setdefault(key, []).append({
+        "path": p, "device": dev, "exists": exists,
+        "remote_only": remote, "size_bytes": m.get("sizeBytes"),
+        "type": m.get("type"),
+    })
+print(json.dumps({"state": "READ", "downloads_folder": dl,
+                  "models": out}, ensure_ascii=False))
+'''
+
+
+def read_model_ownership(ssh_alias=None, timeout=240):
+    """**模型归属层**（§5.50）：每个落点引用的模型，**实物在哪台机器、文件在不在**。
+
+    ⚠⚠⚠ **必须跑在对机上** —— §5.41 实测：**本机的 `lms` 会跨机命中 MBP 的 LM Studio**
+    ⇒ 在本机跑 `lms ls` 拿到的是**别的机器的模型清单**，却会被当成「本机」⇒ **必须拒**。
+    ⇒ ⇒ **没有对机 ⇒ 不可判**（不是「没有模型」）。
+
+    ⚠ **数据源是 `lms ls --json`**（不是 `/api/v1/models`）——
+    后者是 LM Studio 的**索引**，**混着**「已下载」「索引残留」「另一台设备的 LM Link 引用」；
+    前者才是**已下载清单**，且带 `path`（相对 `downloadsFolder`）⇒ **能落地核对文件在不在**。
+    """
+    script = (MODEL_STORE_SCRIPT
+              .replace('__LMS__', repr(LMS_BIN))
+              .replace('__SETTINGS__', repr(LMS_SETTINGS)))
+    if not ssh_alias:
+        return {'state': 'UNDECIDED',
+                'detail': '**没有对机就不判** —— 本机的 `lms` 会跨机命中别的机器'
+                          '（§5.41），拿到的清单不是本机的'}
+    cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
+           ssh_alias, pick_remote_python(ssh_alias), '-']
+    try:
+        proc = subprocess.run(cmd, input=script, capture_output=True,
+                              text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {'state': 'ERROR', 'error': str(exc)[:120]}
+    out = (proc.stdout or '').strip()
+    if not out:
+        return {'state': 'ERROR',
+                'error': (proc.stderr or '').strip()[:160] or '无输出'}
+    try:
+        return json.loads(out.splitlines()[-1])
+    except ValueError:
+        return {'state': 'ERROR', 'error': '解析失败'}
+
+
+def _is_loopback_url(url):
+    """端点是不是**本机**（loopback）—— 归属判断的前提。"""
+    s = str(url or '').strip()
+    for prefix in ('http://127.', 'https://127.', 'http://localhost',
+                   'https://localhost', 'http://[::1]', 'http://0.0.0.0'):
+        if s.startswith(prefix):
+            return True
+    return False
+
+
+def audit_model_ownership(route, ownership):
+    """**逐条落点：这个模型实物在哪、文件在不在**（§5.50）。
+
+    ⇒ **四个桶**（处置方向各不相同，混报就是错的）：
+
+    | 桶 | 含义 | 该怎么办 |
+    |---|---|---|
+    | `LOCAL_PRESENT` | **实物在这台机器上，只是没加载** | ✅ **能救**（加载通道 / 加载动作） |
+    | `REMOTE_ONLY` | **实物在另一台设备上**（LM Link 引用） | ⚠ **路由挂本机就是错的** ⇒ 要改指向或删落点 |
+    | `PHANTOM` | **清单里有、这台机器上没有文件**（索引残留） | ❌ **连「装一下」都不成立** ⇒ 要真下载或删落点 |
+    | `ABSENT` | **清单里压根没有** | ❌ **压根没有** ⇒ 换模型或删落点 |
+
+    ⚠ **只报告、不拦** ⇒ **不改任何退出码**。
+    ⚠ **读不到归属 ⇒ 不可判**（不是「没有」）。
+    """
+    out = {
+        'state': 'UNDECIDED', 'detail': '没读到模型归属 ⇒ 不可判',
+        'by_bucket': {}, 'total': 0, 'examples': [],
+        'downloads_folder': None,
+    }
+    if not ownership or ownership.get('state') != 'READ':
+        out['detail'] = ('模型归属读不到 ⇒ **不可判**（不是「没有模型」）'
+                         if ownership else '没做归属对账 ⇒ 不可判')
+        if ownership and ownership.get('state') == 'ERROR':
+            out['state'] = 'ERROR'
+            out['detail'] = '模型归属读数失败：%s' % ownership.get('error')
+        return out
+    models = ownership.get('models') or {}
+    out['downloads_folder'] = ownership.get('downloads_folder')
+    # ⚠⚠⚠ **只判「用 LM Studio 的模型库」的后端**（§5.50）——
+    #   `omlx_app` 的模型在**它自己的软链目录**里、`ollama` 在 **Ollama 的 pull 清单**里
+    #   ⇒ 用 LM Studio 的清单去判它们 ⇒ **必然判 ABSENT** ⇒ **那是新的假红**。
+    # ⇒ ⇒ 别的 kind 一律 **不可判**（明确说不可判，不假装判过）。
+    kinds = {}
+    bases = {}
+    for b in (route.get('backend_list') or []):
+        if isinstance(b, dict) and b.get('id'):
+            kinds[b['id']] = str(b.get('kind') or '').strip().lower()
+            bases[b['id']] = str(b.get('base_url') or '')
+    buckets = {}
+    examples = []
+    skipped_other_kind = 0
+    skipped_remote_backend = 0
+    for pl in (route.get('placements_detail') or []):
+        mid = pl.get('backend_model_id')
+        bid = pl.get('backend_id')
+        if not mid:
+            continue
+        if kinds.get(bid) not in LM_STUDIO_KINDS:
+            skipped_other_kind += 1
+            continue
+        # ⚠⚠⚠ **只判「peer 本机」的后端**（§5.50）——
+        #   **归属的主体是「哪个设备拥有这个文件」** ⇒ 远端后端（y7000p / macmini）
+        #   的模型**本来就不在这台机器上** ⇒ 用本机的清单判它们 ⇒ **必然是假红**
+        #   ⇒ 而我们**问不到那台机器的 `lms ls`** ⇒ **明确不可判**。
+        if not _is_loopback_url(bases.get(bid)):
+            skipped_remote_backend += 1
+            continue
+        out['total'] += 1
+        entries = models.get(mid) or []
+        if not entries:
+            bucket = 'ABSENT'
+        elif any(e.get('exists') for e in entries):
+            bucket = 'LOCAL_PRESENT'
+        elif any(e.get('remote_only') for e in entries):
+            bucket = 'REMOTE_ONLY'
+        else:
+            bucket = 'PHANTOM'
+        buckets[bucket] = buckets.get(bucket, 0) + 1
+        if bucket != 'LOCAL_PRESENT' and len(examples) < 12:
+            examples.append({
+                'placement_id': pl.get('placement_id'),
+                'backend_model_id': mid,
+                'backend_id': bid,
+                'base_url': pl.get('base_url'),
+                'bucket': bucket,
+                'paths': [e.get('path') for e in entries][:3],
+            })
+    out['state'] = 'READ'
+    out['by_bucket'] = buckets
+    out['examples'] = examples
+    out['skipped_other_kind'] = skipped_other_kind
+    out['skipped_remote_backend'] = skipped_remote_backend
+    out['detail'] = ('%d 条落点（**本机** LM Studio 系后端）的模型归属：%s'
+                     % (out['total'],
+                        ' · '.join('%s %d' % (k, v)
+                                   for k, v in sorted(buckets.items()))
+                        or '没有可判的落点'))
+    if skipped_other_kind:
+        out['detail'] += ('（另有 %d 条其它 kind 的落点**不可判**'
+                          '—— 它们的模型不在这份清单里）' % skipped_other_kind)
+    if skipped_remote_backend:
+        out['detail'] += ('（另有 %d 条**远端**后端的落点**不可判**'
+                          '—— 那台机器的清单我们问不到）' % skipped_remote_backend)
+    return out
+
+
 def read_route_table(path=OMLXC_CONFIG_REL, ssh_alias=None, timeout=120):
     """读**路由表**（omlxcd 的 `config.toml`）—— 只读，只发 JSON 出去。
 
@@ -467,6 +676,20 @@ def load_port_registry(root, ports_rel=PORTS_CONFIG):
 # ── 路由名字与请求成功率（§5.42）────────────────────────────────────
 
 OMLXC_STATE_REL = '~/.config/omlxc/state.db'
+
+#: **LM Studio 的 CLI 与设置**（§5.50）——
+#: ⚠ **`lms` 跑在「跑 omlxc 的那台」** ⇒ 探针**必须在对机上跑它**
+#: （§5.41 实测：本机的 `lms` 会跨机命中 MBP 的 LM Studio ⇒ 在本机跑会拿到别的机器的清单）。
+#: ⚠ **`settings.json` 里的 `downloadsFolder` 才是模型库根**
+#: （MBP 实测：`/Volumes/Model/LMStudio`）⇒ 清单里的 `path` 是**相对它**的 ⇒ 能落地核对。
+LMS_BIN = '~/.local/bin/lms'
+LMS_SETTINGS = '~/.lmstudio/settings.json'
+
+#: **哪些后端 kind 的模型库是 LM Studio 的**（§5.50）——
+#: ⇒ **只有这些 kind 的落点**才用 `lms ls --json` 的清单去判「实物在不在」；
+#: ⇒ 别的 kind（`omlx_app` 走自己的软链目录 · `ollama` 走 pull 清单）**不可判**
+#: ⇒ **用错清单去判就是新的假红**（实测：omlx-app 的 8 条落点会被误判成「压根没有」）。
+LM_STUDIO_KINDS = ('lm_studio', 'lm_link')
 
 #: **哪些桶在 `policies` 之下、而 `policies` 整块没有运行时消费方**（§5.49）——
 #:
@@ -1929,6 +2152,14 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
     ambiguity = endpoint_ambiguity(endpoints)
     placements = verify_placements(route, endpoints)
 
+    # 模型归属层（§5.50）—— 落点引用的模型**实物在哪台机器、文件在不在**
+    # ⚠ **只报告、不拦** ⇒ 不进 `drift` ⇒ **不改任何退出码**。
+    # ⚠ **必须对机** ⇒ 没有对机就是「不可判」，不是「没有模型」。
+    model_ownership = read_model_ownership(peer) if peer else {
+        'state': 'UNDECIDED',
+        'detail': '没测对机 ⇒ 模型归属**不可判**（且本机的 `lms` 会跨机命中别的机器）'}
+    ownership_audit = audit_model_ownership(route, model_ownership)
+
     drift = config_drift(local_data, peer_data, registry)
 
     # 路由名字对账（§5.42）—— presets/fallbacks 引用的名字必须在 models 里
@@ -2054,6 +2285,16 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
             #   **按需加载走不通** ⇒ 它不是缺口，是**矛盾** ⇒ 不许算进可用率。
             'placement_not_loaded_unreachable': placements.get(
                 'not_loaded_unreachable'),
+            # ⚠⚠ **模型归属层（§5.50）** —— 四个桶分开报
+            'model_ownership_total': ownership_audit.get('total'),
+            'model_ownership_local_present': (
+                (ownership_audit.get('by_bucket') or {}).get('LOCAL_PRESENT')),
+            'model_ownership_remote_only': (
+                (ownership_audit.get('by_bucket') or {}).get('REMOTE_ONLY')),
+            'model_ownership_phantom': (
+                (ownership_audit.get('by_bucket') or {}).get('PHANTOM')),
+            'model_ownership_absent': (
+                (ownership_audit.get('by_bucket') or {}).get('ABSENT')),
             'placement_unverifiable': placements.get('unverifiable'),
             'placement_served_rate': placements.get('served_rate'),
             'placement_available_rate': placements.get('available_rate'),
@@ -2064,6 +2305,9 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
         'route_table': route,
         'endpoint_ambiguity': ambiguity,
         'placement_verification': placements,
+        # ⚠⚠ **模型归属层（§5.50）** —— 落点引用的模型**实物在哪台机器、文件在不在**
+        #   ⇒ **只报告、不拦**（不进 `drift` ⇒ **不改任何退出码**）
+        'model_ownership': ownership_audit,
         'config_drift': drift,
         'port_attribution': attribution,
         'route_name_audit': route_names,
@@ -2284,6 +2528,32 @@ def render(data):
                 for ex in (inv.get('examples') or [])[:4]:
                     lines.append('      · %s @ %s' % (ex.get('model_id'),
                                                      ex.get('url')))
+        # ⚠⚠⚠ **模型归属层（§5.50）** —— 「这个模型实物在哪、文件在不在」
+        #   ⇒ **四个桶处置方向完全不同，混报就是错的**
+        mo = data.get('model_ownership') or {}
+        if mo.get('state') == 'READ':
+            b = mo.get('by_bucket') or {}
+            lines.append('  模型归属层（§5.50）: 判定 **%s** —— %s'
+                         % ('OK' if not (b.get('REMOTE_ONLY') or b.get('PHANTOM')
+                                        or b.get('ABSENT')) else 'DRIFT',
+                            mo.get('detail')))
+            lines.append('    · **本机有实物、只是没加载 %d**（✅ 真能救）'
+                         ' · **在别的设备上 %d**（⚠ 路由挂本机就是错的）'
+                         ' · **清单有、本机无文件 %d**（❌ 连「装一下」都不成立）'
+                         ' · **清单里压根没有 %d**'
+                         % (b.get('LOCAL_PRESENT', 0), b.get('REMOTE_ONLY', 0),
+                            b.get('PHANTOM', 0), b.get('ABSENT', 0)))
+            for m in (mo.get('examples') or [])[:6]:
+                lines.append('      · %s → %s（%s）%s'
+                             % (m.get('backend_model_id'),
+                                m.get('backend_id'),
+                                m.get('bucket'),
+                                ('  ' + (m.get('paths') or [''])[0][:60])
+                                if m.get('paths') else ''))
+        else:
+            lines.append('  模型归属层（§5.50）: ⚠ **%s** —— %s'
+                         % (mo.get('state') or 'UNDECIDED',
+                            mo.get('detail') or '不可判'))
     if data['config_drift']:
         lines.append(f"  声明与实测矛盾: {len(data['config_drift'])} 处")
         for d in data['config_drift']:

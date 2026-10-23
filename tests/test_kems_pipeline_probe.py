@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import builtins
 import contextlib
+import datetime as dt
 import importlib.util
 import io
 import json
@@ -112,7 +113,14 @@ class Fixture(unittest.TestCase):
             os.utime(f, (ts, ts))
         return d
 
-    def write_status(self, asof='2026-10-09', domains=None):
+    def write_status(self, asof=None, domains=None):
+        # ⚠⚠ **asof 必须相对今天算**（§5.51）——
+        #   原来这里写死 '2026-10-09'，而 `DEFAULT_STALE_DAYS = 14`
+        #   ⇒ **日历一走到第 14 天，这个测试就自己翻红**（实测 2026-10-23 起）
+        #   ⇒ 那是**定时炸弹**，与被测代码无关 ⇒ **今天起 main 的 CI 都会红**。
+        # ⇒ 改成「昨天」⇒ 恒为新鲜 ⇒ 测的仍是它本来要测的那件事。
+        if asof is None:
+            asof = (dt.date.today() - dt.timedelta(days=1)).isoformat()
         payload = {
             'schema': 'kems-pilot.status.v1',
             'asof': asof,
@@ -247,9 +255,10 @@ class InstanceParsingTests(unittest.TestCase):
 
 class StatusTests(Fixture):
     def test_asof_and_age_are_reported(self):
-        self.write_status(asof='2026-10-09')
+        asof = (dt.date.today() - dt.timedelta(days=1)).isoformat()
+        self.write_status(asof=asof)
         d = self.collect()
-        self.assertEqual(d['pipeline_asof'], '2026-10-09')
+        self.assertEqual(d['pipeline_asof'], asof)
         self.assertIsNotNone(d['pipeline_status_age_days'])
         self.assertFalse(d['pipeline_status_stale'])
 
