@@ -1,6 +1,6 @@
 {
   "schema_version": "work-agent.ports/v1",
-  "updated_at": "2026-10-21",
+  "updated_at": "2026-10-23",
   "purpose": "跨线端口索引与同名异服消歧。只登记 fleet 资产自身的监听事实，不授予任何监听/绑定/放行动作",
   "scope_note": "本表覆盖家庭域与单位实验网域的资产端口；omostation / eCOS 体系自身的端口声明由 ~/Workspace/protocols/port-registry.yaml 负责，本表不覆盖、不复制、不替代。",
   "external_registries": [
@@ -12,9 +12,77 @@
     }
   ],
   "overlap_policy": "同一端口在不同主机或不同服务上不构成冲突，但必须显式消歧并写明各自归属；只有同一主机同一端口被两个不同服务同时占用才是真冲突。",
-  "measured_at": "2026-10-21",
-  "measurement_scope": "MBP 本机 lsof 实测（127.0.0.1 / 家庭网 / 单位实验网 / Tailscale 四个接口），家庭侧其余节点取 2026-10-20 盘点读数",
+  "measured_at": "2026-10-23",
+  "measurement_scope": "2026-10-23 三台 Mac 实测（mini / mbp / studio）：逐机 lsof -iTCP -sTCP:LISTEN ⇒ 监听端口与背后进程逐条核对；单位实验网仍取 2026-10-21 盘点读数",
   "ports": [
+    {
+      "port": 1234,
+      "asset_id": "mbp",
+      "service": "lm-studio",
+      "domain": "home",
+      "transport": "http",
+      "bind": "127.0.0.1",
+      "status": "active",
+      "note": "MBP 本机 LM Studio API（2026-10-23 实测 lsof：绑 127.0.0.1，**仅本机可达**）。⚠ 原 note 提到了它**却没登记这条**。",
+      "external_registration": {
+        "registry": "omostation",
+        "registered_as": null,
+        "relation": "not_checked",
+        "resolution": "本波（§5.41）只读实测了**本机监听事实**；omostation 的 port-registry.yaml 随 ~/Workspace 落后 126 commit 未同步 ⇒ **未核** ⇒ 不猜",
+        "action": "仅登记；待 W0-5 整仓同步窗口后与 omostation 注册表对账"
+      }
+    },
+    {
+      "port": 3425,
+      "asset_id": "mbp",
+      "service": "magpie",
+      "domain": "home",
+      "transport": "http",
+      "bind": "*",
+      "status": "active",
+      "note": "MBP 上同款 magpie 服务（2026-10-23 实测 *:3425 监听）。⚠ 原 note 只在 mini 的条目里写了一句「MBP 与 studio 上同款服务并存」**却没登记这两个实例** ⇒ 登记覆盖率此前远低于实物。",
+      "external_registration": {
+        "registry": "omostation",
+        "registered_as": null,
+        "relation": "not_checked",
+        "resolution": "本波（§5.41）只读实测了**本机监听事实**；omostation 的 port-registry.yaml 随 ~/Workspace 落后 126 commit 未同步 ⇒ **未核** ⇒ 不猜",
+        "action": "仅登记；待 W0-5 整仓同步窗口后与 omostation 注册表对账"
+      }
+    },
+    {
+      "port": 4000,
+      "asset_id": "mbp",
+      "service": "aetherforge-gateway",
+      "domain": "home",
+      "transport": "http",
+      "bind": "127.0.0.1 + tailnet",
+      "status": "active",
+      "note": "MBP 上的 aetherforge OpenAI 兼容网关（2026-10-23 实测 127.0.0.1 与 100.68.80.44 均在听）。⚠ 原登记只有 mini 那一条 ⇒ 「双网关共用一把 key」讨论的那**两台**里，MBP 这一台没登记。",
+      "external_registration": {
+        "registry": "omostation",
+        "registered_as": null,
+        "relation": "not_checked",
+        "resolution": "本波（§5.41）只读实测了**本机监听事实**；omostation 的 port-registry.yaml 随 ~/Workspace 落后 126 commit 未同步 ⇒ **未核** ⇒ 不猜",
+        "action": "仅登记；待 W0-5 整仓同步窗口后与 omostation 注册表对账"
+      }
+    },
+    {
+      "port": 8000,
+      "asset_id": "mbp",
+      "service": "omlx",
+      "domain": "home",
+      "transport": "http",
+      "bind": "127.0.0.1",
+      "status": "active",
+      "note": "MBP 本机 omlx（OpenAI 兼容）。2026-10-23 实测 127.0.0.1:8000 监听。studio 侧 backend_port 亦为 8000（config/studio.json）。⚠ **omlx 在 mini / mbp / studio 三台各有一份实例**（三条都登记了）。",
+      "external_registration": {
+        "registry": "omostation",
+        "registered_as": "AETHERFORGE_WEB_HELM_PORT / aetherforge-web-helm",
+        "relation": "same_port_different_service_same_host",
+        "resolution": "omostation 登记 8000 为 aetherforge web helm；MBP 本机实测 8000 监听者是 omlx。按服务名与主机分别消歧。",
+        "action": "仅登记。"
+      }
+    },
     {
       "port": 8088,
       "asset_id": "mbp",
@@ -33,20 +101,71 @@
       }
     },
     {
-      "port": 8006,
-      "asset_id": "um870",
-      "service": "pve-web-ui",
-      "domain": "work_lab",
-      "transport": "https",
-      "bind": "192.168.77.10",
+      "port": 9290,
+      "asset_id": "mbp",
+      "service": "llm-gateway",
+      "domain": "home",
+      "transport": "http",
+      "bind": "127.0.0.1 + tailnet",
       "status": "active",
-      "note": "Proxmox 管理面。cluster.fw 对 VM 源 DROP（实测 VM→8006=000，MBP→8006=200）；家内经 Tailscale SSH 隧道访问。",
+      "note": "MBP 上的 LLM 网关（2026-10-23 实测 127.0.0.1 与 100.68.80.44 均在听）。同上：原登记只有 mini 一条。",
+      "external_registration": {
+        "registry": "omostation",
+        "registered_as": null,
+        "relation": "not_checked",
+        "resolution": "本波（§5.41）只读实测了**本机监听事实**；omostation 的 port-registry.yaml 随 ~/Workspace 落后 126 commit 未同步 ⇒ **未核** ⇒ 不猜",
+        "action": "仅登记；待 W0-5 整仓同步窗口后与 omostation 注册表对账"
+      }
+    },
+    {
+      "port": 11434,
+      "asset_id": "mbp",
+      "service": "ollama",
+      "domain": "home",
+      "transport": "http",
+      "bind": "127.0.0.1",
+      "status": "active",
+      "note": "MBP 本机 ollama（2026-10-23 实测 127.0.0.1:11434 监听）。⚠ 原 note 说「MBP 上另有 ollama 同端口同角色」**但没登记这条**。",
+      "external_registration": {
+        "registry": "omostation",
+        "registered_as": null,
+        "relation": "not_checked",
+        "resolution": "本波（§5.41）只读实测了**本机监听事实**；omostation 的 port-registry.yaml 随 ~/Workspace 落后 126 commit 未同步 ⇒ **未核** ⇒ 不猜",
+        "action": "仅登记；待 W0-5 整仓同步窗口后与 omostation 注册表对账"
+      }
+    },
+    {
+      "port": 39855,
+      "asset_id": "mbp",
+      "service": "lmlink-co",
+      "domain": "home",
+      "transport": "http",
+      "bind": "*",
+      "status": "active",
+      "note": "⚠ **LM Studio Link 跨机命中机制本体**（2026-10-23 实测 *:39855 监听）。**没有它，mini 与 studio 上的 `lms` 命令不会命中 MBP 的 LM Studio** ⇒ 在 mini 上执行 `lms unload` **卸掉的是 MBP 上的模型**（MBP 是 omo Broker 宿主）。原登记**完全没有这一条** ⇒ 这就是 §5.41 串机事件的机理。",
+      "external_registration": {
+        "registry": "omostation",
+        "registered_as": null,
+        "relation": "not_checked",
+        "resolution": "本波（§5.41）只读实测了**本机监听事实**；omostation 的 port-registry.yaml 随 ~/Workspace 落后 126 commit 未同步 ⇒ **未核** ⇒ 不猜",
+        "action": "仅登记；待 W0-5 整仓同步窗口后与 omostation 注册表对账"
+      }
+    },
+    {
+      "port": 1234,
+      "asset_id": "mini",
+      "service": "lm-studio",
+      "domain": "home",
+      "transport": "http",
+      "bind": "*",
+      "status": "active",
+      "note": "LM Studio API。**2026-10-23 实测 bind 是 `*`（不是 127.0.0.1）**；MBP 上实测绑 127.0.0.1（仅本机）。⚠ 原 note 写「mini / studio 侧盘点记录为 *」—— **studio 上根本没有 LM Studio 在听**（实测无 1234）⇒ 该 note 已订正。",
       "external_registration": {
         "registry": "omostation",
         "registered_as": null,
         "relation": "not_registered",
-        "resolution": "omostation 注册表未登记 8006；单位实验网端口不纳入其域内声明。",
-        "action": "无需改 omostation；如需跨线查得，由本表承接。"
+        "resolution": "家庭域端口，未在 omostation 注册表登记。",
+        "action": "仅登记。"
       }
     },
     {
@@ -67,74 +186,6 @@
       }
     },
     {
-      "port": 1234,
-      "asset_id": "mini",
-      "service": "lm-studio",
-      "domain": "home",
-      "transport": "http",
-      "bind": "127.0.0.1",
-      "status": "active",
-      "note": "LM Studio API。MBP 上实测绑 127.0.0.1（仅本机）；mini / studio 侧盘点记录为 *。",
-      "external_registration": {
-        "registry": "omostation",
-        "registered_as": null,
-        "relation": "not_registered",
-        "resolution": "家庭域端口，未在 omostation 注册表登记。",
-        "action": "仅登记。"
-      }
-    },
-    {
-      "port": 5000,
-      "asset_id": "nas",
-      "service": "nas-admin-api",
-      "domain": "home",
-      "transport": "http",
-      "bind": "*",
-      "status": "active",
-      "note": "小米 NAS 管理/API，无 SSH。注意 MBP 本机 5000 由 macOS ControlCenter 占用，与 NAS 非同一主机。",
-      "external_registration": {
-        "registry": "omostation",
-        "registered_as": null,
-        "relation": "not_registered",
-        "resolution": "家庭域端口，未在 omostation 注册表登记。",
-        "action": "仅登记。"
-      }
-    },
-    {
-      "port": 8000,
-      "asset_id": "mbp",
-      "service": "omlx",
-      "domain": "home",
-      "transport": "http",
-      "bind": "127.0.0.1",
-      "status": "active",
-      "note": "MBP 本机 omlx（OpenAI 兼容）。studio 侧 backend_port 声明亦为 8000（config/studio.json，2026-10-21 起）。",
-      "external_registration": {
-        "registry": "omostation",
-        "registered_as": "AETHERFORGE_WEB_HELM_PORT / aetherforge-web-helm",
-        "relation": "same_port_different_service_same_host",
-        "resolution": "omostation 登记 8000 为 aetherforge web helm；MBP 本机实测 8000 监听者是 omlx。按服务名与主机分别消歧。",
-        "action": "仅登记。"
-      }
-    },
-    {
-      "port": 18080,
-      "asset_id": "studio",
-      "service": "omlx-cli",
-      "domain": "home",
-      "transport": "http",
-      "bind": "127.0.0.1",
-      "status": "active",
-      "note": "studio 上 oMLX 0.6.4 原生 CLI 监听口。历史文档曾与 8000 口径并存，见 docs/STORAGE_LAYOUT.md 与 .omo/STATE.md。",
-      "external_registration": {
-        "registry": "omostation",
-        "registered_as": null,
-        "relation": "not_registered",
-        "resolution": "未登记。",
-        "action": "仅登记；口径以 config/studio.json 为准。"
-      }
-    },
-    {
       "port": 4000,
       "asset_id": "mini",
       "service": "aetherforge-gateway",
@@ -148,6 +199,40 @@
         "registered_as": null,
         "relation": "not_registered",
         "resolution": "未登记。",
+        "action": "仅登记。"
+      }
+    },
+    {
+      "port": 8000,
+      "asset_id": "mini",
+      "service": "omlx",
+      "domain": "home",
+      "transport": "http",
+      "bind": "127.0.0.1",
+      "status": "active",
+      "note": "mini 本机 omlx-server（2026-10-23 实测 python3.1 监听 127.0.0.1:8000）。⚠ **同一服务在三台机器上各有一份实例**（mini / mbp / studio）⇒ 「端点层可连率 100%」的**隐藏代价是三份常驻内存**（实测约 8.7 GB + 10 GB + 19 GB）。",
+      "external_registration": {
+        "registry": "omostation",
+        "registered_as": null,
+        "relation": "not_checked",
+        "resolution": "本波（§5.41）只读实测了**本机监听事实**；omostation 的 port-registry.yaml 随 ~/Workspace 落后 126 commit 未同步 ⇒ **未核** ⇒ 不猜",
+        "action": "仅登记；待 W0-5 整仓同步窗口后与 omostation 注册表对账"
+      }
+    },
+    {
+      "port": 9222,
+      "asset_id": "mini",
+      "service": "chrome-remote-debugging",
+      "domain": "home",
+      "transport": "http",
+      "bind": "*",
+      "status": "active",
+      "note": "Chrome 远程调试口。",
+      "external_registration": {
+        "registry": "omostation",
+        "registered_as": "kairon / omo / cockpit（conflicts_resolved 已列）",
+        "relation": "same_port_different_service",
+        "resolution": "按主机与服务名消歧。",
         "action": "仅登记。"
       }
     },
@@ -186,6 +271,24 @@
       }
     },
     {
+      "port": 18080,
+      "asset_id": "mini",
+      "service": "omlx-tunnel",
+      "domain": "home",
+      "transport": "http",
+      "bind": "127.0.0.1 + [::1]",
+      "status": "active",
+      "note": "⚠ **转发端口，不是服务端口**：2026-10-23 实测 `ssh -o BatchMode=yes -fN -L 18080:127.0.0.1:8000 studio`（PID 79232）⇒ **监听归属 mini、服务归属 studio**（studio 的 omlx-server）。⇒ 「端口在哪台机上」≠「服务在哪台机上」——**这是 §5.41 新增的第三种归属**。",
+      "forward_to": "studio:8000",
+      "external_registration": {
+        "registry": "omostation",
+        "registered_as": null,
+        "relation": "not_checked",
+        "resolution": "本波（§5.41）只读实测了**本机监听事实**；omostation 的 port-registry.yaml 随 ~/Workspace 落后 126 commit 未同步 ⇒ **未核** ⇒ 不猜",
+        "action": "仅登记；待 W0-5 整仓同步窗口后与 omostation 注册表对账"
+      }
+    },
+    {
       "port": 18700,
       "asset_id": "mini",
       "service": "omlx-embed",
@@ -203,20 +306,72 @@
       }
     },
     {
-      "port": 9222,
-      "asset_id": "mini",
-      "service": "chrome-remote-debugging",
+      "port": 5000,
+      "asset_id": "nas",
+      "service": "nas-admin-api",
       "domain": "home",
       "transport": "http",
       "bind": "*",
       "status": "active",
-      "note": "Chrome 远程调试口。",
+      "note": "小米 NAS 管理/API，无 SSH。注意 MBP 本机 5000 由 macOS ControlCenter 占用，与 NAS 非同一主机。",
       "external_registration": {
         "registry": "omostation",
-        "registered_as": "kairon / omo / cockpit（conflicts_resolved 已列）",
-        "relation": "same_port_different_service",
-        "resolution": "按主机与服务名消歧。",
+        "registered_as": null,
+        "relation": "not_registered",
+        "resolution": "家庭域端口，未在 omostation 注册表登记。",
         "action": "仅登记。"
+      }
+    },
+    {
+      "port": 3425,
+      "asset_id": "studio",
+      "service": "magpie",
+      "domain": "home",
+      "transport": "http",
+      "bind": "*",
+      "status": "active",
+      "note": "studio 上同款 magpie 服务（2026-10-23 实测 *:3425 监听）。同上：原 note 承认存在、未登记。",
+      "external_registration": {
+        "registry": "omostation",
+        "registered_as": null,
+        "relation": "not_checked",
+        "resolution": "本波（§5.41）只读实测了**本机监听事实**；omostation 的 port-registry.yaml 随 ~/Workspace 落后 126 commit 未同步 ⇒ **未核** ⇒ 不猜",
+        "action": "仅登记；待 W0-5 整仓同步窗口后与 omostation 注册表对账"
+      }
+    },
+    {
+      "port": 8000,
+      "asset_id": "studio",
+      "service": "omlx",
+      "domain": "home",
+      "transport": "http",
+      "bind": "127.0.0.1",
+      "status": "active",
+      "note": "studio 本机 omlx-server（oMLX 0.6.4）监听口，2026-10-23 实测（lsof：python3.1 监听 127.0.0.1:8000）。⚠ **原登记写的是「studio 的 omlx-cli 原生 CLI 监听口 18080」—— 实测 studio 上 18080 无监听**；18080 实际在 **mini** 上、且是**转发端口**（见 mini 的 omlx-tunnel 条目）。与 config/studio.json 的 backend_port=8000 一致。",
+      "forward_to": null,
+      "external_registration": {
+        "registry": "omostation",
+        "registered_as": null,
+        "relation": "not_checked",
+        "resolution": "本波（§5.41）只读实测了**本机监听事实**；omostation 的 port-registry.yaml 随 ~/Workspace 落后 126 commit 未同步 ⇒ **未核** ⇒ 不猜",
+        "action": "仅登记；待 W0-5 整仓同步窗口后与 omostation 注册表对账"
+      }
+    },
+    {
+      "port": 8006,
+      "asset_id": "um870",
+      "service": "pve-web-ui",
+      "domain": "work_lab",
+      "transport": "https",
+      "bind": "192.168.77.10",
+      "status": "active",
+      "note": "Proxmox 管理面。cluster.fw 对 VM 源 DROP（实测 VM→8006=000，MBP→8006=200）；家内经 Tailscale SSH 隧道访问。",
+      "external_registration": {
+        "registry": "omostation",
+        "registered_as": null,
+        "relation": "not_registered",
+        "resolution": "omostation 注册表未登记 8006；单位实验网端口不纳入其域内声明。",
+        "action": "无需改 omostation；如需跨线查得，由本表承接。"
       }
     }
   ],
@@ -226,5 +381,7 @@
     "3425 magpie（家庭）",
     "5000 NAS 管理 API（家庭）",
     "8088 preseed-http（家庭/单位混合，MBP）"
-  ]
+  ],
+  "ownership_note": "⚠ **「监听归属」≠「服务归属」**：转发端口（如 mini:18080 → studio:8000）在 A 机上监听、服务却在 B 机上 ⇒ 跨机转发条目用 `forward_to` 字段标明。",
+  "not_checked_note": "本波**未核** omostation 的 port-registry.yaml（随 ~/Workspace 落后 126 commit 未同步）⇒ 新增条目的 `external_registration.relation` 一律标 `not_checked`，**不猜**。"
 }

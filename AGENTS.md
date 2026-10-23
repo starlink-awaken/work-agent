@@ -262,10 +262,13 @@
   - ⚠ **逐机连线只能走物理身份**：`config/assets.json` **禁止**存 IPv4（`fleet_observe.registry_errors`）⇒ 「按 IP 连线」与「同 IP 不同 hostname」**结构上不可达** ⇒ 那两条判据**已删**（不是新增门禁，是把不可达的口径换成可达的）⇒ 连线强度档位：`POOL_LEVEL_ONLY` → **`PER_MACHINE`**
   - **登记**（可机检）：合同测试 **125 项** · 退出码 2 / 7 / 8 / 9
 - 模型/网关层只读探针（**不写文件、不改配置、输出里只有 key 指纹没有明文**）：
-  - `python3 scripts/model_gateway_probe.py` —— §4.1 模型角度的**第一个读数**：双网关清单（进程/端口/launchd/guard）、**key 指纹对账**、路由表（`~/.config/omlxc/config.toml` 的模型/落点/后端 ＋ **多落点模型**）、各推理端点的模型清单、**逐条落点存在性核对**
+  - `python3 scripts/model_gateway_probe.py` —— §4.1 模型角度的**第一个读数**：双网关清单（进程/端口/launchd/guard）、**key 指纹对账**、路由表（`~/.config/omlxc/config.toml` 的模型/落点/后端 ＋ **多落点模型**）、各推理端点的模型清单、**逐条落点存在性核对**、**端口归属（§5.41）**
+  - ⚠ **端口归属＝第三层**（§5.41）：**监听归属 ≠ 服务归属**。`config/ports.json` 的每条声明经 `config/machine-anchors.json` 归到**哪台机器**；`forward_to` 标**跨机转发**（实测 `mini:18080` 是 `ssh -L 18080:127.0.0.1:8000 studio` ⇒ **监听在 mini、服务在 studio**）。⚠ **回环绑定（`127.0.0.1`）不指向任何一台机器 ⇒ 只能判「不可核」，判矛盾就是假红**；机器未锚定（`nas`）⇒ 不可判
+  - ⚠ **同一服务多机各一份 = 多份常驻内存**：实测 `omlx` 在 mini/mbp/studio 各一份（约 8.7/10/19 GB ≈ 38 GB）⇒ 「端点层可连率 100%」**不含「内存记在谁头上」**
   - **key 只出指纹**（sha256 前 16 位 ＋ 长度），**绝不输出明文**；判据取**运行进程 env**，**不取 Keychain** —— Keychain 锁着时读不到（实测 MBP 就是这样），只看它会得出「MBP 没有 key」的**错误结论**
   - ⚠ **三处「读不到 ≠ 没有」分开**：Keychain `UNREADABLE` ≠ 没有 key；没测对机 ⇒ `UNDECIDED`（**不是**「各有一把」）；路由表读不到 ⇒ **不是**「0 个模型」
   - ⚠ **端点必须归位测**：`127.0.0.1` 的端点只在**它所属的宿主**上测；在 mini 上测 `127.0.0.1` 量的是 mini 自己
+  - ⚠⚠ **`lms` 是跨机命中的（安全事实，§5.41 实测）**：mini 与 Studio 上的 `lms` 命中的是 **MBP 的 LM Studio**（经 `lmlink-co` `*:39855`）⇒ **在 mini 上执行 `lms unload` 卸掉的是 MBP 上的模型** —— 而 **MBP 正是 omo Broker 宿主**（`omo.resident.service_runner --daemon` PID 69648）⇒ **别为了「腾本地内存」在 mini 上 unload**
   - ⚠ **落点存在性核对**（§5.19）：**「端点活着」≠「它供得上路由表要的模型」**。逐条拿落点的 `backend_model_id`（**后端认的名字**，不是路由层的 `model_id` —— 两个名字空间）去它**自己声明的端点**上对。实测 33 条落点：**当前可服务 19（57.6%）／装了没加载 10／模型压根没有 4**
   - ⚠ **「端点没有」≠「没装」**：`/v1/models` 在 LM Studio 上只列**已加载**的 ⇒ 还要读一份**库存清单**（`/api/v1/models` 列**已下载**的）。库存里有 ⇒ **装了没加载**（JIT 能救 ⇒ **缺口，不判红**）；库存里也没有 ⇒ **模型压根没有**（**矛盾，判红**）。没有库存接口的后端（Ollama）⇒ served 清单就是全部
   - ⚠ **库存相似度有门槛**：`embedding` 是 `embeddinggemma-2:latest` 的**子串** —— 不设门槛就会把一个**真没有**的模型误判成「已下载未加载」
@@ -273,7 +276,7 @@
   - `--mode offline`（默认，**CI 跑这个**：runner 上既没有网关进程也没有 omlxc 路由表）／`--mode fleet` 加测端点／`--peer mbp` 加测对机
   - `--fail-on-config-drift` 退出码 2（**声明与实测自相矛盾**）／`--fail-on-shared-key` 退出码 3（**共用同一把 key**，安全项）／`--fail-on-route-ambiguity` 退出码 4。**落点漂移只报告、不拦**（§4.9「不再加门禁」）
   - **矛盾判红、缺口不判红**：「共用 key」是**安全项**（单独判定），**不是**声明漂移
-  - **登记**（可机检）：合同测试 **98 项** · 退出码 2 / 3 / 4
+  - **登记**（可机检）：合同测试 **112 项** · 变异 **11/11 全被抓住** · 退出码 2 / 3 / 4
 - 算力层只读探针（**不写文件、只测已授权资产、不碰未授权**）：
   - `python3 scripts/compute_capability_probe.py` —— §4.4 算力角度的**第一个读数**：**五处**声明处对账（work-agent `config/assets.json` ＋ omostation `nodes.yaml`/`engines.yaml` ＋ local-ops `services.yaml` ＋ omlxc `config.toml` ＋ `ops_config.json` 的 bot 池）＋ **声明健康** ＋ **「能不能用」**
   - ⚠ **登记 ≠ 采集授权**（不变量 ①）：只测「域在 `in_scope_domains` 内 **且** `collection_policy == authorized_read_only`」的资产；其余**明确标「不测」**，一个都不碰。探针**自查**，万一碰了未授权的**退出码 3**（安全门禁）
