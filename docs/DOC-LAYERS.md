@@ -110,7 +110,7 @@ shasum -a 256 -c SHA256SUMS.txt
 |---|---|---|---|
 | 资产注册表 | `config/assets.json` | 23 项资产 + 覆盖边界声明 | ✅ 已生效（2026-10-21 补 `coverage` 段；**2026-10-23 订正 `intel-mini-01..05` 的域与逐机身份**） |
 | **机器锚点表** | `config/machine-anchors.json` | 跨线机器**身份**：`asset_id` ⇄ `fleet_name` ⇄ `hostname` ⇄ 物理身份（machine-id / IOPlatformUUID）⇄ 端点 | ✅ 已生效（2026-10-23，11 条锚点，**全部实测**） |
-| 跨线端口索引 | `config/ports.json` | fleet 资产端口 + 同名异服消歧 | ✅ 已生效（2026-10-21 新建） |
+| 跨线端口索引 | `config/ports.json` | fleet 资产端口 + 同名异服消歧 + **三层归属**（监听 / 服务 / 机器） | ✅ 已生效（2026-10-21 新建；**2026-10-23 按三台 Mac 实测订正并补登记：12 → 21 条**，新增 `forward_to` 标跨机转发） |
 | omostation 端口注册表 | `~/Workspace/protocols/port-registry.yaml` | eCOS 体系自身端口 | ⚠️ 只读引用（`reference-only`）；实验室与家庭端口**不写进**其域内声明 |
 | 健康/巡检契约 | `scripts/um870_monitor.sh`、`scripts/ops_engine/`、`ops/studio/health.py`、`scripts/fleet_observe.py` | `/health`、`/metrics`、只读采集 | ✅ 各自可用，未接入统一看板 |
 

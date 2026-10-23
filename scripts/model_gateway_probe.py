@@ -400,15 +400,145 @@ def load_port_registry(root, ports_rel=PORTS_CONFIG):
         return {'error': '解析 %s 失败: %s' % (ports_rel, exc), 'ports': [],
                 'source': ports_rel}
     out = []
+    every = []
     for p in data.get('ports') or []:
         if not isinstance(p, dict):
             continue
+        # ⚠ §5.41：**别再丢字段** —— 原来只留 port/note/host，
+        #   把 `asset_id`（这台端口归谁）与 `bind`（绑在哪）都扔了 ⇒
+        #   探针**结构上无法回答「这个端点跑在哪台机器上」**。
+        row = {'port': p.get('port'), 'note': (p.get('note') or '')[:80],
+               'host': p.get('host'),
+               'asset_id': p.get('asset_id'), 'bind': p.get('bind'),
+               'service': p.get('service'), 'domain': p.get('domain'),
+               'forward_to': p.get('forward_to')}
+        every.append(row)
         note = (p.get('note') or '') + ' ' + (p.get('service') or '') \
             + ' ' + (p.get('name') or '')
         if any(k in note for k in ('aetherforge', '网关', 'LLM', 'omlx', 'ollama')):
-            out.append({'port': p.get('port'), 'note': (p.get('note') or '')[:80],
-                        'host': p.get('host')})
-    return {'error': None, 'ports': out, 'source': ports_rel}
+            out.append(row)
+    return {'error': None, 'ports': out, 'all_ports': every,
+            'source': ports_rel, 'total_ports': len(every)}
+
+
+# ── 端口归属（§5.41）：监听归属 / 服务归属 / 锚点表归属 ──────────────
+
+ANCHOR_CONFIG = 'config/machine-anchors.json'
+_IP_RE = re.compile(r'^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$')
+
+
+def load_anchor_index(root, rel=ANCHOR_CONFIG):
+    """读**机器锚点表**（§5.40）—— 端口声明的「归属机器」只能靠它。
+
+    ⚠ 读不到 ⇒ **不可判**（返回空索引），不是「没有机器」。
+    """
+    text = _read(os.path.join(root, rel))
+    if text is None:
+        return {'error': '读不到 %s' % rel, 'by_asset': {}, 'source': rel,
+                'state': 'UNREADABLE'}
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        return {'error': '解析 %s 失败: %s' % (rel, exc), 'by_asset': {},
+                'source': rel, 'state': 'READ_ERROR'}
+    by_asset = {}
+    for a in data.get('anchors') or []:
+        if not isinstance(a, dict):
+            continue
+        asset_id = a.get('asset_id')
+        if not asset_id:
+            continue
+        eps = a.get('endpoints') or {}
+        by_asset[asset_id] = {
+            'anchor_id': a.get('anchor_id'), 'asset_id': asset_id,
+            'hostname': a.get('hostname'), 'domain': a.get('domain'),
+            'primary': eps.get('primary'),
+            'endpoints': [e for e in ([eps.get('primary')] + list(eps.get('others') or []))
+                          if e],
+        }
+    return {'error': None, 'by_asset': by_asset, 'source': rel,
+            'state': 'READ', 'count': len(by_asset)}
+
+
+def attribute_ports(ports, anchor_index):
+    """端口声明 → **归属机器**（§5.41）。
+
+    **三层归属，别混**：
+      * **监听归属** ＝ 这个端口在哪台机器上 bind
+      * **服务归属** ＝ 真正提供服务的是哪台（**转发端口两者不同**）
+      * **锚点表归属** ＝ 这台机器在系统里是谁
+
+    **判据边界**：**矛盾判红、缺口只报告**（读不到 ≠ 不存在）。
+    """
+    rows = []
+    drift = []
+    gaps = []
+    fanout = {}
+    seen = {}
+    for p in ports or []:
+        asset_id = p.get('asset_id')
+        service = p.get('service')
+        port = p.get('port')
+        machine = (anchor_index or {}).get(asset_id)
+        row = {'asset_id': asset_id, 'service': service, 'port': port,
+               'bind': p.get('bind'), 'verdict': 'CONSISTENT', 'problems': []}
+        if machine is None:
+            row['verdict'] = 'UNVERIFIABLE'
+            row['problems'].append('asset_unknown')
+            gaps.append({'kind': 'port_asset_unknown',
+                         'detail': '%s:%s 的 asset_id=%s 不在机器锚点表里 ⇒ 归属**不可判**'
+                                   % (asset_id, port, asset_id)})
+        else:
+            row['machine'] = machine.get('anchor_id')
+            row['hostname'] = machine.get('hostname')
+            bind = p.get('bind') or ''
+            if _IP_RE.match(bind):
+                if bind in ('127.0.0.1', '::1'):
+                    # ⚠ **回环绑定不指向任何一台具体机器** ⇒ 只能判「不可核」，
+                    #    **判矛盾就是假红**（§5.41 自身抓到的错判）。
+                    row['problems'].append('bind_loopback')
+                    gaps.append({'kind': 'port_bind_loopback',
+                                 'detail': '%s:%s 绑在回环 %s ⇒ 监听归属只能靠登记本身，'
+                                           '**不可核**' % (asset_id, port, bind)})
+                elif bind not in machine.get('endpoints') or []:
+                    row['verdict'] = 'CONFLICT'
+                    row['problems'].append('bind_machine_conflict')
+                    drift.append({
+                        'kind': 'port_bind_machine_conflict',
+                        'detail': '%s:%s 登记为 %s 的端口，bind=%s 却不在该机的端点集合 %s 里'
+                                  % (asset_id, port, asset_id, bind,
+                                     machine.get('endpoints'))})
+            forward = p.get('forward_to')
+            if forward:
+                target = str(forward).split(':')[0]
+                if target not in (anchor_index or {}):
+                    row['problems'].append('forward_target_unknown')
+                    gaps.append({'kind': 'port_forward_target_unknown',
+                                 'detail': '%s:%s 转发到 %s，目标机器不在锚点表里 ⇒ 服务归属**不可判**'
+                                           % (asset_id, port, forward)})
+                else:
+                    row['forward_to'] = forward
+                    row['service_machine'] = anchor_index[target].get('anchor_id')
+                    if row['verdict'] == 'CONSISTENT':
+                        row['verdict'] = 'FORWARDED'
+        key = (asset_id, port)
+        if key in seen and seen[key] != service:
+            drift.append({'kind': 'port_declared_twice',
+                          'detail': '%s:%s 同时登记为 %s 与 %s'
+                                    % (asset_id, port, seen[key], service)})
+        seen.setdefault(key, service)
+        fanout.setdefault(service, []).append(asset_id)
+        rows.append(row)
+    instances = {svc: sorted(set(assets)) for svc, assets in fanout.items()}
+    multi = {svc: assets for svc, assets in instances.items() if len(assets) > 1}
+    return {'rows': rows, 'drift': drift, 'gaps': gaps,
+            'total': len(rows),
+            'attributed': sum(1 for r in rows if r.get('machine')),
+            'unverifiable': sum(1 for r in rows if r['verdict'] == 'UNVERIFIABLE'),
+            'forwarded': sum(1 for r in rows if r.get('forward_to')),
+            'service_instances': instances,
+            'multi_instance_services': multi,
+            'multi_instance_count': len(multi)}
 
 
 # ── 采集（同一份脚本，本机与对机） ──────────────────────────────────
@@ -972,6 +1102,12 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
 
     drift = config_drift(local_data, peer_data, registry)
 
+    # 端口归属（§5.41）—— **离线可判**（锚点表 + 端口登记都在本仓）
+    anchors = load_anchor_index(root)
+    attribution = attribute_ports(registry.get('all_ports') or [],
+                                   anchors.get('by_asset') or {})
+    drift.extend(attribution['drift'])
+
     out = {
         'generated_at': _now(),
         'root': root,
@@ -998,7 +1134,14 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
             'shared_model_names': ambiguity['shared_model_names'],
             'distinct_model_names': ambiguity['distinct_model_names'],
             'registry_ports': len(registry.get('ports') or []),
+            'registry_ports_total': len(registry.get('all_ports') or []),
             'config_drift': len(drift),
+            'anchor_state': anchors.get('state'),
+            'anchor_machines': anchors.get('count'),
+            'ports_attributed': attribution.get('attributed'),
+            'ports_unverifiable': attribution.get('unverifiable'),
+            'ports_forwarded': attribution.get('forwarded'),
+            'service_multi_instance': attribution.get('multi_instance_count'),
             'placement_verdict': placements.get('verdict'),
             'placement_total': placements.get('total'),
             'placement_exact': placements.get('exact'),
@@ -1015,6 +1158,11 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
         'endpoint_ambiguity': ambiguity,
         'placement_verification': placements,
         'config_drift': drift,
+        'port_attribution': attribution,
+        'anchor_index': {'state': anchors.get('state'),
+                         'count': anchors.get('count'),
+                         'source': anchors.get('source'),
+                         'error': anchors.get('error')},
     }
     out['summary']['route_ambiguous'] = bool(route.get('multi_placement_count'))
     return out
@@ -1068,6 +1216,20 @@ def render(data):
             for m, bs in sorted((route.get('multi_placement_models') or {}).items())[:6]:
                 lines.append(f"      · {m} → {bs}")
     amb = data['endpoint_ambiguity']
+    pa = data.get('port_attribution') or {}
+    lines.append(f"  端口归属（§5.41 · {data['registry'].get('total_ports')} 条登记）: "
+                 f"已归一 **{s.get('ports_attributed')}** · "
+                 f"不可判 **{s.get('ports_unverifiable')}** · "
+                 f"跨机转发 **{s.get('ports_forwarded')}** · "
+                 f"**同一服务多机各一份 {s.get('service_multi_instance')} 个**")
+    for svc, assets in sorted((pa.get('multi_instance_services') or {}).items()):
+        lines.append(f"    · 服务 `{svc}` 在 **{len(assets)} 台**机器上各有实例：{assets}")
+    for r in pa.get('rows') or []:
+        if r.get('verdict') == 'FORWARDED':
+            lines.append(f"    · {r['asset_id']}:{r['port']} 监听在 {r['asset_id']}"
+                         f" ⇒ **服务在 {r.get('service_machine')}**（转发端口）")
+    for d in (pa.get('drift') or []):
+        lines.append(f"    ⚠ {d['kind']}: {d['detail']}")
     if data['mode'] == 'fleet':
         lines.append(f"  端点实测: 读到 {amb['endpoints_read']} 个端点，"
                      f"不同模型名 {amb['distinct_model_names']} 个，"

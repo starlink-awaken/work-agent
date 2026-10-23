@@ -1439,3 +1439,70 @@ MBP 归属的行不得声称 mini 上存在｜契约表无重复路径。
 未开 bet；未改 `~/Workspace`；未动 `~/Documents`；未改 PVE 防火墙 / MBP NAT / WISP；
 未派任何工单、未改 `daily_jobs.sh`；**未开 `y7000p` / `nas` 的采集授权**（等 #23 剩下的一半拍板）；
 未动 local-ops 仓与 home-agent 仓；未写 `cards.db`。
+
+
+---
+
+## 2026-10-23 · §5.41 端口归属与内存账：三层归属 ＋ W0-7 的裁决
+
+### 一、性质
+
+**只读实测 + 一份端口登记的实测对齐 + 一个既有探针的扩展**；
+**未卸载任何模型、未改路由表、未动 `.omo/STATE.md`、未新增退出码**。
+
+### 二、起因：W0-7 为什么从「不可判」变成了「已查实」
+
+§5.35 判 W0-7「不可判」，是因为**只对了两台机器**。
+本波把**第三台（Studio）**算进去之后，`.omo/STATE.md` 的运行事实**逐条对上了**：
+
+| 记录里的数 | 实测在哪台 | 实测值 |
+|---|---|---|
+| `omlx-server` PID **96432** | **Studio** | 96432（06:21:12 起）✓ |
+| swap **4.6 → 1.0 GB** | **Studio** | 918.75 MB ✓ |
+| LM Studio **PID 1166** 仍在 | **Studio** | 1166（Oct 21 01:51 起）✓ |
+| 空闲约 54 GB | **Studio**（64 GB 机型） | ✓ |
+
+⇒ **记的是 Studio，只是写成了「mini」。**
+
+### 三、三个发现
+
+1. ⚠ **`lms` 是跨机命中的** —— mini 与 Studio 上的 `lms` 命中 **MBP 的 LM Studio**
+   （经 `lmlink-co` `*:39855`；MBP 自己报 `DEVICE=Local`，另两台报 `MacBookPro M5` ＝ MBP 机型）。
+   ⇒ **在 mini 上 `lms unload`，卸掉的是 MBP 的模型** —— 而 **MBP 正是 omo Broker 宿主**
+   （`omo.resident.service_runner --daemon` PID 69648）⇒ **安全事实**，已登记进 `AGENTS.md`。
+2. ⚠ **监听归属 ≠ 服务归属** —— 登记里的「studio 的 omlx-cli 18080」**在 studio 上不存在**；
+   18080 实际在 **mini**，是 `ssh -L 18080:127.0.0.1:8000 studio` 的**转发端口**。
+   ⇒ 登记把**转发端当成了服务端**。
+3. ⚠ **端口登记只覆盖实物的一半** —— 登记 12 条 vs 三台实测 16 个监听实例；
+   note 里早写着「MBP 与 studio 上同款服务并存」「MBP 上另有 ollama」—— **说了却没登记**。
+   而 **omlx 在三台各有一份**（≈ 8.7 / 10 / 19 GB ≈ **38 GB 常驻**）⇒
+   「端点层可连率 100%」的**隐藏代价**是三份内存。
+
+### 四、落点
+
+- `config/ports.json`：**12 → 21 条**（订正 3 处 ＋ 补登记 8 条实测在听的实例 ＋ 新增 `forward_to` 字段）。
+  ⚠ omostation 的 `port-registry.yaml` 本波**未核** ⇒ 新条目一律标 `not_checked`，**不猜**。
+- `scripts/model_gateway_probe.py`：`load_port_registry` **不再丢 `asset_id` / `bind`**
+  （原来只留 `port/note/host`，而 `host` 字段根本不存在 ⇒ 探针**结构上答不了「归谁」**）
+  ＋ 新增 `load_anchor_index`（用 §5.40 的锚点表）＋ `attribute_ports`（**端口归属读数**）。
+- 方案：**§5.41 新段** ＋ §4.1 底片 ＋ §4.1 层级定义 ＋ §5.15 层级表 ＋ §7 度量行 ＋ §11 证据行 ＋ §9 第 2 项（W0-7 裁决）。
+
+### 五、过程中抓到的两处自身错误
+
+1. ⚠ **假红**：第一版把 **回环绑定 `127.0.0.1`** 当成「必须属于某台机器」⇒ 6 条端口全被判矛盾。
+   **回环不指向任何一台机器** ⇒ 只能判「不可核」⇒ 已改成**缺口**（并加了一条测试钉住）。
+2. ⚠ **测试旗标写错**：我先用了 `--fail-on-registry-drift`，而真名是 `--fail-on-config-drift`
+   ⇒ argparse 用法错误返回 **2**，差点被当成「有漂移」。**退出码 2 有两个来源，必须先确认是哪个。**
+
+### 六、门禁（本机复算，非转述）
+
+- `plan_coverage_probe --fail-on-plan-drift` → **exit 0**（七段全 CONSISTENT）
+- `model_gateway_probe --mode offline --fail-on-config-drift` → **exit 0**
+- `unittest`（本探针模块）→ **112 项 OK**（原 98）
+- **变异 11/11 全被抓住**（P01–P11）；⚠ 其中 **1 条等价变异**（P10）已补测试改成有效变异。
+
+### 七、本批次未做（不声称完成）
+
+未卸载任何模型；未改路由表；未改任何机器的运行时；**未动 `.omo/STATE.md`**（另一条会话的运行记录）；
+未动 `~/Workspace`；未动 `~/Documents`；未开 `y7000p`/`nas` 采集授权；
+未核 omostation 的 `port-registry.yaml`（随 `~/Workspace` 落后 126 commit 未同步）。

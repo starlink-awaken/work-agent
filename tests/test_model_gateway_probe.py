@@ -1196,5 +1196,150 @@ backend_model_id = "m3"
 """
 
 
+
+# ── 端口归属（§5.41）：监听归属 / 服务归属 / 锚点表归属 ──────────────
+
+class TestPortAttribution(unittest.TestCase):
+    """**三层归属**的判据：矛盾判红、缺口只报告。
+
+    这组测试守的是 §5.41 新立的四条：
+
+      * **回环绑定不是矛盾**（`127.0.0.1` 不指向任何一台机器 ⇒ 只能判不可核）
+      * **未知机器 ⇒ 不可判**，不是「不属于任何机器」
+      * **转发端口**：监听归属 ≠ 服务归属
+      * **同一服务在多台机器上各有实例** ⇒ 内存账是**多份**
+    """
+
+    INDEX = {
+        'mini': {'anchor_id': 'control-01', 'asset_id': 'mini',
+                 'hostname': 'Mac-mini', 'domain': 'home',
+                 'primary': '100.64.110.118',
+                 'endpoints': ['100.64.110.118', '192.168.31.237']},
+        'studio': {'anchor_id': 'studio-01', 'asset_id': 'studio',
+                   'hostname': 'xiamingacStudio', 'domain': 'home',
+                   'primary': '100.74.244.58',
+                   'endpoints': ['100.74.244.58', '192.168.31.167']},
+    }
+
+    def port(self, **kw):
+        base = {'port': 8000, 'asset_id': 'mini', 'service': 'omlx',
+                'bind': '100.64.110.118', 'domain': 'home'}
+        base.update(kw)
+        return base
+
+    def test_bind_of_another_machine_is_conflict(self):
+        out = PROBE.attribute_ports(
+            [self.port(bind='100.74.244.58')], self.INDEX)
+        kinds = {d['kind'] for d in out['drift']}
+        self.assertIn('port_bind_machine_conflict', kinds)
+
+    def test_loopback_bind_is_gap_not_conflict(self):
+        """⚠ 回环绑定**不指向任何一台机器** ⇒ 判矛盾就是**假红**。"""
+        out = PROBE.attribute_ports([self.port(bind='127.0.0.1')], self.INDEX)
+        self.assertEqual(out['drift'], [])
+        self.assertIn('port_bind_loopback', {g['kind'] for g in out['gaps']})
+
+    def test_unknown_asset_is_unverifiable_not_conflict(self):
+        out = PROBE.attribute_ports(
+            [self.port(asset_id='nas', bind='192.168.31.180')], self.INDEX)
+        self.assertEqual(out['drift'], [])
+        self.assertIn('port_asset_unknown', {g['kind'] for g in out['gaps']})
+        self.assertEqual(out['unverifiable'], 1)
+
+    def test_forwarded_port_reports_service_machine(self):
+        """⚠ **转发端口**：监听在 mini、服务在 studio ⇒ 两个归属不是一回事。"""
+        out = PROBE.attribute_ports(
+            [self.port(port=18080, service='omlx-tunnel', bind='127.0.0.1',
+                       forward_to='studio:8000')], self.INDEX)
+        row = out['rows'][0]
+        self.assertEqual(row['verdict'], 'FORWARDED')
+        self.assertEqual(row['machine'], 'control-01')
+        self.assertEqual(row['service_machine'], 'studio-01')
+        self.assertEqual(out['forwarded'], 1)
+
+    def test_forward_to_unknown_machine_is_gap(self):
+        out = PROBE.attribute_ports(
+            [self.port(port=18080, bind='127.0.0.1',
+                       forward_to='nowhere:8000')], self.INDEX)
+        self.assertEqual(out['drift'], [])
+        self.assertIn('port_forward_target_unknown', {g['kind'] for g in out['gaps']})
+
+    def test_same_machine_port_declared_twice_is_conflict(self):
+        out = PROBE.attribute_ports(
+            [self.port(service='omlx'), self.port(service='other')], self.INDEX)
+        self.assertIn('port_declared_twice', {d['kind'] for d in out['drift']})
+
+    def test_service_multi_instance_is_reported(self):
+        out = PROBE.attribute_ports(
+            [self.port(), self.port(asset_id='studio', bind='100.74.244.58')],
+            self.INDEX)
+        self.assertEqual(out['multi_instance_count'], 1)
+        self.assertEqual(out['multi_instance_services']['omlx'],
+                         ['mini', 'studio'])
+
+    def test_single_instance_service_is_not_multi(self):
+        """⚠ 只有**一台**机器有的服务**不算**「多机各一份」——
+        否则这个读数会把几乎所有服务都算进去，读数就废了。"""
+        out = PROBE.attribute_ports([self.port()], self.INDEX)
+        self.assertEqual(out['multi_instance_count'], 0)
+        self.assertEqual(out['multi_instance_services'], {})
+
+    def test_port_registry_keeps_asset_and_bind(self):
+        """⚠ 原来把 `asset_id` / `bind` 都丢了 ⇒ 结构上答不了「归谁」。"""
+        reg = PROBE.load_port_registry(str(ROOT))
+        by_port = {p['port']: p for p in reg['ports']}
+        self.assertIn(8000, by_port)
+        self.assertTrue(by_port[8000].get('asset_id'))
+        self.assertIsNotNone(by_port[8000].get('bind'))
+        self.assertIn('all_ports', reg)
+
+
+class TestRealPortAttribution(unittest.TestCase):
+    """**本仓自身**的端口登记必须与锚点表对得上。"""
+
+    def test_real_registry_has_no_attribution_drift(self):
+        reg = PROBE.load_port_registry(str(ROOT))
+        idx = PROBE.load_anchor_index(str(ROOT))
+        out = PROBE.attribute_ports(reg.get('all_ports') or [],
+                                    idx.get('by_asset') or {})
+        self.assertEqual([d['detail'] for d in out['drift']], [])
+
+    def test_real_registry_is_readable_and_anchored(self):
+        reg = PROBE.load_port_registry(str(ROOT))
+        idx = PROBE.load_anchor_index(str(ROOT))
+        self.assertEqual(reg['error'], None)
+        self.assertEqual(idx['state'], 'READ')
+        self.assertEqual(idx['count'], 11)
+
+    def test_real_omlx_runs_on_three_machines(self):
+        """⚠ 「端点层可连率 100%」的隐藏代价：**omlx 三台各一份**。"""
+        reg = PROBE.load_port_registry(str(ROOT))
+        idx = PROBE.load_anchor_index(str(ROOT))
+        out = PROBE.attribute_ports(reg.get('all_ports') or [],
+                                    idx.get('by_asset') or {})
+        self.assertEqual(out['multi_instance_services'].get('omlx'),
+                         ['mbp', 'mini', 'studio'])
+
+    def test_real_tunnel_port_is_forwarded_to_studio(self):
+        """⚠ mini:18080 是**转发端口**（`ssh -L 18080:127.0.0.1:8000 studio`）。"""
+        reg = PROBE.load_port_registry(str(ROOT))
+        idx = PROBE.load_anchor_index(str(ROOT))
+        out = PROBE.attribute_ports(reg.get('all_ports') or [],
+                                    idx.get('by_asset') or {})
+        row = next(r for r in out['rows']
+                   if r['asset_id'] == 'mini' and r['port'] == 18080)
+        self.assertEqual(row['verdict'], 'FORWARDED')
+        self.assertEqual(row['service_machine'], 'studio-01')
+
+    def test_real_nas_port_is_unverifiable_not_conflict(self):
+        """⚠ nas 还没锚定（#23 剩下的一半）⇒ 归属**不可判**，不是矛盾。"""
+        reg = PROBE.load_port_registry(str(ROOT))
+        idx = PROBE.load_anchor_index(str(ROOT))
+        out = PROBE.attribute_ports(reg.get('all_ports') or [],
+                                    idx.get('by_asset') or {})
+        row = next(r for r in out['rows'] if r['asset_id'] == 'nas')
+        self.assertEqual(row['verdict'], 'UNVERIFIABLE')
+
+
 if __name__ == '__main__':
     unittest.main()
