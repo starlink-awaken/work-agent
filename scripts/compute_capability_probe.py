@@ -915,6 +915,31 @@ def _should_reexec(has_tomllib=None, sentinel_set=None, interp=None,
     return True
 
 
+def _is_script_entrypoint():
+    """**当前进程是不是「探针脚本自己」**（而不是被 import 进来的）。
+
+    ⚠⚠⚠ **为什么这道闸必须存在**（§5.68 实测踩到）：
+    `_needs_tomllib_reexec` 用的是 `os.execve` ⇒ **它替换整个进程映像**。
+    ⇒ 一旦有人在**进程内**调 `main()`（**合同测试就是**），
+    而当前解释器又**没有 `tomllib`**（MBP 的系统 `python3` 是 3.9）
+    ⇒ ⇒ **调用方的进程被直接换掉**
+    ⇒ **它后面的代码一行都不执行**，**退出码变成探针的退出码**（常常是 0）
+    ⇒ ⇒ **测试套件「跑完了」却一行 summary 都没有**
+    ⇒ **静默零比红更危险** —— 它看起来是绿的。
+
+    ⇒ ⇒ **「重启自己」只允许发生在脚本入口**（那时换进程才是对的）。
+    ⚠ **进程内调用时不做重启** ⇒ 探针退回当前解释器 ⇒
+    **那一层报 `NO_TOMLLIB`（尺子问题）**，而不是**换掉调用方**。
+    """
+    try:
+        argv0 = sys.argv[0] if sys.argv else ''
+        if not argv0:
+            return False
+        return os.path.realpath(argv0) == os.path.realpath(__file__)
+    except Exception:
+        return False
+
+
 def _needs_tomllib_reexec(argv=None):
     """当前解释器**没有 `tomllib`** 时 ⇒ 用一个有的**重跑自己**。
 
@@ -929,7 +954,12 @@ def _needs_tomllib_reexec(argv=None):
     ⚠ **只在真的需要时才重启** ⇒ CI 上（3.13）**一次都不发生**。
     ⚠ **不吞错误**：重启失败 ⇒ 退回当前解释器 ⇒ 仍是**明确的
     `NO_TOMLLIB` 不可判**（而不是把探针整段打挂）。
+    ⚠⚠⚠ **只在脚本入口才重启**（§5.68）—— `os.execve` 会**换掉整个进程**；
+    进程内调用（合同测试）时换掉的是**调用方** ⇒ **调用方后面的代码全不执行**
+    ⇒ **套件静默退出 0、没有 summary** ⇒ **静默零比红更危险**。
     """
+    if not _is_script_entrypoint():
+        return False                      # ⚠⚠⚠ 进程内调用 ⇒ **绝不换掉调用方**
     if not _should_reexec():
         return False
     interp = pick_local_python()

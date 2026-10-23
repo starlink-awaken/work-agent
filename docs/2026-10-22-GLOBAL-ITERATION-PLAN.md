@@ -7645,6 +7645,148 @@ D0′（只改 8 行）改完、重启后，4 个模型**立刻**：
 重复**不会被校验器拦住**（`_unique_ids` 只查 `id`），却会让路由出现两条一模一样的候选
 ⇒ **收益为 0 且埋雷**；改之前先查「这个 `model_id` 在这个后端上是不是已经有落点了」。
 
+### 5.68 路径 E 治本 —— 把「后端级 stale」这个最贵的故障形态拆掉（2026-10-24）
+
+> ⚠⚠⚠ **本波第一次动的是别的仓**：`~/Workspace/projects/omlxc`（`starlink-awaken/omostation-omlxc`）的源码，
+> 以及 MBP 上**已装包**的同名文件。
+> **§5.64 钉死的那个病根（每 47 秒炸一次、炸了 3346 次）终于被治本了** ——
+> **而且「治本」被拆成了四层，只做了三层，第四层是你的决策。**
+
+#### ① 本波动了什么（先说清楚，才好回滚）
+
+| 项 | 内容 |
+|---|---|
+| **源码仓** | `~/Workspace/projects/omlxc` · **独立 worktree** `/Users/xiamingxing/Project/omlcx-compat-20261024`（**不碰主工作区的他人 dirty**）|
+| **分支** | `fix/runtime-compat-20261024`（**已推远端** `dc70cab`，含 3 个 commit）· 另把 `fix/omlx-app-version-bound-0.8`（`1f75cf5`）也推了 |
+| **已装包** | `~/.local/share/uv/tools/omlxc/lib/python3.13/site-packages/omlxc/adapters/lmstudio.py`（备份 `.bak-20261024T063807`）· `.../api/app.py`（备份 `.bak-20261024T064551`）|
+| **配置** | `~/.config/omlxc/config.toml` 补 **9 行 `memory_gb`**（备份 `.bak.20261024-064925`）|
+| **没碰** | `~/Workspace` 主工作区（他人 dirty 一行没动）· `omlcx` 仓的 `main`（落后 14，**没合**）· `~/omlx` · 权重 |
+
+#### ② ⚠⚠⚠ §5.64 钉死的病根，**逐层读到了源码 —— 是三层，不是一层**
+
+**第 1 层：崩溃本身** —— `adapters/lmstudio.py` 的 `discover()` 在 `readiness_probe="state"` 分支
+**无条件**写 `generation_ready = True`；而 `domain/protocols.py` 的 `CapabilitySnapshot` 校验器规定
+「`generation_ready` 必须同时有 reachability + compatibility + **a model**」
+⇒ LM Studio 空闲时库存为空 ⇒ **校验失败 ⇒ `ValueError` 逃逸出探活** ⇒ `_fail_stale` ⇒ **整个后端级 stale**。
+
+**第 2 层：库存取错了「面」** —— 适配器读的是 `GET /v1/models`，那是 LM Studio 的 **OpenAI 兼容面**，
+**只列当前已加载的模型**；空闲时它是**空数组**（实测 MBP：**磁盘上 96 个已下载模型，`/v1/models` 的 `data` 是 `[]`**）
+⇒ 适配器以为「一个模型都没有」。
+而原生面 `GET /api/v1/models` 列的是**全部已下载**模型，**它的 `key` 就是路由表用的那个 id**
+（`google/gemma-4-e2b` · `qwen/qwen3-coder-next` · `minicpm-v-4.6` · … ⇒ **与 12 条落点的 `backend_model_id` 逐字对得上**）。
+
+**第 3 层：加载路径另需一条通道** —— `_run_control` → `_ssh_argv` ⇒ **没有 `ssh_target` + `known_hosts_file`，
+连 `lms load` 都发不出去**；且 **LM Studio 没有 REST 加载端点**
+（`/api/v1/models/load` · `/api/v1/models/{key}/load` · `/api/v1/load` 全 **404**，OpenAPI 文档是空的）
+⇒ ⇒ **JIT 加载只能走 SSH 控制通道**（§5.64 的 C2）。
+
+#### ③ ⇒⇒⇒ **路径 E 的完整形状（四层，本波做了三层）**
+
+| 层 | 在哪 | 是什么 | 状态 |
+|---|---|---|---|
+| **E1** | omlxc 源码 | `generation_ready = model_available`（1 行）⇒ 不再无模型而宣称能生成 | ✅ **已做并已上线** |
+| **E2** | omlxc 源码 | 空库存时用原生面 `/api/v1/models` 兜底（约 20 行）⇒ 「已下载但未加载」不再凭空消失 | ✅ **已做并已上线** |
+| **E3** | `config.toml` | **全部 14 条**缺 `memory_gb` 的落点补上（同一批洞，见 §5.67） | ✅ **已做并已上线**（9 条有实测值；5 条的模型**根本不在那台机上**，留空是诚实的） |
+| **C2** | `config.toml` | 给 MBP 这条后端补 `control_endpoint` + `known_hosts_file` | ⛔ **新开 MBP 自己的 SSH 通道 ⇒ 访问控制红线 ⇒ 要你点头** |
+
+⇒ ⇒ **E1+E2+E3 让这批落点「说实话」（可见、可判、失败可诊断），但没有 C2 它们仍然「加载不了」**
+⇒ ⇒ **C2 才是让它们真能服务的钥匙。**
+
+#### ④ ⚠⚠⚠ 顺带查实：**那个「版本上界」的一行改动，从未跑过测试**
+
+2026-10-23 有人手工改了已装包的 `DEFAULT_MAXIMUM_VERSION`，同时在源码仓开了分支 —— **两处都没跑过测试套件**。
+本波全量跑出来：`tests/unit/test_omlx_app_adapter.py::test_discovery_fails_closed_on_status_or_version_drift[status_response6]` **红**
+—— 拒绝清单里还写着 `0.7.0` 不合法，而**新上界下 `0.7.0` 已合法** ⇒ 必须把夹具对齐到 `0.8.0`。
+
+⇒ ⇒ **一行改动 ＋ 一句注释 ＋ 零测试 ⇒ 它悄悄改了一个契约。**
+⇒ **这比我这次改的两处更值得记**：前两处是「写错了」，这一处是「写对了也没人知道它对不对」。
+
+#### ⑤ 实测（`measured_from 2026-10-24 06:54` · MBP）
+
+| 项 | 改前 | 改后 |
+|---|---|---|
+| **`lm_studio` 探活失败**（每 47 秒一次） | **3346 次**（末次 06:37:49） | **3346 次，delta = 0**（200 秒 / 4 个探活周期内**零新增**）⇒ **停了** |
+| `err.log` 体积 | 55 102 278 B | 55 107 539 B（**只多了我那一条请求的日志**）|
+| **模型级可路由** | 14/28 | **23/28** |
+| **本机落点可路由**（稳态分母） | 6/18 | **15/18** |
+| **全舰队 stale 落点数** | **12**（一个后端整片死） | **0**（**六个后端全部 fresh**）|
+| 新增可路由 | — | `google/gemma-4-26b-a4b-qat` · `minicpm-v-4.6` · `ornith-1.5-35b-a3b-splash` · `qwen3.8-27b-splash` · `qwopus3.8-27b-flash-1m` · `swift-1.5-qwen3.8-27b-splash`（**+5 lm_studio ＋ 既有 4 条 D0″**）|
+| **诚实性** | 坏模型和好模型一起死 | **`zai-org/glm-4.6v-flash` 单独不可用**（它**真的不在盘上**）⇒ 系统第一次能区分「模型不在」与「后端坏了」 |
+| omlxc 全量套件 | — | **1256 passed / 1 skipped**（skip 是 LoRA replay buffer，需 operator workspace state）· ruff check/format **全过** |
+| 变异验证 | — | E1/E2 的 **6 条新测试里 5 条**在还原源码后变红（报的正是生产上那条 `ValidationError`）；日志那条测试也变红（"left no traceback in the log"）|
+
+#### ⑥ ⚠⚠ **本波顺手修掉的一个「不可诊断」缺口**
+
+排查时发现：客户端只看到 `E900 internal service error`，而**日志里一行都没有 —— 连 request-id 都查不到**
+⇒ 那条裸 `except Exception:` 把异常整个吞掉了。
+⇒ **已改成 `_logger.exception(...)`**（带方法、路径、request-id；**响应体不变**，仍不泄漏内部细节）
+⇒ **这次能定位到根因，全靠这一行。**（合同测试 +1，变异验证过）
+
+#### ⑦ 本波**没有**做的
+
+**没给那 5 条补 `memory_gb`**（它们的模型**根本不在那台机上** ⇒ 无从测量 ⇒ 留空是诚实的）·
+**没开 SSH 控制通道**（C2 ⇒ 访问控制红线 ⇒ 等你点头）· **没合并到 `omlcx` 的 `main`**（该仓 main 落后 14，合并口径要你定）·
+**没碰 `~/Workspace` 主工作区的他人 dirty** · **没改 `~/omlx`** · **没下载权重** ·
+**没在 work-agent 加探针 / 退出码 / 门禁 / 台账·ADR·bet**。
+
+#### ⑧ ⇒ ⇒⇒ **两条新推广规则**
+
+⇒ **推广规则第一百四十五版**：
+**后端级 stale 是最贵的故障形态** —— 一个探活断言的错误会把**整个后端的所有落点**判死，
+而且**每 45 秒重演一次、每 47 秒写一条日志、19 天写下 3346 条**
+⇒ **探活里的每个布尔量都要与快照校验器的规则逐条对齐**，不是「测出来是 True 就写 True」。
+
+⇒ **推广规则第一百四十六版**：
+**同一个系统的两个面可能给出互相矛盾的答案** —— LM Studio 的 `/v1/models` 是空的、`/api/v1/models` 有 96 个
+⇒ **差别是「已加载」与「已下载」**；
+⇒ **动手前先确认你读的那个面是不是你以为的那个面**（本例只差一个路径，差了一整个后端的生死）。
+
+#### ⑨ ⚠⚠⚠⚠ **顺带逮到一个「静默零」：套件在 MBP 上跑完了，却一行 summary 都没有**
+
+- **症状**：MBP 上跑规范命令 `python3 -B -m unittest discover -s tests -p "test_*.py"` ⇒
+  **退出码 0**、**没有 `Ran N tests`**、**没有 `OK`** ⇒ **从外面看是绿的**。
+- **定位**：加 `-v` ⇒ 停在第 **~393** 个测试 ⇒
+  `test_compute_capability_probe.TestAuthorisationGuard.test_probe_self_check_blocks_exit_3`。
+- **根因（不是测试的问题，是探针的问题）**：`compute_capability_probe.main()` 里的「自己选尺子」
+  用的是 **`os.execve`** ⇒ **它替换整个进程映像**：
+  - MBP 的**系统 `python3` 是 3.9.6**（无 `tomllib`；**`ssh` 非交互时 PATH 里没有 homebrew**）⇒ 要重启；
+  - `pick_local_python()` 选中 `/opt/homebrew/bin/python3`（3.15，有 `tomllib`）⇒ **真的重启**；
+  - 而**合同测试是在进程内调 `main()`** ⇒ ⇒ **被换掉的是整个测试进程**
+    ⇒ **它后面的 1161 个测试一行都没跑**，**退出码是探针的退出码（0）**。
+- **铁证**：进程内调 `main()`，调用前打印 `MARKER-BEFORE`、调用后打印 `MARKER-AFTER` ⇒
+  **`MARKER-AFTER` 永远不打印**，进程 exit 0。
+- ⇒ ⇒ **这是「静默零」的最坏形态**：不是「读不到」，是**「看起来跑完了」**。
+
+#### ⑩ ⇒ ⇒⇒ **修法：入口闸 ＋ 6 条合同测试 ＋ 4 个变异**
+
+- `scripts/compute_capability_probe.py`：新增 `_is_script_entrypoint()`；
+  `_needs_tomllib_reexec()` **在不是脚本入口时直接返回 False**（**不换进程**）
+  ⇒ **§5.60 的「尺子同源」能力一字未损**（脚本入口时照旧重启）。
+- 合同测试 **+6**（**73 → 79**）：入口判定三条 ＋ 进程内不换进程 ＋ 脚本入口仍重启 ＋ `main()` 端到端返回。
+- **变异验证 4/4 全被抓住**（**§5.68 层 V127–V130**）：
+  **M1** 删掉入口闸 · **M2** 入口判定恒 `True` · **M3** 恒 `False` · **M4** 闸挪到 `execve` 之后 ⇒ **4 个全红**。
+- ⚠⚠ **第一轮变异验证踩到的坑（值得单独记）**：M1 一开始**打不中** ⇒ 是**等价变异** ——
+  原因：**判据写成了「返回值是 `False`」**，而 `os.execve` **失败时也返回 `False`**
+  ⇒ **「闸拒绝了」与「换失败了」不可分** ⇒ ⇒ **判据必须落在「换进程有没有被调用」上**。
+- ⇒ **本波在 work-agent 仓做的唯一一处代码改动**：探针 1 处 ＋ 测试 6 条 ＋ 登记 1 行。
+- ⚠ **顺带记一条环境事实（两机不一致）**：**MBP 的 `python3` 在非交互 `ssh` 下是 `/usr/bin/python3`（3.9.6）**，
+  登录 shell 里也是它 ⇒ ⇒ **凡是写着 `python3` 的命令，两台机器跑的可能不是同一个解释器**
+  （mini = **3.15.0**；MBP homebrew = **3.15.0**；CI = **3.13**）⇒ 这是 §5.60「同一把尺子」的同一族问题。
+
+#### ⑪ ⇒ ⇒⇒ **两条新推广规则**
+
+⇒ **推广规则第一百四十七版**：
+**「换进程」是进程级、不可逆的动作** ⇒ **只许发生在入口** ——
+`os.execve` 一旦在**库函数**里被触发，换掉的是**调用方**
+⇒ 调用方后面的代码一行都不执行、**退出码变成被调用者的**
+⇒ **从外面看就是「跑完了、全绿、没有 summary」**
+⇒ ⇒ **静默零比红更危险**（推广规则第八十八版的同族，但更隐蔽：**它连红都不给你看**）。
+
+⇒ **推广规则第一百四十八版**：
+**判据必须落在「副作用有没有发生」上，而不是「返回值是什么」** ——
+失败路径常常与成功路径**返回同一个值** ⇒ 只断言返回值 ⇒ **真正的变异打不中**
+⇒ ⇒ **打不中不算数**（等价变异要**改判据**，不是改变异）。
+
 ## 6. 只开 5 个 bet（蓝图的防复发条款）
 
 
@@ -7777,6 +7919,25 @@ D0′（只改 8 行）改完、重启后，4 个模型**立刻**：
 > ⚠ **§5.66 的 D0 处方被实测订正三处**（**8 行不足 12 行** · **改错了那一行** · **14/28 会飘、要用稳态分母**）⇒ 见 §5.67；
 > ⚠⚠ **新查出「`available=true` 不等于能服务」**（4 条落点报表全绿、真请求全 500 ⇒ 病根是缺 `memory_gb` ⇒ `ValueError` ⇒ 被裸 `except` 吞成无 traceback 的 500）⇒ **新规则 140–144**；
 > ⚠⚠ **新查出「`omlx-app` 整个后端靠一个手改已装包的补丁撑着」**（app `0.7.2` vs 原上界 `0.7.0`）⇒ **`#38` 从「推不推」升为「D0 的耐久性前提」**。
+> ⚠⚠⚠ **§5.68 —— 路径 E 治本了三层（§5.64 钉死的病根被拆掉了），但第四层是你的决策**：
+> **病根是三层，不是一层** —— ① `generation_ready` 被无条件写成 `True`，违反快照校验器 ⇒ **后端级 stale** ·
+> ② **库存取错了「面」** —— 适配器读 `/v1/models`（**只列已加载**，空闲时 `[]`），而原生面 `/api/v1/models` 有 **96 个**、**`key` 就是路由表用的 id** ·
+> ③ **加载路径另需一条 SSH 通道**，且 **LM Studio 无 REST 加载端点**（三个候选路径全 404）⇒ **JIT 只能走 SSH**；
+> ⇒ **E1（崩溃）＋ E2（库存取错面）＋ E3（补 `memory_gb`）已上线** ⇒
+> **探活失败 3346 次 → delta = 0**（**停了**）· **模型级可路由 14/28 → 23/28** · **本机落点 6/18 → 15/18**（稳态分母）·
+> **全舰队 stale 落点 12 → 0**（六个后端全部 fresh）· **坏模型与好模型第一次被分开**（`zai-org/glm-4.6v-flash` **真不在盘上**）；
+> ⇒ **但 C2 没做**（补 `control_endpoint` ＝ **新开 MBP 自己的 SSH 通道** ⇒ **访问控制红线**）⇒
+> **那批 lm_studio 落点现在「说实话」，但仍「加载不了」**；
+> ⚠⚠ **查实「版本上界那一行改动从未跑过测试」**（一跑就红了一个夹具）⇒ **一行改动也要有合同测试**；
+> ⚠ **顺手修好「500 没有 traceback」**（`api/app.py` 裸 `except` → `_logger.exception`）⇒ **这次能定位根因全靠这一行**；
+> ⇒ **新推广规则 145 / 146**（**后端级 stale 是最贵的故障形态** · **同一个系统的两个面可能互相矛盾**）。
+> ⚠⚠⚠ **同波还逮到一个「静默零」，已在本波修掉**：MBP 上跑套件 ⇒ **退出码 0、没有 summary**，
+> **看起来是绿的** ⇒ 根因是探针的「自己选尺子」用 **`os.execve`**（换掉整个进程映像）
+> ＋ **MBP 的系统 `python3` 是 3.9** ＋ **合同测试是进程内调 `main()`** ⇒ **整个测试进程被换掉**。
+> ⇒ 已加**入口闸**（**不是脚本入口 ⇒ 绝不换进程**）· 合同测试 **+6** · **变异 4/4**。
+> ✅ **#41 已关闭**（实测 MBP 上 `PyYAML` **6.0.3** 已装 ⇒ 全量套件 **skipped 47 → 7** ⇒ **与 mini 逐项一致**）；
+> ⚠ **但版本漂了**（仓库 `requirements-dev.txt` 钉 **`6.0.2`**，机器上是 **`6.0.3`**）⇒ **一句话可定**；
+> ⚠ **另两处残差**：`pytest` 在 MBP 上仍未装（场景卡那 17 条断言在 MBP 上仍没跑过）· MBP 的**系统 `python3` 是 3.9**（无 `tomllib`）。
 > 逐条细节见 `tasks/USER-ACTIONS.md`（**#14 / #17 / #18 / #19 / #20 / #21 / #22 / #23 / #24 / #25 / #26 / #27 / #28 / #29 / #30 / #31 / #32 / #33 / #34 / #35 / #36 / #37 / #38 / #39 / #40 / #41 / 9b**）。
 >
 > ⚠ **这一页现在有机器检查**（`plan_coverage_probe` 的「§9 行动页一致性」段，§5.32）：
@@ -7899,10 +8060,15 @@ D0′（只改 8 行）改完、重启后，4 个模型**立刻**：
 > MBP 那 49 GB swap 是**历史残留**、当前内存压力 37%、空闲 11.1 GB ⇒ **内存不再是当前约束**；
 > 剩下 ② 3 条坏引用**已降级为死配置**，见 **#40**）·
 > **#38**（**`:8000` 归谁保活** —— ⚠ **§5.64 给了实测证据：现在保活它的是 GUI 应用（`omlx-server` PID 925，http 200 / 4 ms），而 launchd 的 `com.local.omlx-headless` 退出码 3**）·
-> ⚠⚠⚠ **【§5.67 把 #38 升级为「D0 的耐久性前提」】** 源码仓 `fix/omlx-app-version-bound-0.8`（`1f75cf5`）**未推**，
+> ⚠⚠⚠ **【§5.67 把 #38 升级为「D0 的耐久性前提」；§5.68 已把分支推上去了，但「合进 main」仍待你拍板】** 源码仓 `fix/omlx-app-version-bound-0.8`（`1f75cf5`）**已推远端**，
 > 而**已装的 `omlxc 3.4.0` 里的那一行是手工改的**（`adapters/omlx_app.py` 的 `DEFAULT_MAXIMUM_VERSION`
 > `(0,7,0) → (0,8,0)`，同目录留 `.bak-20261023T205254`）—— app 自报 **`0.7.2`**、判据是**开区间上界**
 > ⇒ **原上界下 `omlx-app` 整个后端会 stale，12 条落点全灭** ⇒ **任何人重装/升级 omlxc，主力后端就没了**）·
+> ⚠⚠⚠ **【§5.68 实测查实：那一行改动「从未跑过测试」】** 全量套件跑出**一个红夹具**
+> （`test_discovery_fails_closed_on_status_or_version_drift[status_response6]` —— 拒绝清单里 `0.7.0` 在新上界下已合法）
+> ⇒ 夹具已对齐到 `0.8.0` ⇒ **一行改动 ＋ 一句注释 ＋ 零测试 ⇒ 它悄悄改了一个契约**（**新推广规则**：一行改动也要有合同测试）·
+> ⇒ **#38 现在只剩两件要你定**：① **要不要把 `fix/runtime-compat-20261024` / `fix/omlx-app-version-bound-0.8` 合进 `omlcx` 的 `main`**
+> （该仓 `main` 落后 origin/main 14 ＋ 主工作区有他人 dirty ⇒ 合并口径要你定）· ② **`:8000` 归谁保活三选一**（GUI 在保 · launchd headless 退出码 3））·
 > **#39**（**MBP 的 `lm_studio` 后端 12 条落点全灭** —— ⚠⚠⚠ **§5.64 把病根钉死了**：
 > `com.omlxc.daemon.err.log` 里 **3223 次**、**每 47 秒一次**的
 > `pydantic ValidationError: generation_ready requires reachability, compatibility, and a model`
@@ -7922,9 +8088,18 @@ D0′（只改 8 行）改完、重启后，4 个模型**立刻**：
 > ⇒ ⚠ **收益要用稳态分母量**（全局口径**会飘**：同一台机同一份配置实测 **11/28 与 14/28** 都出现过）；
 > ⇒ ⚠ **`available=true` 不等于能服务**（新规则 140–144）；
 > ⇒ **剩下 D1 两条**（建软链 ＋ `omlx app sync --apply` ⇒ 要碰 `~/omlx` ⇒ **需窗口**）与 **路径 E**（修 omlxc 源码）**仍未做**）·
+> ⚠⚠⚠ **【§5.68：路径 E 已治本三层，第四层 C2 是你的访问控制决策】**
+> ⇒ **病根是三层**（① `generation_ready` 无条件 `True` 违反快照校验器 ⇒ **后端级 stale** ·
+> ② **库存取错了面**（`/v1/models` 只列已加载，空闲时 `[]`；原生面 `/api/v1/models` 有 96 个、`key` 就是路由表 id）·
+> ③ **加载路径另需 SSH**，且 **LM Studio 无 REST 加载端点** ⇒ **JIT 只能走 SSH**）；
+> ⇒ **E1 ＋ E2 ＋ E3 已上线**（源码 2 处 + 配置 9 行 `memory_gb`）⇒
+> **探活失败 3346 → delta = 0（停了）** · **模型级可路由 14/28 → 23/28** · **本机落点 6/18 → 15/18** ·
+> **全舰队 stale 落点 12 → 0**（六个后端全 fresh）· **坏模型与好模型第一次能分开**（`zai-org/glm-4.6v-flash` 真不在盘上）；
+> ⇒ ⚠ **C2（补 `control_endpoint` ＋ `known_hosts_file`）没做** ⇒ **新开 MBP 自己的 SSH 通道 ⇒ 访问控制红线**
+> ⇒ **那批 lm_studio 落点现在「可见、可判、失败可诊断」，但仍「加载不了」**；
+> ⇒ ⇒ **#39 现在只剩两件**：**C2**（要你点头）＋ **D1 两条软链**（要碰 `~/omlx` ⇒ 需窗口）·
 > **#40**（`policies` 整块是死配置 —— **清理还是接线**，外加「让探针不再为死配置判红」；
 > ⚠ **§5.64 补了一条判据**：**「指向不存在」无害、**「指向当前不可用」才有害**（一接线就是 3 条真死链）**）·
-> **#41**（**MBP 上装 `PyYAML`** —— 只差一条命令；⚠ 属「动软件」⇒ 要当次批准；详见 **§5.52**）·
 > **W0-7**（mini 内存止血 ＋ omlx 僵尸 pid）· **#25**（`ollama pull` 数十 GB）·
 > **#26**（MOS 生产后端开不开）；
 > **⑥ 给 W0-5 一个窗口**（`~/Workspace` 仍落后 114 commit / 39 条 dirty）。
@@ -8040,6 +8215,49 @@ v0 同步、**只有 `succeeded` 才算通过**、`FAILED_TASKS=$FAIL` ⇒ exit 
 ⚠ **两个非 D0 造成的既有问题**（对照组已分离）：**rerank 路径本来就坏**（新落点与既有 `-fp16` 落点**都** 503 E300）·
 **`coding-next` 真实体积 43.85 GB**（声明 17.2 GB，差 2.5 倍）⇒ 顶爆 app 动态内存上限并驱逐其它模型 ⇒ **它可用但不稳**；
 ⚠ **副作用已清理**：验证期间加载的 `coding-next` 已卸载，app 回到 `['embedding','mythos-fast','qwen-3.6-35b']` / 38.06 GB / 101.51 GB。
+
+**§5.68 的新增读数**（2026-10-24，**本会话第一次改的是别的仓的源码** · `measured_from 2026-10-24 06:54` · **MBP**）：
+**动了 omlxc 源码 ＋ 已装包 ＋ 配置三处**（源码仓 `~/Workspace/projects/omlxc` · **独立 worktree** `/Users/xiamingxing/Project/omlcx-compat-20261024` ·
+分支 `fix/runtime-compat-20261024` **已推远端 `dc70cab`**（3 commit）· 另推 `fix/omlx-app-version-bound-0.8` / `1f75cf5`）·
+已装包 `adapters/lmstudio.py`（备份 `.bak-20261024T063807`）＋ `api/app.py`（备份 `.bak-20261024T064551`）·
+配置 `~/.config/omlxc/config.toml` 补 **9 行 `memory_gb`**（备份 `.bak.20261024-064925`）· **没碰** `~/Workspace` 主工作区的他人 dirty · **没合并到 `main`**；
+⚠⚠⚠ **病根是三层，不是一层** —— ① `discover()` 在 `readiness_probe="state"` 分支**无条件**写 `generation_ready=True`，
+违反 `CapabilitySnapshot` 校验器（须有 model）⇒ `ValueError` 逃逸 ⇒ `_fail_stale` ⇒ **整个后端级 stale**；
+② **库存取错了面** —— 适配器读 `GET /v1/models`（**OpenAI 兼容面，只列已加载**，空闲时 `data: []`），
+而原生面 `GET /api/v1/models` 列**全部已下载**（MBP 实测 **96 个**）、**它的 `key` 就是路由表用的 id**（与 12 条落点的 `backend_model_id` 逐字对得上）；
+③ `_run_control`→`_ssh_argv` ⇒ 无 `ssh_target`+`known_hosts_file` 连 `lms load` 都发不出，且 **LM Studio 无 REST 加载端点**
+（`/api/v1/models/load` · `/api/v1/models/{key}/load` · `/api/v1/load` 全 **404**，OpenAPI `paths` 为空）⇒ **JIT 加载只能走 SSH**；
+⇒ ⇒ **实测**：**`lm_studio` 探活失败 3346 次 → 3346 次，delta = 0**（200 秒 / 4 个探活周期零新增，末次仍是 06:37:49 部署前）⇒ **停了** ·
+`err.log` 55 102 278 → 55 107 539 B（**只多了我那一条请求的日志**）· **模型级可路由 14/28 → 23/28** · **本机落点 6/18 → 15/18**（稳态分母）·
+**全舰队 stale 落点 12 → 0**（**六个后端全部 fresh**：`mbp-lm_studio` 8 fresh/7 available · `mbp-omlx-app` 12/12 · `mbp-ollama` 2 fresh/0 available ·
+`macmini-lm_studio` 3/3 · `macmini-ollama` 5 fresh/3 available · `y7000p-lm_studio` 3/3）·
+**诚实性收益**：`zai-org/glm-4.6v-flash` **单独不可用**（**它真的不在盘上**）⇒ 系统第一次能区分「模型不在」与「后端坏了」·
+**新可见 lm_studio 路由请求返回 409 `insufficient_capacity`（可读）而非 500**；
+⚠ **14 条补 `memory_gb` 里只有 9 条有实测值**（lm_studio `size_bytes` / ollama `size`），
+**另 5 条的模型根本不在那台机上 ⇒ 留空是诚实的**（`qwen3.5:9b-32k`×2 · `zai-org/glm-4.6v-flash` · `glm-4.7-flash:q4_k_m` · `qllama/bge-reranker-v2-m3:q4_k_m`）；
+⚠⚠⚠ **查实：那个「版本上界」的一行改动从未跑过测试** —— 全量跑出
+`test_omlx_app_adapter.py::test_discovery_fails_closed_on_status_or_version_drift[status_response6]` **红**
+（拒绝清单里 `0.7.0` 在新上界下已合法）⇒ 夹具对齐到 `0.8.0`；
+⚠ **API 可诊断性**：`api/app.py` 的裸 `except Exception` 改为 `_logger.exception(...)`（带方法/路径/request-id，**响应体不变**）⇒ **这次能定位根因全靠这一行**；
+**测试**：omlcx 全量 **1256 passed / 1 skipped**（skip = LoRA replay buffer，需 operator workspace state）· ruff check/format **全过**；
+**合同测试 +7**（E1/E2 六条 ＋ 日志一条）· **变异验证**：还原源码后 E1/E2 的 6 条里 **5 条**变红（报的正是生产上那条 `ValidationError`），
+第 6 条是回归守卫（前后都绿，不计入）· 日志那条变红（"left no traceback in the log"）；
+⚠ **C2（第四层）未做** —— 给 MBP 补 `control_endpoint` ＋ `known_hosts_file` ＝ **新开 MBP 自己的 SSH 通道** ⇒ **访问控制红线**；
+⇒ ⇒ **E1+E2+E3 让落点「说实话」（可见/可判/失败可诊断），没有 C2 它们仍「加载不了」**。
+⚠⚠⚠⚠ **同波顺带逮到一个「静默零」（work-agent 侧）** —— MBP 上跑规范命令
+`python3 -B -m unittest discover -s tests -p "test_*.py"` ⇒ **退出码 0、没有 `Ran N tests`、没有 `OK`**
+⇒ **看起来是绿的** ⇒ 根因 = `compute_capability_probe.main()` 的「自己选尺子」用 **`os.execve`**（**换掉整个进程映像**）
+＋ **MBP 的系统 `python3` 是 3.9.6**（无 `tomllib`；非交互 `ssh` 下 PATH 里没有 homebrew）
+＋ **合同测试是进程内调 `main()`** ⇒ ⇒ **被换掉的是整个测试进程** ⇒
+**它后面的 1161 个测试一行都没跑**，**退出码是探针的（0）**；
+**铁证**：调用前 `MARKER-BEFORE` 打得出来、调用后 `MARKER-AFTER` **永远打不出来**；
+⇒ **已修**：`scripts/compute_capability_probe.py` 加**入口闸**（`_is_script_entrypoint()`）⇒
+**不是脚本入口 ⇒ 绝不换进程**（退回当前解释器 ⇒ 那一层报 `NO_TOMLLIB`，而不是换掉调用方），
+**§5.60 的「尺子同源」一字未损**；合同测试 **+6**（**73 → 79**）· **变异 V127–V130 4/4 全被抓住**；
+⚠⚠ **第一轮 M1 打不中 = 等价变异**（判据写成「返回值是 False」，而 `execve` **失败时也返回 False**）
+⇒ **判据必须落在「换进程有没有被调用」上**；
+⚠ **两机解释器不一致的事实**：mini `python3` = **3.15.0** · MBP `python3`（系统）= **3.9.6** · MBP homebrew = **3.15.0** · CI = **3.13**
+⇒ **凡是写着 `python3` 的命令，两台机器跑的可能不是同一个解释器**（§5.60「同一把尺子」的同族问题）。
 
 **本方案本身是提案**：§2 四项是超时自动采纳的工作假设；§3.1 第 6 条不变量**待你点头**；§6 的 5 个 bet **尚未开**；§5 的波次**尚未排期**；W0-7 的状态**不可判**（另一条会话记为已执行，**本机复算显示效果未保持**，见 §5.35）。
 
