@@ -1438,6 +1438,30 @@
   > - ⇒⇒ **本条「最多救 7 条 / 5 条救不回来」的旧说法**，
   >   **在探针层面也一并作废**（不再是「文档与探针各说各话」⇒ **两边收敛到 11**）。
 
+  > ⚠⚠⚠ **2026-10-24 再订正（§5.66）—— 路径 D 的形状算准了：「最多救 11 条」其实是「最多救 6 条」**
+  > - **「实物在」要问三层**：**在不在（L1 · 文件系统）· 是不是同一份（L2 · realpath/哈希）· 能不能被目标运行时加载（L3）**
+  >   ⇒ **只答 L1 ⇒ 必然高估「能救」** ⇒ 实测 **L1 过 11 条，L3 只过 6 条**。
+  > - ⚠ **L3 的实锤（app 自己的源码）**：`/Applications/oMLX.app/Contents/Resources/omlx/model_discovery.py:1793`
+  >   的 `_SPLASH_PACKAGE_REPLACEMENTS` **写明 Splash 包在 1.3.1 起不再加载、直接跳过**
+  >   ⇒ 那 4 条 splash 模型（`manifest.format.name` = `splash-packed-q4` / `splash-packed-q4-moe`）
+  >   **软链进 `app-models` 也加载不了** ⇒ **4 条直接判死**。
+  > - ⚠ **GGUF 也不是这条路**：同文件 `:417` 写着 `model_format="gguf": served by an external engine only`
+  >   ⇒ `qwopus3.8-27b-flash-1m` **挪后端也不被 omlx-app 服务**。
+  > - ⇒⇒ **路径 D 的精确形状**：
+  >   | 档 | 条数 | 要做什么 |
+  >   |---|---|---|
+  >   | **D0** | **4** | **只改 `~/.config/omlxc/config.toml` 一个文件 · 8 行**（`google/gemma-4-e2b`→`gemma-4-e2b-it-mlx-8bit` · `qwen/qwen3-coder-next`→`coding-next` · `baai-bge-reranker-v2-m3-mlx`→`baai-bge-reranker-v2-m3-mlx-fp16` · `qwen3.6-35b-a3b-splash`→`qwen-3.6-35b`）⇒ **零软链 · 零下载 · 不碰 `~/omlx`** |
+  >   | **D1** | **2** | `minicpm-v-4.6` · `google/gemma-4-26b-a4b-qat` ⇒ 要建软链 ＋ `omlx app sync --apply`（**要碰 `~/omlx`，需窗口**）|
+  >   | ❌ | **5** | 3 条 splash（替代物本地没有 ⇒ 要真下载）· 1 条 GGUF · 1 条真没有 |
+  >   | — | 1 | `gemma-4-e2b-it-mlx-8bit`（模型级已可用 ⇒ 无收益）|
+  > - ⇒ **收益**：模型级可路由 **14/28 → 18/28（D0）→ 20/28（D0+D1）**。
+  > - ⚠ **D0 的确切 diff 已在方案 §5.66 ⑥ 算好（沙箱算的，真实配置一个字节没动）** ⇒ **点头即可执行**。
+  > - ⚠⚠ **D 不修 `lm_studio` 的病根**（pydantic 校验 ⇒ 后端级 stale）⇒ **D0 之后那 8 条仍全灭**
+  >   ⇒ ⇒ **路径 E（治本）依然要做**，两条不冲突。
+  > - ⚠ **一处要你判断的语义**：D0 第 4 条把 `qwen3.6-35b-a3b-splash`（splash 微调包）
+  >   改指等价的 `qwen-3.6-35b`（`weights-local/reasoning/qwen3.6-35b-a3b-4bit`）⇒
+  >   **是「等价替代」不是「同一份」** ⇒ **会丢掉那个微调** ⇒ **这是产品判断，要你点头**。
+
 - [ ] **40. 路由表里有一整块配置**根本没人读** —— `policies` 的 9 个字段 + `legacy_extensions` 全是死配置**（2026-10-23 夜，**§5.45**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.45）
   > **实测结论 `[已验证]`**（omlc 全仓 grep，排除 `.venv`/`.git`/`__pycache__`）：
   > | 配置 | 有没有运行时消费方 |
