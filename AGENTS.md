@@ -289,13 +289,22 @@
   - ⚠ **需要人记得改的常量就该变成机检**：`DEFAULT_MAXIMUM_VERSION` 在 `~/.local/share/uv/tools/omlxc/lib/python3.13/site-packages/omlxc/adapters/omlx_app.py` 里，**同一个病复发过两次**（2026-08-26、2026-10-22）；源码仓那份在 `~/Workspace/projects/omlxc/src/omlxc/adapters/omlx_app.py`
   - ⚠ **只用 `GET`**：绝不调 `/models/{id}/load`、**绝不调 `routes/plan`**（后者可能触发按需加载 ⇒ **有副作用**）⇒ 有合同测试钉住
   - ⚠ **第 6 层不并入 `config_drift`** —— 那是**运行时可用性**不是配置漂移（并进去会把「内存紧张」误报成「配置写错了」）⇒ **只报告、不拦**（§4.9）；**第 7 层要并入** —— 那是**声明与实测互相矛盾**
+  - ⚠⚠⚠ **后端探活健康（§5.45，第 8 层）**：读 omlxcd 的 `/api/v1/nodes` ＋ `/api/v1/nodes/{id}/diagnostics` ⇒ **「后端死了」与「模型不在」必须分两桶报**：**后端级**（`probe_failed` / `timeout` / `authorization_denied` / `incompatible` / `unreachable` / `stale`）⇒ **整个后端的落点全灭** ⇒ 修后端；**模型级**（`model_unavailable` / `generation_not_ready` / `runtime_unknown` / `not_probed`）⇒ 只有那一个模型不可用 ⇒ 修模型。⚠ **混报 ⇒ 处置方向直接错**（第七十二版）。⚠ **只报、不拦**（运行时状态）；⚠ **不猜是哪个后端**（诊断按节点聚合，不带 `backend_id`）
+  - ⚠ **「一个探针失败就否决整个后端」时，先问「它否决的是谁」** —— `probe_failed` 与 `model_unavailable` 长得极像，但一个是整端端死、一个是单个模型缺席（第七十三版）
+  - ⚠ **「同一个探针在 A 上失败、在 B 上成功」⇒ 问题在实例不在接口** —— macmini / y7000p 的 LM Studio 后端**一个模型都没加载却 `available=True`** ⇒ 排除「接口坏了」这种解释（第七十四版）
   - ⚠ **「端点没有」≠「没装」**：`/v1/models` 在 LM Studio 上只列**已加载**的 ⇒ 还要读一份**库存清单**（`/api/v1/models` 列**已下载**的）。库存里有 ⇒ **装了没加载**（JIT 能救 ⇒ **缺口，不判红**）；库存里也没有 ⇒ **模型压根没有**（**矛盾，判红**）。没有库存接口的后端（Ollama）⇒ served 清单就是全部
   - ⚠ **库存相似度有门槛**：`embedding` 是 `embeddinggemma-2:latest` 的**子串** —— 不设门槛就会把一个**真没有**的模型误判成「已下载未加载」
   - ⚠ **反向缺口也要报**：端点上有货但路由表**没有落点**（实测 160 条／85 个不同模型名）—— 这**不等于坏**（LM Link 池可能自行分流），但**路由表视角下这些模型不可达**
   - `--mode offline`（默认，**CI 跑这个**：runner 上既没有网关进程也没有 omlxc 路由表）／`--mode fleet` 加测端点／`--peer mbp` 加测对机
   - `--fail-on-config-drift` 退出码 2（**声明与实测自相矛盾**）／`--fail-on-shared-key` 退出码 3（**共用同一把 key**，安全项）／`--fail-on-route-ambiguity` 退出码 4。**落点漂移只报告、不拦**（§4.9「不再加门禁」）
   - **矛盾判红、缺口不判红**：「共用 key」是**安全项**（单独判定），**不是**声明漂移
-  - **登记**（可机检）：合同测试 **152 项** · 变异 **10/10 全被抓住**（另加版本层 **V01–V10 10/10**） · 退出码 2 / 3 / 4
+  - **登记**（可机检）：合同测试 **165 项** · 变异 **10/10 全被抓住**（另加版本层 **V01–V10 10/10** ＋ 探活层 **V11–V18 8/8**） · 退出码 2 / 3 / 4
+  - ⚠⚠ **`policies` 整块在 omlxc 里没有运行时消费方**（§5.45 实测，omlc 全仓 grep）——
+    `presets` / `fallbacks` / `ollama_fallbacks` / `resident_models` / `sampling_defaults` / `legacy_extensions`
+    **只出现在 schema、migration、测试、文档里**；生产代码里**只有 `daemon/composition.py:1459` 读 `policies.idle_ttl_seconds`**。
+    ⇒ **真正决定路由的是 `models` ＋ `placements` ＋ `backends` ＋ `nodes`**；
+    ⇒ **兜底链不是 `policies.fallbacks`，是 `scheduler/planner.py` 的 `candidate_ids`（候选落点链）**；
+    ⇒ ⇒ **那 3 条「名字对账」的红是死配置里的悬空引用** ⇒ **改它不影响运行时** ⇒ **假红会淹没真红**（第七十五版）。
 - 算力层只读探针（**不写文件、只测已授权资产、不碰未授权**）：
   - `python3 scripts/compute_capability_probe.py` —— §4.4 算力角度的**第一个读数**：**五处**声明处对账（work-agent `config/assets.json` ＋ omostation `nodes.yaml`/`engines.yaml` ＋ local-ops `services.yaml` ＋ omlxc `config.toml` ＋ `ops_config.json` 的 bot 池）＋ **声明健康** ＋ **「能不能用」**
   - ⚠ **登记 ≠ 采集授权**（不变量 ①）：只测「域在 `in_scope_domains` 内 **且** `collection_policy == authorized_read_only`」的资产；其余**明确标「不测」**，一个都不碰。探针**自查**，万一碰了未授权的**退出码 3**（安全门禁）

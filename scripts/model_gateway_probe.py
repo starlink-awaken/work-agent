@@ -904,6 +904,177 @@ def read_model_availability(ssh_alias=None, sock_rel=OMLXC_SOCK_REL,
     return summarize_model_availability(data)
 
 
+# ── 后端探活健康（§5.45）─────────────────────────────────────────────
+#
+# ⚠ **为什么需要这一层**：omlxcd 的 `_probe_backend` 在探活失败时调 `_fail_stale(backend.id)`，
+#   ⇒ **该后端全部已加载 placement 一律 available=False** ⇒ **一票否决整个后端**。
+#   而「可路由模型数」（§5.43）只告诉你**结果**（少了多少），**不告诉你「谁被判死了、为什么」**。
+#   ⇒ 这一层直接读 daemon 自己的诊断缓存，把**判死的码**变成机检读数。
+#
+# ⚠ **两种「不可用」必须分开** —— 它们的处置完全相反：
+#   · **后端级（kill）**：probe_failed / timeout / authorization_denied /
+#     incompatible / unreachable / stale ⇒ **整个后端的落点全灭** ⇒ 要修后端
+#   · **模型级（degrade）**：model_unavailable / generation_not_ready /
+#     runtime_unknown / not_probed ⇒ 只有那一个模型不可用 ⇒ 要修模型或加载它
+#
+# ⚠ **只读**：只 `GET`（Unix socket）⇒ 不触发按需加载、不调任何写端点。
+
+BACKEND_KILL_CODES = ('probe_failed', 'timeout', 'authorization_denied',
+                      'incompatible', 'unreachable', 'stale')
+MODEL_LEVEL_CODES = ('model_unavailable', 'generation_not_ready',
+                     'runtime_unknown', 'not_probed')
+
+DIAG_SCRIPT = r"""
+import http.client, json, os, socket, sys
+
+class UnixHTTP(http.client.HTTPConnection):
+    def __init__(self, path, timeout=30):
+        http.client.HTTPConnection.__init__(self, "localhost", timeout=timeout)
+        self._unix_path = path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self._unix_path)
+
+sock_path = os.path.expanduser(sys.argv[1])
+
+
+def _get(path):
+    con = UnixHTTP(sock_path, timeout=30)
+    con.request("GET", path)
+    resp = con.getresponse()
+    return json.loads(resp.read().decode("utf-8", "replace"))
+
+
+try:
+    nodes = _get("/api/v1/nodes")
+except Exception as exc:
+    print(json.dumps({"state": "READ_ERROR", "error": type(exc).__name__}))
+    sys.exit(0)
+items = (nodes.get("data") or {}).get("items")
+if not isinstance(items, list):
+    print(json.dumps({"state": "READ_ERROR", "error": "NO_ITEMS"}))
+    sys.exit(0)
+rows = []
+for it in items:
+    nid = it.get("id")
+    rec = {"node_id": nid,
+           "available": bool(it.get("available")),
+           "loaded": bool(it.get("loaded")),
+           "ready": bool(it.get("ready")),
+           "authorized": bool(it.get("authorized")),
+           "outcomes": []}
+    try:
+        diag = _get("/api/v1/nodes/%s/diagnostics" % nid)
+        for o in ((diag.get("data") or {}).get("outcomes") or []):
+            rec["outcomes"].append({"code": o.get("code"),
+                                     "count": o.get("count")})
+    except Exception as exc:
+        rec["outcomes_error"] = type(exc).__name__
+    rows.append(rec)
+print(json.dumps({"state": "READ", "nodes": rows}, ensure_ascii=False))
+"""
+
+
+def summarize_backend_diagnostics(data):
+    """节点诊断 → **后端级判死 vs 模型级降级**（§5.45，**纯函数**）。
+
+    ⚠ **这是 §5.43 缺的那条读数**：可路由数只说「少了」，这里说「**谁被判死了、因为什么**」。
+    ⚠ **只报，不拦** —— 这是**运行时**状态，不是配置漂移（同 §5.43 第 6 层的归属）。
+    ⚠ **读不到 ⇒ 不可判**，不是「0 个后端死了」。
+    ⚠ **不猜是哪个后端**：daemon 的诊断是**按节点聚合的码**，不带 `backend_id`
+      ⇒ **指向具体后端仍是人工诊断**（§5.45 已查清：MBP 的 `lm_studio` 后端）。
+    """
+    if not isinstance(data, dict) or data.get('state') != 'READ':
+        return {'state': (data or {}).get('state', 'UNKNOWN'),
+                'detail': (data or {}).get('detail', '读不到'),
+                'killed_backends': None, 'degraded_models': None,
+                'killed_nodes': [], 'nodes': [], 'verdict': 'UNDECIDED'}
+    nodes = data.get('nodes') or []
+    killed = 0
+    degraded = 0
+    killed_nodes = []
+    per_node = []
+    for n in nodes:
+        outcomes = {}
+        for o in n.get('outcomes') or []:
+            code = o.get('code')
+            cnt = o.get('count')
+            if not code or not isinstance(cnt, int):
+                continue
+            outcomes[code] = outcomes.get(code, 0) + cnt
+        node_killed = sum(c for code, c in outcomes.items()
+                          if code in BACKEND_KILL_CODES)
+        node_degraded = sum(c for code, c in outcomes.items()
+                            if code in MODEL_LEVEL_CODES)
+        killed += node_killed
+        degraded += node_degraded
+        if node_killed:
+            killed_nodes.append({
+                'node_id': n.get('node_id'),
+                'killed': node_killed,
+                'codes': sorted(code for code in outcomes
+                                if code in BACKEND_KILL_CODES)})
+        per_node.append({'node_id': n.get('node_id'),
+                         'outcomes': outcomes,
+                         'killed': node_killed,
+                         'degraded': node_degraded,
+                         'available': bool(n.get('available'))})
+    out = dict(data)
+    out['nodes'] = per_node
+    out['killed_backends'] = killed
+    out['degraded_models'] = degraded
+    out['killed_nodes'] = killed_nodes
+    out['verdict'] = 'OK' if killed == 0 else 'DEGRADED'
+    if killed:
+        out['detail'] = ('⚠ **%d 个后端被判死**（%s）⇒ **它带走的全部落点都不可路由**'
+                         % (killed,
+                            '、'.join('%s:%s' % (n['node_id'], '/'.join(n['codes']))
+                                      for n in killed_nodes)))
+    else:
+        out['detail'] = '没有后端被判死'
+    return out
+
+
+def read_backend_diagnostics(ssh_alias=None, sock_rel=OMLXC_SOCK_REL,
+                              timeout=90):
+    """读 omlxcd 的**节点诊断**（只读 `GET`）—— 后端探活健康（§5.45）。"""
+    script = DIAG_SCRIPT
+    if ssh_alias:
+        cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
+               ssh_alias, pick_remote_python(ssh_alias), '-', sock_rel]
+        try:
+            proc = subprocess.run(cmd, input=script, capture_output=True,
+                                  text=True, timeout=timeout)
+        except (OSError, subprocess.SubprocessError) as exc:
+            return summarize_backend_diagnostics(
+                {'state': 'READ_ERROR', 'error': str(exc)[:120]})
+        out = (proc.stdout or '').strip().splitlines()
+    else:
+        sock = os.path.expanduser(sock_rel)
+        if not os.path.exists(sock):
+            return summarize_backend_diagnostics(
+                {'state': 'UNDECIDED',
+                 'detail': '本机没有 %s ⇒ 后端探活健康**不可判**' % sock_rel})
+        try:
+            proc = subprocess.run([sys.executable, '-B', '-c', script, sock],
+                                  capture_output=True, text=True, timeout=timeout)
+        except (OSError, subprocess.SubprocessError) as exc:
+            return summarize_backend_diagnostics(
+                {'state': 'READ_ERROR', 'error': str(exc)[:120]})
+        out = (proc.stdout or '').strip().splitlines()
+    if not out:
+        return summarize_backend_diagnostics(
+            {'state': 'UNDECIDED', 'detail': '对机没有输出 ⇒ 不可判'})
+    try:
+        data = json.loads(out[-1])
+    except ValueError:
+        return summarize_backend_diagnostics(
+            {'state': 'READ_ERROR', 'error': '解析失败'})
+    return summarize_backend_diagnostics(data)
+
+
 # ── 端口归属（§5.41）：监听归属 / 服务归属 / 锚点表归属 ──────────────
 
 ANCHOR_CONFIG = 'config/machine-anchors.json'
@@ -1624,6 +1795,12 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
             'detail': version_compat.get('detail'),
         })
 
+    # 后端探活健康（§5.45）—— **谁被判死了、因为什么**
+    # ⚠ **只报、不拦**：这是**运行时**状态，不是配置漂移（同第 6 层的归属，§4.9）。
+    diagnostics = (read_backend_diagnostics(peer) if peer
+                   else {'state': 'UNDECIDED',
+                         'detail': '没测对机 ⇒ 后端探活健康**不可判**'})
+
     # 端口归属（§5.41）—— **离线可判**（锚点表 + 端口登记都在本仓）
     anchors = load_anchor_index(root)
     attribution = attribute_ports(registry.get('all_ports') or [],
@@ -1685,6 +1862,9 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
             'compat_max_version': (version_compat.get('max_version')
                                    and fmt_version(
                                        version_compat.get('max_version'))),
+            'diag_state': diagnostics.get('state'),
+            'diag_killed_backends': diagnostics.get('killed_backends'),
+            'diag_degraded_models': diagnostics.get('degraded_models'),
             'placement_verdict': placements.get('verdict'),
             'placement_total': placements.get('total'),
             'placement_exact': placements.get('exact'),
@@ -1706,6 +1886,7 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
         'request_metrics': request_metrics,
         'model_availability': model_availability,
         'version_compat': version_compat,
+        'backend_diagnostics': diagnostics,
         'anchor_index': {'state': anchors.get('state'),
                          'count': anchors.get('count'),
                          'source': anchors.get('source'),
@@ -1809,6 +1990,17 @@ def render(data):
     else:
         lines.append(f"  后端版本兼容性（§5.44）: ⚠ **{vc.get('state')}**"
                      f"（{vc.get('detail') or vc.get('error') or '读不到'}）—— **不可判**")
+    dg = data.get('backend_diagnostics') or {}
+    if dg.get('state') == 'READ':
+        lines.append(f"  后端探活健康（§5.45）: 判定 **{dg.get('verdict')}** —— "
+                     f"**{dg.get('killed_backends')} 个后端被判死**"
+                     f"（模型级降级 {dg.get('degraded_models')}）")
+        for n in (dg.get('killed_nodes') or [])[:4]:
+            lines.append(f"    ⚠ {n.get('node_id')}: {n.get('killed')} 个后端 · "
+                         f"{'/'.join(n.get('codes') or [])}")
+    else:
+        lines.append(f"  后端探活健康（§5.45）: ⚠ **{dg.get('state')}**"
+                     f"（{dg.get('detail') or dg.get('error') or '读不到'}）—— **不可判**")
     pa = data.get('port_attribution') or {}
     lines.append(f"  端口归属（§5.41 · {data['registry'].get('total_ports')} 条登记）: "
                  f"已归一 **{s.get('ports_attributed')}** · "
