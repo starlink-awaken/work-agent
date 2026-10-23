@@ -1506,3 +1506,89 @@ MBP 归属的行不得声称 mini 上存在｜契约表无重复路径。
 未卸载任何模型；未改路由表；未改任何机器的运行时；**未动 `.omo/STATE.md`**（另一条会话的运行记录）；
 未动 `~/Workspace`；未动 `~/Documents`；未开 `y7000p`/`nas` 采集授权；
 未核 omostation 的 `port-registry.yaml`（随 `~/Workspace` 落后 126 commit 未同步）。
+
+## 2026-10-23 · §5.42 路由名字与端到端成功率：兜底链在最需要时兜不住
+
+### 一、性质
+
+**只读实测（MBP 侧）＋ 一个既有探针的两层扩展 ＋ 方案与登记同步**；
+**未改路由表、未卸载模型、未改网关、未写 `state.db`、未新增退出码**。
+
+### 二、起因：W0-7 的「查谁在按需加载它」查出来了
+
+§5.41 把「谁在按需加载 splash」留成待查。本波查清了：**是路由表的 `fallbacks.coding-next`**。
+
+| 判据 | 实测（MBP `~/.config/omlxc/config.toml`，只读） |
+|---|---|
+| `policies.resident_models` | `mythos-fast`、`embedding` —— ⚠ **不含 splash** ⇒ 它是**按需**加载 |
+| `policies.fallbacks` | **6** 条，含 `coding-next → qwen3.6-35b-a3b-splash` |
+| `policies.memory_free_percent_floor` | **15.0** |
+| 内存哨兵日志 | splash 标 `[RISK-MODEL]`，但每次都判 **`[OK]` 放行**（MBP 可用 43–65 GB） |
+
+⇒ **在 MBP 上装 splash 其实合规**（128 GB 机型）。
+⇒ 但**顺着这条线查出了更该先修的东西** —— 真正卡住模型链的不是内存。
+
+### 三、四个发现
+
+1. ⚠ **路由链近 24h 端到端成功率只有 15.0%** —— omlxc 请求账（`state.db`，只读 `mode=ro`）
+   **653 次请求 / 98 次成功**；最后一次成功 **2026-10-22T08:22:51Z**；
+   拒因 **`no_candidate` × 555**（= 候选阶段就被拒）。
+2. ⚠ **客户端要的档位 `reasoning` 不在路由表** —— 网关日志请求 `model=reasoning`，
+   而路由表的 28 个 `models` 里**没有**这个名字 ⇒ **每次都 `no_candidate`**。
+   按天趋势：10-17~10-21 成功率 **94–99%**；**10-22 = 16%**（626 请求）；10-23 = **0%**（24 请求）
+   ⇒ **断点在 2026-10-22**，与「请求数翻倍」同一天 ⇒ 有新客户端接入并要了一个不存在的档位。
+3. ⚠ **兜底链自己也是断的** —— `fallbacks.embed-bge-m3 → bge-m3-mlx`、
+   `fallbacks.mythos-fast → qwythos-9b-claude-mythos-5-1m-mlx-oq8-mtp`、
+   `presets.chat → qwen-3.8-27b` ⇒ **三个名字都不在 28 个 `models` 里**
+   ⇒ 「主模型挂了有兜底」这件事，**兜底自己不存在**。
+4. ⇒ **W0-7 的优先级要往后放**：内存止血不是当下最卡的，**真正卡的是路由链 15% 成功率**。
+
+### 四、落点
+
+- `scripts/model_gateway_probe.py`：**扩展既有的**（不新建探针）：
+  - `ROUTE_SCRIPT` 加 `policy_refs` 分桶（`fallbacks_keys`/`fallbacks_values`/`presets_values`/
+    `presets_keys_not_models`/`resident_models`/`ollama_fallbacks_other_namespace`）；
+  - 新增 `audit_route_names()`（**路由名字对账**：引用的模型名必须在 `models` 里）
+    ＋ `read_request_metrics()`（ssh 只读 `state.db`）＋ `summarize_request_metrics()`（**纯函数**）；
+  - 名字对账漂移**并入既有 `config_drift`** ⇒ 沿用退出码 **2**，**未加新退出码**（§4.9）。
+- `tests/test_model_gateway_probe.py`：**112 → 126 项**。
+- `AGENTS.md`：登记两层新读数 ＋ 三条判据边界 ＋ 测试项数/变异数。
+- 方案：**§5.42 新段** ＋ §4.1 底片 ＋ §4.1 层级定义（**名字层 ＋ 端到端层**）＋ §5.15 层级表
+  ＋ §7 度量行 ＋ §11 证据行（6 行）＋ §9 第 2 项（W0-7 优先级订正）。
+
+### 五、过程中抓到的四处自身缺陷
+
+1. ⚠ **假红（满屏）**：第一版把 **`presets` 的键**（dev/coding/chat —— **档位名**）
+   和 **`ollama_fallbacks`**（ollama 名字空间）也当模型名去查 ⇒ **30 条「缺陷」**；
+   复算后**真实只有 3 条** ⇒ 推广规则**第五十八版**：「档位名」与「模型名」是两个名字空间。
+2. ⚠ **日期过滤踩坑（差点写进台账的假读数）**：`observed_at` 是 **`T`** 分隔，
+   用空格分隔的 `datetime('now','-1 day')` 直接字符串比 ⇒ **把全部历史都算进来**
+   ⇒ 差点得出「24 小时零成功」。已改用 `substr(observed_at,1,10) >= date('now','-1 day')`
+   ＋ 抽纯函数 `summarize_request_metrics()` 用测试钉住 ⇒ 推广规则**第五十九版**。
+3. ⚠ **测试写成恒真**：改旧夹具时把 `extra` 删掉 ⇒ 测试变得恒真；
+   本波又犯过一次（`test_absent_state_is_reported` 只断言 docstring 存在）
+   ⇒ 已改为抽纯函数再测。⚠ **顺带补上一条**：`window_total` 在读不到时必须是 **`None`**
+   而不是 **0**（0 会被当成「窗口内零请求」）—— 变异 R12 把它暴露出来。
+4. ⚠ **滚动窗口的读数会变** —— 同一口径两次实测：**98/653 = 15.0%**（拒因 ×555）→
+   **98/659 = 14.9%**（拒因 ×561）；**成功数 98 与最后成功时刻都没变，变的是分母**
+   ⇒ 「近 24h 成功率」**不能当恒等式引用**，台账必须写**测量时刻**
+   ⇒ 推广规则**第六十版**。
+
+### 六、门禁（本机复算，非转述）
+
+- `plan_coverage_probe --fail-on-plan-drift` → **exit 0**（七段全 CONSISTENT；
+  **USER-ACTIONS 清单 42 条编号唯一**、**§9 引用 24 个编号全是真条目**）
+- `model_gateway_probe --mode offline --peer mbp --fail-on-config-drift` → **exit 2**
+  （路由名字漂移**并入既有** `config_drift`，**沿用退出码 2，未加新退出码**）
+- `model_gateway_probe --mode offline`（**无 peer**）→ **exit 0**
+  ＋ 路由名字对账与请求成功率**均判 `UNDECIDED`**（离线**不造假读数**）
+- `unittest`（本探针模块）→ **126 项 OK**（原 112）
+- **变异 12/12 全被抓住**（R01–R12）
+- ⚠ 其中 **R04 / R12 首轮「锚点匹配 2 次 / 0 次」是 harness 缺陷**（不是源码缺陷）
+  ⇒ 改用**逐字唯一**锚点后重跑 ⇒ R12 因此补上一条真断言。
+
+### 七、本批次未做（不声称完成）
+
+未改 `~/.config/omlxc/config.toml`（**运行时变更，需当次授权**）；未卸载任何模型；未改网关；
+未写 `state.db`；**未动 `.omo/STATE.md`**（另一条会话的运行记录）；未动 `~/Workspace`；未动 `~/Documents`；
+未开 `y7000p`/`nas` 采集授权；未核 omostation 的 `port-registry.yaml`。

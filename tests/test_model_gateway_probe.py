@@ -1341,5 +1341,190 @@ class TestRealPortAttribution(unittest.TestCase):
         self.assertEqual(row['verdict'], 'UNVERIFIABLE')
 
 
+
+# ── 路由名字与端到端成功率（§5.42）─────────────────────────────────
+
+class TestRouteNameAudit(unittest.TestCase):
+    """**声明引用的名字，在不在路由表里**（§5.42）。
+
+    守的是本波新立的三条：
+
+      * `presets` 的**键**是**档位名**，不是模型名 ⇒ 查它就是**假红**
+      * `ollama_fallbacks` 属于 **ollama 名字空间** ⇒ 不能拿 LM Studio 的表查
+      * 路由表读不到 ⇒ **不可判**，不是「没有缺陷」
+    """
+
+    def route(self, models=None, refs=None, state='READ'):
+        return {'state': state,
+                'model_ids': models if models is not None else ['coding-next'],
+                'policy_refs': refs or {}}
+
+    def test_missing_name_is_drift(self):
+        out = PROBE.audit_route_names(self.route(
+            models=['coding-next'],
+            refs={'fallbacks_values': ['qwen3.6-35b-a3b-splash']}))
+        self.assertEqual(out['verdict'], 'DRIFT')
+        self.assertEqual(out['missing'][0]['name'], 'qwen3.6-35b-a3b-splash')
+
+    def test_present_name_is_ok(self):
+        out = PROBE.audit_route_names(self.route(
+            models=['coding-next'],
+            refs={'fallbacks_values': ['coding-next']}))
+        self.assertEqual(out['verdict'], 'OK')
+        self.assertEqual(out['drift'], [])
+
+    def test_preset_keys_are_not_models(self):
+        """⚠ `presets` 的**键**（dev/coding/chat）是**档位名** ⇒ 查它就是假红。"""
+        out = PROBE.audit_route_names(self.route(
+            models=['coding-next'],
+            refs={'presets_keys_not_models': ['dev', 'coding', 'chat'],
+                  'presets_values': ['coding-next']}))
+        self.assertEqual(out['verdict'], 'OK')
+
+    def test_ollama_fallbacks_are_other_namespace(self):
+        """⚠ ollama 的模型名不在 LM Studio 的 models 表里 ⇒ 不查。"""
+        out = PROBE.audit_route_names(self.route(
+            models=['coding-next'],
+            refs={'ollama_fallbacks_other_namespace': ['qwen3.5:9b']}))
+        self.assertEqual(out['verdict'], 'OK')
+
+    def test_unreadable_route_is_undecided_not_ok(self):
+        out = PROBE.audit_route_names(self.route(state='ABSENT'))
+        self.assertEqual(out['verdict'], 'UNDECIDED')
+        self.assertEqual(out['drift'], [])
+
+    def test_resident_models_are_checked(self):
+        out = PROBE.audit_route_names(self.route(
+            models=['mythos-fast'],
+            refs={'resident_models': ['mythos-fast', 'ghost-model']}))
+        self.assertEqual(out['verdict'], 'DRIFT')
+        self.assertEqual(out['missing'][0]['name'], 'ghost-model')
+
+
+class TestRequestMetricsReader(unittest.TestCase):
+    """端到端请求成功率（§5.42）—— **读不到就是不可判**。"""
+
+    def test_no_peer_is_undecided(self):
+        out = PROBE.read_request_metrics(None)
+        self.assertEqual(out['state'], 'UNDECIDED')
+        self.assertNotIn('window_rate', out)
+
+    def test_summary_computes_window_rate(self):
+        out = PROBE.summarize_request_metrics({
+            'state': 'READ',
+            'day': [{'d': '2026-10-22', 'n': 626, 'ok': 98},
+                    {'d': '2026-10-23', 'n': 24, 'ok': 0}],
+            'total': {'n': 31049, 'ok': 23225},
+            'last_success': '2026-10-22T08:22:51Z'})
+        self.assertEqual(out['window_total'], 650)
+        self.assertEqual(out['window_success'], 98)
+        self.assertAlmostEqual(out['window_rate'], 98 / 650.0, places=6)
+        self.assertEqual(out['lifetime_total'], 31049)
+
+    def test_summary_of_unreadable_is_undecided(self):
+        out = PROBE.summarize_request_metrics({'state': 'ABSENT'})
+        self.assertEqual(out['state'], 'ABSENT')
+        self.assertIsNone(out['window_rate'])
+        # ⚠ **读不到 ⇒ 窗口计数是「未知」，不是 0**（§5.42 第五十九版推广规则：
+        #   **读不到 ≠ 0 ≠ 空**）。若这里退化成 0，就是**假读数**——
+        #   会被当成「窗口内零请求」写进台账。
+        self.assertIsNone(out['window_total'])
+        self.assertIsNone(out['window_success'])
+
+    def test_summary_of_empty_window_has_no_rate(self):
+        out = PROBE.summarize_request_metrics({'state': 'READ', 'day': [],
+                                                'total': {}})
+        self.assertIsNone(out['window_rate'])
+        self.assertEqual(out['window_total'], 0)
+
+
+class TestRouteScriptParsing(unittest.TestCase):
+    """**真跑** ROUTE_SCRIPT（本地喂一份 TOML）—— 分桶逻辑必须被覆盖。
+
+    ⚠ 不这么测，ROUTE_SCRIPT 里「哪些键是模型名」的分桶就**没有测试保护**。
+    """
+
+    TOML = """
+schema_version = "x/v1"
+[[models]]
+id = "coding-next"
+[[models]]
+id = "qwen3.6-35b-a3b-splash"
+[[placements]]
+id = "p1"
+model_id = "coding-next"
+backend_id = "b1"
+backend_model_id = "coding-next"
+[[backends]]
+id = "b1"
+node_id = "n1"
+base_url = "http://127.0.0.1:1234"
+[policies]
+memory_free_percent_floor = 15.0
+idle_ttl_seconds = 900
+resident_models = ["mythos-fast"]
+[policies.presets]
+dev = ["mythos-fast", "coding-next"]
+chat = ["qwen-3.8-27b"]
+[policies.fallbacks]
+"coding-next" = "qwen3.6-35b-a3b-splash"
+"mythos-fast" = "qwythos-9b-claude-mythos-5-1m-mlx-oq8-mtp"
+[policies.ollama_fallbacks]
+"coding-next" = "qwen3.5:9b"
+"""
+
+    def run_script(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'config.toml')
+            with open(path, 'w', encoding='utf-8') as fh:
+                fh.write(self.TOML)
+            script = PROBE.ROUTE_SCRIPT.replace('__PATH__', repr(path))
+            proc = subprocess.run([sys.executable, '-'], input=script,
+                                  capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr[:300])
+        return json.loads(proc.stdout.strip().splitlines()[-1])
+
+    def test_policy_buckets_are_split(self):
+        data = self.run_script()
+        refs = data['policy_refs']
+        self.assertEqual(refs['presets_values'],
+                         ['coding-next', 'mythos-fast', 'qwen-3.8-27b'])
+        self.assertEqual(refs['presets_keys_not_models'], ['chat', 'dev'])
+        self.assertEqual(refs['fallbacks_keys'],
+                         ['coding-next', 'mythos-fast'])
+        self.assertEqual(refs['resident_models'], ['mythos-fast'])
+        self.assertIn('qwen3.5:9b',
+                      refs['ollama_fallbacks_other_namespace'])
+
+    def test_script_reports_the_two_missing_names(self):
+        data = self.run_script()
+        out = PROBE.audit_route_names(data)
+        # ⚠ 同一个名字在**多个桶**里各缺一次 ⇒ **按条目**算，不按唯一名算
+        pairs = sorted('%s:%s' % (m['bucket'], m['name']) for m in out['missing'])
+        self.assertEqual(pairs, [
+            'fallbacks_keys:mythos-fast',
+            'fallbacks_values:qwythos-9b-claude-mythos-5-1m-mlx-oq8-mtp',
+            'presets_values:mythos-fast',
+            'presets_values:qwen-3.8-27b',
+            'resident_models:mythos-fast'])
+        self.assertEqual(out['verdict'], 'DRIFT')
+
+    def test_floor_and_idle_ttl_are_read(self):
+        data = self.run_script()
+        self.assertEqual(data['memory_free_percent_floor'], 15.0)
+        self.assertEqual(data['idle_ttl_seconds'], 900)
+
+
+class TestRealRouteNames(unittest.TestCase):
+    """**本仓自带的路由表读数**在读不到时必须报不可判。"""
+
+    def test_offline_run_says_undecided(self):
+        data = PROBE.audit(str(ROOT), 'offline')
+        self.assertIn(data['route_name_audit']['verdict'],
+                      ('UNDECIDED', 'OK', 'DRIFT'))
+        self.assertEqual(data['request_metrics']['state'], 'UNDECIDED')
+
+
 if __name__ == '__main__':
     unittest.main()

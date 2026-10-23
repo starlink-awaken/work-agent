@@ -317,9 +317,42 @@ for pl in (d.get("placements") or []):
         "node_id": b.get("node_id"),
         "backend_known": bool(bid) and bid in backends,
     })
+pol = d.get("policies") or {}
+# ⚠ **哪些键是「模型名」、哪些是「档位名」，必须分清楚** ——
+#   `presets` 的**键**（dev/coding/chat…）是**档位名**，不是模型名；
+#   `presets` 的**值**才是模型名；
+#   `fallbacks` 的**键和值都是**模型名；
+#   `resident_models` 是模型名；
+#   `ollama_fallbacks` 属于 **ollama 的名字空间**（`qwen3.5:9b` 之类），
+#   **不能拿 LM Studio 的 models 表去查** ⇒ 单列、不参与核对。
+policy_refs = {}
+presets = pol.get("presets") or {}
+if isinstance(presets, dict):
+    vals = []
+    for item in presets.values():
+        if isinstance(item, list):
+            vals.extend(str(x) for x in item)
+        elif isinstance(item, str):
+            vals.append(item)
+    policy_refs["presets_values"] = sorted(set(v for v in vals if v))
+    policy_refs["presets_keys_not_models"] = sorted(str(k) for k in presets)
+fb = pol.get("fallbacks") or {}
+if isinstance(fb, dict):
+    policy_refs["fallbacks_keys"] = sorted(str(k) for k in fb)
+    policy_refs["fallbacks_values"] = sorted(set(str(v) for v in fb.values() if v))
+res = pol.get("resident_models") or []
+if isinstance(res, list):
+    policy_refs["resident_models"] = sorted(set(str(x) for x in res if x))
+ofb = pol.get("ollama_fallbacks") or {}
+if isinstance(ofb, dict):
+    policy_refs["ollama_fallbacks_other_namespace"] = sorted(
+        set([str(k) for k in ofb] + [str(v) for v in ofb.values() if v]))
 print(json.dumps({
     "state": "READ",
     "path": PATH,
+    "policy_refs": policy_refs,
+    "memory_free_percent_floor": pol.get("memory_free_percent_floor"),
+    "idle_ttl_seconds": pol.get("idle_ttl_seconds"),
     "models": len(d.get("models") or []),
     "placements": len(d.get("placements") or []),
     "backends": len(d.get("backends") or []),
@@ -419,6 +452,143 @@ def load_port_registry(root, ports_rel=PORTS_CONFIG):
             out.append(row)
     return {'error': None, 'ports': out, 'all_ports': every,
             'source': ports_rel, 'total_ports': len(every)}
+
+
+# ── 路由名字与请求成功率（§5.42）────────────────────────────────────
+
+OMLXC_STATE_REL = '~/.config/omlxc/state.db'
+
+
+def audit_route_names(route):
+    """**声明引用的名字，在不在路由表里**（§5.42）。
+
+    路由表的 `presets` / `fallbacks` / `resident_models` 都是**按名字**指向模型的。
+    ⚠ **引用的名字不在 `models` 里 ⇒ 那一档永远选不中** ⇒ 请求在候选阶段就
+    被拒（`no_candidate` / `model_mismatch`）⇒ **这是矛盾，不是缺口**。
+
+    ⚠ **读不到路由表 ⇒ 不可判**（不是「没有缺陷」）。
+    """
+    if not route or route.get('state') != 'READ':
+        return {'verdict': 'UNDECIDED', 'detail': '路由表读不到 ⇒ 名字对账**不可判**',
+                'drift': [], 'referenced': [], 'missing': [],
+                'model_ids': [], 'policy_refs': {}}
+    model_ids = route.get('model_ids') or []
+    known = set(model_ids)
+    refs = route.get('policy_refs') or {}
+    # ⚠ **只查确实是「模型名」的桶** —— `presets_keys_not_models` 是**档位名**，
+    #   `ollama_fallbacks_other_namespace` 属于 **ollama 名字空间** ⇒ 两者都不查
+    #   （查了就是**假红**）。
+    CHECKED = ('fallbacks_keys', 'fallbacks_values', 'presets_values',
+               'resident_models')
+    referenced = []
+    missing = []
+    for bucket in CHECKED:
+        for name in refs.get(bucket) or []:
+            referenced.append('%s:%s' % (bucket, name))
+            if name not in known:
+                missing.append({'bucket': bucket, 'name': name})
+    drift = []
+    for m in missing:
+        drift.append({'kind': 'route_name_missing', 'host': route.get('host'),
+                      'detail': '路由表的 %s 引用了 **%s**，但 models 里没有这个名字'
+                                % (m['bucket'], m['name'])})
+    return {'verdict': 'DRIFT' if drift else 'OK',
+            'detail': ('%d 条模型名引用里有 **%d 条指向不存在的模型**'
+                       % (len(referenced), len(missing))) if referenced
+                      else '路由表里没有任何按名字的模型引用',
+            'drift': drift, 'referenced': referenced, 'missing': missing,
+            'model_ids': model_ids, 'policy_refs': refs,
+            'skipped_buckets': sorted(set(refs) - set(CHECKED))}
+
+
+REQUEST_SCRIPT = r"""
+import json, os, sqlite3, sys
+DB = os.path.expanduser(__PATH__)
+if not os.path.exists(DB):
+    print(json.dumps({"state": "ABSENT", "path": DB}))
+    sys.exit(0)
+try:
+    con = sqlite3.connect("file:%s?mode=ro" % DB, uri=True)
+    con.row_factory = sqlite3.Row
+except Exception as exc:
+    print(json.dumps({"state": "READ_ERROR", "error": type(exc).__name__}))
+    sys.exit(0)
+def q(sql):
+    try:
+        return [dict(r) for r in con.execute(sql)]
+    except Exception:
+        return []
+total = q("SELECT COUNT(*) n, SUM(success) ok FROM request_metrics")
+day = q("SELECT substr(observed_at,1,10) d, COUNT(*) n, SUM(success) ok "
+        "FROM request_metrics WHERE substr(observed_at,1,10) >= date('now','-1 day') "
+        "GROUP BY d ORDER BY d")
+daily = q("SELECT substr(observed_at,1,10) d, COUNT(*) n, SUM(success) ok "
+          "FROM request_metrics WHERE substr(observed_at,1,10) >= date('now','-7 day') "
+          "GROUP BY d ORDER BY d")
+reasons = q("SELECT error_code, COUNT(*) n FROM request_metrics "
+            "WHERE success=0 AND substr(observed_at,1,10) >= date('now','-1 day') "
+            "GROUP BY error_code ORDER BY n DESC LIMIT 10")
+last_ok = q("SELECT observed_at FROM request_metrics WHERE success=1 "
+            "ORDER BY rowid DESC LIMIT 1")
+print(json.dumps({"state": "READ", "path": DB,
+                  "total": (total or [{}])[0],
+                  "day": day, "daily": daily,
+                  "reasons": reasons,
+                  "last_success": (last_ok or [{}])[0].get("observed_at")},
+                 ensure_ascii=False))
+"""
+
+
+def summarize_request_metrics(data):
+    """请求账 → 汇总读数（**纯函数** —— 便于单测钉住，§5.42）。
+
+    ⚠ 「近 24h」用 `substr(observed_at,1,10) >= date('now','-1 day')` 判 ——
+    ⚠ **不能用 `observed_at > datetime('now','-1 day')`**：前者是 `T` 分隔、
+      后者是空格分隔 ⇒ **字符串比较会把全部历史都算进来**（本波自己踩过一次，
+      差点把「24 小时零成功」这个**假读数**写进台账）。
+    """
+    if not isinstance(data, dict) or data.get('state') != 'READ':
+        return {'state': (data or {}).get('state', 'UNKNOWN'),
+                'detail': (data or {}).get('detail', '读不到'),
+                'window_total': None, 'window_success': None,
+                'window_rate': None}
+    day = data.get('day') or []
+    total = data.get('total') or {}
+    day_n = sum(int(r.get('n') or 0) for r in day)
+    day_ok = sum(int(r.get('ok') or 0) for r in day)
+    out = dict(data)
+    out['window'] = '24h'
+    out['window_total'] = day_n
+    out['window_success'] = day_ok
+    out['window_rate'] = (day_ok / day_n) if day_n else None
+    out['lifetime_total'] = total.get('n')
+    out['lifetime_success'] = total.get('ok')
+    return out
+
+
+def read_request_metrics(ssh_alias=None, path=OMLXC_STATE_REL, timeout=60):
+    """读 omlxc 的**请求账**（只读 SQLite）—— 端到端成功率这一层（§5.42）。
+
+    ⚠ 这是**运行时目录**里的文件 ⇒ 读不到就是**不可判**，不是「0 次请求」。
+    """
+    if not ssh_alias:
+        return {'state': 'UNDECIDED', 'detail': '没测对机 ⇒ 不可判'}
+    script = REQUEST_SCRIPT.replace('__PATH__', repr(path))
+    cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
+           ssh_alias, 'python3 -']
+    try:
+        proc = subprocess.run(cmd, input=script, capture_output=True,
+                              text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {'state': 'READ_ERROR', 'error': str(exc)[:120]}
+    out = (proc.stdout or '').strip().splitlines()
+    if not out:
+        return {'state': 'UNDECIDED', 'detail': '对机没有输出 ⇒ 不可判'}
+    try:
+        data = json.loads(out[-1])
+    except ValueError:
+        return {'state': 'READ_ERROR', 'error': '解析失败'}
+    return summarize_request_metrics(data)
 
 
 # ── 端口归属（§5.41）：监听归属 / 服务归属 / 锚点表归属 ──────────────
@@ -1072,6 +1242,8 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
     local_route = read_route_table()
     if peer_route.get('state') == 'READ':
         route, route_host = peer_route, peer_rec.get('host') if peer_rec else peer
+        route = dict(route)
+        route['host'] = route_host
     elif local_route.get('state') == 'READ':
         route, route_host = local_route, local.get('host')
     else:
@@ -1101,6 +1273,15 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
     placements = verify_placements(route, endpoints)
 
     drift = config_drift(local_data, peer_data, registry)
+
+    # 路由名字对账（§5.42）—— presets/fallbacks 引用的名字必须在 models 里
+    route_names = audit_route_names(route)
+    drift.extend(route_names.get('drift') or [])
+
+    # 端到端请求成功率（§5.42）—— 只读 omlxc 的请求账
+    request_metrics = (read_request_metrics(peer) if peer
+                       else {'state': 'UNDECIDED',
+                             'detail': '没测对机 ⇒ 请求成功率**不可判**'})
 
     # 端口归属（§5.41）—— **离线可判**（锚点表 + 端口登记都在本仓）
     anchors = load_anchor_index(root)
@@ -1142,6 +1323,14 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
             'ports_unverifiable': attribution.get('unverifiable'),
             'ports_forwarded': attribution.get('forwarded'),
             'service_multi_instance': attribution.get('multi_instance_count'),
+            'route_name_verdict': route_names.get('verdict'),
+            'route_names_referenced': len(route_names.get('referenced') or []),
+            'route_names_missing': len(route_names.get('missing') or []),
+            'requests_state': request_metrics.get('state'),
+            'requests_24h': request_metrics.get('window_total'),
+            'requests_24h_ok': request_metrics.get('window_success'),
+            'requests_24h_rate': request_metrics.get('window_rate'),
+            'requests_last_success': request_metrics.get('last_success'),
             'placement_verdict': placements.get('verdict'),
             'placement_total': placements.get('total'),
             'placement_exact': placements.get('exact'),
@@ -1159,6 +1348,8 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
         'placement_verification': placements,
         'config_drift': drift,
         'port_attribution': attribution,
+        'route_name_audit': route_names,
+        'request_metrics': request_metrics,
         'anchor_index': {'state': anchors.get('state'),
                          'count': anchors.get('count'),
                          'source': anchors.get('source'),
@@ -1216,6 +1407,27 @@ def render(data):
             for m, bs in sorted((route.get('multi_placement_models') or {}).items())[:6]:
                 lines.append(f"      · {m} → {bs}")
     amb = data['endpoint_ambiguity']
+    rn = data.get('route_name_audit') or {}
+    lines.append(f"  路由名字对账（§5.42）: 判定 **{rn.get('verdict')}** —— "
+                 f"{rn.get('detail')}"
+                 + (f"　引用 {s.get('route_names_referenced')} 条，"
+                    f"**缺 {s.get('route_names_missing')} 条**"
+                    if rn.get('verdict') == 'DRIFT' else ''))
+    for d in (rn.get('drift') or [])[:6]:
+        lines.append(f"    ⚠ {d['kind']}: {d['detail']}")
+    rm = data.get('request_metrics') or {}
+    if rm.get('state') == 'READ':
+        rate = rm.get('window_rate')
+        lines.append(f"  端到端请求成功率（近 24h）: "
+                     f"**{rm.get('window_success')} / {rm.get('window_total')}**"
+                     + (f" = **{rate * 100:.1f}%**" if rate is not None else '')
+                     + (f"　最后一次成功 {rm.get('last_success')}"
+                        if rm.get('last_success') else ''))
+        for r in (rm.get('reasons') or [])[:5]:
+            lines.append(f"    · 拒因 `{r.get('error_code')}` × {r.get('n')}")
+    else:
+        lines.append(f"  端到端请求成功率: ⚠ **{rm.get('state')}**"
+                     f"（{rm.get('detail') or rm.get('error') or '读不到'}）—— **不可判**")
     pa = data.get('port_attribution') or {}
     lines.append(f"  端口归属（§5.41 · {data['registry'].get('total_ports')} 条登记）: "
                  f"已归一 **{s.get('ports_attributed')}** · "
