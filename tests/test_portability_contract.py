@@ -145,5 +145,111 @@ class MachineStateMustBeIsolated(unittest.TestCase):
                                '⚠⚠ 有一处 `PROBE.main()` 在模块级隔离生效之前')
 
 
+class ProbeIdentityMustBeInterpreterStable(unittest.TestCase):
+    """**这台机器是谁** —— 不许因**解释器版本**而变（§5.61）。
+
+    ⚠⚠⚠ **为什么要有这个**（§5.61 实测）：
+
+    **同一台机器、同一份数据**，不同解释器给出**不同的平台标识**：
+
+    | 解释器 | `platform.platform()` |
+    |---|---|
+    | `/usr/bin/python3`（3.9.6） | `'macOS-27.0-arm64-arm-64bit'` |
+    | `python3`（3.15） | `'macOS-27.0-arm64-arm-64bit-Mach-O'` |
+
+    ⇒ **那是 CPython 的行为变更，不是机器不同**
+    ⇒ 而 §5.57 的跨机对账**要靠稳定键配对** ⇒ **配对键会漂**
+    ⇒ ⇒ **一条「机器身份」判据必须跨解释器逐字相同**。
+
+    ⚠ **为什么这条要放在「可移植性合同」里**（而不是探针自己的测试里）：
+    它**约束的是「探针之间的约定」**（谁能当配对键）⇒
+    **跨探针的纪律** ⇒ 归在合同文件里。
+    """
+
+    PROBE_DIR = ROOT / 'scripts'
+
+    def _probes(self):
+        return sorted(self.PROBE_DIR.glob('*_probe.py'))
+
+    def _code_without_comments(self, src: str) -> str:
+        """去掉**行注释** —— 注释里提到某个 API **不算使用**。
+
+        ⚠ **为什么**（§5.61 实测踩到）：
+        1. 修好后源码里**必然**会有一段注释写着
+           「⚠⚠⚠ **不要用 `platform.platform()`**」
+           ⇒ 粗正则会把**那段警告本身**当成违规 ⇒ **假红**。
+        2. ⚠ **不能用 tokenize 拼字符串来做**：tokenize 会把
+           `platform.platform()` 拆成 `platform` `.` `platform` ⇒
+           拼回来变成 `platform . platform` ⇒ **正则匹配不到** ⇒ **判据失效**
+           （变异 V95 打不中就是这个问题）。
+        ⇒ ⇒ **只按行剔除注释**，其余**原样保留**。
+        """
+        import io
+        import tokenize
+        out = []
+        keep = []
+        try:
+            for tok in tokenize.generate_tokens(io.StringIO(src).readline):
+                keep.append((tok.start[0], tok.type))
+        except (tokenize.TokenError, IndentationError):
+            return src
+        comment_lines = {ln for ln, typ in keep
+                         if typ == tokenize.COMMENT}
+        lines = src.split('\n')
+        for idx, line in enumerate(lines, start=1):
+            if idx in comment_lines:
+                # ⚠ **只去掉 `#` 之后那段**，别把整行删掉（会改变行号语义）
+                lines[idx - 1] = re.sub(r'#.*$', '', line)
+        return '\n'.join(lines)
+
+    def test_no_probe_uses_platform_platform_as_an_identity(self):
+        """⚠⚠ **`platform.platform()` 不许当机器身份**。
+
+        ⇒ 它在 3.9 与 3.15 上**逐字不同**（`-Mach-O` 后缀）。
+        ⇒ 允许**保留原值**（审计用），但**不许拿它做标识/配对键**。
+        """
+        offenders = []
+        for probe in self._probes():
+            src = _read(probe)
+            code = self._code_without_comments(src)
+            for m in re.finditer(r'platform\.platform\(\)', code):
+                window = code[max(0, m.start() - 120):m.end() + 120]
+                if 'platform_raw' in window:
+                    continue
+                offenders.append(probe.name)
+        self.assertEqual(offenders, [],
+                         '⚠⚠ 这些地方把 `platform.platform()` 当成了身份：%s '
+                         '⇒ 同一台机器在两个解释器上会被认成两台'
+                         % sorted(set(offenders)))
+
+    def test_memory_probe_identity_is_built_from_uname_fields(self):
+        """⚠ 记忆层探针的机器身份必须由 **uname 三字段**拼成。"""
+        src = _read(self.PROBE_DIR / 'memory_layer_probe.py')
+        self.assertIn("platform.system()", src)
+        self.assertIn("platform.release()", src)
+        self.assertIn("platform.machine()", src)
+
+    def test_no_probe_reads_py_version_as_identity(self):
+        """⚠⚠ **`sys.version` 不许当机器身份**。
+
+        ⇒ 它**必然**随解释器版本变 ⇒ 用它做配对键 ⇒ 配对键必漂。
+        """
+        offenders = []
+        for probe in self._probes():
+            src = _read(probe)
+            code = self._code_without_comments(src)
+            for m in re.finditer(r'sys\.version\b', code):
+                # ⚠ 只认**明确标成 raw** 的键（`python_version_raw` 这类）
+                # ⚠⚠ **键名里带 `version` 不算放行** —— 变异 V96 就是
+                # 写进 `'python_version'` 躲过去的 ⇒ 而那**恰恰就是**违规
+                window = code[max(0, m.start() - 120):m.end() + 60]
+                if re.search(r'\w*_raw\b', window):
+                    continue
+                offenders.append(probe.name)
+        self.assertEqual(offenders, [],
+                         '⚠⚠ 这些地方把 `sys.version` 当成了身份：%s'
+                         % sorted(set(offenders)))
+
+
 if __name__ == '__main__':
     unittest.main()

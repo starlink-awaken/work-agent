@@ -567,8 +567,23 @@ def build_inventory_report(ledger_path, with_sizes=True):
         'groups': [],
         'host': {
             'hostname': socket.gethostname(),
-            'platform': platform.platform(),
+            # ⚠⚠⚠ **不要用 `platform.platform()`**（§5.61 实测）——
+            #   **同一台机器、同一份数据**，不同解释器给出**不同字符串**：
+            #     `/usr/bin/python3`（3.9.6）→ `'macOS-27.0-arm64-arm-64bit'`
+            #     `python3`（3.15）        → `'macOS-27.0-arm64-arm-64bit-Mach-O'`
+            #   ⇒ **它是 CPython 的行为变更，不是机器不同**
+            #   ⇒ 用它当「这是哪台机器」的标识 ⇒ **同一台机器被认成两台**
+            #   ⇒ 而跨机对账（§5.57）要靠**稳定键**配对 ⇒ **配对键会漂**
+            #   ⇒ ⇒ **改用跨解释器稳定的字段组合**：
+            #     `system`（Darwin）+ `release`（内核版本）+ `machine`（arm64）
+            #     —— 三个都来自 `uname()`，**3.9 与 3.15 完全一致**。
+            'platform': '%s-%s-%s' % (platform.system(), platform.release(),
+                                      platform.machine()),
             'machine': platform.machine(),
+            'system': platform.system(),
+            'release': platform.release(),
+            # ⚠ **原值也留着**（可审计）—— 但**不许拿它做配对键**
+            'platform_raw': platform.platform(),
         },
     }
     if not report['ledger_found']:

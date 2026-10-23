@@ -168,7 +168,8 @@
     - 实测（**mini**）：`~/.kos` 是 **73 KB 空壳 —— 连 `documents` 表都没有 ⇒ 0 篇**；37 个实体 **100% 是 `bos://` 入口注册**；另两处索引**不存在**
     - ⚠ **读数带 `measured_from`**（推广规则第十一版）：**同一路径在 MBP 上是 382 MB / 29,682 篇** —— **同一路径两个世界**
     - ⚠ **只报告、不加退出码**（遵守「不再加门禁」）
-  - **登记**（可机检）：合同测试 **78 项** · 退出码 2 · **变异 48/48 全被抓住**
+  - **登记**（可机检）：合同测试 **82 项** · 退出码 2 · **变异 52/52 全被抓住**（§5.53 层 M1–M4 ＋ **§5.61 层 V91–V93 3/3**）
+    · ⚠⚠⚠ **机器身份不许用 `platform.platform()`**（§5.61 实测）—— **同一台机器、同一份数据**，3.9 给 `'macOS-27.0-arm64-arm-64bit'`、3.15 给 `'…-Mach-O'` ⇒ **同一台机器被认成两台** ⇒ **跨机对账的配对键会漂** ⇒ 改用 **uname 三字段**（`system` + `release` + `machine`）拼成（**跨版本逐字一致**）；原值保留在 `platform_raw` 供审计但**不许拿它配对**
 - Agent Cell / W1 验收线读数只读探针（**不写文件、不调用 verifier**）：
   - `python3 scripts/agent_cell_probe.py --mode all` —— 那几条读数到底是「**真的是 0**」还是「**读不到**」，＋ 读数产物新鲜度（`generated_at`），＋ 写方/读方路径与 verifier 的接线状态
   - `python3 scripts/agent_cell_probe.py --mode liveness` —— **「真在跑的 agent cell」到底是几个**：判据只看**写方**（由 `projects/omo/src/omo/resident/cell_state.py` 的 `ROOT=parents[N]` 推导，即 `projects/omo/.omo/state/agent-cell`）的 `cell_states.json` 并**剔掉冒烟**；**读方那个 cell 是 `agent-cell-smoke-*` 冒烟产物 —— 看着有东西、实际是 0**；**写方文件不存在 ⇒ 不可判，空对象 ⇒ 真 0**（两者严格分开）；另对账写方旁证（`memory-network/published.jsonl`）与主账是否一致
@@ -400,7 +401,7 @@
   - ⚠ **逐条观测新鲜度**（§5.40）：文件级 `updated_at` **会掩盖逐条过期** —— 今天改过那张表，不代表每条资产都是今天观测的 ⇒ **逐条 TTL 单独计数**（实测 **17** 条已超 24 h）；**没观测过（`observed_at` 为 null）≠ 观测过期** ⇒ 两档严格分开
   - `--probe-usability` 加测**已授权**资产的连通性（远端**只跑 `true`**，不读数据）；`--omostation-dir` / `--local-ops-dir` / `--omlxcd-config` 可注入路径（**CI 与本机读数必须一致**）
   - `--fail-on-registry-drift` 退出码 2 / `--fail-on-coverage-gap` 退出码 4
-  - **登记**（可机检）：合同测试 **71 项** · **变异 11/11 全被抓住**（§5.53 层 C1–C6 ＋ **§5.60 层 V82–V86**） · 退出码 2 / 3 / 4
+  - **登记**（可机检）：合同测试 **73 项** · **变异 12/12 全被抓住**（§5.53 层 C1–C6 ＋ **§5.60 层 V82–V86** ＋ **§5.61 层 V94 1/1**） · 退出码 2 / 3 / 4
   - ⚠⚠⚠⚠⚠ **「本机」也必须选一个带 `tomllib` 的解释器**（§5.60 补齐）——
     `model_gateway_probe` 早在 §5.52 就有 `pick_local_python()`，**本探针当时没有**
     ⇒ **§5.52 的病在第二个探针上复发**：MBP 的**系统 `python3` 是 3.9**（无 `tomllib`）
@@ -547,6 +548,23 @@
     `except (ValueError, TypeError)`：让「代码坏了」**红出来**，
     而不是变成一个没人看的 0（推广规则第九十三版）。
   ⚠ 这几条由 `tests/test_portability_contract.py` 机检钉住。
+- ⚠⚠⚠⚠ **机器身份必须跨解释器逐字相同**（§5.61）——
+  ⚠ **为什么**：§5.57 的跨机对账**要靠稳定键配对** ⇒
+    任何**随解释器版本变**的标识（`platform.platform()` / `sys.version`）
+    ⇒ **同一台机器在两个解释器上被认成两台** ⇒ **配对键会漂**
+    ⇒ ⇒ **实测**：3.9 给 `'macOS-27.0-arm64-arm-64bit'`、3.15 给 `'…-Mach-O'`。
+  ⇒ **判据**：机器身份只许由 **`uname()` 的字段**拼成
+    （`system` + `release` + `machine`）—— **3.9 与 3.15 逐字一致**。
+  ⇒ ⚠ **原值可以留**（标成 `*_raw` 供审计），但**不许拿它当身份/配对键**。
+  ⇒ ⚠ **「同一台机器两个解释器跑出来的读数必须逐字相同」** ——
+    **这条必须真的在两台上各跑一遍才算数**（推广规则第一百一十三版）。
+  ⇒ 这条由 `tests/test_portability_contract.py` 机检钉住（变异 V95–V96）。
+- ⚠⚠⚠⚠ **哨兵环境变量名是跨进程契约**（§5.61）——
+  `WORK_AGENT_COMPUTE_PROBE_REEXEC`（算力探针「重启一次」的防环哨兵）
+  ⇒ **父进程设、子进程读** ⇒ **它是对外契约，不是实现细节**
+  ⇒ ⚠ **测试里不许用符号引用去测它**（`PROBE.REEXEC_SENTINEL`）——
+    **改名后测试跟着改 ⇒ 变异永远抓不住**
+  ⇒ ⇒ **必须用字面量钉住**（合同测试里有）。
 - ⚠⚠⚠⚠ **测试不许读机器状态**（§5.54）——
   典型：`memory_layer_probe.main()` 会读 **`~/.claude.json`** 的 MCP 声明
   （kos / cockpit 的 `KOS_HOME` / `L4_DOCUMENTS_ROOT`）⇒ **MBP 上那台机器真的有**
