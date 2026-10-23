@@ -297,6 +297,26 @@
   - ⚠ **「端点没有」≠「没装」**：`/v1/models` 在 LM Studio 上只列**已加载**的 ⇒ 还要读一份**库存清单**（`/api/v1/models` 列**已下载**的）。库存里有 ⇒ **装了没加载**（JIT 能救 ⇒ **缺口，不判红**）；库存里也没有 ⇒ **模型压根没有**（**矛盾，判红**）。没有库存接口的后端（Ollama）⇒ served 清单就是全部
   - ⚠ **库存相似度有门槛**：`embedding` 是 `embeddinggemma-2:latest` 的**子串** —— 不设门槛就会把一个**真没有**的模型误判成「已下载未加载」
   - ⚠ **反向缺口也要报**：端点上有货但路由表**没有落点**（实测 160 条／85 个不同模型名）—— 这**不等于坏**（LM Link 池可能自行分流），但**路由表视角下这些模型不可达**
+  - ⚠⚠⚠ **`lm_studio` 适配器把「装没装」实现成了「在不在」**（§5.47，omlc 源码读出来的病根）——
+    它的模型清单**只含已加载**（`GET /v1/models` ＋ 只从 `loaded_instances` 取行）⇒ `model_available = bool(models)`
+    ⇒ **一个都没加载 ⇒ False** ⇒ 与 state 模式无条件声明的 `generation_ready = True` **矛盾**
+    ⇒ 校验器抛 `generation_ready requires reachability, compatibility, and a model`
+    ⇒ **整个后端判死** ⇒ **自锁**（被判死 ⇒ 不派活 ⇒ 不加载 ⇒ 清单更空 ⇒ 更失败）。
+    ⚠ **而代码自己的三处说明都说的是「库存」**（schema 注释 · 适配器注释点名 `/api/v1/models` ·
+    甚至**错误消息**就写着「not present in the LM Studio **inventory**」）⇒ **实现与自己的声明相反**
+    ⇒ **查适配器时要把注释、schema 说明、错误消息三处一起读**（第八十一版）。
+    ⇒ **决定性对照**：同一后端层里**健康的 `omlx_app` 适配器列的就是库存**
+    （`/api/v1/models` 全量 ＋ `/v1/models/status` 给 loaded 标记）⇒ `omlx-app` 8/8 全可路由。
+    ⚠⚠ **落点可用性有**两层**判据**（`composition.py:480-490`）：**后端级 `model_available`**
+    ＋ **落点级 `model is not None`** ⇒ **「加载一个模型」买不到可路由数**（第八十版）——
+    它只能让后端**不再判死**，那 12 条落点仍 `model is None` ⇒ 仍不可路由。
+    ⚠ **按需加载（JIT）也被同一个 bug 掐死**：`lmstudio.py:764-776` 的 `lms load` 前置检查
+    「清单里没有 ⇒ 拒绝加载」；且 `_run_control` 需要 `ssh_target`
+    ⇒ **MBP 的 `lm_studio` 后端没有 `control_endpoint`**（全表只有 `y7000p` 有）⇒ **根本发不出 `lms load`**。
+    ⇒ 实测：那 12 条落点的 **10/11 个模型已在库存里**（`zai-org/glm-4.6v-flash` 压根没装）
+    ⇒ **这不是「没装」，是「装好了却用不上」**。
+    ⚠⚠⚠ **只修适配器（C1）会制造「假绿」**：可路由数会从 **14/28 涨到 ≈24/28**，
+    **但端到端成功率纹丝不动**（没控制通道 ⇒ 模型仍加载不了）⇒ **必须与「补控制通道」一起上线**（第八十二版）。
   - `--mode offline`（默认，**CI 跑这个**：runner 上既没有网关进程也没有 omlxc 路由表）／`--mode fleet` 加测端点／`--peer mbp` 加测对机
   - `--fail-on-config-drift` 退出码 2（**声明与实测自相矛盾**）／`--fail-on-shared-key` 退出码 3（**共用同一把 key**，安全项）／`--fail-on-route-ambiguity` 退出码 4。**落点漂移只报告、不拦**（§4.9「不再加门禁」）
   - **矛盾判红、缺口不判红**：「共用 key」是**安全项**（单独判定），**不是**声明漂移

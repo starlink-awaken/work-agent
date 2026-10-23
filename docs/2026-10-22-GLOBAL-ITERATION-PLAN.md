@@ -4806,6 +4806,157 @@ _record_history(conn, card_id, None, fm.get("status","planned"), "imported from 
 未改 omlxc 源码的校验 bug（→ `#39`，需窗口）、
 **未新增门禁、未新增退出码、未新增台账/ADR/bet**。
 
+### 5.47 lm_studio 后端的**双重锁**：**「装没装」被实现成了「在不在」**（2026-10-23 夜）
+
+§5.45 查到了 `lm_studio` 后端被判死、但没定位到**那一刀到底砍在哪**。
+本波顺着「它到底列了哪些模型」往下读源码 ⇒ **找到了，而且比 §5.45 说的更深一层**。
+
+⚠⚠ **本波推翻了 §5.45 / USER-ACTIONS #39 里的一条承诺**（§5.45 说「加载一个模型就能恢复 12 条落点」）
+⇒ **那是错的** ⇒ 订正如下。
+
+#### ① 那把刀：`model_available` 问的是「**在不在**」，而代码自己三处都说「**装没装**」
+
+`lmstudio` 适配器的模型清单 `_list_models_with_control()`（`adapters/lmstudio.py:637-709`）：
+
+| 来源 | 端点 | 它给的是什么 |
+|---|---|---|
+| `http_ids` | `GET /v1/models` | **已加载**的模型（LM Studio 的 OpenAI 兼容端点**只列已加载**） |
+| `control_rows` | `GET /api/v1/models`（REST）或 `lms ps --json`（SSH） | **只从 `loaded_instances` 取行** ⇒ 同样只有**已加载**的 |
+
+⇒ `all_ids` ＝ **已加载**的模型 ⇒ `model_available = bool(models)`（`lmstudio.py:567`）
+⇒ **一个都没加载 ⇒ `model_available = False`**
+⇒ 而 state 模式**无条件**声明 `generation_ready = True`（`lmstudio.py:580-585`）
+⇒ 校验器 `generation_ready requires reachability, compatibility, and a model` ⇒ **炸**
+⇒ `discover()` 抛异常 ⇒ **整个后端判死** ⇒ 自锁。
+
+⚠⚠ **而代码自己的三处说明都说的是「库存」**：
+
+| 位置 | 原文 | 说的是 |
+|---|---|---|
+| `config/schema.py:182-184` | 「`"state"`: 可用性只看**原生状态接口**, 生成健康交给真实流量熔断器(默认)」 | 原生状态接口 ＝ LM Studio 的 **`/api/v1/models`**（库存） |
+| `adapters/lmstudio.py:581-583` | 「readiness_probe="state": 可用性只看运行时原生状态接口(**LM Studio /api/v1/models**、Ollama /api/ps、oMLX /v1/models/status)」 | 同上，**点名了 `/api/v1/models`** |
+| `adapters/lmstudio.py:772-774` | 找不到模型时报 **「model is not present in the LM Studio **inventory**」** | **inventory** ＝ 库存 |
+
+⇒ ⚠⚠⚠ **实现与它自己的注释、schema 说明、错误消息**三处**全部相反** ——
+**这就是「声明与执行之间的缝隙」的一个教科书样本**：三处**声明**都说「看库存」，
+**执行**却只看「已加载」。
+
+#### ② 决定性对照：**同一个后端层的另一个适配器是对的**
+
+`omlx_app` 适配器（`adapters/omlx_app.py:386-427`）—— **它就是健康的那个**：
+
+```
+GET /api/v1/models      ⇒ 全量**库存**（每个都下载了）
+GET /v1/models/status   ⇒ model_id → loaded 布尔
+⇒ 每个库存模型：loaded=True ⇒ LOADED；loaded=False ⇒ **AVAILABLE**
+```
+
+⇒ `model_available = bool(models)` = **True** ⇒ 校验器通过 ⇒ **`mbp-m5-max-128g-omlx-app` 8/8 全可路由** ✓
+
+⇒ ⇒ **同一个 `discover()`、同一个校验器、同一套 `state` 模式**
+⇒ **差别只在适配器列的是库存还是已加载** ⇒ **病根就在适配器，不在配置、不在接口、不在模型**。
+
+#### ③ 更深一层：**按需加载（JIT）这条路本身也是断的**
+
+`adapters/lmstudio.py:764-776`（`_change_model_state`）：
+
+```python
+models, control_error, _, control_by_model = await self._list_models_with_control()
+model = next((candidate for candidate in models if candidate.id == model_id), None)
+if model is None:
+    return ... "model is not present in the LM Studio inventory"
+```
+
+⇒ **清单里没有 ⇒ 直接拒绝加载** ⇒ **没加载的模型永远不让加载**
+⇒ ⇒ **JIT 路径被同一个 bug 掐死** ⇒ 这就是「为什么它自己出不来」的**机制层答案**。
+
+⇒ ⚠⚠ **而且还有第二道**：`_run_control` → `_ssh_argv`（`lmstudio.py:277-283`）
+⇒ **没有 `ssh_target` ⇒ 抛 `UNSUPPORTED`「LM Studio control channel is not configured」**。
+
+实测（MBP 配置，只读）：
+
+| 后端 | `control_endpoint` | ⇒ 能按需加载吗 |
+|---|---|---|
+| `mbp-m5-max-128g-lm_studio` | **无** | ❌ **不能**（omlxcd 跑在 MBP 上，却没法让 MBP 的 LM Studio 加载模型） |
+| `y7000p-rtx4070-8g-lm_studio` | `xia@100.64.43.36` | ✅ 能（走 SSH 跑 `lms load`） |
+| 其余 4 个 | 无 | ❌ 不能（但它们**模型一直加载着** ⇒ 平时不显形） |
+
+⇒ ⇒⇒ **MBP 这个后端是「双重锁」**：
+**① 清单只认已加载 ⇒ 校验器爆 ⇒ 后端判死；
+② 清单只认已加载 ⇒ `lms load` 被拒 ⇒ 就算后端活着也加载不了任何模型；
+③ 没有控制通道 ⇒ 连 `lms load` 都发不出去。**
+
+#### ④ 订正：**#39 的 A 方案「加载一个模型就能恢复 12 条落点」是错的**
+
+`daemon/composition.py:480-490`（落点可用性判据）：
+
+```python
+loadable = (fresh and capability.reachable and capability.compatible
+             and capability.model_available          # ← 后端级
+             and model is not None                    # ← **落点自己的模型必须在清单里**
+             and model.state is not ModelRuntimeState.UNKNOWN
+             and (not loaded or capability.generation_ready or ...))
+```
+
+⇒ ⚠⚠ **`model is not None` 这一条把 §5.45 的乐观结论打掉了**：
+`model` 来自 `inventory = {model.id: model for model in models}`（`composition.py:457`），
+而 `models` 就是那个**只含已加载**的清单
+⇒ **加载 `bge-m3-mlx` 只会让 `model_available=True`（后端不再被判死）**，
+**但那 12 条落点的模型仍不在清单里 ⇒ `model is None` ⇒ 仍然 `loadable=False`**。
+
+⇒ ⇒ **A 方案的真实效果**：**后端不再判死**（诊断从 `probe_failed` 变成模型级降级）
+⇒ **但可路由仍然是 0/12** ⇒ **A 买到的是「不再报错」，不是「本地算力能用」**。
+
+#### ⑤ 实测：那 12 条落点的模型**其实全都装好了**
+
+MBP 的 LM Studio **库存 79 个 key**（96 条记录，有重复）；该后端 **12 条落点 / 11 个不同 `backend_model_id`**：
+
+| | 值 |
+|---|---|
+| **在库存里（装好了、可按需加载）** | **10 个** —— `baai-bge-reranker-v2-m3-mlx` · `google/gemma-4-26b-a4b-qat` · `google/gemma-4-e2b`（**×2 落点**）· `minicpm-v-4.6` · `ornith-1.5-35b-a3b-splash` · `qwen/qwen3-coder-next` · `qwen3.6-35b-a3b-splash` · `qwen3.8-27b-splash` · `qwopus3.8-27b-flash-1m` · `swift-1.5-qwen3.8-27b-splash` |
+| **压根没装** | **1 个** —— `zai-org/glm-4.6v-flash`（⇒ 这一条是**矛盾**，不是缺口） |
+
+⇒ ⇒ **10/11 个模型已经下载好了** ⇒ **它们不能被路由，纯粹是因为「清单只认已加载」**
+⇒ ⇒ **这是一个「装好了却用不上」的典型**，**不是「没装」**。
+
+#### ⑥ 三条路，代价完全不同（**§5.45 给的 A/B 两条不够用了**）
+
+| 路 | 做什么 | 能得到什么 | 代价 | 风险 |
+|---|---|---|---|---|
+| **A′** | MBP 本机 `lms load qwen3.6-35b-a3b-splash`（**35B 主力**，≈20 GB，**在库存里**） | 后端不再判死 ＋ **那一条落点真的可路由** ＋ 真实流量会刷新它的 TTL ⇒ **自持** | **≈20 GB 常驻内存**（MBP 现在 swap **43.2G/44G**） | ⚠ **吃 Broker 宿主的内存**（omo Broker 就在 MBP） |
+| **C1** | 改适配器：state 模式列**库存**（照 `omlx_app` 的样子） | 10 条落点变 `loadable` ＋ **JIT 路径打通**（`_change_model_state` 能找到模型了） | 改**第三方已安装包**（MBP 那份 ＋ 源码仓那份） | ⚠⚠ **单独做 C1 会制造「假绿」**（见下） |
+| **C2** | 给 MBP 的 lm_studio 后端补 `control_endpoint` ＋ `known_hosts_file`（照 y7000p 那条） | omlxcd 能通过 SSH 驱动 MBP 上的 `lms load` ⇒ **C1 的按需加载才真的落地** | **新开一条到 MBP 自己的 SSH 通道**（属「访问控制」红线） | ⚠ **要你的当次批准**；需 key ＋ known_hosts |
+
+⚠⚠⚠ **C1 单独上线 = 假绿** —— 这是本波最该记住的一句：
+C1 让那 10 条落点变成 `available=True` ⇒ **探针的「可路由模型数」会从 14/28 好看地涨到 ~24/28**，
+**但 MBP 没有控制通道 ⇒ 模型还是加载不了 ⇒ 请求照样失败**（只是从「候选阶段就被拒」变成「打到 LM Studio 才失败」）
+⇒ ⇒ **可路由数字会涨，端到端成功率不会动** ⇒ **这就是「假绿」的定义**
+⇒ ⇒ **C1 必须与 C2 一起上线**，否则就是把一个坏读数换成一个更好看的坏读数。
+
+#### ⑦ 推广规则
+
+- 推广规则**第八十版**：**「加载一个模型」不等于「恢复一批落点」** ——
+  落点可用性有**两层**判据（后端级 `model_available` ＋ **落点级 `model is not None`**），
+  只满足后端级 ⇒ **可路由数仍然是 0** ⇒ **先看判据有几层，再谈修哪一层**。
+- 推广规则**第八十一版**：**「代码说库存、代码做已加载」是第三种缝隙** ——
+  前面两种是「声明 vs 执行」，这一种是**「执行 vs 自己的注释」**：
+  ⇒ 查一个适配器时，**把它的注释、schema 说明、错误消息三处一起读** ——
+  **三处都指向同一个语义而实现不是 ⇒ 那就是病根**。
+- 推广规则**第八十二版**：**「修好一个数字」和「修好一件事」不是一回事** ——
+  C1 会让「可路由模型数」好看地涨，**但端到端成功率纹丝不动**
+  ⇒ **每个改动都要说清：它改的是哪个读数，那个读数背后有没有真的通**。
+
+#### ⑧ 本波做了什么／没做什么
+
+**做了**（**全程只读**）：把 `lm_studio` 后端被判死的**根因定位到适配器**（含**双重锁**）；
+拿到**决定性对照**（健康的 `omlx_app` 适配器列库存）；
+证伪 §5.45 / #39 的 **A 方案承诺**；查实那 12 条落点**10/11 个模型已装好**；
+查实 MBP 后端**没有控制通道** ⇒ 按需加载走不通；把三条路的代价与风险写清。
+
+**没做**：**未改任何运行时**（未加载模型、未改 `config.toml`、未改适配器、未重启 omlxcd、
+未开 SSH 通道）；未改 `policies` 死配置（→ `#40`）；未新增门禁/退出码/台账/ADR/bet。
+
+
 ## 6. 只开 5 个 bet（蓝图的防复发条款）
 
 
@@ -4846,7 +4997,7 @@ _record_history(conn, card_id, None, fm.get("status","planned"), "imported from 
 | 指标 | 方向 | 现在（2026-10-23 实测） | 来源 | 说明 |
 |---|---|---|---|---|
 | **通道数** | ↓ | ⚠ **口径不可复现（`NOT_REPRODUCIBLE`）** —— 声明的 `38 launchd + 812 bin + 9 调度器` 里 **launchd 可复现（38）**，但 **bin 在任何口径下都对不上**（全部文件 **2003** · py/sh **924** · py **857** · 带可执行位 **610**）· **调度器也对不上**（crontab **35** · launchd 带调度 **25** · 合计 **60**）；且 **60 条排程条目里 6 条静态不可达**（cron 裸 python3 = **3.9.6** < 需要 **3.11** ⇒ **一次都没成功过**） | `channel_probe`（**§5.27**） | 环 II 的闭合标志；⚠ **判据不可机检 ⇒ 环 II 悬着**；⚠ **「通道数」数的是条目不是活通道** —— 可被「选口径」满足（第二十四版） |
-| **默认可执行率** | ↑ | **模型侧端点层 6/6 = 100%**（路由表 6 个后端端点全部 READ）；**落点层 19/33 = 57.6%**（声明的落点里其模型真在**它自己声明的端点**上的比例；**9 条装了没加载 ＋ 1 条名字近似 ＋ 4 条压根没有**）· **库存层 28/33 = 84.9%**（算上 JIT 能救回来的）· **记忆侧 = 0%**（默认 env 下被证明的真实召回执行 **0 次**；观测文件不存在 ⇒ **实测 0，不是「unmeasured」**）· ⚠ **归属层（§5.41）**：端口登记 **21 条**里 **20 条已归一到机器**（1 条 `nas` 未锚定 ⇒ 不可判）、**1 条跨机转发**（`mini:18080` ⇒ 服务在 studio）、**6 个服务多机各一份**（`omlx` **3** 台 ⇒ ≈ 38 GB 常驻内存）· ⚠ **名字层 ＋ 端到端层（§5.42）**：路由名字对账 **19 条模型名引用 / 3 条缺失**（`DRIFT`）· **端到端成功率（§5.46 两个窗口，同一时刻 `measured_from 2026-10-23T14:12:26Z`）**：**真滚动 24h = 14/815 = 1.7%**（窗口起点 `2026-10-22T14:15:25Z`；拒因 `no_candidate` × 793 / `backend_failure` × 8）· **日历窗 = 112/1108 = 10.1%**（⚠ **老标签「近 24h」指的其实是它** —— 昨天零点起 ≈ 37h ⇒ **分母混着故障期**；**修后 15 分钟窗 3/3 = 100%**、最后一次成功 `2026-10-23T13:10:10Z`）· ⚠⚠ **可路由层（§5.43，修后）**：**可路由模型 14–15 / 28（50.0–53.6%）**（修前 **8/28 = 28.6%**）；**`mbp-m5-max-128g-omlx-app` 落点 8/8 全可路由**；**剩余缺口＝`lm_studio` 后端 12 落点 0 可路由 ＋ `ollama` 后端 2 落点 0 可路由**；⚠⚠ **版本兼容层（§5.44）**：**OK —— oMLX App `0.7.2` ∈ `[0.5.0, 0.8.0)`**（修前：`0.7.2` > 上界 `(0,7,0)` ⇒ **整个后端被判死** ⇒ **本地算力 0% 在用且静默无告警**；已修）；⚠⚠⚠ **后端探活层（§5.45）**：**1 个后端被判死**（`mbp-m5-max-128g` · **`probe_failed`**）⇒ **该后端 12 条落点全灭**（含**加载着却不可路由**的 `qwen3.6-35b-a3b-splash`）—— **真因是 omlc 自己一个 pydantic 校验 bug**（state 模式声明 `generation_ready=True` 但清单为空 ⇒ `CapabilitySnapshot` 校验失败 ⇒ `discover()` 抛异常 ⇒ **一票否决整个后端**）⇒ **自锁**（被判死 ⇒ 不派活 ⇒ 不加载 ⇒ 清单更空） | `model_gateway_probe`（§5.15 ＋ §5.19 ＋ **§5.41** ＋ **§5.42** ＋ **§5.43** ＋ **§5.44** ＋ **§5.45**）＋ `memory_layer_probe --mode recall`（§5.20） | 声明可用的能力里，默认 env 下真跑过的比例 —— **必须分层报，否则端点层 100% 会掩盖落点层 57.6%**、**落点层 57.6% 又会掩盖端到端 9.7%**、**端到端 9.7% 又会被网关层 100% 掩盖成「一切正常」**；**两侧口径都注明是「以「被证明过」为准」**，**per-call 比例当前给不出来**；⚠ **滚动窗口读数在故障恢复后会先变差** ⇒ **必须带测量时刻 ＋ 同时给短窗**（推广规则第六十九版）；⚠⚠⚠ **「后端死了」与「模型不在」必须分两桶**（第七十二版）—— 前者**整个后端的落点全灭**、后者**只有一个模型不可用**，混报 ⇒ **处置方向直接错** |
+| **默认可执行率** | ↑ | **模型侧端点层 6/6 = 100%**（路由表 6 个后端端点全部 READ）；**落点层 19/33 = 57.6%**（声明的落点里其模型真在**它自己声明的端点**上的比例；**9 条装了没加载 ＋ 1 条名字近似 ＋ 4 条压根没有**）· **库存层 28/33 = 84.9%**（算上 JIT 能救回来的）· **记忆侧 = 0%**（默认 env 下被证明的真实召回执行 **0 次**；观测文件不存在 ⇒ **实测 0，不是「unmeasured」**）· ⚠ **归属层（§5.41）**：端口登记 **21 条**里 **20 条已归一到机器**（1 条 `nas` 未锚定 ⇒ 不可判）、**1 条跨机转发**（`mini:18080` ⇒ 服务在 studio）、**6 个服务多机各一份**（`omlx` **3** 台 ⇒ ≈ 38 GB 常驻内存）· ⚠ **名字层 ＋ 端到端层（§5.42）**：路由名字对账 **19 条模型名引用 / 3 条缺失**（`DRIFT`）· **端到端成功率（§5.46 两个窗口，同一时刻 `measured_from 2026-10-23T14:12:26Z`）**：**真滚动 24h = 14/815 = 1.7%**（窗口起点 `2026-10-22T14:15:25Z`；拒因 `no_candidate` × 793 / `backend_failure` × 8）· **日历窗 = 112/1108 = 10.1%**（⚠ **老标签「近 24h」指的其实是它** —— 昨天零点起 ≈ 37h ⇒ **分母混着故障期**；**修后 15 分钟窗 3/3 = 100%**、最后一次成功 `2026-10-23T13:10:10Z`）· ⚠⚠ **可路由层（§5.43，修后）**：**可路由模型 14–15 / 28（50.0–53.6%）**（修前 **8/28 = 28.6%**）；**`mbp-m5-max-128g-omlx-app` 落点 8/8 全可路由**；**剩余缺口＝`lm_studio` 后端 12 落点 0 可路由 ＋ `ollama` 后端 2 落点 0 可路由**；⚠⚠ **版本兼容层（§5.44）**：**OK —— oMLX App `0.7.2` ∈ `[0.5.0, 0.8.0)`**（修前：`0.7.2` > 上界 `(0,7,0)` ⇒ **整个后端被判死** ⇒ **本地算力 0% 在用且静默无告警**；已修）；⚠⚠⚠ **后端探活层（§5.45）**：**1 个后端被判死**（`mbp-m5-max-128g` · **`probe_failed`**）⇒ **该后端 12 条落点全灭**（含**加载着却不可路由**的 `qwen3.6-35b-a3b-splash`）—— ⚠ **§5.47 订正归因**：真因**不是** omlc 的 pydantic 校验规则本身，而是**`lmstudio` 适配器把「装没装」实现成了「在不在」**（清单**只含已加载** ⇒ `model_available=False` ⇒ 与 state 模式无条件声明的 `generation_ready=True` **矛盾** ⇒ 校验器抛 ⇒ 整个后端判死 ⇒ **自锁**）；**而代码自己的三处说明（schema 注释 · 适配器注释 · 错误消息）都说的是「库存」** ⇒ **实现与自己的声明相反**；**决定性对照**：同后端层里**健康的 `omlx_app` 适配器列的就是库存**（`/api/v1/models` 全量 ＋ `/v1/models/status` 给 loaded 标记）⇒ `omlx-app` **8/8** 全可路由；⚠ **且按需加载被同一个 bug 掐死**（`lms load` 前置检查「清单里没有 ⇒ 拒绝加载」＋ **MBP 这条后端没有 `control_endpoint`** ⇒ 根本发不出 `lms load`）；⇒ 实测那 12 条落点的 **10/11 个模型早已装在库存里**（`zai-org/glm-4.6v-flash` 压根没装）⇒ **这是「装好了却用不上」，不是「没装」** | `model_gateway_probe`（§5.15 ＋ §5.19 ＋ **§5.41** ＋ **§5.42** ＋ **§5.43** ＋ **§5.44** ＋ **§5.45** ＋ **§5.47**）＋ `memory_layer_probe --mode recall`（§5.20） | 声明可用的能力里，默认 env 下真跑过的比例 —— **必须分层报，否则端点层 100% 会掩盖落点层 57.6%**、**落点层 57.6% 又会掩盖端到端 9.7%**、**端到端 9.7% 又会被网关层 100% 掩盖成「一切正常」**；**两侧口径都注明是「以「被证明过」为准」**，**per-call 比例当前给不出来**；⚠ **滚动窗口读数在故障恢复后会先变差** ⇒ **必须带测量时刻 ＋ 同时给短窗**（推广规则第六十九版）；⚠⚠⚠ **「后端死了」与「模型不在」必须分两桶**（第七十二版）—— 前者**整个后端的落点全灭**、后者**只有一个模型不可用**，混报 ⇒ **处置方向直接错**；⚠⚠⚠ **「可路由模型数」涨了不等于「本地算力能用了」**（第八十二版）—— 只修适配器会让这个数**好看地涨**而**端到端成功率纹丝不动** ⇒ **假绿** |
 | **真在跑的 agent cell** | ↑ | **0（真 0，不是未知）** —— 写方 `cell_states.json` **存在且为空对象**（≠ 文件不存在）；⚠ 采集器读到的那个 1 与那 2 条 role **全是冒烟产物**（`agent-cell-smoke-*`、receipt `value_claim: NOT_PROVEN`）⇒ **`agent_cells.active ≥ 1` 与 `persistent_roles.total ≥ 1` 都不成立**；写方 `memory-network/` 是**单元测试写进生产状态目录的**；**生产上没有活的写方路径** | `agent_cell_probe --mode liveness`（§5.4 ＋ **§5.22**） | 「M1 职责即产品」；⚠ **读数过期**（采集器 fail-closed）＋ **看着有东西、实际是 0**（第十八版）—— 判据要数**写方**并**剔冒烟** |
 | **周回顾裁决可达率**（v2.5 新增） | ↑ | **0%** —— 周回顾首批 **10 张卡**（md 视图）· 裁决写方（`omo_cards update`）库里 **2 张**（同标题的自动层违规卡）· **交集 = 0** ⇒ 写方对不在库里的卡是 `REJECT_UNKNOWN`（`Card not found` ⇒ 返回 1）⇒ **裁决这一步现在必然失败** | `card_records_probe` 的 `adjudication_fuel` 段（**§5.23**） | ⚠ **这不是「还没裁决」，是「裁决通道本身断了」** —— 裁决链、回执、署名全都齐了也跑不起来（第十九版：**两端对象集合取交集，交集为 0 ⇒ 链是断的**） |
 | **署名产出数 / 真实裁决数** | ↑ | **8 / 0** —— 8 条全是 `journey-auto-complete` 自动 actor，且集中在 **6 秒**内批量写入；`revision_diff` **全空**。⚠ **台账里那 2 条 `Outcome.Human.v1` 也不是人做的**（1 条 Decision 标着「**测试**」、两条间隔都 **< 1.6 毫秒**、其中一条填着**编的**复核时长、另一条来自**自动桥**硬编码 `accept`）⇒ **真实裁决通过判据 0 条** | `goal_vision_probe`（§5.17 ＋ §5.21） | 产出必须带来源与指纹 —— **有署名产出，没有一次人裁决**；⚠ **事件类型名写着 `Human` 也会骗人**（第十七版） |
@@ -5284,3 +5435,9 @@ v0 同步、**只有 `succeeded` 才算通过**、`FAILED_TASKS=$FAIL` ⇒ exit 
 | **`immutable=1` 看不见 `-wal` 里未 checkpoint 的行**（§5.46） | 预演脚本 `scripts/rehearse_card_migration.py:22-26/79-114` 早已写下规则（`open_ro` / `source_connect`）；探针 `card_records_probe.read_ssot` 却**无条件**用 `mode=ro&immutable=1` ⇒ **同一个坑在两个文件里各埋一次**；⚠ 本次两台 `-wal` 均为 **0 字节** ⇒ **暂未造成假读数，但规则违规已埋** |
 | **源码扫描找不到根时，库侧读数被一起丢掉**（§5.46） | `card_records_probe.scan_receipt_chain` 的早退分支（`out['error'] = '找不到源码根目录'` ⇒ `return`）⇒ 明明从库里读到 1 行却报「不可判」⇒ **假阴性**（读数比事实更保守 ⇒ 会淹没真问题） |
 | **§5.46 的 13 个变异全部被抓住**（V19–V31） | `V19–V26` 滚动窗（切窗/时区/标签/速率/读不到/渲染）· `V27–V31` 回执拆分 ＋ WAL 感知 ＋ 早退；⚠ **V27 首轮打不中** —— 夹具用了 `PROBE.IMPORT_NOTE` 自己 ⇒ 改常量夹具跟着改 ⇒ **等价变异** ⇒ 改成**钉外部事实的字面量** `'imported from v1'` ＋ 加一条「常量必须等于字面量」的断言 ⇒ 立刻被抓住（推广规则第七十一版） |
+| **`lm_studio` 适配器把「装没装」实现成了「在不在」**（§5.47） | `adapters/lmstudio.py:637-709`：清单来源 = `GET /v1/models`（**只列已加载**）＋ 只从 `loaded_instances` 取行 ⇒ `model_available = bool(models)`（`:567`）**一个都没加载 ⇒ False**；而 state 模式**无条件**声明 `generation_ready = True`（`:580-585`）⇒ 校验器 `generation_ready requires reachability, compatibility, and a model`（`domain/protocols.py:131`）⇒ 抛 ⇒ **整个后端判死** |
+| **代码自己的三处说明都说「库存」，实现说的却是「已加载」**（§5.47） | `config/schema.py:182-184`（「可用性只看原生状态接口」）· `adapters/lmstudio.py:581-583`（**点名 `/api/v1/models`**）· `adapters/lmstudio.py:772-774`（错误消息「not present in the LM Studio **inventory**」）⇒ **实现与自己的声明相反** |
+| **健康的 `omlx_app` 适配器列的就是库存**（§5.47 决定性对照） | `adapters/omlx_app.py:386-427`：`/api/v1/models` 取**全量** ＋ `/v1/models/status` 取 `model_id → loaded` ⇒ 未加载的记 `AVAILABLE` ⇒ `model_available=True` ⇒ 后端健康 ⇒ **`mbp-m5-max-128g-omlx-app` 8/8 全可路由**（同一 `discover()`、同一校验器、同一套 state 模式 ⇒ **病根在适配器**） |
+| **按需加载（JIT）被同一个 bug 掐死**（§5.47） | `adapters/lmstudio.py:764-776`：`lms load` 前置检查「清单里没有 ⇒ 拒绝加载（`model is not present in the LM Studio inventory`）」；`:277-283` `_ssh_argv`：**没有 `ssh_target` ⇒ 抛 `UNSUPPORTED`**；实测 MBP 的 `mbp-m5-max-128g-lm_studio` **`control_endpoint = None`**（全表只有 `y7000p-rtx4070-8g-lm_studio` 有 `xia@100.64.43.36`）⇒ **omlxcd 跑在 MBP 上却发不出 `lms load`** |
+| **落点可用性有**两层**判据 ⇒ 「加载一个模型」买不到可路由数**（§5.47，**订正 §5.45**） | `daemon/composition.py:480-490` 的 `loadable` 同时要求 **`capability.model_available`**（后端级）**与 `model is not None`**（落点级，模型须在适配器清单里）；`inventory = {model.id: model for model in models}`（`:457`）⇒ 加载 `bge-m3-mlx` 只让后端**不再判死**，**那 12 条落点仍 `model is None`** ⇒ **仍不可路由** |
+| **那 12 条落点的 10/11 个模型早已装在库存里**（§5.47） | MBP `~/.config/omlxc/config.toml`：该后端 **12 条落点 / 11 个不同 `backend_model_id`**；LM Studio `GET /api/v1/models` **79 个 key**（96 条记录有重复）⇒ **10 个命中**（`baai-bge-reranker-v2-m3-mlx` · `google/gemma-4-26b-a4b-qat` · `google/gemma-4-e2b`×**2 落点** · `minicpm-v-4.6` · `ornith-1.5-35b-a3b-splash` · `qwen/qwen3-coder-next` · `qwen3.6-35b-a3b-splash` · `qwen3.8-27b-splash` · `qwopus3.8-27b-flash-1m` · `swift-1.5-qwen3.8-27b-splash`）· **1 个压根没装**（`zai-org/glm-4.6v-flash`）⇒ **「装好了却用不上」，不是「没装」** |

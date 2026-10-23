@@ -2135,3 +2135,61 @@ omlc 全仓 grep（排除 `.venv`/`.git`/`__pycache__`）：
 未改 `cards.db`、未执行回灌、未改 `policies` 死配置的判定（→ `#40`）、
 未改 omlxc 源码的校验 bug（→ `#39`，需窗口）、
 **未新增门禁、未新增退出码、未新增台账/ADR/bet**。
+
+## 2026-10-23 夜 · §5.47 lm_studio 后端的**双重锁**：**「装没装」被实现成了「在不在」**
+
+### 一、性质
+
+**全程只读**。§5.45 查到了「`lm_studio` 后端被判死」，但没定位到**那一刀砍在哪**。
+本波顺着「它到底列了哪些模型」读源码 ⇒ **找到了，而且比 §5.45 说的更深**。
+⚠⚠ **本波作废了 §5.45 / USER-ACTIONS #39 里的一条承诺**（「加载一个模型就能恢复 12 条落点」—— **是错的**）。
+
+### 二、那把刀：`model_available` 问的是「在不在」，而代码**自己三处**都说「装没装」
+
+`lmstudio` 适配器的清单（`adapters/lmstudio.py:637-709`）只含**已加载**：
+`GET /v1/models`（OpenAI 兼容端点只列已加载）＋ 只从 `loaded_instances` 取行
+⇒ `model_available = bool(models)` ⇒ **一个都没加载 ⇒ False**
+⇒ 而 state 模式**无条件**声明 `generation_ready = True` ⇒ **两者矛盾**
+⇒ 校验器 `generation_ready requires reachability, compatibility, and a model` ⇒ **炸** ⇒ **整个后端判死**。
+
+⚠ **而代码自己的三处说明都说「库存」**：schema 注释（`schema.py:182-184`）·
+适配器注释（点名 `/api/v1/models`）· 甚至**错误消息**写着「not present in the LM Studio **inventory**」
+⇒ **实现与自己的声明相反** ⇒ 推广规则第八十一版。
+
+### 三、决定性对照：同后端层里**健康的那个适配器列的就是库存**
+
+`omlx_app`（`adapters/omlx_app.py:386-427`）：`/api/v1/models` 全量 ＋ `/v1/models/status` 给 loaded 标记
+⇒ 未加载的记 `AVAILABLE` ⇒ `model_available=True` ⇒ 后端健康 ⇒ **`omlx-app` 8/8 全可路由**
+⇒ **同一个 `discover()`、同一个校验器、同一套 state 模式** ⇒ **病根在适配器，不在配置/接口/模型**。
+
+### 四、更深一层：**按需加载（JIT）这条路本身也是断的**
+
+- `lmstudio.py:764-776`：`lms load` 前置检查「清单里没有 ⇒ 拒绝加载」⇒ **JIT 被同一个 bug 掐死**
+- `_run_control` → `_ssh_argv`（`:277-283`）：**没有 `ssh_target` ⇒ 抛 UNSUPPORTED**
+⇒ 实测：**MBP 的 `lm_studio` 后端 `control_endpoint = None`**（全表只有 `y7000p` 有）
+⇒ **omlxcd 跑在 MBP 上，却没法让 MBP 的 LM Studio 加载模型** ⇒ **双重锁**。
+
+### 五、订正：**「加载一个模型」买不到可路由数**
+
+落点可用性有**两层**判据（`composition.py:480-490`）：**后端级 `model_available`**
+＋ **落点级 `model is not None`** ⇒ 加载 `bge-m3-mlx` 只能让后端**不再判死**，
+**那 12 条落点的模型仍不在清单里 ⇒ 仍不可路由** ⇒ **推广规则第八十版**。
+
+⇒ 实测：那 12 条落点 / 11 个不同 `backend_model_id` / **10 个在库存里**
+（`zai-org/glm-4.6v-flash` 压根没装）⇒ **「装好了却用不上」，不是「没装」**。
+
+### 六、三条路（请挑一条或组合）
+
+| 路 | 做什么 | 得到什么 | 代价/风险 |
+|---|---|---|---|
+| **A′** | MBP 本机 `lms load qwen3.6-35b-a3b-splash`（≈20 GB，35B 主力） | 后端不再判死 ＋ **那条落点真可路由** ＋ 流量刷新 TTL ⇒ 自持 | ⚠ **吃 Broker 宿主内存**（MBP 现 swap **43.2G/44G**）⇒ 需先复算余量 |
+| **C1** | 改适配器：state 模式列**库存** | 10 条落点变 `loadable` ＋ **JIT 打通** | ⚠⚠ **单独做 = 假绿** |
+| **C2** | 给 MBP 这条后端补 `control_endpoint` ＋ `known_hosts_file` | omlxcd 能 SSH 驱动 `lms load` ⇒ **C1 才落地** | ⚠ **新开到 MBP 自己的 SSH 通道** ⇒ 属「访问控制」红线 ⇒ **要当次批准** |
+
+⚠⚠⚠ **C1 单独上线 = 假绿**：可路由数会从 **14/28 好看地涨到 ≈24/28**，**但端到端成功率纹丝不动**
+⇒ **必须与 C2 一起上线** ⇒ 推广规则第八十二版。
+
+### 七、本批次未做（不声称完成）
+
+**未改任何运行时**（未加载模型、未改 `config.toml`、未改适配器、未重启 omlxcd、未开 SSH 通道）；
+未改 `policies` 死配置（→ `#40`）；**未新增门禁、未新增退出码、未新增台账/ADR/bet**。
