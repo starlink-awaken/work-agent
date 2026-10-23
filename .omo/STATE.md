@@ -36,6 +36,16 @@
   lint / test / test-cov **全绿**。
   **边界**：生产主树 `~/Workspace/projects/omo` 仍是旧路径和 22 条既有 dirty；
   当前探针仍正确退出 5（分叉）。未合并 PR、未同步生产主树、未触发 Broker。
+- **W1 步骤 3 已获用户授权合并并完成生产源码面切换**：PR #222 squash merge 为
+  `6931229`，远端分支已删除；生产 `omo` 主树只 checkout 四个收敛文件
+  （`cell_state.py` / `cell_memory_network.py` / `cell_governance.py` +
+  新合同测试），既有的其他 dirty 全部保留、未 reset/clean。生产源码实测推导
+  到 `~/Workspace/.omo/state/agent-cell`；探针
+  `--fail-on-path-divergence` 从退出码 5 变为 **0**，输出「写方与读方同一目录」。
+  生产主树 dirty 由 **18 → 24**，新增 4 条即本次有意 checkout 的收敛文件；
+  目标 AGE-v2 测试 **58 passed**。`tests/unit/test_omo_resident_state_root.py` 的
+  1 个失败来自另一会话已改的 `resident.__all__` / Action Desk 卡片导出，非本轮收敛改动。
+  仍未做：Workspace 根仓回到干净 main（W0-5）、`panorama-collect.py` 刷新读数。
 
 - **W1 第 1 步「真实目录跑 verifier」已完成并二次复核**：`~/Workspace` 内用
   `/opt/homebrew/bin/python3` 依次执行 `bin/ssot/agent-cell-pool-live-smoke.py --json` 与
