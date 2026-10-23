@@ -91,6 +91,9 @@ CN_DIGITS = {'一': 1, '二': 2, '三': 3, '四': 4, '五': 5,
              '六': 6, '七': 7, '八': 8, '九': 9}
 SHEET_ANGLES = ('4.1', '4.2', '4.3', '4.4', '4.5',
                  '4.6', '4.7', '4.8', '4.9', '4.10')
+# ⚠⚠⚠ **测量时刻戳**（§5.58）—— §0.1 的每个角度行都必须带一个。
+# ⚠ **必须带日期** —— 只写「measured_from」三个字而没有日期，等于没写。
+MEASURED_FROM_RE = re.compile(r'measured_from[`\s]*(\d{4}-\d{2}-\d{2})')
 
 # ── §2 拍板层 / §6 bet 层 ────────────────────────────────────────
 # §0.1 之外，方案里还有两层「当前口径区」：
@@ -390,6 +393,7 @@ def audit_sheet(text, probe_count):
     """
     out = {'probe_count_claims': [], 'rows': [], 'missing_angles': [],
            'trace_mismatches': [], 'rows_without_trace': [],
+           'rows_without_measured_from': [],
            'sections_scanned': [], 'verdict': 'UNKNOWN', 'detail': ''}
     sheet = slice_between(text, SHEET_HEADING_RE.pattern, r'^##\s')
     if sheet is None:
@@ -428,17 +432,27 @@ def audit_sheet(text, probe_count):
             if owner != angle:
                 mismatched.append({'ref': ref, 'owner': owner})
         rows.append({'angle': angle, 'refs': refs, 'traced': traced,
-                     'mismatched': mismatched})
+                     'mismatched': mismatched, 'line': line})
     out['rows'] = rows
     sheet_angles = {r['angle'] for r in rows}
     out['missing_angles'] = [a for a in SHEET_ANGLES if a not in sheet_angles]
     out['trace_mismatches'] = [
         dict({'angle': r['angle']}, **mm) for r in rows for mm in r['mismatched']]
     out['rows_without_trace'] = [r['angle'] for r in rows if not r['traced']]
+    # ⚠⚠⚠ ④ **每个角度行都必须带 `measured_from`**（§5.58）——
+    #   §0.1 是**唯一会被人整页读**的一页，而「这个数是什么时候、在哪台机器上
+    #   测的」恰恰是它**最容易漏写、又最要命**的东西：
+    #   实测（§5.55–§5.57）—— 同一行「入口层停更 31 天」在 mini 上成立、
+    #   在 MBP 上**是活的**；「产出 8」是 mini 的、MBP 是 **391**；
+    #   「默认可执行率」量的是 **MBP 的路由表**。
+    #   ⇒ **不带测量时刻的读数 = 无法判断它是不是已经腐了** ⇒ 判红。
+    out['rows_without_measured_from'] = [
+        r['angle'] for r in rows if not MEASURED_FROM_RE.search(r['line'])]
 
     bad_counts = [c for c in out['probe_count_claims'] if not c['matches']]
     if bad_counts or out['missing_angles'] or out['trace_mismatches'] \
-            or out['rows_without_trace']:
+            or out['rows_without_trace'] \
+            or out['rows_without_measured_from']:
         out['verdict'] = 'DRIFTED'
         parts = []
         if bad_counts:
@@ -449,11 +463,14 @@ def audit_sheet(text, probe_count):
             parts.append('%d 处角度串味' % len(out['trace_mismatches']))
         if out['rows_without_trace']:
             parts.append('%d 行追不到出处' % len(out['rows_without_trace']))
+        if out['rows_without_measured_from']:
+            parts.append('%d 行没写测量时刻（measured_from）'
+                         % len(out['rows_without_measured_from']))
         out['detail'] = '；'.join(parts)
     else:
         out['verdict'] = 'CONSISTENT'
         out['detail'] = ('%d 个角度齐备 · 每行都追得到自己的 §5.x · '
-                         '探针数 %d 对得上'
+                         '每行都写了测量时刻 · 探针数 %d 对得上'
                          % (len(SHEET_ANGLES), probe_count))
     return out
 
@@ -1499,6 +1516,8 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
         'sheet_missing_angles': len(sheet.get('missing_angles', [])),
         'sheet_trace_mismatched': len(sheet.get('trace_mismatches', [])),
         'sheet_rows_without_trace': len(sheet.get('rows_without_trace', [])),
+        'sheet_rows_without_measured_from': len(
+            sheet.get('rows_without_measured_from', [])),
         'layers_verdict': layers.get('verdict'),
         'layers_rows_without_source': len(layers.get('rows_without_source', [])),
         'layers_angle_count_mismatched': len(

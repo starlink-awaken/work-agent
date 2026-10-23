@@ -321,7 +321,11 @@ class SheetConsistencyTests(Fixture):
     def _sheet_rows(self, overrides=None):
         rows = {}
         for ang, sec in ANGLE_PRIMARY.items():
-            rows[ang] = '**§%s** —— 读数' % sec
+            # ⚠ §5.58：**每个角度行都必须带测量时刻** ——
+            #   「这个数是什么时候、在哪台机器上测的」是 §0.1 最容易漏、
+            #   又最要命的东西（实测：同一行「入口层停更 31 天」在 mini 上成立、
+            #   在 MBP 上是活的）⇒ 夹具里**默认就带** `measured_from`。
+            rows[ang] = '**§%s** —— 读数（`measured_from 2026-10-24`）' % sec
         if overrides:
             for k, v in overrides.items():
                 if v is None:
@@ -414,6 +418,53 @@ class SheetConsistencyTests(Fixture):
         self.make_plan()
         out = self.sheet()
         self.assertEqual(out['verdict'], 'NO_SHEET')
+
+    # —— ④ **每个角度行都必须带测量时刻**（§5.58）——
+
+    def test_consistent_sheet_carries_no_missing_measured_from(self):
+        """全带 `measured_from` ⇒ 不报缺失。"""
+        self.make_probe('x_probe')
+        self.make_sheet_plan()
+        out = self.sheet()
+        self.assertEqual(out['rows_without_measured_from'], [])
+
+    def test_row_without_measured_from_is_drift(self):
+        """⚠ **不带测量时刻的读数 = 无法判断它是不是已经腐了** ⇒ 判红。"""
+        self.make_probe('x_probe')
+        self.make_sheet_plan(rows=self._sheet_rows(
+            overrides={'4.4': '**§5.16** —— 读数'}))
+        out = self.sheet()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(out['rows_without_measured_from'], ['4.4'])
+        self.assertIn('测量时刻', out['detail'])
+
+    def test_measured_from_without_a_date_is_still_drift(self):
+        """⚠⚠ **只写「measured_from」三个字而没有日期，等于没写。**"""
+        self.make_probe('x_probe')
+        self.make_sheet_plan(rows=self._sheet_rows(
+            overrides={'4.4': '**§5.16** —— 读数（measured_from）'}))
+        out = self.sheet()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(out['rows_without_measured_from'], ['4.4'])
+
+    def test_measured_from_with_a_date_is_accepted(self):
+        """带日期才算数。"""
+        self.make_probe('x_probe')
+        self.make_sheet_plan(rows=self._sheet_rows(
+            overrides={'4.4': '**§5.16** —— 读数（measured_from 2026-10-24）'}))
+        out = self.sheet()
+        self.assertEqual(out['rows_without_measured_from'], [])
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+
+    def test_json_output_carries_the_measured_from_misses(self):
+        """摘要里也要能看见「几行没写测量时刻」。"""
+        self.make_probe('x_probe')
+        self.make_sheet_plan(rows=self._sheet_rows(
+            overrides={'4.4': '**§5.16** —— 读数'}))
+        _rc, out, _e = self.run_cli(['--json'])
+        data = json.loads(out)
+        self.assertEqual(
+            data['summary']['sheet_rows_without_measured_from'], 1)
 
     def test_probe_count_mismatch_is_reported(self):
         self.make_probe('x_probe')
@@ -543,8 +594,10 @@ class LayerConsistencyTests(Fixture):
         body = []
         body.append('### 0.1 一页底片\n\n| 角度 | 读数 | 判定 |\n|---|---|---|\n')
         # ⚠ 底片必须**九个/十个角度都在** —— 否则 §0.1 那一段自己就漂了
+        # ⚠ §5.58：每个角度行还要带**测量时刻**
         for ang, sec in ANGLE_PRIMARY.items():
-            body.append('| **§%s** | **§%s** —— 读数 | 判定 |\n' % (ang, sec))
+            body.append('| **§%s** | **§%s** —— 读数（`measured_from 2026-10-24`）'
+                        ' | 判定 |\n' % (ang, sec))
         body.append('\n## 4. 十个角度的落位\n\n')
         for i in range(1, 11):
             body.append('### 4.%d 角度%d\n- `scripts/x_probe.py`\n\n'
