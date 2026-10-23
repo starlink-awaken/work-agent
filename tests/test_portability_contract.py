@@ -108,5 +108,42 @@ class MissingDependencyMustSkipNotError(unittest.TestCase):
         self.assertNotIn('sys.executable', rest)
 
 
+class MachineStateMustBeIsolated(unittest.TestCase):
+    """测试**不许读机器状态** —— 读了就等于断言会随机器变。
+
+    ⚠⚠⚠ **典型**：`memory_layer_probe.main()` 会读 **`~/.claude.json`** 的 MCP 声明
+    （`mcpServers.kos.env.KOS_HOME` / `mcpServers.cockpit.env.L4_DOCUMENTS_ROOT`）
+    ⇒ **MBP 上那台机器真的有**（kos 索引里 **29682 篇**文档）
+    ⇒ ⇒ ① 断言会随机器变 ② 那个真索引**正被系统写**
+    ⇒ ⇒ 并发读可能 `database is locked` ⇒ **一个偶发的 error**（不是 failure）
+    ⇒ ⇒ **最难查的那一种**。
+    """
+
+    MEMORY_TEST = ROOT / 'tests' / 'test_memory_layer_probe.py'
+
+    def test_memory_layer_tests_isolate_home_at_module_level(self):
+        """⚠⚠ **模块级隔离**（不是逐个用例）⇒ **一处不漏**。"""
+        src = _read(self.MEMORY_TEST)
+        self.assertIn('def setUpModule(', src,
+                      '⚠⚠ 记忆层测试没有模块级 `setUpModule` ⇒ HOME 没隔离')
+        self.assertIn('os.environ[\'HOME\']', src,
+                      '⚠⚠ 记忆层测试没有改写 HOME ⇒ 它在读机器状态')
+        self.assertIn('def tearDownModule(', src,
+                      '⚠⚠ 必须还原 HOME ⇒ 否则污染同进程的后续用例')
+
+    def test_every_probe_main_call_in_memory_tests_lands_in_isolated_home(self):
+        """⚠⚠ **每一处 `PROBE.main()` 都在模块级 HOME 隔离之内**。"""
+        src = _read(self.MEMORY_TEST)
+        self.assertIn('PROBE.main(', src)
+        setup_at = src.index('def setUpModule(')
+        # ⚠⚠ **只认真正的调用形态**（`PROBE.main([`）——
+        # 说明文字里的 `PROBE.main()` 不是调用点。
+        calls = [m.start() for m in re.finditer(r'PROBE\.main\(\[', src)]
+        self.assertTrue(calls)
+        for pos in calls:
+            self.assertGreater(pos, setup_at,
+                               '⚠⚠ 有一处 `PROBE.main()` 在模块级隔离生效之前')
+
+
 if __name__ == '__main__':
     unittest.main()

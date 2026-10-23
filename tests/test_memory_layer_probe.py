@@ -67,6 +67,36 @@ LEDGER = """# 台账
 """
 
 
+# ⚠⚠⚠ **§5.54：整个模块隔离 `HOME`** ——
+# `memory_layer_probe.main()` 会读 **`~/.claude.json`** 的 MCP 声明
+# （`mcpServers.kos.env.KOS_HOME` / `mcpServers.cockpit.env.L4_DOCUMENTS_ROOT`）
+# ⇒ **MBP 上那台机器真的有**（kos 索引里 **29682 篇**文档）
+# ⇒ ⇒ **每一处 `PROBE.main()` 都在读机器状态** ⇒ 断言会随机器变
+# ⇒ ⇒ 而且那个真索引**正被系统写** ⇒ 并发读可能 `database is locked`
+# ⇒ ⇒ **一个 error（不是 failure）**，还**偶发** ⇒ 最难查的那一种。
+# ⇒ ⇒ **模块级隔离 `HOME`** ⇒ 一处不漏（比逐个用例加 `patch.dict` 更难漏）。
+_MODULE_HOME = None
+_ORIGINAL_HOME = None
+
+
+def setUpModule():
+    global _MODULE_HOME, _ORIGINAL_HOME
+    _ORIGINAL_HOME = os.environ.get('HOME')
+    _MODULE_HOME = tempfile.TemporaryDirectory(prefix='memory-home-')
+    os.environ['HOME'] = _MODULE_HOME.name
+
+
+def tearDownModule():
+    global _MODULE_HOME, _ORIGINAL_HOME
+    if _MODULE_HOME is not None:
+        _MODULE_HOME.cleanup()
+        _MODULE_HOME = None
+    if _ORIGINAL_HOME is None:
+        os.environ.pop('HOME', None)
+    else:
+        os.environ['HOME'] = _ORIGINAL_HOME
+
+
 class ClassificationContract(unittest.TestCase):
     """域 → data_class 的判据必须显式且可审计。"""
 

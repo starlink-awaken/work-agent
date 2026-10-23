@@ -469,6 +469,14 @@
     `except (ValueError, TypeError)`：让「代码坏了」**红出来**，
     而不是变成一个没人看的 0（推广规则第九十三版）。
   ⚠ 这几条由 `tests/test_portability_contract.py` 机检钉住。
+- ⚠⚠⚠⚠ **测试不许读机器状态**（§5.54）——
+  典型：`memory_layer_probe.main()` 会读 **`~/.claude.json`** 的 MCP 声明
+  （kos / cockpit 的 `KOS_HOME` / `L4_DOCUMENTS_ROOT`）⇒ **MBP 上那台机器真的有**
+  （kos 索引里 **29682 篇**文档）⇒ ① 断言会随机器变 ② 那个真索引**正被系统写**
+  ⇒ 并发读可能 `database is locked` ⇒ **一个偶发的 error**（不是 failure）⇒ 最难查。
+  ⇒ ⇒ **模块级隔离 `HOME`**（`setUpModule` / `tearDownModule`，用完还原）
+  ⇒ **一处不漏**，比逐个用例加 `patch.dict` 更难漏。
+  ⇒ ⚠⚠⚠ **一次偶发只记「未复现、未查清」，不许写「已修」**（推广规则第九十五版）。
 - ⚠⚠⚠ **每份测试文件都必须接进 CI**（§5.52）——
   实测曾有 **6 份**（`test_channel_probe` / `test_home_domain_probe` /
   `test_infra_node_type` / `test_node_alerts` / `test_planning_probe` /
