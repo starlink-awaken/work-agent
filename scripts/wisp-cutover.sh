@@ -132,10 +132,13 @@ fi
 # ------------------------------------------------------------
 hr "3. 定稿 101.fw 出向策略"
 # ------------------------------------------------------------
+CAND="$(mktemp /tmp/wisp-101fw.XXXXXX)"
+cleanup() { rm -f "$CAND" >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+
 if [ "$KEEP_DROP" -eq 1 ]; then
   say "  方案 B：保留 policy_out: DROP，补 OUT 白名单（指向新网关 ${NEW_GW}）"
-  run "写 101.fw（保留 DROP + OUT 白名单）" \
-      ssh_pve "cat > /etc/pve/firewall/101.fw <<'EOF'
+  cat > "$CAND" <<EOF
 [OPTIONS]
 policy_in: DROP
 policy_out: DROP
@@ -145,18 +148,17 @@ IN ACCEPT -source ${LAB_SEG} -p tcp -dport 22
 IN ACCEPT -source ${LAB_SEG} -p tcp -dport 8080
 IN ACCEPT -source ${LAB_SEG} -p icmp
 IN ACCEPT -source ${LAB_SEG} -p udp -dport 123
-OUT ACCEPT -destination ${NEW_GW} -p tcp -dport 80
-OUT ACCEPT -destination ${NEW_GW} -p tcp -dport 443
-OUT ACCEPT -destination ${NEW_GW} -p udp -dport 53
-OUT ACCEPT -destination ${NEW_GW} -p tcp -dport 53
-EOF"
+OUT ACCEPT -dest ${NEW_GW} -p tcp -dport 80
+OUT ACCEPT -dest ${NEW_GW} -p tcp -dport 443
+OUT ACCEPT -dest ${NEW_GW} -p udp -dport 53
+OUT ACCEPT -dest ${NEW_GW} -p tcp -dport 53
+EOF
   say "  [注意] 方案 B 的白名单不全时，依赖其它出向目标的任务仍会超时"
 else
   say "  方案 A（默认）：去掉 policy_out: DROP，恢复 10-20 之前的出向行为"
   say "  依据：2026-10-21 00:20 那次加 DROP 的改动是无备份的 agent 直写（已溯源，见报告 §11），"
   say "        不属于任何一次有意的加固决策；恢复已记录在案的原状态比新造一份白名单更保守。"
-  run "写 101.fw（去掉 policy_out: DROP，保留 4 条 IN 规则）" \
-      ssh_pve "cat > /etc/pve/firewall/101.fw <<'EOF'
+  cat > "$CAND" <<EOF
 [OPTIONS]
 policy_in: DROP
 enable: 1
@@ -165,7 +167,38 @@ IN ACCEPT -source ${LAB_SEG} -p tcp -dport 22
 IN ACCEPT -source ${LAB_SEG} -p tcp -dport 8080
 IN ACCEPT -source ${LAB_SEG} -p icmp
 IN ACCEPT -source ${LAB_SEG} -p udp -dport 123
-EOF"
+EOF
+fi
+say "  候选内容："
+sed 's/^/    /' "$CAND"
+
+# 硬闸：PVE 遇到不认识的规则参数不报错，只 warn 并丢弃那条规则 ⇒
+# 一份写错的配置可能「看起来生效、实则半条规则都没进去」。
+# 2026-10-23 实测：`-destination` 会被丢弃（PVE 认的是 `-dest`），
+# 若不校验，policy_out: DROP 会留着而 OUT 白名单一条都没进去。
+say ""
+say "  [闸门] 用 PVE 自己的解析器校验候选（不通过则不写入）"
+if bash "$BASE/scripts/security/pve-fw-validate.sh" "$CAND"; then
+  say "  [PASS] 候选解析通过"
+else
+  say "  [FAIL] 候选解析不通过 —— 已中止，未写入任何内容"
+  exit 1
+fi
+
+if [ "$MODE" = "apply" ]; then
+  say "  [执行] 写 101.fw 到 PVE"
+  ssh -i "$PVE_KEY" -o BatchMode=yes -o ConnectTimeout=8 \
+      -o StrictHostKeyChecking=accept-new "$SSH_USER@$PVE_IP" \
+      "cat > /etc/pve/firewall/101.fw" < "$CAND" || {
+    say "  [中止] 写入失败"
+    exit 1
+  }
+  say "  [验证] pve-firewall compile（确认 PVE 侧接受）"
+  ssh -i "$PVE_KEY" -o BatchMode=yes -o ConnectTimeout=8 \
+      -o StrictHostKeyChecking=accept-new "$SSH_USER@$PVE_IP" "pve-firewall compile" >/dev/null 2>&1 \
+    && say "  [PASS] compile 通过" || say "  [FAIL] compile 不通过 —— 立即用备份恢复"
+else
+  say "  [计划] 把上面的候选写入 PVE 的 /etc/pve/firewall/101.fw"
 fi
 
 # ------------------------------------------------------------

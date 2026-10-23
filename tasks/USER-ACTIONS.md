@@ -82,6 +82,16 @@
   > **正确顺序：WISP 切换（网关直指 77.1）→ 定稿 101.fw → 最后撤 MBP NAT。**
   > **已备好明早的执行包：`scripts/wisp-cutover.sh`（默认 dry-run，只打印将要执行的动作）。**
   >
+  > **✅ 2026-10-23 10:20 预演发现并已修**：用 PVE 自己的解析器做零副作用真预演，抓出候选 OUT 规则集里
+  > **8 处 `-destination` 全部无效**（PVE 认的是 **`-dest`**）—— PVE 对无法解析的规则**只 warn 并丢弃**，
+  > 于是「配置看起来生效、实则 OUT 白名单一条都没进去」，而 `policy_out: DROP` 还在，
+  > 表现与没加白名单完全一样。**若直接上线，切换会半失败**（网关改了、VM 起了，VM101 出向仍全封），
+  > 现场会误判成「随身 WiFi 不行」。
+  > **已修**：`docs/WISP-CUTOVER.md` §2.1 与 `scripts/wisp-cutover.sh` 的 `-destination` 全部改 `-dest`；
+  > 新增 `scripts/security/pve-fw-validate.sh`（用 PVE 解析器校验候选 .fw，零写入，有告警即退出码 1），
+  > 并接成 `wisp-cutover.sh` 第 3 步的**硬闸** —— 校验不通过就一个字节都不写。
+  > 详见 `docs/WISP-CUTOVER.md` §2.4 与 `tasks/PROGRESS.md`「2026-10-23」段。
+  >
   > **⚠️ 2026-10-22 补充：还有第二层阻断，此前未记录。** MBP 的临时 NAT 规则
   > `nat on en10 from 192.168.77.0/24 to any -> (en10)` **双向硬绑在接口名 en10 上**。
   > 2026-10-22 15:13 实测：en10 接口已不存在（同一物理网卡现为 en11，硬件端口 `USB 10/100/1G/2.5G LAN`），
