@@ -1289,42 +1289,53 @@
   > **只** `GET /api/status` ＋ 读一个源码文件）⇒ **越界会判红**
   > （并入既有 `config_drift`，**退出码 2，未加新退出码**）。
   > ⇒ **「再升一次 oMLX App 又静默毒死整个后端」这件事，现在会被自动发现。**
-- [ ] **39. MBP 的 `lm_studio` 后端 12 条落点全灭 —— 是 omlc 自己一个 pydantic 校验 bug，不是配置**（2026-10-23 夜，**§5.45**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.45）
+- [ ] **39. MBP 的 `lm_studio` 后端 12 条落点全灭 —— 是 omlc 自己适配器的 bug，不是配置**（2026-10-23 夜，**§5.45 → §5.47 两次定位**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.47）
+  > **⚠⚠ 2026-10-23 订正（§5.47）：本条原来写的 A 方案承诺「加载一个模型就能恢复 12 条落点」—— 那是错的，已作废。**
+  > ⇒ 下面是**查实**的版本。
+  >
   > **实测结论 `[已验证]`**（MBP，只读）：
   > | 项 | 值 |
   > |---|---|
   > | omlxcd 诊断 | `mbp-m5-max-128g`：`available` ×1 · `model_unavailable` ×1 · **`probe_failed` ×1** |
-  > | 该后端落点 | **12 条，可路由 0**（含 `qwen3.6-35b-a3b-splash` —— **加载着却 `available=False`**） |
-  > | LM Studio `/v1/models` | `{"data": []}` —— **一个已加载模型都没有**（库存 86 个） |
+  > | 该后端落点 | **12 条（11 个不同 `backend_model_id`），可路由 0** |
+  > | LM Studio `/v1/models` | `{"data": []}` —— **一个已加载模型都没有** |
+  > | LM Studio **库存** | **79 个 key**（96 条记录有重复）；⚠ **那 11 个模型 id 里 10 个在库存里**（`zai-org/glm-4.6v-flash` **压根没装**）⇒ **10/11 个「装好了却用不上」** |
+  > | 该后端 `control_endpoint` | **无** ⇒ omlxcd **没法让 MBP 的 LM Studio 加载模型**（全表只有 `y7000p` 那条有） |
   > | 日志 | `pydantic ValidationError: generation_ready requires reachability, compatibility, and a model`（**每 ~45 秒一次**） |
-  > | 源码链 | `~/Workspace/projects/omlxc/src/omlxc/config/schema.py:184`（`readiness_probe` 默认 `"state"`）→ `~/Workspace/projects/omlxc/src/omlxc/adapters/lmstudio.py:581-586`（state 模式声明 `generation_ready=True`）→ `~/Workspace/projects/omlxc/src/omlxc/adapters/lmstudio.py:567`（`model_available = bool(models)`）→ `CapabilitySnapshot` 校验器（`generation_ready=True` ⇒ 必须有 model）⇒ **三者矛盾 ⇒ `discover()` 抛异常 ⇒ `_fail_stale` ⇒ 整个后端判死** |
   >
-  > ⇒ **它自锁**：被判死 ⇒ 不派活 ⇒ LM Studio 没流量 ⇒ JIT 不加载 ⇒ 清单更空 ⇒ 校验更失败。
-  > ⇒ ⚠ **`probe_model_id` 在 state 模式下用不上**（`probe_id` 只在 generation 分支用）⇒ **配它解决不了**。
-  > ⇒ ⚠ **对照组**：macmini / y7000p 的 LM Studio 后端**一个模型都没加载却 `available=True ready=True`**
-  > ⇒ **问题在 MBP 本机这个实例，不在接口**。
+  > **病根（§5.47，读源码查实）**：`lmstudio` 适配器的模型清单 **只含「已加载」**
+  > （`GET /v1/models` + 只从 `loaded_instances` 取行），而
+  > ① `model_available = bool(models)` ⇒ 一个都没加载 ⇒ **False**
+  > ② state 模式**无条件**声明 `generation_ready = True` ⇒ **两者矛盾** ⇒ 校验器抛 ⇒ **整个后端判死**
+  > ⇒ **而代码自己的三处说明都说的是「库存」**：schema 注释、适配器注释（点名 `/api/v1/models`）、
+  >   甚至**错误消息**就写着「not present in the LM Studio **inventory**」⇒ **实现与自己的声明相反**。
+  > **决定性对照**：同一个后端层里**健康的 `omlx_app` 适配器列的就是库存**（`/api/v1/models` 全量
+  >   ＋ `/v1/models/status` 给 loaded 标记）⇒ 所以 `omlx-app` 8/8 全可路由，**`lm_studio` 0/12**。
+  > **还有第二道锁**：`lmstudio.py:764-776` 的 `lms load` 前置检查也是「清单里没有 ⇒ 拒绝加载」
+  > ⇒ **JIT 路径被同一个 bug 掐死**；且 `_run_control` 需要 `ssh_target` ⇒ **MBP 这条没控制通道 ⇒ 根本发不出 `lms load`**。
   >
-  > **两条修法（我建议先 A）**：
-  > **A. 打破自锁（零代码、当次授权即可）** —— 让 MBP 的 LM Studio **至少加载一个模型**：
-  > - 目标：让 `/v1/models` 非空 ⇒ `model_available=True` ⇒ 校验通过 ⇒ 后端恢复 ⇒ 12 条落点恢复候选资格
-  > - 命令：`lms load <key>`（**MBP 本机**执行；⚠ 注意 `mini`/`studio` 上的 `lms` **跨机命中 MBP**，别在别的机器上执行）
-  > - 选型：库存里**最小**的可加载模型（`minicpm5-1b-mlx` 0.58 GB / `bge-m3-mlx` 0.31 GB / `kokoro-82m` 0.36 GB）
-  > - 影响：吃内存（0.3–0.6 GB 级别）；改的是 LM Studio 的运行时加载状态
-  > - 备份：不需要（加载状态可 `lms unload` 回退）
-  > - 回滚：`lms unload <key>`
-  > - 验证：`curl -s http://127.0.0.1:1234/v1/models` 非空 ＋
-  >   `python3 -B scripts/model_gateway_probe.py --mode offline --peer mbp` 的
-  >   「后端探活健康」变 **OK** ＋ 「可路由模型数」上抬
-  > **B. 根治（改 omlxc 源码，需窗口 + 授权）** —— 修 `CapabilitySnapshot` 的校验器，
-  > 或让 state 模式在无模型时**不声明** `generation_ready=True`。
-  > ⚠ 那个仓 **main 落后 origin/main 14 个提交** ＋ 有**他人未提交改动**
-  > ⇒ 动手前要先给我一个窗口，且**只改那一处**。
+  > **⇒ 为什么「加载一个模型」买不到可路由数**：落点可用性有**两层**判据
+  > （`composition.py:480-490`）：**后端级 `model_available`** ＋ **落点级 `model is not None`**
+  > ⇒ 加载 `bge-m3-mlx` 只能让后端**不再判死**，**那 12 条落点的模型仍不在清单里 ⇒ 仍然不可路由**。
+  >
+  > **三条路，代价完全不同（请挑一条，或组合）**：
+  >
+  > | 路 | 做什么 | 能得到什么 | 代价 / 风险 |
+  > |---|---|---|---|
+  > | **A′** | MBP 本机 `lms load qwen3.6-35b-a3b-splash`（**35B 主力**，在库存里，≈20 GB） | 后端不再判死 ＋ **那一条落点真的可路由** ＋ 真实流量刷新 TTL ⇒ **自持** | ⚠ **吃 Broker 宿主内存**（MBP 现 swap **43.2G/44G**）⇒ 需先复算内存余量 |
+  > | **C1** | 改适配器：state 模式列**库存**（照 `omlx_app` 的样子） | 10 条落点变 `loadable` ＋ **JIT 路径打通** | ⚠⚠ **单独做会制造「假绿」**（见下） |
+  > | **C2** | 给 MBP 这条后端补 `control_endpoint` ＋ `known_hosts_file`（照 y7000p 那条） | omlxcd 能 SSH 驱动 MBP 上的 `lms load` ⇒ **C1 才真的落地** | ⚠ **新开一条到 MBP 自己的 SSH 通道** ⇒ 属「访问控制」红线，**要你的当次批准**；需 key ＋ known_hosts |
+  >
+  > ⚠⚠⚠ **C1 单独上线 = 假绿**：可路由数会从 **14/28 好看地涨到 ≈24/28**，**但端到端成功率纹丝不动**
+  > （MBP 没有控制通道 ⇒ 模型还是加载不了）⇒ **C1 必须与 C2 一起上线**。
   >
   > **Agent 可立刻做、零授权**：**探针第 8 层已机检这件事**
   > （`read_backend_diagnostics` / `summarize_backend_diagnostics`，**只 `GET` Unix socket**；
-  > **后端级判死与模型级降级分两桶**；合同测试 **165 项**、变异 **V11–V18 8/8 全被抓住**；
+  > **后端级判死与模型级降级分两桶**；合同测试 **177 项**、变异 **V11–V18 8/8 ＋ V19–V26 8/8 全被抓住**；
   > **只报告、不拦** ⇒ 未加新退出码）。
   > ⇒ **「哪个后端被判死了、因为什么」从此不用再靠翻日志猜。**
+  > ✅ **§5.47 已把病根定位到适配器**（含决定性对照与双重锁），
+  > **并把「那 12 条落点的 10 个模型其实早装好了」查实** ⇒ **这不是「没装」，是「装好了却用不上」。**
 
 - [ ] **40. 路由表里有一整块配置**根本没人读** —— `policies` 的 9 个字段 + `legacy_extensions` 全是死配置**（2026-10-23 夜，**§5.45**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.45）
   > **实测结论 `[已验证]`**（omlc 全仓 grep，排除 `.venv`/`.git`/`__pycache__`）：

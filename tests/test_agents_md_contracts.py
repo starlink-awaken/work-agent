@@ -35,6 +35,9 @@ HTTP_ENDPOINT_TOKENS = {
     '/api/v1/models': 'LM Studio 的「已下载模型」库存清单 ＋ omlxcd 的「可路由模型」清单（HTTP 路径）',
     '/api/status': 'oMLX App 的状态端点（HTTP 路径，§5.44 读**应用版本**用它）',
     '/api/v1/nodes': 'omlxcd 的节点清单端点（HTTP 路径，§5.45 读**后端诊断**用它）',
+    '/v1/models/status': 'oMLX App 的「每个模型 loaded 标记」端点（HTTP 路径）—— '
+                         '§5.47 用它对照**健康的 `omlx_app` 适配器**：它读**库存** ＋ 这个 loaded 标记，'
+                         '而**出问题的 `lmstudio` 适配器只读「已加载」**',
     '/api/v1/nodes/{id}/diagnostics': 'omlxcd 的节点诊断端点（HTTP 路径，§5.45 读**判死码**用它）',
     '/models/{id}/load': 'omlxcd 的「加载模型」端点（HTTP 路径）—— **明确不调用**：'
                          '探针只用 `GET`，调它会触发按需加载（§5.43）',
