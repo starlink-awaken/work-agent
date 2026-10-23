@@ -1,0 +1,22 @@
+# 本仓的**第三方依赖声明 —— 唯一一处**。
+#
+# ⚠⚠⚠ **§5.52 为什么要有这个文件**：
+# 以前依赖只写在 `.github/workflows/project-check.yml` 里 ⇒ **本机没有任何声明**
+# ⇒ 「每台机器自己猜装什么」⇒ mini 装了、**MBP 没装**
+# ⇒ **同一次提交（fd77b30）在两台机器上读数不同**（MBP 上 25 条红）
+# ⇒ ⇒ **「套件全绿」这句话，此前只对 mini 成立**。
+#
+# ⚠ **装法**（两台机器 + CI 都用这一份）：
+#   python3 -m pip install --user -r requirements-dev.txt
+#   CI 里则是：python3 -m pip install -r requirements-dev.txt
+#
+# ⚠ **为什么只有 PyYAML**：全仓的第三方 import 只有它 ——
+#   scripts/compute_capability_probe.py · scripts/goal_vision_probe.py ·
+#   scripts/memory_secret_scan.py · lib/scene_card_document.py
+#
+# ⚠⚠ **`tomllib` 不是依赖，是「解释器下限」**（Python 3.11+ 的标准库）⇒
+#   MBP 的**系统 `python3` 是 3.9**（没有它）⇒ 探针**自己**选带 tomllib 的解释器
+#   （`pick_local_python` / `pick_remote_python`）⇒ **不靠这台机器装了什么**。
+#
+# ⚠ **版本要钉死**（CI 原来钉的就是 6.0.2）⇒ 换机器不该换读数。
+PyYAML==6.0.2

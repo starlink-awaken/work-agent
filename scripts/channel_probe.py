@@ -456,14 +456,24 @@ def audit_launchd_job(job, workspace):
     return result
 
 
-def audit_reachability(workspace, crontab_text, launchd_dir):
-    """全部排程条目 ⇒ 逐条静态判定，并给「活/死」两个口径的数。"""
+def audit_reachability(workspace, crontab_text, launchd_dir,
+                       cron_path=CRON_PATH, launchd_path=LAUNCHD_PATH):
+    """全部排程条目 ⇒ 逐条静态判定，并给「活/死」两个口径的数。
+
+    ⚠⚠⚠ **§5.52：两个搜索路径都**可注入** ———
+    不注入的话，判定会**依赖这台机器的 `/usr/bin/python3` 是什么版本**：
+    macOS 是 **3.9.6**（⇒ 判「太老」）· Ubuntu 是 **3.12**（⇒ 不判），
+    ⇒ **同一条断言在两台机器上一个绿一个红** ⇒ **测的是机器，不是行为**。
+    ⇒ 默认值不变 ⇒ **运行时行为零变化**。
+    """
     entries = []
     for entry in parse_crontab_entries(crontab_text):
-        entries.append(audit_cron_entry(entry, workspace))
+        entries.append(audit_cron_entry(entry, workspace, cron_path=cron_path))
     for job in parse_launchd_jobs(launchd_dir):
         if not job['has_schedule']:
             continue
+        job = dict(job)
+        job.setdefault('env_path', launchd_path)
         entries.append(audit_launchd_job(job, workspace))
     counts = {}
     for item in entries:

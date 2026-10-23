@@ -24,10 +24,10 @@ jobs:
       - uses: actions/setup-python@f677139bbe7f9c59b41e40162b753c062f5d49a3
         with:
           python-version: '3.13'
-      - name: Install scene card parser dependencies
-        run: python3 -m pip install --disable-pip-version-check PyYAML==6.0.2 pytest==9.0.2
+      - name: Install declared dependencies (requirements-dev.txt is the single source)
+        run: python3 -m pip install --disable-pip-version-check -r requirements-dev.txt
       - name: Validate scene card parser contracts
-        run: python3 -m pytest -q tests/test_scene_card_document.py
+        run: python3 -B -m unittest discover -s tests -p test_scene_card_document.py -v
       - name: Validate memory secret-scan judge contracts (mocked)
         run: python3 -B -m unittest discover -s tests -p test_memory_secret_scan.py -v
       - name: Validate secret rotation checklist contracts
@@ -58,6 +58,20 @@ jobs:
         run: python3 -B -m unittest discover -s tests -p test_compute_capability_probe.py -v
       - name: Validate goal/vision probe contracts (offline, no host access)
         run: python3 -B -m unittest discover -s tests -p test_goal_vision_probe.py -v
+      # ⚠⚠⚠ §5.52：这 6 份合同测试**以前根本没接进 CI** ⇒
+      # 「有合同测试」但**从不起作用** ⇒ 违反本仓约定「每个探针配合同测试 ＋ 接 CI」。
+      - name: Validate channel probe contracts (offline, no host access)
+        run: python3 -B -m unittest discover -s tests -p test_channel_probe.py -v
+      - name: Validate home domain probe contracts (offline, no host access)
+        run: python3 -B -m unittest discover -s tests -p test_home_domain_probe.py -v
+      - name: Validate planning probe contracts (offline, no host access)
+        run: python3 -B -m unittest discover -s tests -p test_planning_probe.py -v
+      - name: Validate infra node type contracts (offline, no host access)
+        run: python3 -B -m unittest discover -s tests -p test_infra_node_type.py -v
+      - name: Validate node alert contracts (offline, no host access)
+        run: python3 -B -m unittest discover -s tests -p test_node_alerts.py -v
+      - name: Validate thermal guard contracts (mocked)
+        run: python3 -B -m unittest discover -s tests -p test_thermal_guard.py -v
       - name: Validate compute capability declaration self-consistency (offline, no network)
         run: >-
           python3 scripts/compute_capability_probe.py
@@ -74,6 +88,10 @@ jobs:
         run: python3 scripts/bot_dispatch_probe.py --mode offline --fail-on-registry-drift
       - name: Validate AGENTS.md runtime contract registry
         run: python3 -B -m unittest discover -s tests -p test_agents_md_contracts.py -v
+      - name: Validate CI contract (every test file is wired; deps have one source)
+        run: python3 -B -m unittest discover -s tests -p test_ci_contract.py -v
+      - name: Validate portability contract (same verdict on any machine)
+        run: python3 -B -m unittest discover -s tests -p test_portability_contract.py -v
       - name: Validate asset registry against its own invariants
         run: python3 scripts/fleet_observe.py
       - uses: actions/setup-python@f677139bbe7f9c59b41e40162b753c062f5d49a3

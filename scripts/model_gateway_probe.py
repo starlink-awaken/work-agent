@@ -600,7 +600,7 @@ def read_route_table(path=OMLXC_CONFIG_REL, ssh_alias=None, timeout=120):
         cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
                ssh_alias, pick_remote_python(ssh_alias), '-']
     else:
-        cmd = [sys.executable, '-']
+        cmd = [pick_local_python(), '-']
     try:
         proc = subprocess.run(cmd, input=script, capture_output=True,
                               text=True, timeout=timeout)
@@ -1214,7 +1214,7 @@ def read_model_availability(ssh_alias=None, sock_rel=OMLXC_SOCK_REL,
                 {'state': 'UNDECIDED',
                  'detail': '本机没有 %s ⇒ 可路由模型数**不可判**' % sock_rel})
         try:
-            proc = subprocess.run([sys.executable, '-B', '-c', script, sock],
+            proc = subprocess.run([pick_local_python(), '-B', '-c', script, sock],
                                   capture_output=True, text=True, timeout=timeout)
         except (OSError, subprocess.SubprocessError) as exc:
             return summarize_model_availability(
@@ -1385,7 +1385,7 @@ def read_backend_diagnostics(ssh_alias=None, sock_rel=OMLXC_SOCK_REL,
                 {'state': 'UNDECIDED',
                  'detail': '本机没有 %s ⇒ 后端探活健康**不可判**' % sock_rel})
         try:
-            proc = subprocess.run([sys.executable, '-B', '-c', script, sock],
+            proc = subprocess.run([pick_local_python(), '-B', '-c', script, sock],
                                   capture_output=True, text=True, timeout=timeout)
         except (OSError, subprocess.SubprocessError) as exc:
             return summarize_backend_diagnostics(
@@ -1537,6 +1537,62 @@ PICK_PYTHON = (
 
 _PYTHON_CACHE = {}
 
+# ⚠⚠⚠ **本机**也选一个带 `tomllib` 的解释器（§5.52）——
+# 对机早就有了（`pick_remote_python`），**本机却没有** ⇒ **尺子不对称**：
+# MBP 的**系统 `python3` 是 3.9**（无 `tomllib`）⇒ 用它跑探针 ⇒
+# **路由表整段读不到**（`NO_TOMLLIB`）⇒ 而**探针自己不会红** ⇒ **静默降级**
+# ⇒ 「读不到」被当成了「没有」⇒ **又一处「声明与执行之间的缝隙」**。
+# ⇒ 本机与对机**用同一把尺子**。
+LOCAL_PYTHON_CANDIDATES = (
+    '/opt/homebrew/bin/python3',
+    '/opt/homebrew/opt/python@3.13/bin/python3',
+    '/opt/homebrew/opt/python@3.12/bin/python3',
+    '/opt/homebrew/opt/python@3.11/bin/python3',
+    '/usr/local/bin/python3',
+    '/usr/bin/python3',
+)
+
+_LOCAL_PYTHON = None
+
+
+def _has_tomllib(interp):
+    """这个解释器**能不能** `import tomllib`（探针的路由表层硬依赖它）。"""
+    try:
+        proc = subprocess.run([interp, '-c', 'import tomllib'],
+                              capture_output=True, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return proc.returncode == 0
+
+
+def pick_local_python(candidates=None, has_tomllib=None):
+    """本机上带 `tomllib` 的解释器（找不到就退回 `sys.executable`）。
+
+    ⚠⚠ **为什么要有这个**（§5.52）：MBP 的**系统 `python3` 是 3.9**（无 `tomllib`）
+    ⇒ 探针用它跑本机脚本 ⇒ **路由表整段读不到**（`NO_TOMLLIB`）
+    ⇒ **探针不会红** ⇒ **静默降级** ⇒ 「读不到」被当成「没有」。
+
+    ⚠ **两个参数都能注入** ⇒ 单测可以**不依赖本机到底装了哪些 python**。
+    ⚠ **退回 `sys.executable` 而不是报错** ⇒ 真的一个都没有时，仍是**明确的
+    `NO_TOMLLIB` 不可判**（而不是把探针整段打挂）。
+    """
+    default_path = candidates is None and has_tomllib is None
+    if default_path:
+        global _LOCAL_PYTHON
+        if _LOCAL_PYTHON is not None:
+            return _LOCAL_PYTHON
+    cands = list(LOCAL_PYTHON_CANDIDATES if candidates is None else candidates)
+    check = _has_tomllib if has_tomllib is None else has_tomllib
+    chosen = sys.executable
+    if not check(chosen):
+        for cand in cands:
+            if os.path.exists(cand) and check(cand):
+                chosen = cand
+                break
+    if default_path:
+        _LOCAL_PYTHON = chosen
+    return chosen
+
 
 def pick_remote_python(alias):
     """对机上带 `tomllib` 的解释器（找不到就退回 `python3`）。"""
@@ -1567,7 +1623,7 @@ def collect_host(ssh_alias=None, timeout=120):
         cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
                ssh_alias, pick_remote_python(ssh_alias), '-']
     else:
-        cmd = [sys.executable, '-']
+        cmd = [pick_local_python(), '-']
     try:
         proc = subprocess.run(cmd, input=script, capture_output=True,
                               text=True, timeout=timeout)
@@ -1649,7 +1705,7 @@ def probe_endpoints(urls, ssh_alias=None, timeout=120):
         cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
                ssh_alias, pick_remote_python(ssh_alias), '-']
     else:
-        cmd = [sys.executable, '-']
+        cmd = [pick_local_python(), '-']
     try:
         proc = subprocess.run(cmd, input=script,
                               capture_output=True, text=True, timeout=timeout)

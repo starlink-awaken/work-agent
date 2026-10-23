@@ -1367,6 +1367,34 @@
   > **Agent 可立刻做、零授权**：**§5.42/§5.43 的两处归因已在方案里订正**
   > （「兜底链自己也是断的」⇒「**根本没接**」；「splash 是被 `fallbacks.coding-next` 拉起的」⇒ **归因错**）。
   > ⚠ **本波没有改探针的判定** —— 改它要跨仓取证 ＋ 会改既有退出码行为 ⇒ 等你定。
+- [ ] **41. MBP 上「两个探针的 YAML 层」是死的 —— 只差一个包**（2026-10-23 夜，**§5.52**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.52）
+  > **实测结论 `[已验证]`**（MBP，只读）：
+  > | 项 | 值 |
+  > |---|---|
+  > | 系统 `python3` | **3.9.6**（**无 `tomllib`**）⇒ 探针的路由表整层读不到 |
+  > | `python3.12` / `python3.11` / `/opt/homebrew/bin/python3` | **3.12.13 / 3.11.14 / 3.15.0**（都在） |
+  > | `PyYAML` | ❌ **没装** ⇒ `compute_capability_probe` / `goal_vision_probe` / `lib/scene_card_document` 的 **YAML 层整层不可用** |
+  > | `pytest` | ❌ **没装**（⇒ 场景卡那 17 条断言在 `unittest discover` 下**从来没跑过**） |
+  >
+  > ⇒ **「1414 项全绿」这句话，此前只对 mini 成立** —— 同一次提交在 MBP 上是 **25 条红**
+  > ⇒ ⇒ **仓库侧的缝已经补上**（§5.52：探针自己选带 `tomllib` 的解释器 ＋
+  > 依赖声明收进 `requirements-dev.txt` ＋ 缺依赖显式 skip ＋ 6 份漏接的测试接进 CI）。
+  > ⇒ ⇒ **剩下的是环境缺口，只差一条命令**。
+  >
+  > **要你批准的（属「动软件」，本轮没做）**：
+  > ```
+  > ssh mbp 'python3 -m pip install --user -r ~/Project/work-agent/requirements-dev.txt'
+  > ```
+  > | 项 | 说明 |
+  > |---|---|
+  > | 影响 | 只往**用户级 site-packages** 装 **PyYAML==6.0.2**（**不碰系统目录**、不碰 `/usr/bin/python3`） |
+  > | 回滚 | `python3 -m pip uninstall --user PyYAML` |
+  > | 验证 | `ssh mbp 'python3 -c "import yaml; print(yaml.__version__)"'` ⇒ 期望 `6.0.2`；再跑一遍全量套件 ⇒ skipped 应从 43 降到 7 |
+  > | ⚠ 装完仍会红的 | **2 条**（`test_goal_vision_probe.TestGates` 的两条退出码断言）⇒ **那是另一个病因**（见下） |
+  >
+  > ⚠⚠⚠ **另外 2 条红的病因不是缺包**（§5.52 实测：屏蔽 `yaml` 时它们在 mini 上**是绿的**）
+  > ⇒ **它们依赖 MBP 上「真实存在的台账/工作区内容」** ⇒ 是**环境耦合的断言**，不是缺依赖
+  > ⇒ ⇒ **本波没有擅自改它们**（改了会动 `goal_vision_probe` 的退出码语义）⇒ **要你点头**。
 
 ## 🟢 家庭侧盘点（2026-10-20 已由 Agent 只读完成，见 `reports/HOME-INVENTORY-20261020.md`）
 

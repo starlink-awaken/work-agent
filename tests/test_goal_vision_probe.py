@@ -153,6 +153,21 @@ def make_event_ledger(path, outcomes=(), signal_events=0):
     con.close()
 
 
+# ⚠⚠⚠ **§5.52：PyYAML 是这几层的硬依赖**（`scripts/compute_capability_probe.py` /
+# `scripts/goal_vision_probe.py` 都 `import yaml`）⇒ 缺 PyYAML 的机器上
+# **整层不可用**。
+# ⇒ 按本仓 doctrine：**缺口不判红、读不到 ≠ 0** ⇒ **显式 skip 并写明理由**，
+#   而不是让这些断言变成红（那是「环境问题冒充代码问题」），
+#   **也不是**静默地「0 条也算通过」。
+try:
+    import yaml  # noqa: F401
+    HAVE_YAML = True
+except ImportError:  # pragma: no cover - 取决于机器装没装
+    HAVE_YAML = False
+
+requires_yaml = unittest.skipUnless(
+    HAVE_YAML, '缺 PyYAML ⇒ 这一层**不可用**（**不可用 ≠ 通过**）')
+
 class Fixture(unittest.TestCase):
     """每个用例一份独立的工作区夹具 —— 绝不碰真实的 ~/Workspace。"""
 
@@ -668,6 +683,7 @@ class TestSnapshotsAndScheduler(Fixture):
 
 class TestLedgerAudit(Fixture):
 
+    @requires_yaml
     def test_axes_distribution(self):
         lg = PROBE.audit_ledger(
             str(self.ws / 'docs/plans/3y-bet-ledger.yaml'), 'BET-X-01',
@@ -678,6 +694,7 @@ class TestLedgerAudit(Fixture):
         self.assertEqual(lg['engineering_axis'], {'VERIFIED': 2})
         self.assertEqual(lg['bets_without_evidence'], 1)
 
+    @requires_yaml
     def test_value_ratio_denominator_is_axes_not_total_bets(self):
         """达成率的分母是「有 value 轴的 bet 数」，不是「bet 总数」。"""
         lg = PROBE.audit_ledger(
@@ -686,12 +703,14 @@ class TestLedgerAudit(Fixture):
         # 3 个 bet，但只有 2 个有 value 轴 ⇒ 1/2，而不是 1/3
         self.assertEqual(lg['value_accepted_ratio'], 0.5)
 
+    @requires_yaml
     def test_sample_shortfall_is_threshold_minus_measured(self):
         lg = PROBE.audit_ledger(
             str(self.ws / 'docs/plans/3y-bet-ledger.yaml'), 'BET-X-01',
             'document-review', 3)
         self.assertEqual(lg['target']['sample_shortfall'], 27)
 
+    @requires_yaml
     def test_sample_drift_detected(self):
         lg = PROBE.audit_ledger(
             str(self.ws / 'docs/plans/3y-bet-ledger.yaml'), 'BET-X-01',
@@ -700,6 +719,7 @@ class TestLedgerAudit(Fixture):
         self.assertEqual(lg['sample_drift']['declared'], 0)
         self.assertEqual(lg['sample_drift']['measured'], 3)
 
+    @requires_yaml
     def test_no_drift_when_counts_match(self):
         make_ledger(self.ws / 'docs/plans/3y-bet-ledger.yaml', current_samples=3)
         lg = PROBE.audit_ledger(
@@ -714,12 +734,14 @@ class TestLedgerAudit(Fixture):
         self.assertIsNone(lg['total_bets'])
         self.assertIsNone(lg['sample_drift'])
 
+    @requires_yaml
     def test_missing_target_bet(self):
         lg = PROBE.audit_ledger(
             str(self.ws / 'docs/plans/3y-bet-ledger.yaml'), 'BET-NOPE',
             'document-review', 0)
         self.assertFalse(lg['target']['found'])
 
+    @requires_yaml
     def test_value_axis_evidence_empty_is_flagged(self):
         lg = PROBE.audit_ledger(
             str(self.ws / 'docs/plans/3y-bet-ledger.yaml'), 'BET-X-01',
@@ -732,6 +754,7 @@ class TestLedgerAudit(Fixture):
 
 class TestClaimAudit(Fixture):
 
+    @requires_yaml
     def test_missing_paths_are_found(self):
         cl = PROBE.audit_claims(
             str(self.ws / 'docs/plans/3y-bet-ledger.yaml'), 'BET-X-01',
@@ -739,6 +762,7 @@ class TestClaimAudit(Fixture):
         self.assertTrue(cl['readable'])
         self.assertIn('docs/scene-cards/v2/doc-review.yaml', cl['missing'])
 
+    @requires_yaml
     def test_existing_doc_path_is_not_missing(self):
         cl = PROBE.audit_claims(
             str(self.ws / 'docs/plans/3y-bet-ledger.yaml'), 'BET-X-01',
@@ -746,6 +770,7 @@ class TestClaimAudit(Fixture):
         self.assertNotIn('docs/ops/protocol.md', cl['missing'])
         self.assertEqual(cl['kinds']['doc']['total'], 1)
 
+    @requires_yaml
     def test_removed_deliverable_is_flagged(self):
         """bet 声称交付的文件被搬走 ⇒ 登记处 ≠ 实物。"""
         (self.ws / 'docs/ops/protocol.md').unlink()
@@ -764,6 +789,7 @@ class TestClaimAudit(Fixture):
             str(self.ws))
         self.assertNotIn('docs/scene-cards/v2/doc-review.yaml', cl['missing'])
 
+    @requires_yaml
     def test_receipt_refs_are_checked(self):
         cl = PROBE.audit_claims(
             str(self.ws / 'docs/plans/3y-bet-ledger.yaml'), 'BET-X-01',
@@ -772,6 +798,7 @@ class TestClaimAudit(Fixture):
         self.assertIn('receipt', kinds)
         self.assertEqual(kinds['receipt']['missing'], 0)
 
+    @requires_yaml
     def test_write_surface_glob_is_checked(self):
         cl = PROBE.audit_claims(
             str(self.ws / 'docs/plans/3y-bet-ledger.yaml'), 'BET-X-01',
