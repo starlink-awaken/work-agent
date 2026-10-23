@@ -2679,3 +2679,62 @@ MBP 同一份输出里：`adoption_rate=170.0`、`principal_outcomes=170`，
 未新增台账/ADR/bet**。
 ⚠ **采集器侧**的一条缝（mini 的 `agent_cells.total=0` 与 `state=UNREADABLE` 并排）
 **本波只记录、未改** ⇒ 假 0 在采集器不在探针 ⇒ 另起一波。
+
+## 2026-10-24 凌晨 · §5.56 把假绿追到**根**：环 I「闭环成立」的证据，是**测试夹具行**
+
+### 一、起因
+
+§5.55 在 MBP 上发现 `adoption_rate=170.0` 与 `human_verified=0` 同时出现
+⇒ 那时只知道**现象**；这一波**追到底**：写方是谁 · 那批行怎么来的 · 谁在替它背书。
+
+### 二、取证链（每步可复算）
+
+1. 面 1 `scene-outcomes.jsonl`：**391** 行；`actor` = `journey-auto-complete` **263** · `human` **115** · `closeout-bridge` **12** · `sh6-e2e` **1**
+2. 台账 `Outcome.Human.v1`：**170** 行；`source` = `scene-outcome-bridge` **169** · `post-merge smoke test` **1**；**带 `feedback_id` 的 0 条**
+3. 按写方的 `uuid5(scene_id:run_id)` 配对：面 1 ↔ 台账 **匹配 110 / 未匹配 281**
+4. 复算每行 `digest`：**391/391 全匹配** ⇒ **都是 recorder 写的**
+5. 那 115 条 `human` 的 `run_id`：**85** 条 `run-<数字>`、**30** 条 `val-win-20260923-NN`；`notes` 空 **85**、空 `revision_diff` **97**
+6. 写方唯一：`bin/ssot/scene-outcome-recorder.py` —— `OUTCOME_LOG` 是**模块级常量**，只认生产 `ROOT`；台账走 `EventLedgerSurface()`（**可被 `OMO_EVENT_LEDGER_DB` 改**）
+7. 调用点：`~/Workspace/tests/test_scene_outcome_episode_bridge.py:169` 用 `actor="human"` + `run_id="run-001"` 调 `record_outcome()`，夹具 `ledger_env` **只**把台账指到 tmp ⇒ **jsonl 落生产、台账落 tmp**
+
+⇒ ⇒⇒ **三个新发现**：① 生产证据面被测试污染（115 条自述「本人裁决」全是测试行）
+② 台账只接住 43%，且 **93** 条在台账存在之后仍没写进去（桥写台账不可靠）
+③ **jsonl 侧无幂等** ⇒ **391 行只有 313 个唯一对**（**78 行重复**）⇒ 虚增产出。
+
+### 三、仓库自己的复盘早就写过
+
+`.omo/_knowledge/retros/BET-Y2Q4-SH-5.3.md`（2026-09-26）已写明
+「recorder mirrors every adjudication」＋「kernel row 可用 `feedback_id` 识别」，
+follow-up 1 点名 **`BET-Y2Q4-SH-5.4`: count rows that carry `feedback_id`**。
+⇒ **口径早就有，只是闭环那一步没接上** —— 探针的严格判据本已等价于内核落地口径。
+
+### 四、改法（改判据 · 不加退出码 · 不加门禁 · 不加台账/ADR/bet）
+
+- **闭环判据换面**：`adjudicated_by_principal` 改用**权威面**（台账 + 严格判据）；
+  ⚠ **读不到 ⇒ fail-closed**（判不成立）
+- 新增 `closure.self_asserted` / `evidence_faces` / `established_on`（三态）
+- 新增 `adoption.kernel_outcomes` / `mirror_rows` / **`adoption_rate_kernel`**（**本人采纳的真口径**）
+- 新增 `closure.scene_to_ledger`（行数 / 唯一对 / 重复 / 匹配 / 未匹配；读不到 ⇒ **不可判**）
+
+⇒ ⚠ **既有判定被改了一处（诚实标注）**：MBP 的 `closure.verdict`
+**`ESTABLISHED` → `NOT_ESTABLISHED`** ⇒ **§5.55 引用的「闭环成立」至此订正**。
+
+### 五、读数
+
+| 项 | 值 |
+|---|---|
+| mini 全量套件 | **1472 项 OK**（skipped=7） |
+| `goal_vision` 合同测试 | **135 项**（+9） |
+| 新增变异 | **V69–V75 = 7/7 全被抓住**（goal_vision 变异 63 → **70**） |
+| MBP（改后） | `verdict=NOT_ESTABLISHED` · `established_on=self_asserted_only` · `kernel=0` · `adoption_rate_kernel=0.0` · 面1→台账 **110/313** |
+
+⇒ ⇒ **推广规则第九十九版**（自述的字段不是证据）·
+**第一百版**（读不到 ≠ 成立 · fail-closed）·
+**第一百零一版**（测试的写入面必须与生产隔离）。
+
+### 六、本批次未做（不声称完成）
+
+**治本的四件都在另一个仓**（`~/Workspace` 27 条未提交、他人改动）⇒ 需当次批准：
+① 改测试隔离（`OUTCOME_LOG` 可注入）② 清理生产文件里 **115** 条污染行（不可逆写）
+③ 修「桥写台账丢 93 条」④ 把 `check-episode-pipeline.py` 换成「只数带 `feedback_id` 的行」
+（那是复盘点名的 `BET-Y2Q4-SH-5.4` 候选 ⇒ 不该在 work-agent 里代做）。

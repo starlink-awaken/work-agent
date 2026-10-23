@@ -507,7 +507,14 @@ class TestClosureChain(Fixture):
             str(self.scene), str(self.value),
             str(self.ws / 'runtime/omo/event-ledger.sqlite3'), 'document-review')
         self.assertTrue(c['conditions']['baseline_has_two_weeks'])
-        self.assertTrue(c['closure_established'])
+        # ⚠⚠⚠ **§5.56 判据换面**：「闭环成立」不再采信面 1 的 `actor=='human'`
+        #   **自述**，改用**权威面**（事件台账 + 「是人做的」严格判据）⇒
+        #   这里**没有台账行** ⇒ `adjudicated_by_principal` 为 **False**
+        #   ⇒ **闭环不成立**（自述撑不起闭环）。
+        self.assertFalse(c['conditions']['adjudicated_by_principal'])
+        self.assertFalse(c['closure_established'])
+        self.assertEqual(c['verdict'], 'NOT_ESTABLISHED')
+        self.assertEqual(c['established_on'], 'self_asserted_only')
 
     def test_single_week_is_not_a_baseline(self):
         self.write_scene([
@@ -1688,7 +1695,9 @@ class TestAdoptionBasisAndEvidenceFaces(Fixture):
         self._human_scene()
         d = self.audit()
         ef = d['closure']['evidence_faces']
-        self.assertEqual(ef['closure_conditions_from'], 'scene_outcomes')
+        # ⚠ §5.56：权威面 0 条 ⇒ 闭环**只靠自述面** ⇒ 来源标成自述面
+        self.assertEqual(ef['closure_conditions_from'],
+                         'scene_outcomes(self_asserted)')
         self.assertIs(ef['authoritative_face_involved_in_closure'], False)
         self.assertEqual(ef['authoritative_face_human_verified'], 0)
 
@@ -1700,9 +1709,11 @@ class TestAdoptionBasisAndEvidenceFaces(Fixture):
         self._human_scene()
         d = self.audit()
         c = d['closure']
-        self.assertIs(c['conditions']['adjudicated_by_principal'], True)
+        # ⚠ §5.56：判据换面后，**自述撑不起闭环** ⇒ 条件为 False
+        self.assertIs(c['conditions']['adjudicated_by_principal'], False)
         self.assertIs(c['evidence_conflict'], True)
         self.assertTrue(c['evidence_conflict_note'])
+        self.assertEqual(c['self_asserted']['human_adjudications'], 2)
 
     def test_no_conflict_when_strict_agrees(self):
         """严格判据与自述一致 ⇒ 不报冲突。"""
@@ -1739,6 +1750,202 @@ class TestAdoptionBasisAndEvidenceFaces(Fixture):
         text = PROBE.render(d)
         self.assertIn('比率作废', text)
         self.assertIn('证据面冲突', text)
+
+
+class TestAuthoritativeFaceClosure(Fixture):
+    """§5.56：**闭环成立**必须站在**权威面**上，不能站在**自述面**上。
+
+    ⚠ 病根（实测 MBP，2026-10-24）：环 I 闭合判定原本只看面 1
+    （`scene_outcomes` 的 `actor` 字段）⇒ 而面 1 里那 **115** 条
+    `actor='human'` 记录 **100% 是测试夹具行** ——
+    `tests/test_scene_outcome_episode_bridge.py` 与
+    `tests/test_scene_outcome_value_v2_bridge.py` 直接调 `record_outcome()`，
+    **只 hermetic 了台账**（`OMO_EVENT_LEDGER_DB` 指向 tmp），
+    **`OUTCOME_LOG` 仍指向生产文件** ⇒ 污染直落生产证据面。
+
+    ⇒ ⇒ 判据**从源码推导**：`feedback_id`（内核落地行）+ 四条「是人做的」判据。
+    """
+
+    PROD = 'omo-personal-episode-v9'
+    OUTCOME_V9 = 'Outcome.Human.v9'
+
+    def setUp(self):
+        super().setUp()
+        src = self.ws / 'projects/omo/src/omo'
+        src.mkdir(parents=True)
+        (src / 'personal_episode.py').write_text(EPISODE_SRC, encoding='utf-8')
+
+    def _ledger(self, rows):
+        p = self.ws / 'runtime/omo/event-ledger.sqlite3'
+        if p.exists():
+            p.unlink()
+        con = sqlite3.connect(str(p))
+        con.execute(
+            'CREATE TABLE event_log (sequence INTEGER PRIMARY KEY AUTOINCREMENT,'
+            ' event_id TEXT, event_type TEXT, episode_id TEXT, principal_id TEXT,'
+            ' producer TEXT, occurred_at TEXT, payload_json TEXT)')
+        for i, (etype, eid, ts, payload) in enumerate(rows):
+            con.execute(
+                'INSERT INTO event_log (event_id, event_type, episode_id,'
+                ' principal_id, producer, occurred_at, payload_json)'
+                ' VALUES (?,?,?,?,?,?,?)',
+                ('e%d' % i, etype, eid, 'principal:xiamingxing', self.PROD, ts,
+                 json.dumps(payload, ensure_ascii=False)))
+        con.commit()
+        con.close()
+        return p
+
+    def _human_scene(self, n=2):
+        # ⚠ 两周必须是**两个 ISO 周**（2026-10-01 与 2026-10-08）⇒
+        #   `baseline_has_two_weeks` 才成立（同周不算基线）
+        # ⚠ 额外放一行 **auto** 记录 ⇒ `curation_output`（3）**故意不等于**
+        #   `human_adjudication`（2）⇒ 断言「自述面计数拿错字段」时守得住
+        rows = [
+            {'scene_id': 'document-review', 'actor': 'human',
+             'adjudication': 'revised', 'revision_diff': '改了措辞',
+             'ts': '2026-10-0%dT09:00:00Z' % (1 + i * 7)}
+            for i in range(n)
+        ]
+        rows.append(
+            {'scene_id': 'document-review', 'actor': 'journey-auto-complete',
+             'adjudication': 'accepted', 'revision_diff': '',
+             'ts': '2026-10-01T10:00:00Z'})
+        self.write_scene(rows)
+
+    def _kernel_rows(self, with_feedback=True):
+        """内核落地行：**带 `feedback_id`** ＋ 通过四条「是人做的」判据。"""
+        payload = {'verdict': 'accept', 'review_duration_seconds': 210.0,
+                   'scene_id': 'personal-followup-dogfood', 'run_id': 'run-K'}
+        if with_feedback:
+            payload['feedback_id'] = 'scene:personal-followup-dogfood:run-K'
+        return [('signal.ingested', 's0', '2026-10-01T00:00:00Z', {}),
+                ('Episode.Decision.v9', 'epK', '2026-10-20T09:00:00Z',
+                 {'why_now': '真实业务触发'}),
+                (self.OUTCOME_V9, 'epK', '2026-10-20T09:12:30Z', payload)]
+
+    def _mirror_rows(self, n=2):
+        """recorder 的**镜像行**：按设计每条署名裁决都写一行。"""
+        rows = [('signal.ingested', 's0', '2026-10-01T00:00:00Z', {})]
+        rows += [('Episode.Decision.v9', 'ep%d' % i,
+                  '2026-10-09T14:52:25.290192Z',
+                  {'decision': 'closeout', 'source': 'scene-outcome-bridge'})
+                 for i in range(n)]
+        rows += [(self.OUTCOME_V9, 'ep%d' % i, '2026-10-09T14:52:25.291343Z',
+                  {'verdict': 'accept', 'source': 'scene-outcome-bridge',
+                   'review_duration_seconds': None,
+                   'scene_id': 'document-review', 'run_id': 'run-%d' % i})
+                 for i in range(n)]
+        return rows
+
+    # ── 断言 ──
+    def test_self_asserted_alone_cannot_establish_the_closure(self):
+        """⚠ **自述撑不起闭环** —— 面 1 说「人裁决过」不算数。"""
+        self._ledger(self._mirror_rows(2))
+        self._human_scene()
+        d = self.audit()
+        c = d['closure']
+        self.assertEqual(c['self_asserted']['human_adjudications'], 2)
+        self.assertIs(c['conditions']['adjudicated_by_principal'], False)
+        self.assertIs(c['closure_established'], False)
+        self.assertEqual(c['verdict'], 'NOT_ESTABLISHED')
+
+    def test_established_on_is_self_asserted_only(self):
+        """⚠ 闭环「只靠自述面」时，**必须说清**。"""
+        self._ledger(self._mirror_rows(2))
+        self._human_scene()
+        d = self.audit()
+        c = d['closure']
+        self.assertEqual(c['established_on'], 'self_asserted_only')
+        self.assertIs(c['evidence_conflict'], True)
+
+    def test_established_on_is_none_when_no_human_anywhere(self):
+        self._ledger(self._mirror_rows(2))
+        self.write_scene([
+            {'scene_id': 'document-review', 'actor': 'journey-auto-complete',
+             'adjudication': 'accepted', 'revision_diff': '', 'ts':
+             '2026-10-01T09:00:00Z'},
+        ])
+        d = self.audit()
+        c = d['closure']
+        self.assertEqual(c['established_on'], 'none')
+        self.assertIs(c['evidence_conflict'], False)
+
+    def test_kernel_landed_outcome_establishes_the_closure(self):
+        """✅ **内核落地行**（带 `feedback_id`）⇒ 权威面有证据 ⇒ 闭环可成立。"""
+        self._ledger(self._kernel_rows(with_feedback=True))
+        self._human_scene()
+        d = self.audit()
+        c = d['closure']
+        self.assertIs(c['conditions']['adjudicated_by_principal'], True)
+        self.assertEqual(c['established_on'], 'authoritative_face')
+        self.assertEqual(c['verdict'], 'ESTABLISHED')
+        self.assertIs(c['evidence_faces']['authoritative_face_involved_in_closure'],
+                      True)
+
+    def test_kernel_outcomes_are_counted_by_feedback_id(self):
+        """⚠ **内核落地行** = 载荷带 `feedback_id` 的那种（源码推导）。"""
+        self._ledger(self._kernel_rows(with_feedback=True))
+        self._human_scene()
+        d = self.audit()
+        a = d['closure']['adoption']
+        self.assertEqual(a['kernel_outcomes'], 1)
+        self.assertEqual(a['namespace_rows'], 1)
+        self.assertEqual(a['mirror_rows'], 0)
+
+    def test_mirror_rows_are_not_person_adoptions(self):
+        """⚠ 镜像行 **不是** 本人采纳 —— 分子必须只认内核落地行。"""
+        self._ledger(self._mirror_rows(2))
+        self._human_scene()
+        d = self.audit()
+        a = d['closure']['adoption']
+        self.assertEqual(a['kernel_outcomes'], 0)
+        self.assertEqual(a['mirror_rows'], 2)
+        # ⚠ 命名空间口径的比率仍然是 2.0（**分子是镜像行 ⇒ 作废**）
+        self.assertEqual(a['adoption_rate'], 2.0)
+        self.assertIs(a['adoption_rate_mixed'], True)
+        # ⚠ **本人采纳**的真口径：分子＝内核落地行 ⇒ **0.0**
+        self.assertEqual(a['adoption_rate_kernel'], 0.0)
+
+    def test_scene_to_ledger_reports_rows_pairs_and_duplicates(self):
+        """⚠ **行数 ≠ 唯一对数** —— 重复会虚增产出（jsonl 侧无幂等键）。"""
+        self._ledger(self._kernel_rows(with_feedback=True))
+        self.write_scene([
+            {'scene_id': 'personal-followup-dogfood', 'actor': 'human',
+             'adjudication': 'accepted', 'revision_diff': 'x',
+             'ts': '2026-10-01T09:00:00Z', 'run_id': 'run-K'},
+            {'scene_id': 'personal-followup-dogfood', 'actor': 'human',
+             'adjudication': 'accepted', 'revision_diff': 'y',
+             'ts': '2026-10-02T09:00:00Z', 'run_id': 'run-K'},
+        ])
+        d = self.audit()
+        stl = d['closure']['scene_to_ledger']
+        self.assertEqual(stl['scene_outcome_rows'], 2)
+        self.assertEqual(stl['scene_outcome_pairs'], 1)
+        self.assertEqual(stl['scene_duplicate_rows'], 1)
+        self.assertEqual(stl['matched'], 1)
+
+    def test_unreadable_ledger_does_not_establish_the_closure(self):
+        """⚠ **读不到 ≠ 成立** —— fail-closed（不许把「不可判」当「成立」）。"""
+        self._ledger(self._mirror_rows(2))
+        self._human_scene()
+        d = self.audit(event_ledger_path=str(
+            self.ws / 'runtime/omo/nope.sqlite3'))
+        c = d['closure']
+        self.assertIsNone(c['adoption']['human_verified'])
+        self.assertIs(c['conditions']['adjudicated_by_principal'], False)
+        self.assertIs(c['closure_established'], False)
+
+    def test_scene_to_ledger_is_undecidable_when_ledger_unreadable(self):
+        """⚠ 读不到 ⇒ **不可判**，不是「0 接住」。"""
+        self._ledger(self._mirror_rows(2))
+        self._human_scene()
+        # ⚠ 台账**读不到**（路径不存在）⇒ 那一格是「不可判」，不是「0 接住」
+        d = self.audit(event_ledger_path=str(
+            self.ws / 'runtime/omo/nope.sqlite3'))
+        stl = d['closure']['scene_to_ledger']
+        self.assertIsNotNone(stl['scene_outcome_rows'])
+        self.assertIsNone(stl['matched'])
+        self.assertIn('不可判', stl['note'])
 
 
 if __name__ == '__main__':

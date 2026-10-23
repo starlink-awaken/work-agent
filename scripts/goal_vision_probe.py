@@ -1098,6 +1098,11 @@ def audit_closure(scene_outcomes_path, value_evidence_path, event_ledger_path,
         kinds = collections.Counter(classify_actor(r.get('actor')) for r in scenes)
         revised = [r for r in scenes if (r.get('revision_diff') or '').strip()]
         weeks = collections.Counter(_iso_week(r.get('ts')) for r in scenes)
+        # ⚠ §5.56：署名裁决的**配对键**（`scene_id` + `run_id`）——
+        # 用来和台账里的镜像行对账：「面 1 记了 N 条，台账接住了几条」。
+        scene_pairs = set(
+            (r.get('scene_id'), r.get('run_id')) for r in scenes
+            if r.get('scene_id') is not None and r.get('run_id') is not None)
         scene_surface = {
             'surface': 'scene_outcomes', 'readable': True, 'count': len(scenes),
             'role': '署名产出与裁决的原始记录',
@@ -1121,6 +1126,7 @@ def audit_closure(scene_outcomes_path, value_evidence_path, event_ledger_path,
             'target_scene_samples': by_scene.get(target_scene, 0),
             'target_scene': target_scene,
         }
+        out['_scene_pairs'] = scene_pairs
 
     # ── 面 2：value-evidence（自述「个人价值资格由 Event Ledger 独占」） ──
     if ev is None:
@@ -1167,12 +1173,24 @@ def audit_closure(scene_outcomes_path, value_evidence_path, event_ledger_path,
                 by_week = collections.Counter()
                 by_verdict = collections.Counter()
                 qualifying = 0
+                kernel = 0
+                ledger_pairs = set()
                 for ts, pj in rows:
                     try:
                         payload = json.loads(pj or '{}')
                     except ValueError:
                         payload = {}
                     by_verdict[payload.get('verdict')] += 1
+                    # ⚠ §5.56：**内核落地行** = 载荷带 `feedback_id` 的那种
+                    # （recorder 源码 + `tests/test_scene_outcome_episode_bridge.py`
+                    # 的 `_kernel_outcomes()` + 复盘 `BET-Y2Q4-SH-5.3` 三处一致声明）
+                    # ⇒ recorder 的**镜像行**（每条署名裁决都写一行，按设计）
+                    # **不是**「本人裁决」。
+                    if payload.get('feedback_id'):
+                        kernel += 1
+                    pair = (payload.get('scene_id'), payload.get('run_id'))
+                    if pair[0] is not None and pair[1] is not None:
+                        ledger_pairs.add(pair)
                     wk = _iso_week(ts)
                     if wk:
                         by_week[wk] += 1
@@ -1183,6 +1201,9 @@ def audit_closure(scene_outcomes_path, value_evidence_path, event_ledger_path,
                             and payload.get('verdict') in ('accept', 'accepted')):
                         qualifying += 1
                 adoption['principal_outcomes'] = len(rows)
+                adoption['namespace_rows'] = len(rows)
+                adoption['kernel_outcomes'] = kernel
+                adoption['mirror_rows'] = len(rows) - kernel
                 adoption['qualifying_records'] = qualifying
                 adoption['by_verdict'] = dict(by_verdict)
                 adoption['by_week'] = dict(sorted(by_week.items()))
@@ -1193,7 +1214,11 @@ def audit_closure(scene_outcomes_path, value_evidence_path, event_ledger_path,
                 signals = adoption['signal_events']
                 accepted = adoption['principal_outcomes']
                 adoption['adoption_rate'] = (accepted / signals) if signals else None
+                # ⚠ §5.56：**本人采纳**的真口径 —— 分子只认**内核落地行**
+                adoption['adoption_rate_kernel'] = (
+                    (kernel / signals) if signals else None)
                 adoption['meter_status'] = _meter_status(signals, accepted)
+                out['_ledger_pairs'] = ledger_pairs
             except sqlite3.Error:
                 pass
             finally:
@@ -1229,7 +1254,9 @@ def audit_closure(scene_outcomes_path, value_evidence_path, event_ledger_path,
         adoption['adoption_rate_note'] = (
             '`Outcome.Human.v1` 命名空间 %s 条里，只有 %s 条通过「是人做的」判据 '
             '（%s 条机器生成）⇒ **分子混进假的 ⇒ 整个比率作废**'
-            '（推广规则第八十四版）%s'
+            '（推广规则第八十四版）%s；'
+            '**「本人采纳」的真口径是 `adoption_rate_kernel`**'
+            '（分子＝内核落地行）'
             % (strict_total, strict_hv,
                strict_ma if strict_ma is not None else '?',
                '（分母为 0 ⇒ 比率本身没算出来；一旦有分母就是假的）'
@@ -1249,9 +1276,21 @@ def audit_closure(scene_outcomes_path, value_evidence_path, event_ledger_path,
 
     chain = out['chain']
     observed_weeks = (scene_surface or {}).get('weeks') or {}
+    # ⚠⚠⚠ §5.56：**判据换面** —— 「本人裁决过」不再采信面 1 的
+    #   `actor == 'human'` **自述**，改用**权威面**（事件台账）的严格判据计数。
+    #   实测依据（MBP，2026-10-24）：面 1 那 **115** 条 `actor='human'` 记录
+    #   **100% 是测试夹具行** —— 由 `tests/test_scene_outcome_episode_bridge.py`
+    #   与 `tests/test_scene_outcome_value_v2_bridge.py` 调 `record_outcome()`
+    #   写入，而那两个测试**只 hermetic 了台账**（`OMO_EVENT_LEDGER_DB` 指向 tmp），
+    #   **`OUTCOME_LOG` 仍指向生产文件** ⇒ 污染直落生产证据面；
+    #   并且它们**在台账里一条也没有**（写台账时用的是 tmp 库）⇒
+    #   「闭环成立」曾经**完全由测试数据撑着**。
+    #   ⇒ 判据**从源码推导**：`feedback_id`（内核落地行）+ 四条「是人做的」判据。
+    # ⚠ **读不到 ⇒ 不可判 ⇒ 判「不成立」**（fail-closed，不许当成立）。
+    strict_human = strict_hv
     conditions = {
         'signed_output_exists': bool(chain.get('curation_output')),
-        'adjudicated_by_principal': bool(chain.get('human_adjudication')),
+        'adjudicated_by_principal': bool(strict_human),
         'revision_observed': bool(chain.get('revised_by_adjudication')),
         'baseline_has_two_weeks': (
             bool(chain.get('curation_output')) and len(observed_weeks) >= 2),
@@ -1262,29 +1301,96 @@ def audit_closure(scene_outcomes_path, value_evidence_path, event_ledger_path,
     out['verdict'] = ('ESTABLISHED' if out['closure_established']
                       else 'NOT_ESTABLISHED')
 
-    # ── 证据面账（§5.55）：闭环判定的证据来自哪个面？权威面参与了没有？ ──
+    # ── 证据面账（§5.55–§5.56）：闭环判定的证据来自哪个面？ ──
     # ⚠ **推广规则第九十八版（2026-10-24）**：**「结论成立」与「结论的证据来自哪一面」
     #   是两件事** —— 只报结论不报出处，读者会把「闭环成立」当成
-    #   「权威面里也有本人裁决」。实测（MBP）：闭环判定的四个条件
-    #   **全部来自面 1（`scene_outcomes` 的 `actor` 字段 = 自述）**，
-    #   面 3（自称权威的事件台账）**未参与** ⇒ 权威面里本人裁决 **0** 条。
+    #   「权威面里也有本人裁决」。
+    # ⚠ **推广规则第九十九版（2026-10-24）**：**「自述的证据」与「可核的证据」
+    #   必须分开报** —— `actor` / `adjudication` / `revision_diff` 都是**写方自己写的字段**，
+    #   谁写谁说了算 ⇒ **不构成证据**；证据必须是**另一个面**能对上的东西。
     out['evidence_faces'] = {
-        'closure_conditions_from': 'scene_outcomes',
-        'closure_conditions_field': 'actor（**自述** —— 字段写着 human ≠ 人做的）',
+        'closure_conditions_from': (
+            'event_ledger(strict)' if strict_human
+            else 'scene_outcomes(self_asserted)'),
+        'closure_conditions_field': (
+            '「是人做的」严格判据（权威面）' if strict_human
+            else 'actor（**自述** —— 字段写着 human ≠ 人做的）'),
         'authoritative_face_from': 'event_ledger_outcome_human',
         'authoritative_face_human_verified': strict_hv,
-        'authoritative_face_involved_in_closure': False,
-        'note': ('环 I 闭合判定的四个条件**全部来自面 1（`scene_outcomes` 的 `actor` 字段 = 自述）**；'
-                 '面 3（自称权威的事件台账）**未参与**闭环判定 ⇒ '
-                 '**「闭环成立」不等于「权威面里有本人裁决」**'),
+        'authoritative_face_involved_in_closure': bool(strict_human),
+        'note': ('环 I 闭合判定的「本人裁决」条件**只认权威面**（事件台账 + 严格判据）；'
+                 '面 1 的 `actor` 字段是**自述**，**不构成证据**'
+                 '（实测（MBP）：那 115 条 `actor="human"` 记录是**测试夹具行**，'
+                 '由 `tests/test_scene_outcome_episode_bridge.py` 写进生产文件）'),
     }
+    # ⚠ **自述 vs 权威**：两个数必须并排（推广规则第九十七版）
+    out['self_asserted'] = {
+        'source': 'scene_outcomes.actor（**自述**）',
+        'human_adjudications': chain.get('human_adjudication'),
+        'revised_by_adjudication': chain.get('revised_by_adjudication'),
+        'note': '这是**写方自己写的字段** ⇒ 自述，不是证据',
+    }
+    # ⚠ **闭环「成立」站在哪条证据上** —— 三态，不许含糊
+    if strict_human:
+        out['established_on'] = 'authoritative_face'
+    elif chain.get('human_adjudication'):
+        out['established_on'] = 'self_asserted_only'
+    else:
+        out['established_on'] = 'none'
+    out['established_on_note'] = {
+        'authoritative_face': '闭环成立**有权威面证据**（事件台账 + 严格判据）',
+        'self_asserted_only': ('闭环**只靠自述面**成立（权威面 0 条）⇒ '
+                                '**不构成证据**'),
+        'none': '闭环**不成立**（两个面都没有可核的本人裁决）',
+    }[out['established_on']]
+
+    # ⚠ **面 1 ↔ 台账 对账**（§5.56）：署名裁决记了多少条，台账接住了几条？
+    #   实测（MBP）：面 1 **391** 行，台账只接住 **110** 个唯一对 ⇒ **链条本身是断的**。
+    # ⚠⚠⚠ **行数 ≠ 唯一对数** —— 同一个 `(scene_id, run_id)` 会被记**多次**
+    #   （台账侧有 `idempotency_key`，**jsonl 侧没有**）⇒ 实测 MBP 面 1
+    #   **391 行只有 313 个唯一对**（**78 行是重复**）⇒ 重复会**虚增「署名产出」**。
+    scene_pairs = out.pop('_scene_pairs', None)
+    ledger_pairs = out.pop('_ledger_pairs', None)
+    scene_rows = (scene_surface or {}).get('count')
+    ledger_rows = adoption.get('namespace_rows')
+    if scene_pairs is not None and ledger_pairs is not None:
+        out['scene_to_ledger'] = {
+            'scene_outcome_rows': scene_rows,
+            'scene_outcome_pairs': len(scene_pairs),
+            'scene_duplicate_rows': (
+                scene_rows - len(scene_pairs)
+                if isinstance(scene_rows, int) else None),
+            'ledger_mirror_rows': ledger_rows,
+            'ledger_mirror_pairs': len(ledger_pairs),
+            'matched': len(scene_pairs & ledger_pairs),
+            'unmatched': len(scene_pairs - ledger_pairs),
+            'note': ('「署名产出 → 台账」这条链**接住了几个唯一对**；'
+                     '⚠ **没接住的不等于没发生**，但也**不能算本人裁决**；'
+                     '⚠ **行数 ≠ 唯一对数** ⇒ 重复行会虚增产出数（jsonl 侧无幂等键）'),
+        }
+    else:
+        out['scene_to_ledger'] = {
+            'scene_outcome_rows': scene_rows,
+            'scene_outcome_pairs': (len(scene_pairs) if scene_pairs is not None
+                                    else None),
+            'scene_duplicate_rows': None,
+            'ledger_mirror_rows': ledger_rows,
+            'ledger_mirror_pairs': (len(ledger_pairs) if ledger_pairs is not None
+                                    else None),
+            'matched': None, 'unmatched': None,
+            'note': '面 1 或台账**读不到** ⇒ **不可判**（读不到 ≠ 0）',
+        }
     # ⚠ **矛盾显式报出**（不改成退出码 —— 遵守「不再加门禁」）
+    # ⚠ §5.56：判据换面后，矛盾的口径也换 ——
+    #   现在是「**自述面说人裁决过，权威面却是 0 条**」
+    #   （而不是「闭环条件说本人裁决过但判据说 0 条」—— 那已经不可能同时成立）。
     out['evidence_conflict'] = bool(
-        conditions.get('adjudicated_by_principal')
+        chain.get('human_adjudication')
         and strict_hv is not None and strict_hv == 0)
     out['evidence_conflict_note'] = (
-        '闭环条件说「本人裁决过」（自述面），而**权威面里通过判据的本人裁决是 0 条**'
-        ' ⇒ 两个面说的不是同一批记录 ⇒ **必须并排读**'
+        '**自述面**说「本人裁决过 %s 条」，而**权威面**里通过判据的本人裁决是 **0** 条 '
+        '⇒ 两个面说的不是同一批记录 ⇒ 闭环**只靠自述撑着** ⇒ **必须并排读**'
+        % chain.get('human_adjudication')
         if out['evidence_conflict'] else '')
     return out
 
@@ -1637,6 +1743,11 @@ def audit(root, workspace, blueprint_rel, site_rels, ledger_path,
             'adoption_rate': closure['adoption'].get('adoption_rate'),
             'adoption_human_verified': closure['adoption'].get('human_verified'),
             'adoption_rate_mixed': closure['adoption'].get('adoption_rate_mixed'),
+            # ⚠ §5.56：「本人采纳」的真口径（分子＝内核落地行）
+            'adoption_rate_kernel': closure['adoption'].get('adoption_rate_kernel'),
+            'kernel_outcomes': closure['adoption'].get('kernel_outcomes'),
+            'mirror_rows': closure['adoption'].get('mirror_rows'),
+            'established_on': closure.get('established_on'),
             'evidence_conflict': closure.get('evidence_conflict'),
             'drift_total': len(drift),
             'gap_total': len(gaps),
@@ -1694,6 +1805,21 @@ def render(data):
     elif ad.get('adoption_rate_mixed') is None:
         lines.append('    ⚠ 比率是否混进假的：**不可判**（%s）' % (
             ad.get('adoption_rate_note') or ''))
+    # ⚠ §5.56：「本人采纳」的真口径 ＋ 闭环站在哪条证据上
+    lines.append('    本人采纳（真口径，分子＝内核落地行）: %s'
+                 '（内核落地 %s 条 / 镜像 %s 条 / 命名空间 %s 条）' % (
+                     ad.get('adoption_rate_kernel'), ad.get('kernel_outcomes'),
+                     ad.get('mirror_rows'), ad.get('namespace_rows')))
+    lines.append('    闭环成立的证据: **%s** —— %s' % (
+        c.get('established_on'), c.get('established_on_note') or ''))
+    stl = c.get('scene_to_ledger') or {}
+    if stl.get('matched') is not None:
+        lines.append('    面1→台账: 署名产出 %s 行（%s 个唯一对，重复 %s 行）'
+                     ' → 台账接住 **%s** 个唯一对（没接住 %s）'
+                     % (stl.get('scene_outcome_rows'),
+                        stl.get('scene_outcome_pairs'),
+                        stl.get('scene_duplicate_rows'),
+                        stl.get('matched'), stl.get('unmatched')))
     if c.get('evidence_conflict'):
         lines.append('    ⚠⚠⚠ **证据面冲突**：%s' % c.get('evidence_conflict_note'))
 

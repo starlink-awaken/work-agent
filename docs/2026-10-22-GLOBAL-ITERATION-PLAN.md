@@ -5672,6 +5672,122 @@ mini 上 `agent_cell_probe` 报 `readings.agent_cells.state=UNREADABLE`，
 | MBP `goal_vision`（改后） | `adoption_rate=170.0` ＋ `human_verified=0` ＋ `mixed=True` ＋ `evidence_conflict=True` |
 | 变更范围 | **只加报数** · 不改正文判定 · 不加退出码 · 不加门禁 · 不加台账/ADR/bet |
 
+### 5.56 把假绿追到**根**：环 I「闭环成立」的证据，是**测试夹具行**（2026-10-24 凌晨）
+
+#### ① 起因
+
+§5.55 在 MBP 上发现 `adoption_rate=170.0` 与 `human_verified=0` 同时出现
+⇒ 那时只知道**现象**，不知道**谁写的**、**为什么**。
+⇒ 这一波**追到底**：写方是谁 · 那批行是怎么来的 · 谁在替它们背书。
+
+#### ② 取证链（每一步都可复算）
+
+| 步 | 做什么 | 结果 |
+|---|---|---|
+| ① | 读 `~/Workspace/.omo/_knowledge/workflow-mesh/scene-outcomes.jsonl` | **391** 行；`actor`：`journey-auto-complete` **263** · `human` **115** · `closeout-bridge` **12** · `sh6-e2e` **1** |
+| ② | 读事件台账 `runtime/omo/event-ledger.sqlite3` 的 `Outcome.Human.v1` | **170** 行；`source`：`scene-outcome-bridge` **169** · `post-merge smoke test` **1**；`occurred_at` **2026-09-26 → 2026-10-23** |
+| ③ | 按写方的 `episode_id = uuid5(scene_id:run_id)` 配对 | 台账里的行 **0** 条带 `feedback_id` ⇒ **内核落地 = 0**；面 1 ↔ 台账 **匹配 110 / 未匹配 281**（逐行口径） |
+| ④ | 复算每行的 `digest = sha256(scene_id:run_id:adjudication:ts)` | **391 / 391 全部匹配** ⇒ **所有行都是 recorder 写的**（不是别的程序伪造的） |
+| ⑤ | 查那 115 条 `actor='human'` 的 `run_id` | **85** 条是 `run-<数字>`（测试计数器）、**30** 条是 `val-win-20260923-NN`；`notes` 空 **85**/**115**、空 `revision_diff` **97**/**115** |
+| ⑥ | 全仓搜写方 | `bin/ssot/scene-outcome-recorder.py` 是唯一写手；**`record_outcome()` 里写台账是**无条件**的** |
+| ⑦ | 读写方源码 | `OUTCOME_LOG` 是**模块级常量**，取生产 `ROOT` ⇒ **jsonl 永远写生产**；台账走 `EventLedgerSurface()`（可被 `OMO_EVENT_LEDGER_DB` 改）⇒ **两边可以指向不同的库** |
+| ⑧ | 读调用点 | `~/Workspace/tests/test_scene_outcome_episode_bridge.py:169`：`record_outcome(scene_card, "run-001", "accepted", actor="human", …)`；夹具 `ledger_env` **只**把 `OMO_EVENT_LEDGER_DB` 指到 tmp ⇒ **jsonl 那行落进生产文件，台账那行落进 tmp 库** |
+
+⇒ ⇒⇒ **三个新发现**：
+
+1. ⚠⚠⚠ **生产证据面被测试污染** ——
+   `scene-outcomes.jsonl` 里的 **115** 条 `actor='human'` 记录 **100% 是测试夹具行**。
+   ⇒ **环 I 闭环的「本人裁决过」这个条件，之前完全由测试数据撑着。**
+2. ⚠⚠⚠ **台账只接住了 43%** ——
+   面 1 **391** 行（**313** 个唯一对），台账只接住 **110** 个唯一对
+   ⇒ 且**未匹配**的里有 **93** 条的 `ts` **晚于**台账最早的行
+   ⇒ **不是「台账被轮换」能解释的 ⇒ 桥写台账这一步本身不可靠。**
+3. ⚠⚠ **jsonl 侧没有幂等** ——
+   台账侧有 `idempotency_key = "outcome:{scene_id}:{run_id}"`，
+   **jsonl 侧没有** ⇒ 同一对 `(scene_id, run_id)` 被记了 **78** 次
+   ⇒ **重复行会虚增「署名产出」。**
+
+#### ③ 仓库自己的复盘**早就写过**这件事
+
+⇒ `.omo/_knowledge/retros/BET-Y2Q4-SH-5.3.md`（2026-09-26）Q2 第 2 条：
+
+> **The recorder mirrors every adjudication.** …a non-personal scene and a
+> bridge-ineligible episode each still produce one `Outcome.Human.v1` row with
+> `producer: omo-personal-episode` and `payload.source: scene-outcome-bridge`…
+> The kernel row is separately identifiable by `feedback_id` …
+
+⇒ 它的 **follow-up 1** 已经点名了正确修法：
+
+> `check-episode-pipeline.py` counts `payload.source == 'scene-outcome-bridge'`…
+> So `ok` proves "the bridge was called", not "an episode received the outcome"…
+> **Candidate `BET-Y2Q4-SH-5.4`: count rows that carry `feedback_id`.**
+
+⇒ ⚠⚠⚠ **也就是说：口径早就有了，只是没人把「闭环判定」接到那个口径上** ——
+⇒ 探针的**严格判据**（§5.21 那四条）**本来就等价于内核落地口径**
+（镜像行必带 `source` ⇒ 判据②必挂）⇒ **权威口径早就在探针手里，只是闭环那一步没用它。**
+
+⇒ ⚠ 另注：`~/Workspace/projects/agora/bin/ssot/scene-outcome-recorder.py` 是**旧分叉**
+（无台账写、无价值证据写），但它的 `ROOT` 是 `projects/agora` ⇒ **不写主文件**；
+**两处同名文件能力不同**这件事本身也是一条隐患（推广规则第七十八版的变体）。
+
+#### ④ 改法（**改判据 · 不加退出码 · 不加门禁 · 不加台账/ADR/bet**）
+
+| 改 | 内容 |
+|---|---|
+| **闭环判据换面** | `adjudicated_by_principal` 不再采信面 1 的 `actor=='human'`（**自述**），改用**权威面**（台账 + 严格判据）。⚠ **读不到 ⇒ fail-closed**（判不成立） |
+| **新增对账** | `closure.self_asserted`（自述面计数）／`closure.evidence_faces`（证据面账）／`closure.established_on`（**三态**：`authoritative_face` / `self_asserted_only` / `none`） |
+| **新增口径** | `adoption.kernel_outcomes`（带 `feedback_id`）／`mirror_rows`／**`adoption_rate_kernel`**（**本人采纳的真口径**） |
+| **新增链路对账** | `closure.scene_to_ledger`：**行数 / 唯一对数 / 重复行 / 匹配数 / 未匹配数**（读不到 ⇒ **不可判**，不是 0） |
+
+⇒ ⚠ **既有判定被改了一处**（诚实标注）：`closure.verdict` 在 MBP 上
+**`ESTABLISHED` → `NOT_ESTABLISHED`**（mini 本来就是 `NOT_ESTABLISHED` ⇒ 不变）。
+⇒ ⇒ **§5.55 里引用的 MBP「闭环成立」至此订正**。
+
+#### ⑤ 改前 / 改后读数（MBP，同一份报告里）
+
+| 读数 | 改前 | 改后 |
+|---|---|---|
+| `closure.verdict` | `ESTABLISHED` | **`NOT_ESTABLISHED`** |
+| `conditions.adjudicated_by_principal` | `True` | **`False`** |
+| `established_on` | —（无此字段） | **`self_asserted_only`** |
+| `evidence_conflict` | `True` | `True`（口径改为「自述 vs 权威」） |
+| `adoption.adoption_rate`（命名空间） | `170.0` | `170.0`（保留，另标**作废**） |
+| `adoption.adoption_rate_kernel`（**本人采纳**） | —（无此字段） | **`0.0`** |
+| `kernel_outcomes` / `mirror_rows` | — | **`0`** / **`170`** |
+| `scene_to_ledger` | — | 面 1 **391** 行 / **313** 唯一对 / **78** 重复 → 台账接住 **110** |
+
+#### ⑥ 三条新推广规则
+
+⇒ **推广规则第九十九版**：**自述的字段不是证据** ——
+`actor` / `adjudication` / `revision_diff` / `verdict` 都是**写方自己写的字段**
+⇒ 谁写谁说了算 ⇒ 只能算**自述**；**证据必须是另一个面能对上的东西**。
+
+⇒ **推广规则第一百版**：**读不到 ≠ 成立** ——
+判据读不到时必须 **fail-closed**（判「不成立」），
+不许把「不可判」当成「成立」；⇒ 同理，**「不可判」不许写成「0」**。
+
+⇒ **推广规则第一百零一版**：**测试的写入面必须与生产隔离** ——
+只 hermetic 了数据库、没隔离**文件写入面**，就等于
+**把测试数据写进了生产证据**；⇒ 写方的**输出路径必须可注入**。
+
+#### ⑦ 本波**没有**做的事（要你点头）
+
+| 事项 | 性质 | 为什么需要你 |
+|---|---|---|
+| 改 `~/Workspace` 的测试隔离（让 `OUTCOME_LOG` 可注入／测试用 tmp `--root`） | **改另一个仓的源码** | 那个仓 **27 条未提交**（他人改动）⇒ 必须独立 worktree + 只改一行 + 单独分支 + 不推远端 |
+| 清理生产 `scene-outcomes.jsonl` 里的 **115** 条污染行 | **不可逆写操作**（改生产证据） | ⇒ 需当次批准；且**先备份** |
+| 修「桥写台账丢 93 条」 | 改另一个仓的写方 | 同上 |
+| 给 `check-episode-pipeline.py` 换成「只数带 `feedback_id` 的行」 | 改另一个仓 | 那是复盘点名的 `BET-Y2Q4-SH-5.4` 候选 ⇒ **不该在 work-agent 里代做** |
+
+#### ⑧ 读数（2026-10-24 凌晨）
+
+| 项 | 值 |
+|---|---|
+| mini 全量套件 | **1472 项 OK**（skipped=7） |
+| `goal_vision` 合同测试 | **135 项**（+9） |
+| 新增变异 | **V69–V75 = 7/7 全被抓住**（goal_vision 变异 63 → **70**） |
+| MBP `goal_vision`（改后） | `verdict=NOT_ESTABLISHED` · `established_on=self_asserted_only` · `kernel=0` · `adoption_rate_kernel=0.0` · `matched=110/313` |
+
 ## 6. 只开 5 个 bet（蓝图的防复发条款）
 
 
