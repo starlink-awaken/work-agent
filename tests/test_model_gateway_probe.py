@@ -470,6 +470,138 @@ class TestRouteNameDeadConfigWiring(Fixture):
         self.assertIn('真红 0 条', text)
 
 
+class TestModelOwnership(unittest.TestCase):
+    """**模型归属层**（§5.50）—— 落点引用的模型，**实物在哪台机器、文件在不在**。
+
+    ⚠⚠ **同一个症状、四种病因**（与 §5.46 的「回执不是一个数」、§5.46 的「两个窗口」同型）：
+
+    | 桶 | 含义 | 能不能救 |
+    |---|---|---|
+    | `LOCAL_PRESENT` | 实物**在这台机器**上，只是没加载 | ✅ **能**（加载通道 / 加载动作） |
+    | `REMOTE_ONLY` | 实物**在别的设备**上（LM Link 引用） | ⚠ **路由挂本机就是错的** |
+    | `PHANTOM` | 清单里有、**这台机器上没有文件**（索引残留） | ❌ **连「装一下」都不成立** |
+    | `ABSENT` | 清单里**压根没有** | ❌ 压根没有 |
+    """
+
+    @staticmethod
+    def route(backend_kind='lm_studio', base_url='http://127.0.0.1:1234',
+              mids=('m1', 'm2', 'm3')):
+        return {
+            'state': 'READ',
+            'backend_list': [{'id': 'b1', 'node_id': 'n1',
+                              'base_url': base_url, 'kind': backend_kind}],
+            'placements_detail': [
+                {'placement_id': 'p%d' % (i + 1), 'model_id': mid,
+                 'backend_id': 'b1', 'backend_model_id': mid,
+                 'base_url': base_url, 'node_id': 'n1', 'backend_known': True}
+                for i, mid in enumerate(mids)],
+        }
+
+    @staticmethod
+    def ownership(models):
+        return {'state': 'READ', 'downloads_folder': '/vol/LMStudio',
+                'models': models}
+
+    def test_no_peer_is_undecided_not_empty(self):
+        """⚠⚠ **没有对机 ⇒ 不可判** —— 本机的 `lms` 会跨机命中别的机器（§5.41）。"""
+        out = PROBE.read_model_ownership(None)
+        self.assertEqual(out['state'], 'UNDECIDED')
+
+    def test_local_present_is_the_rescuable_bucket(self):
+        out = PROBE.audit_model_ownership(
+            self.route(mids=('m1',)),
+            self.ownership({'m1': [{'path': 'p/m1', 'exists': True,
+                                     'remote_only': False}]}))
+        self.assertEqual(out['by_bucket']['LOCAL_PRESENT'], 1)
+        self.assertEqual(out['total'], 1)
+
+    def test_phantom_is_inventory_without_files(self):
+        """⚠⚠ **清单有、本机无文件 ⇒ 连「装一下」都不成立** ⇒ 不是缺口。"""
+        out = PROBE.audit_model_ownership(
+            self.route(mids=('m1',)),
+            self.ownership({'m1': [{'path': 'p/m1', 'exists': False,
+                                     'remote_only': False}]}))
+        self.assertEqual(out['by_bucket']['PHANTOM'], 1)
+
+    def test_remote_only_is_a_device_prefix(self):
+        out = PROBE.audit_model_ownership(
+            self.route(mids=('m1',)),
+            self.ownership({'m1': [{'path': 'devid:p/m1', 'exists': False,
+                                     'remote_only': True}]}))
+        self.assertEqual(out['by_bucket']['REMOTE_ONLY'], 1)
+
+    def test_absent_when_not_in_the_list(self):
+        out = PROBE.audit_model_ownership(
+            self.route(mids=('m1',)), self.ownership({}))
+        self.assertEqual(out['by_bucket']['ABSENT'], 1)
+
+    def test_local_entry_wins_over_remote_entry(self):
+        """⚠ **同一个模型有多条登记**（本机一份 ＋ 另一台一份）⇒ **本机有就算本机有**。"""
+        out = PROBE.audit_model_ownership(
+            self.route(mids=('m1',)),
+            self.ownership({'m1': [
+                {'path': 'devid:p/m1', 'exists': False, 'remote_only': True},
+                {'path': 'p/m1', 'exists': True, 'remote_only': False}]}))
+        self.assertEqual(out['by_bucket']['LOCAL_PRESENT'], 1)
+
+    def test_other_kinds_are_not_judged(self):
+        """⚠⚠ **用 LM Studio 的清单去判 `omlx_app` 的落点 ⇒ 必然假红** ⇒ 不判。"""
+        out = PROBE.audit_model_ownership(
+            self.route(backend_kind='omlx_app', mids=('m1',)),
+            self.ownership({}))
+        self.assertEqual(out['total'], 0)
+        self.assertEqual(out['skipped_other_kind'], 1)
+        self.assertEqual(out['by_bucket'].get('ABSENT'), None)
+
+    def test_remote_backends_are_not_judged(self):
+        """⚠⚠ **归属的主体是「哪个设备拥有这个文件」** ⇒
+        远端后端的模型**本来就不在这台机器上** ⇒ 用本机清单判它 ⇒ **必然是假红**。"""
+        out = PROBE.audit_model_ownership(
+            self.route(base_url='http://100.64.43.36:1234', mids=('m1',)),
+            self.ownership({}))
+        self.assertEqual(out['total'], 0)
+        self.assertEqual(out['skipped_remote_backend'], 1)
+
+    def test_unreadable_ownership_is_undecided(self):
+        out = PROBE.audit_model_ownership(self.route(), {'state': 'ERROR',
+                                                          'error': 'X'})
+        self.assertEqual(out['state'], 'ERROR')
+        self.assertEqual(out['total'], 0)
+
+    def test_model_store_script_runs_locally(self):
+        """⚠⚠ **远端脚本必须被真跑过**（§5.44/§5.48 的教训）——
+        用一个**假的 `lms`** ＋ 临时 settings ⇒ **hermetic**，CI 上也能跑。"""
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            store = base / 'LMStudio'
+            (store / 'pub').mkdir(parents=True)
+            (store / 'pub' / 'm1').mkdir()
+            (store / 'pub' / 'm1' / 'weights.safetensors').write_text('x')
+            settings = base / 'settings.json'
+            settings.write_text(json.dumps({'downloadsFolder': str(store)}))
+            fake = base / 'lms'
+            fake.write_text(
+                '#!/bin/sh\ncat <<\'JSON\'\n'
+                '[{"modelKey":"m1","path":"pub/m1","sizeBytes":10},'
+                '{"modelKey":"m2","path":"pub/m2","sizeBytes":10},'
+                '{"modelKey":"m3","path":"devid:pub/m3","sizeBytes":10}]\n'
+                'JSON\n')
+            fake.chmod(0o755)
+            script = (PROBE.MODEL_STORE_SCRIPT
+                      .replace('__LMS__', repr(str(fake)))
+                      .replace('__SETTINGS__', repr(str(settings))))
+            proc = subprocess.run([sys.executable, '-'], input=script,
+                                  capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr[:300])
+        out = json.loads(proc.stdout.strip().splitlines()[-1])
+        self.assertEqual(out['state'], 'READ')
+        self.assertEqual(out['downloads_folder'], str(store))
+        self.assertTrue(out['models']['m1'][0]['exists'])
+        self.assertFalse(out['models']['m2'][0]['exists'])
+        self.assertTrue(out['models']['m3'][0]['remote_only'])
+
+
 class TestRouteAmbiguity(Fixture):
     def test_multi_placement_is_flagged(self):
         self.mock_route(by_alias={'mbp': ROUTE_READ})
