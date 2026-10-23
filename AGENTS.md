@@ -127,6 +127,7 @@
 | `~/.kems-pilot/` | mini | 是 | kems 蒸馏链的**数据面**（`domains/<域>/instances.yaml` ＋ `evidence/`）；**只在 mini 上存在**（MBP 无此目录），且**无调度**（crontab 35 条里 0 条跑它） |
 | `/etc/machine-id` | bot | 否 | 逐机身份的**地面真值**；bot 派工端探针 `--probe-ssh` 只读它（**默认关** —— bot 的登录通道当前是断的） |
 | `~/.config/omlxc/config.toml` | MBP | 否 | omlxc 守护进程的**路由表**（模型→落点→后端）；**只在 MBP 上**（mini 没有 omlxc），是模型层「声明的表」 |
+| `~/.config/omlxc/state.db` | MBP | 否 | omlxc 的**请求账**（§5.42）—— `request_metrics`（近 24h 成功率）＋ `route_audits`（拒因）；⚠ **只读**（**`mode=ro`**，WAL 库不能 `immutable=1`）；**只在 MBP 上** |
 | `~/.claude.json` | 双机 | 是 | MCP 注册清单（**kos / gbrain / cockpit / funes** 四个记忆入口的声明处）；**读数必须按机器取** —— 两台的 `mcpServers.kos.env.KOS_HOME` 指向的索引**一份存在一份不存在** |
 | `~/.kos` | 双机 | 是 | KOS 索引的**包默认 home**（`kos-index.sqlite`）；⚠ **同一个路径在两台机器上是两个世界** —— **mini 73 KB 空壳（连 `documents` 表都没有 ⇒ 0 篇）**，**MBP 213 MB / 13,588 篇** |
 | `config/machine-anchors.json` | 双机 | 是 | **机器锚点表**（§5.40）：跨线的「同一台机器」判定基准 —— `asset_id` ⇄ `fleet_name` ⇄ `hostname` ⇄ **物理身份**（machine-id / IOPlatformUUID）⇄ 端点；**只读、不授予任何动作** |
@@ -270,13 +271,18 @@
   - ⚠ **端点必须归位测**：`127.0.0.1` 的端点只在**它所属的宿主**上测；在 mini 上测 `127.0.0.1` 量的是 mini 自己
   - ⚠⚠ **`lms` 是跨机命中的（安全事实，§5.41 实测）**：mini 与 Studio 上的 `lms` 命中的是 **MBP 的 LM Studio**（经 `lmlink-co` `*:39855`）⇒ **在 mini 上执行 `lms unload` 卸掉的是 MBP 上的模型** —— 而 **MBP 正是 omo Broker 宿主**（`omo.resident.service_runner --daemon` PID 69648）⇒ **别为了「腾本地内存」在 mini 上 unload**
   - ⚠ **落点存在性核对**（§5.19）：**「端点活着」≠「它供得上路由表要的模型」**。逐条拿落点的 `backend_model_id`（**后端认的名字**，不是路由层的 `model_id` —— 两个名字空间）去它**自己声明的端点**上对。实测 33 条落点：**当前可服务 19（57.6%）／装了没加载 10／模型压根没有 4**
+  - ⚠ **路由名字对账（§5.42，第 4 层）**：`presets` / `fallbacks` / `resident_models` 里**按名字**引用的模型必须在 `models` 里 —— **引用不存在 ⇒ 那一档永远选不中 ⇒ 请求在候选阶段就被拒**。实测 **19 条模型名引用 / 3 条缺失** ⇒ `DRIFT`
+  - ⚠⚠ **「档位名」与「模型名」是两个名字空间**：`presets` 的**键**（dev/coding/chat）是**档位名**、`ollama_fallbacks` 属 **ollama 名字空间** ⇒ **只查 `fallbacks_keys`/`fallbacks_values`/`presets_values`/`resident_models`**，查错桶就是**满屏假红**（第一版把 30 条当缺陷，复算后真实只有 3 条）
+  - ⚠ **端到端请求成功率（§5.42，第 5 层）**：只读读 omlxc 请求账（`~/.config/omlxc/state.db`，**`mode=ro`**）算近 24h 成功率 ＋ 拒因分布。实测 **98 / 653 = 15.0%**，拒因 **`no_candidate` × 555** ⇒ **端点可达 / 落点存在 ≠ 请求能成**。⚠ **这是滚动窗口，数字会变** —— 同口径复跑读到 **98/659 = 14.9%**（×561）；**成功数 98 与最后成功时刻都没变，变的是分母** ⇒ **引用这个数必须带测量时刻**（推广规则第六十版）
+  - ⚠ **日期过滤必须按分隔符对齐**：`observed_at` 是 **`T`** 分隔 ⇒ **不能**与空格分隔的 `datetime('now','-1 day')` 直接字符串比（会把全部历史算进来 ⇒ **假读数**）⇒ 用 `substr(observed_at,1,10) >= date('now','-1 day')`
+  - ⚠ **读不到 ≠ 0 ≠ 空**：非 `READ` 的账，`window_total` / `window_success` 必须是 **`None`**（未知），**不是 0**（0 会被当成「窗口内零请求」写进台账）
   - ⚠ **「端点没有」≠「没装」**：`/v1/models` 在 LM Studio 上只列**已加载**的 ⇒ 还要读一份**库存清单**（`/api/v1/models` 列**已下载**的）。库存里有 ⇒ **装了没加载**（JIT 能救 ⇒ **缺口，不判红**）；库存里也没有 ⇒ **模型压根没有**（**矛盾，判红**）。没有库存接口的后端（Ollama）⇒ served 清单就是全部
   - ⚠ **库存相似度有门槛**：`embedding` 是 `embeddinggemma-2:latest` 的**子串** —— 不设门槛就会把一个**真没有**的模型误判成「已下载未加载」
   - ⚠ **反向缺口也要报**：端点上有货但路由表**没有落点**（实测 160 条／85 个不同模型名）—— 这**不等于坏**（LM Link 池可能自行分流），但**路由表视角下这些模型不可达**
   - `--mode offline`（默认，**CI 跑这个**：runner 上既没有网关进程也没有 omlxc 路由表）／`--mode fleet` 加测端点／`--peer mbp` 加测对机
   - `--fail-on-config-drift` 退出码 2（**声明与实测自相矛盾**）／`--fail-on-shared-key` 退出码 3（**共用同一把 key**，安全项）／`--fail-on-route-ambiguity` 退出码 4。**落点漂移只报告、不拦**（§4.9「不再加门禁」）
   - **矛盾判红、缺口不判红**：「共用 key」是**安全项**（单独判定），**不是**声明漂移
-  - **登记**（可机检）：合同测试 **112 项** · 变异 **11/11 全被抓住** · 退出码 2 / 3 / 4
+  - **登记**（可机检）：合同测试 **126 项** · 变异 **12/12 全被抓住** · 退出码 2 / 3 / 4
 - 算力层只读探针（**不写文件、只测已授权资产、不碰未授权**）：
   - `python3 scripts/compute_capability_probe.py` —— §4.4 算力角度的**第一个读数**：**五处**声明处对账（work-agent `config/assets.json` ＋ omostation `nodes.yaml`/`engines.yaml` ＋ local-ops `services.yaml` ＋ omlxc `config.toml` ＋ `ops_config.json` 的 bot 池）＋ **声明健康** ＋ **「能不能用」**
   - ⚠ **登记 ≠ 采集授权**（不变量 ①）：只测「域在 `in_scope_domains` 内 **且** `collection_policy == authorized_read_only`」的资产；其余**明确标「不测」**，一个都不碰。探针**自查**，万一碰了未授权的**退出码 3**（安全门禁）
