@@ -7287,6 +7287,12 @@ pydantic_core.ValidationError: 1 validation error for CapabilitySnapshot
 
 ### 5.66 「实物在」要问**三层** —— 路径 D 的精确形状，和一个被高估了两轮的数（2026-10-24）
 
+> ⚠⚠⚠ **【§5.67 订正 —— 本节的 D0 处方被真做了一遍，有三个错前提】**
+> ① **⑧ 的收益表「14/28 → 18/28」只有「同一时刻」成立** —— 全局口径**会飘**（同一台机、同一份配置实测 **11/28 与 14/28** 都出现过）⇒ **稳态分母是「本机落点 6/18 → 10/18」**；
+> ② **⑥ 的确切 diff 改错了那一行** —— 它改的是 `gemma-4-e2b-it-mlx-8bit--…lm_studio`，而该 `model_id` **已经**有一条活的 `omlx-app` 落点 ⇒ **会造重复落点且收益为 0**；真要改的是**兄弟**那条 `google/gemma-4-e2b--…lm_studio`；
+> ③ **⑧ 的「要改的文件 1 个（8 行）」不足** —— 8 行只够把落点**指过去**，**还差 4 行 `memory_gb`**，否则这 4 条落点**报表全绿、真请求全 500**。
+> ⇒ **D0″ = 12 行**（8 行改指向 ＋ 4 行 `memory_gb`）；**完整过程、实测与新规则见 §5.67。**
+
 #### ① 起因：路径 D 要落地，得先知道「**能不能被目标运行时加载**」
 
 §5.64 把「实物在不在」复算了一遍（**11/12 实物在盘上**），§5.65 把它落进了探针。
@@ -7477,6 +7483,168 @@ def _skip_splash_package(folder: Path) -> bool:
 `model_discovery.py:1793` 的 `_SPLASH_PACKAGE_REPLACEMENTS` 一行，
 **否定了四条落点的全部抢救方案**（软链过去也加载不了）
 ⇒ ⇒ **找处方前先读它的 loader，不要按「看起来像模型目录」去猜**。
+### 5.67 把 D0 真做一遍 —— 「处方对了，落到实物上还是全灭」（2026-10-24）
+
+> ⚠⚠⚠ **本波是本会话第一次真的动运行时**（前面 §5.64 / §5.65 / §5.66 全是只读调查）。
+> **改了一个文件、做了备份、重启了一次服务、发了真实推理请求、并且把副作用清回去了。**
+> **§5.66 的 D0 处方有三个错前提，其中两个会让它做出「假绿」** ⇒ **D0 被改成 D0″ 才真的能用。**
+
+#### ① 本波**动了什么**（先说清楚，才好回滚）
+
+| 项 | 内容 |
+|---|---|
+| **目标** | 执行 §5.66 的路径 **D0** —— 把 4 条 MBP `lm_studio` 落点改指 `omlx-app` 后端 |
+| **落点** | **1 个文件**：MBP `~/.config/omlxc/config.toml`（mode `0600`，改前改后一致） |
+| **备份** | `~/.config/omlxc/config.toml.bak.20261024-055757`（**26 704 B，与改前逐字节一致**）＋ `config.toml.bak.20261024-060726`（第二版改前） |
+| **改动** | **8 行**（4 条落点 × `backend_id` + `backend_model_id`）＋ **4 行 `memory_gb`** ＝ **12 行值变更** ＋ 12 行注释 |
+| **重启** | `omlxc daemon restart --yes --confirm-impact`（launchd `com.omlxc.daemon`，PID **4562 → 84681**），因 D0″ 又重启一次 |
+| **回滚** | 恢复备份 ＋ 再 restart（**备份已验证**：可解析、28 模型 / 33 落点、4 条仍在旧后端、旧 `backend_model_id` 原样） |
+| **验证** | 只读 `GET`（unix socket + `:8000`）＋ **真实 `POST /openai/v1/chat/completions`** ＋ `omlxc daemon reload --json` 身份比对 ＋ app 侧 `/api/status` ＋ app 侧 `server.log` |
+| **副作用清理** | 验证期间被加载的 `coding-next`（43.85 GB）已卸载；app 回到 **`['embedding','mythos-fast','qwen-3.6-35b']` / 38.06 GB / 101.51 GB** |
+
+⚠ **顺序**：`备份 → 改 → 校验（重新解析 + 重复落点检查）→ 重启 → 验证`。
+**每一步都留了可核对的输出**，且**每一步都能单独回滚**。
+
+#### ② ⚠⚠⚠ §5.66 的 D0 处方有**三个错前提**
+
+**错前提 ① —— 基数会飘：`14/28` 不是稳态，是那一秒的快照**
+
+同一台机、同一份配置，**两次采样分别是 11/28 和 14/28**（差 `gpt-oss-20b` / `gemma-4-e2b-it-mlx` / `minicpm-v-4.6` 三个）
+⇒ 这三个**全部只挂在远端后端**（macmini / y7000p）上，而远端后端在**授权维度上飘**
+（§5.64 已记 `AUTHORIZATION_DENIED` **29 100 次**）。
+**7 次采样 / 105 秒**内稳态 = **14/28**；**本机落点子集**稳态 = **6/18**。
+
+⇒ ⇒ **D0 的收益必须用稳态子集量**：**本机落点 6/18 → 10/18**；
+全局 `14/28 → 18/28` 只是**同一时刻**的快照，**不能当基线，也不能当验收标志**。
+
+**错前提 ② —— 选错行：会造出重复落点，而且收益是 0**
+
+§5.66 ⑥ 给的 diff 改的是 `gemma-4-e2b-it-mlx-8bit--mbp-m5-max-128g-lm_studio`（`model_id = gemma-4-e2b-it-mlx-8bit`）。
+⚠⚠ **但那个 `model_id` 已经有一条活的 `omlx-app` 落点**（`gemma-4-e2b-it-mlx-8bit-local`）⇒
+**照 §5.66 改，会造出同一 `(model_id, backend_id)` 的重复落点**（全库当时 **0** 个），**而且模型级收益是 0**（它本来就可用）。
+
+⇒ **§5.66 自己的表第 12 行已经写着「`gemma-4-e2b-it-mlx-8bit` 无收益（模型级已可用）」—— 事实对了，选行错了。**
+⇒ **改兄弟那条**：`google/gemma-4-e2b--mbp-m5-max-128g-lm_studio`（`model_id = google/gemma-4-e2b`，**没有任何**可用落点）
+⇒ 同样 4 分收益，**零重复**。
+
+⚠ **校验器拦不住**：`config/schema.py` 的 `_unique_ids("placement", …)` **只查 placement 的 `id` 唯一**，
+对 `(model_id, backend_id)` **没有任何约束** ⇒ 重复会**静悄悄**进去。
+
+**错前提 ③ —— `omlxc daemon reload` 是被文档化的空操作**
+
+CLI docstring：`"""Reload daemon configuration in-place without dropping existing connections."""`
+实现（`daemon/composition.py:1063-1088`）：**只做「磁盘配置 vs 进程已加载配置」的 sha256 比对**，
+然后回你一句 *"config.toml on disk differs from what this daemon loaded; run `omlxc daemon restart` to apply it"*。
+
+⇒ ⇒ **改配置必须 `restart`。**
+（不过 `reload` 反而成了好仪器：改完报 `stale`，重启完报 `reloaded` ⇒ **它能证明「运行中的进程到底认哪份配置」**。）
+
+#### ③ ⚠⚠⚠⚠⚠ **本波最重要的发现：`available=true` ≠ 能服务**
+
+D0′（只改 8 行）改完、重启后，4 个模型**立刻**：
+`available=true` · `fresh=true` · `stale=false` · `ready=true` ⇒ **报表全绿**。
+
+⚠⚠⚠ **但真发一次请求 → `HTTP 500` `E900 internal service error`。**
+对照组 `mythos-fast`（本来就可用）→ **200 + 真实内容** ⇒ **不是 daemon 坏了，是新落点坏了。**
+
+**根因链（逐层读到源码，不是猜的）**：
+
+1. `daemon/composition.py:686-687` `PlacementTargetFactory.__call__`：
+   ```python
+   if placement.memory_gb is None:
+       raise ValueError("placement memory budget is required for lifecycle operations")
+   ```
+2. `dataplane/orchestrator.py:587-604` `_prepare()`：**只 catch `TimeoutError` 和 `PlacementProbeFailure`**
+   ⇒ **`ValueError` 直接逃逸出准备阶段**。
+3. `api/app.py:293-295` 中间件：`except Exception:` ⇒ **吞成不透明的 500 E900，连 traceback 都不打**
+   （`err.log` 里查不到这次请求的任何记录 —— 查 request-id 也查不到）。
+
+⇒ **12 条 `lm_studio` 落点的 `memory_gb` 全为 `None`**（§5.64 记过「回落 `models.size_gb` ⇒ MEMORY 门开着」）
+—— ⚠ **但那是在它们 stale 的时候，没人触发过加载路径** ⇒ **这个洞一直在这儿，只是没人走到。**
+
+⇒ ⇒⇒ **§5.66 的「8 行」处方若照做，会得到 4 个「报表绿、真请求全挂」的落点** —— **这就是假绿。**
+
+⇒ **修法 = D0″ = D0′ + 4 行 `memory_gb`**：
+值**取自同一 `backend_model_id` 的 `-local` 兄弟落点**（同一份实物、同一个数，不是手敲）：
+`6.0` / `20.4` / `17.2` / `3.0`。
+
+⚠ **`model_path` 与 `context_limit` 都不是必需的**（实测）：
+`model_path` 在 daemon 侧**只被无关的 dflash 后端**用到；
+`context_limit` 缺省**回落 32 768**（`composition.py:501` / `:1633`），且 app 侧元数据会覆盖它。
+
+#### ④ ⇒⇒⇒ **修完之后的实测**（`measured_from 2026-10-24 06:17`）
+
+| 项 | 改前（稳态） | 改后 | 判据 |
+|---|---|---|---|
+| **本机落点可路由** | **6/18** | **10/18** | 只算 MBP 三个后端的落点（稳态量） |
+| 全局模型级可路由 | 14/28 | **18/28** | 同一时刻快照（会飘） |
+| **退化** | — | **0 条** | 14 条基线全部仍在 |
+| 新增可路由 | — | **4 条** | `google/gemma-4-e2b` · `qwen3.6-35b-a3b-splash` · `qwen/qwen3-coder-next` · `baai-bge-reranker-v2-m3-mlx` |
+| 重复落点 | 0 | **0** | `(model_id, backend_id)` 全库无重复 |
+| **真实冷启动请求** | — | **3/3 → HTTP 200** | `google/gemma-4-e2b` 17.3 s `'Hi'` · `qwen3.6-35b-a3b-splash` 4.3 s `'Hello'` · `qwen/qwen3-coder-next` 19.2 s `'Hello'` |
+| `omlxc daemon reload` | — | **`reloaded`** | 「磁盘配置 == 运行中进程已加载配置」 |
+| `err.log` 新错误种类 | — | **0** | 只剩那条已知的 `lm_studio` 探活失败（每 47 s 一次，病根未动） |
+
+⚠ **一个诚实的中间态**：D0′（只改 8 行、还没有 `memory_gb`）那会儿，
+`google/gemma-4-e2b` 的报错是 **500**；D0″ 之后同一个场景变成 **409 `insufficient_capacity`**（可读、正确）
+—— 因为那时 app 内存被 `coding-next` 顶满。**⇒ 错误从「不可诊断的 500」变成了「可诊断的 409」，这本身就是修好的证据。**
+
+#### ⑤ ⚠⚠⚠ **omlx-app 整个后端，靠一个「手改已装包」的补丁撑着**
+
+- 已装 `omlxc 3.4.0` 的 `adapters/omlx_app.py` 里，`DEFAULT_MAXIMUM_VERSION` 被**手工**从 `(0, 7, 0)` 改成 `(0, 8, 0)`
+  —— 同目录留着 `.bak-20261023T205254`（**实测 diff 就这一行**）。
+- app 自报 `version: "0.7.2"`（`GET :8000/api/status`）；判据是
+  `not (self._minimum_version <= version < self._maximum_version)` ⇒ **上界是开区间**。
+- ⇒ **原上界 `(0,7,0)` 下 app 不兼容** ⇒ `omlx_app.discover()` 直接返回 `_incompatible_snapshot`
+  ⇒ **整个后端 stale** ⇒ **8 条（现 12 条）落点全灭**。
+- ⇒ 源码仓 `~/Workspace/projects/omlxc` 的 `fix/omlx-app-version-bound-0.8`（`1f75cf5`）**未推远端**
+  ⇒ ⇒ **任何人重装 / 升级 omlxc，整个主力后端就没了** —— **而且 D0″ 的 4 条新落点也跟着没。**
+- ⇒ ⇒ **`#38` 从「推不推」升级为「D0 的耐久性前提」**：**这不是可选项，是地基。**
+
+#### ⑥ ⚠ 还有两个**不是 D0 造成**的既有问题（对照组已分离，别记在 D0 头上）
+
+- **rerank 路径本来就坏**：新落点 `baai-bge-reranker-v2-m3-mlx` 与**既有的** `baai-bge-reranker-v2-m3-mlx-fp16`
+  **都**返回 `503 E300 local rerank failed` ⇒ **与 D0 无关**（另立事项）。
+- **`coding-next` 的真实体积是声明值的 2.5 倍**：app 实测 `model: 43.85GB`，
+  而配置声明 `memory_gb = 17.2` / `models.qwen/qwen3-coder-next.size_gb = 45.0`
+  ⇒ 它会把 app 的动态内存上限顶爆（实测 `projected memory 55.04GB would exceed the dynamic memory ceiling 53.29GB`），
+  并**先把 `embedding` 和 `gemma-4-e2b-it-mlx-8bit` 驱逐掉**
+  ⇒ ⇒ **这是规则 138「体积不可信」在 app 层的复发**（§5.65 已实测过声明 1.2 GB vs 实物 2.3 GB，差 92%）。
+  ⚠ **后果**：`qwen/qwen3-coder-next` 这条新落点**在 app 内存紧张时会被 409 挡掉** —— **它可用，但不稳**。
+
+#### ⑦ 本波**没有**做的事（不声称完成）
+
+**没动 `lm_studio` 后端的病根**（pydantic 校验矛盾 ⇒ 后端级 stale ⇒ 剩下 8 条仍全灭 ⇒ **路径 E 依然要做**）·
+**没建软链**（路径 **D1** 两条仍需窗口 ＋ 要碰 `~/omlx`）· **没下载任何权重** · **没改 `~/omlx`** ·
+**没碰 `policies`**（`#40` 原样待拍板）· **没改 `~/Workspace` / omlxc 源码仓** ·
+**没加探针 / 没加退出码 / 没加门禁 / 没新增台账·ADR·bet** · **没改任何既有判定逻辑**。
+
+#### ⑧ ⇒ ⇒⇒ **五条新推广规则**
+
+⇒ **推广规则第一百四十版**：
+**`available=true` 是「后端可达 ＋ 兼容 ＋ 有模型」三件事的合成，它不覆盖「这条落点能不能完成一次冷启动」**
+⇒ **任何改落点的动作，验收必须包含一次真实冷请求**（先确认未加载），**不能只看 `available`** ——
+本波实测：4 条落点**全绿**，真实请求**全 500**。
+
+⇒ **推广规则第一百四十一版**：
+**改落点时 `memory_gb` 不是可选字段** —— 缺它会让加载路径抛 `ValueError`，
+而 API 的裸 `except Exception` 把它变成**没有 traceback 的 500**
+⇒ ⇒ **一个「报表绿、实际全挂」的后端就是这样诞生的**。
+
+⇒ **推广规则第一百四十二版**：
+**改配置前先查「reload 是不是真的 reload」** ——
+本例 `omlxc daemon reload` 的 docstring 承诺「in-place reload」，实现只做身份比对
+⇒ **任何「以为不用重启」的判断都会落空**。
+
+⇒ **推广规则第一百四十三版**：
+**基数会飘** —— 全局口径的 `14/28` 在同一台机、同一份配置下可以是 `11/28` 或 `14/28`
+⇒ **跨时刻 / 跨机比较必须选稳态子集做分母**（本例：只算本机落点 = `6/18 → 10/18`）。
+
+⇒ **推广规则第一百四十四版**：
+**同一后端上「同一份实物」可以有多条落点，但同一 `(model_id, backend_id)` 不能重复** ——
+重复**不会被校验器拦住**（`_unique_ids` 只查 `id`），却会让路由出现两条一模一样的候选
+⇒ **收益为 0 且埋雷**；改之前先查「这个 `model_id` 在这个后端上是不是已经有落点了」。
+
 ## 6. 只开 5 个 bet（蓝图的防复发条款）
 
 
@@ -7602,6 +7770,13 @@ def _skip_splash_package(folder: Path) -> bool:
 > **判据落到文件系统**（只读盘点 ＋ 确定性 token 候选）·
 > **修了一个真 bug**（LM Link 的 `<deviceId>:` 前缀没剥 ⇒ 一律判「实物不在」）⇒
 > ⇒ **探针读数与手工核对收敛到同一个数：11**。
+> ⚠⚠⚠ **§5.67 —— 本会话第一次真的动运行时**（**D0 已经真做完了**）：
+> **改了 1 个文件 / 12 行 / 做了备份 / 重启了 `com.omlxc.daemon` / 发了真实推理请求 / 清了副作用** ⇒
+> **`#39` 的 D 那一半完成**（本机落点 **6/18 → 10/18**、全局 14/28 → 18/28、**退化 0**、**真实冷启动 3/3 → HTTP 200**），
+> **E 那一半（修 omlxc 源码）与 D1（两条软链）仍未做**；
+> ⚠ **§5.66 的 D0 处方被实测订正三处**（**8 行不足 12 行** · **改错了那一行** · **14/28 会飘、要用稳态分母**）⇒ 见 §5.67；
+> ⚠⚠ **新查出「`available=true` 不等于能服务」**（4 条落点报表全绿、真请求全 500 ⇒ 病根是缺 `memory_gb` ⇒ `ValueError` ⇒ 被裸 `except` 吞成无 traceback 的 500）⇒ **新规则 140–144**；
+> ⚠⚠ **新查出「`omlx-app` 整个后端靠一个手改已装包的补丁撑着」**（app `0.7.2` vs 原上界 `0.7.0`）⇒ **`#38` 从「推不推」升为「D0 的耐久性前提」**。
 > 逐条细节见 `tasks/USER-ACTIONS.md`（**#14 / #17 / #18 / #19 / #20 / #21 / #22 / #23 / #24 / #25 / #26 / #27 / #28 / #29 / #30 / #31 / #32 / #33 / #34 / #35 / #36 / #37 / #38 / #39 / #40 / #41 / 9b**）。
 >
 > ⚠ **这一页现在有机器检查**（`plan_coverage_probe` 的「§9 行动页一致性」段，§5.32）：
@@ -7723,7 +7898,11 @@ def _skip_splash_package(folder: Path) -> bool:
 > **⑤ 当次授权**：**#37**（路由链 —— ⚠ **主因已修**；⚠⚠ **§5.64 把「W0-7 内存」这一半的结论整个换掉**：
 > MBP 那 49 GB swap 是**历史残留**、当前内存压力 37%、空闲 11.1 GB ⇒ **内存不再是当前约束**；
 > 剩下 ② 3 条坏引用**已降级为死配置**，见 **#40**）·
-> **#38**（**`:8000` 归谁保活** —— ⚠ **§5.64 给了实测证据：现在保活它的是 GUI 应用（`omlx-server` PID 925，http 200 / 4 ms），而 launchd 的 `com.local.omlx-headless` 退出码 3**；＋ 源码仓 `fix/omlx-app-version-bound-0.8` 推不推远端）·
+> **#38**（**`:8000` 归谁保活** —— ⚠ **§5.64 给了实测证据：现在保活它的是 GUI 应用（`omlx-server` PID 925，http 200 / 4 ms），而 launchd 的 `com.local.omlx-headless` 退出码 3**）·
+> ⚠⚠⚠ **【§5.67 把 #38 升级为「D0 的耐久性前提」】** 源码仓 `fix/omlx-app-version-bound-0.8`（`1f75cf5`）**未推**，
+> 而**已装的 `omlxc 3.4.0` 里的那一行是手工改的**（`adapters/omlx_app.py` 的 `DEFAULT_MAXIMUM_VERSION`
+> `(0,7,0) → (0,8,0)`，同目录留 `.bak-20261023T205254`）—— app 自报 **`0.7.2`**、判据是**开区间上界**
+> ⇒ **原上界下 `omlx-app` 整个后端会 stale，12 条落点全灭** ⇒ **任何人重装/升级 omlxc，主力后端就没了**）·
 > **#39**（**MBP 的 `lm_studio` 后端 12 条落点全灭** —— ⚠⚠⚠ **§5.64 把病根钉死了**：
 > `com.omlxc.daemon.err.log` 里 **3223 次**、**每 47 秒一次**的
 > `pydantic ValidationError: generation_ready requires reachability, compatibility, and a model`
@@ -7736,6 +7915,13 @@ def _skip_splash_package(folder: Path) -> bool:
 > ⇒ **模型级可路由 14/28 → 18/28（D0）或 20/28（D0+D1）**；
 > ⚠ **但 D 不修 `lm_studio` 的病根** ⇒ **剩下的 8 条仍全灭 ⇒ 路径 E 依然要做**；
 > ⚠ **§5.65 把翻案落进了探针** ⇒ **探针读数与手工核对收敛到 11**（桶只说索引层面））·
+> ⚠⚠⚠ **【§5.67：D0 已经真做完了 —— D 那一半完成，E 那一半仍待窗口】**
+> ⚠ **改的是 12 行不是 8 行**（§5.66 的 8 行只够「指过去」，**还差 4 行 `memory_gb`**，缺它这 4 条落点**报表全绿、真请求全 500**）；
+> ⚠ **改的是兄弟那一条**（§5.66 的 diff 改的 `gemma-4-e2b-it-mlx-8bit` **已有活的同后端落点** ⇒ **重复落点 ＋ 收益 0**）；
+> ⇒ **实测（本机落点稳态分母）6/18 → 10/18**、全局 14/28 → 18/28、**退化 0**、**真实冷启动请求 3/3 → HTTP 200**；
+> ⇒ ⚠ **收益要用稳态分母量**（全局口径**会飘**：同一台机同一份配置实测 **11/28 与 14/28** 都出现过）；
+> ⇒ ⚠ **`available=true` 不等于能服务**（新规则 140–144）；
+> ⇒ **剩下 D1 两条**（建软链 ＋ `omlx app sync --apply` ⇒ 要碰 `~/omlx` ⇒ **需窗口**）与 **路径 E**（修 omlxc 源码）**仍未做**）·
 > **#40**（`policies` 整块是死配置 —— **清理还是接线**，外加「让探针不再为死配置判红」；
 > ⚠ **§5.64 补了一条判据**：**「指向不存在」无害、**「指向当前不可用」才有害**（一接线就是 3 条真死链）**）·
 > **#41**（**MBP 上装 `PyYAML`** —— 只差一条命令；⚠ 属「动软件」⇒ 要当次批准；详见 **§5.52**）·
@@ -7838,6 +8024,22 @@ v0 同步、**只有 `succeeded` 才算通过**、`FAILED_TASKS=$FAIL` ⇒ exit 
 **身份：派工端要的 2 个 worker token 都在（`PAIRED`）**，但**执行池 4 台 ⇒ 缺口 2**，
 且**那 2 个是 VM 的、bot 一台都没有**；
 **`data_class` 协议层拒收 `unit-restricted` / `home-private`** ⇒ bot 池实际只能接 `public`。
+
+**§5.67 的新增读数**（2026-10-24，**本会话第一次真的动运行时** · `measured_from 2026-10-24 06:17` · **MBP**）：
+**只改 1 个文件**（`~/.config/omlxc/config.toml`，mode `0600`）· **12 行值变更**（8 行改指向 ＋ **4 行 `memory_gb`**）·
+备份 `config.toml.bak.20261024-055757`（**26 704 B，与改前逐字节一致**）· **重启 `com.omlxc.daemon` 两次**（PID 4562 → 84681 → …）·
+⇒ **本机落点可路由 6/18 → 10/18**（**稳态分母**）· 全局 14/28 → **18/28** · **退化 0 条** · 新增 4 条
+（`google/gemma-4-e2b` · `qwen3.6-35b-a3b-splash` · `qwen/qwen3-coder-next` · `baai-bge-reranker-v2-m3-mlx`）·
+**重复落点 0** · **真实冷启动请求 3/3 → HTTP 200**（17.3 s / 4.3 s / 19.2 s）· `daemon reload` = **`reloaded`** · `err.log` **无新错误种类**；
+⚠ **中间态**：只改 8 行时 4 条落点**报表全绿但真请求全 500** ⇒ 病根 `composition.py:686-687` 的
+`ValueError("placement memory budget is required for lifecycle operations")` ⇒ 被 `orchestrator.py:587-604` 放过 ⇒ 被 `api/app.py:293-295` 吞成**无 traceback 的 500**；
+⚠ **`available=true` 会飘**：同一台机同一份配置实测 **11/28 与 14/28** 都出现过（远端后端授权维度在飘）⇒ **稳态分母取本机落点**；
+⚠ **`omlx-app` 后端整体依赖「手改已装包」**：已装 `omlxc 3.4.0` 的 `adapters/omlx_app.py` 里
+`DEFAULT_MAXIMUM_VERSION` 被手工从 `(0,7,0)` 改成 `(0,8,0)`（同目录留 `.bak-20261023T205254`），
+而 app 自报 **`0.7.2`**、判据是**开区间上界** ⇒ **原上界下整个后端会 stale**（源码仓 `fix/omlx-app-version-bound-0.8` / `1f75cf5` **未推**）⇒ **重装即全灭**；
+⚠ **两个非 D0 造成的既有问题**（对照组已分离）：**rerank 路径本来就坏**（新落点与既有 `-fp16` 落点**都** 503 E300）·
+**`coding-next` 真实体积 43.85 GB**（声明 17.2 GB，差 2.5 倍）⇒ 顶爆 app 动态内存上限并驱逐其它模型 ⇒ **它可用但不稳**；
+⚠ **副作用已清理**：验证期间加载的 `coding-next` 已卸载，app 回到 `['embedding','mythos-fast','qwen-3.6-35b']` / 38.06 GB / 101.51 GB。
 
 **本方案本身是提案**：§2 四项是超时自动采纳的工作假设；§3.1 第 6 条不变量**待你点头**；§6 的 5 个 bet **尚未开**；§5 的波次**尚未排期**；W0-7 的状态**不可判**（另一条会话记为已执行，**本机复算显示效果未保持**，见 §5.35）。
 
