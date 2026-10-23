@@ -182,11 +182,11 @@
     - 实测：纳入集近 14 天 108 条候选**自指 100%、文档燃料 0** —— 只按时间窗选会**让主环自转**
     - `--exclude-layers control,facts,knowledge,transient,deliverable` 排除自指层；`--fail-on-self-reference` 退出码 3（自指率超阈值）；`--fail-on-no-fuel` 退出码 4（有候选但文档燃料 = 0）
   - `--max-per-domain N` 输出候选清单（路径 + mtime + 大小 + 来源层）；`--fail-on-unit-exposure` 检出单位域候选即退出码 2（CI 用）
-  - **登记**（可机检）：合同测试 **39 项** · 退出码 2 / 3 / 4
+  - **登记**（可机检）：合同测试 **39 项** · **变异 5/5 全被抓住**（§5.53 层 U1–U5） · 退出码 2 / 3 / 4
 - kems 蒸馏链只读探针（**不写文件、不跑 kems 脚本、不读域内原始资料内容**）：  - `python3 scripts/kems_pipeline_probe.py` —— W1 ② 的实测：每域实例数（读 `~/.kems-pilot/domains/<域>/instances.yaml`）、管道状态快照年龄（`asof`）、域控制面年龄 —— **三者分开报，「停更」≠「从来没有」**
   - 蒸馏输入可见（`_control/*` 控制面为主 ＋ 少量 `_knowledge/` 原始件）→ ① 与 ② 之间缺「人工整理」这一步
   - `--fail-on-stale` 快照过期退出码 2 / `--fail-on-gate-alert` 门禁告警退出码 3 / `--fail-on-stale-control` 控制面停更退出码 4（CI 用）
-  - **登记**（可机检）：合同测试 **40 项** · 退出码 2 / 3 / 4
+  - **登记**（可机检）：合同测试 **40 项** · **变异 5/5 全被抓住**（§5.53 层 K1–K5） · 退出码 2 / 3 / 4
 - 卡片记录只读探针（**不写文件、不跑 `cards migrate`、只读 frontmatter 不读正文**）：
   - `python3 scripts/card_records_probe.py` —— **A3 主环（周回顾）的燃料**读数：可见卡片数 ＋ 唯一 id ＋ status 分布 ＋ 最新 mtime，**＋ 与 SSOT 库（`~/Workspace/data/cards/cards.db`）是否一致**
   - 实测：可见 **408** 张（唯一 id **392**，**7 个 id 重复 ＝ 16 张重复副本**）、最新 mtime 停在 **2026-09-17**、SSOT 只有 **2** 行 → **392 张孤儿记录**（卡片头自报 SSOT 在库里，但已不在）
@@ -253,7 +253,7 @@
   - ⚠ **对照组从权威盘点报告推导**（`reports/HOME-INVENTORY-20261020.md` 里**标记为在线**的行），**不写死 IP**、**不做全网段扫描**
   - `--mode offline`（默认，**CI 跑这个**：不发任何网络请求）/ `--mode reachability` / `--mode all`；全部外部路径可注入（`--home-agent/--family-doc/--crontab-file/--launchd-dir/--inventory/--root/--port`）
   - `--fail-on-unwired` 退出码 2（家庭域**一条接线都没有**）—— ⚠ **本轮不接进 CI 门禁**（§4.9「不再加门禁」；且要等口径裁决）
-  - **登记**（可机检）：合同测试 **48 项** · 退出码 2
+  - **登记**（可机检）：合同测试 **48 项** · **变异 5/5 全被抓住**（§5.53 层 H1–H5） · 退出码 2
 - bot 派工端只读探针（**不写文件、不派工单、不 SSH 进 bot**）：
   - `python3 scripts/bot_dispatch_probe.py` —— §4.5 集群（bot 池）角度的**第一个读数**：权威清单声明几台 bot、`scripts/daily_jobs.sh` 的派工目标里**有没有 bot**、派工器代码的**真实路径**（从 `~/Workspace` 源码推导，不写死）、以及**两份注册表**（`scripts/ops_engine/config/ops_config.json` ↔ `config/assets.json`）的连线强度
   - 实测（**必须在派工端宿主 MBP 上跑**）：bot 的 `GET /health` 自报 `worker_id` ＋ `GET /metrics` 的 `total/succeeded/failed/rejected` ⇒ **「派工端有没有送出过工单」成为可复跑读数**，不必 SSH 进 bot
@@ -267,7 +267,7 @@
   - ⚠ **第二层读数（§5.28）**：**协议客户端**（扫 `~/Workspace` 的 `.py/.sh/.js/.ts` 找讲 `lb-task` 的代码 —— **`.md` 不算客户端**；**「没扫到」报 `UNKNOWN` 不报 `NO_CLIENT`** ⇒ 不许假 0）＋ **身份（token）覆盖**（**只数 `.secrets/` 里的文件名与存在性，绝不读内容**；只算 `worker-token-*`；「要哪些 token」**从 `daily_jobs.sh` 源码推导**；三态 `PAIRED`/`MISSING`/`UNKNOWN` ＋ `NO_TOKEN_REQUIRED`）。⚠ **「找到了派工器代码」≠「派工端可用」**（`compute_mesh` 与 `lb-task` 不是同一个协议）
   - ⚠ **第三层读数（§5.40）：机器锚点三方对账** —— `config/machine-anchors.json`（**跨线、只读、不授予动作**）把「同一台机器的几种叫法」与**物理身份**钉在一起；探针核对**锚点 ↔ `config/assets.json` ↔ `ops_config.json`** 三方：域不一致 / machine-id 不一致 / 端点不一致 / `asset_ref` 反向指错 / 两台机器共用一个物理身份 / 锚点指向不存在的条目 ⇒ **矛盾判红**；某台机器没锚点 / 锚点没物理身份 / **未锚定清单没覆盖全表** ⇒ **缺口只报告**。⚠ **锚点表读不到 ⇒ 报一条「不可判」，不刷 N 条「没锚点」**
   - ⚠ **逐机连线只能走物理身份**：`config/assets.json` **禁止**存 IPv4（`fleet_observe.registry_errors`）⇒ 「按 IP 连线」与「同 IP 不同 hostname」**结构上不可达** ⇒ 那两条判据**已删**（不是新增门禁，是把不可达的口径换成可达的）⇒ 连线强度档位：`POOL_LEVEL_ONLY` → **`PER_MACHINE`**
-  - **登记**（可机检）：合同测试 **125 项** · 退出码 2 / 7 / 8 / 9
+  - **登记**（可机检）：合同测试 **125 项** · **变异 6/6 全被抓住**（§5.53 层 B1–B6） · 退出码 2 / 7 / 8 / 9
 - 模型/网关层只读探针（**不写文件、不改配置、输出里只有 key 指纹没有明文**）：
   - `python3 scripts/model_gateway_probe.py` —— §4.1 模型角度的**第一个读数**：双网关清单（进程/端口/launchd/guard）、**key 指纹对账**、路由表（`~/.config/omlxc/config.toml` 的模型/落点/后端 ＋ **多落点模型**）、各推理端点的模型清单、**逐条落点存在性核对**、**端口归属（§5.41）**
   - ⚠ **端口归属＝第三层**（§5.41）：**监听归属 ≠ 服务归属**。`config/ports.json` 的每条声明经 `config/machine-anchors.json` 归到**哪台机器**；`forward_to` 标**跨机转发**（实测 `mini:18080` 是 `ssh -L 18080:127.0.0.1:8000 studio` ⇒ **监听在 mini、服务在 studio**）。⚠ **回环绑定（`127.0.0.1`）不指向任何一台机器 ⇒ 只能判「不可核」，判矛盾就是假红**；机器未锚定（`nas`）⇒ 不可判
@@ -376,7 +376,7 @@
   - ⚠ **逐条观测新鲜度**（§5.40）：文件级 `updated_at` **会掩盖逐条过期** —— 今天改过那张表，不代表每条资产都是今天观测的 ⇒ **逐条 TTL 单独计数**（实测 **17** 条已超 24 h）；**没观测过（`observed_at` 为 null）≠ 观测过期** ⇒ 两档严格分开
   - `--probe-usability` 加测**已授权**资产的连通性（远端**只跑 `true`**，不读数据）；`--omostation-dir` / `--local-ops-dir` / `--omlxcd-config` 可注入路径（**CI 与本机读数必须一致**）
   - `--fail-on-registry-drift` 退出码 2 / `--fail-on-coverage-gap` 退出码 4
-  - **登记**（可机检）：合同测试 **53 项** · 退出码 2 / 3 / 4
+  - **登记**（可机检）：合同测试 **54 项** · **变异 6/6 全被抓住**（§5.53 层 C1–C6） · 退出码 2 / 3 / 4
 - 目标与愿景只读探针（**不写文件、只读源码文本推导仪表要什么**）：
   - `python3 scripts/goal_vision_probe.py` —— §4.8 目标与愿景角度的**第一个读数**：北极星**声明处对账**（同一组数字被 6 处各写一遍）＋ 环 I 闭合标志判定（**产出 ∩ 本人裁决 ∩ 据裁决改进**）＋ 闭合标志**仪表**与事件台账的 **schema 对账** ＋ bet 台账三轴分布 ＋ 目标 bet 的**登记处对账**
   - 实测：**北极星 6 处声明完全一致（0 漂移）**，三元组 = `2027-12-31` / `12 周` / `3 条`；环 I 闭合标志 **NOT_ESTABLISHED** —— 署名产出 **8** → 本人裁决 **0** → 据裁决改进 **0** ⇒ **合格记录 0**；连续达标周数 **0 / 12**
