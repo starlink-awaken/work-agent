@@ -1684,3 +1684,74 @@ MBP 归属的行不得声称 mini 上存在｜契约表无重复路径。
 未开 `y7000p`/`nas` 采集授权；未核 omostation 的 `port-registry.yaml`。
 ⚠ **本波发了 5 次极小的本地推理请求**（`max_tokens=1`）用于定位挂死 ——
 **这是诊断代价，不是业务流量**，记在此处不隐瞒。
+
+## 2026-10-23 10:00–10:40 · 出口切换包预演：用 PVE 自己的解析器，抓出候选规则集的静默失败
+
+### 背景
+
+随身 WiFi 未到货（无新网卡；`192.168.77.1` 与 `.254` 均不可达），出口切换暂不能执行。
+但切换包 `scripts/wisp-cutover.sh` 与文档 `docs/WISP-CUTOVER.md` §2.1 已经躺在仓里一天了 ——
+**未经任何真实验证**。窗口期是「到货前」，正好用来把它验穿。
+
+### 做法：零副作用真预演
+
+不写 `/etc/pve/firewall`，只把候选文件送到 PVE 的 `/tmp`，用 **PVE 自己的解析器**
+（`PVE::Firewall::generic_fw_config_parser`，与 API 校验 .fw 同一条代码路径）过一遍。
+
+对照组同时放了三份：当前在用的 `101.fw`（已知可用）、方案 A、方案 B；
+另加两份**故意写错的反例**做对照 —— 没有反例，「解析通过」这个信号就没有说服力。
+
+### 抓到的真缺陷（本仓自己造的）
+
+**`-destination` 是错的参数名 —— PVE 认的是 `-dest`。**
+
+`/usr/share/perl5/PVE/Firewall.pm` 的 `parse_fw_rule` 只认
+`-p/--proto`、`-dport`、`-sport`、`-source`、`-dest`；
+遇到不认识的参数会 `last` 退出，整行落入
+`die "unable to parse rule parameters: ..."`。
+`pve-firewall(8)` 手册也写明 `--dest <string>` = "Restrict packet destination address"。
+
+**为什么危险**：PVE 对无法解析的规则**只 warn 并丢弃，不拒绝整个文件** ⇒
+一份写错的配置可以「看起来生效、实则 OUT 白名单一条都没进去」，
+而 `policy_out: DROP` 还在 —— **表现与没加白名单完全一样**，日志里只有一行 warn，极难归因。
+
+**预演读数**：
+
+| 候选 | 解析结果 |
+|---|---|
+| 当前在用的 `101.fw` | ✅ 通过，`policy_out=DROP`，4 规则 |
+| 方案 A（去掉 `policy_out: DROP`） | ✅ 通过，`policy_out=(未设→ACCEPT)`，4 规则 |
+| 方案 B（`-dest`） | ✅ 通过，4 条 OUT 全部解析为 `dest=192.168.77.1` |
+| 方案 B（原 `-destination`） | ❌ 告警，**OUT 规则被丢弃，只剩 1 条** |
+| `-p tcp -dport 99999` | ⚠️ **解析器放行**（端口范围要到 iptables 阶段才失败） |
+
+**影响面**：昨日写进 `docs/WISP-CUTOVER.md` §2.1 的 **8 处** 候选 OUT 规则、
+与 `scripts/wisp-cutover.sh` 的 **4 处**（方案 B 分支），全部无效。
+**若直接上线，切换会半失败**：网关改了、VM 起了、`policy_out: DROP` 还在 ⇒ VM101 出向仍全封，
+而 102-browser-check 之类的任务继续超时，现场会误判成「随身 WiFi 不行」。
+
+### 治本
+
+1. **`scripts/security/pve-fw-validate.sh`（新增）** —— 用 PVE 自己的解析器校验任意候选 `.fw`；
+   候选只进 PVE 的 `/tmp`，校验完立即删；**不碰 `/etc/pve/firewall`、不 reload、不重启**；
+   打印解析后的 `policy_in`/`policy_out`/`enable` 与逐条规则；有告警即退出码 1。
+2. **`scripts/wisp-cutover.sh` 第 3 步** 改为「生成候选 → **过校验闸门** → 才写」，
+   校验不通过则**一个字节都不写**。闸门在 dry-run 下同样跑（正是 dry-run 的价值）。
+3. **`docs/WISP-CUTOVER.md` §2.1** 8 处 `-destination` → `-dest`；新增 **§2.4** 记录本节。
+4. **诚实标注边界**：解析器只查语法不查语义（`-dport 99999` 能过）⇒ 校验是**必要不充分**，
+   落地后仍须 `pve-firewall compile` + 真实出网验证。
+
+### 附带核验（只读）
+
+- **引擎新配置已生效**：进程 2026-10-23 08:24:43 启动，`ops_config.json` 最后提交 08:23:55
+  ⇒ §5.39 那句「生效差一步（运行时动作，未擅自执行）」**已被重启解决**，无需再动。
+- `ops_config.json` 现状：`bots_fleet` 执行池 4 台（bot-01~04）；bot-05 在 `nodes` 里 `type: infra` / `role: pbs`；
+  `thermal.thresholds` 与 `thermal.absolute.shutdown_c` **同时**含 `host/vm/bot/infra` 四种类型
+  ⇒ 符合 §5.39「每种 type 必须同时补阈值与排序，否则在保护闸里静默不设防」的要求。
+- `101.fw` mtime 仍是 `2026-10-21 00:20:17`，`policy_out: DROP` 原封未动（按计划暂缓）。
+- MBP NAT 仍指向不存在的 `en10`（`scripts/mbp-nat-anchor.sh` 退出码 1）—— 未修，属红线且切换后整层消失。
+- 每日闭环 2026-10-23 **0/3**（`fx` / `weather` / `102-browser-check` 全失败），巡检 exit 1。
+  与两处阻断一致：101.fw 出向全封 + MBP NAT 第二层失效。**不是新故障，是既有阻断的预期表现。**
+- MBP 自身默认路由仍走 `en11`（单位办公网 `192.168.17.254`）；`en0`（Wi-Fi）网段由
+  `192.168.44.114` 变为 `192.168.47.96`。**切换后实验网出网完全绕开单位办公网，
+  但 MBP 自身的 K01（双网口合规性）不受本次切换影响，仍需单位确认。**
