@@ -362,7 +362,17 @@ print(json.dumps({
     "backend_endpoints": sorted({b.get("base_url") for b in backends.values()
                                  if b.get("base_url")}),
     "backend_list": [{"id": b.get("id"), "node_id": b.get("node_id"),
-                      "base_url": b.get("base_url")}
+                      "base_url": b.get("base_url"),
+                      # ⚠ **kind ＋ 有没有控制通道**（§5.48）——
+                      #   「这个后端的按需加载能不能走通」**取决于它是什么 kind**：
+                      #   `lm_studio` / `lm_link` 的 `lms load` **必须**走 SSH 控制通道
+                      #   （`adapters/lmstudio.py:802` `_run_control` → `_ssh_argv:277-283`
+                      #     无 ssh_target ⇒ 抛 UNSUPPORTED），
+                      #   而 `omlx_app` / `ollama` 走各自后端 API ⇒ **不需要控制通道**。
+                      # ⇒ 只有「装了没加载」＋「这个后端按需加载走不通」才是**矛盾**而非缺口。
+                      # ⚠ **只带存在性，不带 SSH 目标串**（那里面有 host+user）。
+                      "kind": b.get("kind"),
+                      "control_endpoint": bool(b.get("control_endpoint"))}
                      for b in backends.values()],
     "model_ids": model_ids,
     "placements_detail": placements_detail,
@@ -1482,6 +1492,7 @@ PLACEMENT_EXACT = 'EXACT'                      # 后端确实以这个名字提�
 PLACEMENT_ALIAS = 'ALIAS'                      # 有这个模型，但名字对不上
 PLACEMENT_NOT_LOADED = 'NOT_LOADED'            # 库存里有，当前**没加载** ⇒ 缺口
 PLACEMENT_NOT_LOADED_MAYBE = 'NOT_LOADED_MAYBE'  # 名字近似，可能已下载 ⇒ 缺口
+PLACEMENT_NOT_LOADED_UNREACHABLE = 'NOT_LOADED_UNREACHABLE'  # 库存里有，**但按需加载走不通** ⇒ **矛盾**
 PLACEMENT_HARD_MISSING = 'HARD_MISSING'        # 端点与库存**都没有** ⇒ **矛盾**
 PLACEMENT_DANGLING_BACKEND = 'DANGLING_BACKEND'  # 落点指向的后端不存在 ⇒ **矛盾**
 PLACEMENT_UNKNOWN_MODEL = 'UNKNOWN_MODEL'      # 落点引用的模型不在声明里 ⇒ **矛盾**
@@ -1491,11 +1502,25 @@ PLACEMENT_NOT_PROBED = 'NOT_PROBED'            # 这个端点根本没测 ⇒ **
 
 #: **矛盾**（声明 ≠ 实测，且**不可能**靠「加载一下」救回来）—— 判红
 PLACEMENT_CONTRADICTIONS = (PLACEMENT_HARD_MISSING, PLACEMENT_DANGLING_BACKEND,
-                            PLACEMENT_UNKNOWN_MODEL)
+                            PLACEMENT_UNKNOWN_MODEL,
+                            PLACEMENT_NOT_LOADED_UNREACHABLE)
 #: **缺口**（读不到 / 没测 / 只是没加载）—— **不判红**
 PLACEMENT_GAPS = (PLACEMENT_NO_BACKEND_MODEL, PLACEMENT_UNREADABLE,
                   PLACEMENT_NOT_PROBED, PLACEMENT_NOT_LOADED,
                   PLACEMENT_NOT_LOADED_MAYBE)
+
+#: **哪些后端 kind 的「按需加载」必须走控制通道**（§5.48，从 omlxc 源码推导）：
+#:
+#: · `lm_studio` / `lm_link` ⇒ **必须**有 `control_endpoint` ——
+#:   `adapters/lmstudio.py:802` 的 `lms load` 走 `_run_control` → `_ssh_argv`（`:277-283`）
+#:   ⇒ **没有 `ssh_target` 就抛 `UNSUPPORTED`** ⇒ **按需加载根本发不出去**。
+#:   ⚠ **而且它还只认「已加载」**（`:764-776`：清单里没有 ⇒ 直接拒绝加载）⇒ **双重锁**。
+#: · `omlx_app` ⇒ 走 oMLX 自己的 API（`adapters/omlx_app.py:433`）⇒ **不需要控制通道**。
+#: · `ollama` ⇒ 走 Ollama 自己的 API（`adapters/ollama.py:542` ⇒ `POST /api/generate`）⇒ **不需要**。
+#:
+#: ⇒ **「装了没加载」只有在「这个后端按需加载走不通」时才是矛盾**；
+#:   否则它是**缺口**（真能靠按需加载救回来）⇒ **不判红**。
+CONTROL_CHANNEL_REQUIRED_KINDS = ('lm_studio', 'lm_link')
 
 #: 「库存里有」的**相似度门槛** —— 太松会把 `embedding` 匹到
 #: `embeddinggemma-2:latest` 上（那是两个模型）。
@@ -1553,9 +1578,17 @@ def verify_placements(route, endpoints):
     ⚠ **「端点没有」还要再分一层**：
     `/v1/models` 在 LM Studio 上只列**已加载**的模型 ⇒ 「不在清单里」
     **不等于**「没装」。所以还要读一份**库存清单**（`/api/v1/models`）：
-      · 库存里**精确**有 ⇒ **装了没加载**（JIT 按需加载能救 ⇒ **缺口，不判红**）
+      · 库存里**精确**有 ⇒ **装了没加载**
       · 库存里**没有** ⇒ **模型压根没有**（**矛盾，判红**）
     没有库存接口的后端（Ollama 等）⇒ served 清单就是全部 ⇒ 不在即真没有。
+
+    ⚠⚠⚠ **「装了没加载」还要再分一层**（§5.48）—— **它到底能不能被救回来**：
+    「装好了却永远用不上」**不是缺口，是矛盾**。
+    ⇒ 判据**从 omlxc 源码推导**：**只有 `lm_studio` / `lm_link` 的按需加载必须走控制通道**
+    （`adapters/lmstudio.py:802` `_run_control` → `_ssh_argv:277-283`：无 `ssh_target` ⇒ `UNSUPPORTED`）
+    ⇒ **该 kind 的后端没有 `control_endpoint` ⇒ JIT 发不出去 ⇒ 永远用不上 ⇒ 判红**。
+    ⇒ 而 `omlx_app` / `ollama` 走各自后端 API ⇒ **不需要控制通道** ⇒ 仍是**缺口，不判红**。
+    ⚠ **kind 或控制通道读不到 ⇒ 按「缺口」处理**（**读不到 ≠ 判定**）。
 
     ⚠ **矛盾判红、缺口不判红**：
     端点读不到 / 根本没测 ⇒ **读不到 ≠ 不存在**，只报缺口，不算失败。
@@ -1580,6 +1613,16 @@ def verify_placements(route, endpoints):
         return out
 
     declared_models = set(route.get('model_ids') or [])
+    # ⚠⚠ **「按需加载能不能救回来」取决于后端 kind ＋ 有没有控制通道**（§5.48）——
+    #   `lm_studio` / `lm_link` 的 `lms load` **必须**走 SSH 控制通道
+    #   （`adapters/lmstudio.py:802` → `_ssh_argv:277-283`：无 ssh_target ⇒ UNSUPPORTED）
+    #   ⇒ **没控制通道 ⇒ 装了没加载的模型永远用不上** ⇒ 那是**矛盾**不是缺口。
+    #   `omlx_app` / `ollama` 走各自后端 API ⇒ 不需要 ⇒ 仍是**缺口**。
+    # ⚠ **读不到 kind / 控制通道 ⇒ 一律按「缺口」处理**（**读不到 ≠ 判定**）。
+    backend_info = {}
+    for b in (route.get('backend_list') or []):
+        if isinstance(b, dict) and b.get('id'):
+            backend_info[b['id']] = b
     ep_index = {}
     for e in endpoints or []:
         u = _norm_url(e.get('url'))
@@ -1625,6 +1668,17 @@ def verify_placements(route, endpoints):
                 else:
                     # 没有库存接口 ⇒ served 清单就是全部 ⇒ 不在即真没有
                     status = PLACEMENT_HARD_MISSING
+            # ⚠⚠ **「装了没加载」还要看**按需加载走不走得通**（§5.48）——
+            #   `lm_studio` / `lm_link` 没有控制通道 ⇒ **JIT 发不出去**
+            #   ⇒ 那条模型**永远用不上** ⇒ **矛盾**（不是缺口）。
+            # ⚠ **kind 或控制通道读不到 ⇒ 保持「缺口」**（读不到 ≠ 判定 ⇒ 不判红）。
+            if status == PLACEMENT_NOT_LOADED:
+                binfo = backend_info.get(pl.get('backend_id')) or {}
+                kind = str(binfo.get('kind') or '').strip().lower()
+                has_control = binfo.get('control_endpoint')
+                if (kind in CONTROL_CHANNEL_REQUIRED_KINDS
+                        and has_control is False):
+                    status = PLACEMENT_NOT_LOADED_UNREACHABLE
         rec = {'placement_id': pl.get('placement_id'), 'model_id': mid,
                'backend_model_id': bm, 'base_url': base, 'status': status}
         if inv_hit:
@@ -1633,7 +1687,8 @@ def verify_placements(route, endpoints):
         out['by_status'][status] = out['by_status'].get(status, 0) + 1
         slot = per_backend.setdefault(
             base or '?', {'declared': 0, 'exact': 0, 'alias': 0, 'missing': 0,
-                          'not_loaded': 0, 'unverifiable': 0,
+                          'not_loaded': 0, 'not_loaded_unreachable': 0,
+                          'unverifiable': 0,
                           'endpoint_models': None, 'endpoint_inventory': None,
                           'endpoint_state': None})
         slot['declared'] += 1
@@ -1643,6 +1698,9 @@ def verify_placements(route, endpoints):
             slot['alias'] += 1
         elif status == PLACEMENT_HARD_MISSING:
             slot['missing'] += 1
+        elif status == PLACEMENT_NOT_LOADED_UNREACHABLE:
+            # ⚠⚠ **「装了没加载」但按需加载走不通** ⇒ 不是缺口，是**矛盾**
+            slot['not_loaded_unreachable'] += 1
         elif status in (PLACEMENT_NOT_LOADED, PLACEMENT_NOT_LOADED_MAYBE):
             slot['not_loaded'] += 1
         elif status in PLACEMENT_GAPS:
@@ -1661,6 +1719,8 @@ def verify_placements(route, endpoints):
     out['hard_missing'] = out['by_status'].get(PLACEMENT_HARD_MISSING, 0)
     out['not_loaded'] = out['by_status'].get(PLACEMENT_NOT_LOADED, 0)
     out['not_loaded_maybe'] = out['by_status'].get(PLACEMENT_NOT_LOADED_MAYBE, 0)
+    out['not_loaded_unreachable'] = out['by_status'].get(
+        PLACEMENT_NOT_LOADED_UNREACHABLE, 0)
     out['contradictions'] = sum(out['by_status'].get(k, 0)
                                  for k in PLACEMENT_CONTRADICTIONS)
     out['gaps'] = sum(out['by_status'].get(k, 0) for k in PLACEMENT_GAPS)
@@ -1670,11 +1730,16 @@ def verify_placements(route, endpoints):
     judged = out['total'] - out['unverifiable']
     if judged:
         out['served_rate'] = round(out['exact'] / float(judged), 4)
+        # ⚠⚠ **分子里必须剔掉「按需加载走不通」那批**（§5.48）——
+        #   它们**装好了却永远用不上** ⇒ 算进「可用率」就是**把假的算成真的**。
         out['available_rate'] = round(
             (out['exact'] + out['alias'] + out['not_loaded']) / float(judged), 4)
     out['per_backend'] = per_backend
     out['missing_examples'] = [i for i in items
                                if i['status'] == PLACEMENT_HARD_MISSING][:12]
+    out['unreachable_examples'] = [
+        i for i in items
+        if i['status'] == PLACEMENT_NOT_LOADED_UNREACHABLE][:12]
 
     # ── 反向缺口：**端点上有货，但路由表里没有落点** ────────────────
     referenced = {}
@@ -1701,9 +1766,23 @@ def verify_placements(route, endpoints):
 
     if out['contradictions']:
         out['verdict'] = 'DRIFT'
-        out['detail'] = ('**%d 条落点的模型在端点与库存里都没有**'
-                         '（不可能靠「加载一下」救回来）'
-                         % out['contradictions'])
+        # ⚠⚠ **两类矛盾必须分开说**（§5.48）——
+        #   ① 「压根没有」＝ 端点与库存里都没有；
+        #   ② 「装好了却用不上」＝ 库存里有，但**按需加载走不通**（无控制通道）。
+        #   ⇒ 处置方向不同：① 装模型 / 改路由；② **给该后端补控制通道**（或换适配器）。
+        bits = []
+        if out['hard_missing']:
+            bits.append('**%d 条压根没有**（端点与库存里都没有）'
+                        % out['hard_missing'])
+        if out['not_loaded_unreachable']:
+            bits.append('**%d 条装好了却用不上**（库存里有，但该后端'
+                        '**按需加载走不通** ⇒ 无控制通道）'
+                        % out['not_loaded_unreachable'])
+        extra = out['contradictions'] - out['hard_missing'] \
+            - out['not_loaded_unreachable']
+        if extra:
+            bits.append('%d 条其它矛盾' % extra)
+        out['detail'] = ('；'.join(bits) + ' —— **不可能靠「加载一下」救回来**')
     elif judged:
         out['verdict'] = 'OK'
         out['detail'] = ('%d 条可判落点没有硬矛盾（当前可服务 %d，'
@@ -1923,6 +2002,10 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
             'placement_exact': placements.get('exact'),
             'placement_hard_missing': placements.get('hard_missing'),
             'placement_not_loaded': placements.get('not_loaded'),
+            # ⚠⚠ **「装好了却永远用不上」**（§5.48）—— 库存里有，但该后端
+            #   **按需加载走不通** ⇒ 它不是缺口，是**矛盾** ⇒ 不许算进可用率。
+            'placement_not_loaded_unreachable': placements.get(
+                'not_loaded_unreachable'),
             'placement_unverifiable': placements.get('unverifiable'),
             'placement_served_rate': placements.get('served_rate'),
             'placement_available_rate': placements.get('available_rate'),
@@ -2099,6 +2182,10 @@ def render(data):
                          % (pv.get('total', 0), pv.get('exact', 0),
                             pv.get('not_loaded', 0), pv.get('not_loaded_maybe', 0),
                             pv.get('hard_missing', 0), pv.get('unverifiable', 0)))
+            if pv.get('not_loaded_unreachable'):
+                lines.append('    ⚠⚠ **装了没加载、但按需加载走不通 = %d 条**'
+                             '（**装好了却永远用不上 ⇒ 矛盾，不是缺口**）'
+                             % pv.get('not_loaded_unreachable', 0))
             if pv.get('served_rate') is not None:
                 lines.append('    **当前可服务率 %.1f%%** · 含未加载 %.1f%%'
                              '（分母＝可判落点数）'
@@ -2107,9 +2194,12 @@ def render(data):
             for base, slot in sorted((pv.get('per_backend') or {}).items(),
                                      key=lambda kv: -kv[1].get('declared', 0)):
                 lines.append('    · %-26s 声明 %2d / 可服务 %2d / 没加载 %2d / '
-                             '**没有 %2d**（端点 %s，模型数 %s，库存 %s）'
+                             '**装好但用不上 %2d** / **没有 %2d**'
+                             '（端点 %s，模型数 %s，库存 %s）'
                              % (base, slot.get('declared', 0), slot.get('exact', 0),
-                                slot.get('not_loaded', 0), slot.get('missing', 0),
+                                slot.get('not_loaded', 0),
+                                slot.get('not_loaded_unreachable', 0),
+                                slot.get('missing', 0),
                                 slot.get('endpoint_state') or '—',
                                 slot.get('endpoint_models')
                                 if slot.get('endpoint_models') is not None else '—',
@@ -2118,6 +2208,13 @@ def render(data):
             if pv.get('missing_examples'):
                 lines.append('    ⚠ **模型压根没有**（库存里也没有，例）：')
                 for m in pv['missing_examples'][:6]:
+                    lines.append('      · %s → %s @ %s'
+                                 % (m.get('placement_id'), m.get('backend_model_id'),
+                                    m.get('base_url')))
+            if pv.get('unreachable_examples'):
+                lines.append('    ⚠⚠ **装好了却用不上**（库存里有，但该后端'
+                             '**按需加载走不通** ⇒ 无控制通道，例）：')
+                for m in pv['unreachable_examples'][:6]:
                     lines.append('      · %s → %s @ %s'
                                  % (m.get('placement_id'), m.get('backend_model_id'),
                                     m.get('base_url')))
