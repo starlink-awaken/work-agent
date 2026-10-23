@@ -466,6 +466,48 @@ class SheetConsistencyTests(Fixture):
         self.assertEqual(
             data['summary']['sheet_rows_without_measured_from'], 1)
 
+    # —— ⑤ **窗口词必须带窗口定义**（§5.59）——
+
+    def test_undefined_window_label_is_drift(self):
+        """⚠ 「近 24h」是 §5.42 点名的**老标签**（指的是日历窗）⇒ 判红。"""
+        self.make_probe('x_probe')
+        self.make_sheet_plan(rows=self._sheet_rows(
+            overrides={'4.1': '**§5.15** —— 近 24h 端到端成功率 98/653 = 15.0%'
+                              '（`measured_from 2026-10-24`）'}))
+        out = self.sheet()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(out['rows_with_undefined_window'], ['4.1'])
+        self.assertIn('窗口', out['detail'])
+
+    def test_defined_window_label_is_accepted(self):
+        """写清是哪个窗就算数（日历窗 / 真滚动窗 都行）。"""
+        self.make_probe('x_probe')
+        self.make_sheet_plan(rows=self._sheet_rows(
+            overrides={'4.1': '**§5.15** —— 日历窗 24h 端到端成功率 170/1166 = 14.6%'
+                              '（`measured_from 2026-10-24`）'}))
+        out = self.sheet()
+        self.assertEqual(out['rows_with_undefined_window'], [])
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+
+    def test_window_defined_elsewhere_in_the_row_counts(self):
+        """同一行里只要**写了窗口定义**，就不算「没定义窗口」。"""
+        self.make_probe('x_probe')
+        self.make_sheet_plan(rows=self._sheet_rows(
+            overrides={'4.1': '**§5.15** —— 近 24h 成功率（**真滚动窗**口径）'
+                              '（`measured_from 2026-10-24`）'}))
+        out = self.sheet()
+        self.assertEqual(out['rows_with_undefined_window'], [])
+
+    def test_json_output_carries_the_undefined_window_rows(self):
+        """摘要里也要能看见「几行用了没定义窗口的『近 24h』」。"""
+        self.make_probe('x_probe')
+        self.make_sheet_plan(rows=self._sheet_rows(
+            overrides={'4.1': '**§5.15** —— 近 24h 端到端成功率 98/653 = 15.0%'
+                              '（`measured_from 2026-10-24`）'}))
+        _rc, out, _e = self.run_cli(['--json'])
+        data = json.loads(out)
+        self.assertEqual(data['summary']['sheet_rows_with_undefined_window'], 1)
+
     def test_probe_count_mismatch_is_reported(self):
         self.make_probe('x_probe')
         self.make_sheet_plan(probe_claims=[10])

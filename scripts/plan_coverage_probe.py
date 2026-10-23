@@ -94,6 +94,15 @@ SHEET_ANGLES = ('4.1', '4.2', '4.3', '4.4', '4.5',
 # ⚠⚠⚠ **测量时刻戳**（§5.58）—— §0.1 的每个角度行都必须带一个。
 # ⚠ **必须带日期** —— 只写「measured_from」三个字而没有日期，等于没写。
 MEASURED_FROM_RE = re.compile(r'measured_from[`\s]*(\d{4}-\d{2}-\d{2})')
+# ⚠⚠⚠ ⑤ **窗口词必须带窗口定义**（§5.59）——
+#   §5.42 已经立了「**两层端到端成功率必须分开报**」（日历窗 vs 真滚动窗），
+#   并点名「**老标签「近 24h」指的其实是日历窗**」——
+#   ⇒ 可 §0.1 那一页一直还在写「**近 24h 端到端成功率 98/653 = 15.0%**」
+#   ⇒ 读者拿它跟 §7 的「真滚动 24h = 14/815 = 1.7%」比 ⇒ **看着矛盾，其实口径不同**。
+#   ⇒ ⇒ **「近 24h」这种不带窗口定义的写法，在 §0.1 上判红**。
+UNDEFINED_WINDOW_RE = re.compile(r'近\s*24\s*[hH]')
+WINDOW_DEFINED_RE = re.compile(
+    r'(日历窗|真滚动|滚动窗|rolling_24h|calendar_from|窗口起点|窗口定义)')
 
 # ── §2 拍板层 / §6 bet 层 ────────────────────────────────────────
 # §0.1 之外，方案里还有两层「当前口径区」：
@@ -393,7 +402,7 @@ def audit_sheet(text, probe_count):
     """
     out = {'probe_count_claims': [], 'rows': [], 'missing_angles': [],
            'trace_mismatches': [], 'rows_without_trace': [],
-           'rows_without_measured_from': [],
+           'rows_without_measured_from': [], 'rows_with_undefined_window': [],
            'sections_scanned': [], 'verdict': 'UNKNOWN', 'detail': ''}
     sheet = slice_between(text, SHEET_HEADING_RE.pattern, r'^##\s')
     if sheet is None:
@@ -448,11 +457,20 @@ def audit_sheet(text, probe_count):
     #   ⇒ **不带测量时刻的读数 = 无法判断它是不是已经腐了** ⇒ 判红。
     out['rows_without_measured_from'] = [
         r['angle'] for r in rows if not MEASURED_FROM_RE.search(r['line'])]
+    # ⚠⚠⚠ ⑤ **窗口词必须带窗口定义**（§5.59）——
+    #   「近 24h」是 §5.42 点名的**老标签**，指的是**日历窗**；
+    #   §0.1 上写它而不写清是哪个窗 ⇒ 读者会跟 §7 的「真滚动窗」对不上
+    #   ⇒ **看着矛盾，其实口径不同** ⇒ 判红（§5.42 的口径必须落到文字上）。
+    out['rows_with_undefined_window'] = [
+        r['angle'] for r in rows
+        if UNDEFINED_WINDOW_RE.search(r['line'])
+        and not WINDOW_DEFINED_RE.search(r['line'])]
 
     bad_counts = [c for c in out['probe_count_claims'] if not c['matches']]
     if bad_counts or out['missing_angles'] or out['trace_mismatches'] \
             or out['rows_without_trace'] \
-            or out['rows_without_measured_from']:
+            or out['rows_without_measured_from'] \
+            or out['rows_with_undefined_window']:
         out['verdict'] = 'DRIFTED'
         parts = []
         if bad_counts:
@@ -466,11 +484,15 @@ def audit_sheet(text, probe_count):
         if out['rows_without_measured_from']:
             parts.append('%d 行没写测量时刻（measured_from）'
                          % len(out['rows_without_measured_from']))
+        if out['rows_with_undefined_window']:
+            parts.append('%d 行用了没定义窗口的「近 24h」'
+                         % len(out['rows_with_undefined_window']))
         out['detail'] = '；'.join(parts)
     else:
         out['verdict'] = 'CONSISTENT'
         out['detail'] = ('%d 个角度齐备 · 每行都追得到自己的 §5.x · '
-                         '每行都写了测量时刻 · 探针数 %d 对得上'
+                         '每行都写了测量时刻 · 每行都写清了窗口口径 · '
+                         '探针数 %d 对得上'
                          % (len(SHEET_ANGLES), probe_count))
     return out
 
@@ -1518,6 +1540,8 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
         'sheet_rows_without_trace': len(sheet.get('rows_without_trace', [])),
         'sheet_rows_without_measured_from': len(
             sheet.get('rows_without_measured_from', [])),
+        'sheet_rows_with_undefined_window': len(
+            sheet.get('rows_with_undefined_window', [])),
         'layers_verdict': layers.get('verdict'),
         'layers_rows_without_source': len(layers.get('rows_without_source', [])),
         'layers_angle_count_mismatched': len(
