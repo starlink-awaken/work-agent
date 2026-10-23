@@ -1,0 +1,109 @@
+"""探针读数的**出处**（provenance）：**测量时刻** ＋ **机器身份**。
+
+⚠⚠⚠ **§5.62 为什么要有这个文件**（两个**实测**出来的病）：
+
+① **「`measured_from`」这个键名被拿来装主机名**（实测 **4 处**）——
+   `channel_probe` / `planning_probe` 用 `os.uname().nodename` ·
+   `memory_layer_probe` 用 `socket.gethostname()` ·
+   `model_gateway_probe` 用 `route_host`
+   ⇒ **四个都是主机名，一个都不是测量时刻**
+   ⇒ 而 `plan_coverage_probe` 的 `MEASURED_FROM_RE` 把**同一个键名**当**日期**用
+   ⇒ ⇒ **同名不同义** ⇒ 谁按「`measured_from` 是时间戳」消费，谁就拿到一个主机名。
+
+② **§5.61 修好的那个「机器身份」其实不是机器身份** ——
+   `system + release + machine` 拼出来的 `Darwin-27.0.0-arm64`
+   在 **mini 与 MBP 上逐字相同**（实测）
+   ⇒ 拿它跨机配对 ⇒ **两台不同的机器被认成一台**
+   ⇒ 真正的机器区分位是 **`uname().node`**（= hostname：
+   **跨解释器逐字稳定** · **跨机器唯一** · 实测 mini=`Mac-mini` / MBP=`mbp`）。
+
+⇒ ⇒ 所以本模块把三件事**分开命名**，不许再混：
+
+| 键 | 含义 | 跨解释器 | 跨机器 |
+|---|---|---|---|
+| `measured_from` | **测量时刻**（ISO 8601 UTC） | 会变（正常） | 会变（正常） |
+| `machine_id` | **机器身份** ＝ `node` ＋ OS 三字段 | **逐字稳定** | **唯一** |
+| `machine_node` | **机器区分位**（hostname） | **逐字稳定** | **唯一** |
+| `os_system` / `os_release` / `os_machine` | OS 特征 | 逐字稳定 | **两机可能相同** |
+| `python_version_raw` | 产这份读数的解释器版本 | **会变** | — |
+
+⚠ **`python_version_raw` 带 `_raw` 后缀是刻意的** ——
+它**必然**随解释器变 ⇒ **只许审计，不许当身份**（`test_portability_contract` 的纪律）。
+"""
+from __future__ import annotations
+
+import datetime as _dt
+import os
+import platform
+
+__all__ = ['machine_node', 'machine_id', 'os_identity', 'measured_from',
+           'provenance']
+
+
+def _uname():
+    """返回 `(system, release, machine, node)` —— 四个都**跨解释器逐字稳定**。
+
+    ⚠ **为什么不用 `platform.platform()`**（§5.61 实测）：
+    同一台机器、同一份数据，3.9 给 `'macOS-27.0-arm64-arm-64bit'`、
+    3.15 给 `'macOS-27.0-arm64-arm-64bit-Mach-O'` ⇒ **那是 CPython 的行为变更**。
+    ⇒ `uname()` 的四个字段没有这个问题（实测 3.9 / 3.15 / 3.13 完全一致）。
+    """
+    getter = getattr(os, 'uname', None)
+    if getter is not None:
+        u = getter()
+        return (u.sysname, u.release, u.machine, u.nodename)
+    u = platform.uname()
+    return (u.system, u.release, u.machine, u.node)
+
+
+def machine_node() -> str:
+    """**机器区分位**（hostname）—— 跨解释器稳定、跨机器唯一。"""
+    node = _uname()[3]
+    return node or 'unknown-host'
+
+
+def os_identity() -> str:
+    """**OS 身份**（`system-release-machine`）。
+
+    ⚠⚠⚠ **它不是机器身份** —— 实测 mini 与 MBP 上**逐字相同**
+    （两边都是 `Darwin-27.0.0-arm64`）⇒ **只许当 OS 特征，不许当配对键**。
+    """
+    system, release, machine, _ = _uname()
+    return '%s-%s-%s' % (system, release, machine)
+
+
+def machine_id() -> str:
+    """**机器身份** ＝ `node` ＋ OS 三字段。
+
+    ⚠⚠⚠ **为什么必须带 `node`**（§5.62 实测）：
+    只用 OS 三字段 ⇒ `Darwin-27.0.0-arm64` 在 mini 与 MBP 上**逐字相同**
+    ⇒ 跨机对账按它配对 ⇒ **两台不同的机器被认成一台** ⇒ 造出假差异。
+    """
+    system, release, machine, node = _uname()
+    return '%s-%s-%s-%s' % (node or 'unknown-host', system, release, machine)
+
+
+def measured_from(now=None) -> str:
+    """**测量时刻**（ISO 8601，UTC，秒级 ＋ `Z`）。
+
+    ⚠⚠⚠ **它只许是时间戳**（§5.62 实测的病）：
+    本仓一度有 4 处把**主机名**塞进这个键 ⇒ 而同一个键名在文档机检里是**日期**
+    ⇒ **同名不同义** ⇒ 谁按时间戳消费谁就拿到一个主机名。
+    """
+    moment = now or _dt.datetime.now(_dt.timezone.utc)
+    return moment.astimezone(_dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def provenance(now=None) -> dict:
+    """**读数的出处** —— 每个探针的 JSON 顶层都该带这一块。"""
+    system, release, machine, node = _uname()
+    return {
+        'measured_from': measured_from(now),
+        'machine_id': machine_id(),
+        'machine_node': node or 'unknown-host',
+        'os_system': system,
+        'os_release': release,
+        'os_machine': machine,
+        # ⚠ 刻意的 `_raw` 后缀 —— 它**必然**随解释器变 ⇒ 只许审计，不许当身份
+        'python_version_raw': platform.python_version(),
+    }

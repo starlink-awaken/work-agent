@@ -61,6 +61,15 @@ import re
 import subprocess
 import sys
 
+# ⚠⚠⚠ **读数必须自带出处**（§5.62）—— 测量时刻 + 机器身份。
+#   ① `measured_from` 这个键名**只许是时间戳**（本仓一度有 4 处塞的是主机名
+#      ⇒ 而文档机检把同一个键名当**日期**用 ⇒ **同名不同义**）。
+#   ② `machine_id` **必须含机器区分位**（`uname().node`）——
+#      只用 OS 三字段的话，mini 与 MBP 上**逐字相同** ⇒ 跨机配对会把两机认成一机。
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _provenance import provenance  # noqa: E402  —— 读数出处的唯一真源
+from _provenance import measured_from, machine_id  # noqa: E402  —— §5.62 键名只许是时间戳
+
 DEFAULT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PORTS_CONFIG = 'config/ports.json'
 GATEWAY_LABEL = 'com.aetherforge.gateway'
@@ -2220,8 +2229,12 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
             endpoints.extend(probe_endpoints(loopback))
         endpoints.extend(probe_endpoints(remote))
         for e in endpoints:
-            e['measured_from'] = (route_host if e.get('url') in loopback
-                                  else 'local')
+            # ⚠⚠⚠ **§5.62 订正**：这个键此前装的是**路由表宿主的 host 名**
+            #   ⇒ 键名与值语义不符 ⇒ 这里改回本义（**测量时刻**），
+            #   「这条端点是在**哪台机器**上测的」归 `measured_on_host`。
+            e['measured_from'] = measured_from()
+            e['measured_on_host'] = (route_host if e.get('url') in loopback
+                                     else 'local')
     ambiguity = endpoint_ambiguity(endpoints)
     placements = verify_placements(route, endpoints)
 
@@ -2659,6 +2672,8 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     data = audit(args.root, args.mode, args.peer, args.timeout)
+    # ⚠⚠⚠ **读数必须自带出处**（§5.62）：测量时刻 + 机器身份。
+    data['provenance'] = provenance()
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))
     else:

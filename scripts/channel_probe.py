@@ -52,6 +52,14 @@ import os
 import re
 import subprocess
 import sys
+# ⚠⚠⚠ **读数必须自带出处**（§5.62）—— 测量时刻 + 机器身份。
+#   ① `measured_from` 这个键名**只许是时间戳**（本仓一度有 4 处塞的是主机名
+#      ⇒ 而文档机检把同一个键名当**日期**用 ⇒ **同名不同义**）。
+#   ② `machine_id` **必须含机器区分位**（`uname().node`）——
+#      只用 OS 三字段的话，mini 与 MBP 上**逐字相同** ⇒ 跨机配对会把两机认成一机。
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _provenance import provenance  # noqa: E402  —— 读数出处的唯一真源
+from _provenance import measured_from, machine_id  # noqa: E402  —— §5.62 键名只许是时间戳
 
 CRON_PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
 LAUNCHD_PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
@@ -640,7 +648,13 @@ def build_report(workspace=None, plan_path=None, launchd_dir=None,
         'reachability': reach,
         'criterion': criterion,
         'meta': {
-            'measured_from': os.uname().nodename if hasattr(os, 'uname') else 'unknown',
+            # ⚠⚠⚠ **§5.62 订正**：这个键此前装的是 **`os.uname().nodename`** ——
+            #   而 `measured_from` 在**文档机检**里是**日期**
+            #   （`MEASURED_FROM_RE` 要它后头跟 `\d{4}-\d{2}-\d{2}`）
+            #   ⇒ **同名不同义** ⇒ 谁按时间戳消费，谁就拿到一个主机名。
+            #   ⇒ ⇒ **这里改回本义**（测量时刻）；**「哪台机器」归 `machine_id`**。
+            'measured_from': measured_from(),
+            'machine_id': machine_id(),
             'workspace': workspace,
             'bin_root': bin_root,
             'launchd_dirs': launchd_dirs,
@@ -733,6 +747,8 @@ def main(argv=None):
                           crontab_text=crontab_text)
     if args.mode != 'all':
         report = {args.mode: report.get(args.mode), 'meta': report.get('meta')}
+    # ⚠⚠⚠ **读数必须自带出处**（§5.62）：测量时刻 + 机器身份。
+    report['provenance'] = provenance()
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2, default=str))
     else:

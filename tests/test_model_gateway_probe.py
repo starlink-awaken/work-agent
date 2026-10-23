@@ -710,6 +710,15 @@ class TestEndpointPlacement(Fixture):
         self.assertIsNone(data['endpoints'][0]['models'])
 
     def test_measured_from_marks_loopback_as_peer(self):
+        """⚠⚠⚠ **§5.62 订正**：这个键的语义被拆成了两个。
+
+        ⇒ 原来 `measured_from` 装的是「**这条端点是在哪台机器上测的**」
+        （loopback ⇒ 对机 `mbp`；其余 ⇒ `local`）——
+        ⚠ **但它把键名 `measured_from`（= 测量时刻）拿来装了主机名**
+        ⇒ 而同一个键名在**文档机检**里是**日期** ⇒ **同名不同义**。
+        ⇒ ⇒ **现在**：`measured_from` = **测量时刻**（ISO 时间戳），
+        **「哪台机器」归 `measured_on_host`**（意图不变，只是搬了家）。
+        """
         peer_route = dict(ROUTE_READ)
         peer_route['backend_endpoints'] = [
             'http://127.0.0.1:1234', 'http://100.64.110.118:1234']
@@ -723,9 +732,15 @@ class TestEndpointPlacement(Fixture):
              'model_ids': ['m']},
         ])
         data = self.audit(peer='mbp', mode='fleet')
-        by_url = {e['url']: e.get('measured_from') for e in data['endpoints']}
+        by_url = {e['url']: e.get('measured_on_host') for e in data['endpoints']}
         self.assertEqual(by_url['http://127.0.0.1:1234'], 'mbp')
         self.assertEqual(by_url['http://100.64.110.118:1234'], 'local')
+        # ⚠⚠ **且 `measured_from` 现在必须是时间戳**（不是主机名）
+        for e in data['endpoints']:
+            self.assertRegex(e.get('measured_from') or '',
+                             r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$',
+                             '⚠⚠ `measured_from` 不是 ISO 时间戳：%r'
+                             % e.get('measured_from'))
 
     def test_offline_mode_probes_no_endpoint(self):
         def boom(*a, **k):

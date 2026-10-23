@@ -92,6 +92,8 @@ jobs:
         run: python3 -B -m unittest discover -s tests -p test_ci_contract.py -v
       - name: Validate portability contract (same verdict on any machine)
         run: python3 -B -m unittest discover -s tests -p test_portability_contract.py -v
+      - name: Validate probe provenance contract (readings carry time + machine)
+        run: python3 -B -m unittest discover -s tests -p test_probe_provenance_contract.py -v
       - name: Validate asset registry against its own invariants
         run: python3 scripts/fleet_observe.py
       - uses: actions/setup-python@f677139bbe7f9c59b41e40162b753c062f5d49a3

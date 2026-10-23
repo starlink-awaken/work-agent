@@ -136,6 +136,7 @@
 | `~/.config/omlxc/omlxcd.sock` | MBP | 否 | omlxcd 的 **Unix socket API**（§5.43 第 6 层读数源：只 `GET` `/api/v1/models`）—— ⚠ **绝不调** `/models/{id}/load`、**绝不调** `routes/plan`（后者可能触发按需加载 ⇒ **有副作用**）⇒ 有合同测试钉住；**只在 MBP 上** |
 | `~/.local/share/uv/tools/omlxc/lib/python3.13/site-packages/omlxc/adapters/omlx_app.py` | MBP | 否 | **版本兼容上界就在这个文件里**（§5.44）：`DEFAULT_MINIMUM_VERSION` / `DEFAULT_MAXIMUM_VERSION` —— ⚠ **改了必须重启 `com.omlxc.daemon` 才生效**；**只在 MBP 上**（mini 没有这个 uv 工具安装） |
 | `~/Workspace/projects/omlxc/src/omlxc/adapters/omlx_app.py` | 双机 | 是 | **同一个文件的源码仓副本**（两台各一份）—— ⚠ **§5.44 只改了 MBP 那份** ⇒ **mini 那份仍是 `(0, 7, 0)`**（运行上无影响：mini 没有 omlxcd） |
+| `scripts/_provenance.py` | 双机 | 是 | **读数出处的唯一真源**（§5.62）：`measured_from`（**只许是时间戳**）＋ `machine_id`（**必须含机器区分位 `uname().node`**）＋ `machine_node` ＋ OS 三字段；**13 个探针的 JSON 顶层都带这一块**（`_provenance` 的 import 必须是**真模块级 import** —— 探针内嵌着发到远端执行的采集脚本，注进字符串会让远端 `ImportError`） |
 <!-- contract-table:end -->
 
 ## 常用命令
@@ -170,6 +171,11 @@
     - ⚠ **只报告、不加退出码**（遵守「不再加门禁」）
   - **登记**（可机检）：合同测试 **82 项** · 退出码 2 · **变异 52/52 全被抓住**（§5.53 层 M1–M4 ＋ **§5.61 层 V91–V93 3/3**）
     · ⚠⚠⚠ **机器身份不许用 `platform.platform()`**（§5.61 实测）—— **同一台机器、同一份数据**，3.9 给 `'macOS-27.0-arm64-arm-64bit'`、3.15 给 `'…-Mach-O'` ⇒ **同一台机器被认成两台** ⇒ **跨机对账的配对键会漂** ⇒ 改用 **uname 三字段**（`system` + `release` + `machine`）拼成（**跨版本逐字一致**）；原值保留在 `platform_raw` 供审计但**不许拿它配对**
+    · ⚠⚠⚠ **§5.62 订正：uname 三字段**不是机器身份** —— 实测 mini 与 MBP 上 `Darwin-27.0.0-arm64` **逐字相同** ⇒ 拿它跨机配对 ⇒ **两台不同的机器被认成一台** ⇒ **机器身份必须含机器区分位 `uname().node`**（= hostname，实测 mini=`Mac-mini` / MBP=`mbp`，**跨解释器逐字稳定、跨机器唯一**）⇒ `host` 里新增 `machine_id` / `node`；`platform` 降级为**OS 身份**、**不许配对**
+- **读数的出处合同**（§5.62 新增，`scripts/_provenance.py`）：
+  - **每个探针的 JSON 顶层都带 `provenance`** —— `measured_from`（**ISO 8601 UTC 时间戳**）＋ `machine_id`（node ＋ OS 三字段）＋ `machine_node` ＋ `os_system`/`os_release`/`os_machine` ＋ `python_version_raw`（⚠ 刻意的 `_raw`：只许审计，不许当身份）
+  - ⚠⚠⚠ **`measured_from` 这个键名在本仓一度装着主机名**（4 处：channel / planning 用 `os.uname().nodename`、memory_layer 用 `gethostname()`、model_gateway 用 `route_host`）⇒ 而**文档机检**把同一个键名当**日期**用 ⇒ **同名不同义**、**且不报错** ⇒ 现在**一律是时间戳**，「哪台机器」归 `machine_id` / `measured_on_host`
+  - **登记**（可机检）：`tests/test_probe_provenance_contract.py` **15 项** ＋ `test_portability_contract` **11 项** · **变异 V97–V104 = 8/8 全被抓住**
 - Agent Cell / W1 验收线读数只读探针（**不写文件、不调用 verifier**）：
   - `python3 scripts/agent_cell_probe.py --mode all` —— 那几条读数到底是「**真的是 0**」还是「**读不到**」，＋ 读数产物新鲜度（`generated_at`），＋ 写方/读方路径与 verifier 的接线状态
   - `python3 scripts/agent_cell_probe.py --mode liveness` —— **「真在跑的 agent cell」到底是几个**：判据只看**写方**（由 `projects/omo/src/omo/resident/cell_state.py` 的 `ROOT=parents[N]` 推导，即 `projects/omo/.omo/state/agent-cell`）的 `cell_states.json` 并**剔掉冒烟**；**读方那个 cell 是 `agent-cell-smoke-*` 冒烟产物 —— 看着有东西、实际是 0**；**写方文件不存在 ⇒ 不可判，空对象 ⇒ 真 0**（两者严格分开）；另对账写方旁证（`memory-network/published.jsonl`）与主账是否一致

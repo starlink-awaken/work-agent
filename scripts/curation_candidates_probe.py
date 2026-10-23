@@ -52,6 +52,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import memory_layer_probe as mlp  # noqa: E402  —— 复用域注册表解析，不重写
 
+# ⚠⚠⚠ **读数必须自带出处**（§5.62）—— 测量时刻 + 机器身份。
+#   ① `measured_from` 这个键名**只许是时间戳**（本仓一度有 4 处塞的是主机名
+#      ⇒ 而文档机检把同一个键名当**日期**用 ⇒ **同名不同义**）。
+#   ② `machine_id` **必须含机器区分位**（`uname().node`）——
+#      只用 OS 三字段的话，mini 与 MBP 上**逐字相同** ⇒ 跨机配对会把两机认成一机。
+from _provenance import provenance  # noqa: E402  —— 读数出处的唯一真源
+
 DEFAULT_ROOT = os.path.expanduser('~/Documents')
 DEFAULT_REGISTRY = os.path.join(DEFAULT_ROOT, '@公共', '_control', 'L4-DOMAIN-REGISTRY.yaml')
 DEFAULT_TYPES = ('docx', 'pdf', 'md')
@@ -430,6 +437,8 @@ def main(argv=None):
 
     report = build_report(root, registry, windows, types, include, args.max_per_domain,
                           exclude_layers)
+    # ⚠⚠⚠ **读数必须自带出处**（§5.62）：测量时刻 + 机器身份。
+    report['provenance'] = provenance()
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
     else:

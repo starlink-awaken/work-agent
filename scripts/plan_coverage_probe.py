@@ -49,6 +49,13 @@ import json
 import os
 import re
 import sys
+# ⚠⚠⚠ **读数必须自带出处**（§5.62）—— 测量时刻 + 机器身份。
+#   ① `measured_from` 这个键名**只许是时间戳**（本仓一度有 4 处塞的是主机名
+#      ⇒ 而文档机检把同一个键名当**日期**用 ⇒ **同名不同义**）。
+#   ② `machine_id` **必须含机器区分位**（`uname().node`）——
+#      只用 OS 三字段的话，mini 与 MBP 上**逐字相同** ⇒ 跨机配对会把两机认成一机。
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _provenance import provenance  # noqa: E402  —— 读数出处的唯一真源
 
 DEFAULT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLAN_DOC = 'docs/2026-10-22-GLOBAL-ITERATION-PLAN.md'
@@ -1806,6 +1813,8 @@ def main(argv=None):
                     help='方案/契约与实物有漂移时退出码 2')
     args = ap.parse_args(argv)
     data = audit(args.root, args.plan, args.agents, args.actions)
+    # ⚠⚠⚠ **读数必须自带出处**（§5.62）：测量时刻 + 机器身份。
+    data['provenance'] = provenance()
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))
     else:
