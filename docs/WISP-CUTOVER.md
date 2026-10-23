@@ -89,20 +89,56 @@ IN ACCEPT ... （4 条 IN，无一条 OUT）
 
 ```
 # 出口网关与 DNS（新拓扑）
-OUT ACCEPT -destination 192.168.77.1 -p tcp -dport 80
-OUT ACCEPT -destination 192.168.77.1 -p tcp -dport 443
-OUT ACCEPT -destination 192.168.77.1 -p udp -dport 53
-OUT ACCEPT -destination 192.168.77.1 -p tcp -dport 53
+OUT ACCEPT -dest 192.168.77.1 -p tcp -dport 80
+OUT ACCEPT -dest 192.168.77.1 -p tcp -dport 443
+OUT ACCEPT -dest 192.168.77.1 -p udp -dport 53
+OUT ACCEPT -dest 192.168.77.1 -p tcp -dport 53
 # 保留 MBP NAT 路径（仅当 VM 尚未切网关时）
-OUT ACCEPT -destination 192.168.77.2 -p tcp -dport 80
-OUT ACCEPT -destination 192.168.77.2 -p tcp -dport 443
-OUT ACCEPT -destination 192.168.77.2 -p udp -dport 53
-OUT ACCEPT -destination 192.168.77.2 -p tcp -dport 53
+OUT ACCEPT -dest 192.168.77.2 -p tcp -dport 80
+OUT ACCEPT -dest 192.168.77.2 -p tcp -dport 443
+OUT ACCEPT -dest 192.168.77.2 -p udp -dport 53
+OUT ACCEPT -dest 192.168.77.2 -p tcp -dport 53
 ```
 
 > ⚠️ 若 §3 步骤 3 已把 VM 网关改成 `192.168.77.1`，则**不应**再放行 `.2`；
 > 若 VM 仍走 MBP NAT，则**必须**放行 `.2`。
 > 两者只能留其一，否则等于没封。
+
+> ⚠️ **参数名必须是 `-dest`，不是 `-destination`**（2026-10-23 实测，见 §2.4）。
+> PVE 遇到不认识的规则参数**不报错，只 warn 并把那条规则丢弃** ⇒
+> 一份写错的配置可以「看起来生效、实则 OUT 白名单一条都没进去」，
+> 而 `policy_out: DROP` 还在 —— 表现和没加白名单完全一样，极难归因。
+
+### 2.4 规则集写完必须过一遍 PVE 自己的解析器（2026-10-23 补）
+
+**这不是风格问题，是本仓自己踩过的坑。**
+
+2026-10-23 用 PVE 的解析器做了一次真预演（零写入，只在 `/tmp` 里过解析），
+当场抓出上一版候选 OUT 规则集里的 8 处 `-destination` 全部无效：
+
+| 候选 | 解析结果 |
+|---|---|
+| 当前在用的 `101.fw` | ✅ 通过，`policy_out=DROP`，4 规则 |
+| 方案 A（去掉 `policy_out: DROP`） | ✅ 通过，`policy_out=(未设→ACCEPT)`，4 规则 |
+| 方案 B（`-dest`） | ✅ 通过，4 条 OUT 全部解析为 `dest=192.168.77.1` |
+| 方案 B（原 `-destination`） | ❌ 告警，**OUT 规则被丢弃，只剩 1 条** |
+| `-p tcp -dport 99999` | ⚠️ **解析器放行**（端口范围要到 iptables 阶段才失败） |
+
+**所以「写完看一眼像不像对的」不够。** 工具已入仓：
+
+```bash
+bash scripts/security/pve-fw-validate.sh <候选.fw>
+```
+
+- 用 PVE 自己的 `PVE::Firewall::generic_fw_config_parser` 解析（与 API 校验同一条代码路径）
+- 候选只写到 PVE 的 `/tmp`，校验完立即删除 —— **不碰 `/etc/pve/firewall`、不 reload、不重启**
+- 打印解析后的 `policy_in` / `policy_out` / `enable` 与逐条规则
+- 有告警即退出码 1
+
+`scripts/wisp-cutover.sh` 的第 3 步已把它接成**硬闸**：校验不通过就中止，**一个字节都不写**。
+
+> ⚠️ **边界**：解析器只查语法，不查语义。`-dport 99999` 能过解析、却在 iptables 落地时失败。
+> 所以校验是**必要不充分**的前置闸 —— 落地后仍须 `pve-firewall compile` + 真实出网验证。
 
 **执行前后都用脚本核验（只读）：**
 
