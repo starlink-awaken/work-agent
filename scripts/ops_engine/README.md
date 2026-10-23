@@ -143,10 +143,9 @@ python3 -B -m unittest discover -s tests -p test_ops_engine.py -v
 | `notify` | 只记库 + 走既有告警通道（Bark 未配置时仅本地通知） | **默认，生效中** |
 | `sleep` | SSH 让该节点 `systemctl suspend -i` | 已实现，**未启用** |
 
-`sleep` 未启用的原因：唤醒路径尚未验证。`bot_sleep.sh` / `bot_wake.sh` 已提供手工能力
-（唤醒用零依赖 Python 发 WoL 魔术包；网卡 `device/power/wakeup=enabled` 已核对，
-但魔术包唤醒本身**未实测**）。启用前必须先单独验证「睡一台、醒一台」，
-否则节点可能挂起后唤不醒、只能现场按电源。
+`sleep` 未启用的原因：策略观望（休眠动作本身已就绪：`bot_sleep.sh` / `bot_wake.sh`，
+WoL 唤醒已于 **2026-10-23 在 bot-01 实测通过**——挂起→魔术包 ×3→5 秒内响应，uptime 连续非重启）。
+切到 `sleep` 前建议再观察绝对上限闸演练期无异常，切换动作本身随时可做。
 
 **空闲休眠**：`thermal.idle_sleep_enabled` 默认 `false`，引擎不实现自动空闲休眠。
 当前没有任何派工器向 bot 池下发任务，「无任务」对 5 台 bot 恒成立——
@@ -173,7 +172,7 @@ python3 -B -m unittest discover -s tests -p test_ops_engine.py -v
 通知通道：`osascript` 本机弹窗（Bark 未配置时这是唯一能到达用户的通道，必须保留）。
 
 **未跑项**：真实高温触发未实测（`dry_run` 开启，且没有节点达到 93°C）；
-`bot_sleep.sh` 的挂起路径与 WoL 唤醒仍未实测。
+挂起路径已于 2026-10-23 在 bot-01 实测通过（含 WoL 唤醒，uptime 连续）。
 
 ## ⚙️ 阈值调优
 
@@ -228,7 +227,7 @@ python3 -B -m unittest discover -s tests -p test_ops_engine.py -v
 - [ ] 把 `~/.localbrain-bot-expected-offline` 的「有意离线」语义接进 `nodes` 表（`is_active=0`）
 - [ ] 备份/同步链（`daily_jobs.sh`、`sync-backups.sh`）纳入同一快照，做端到端闭环视图
 - [ ] 家庭侧 NAS 与云端 VPS 的统一纳管
-- [ ] WoL「睡一台、醒一台」实测通过后，才允许把 `thermal.on_critical` 切到 `sleep`
+- [x] ~~WoL「睡一台、醒一台」实测~~ **2026-10-23 已通过**（bot-01：挂起→魔术包→5 秒唤醒，uptime 连续）；`on_critical=sleep` 的前置已达成
 - [ ] 派工侧接入「派工前唤醒」后，再评估 `idle_sleep_enabled`
 - [ ] 把引擎迁到常在线宿主（PVE/永久开机节点），脱离 MBP 睡眠依赖
 - [ ] 按厂商 Tjunction 规格校准 `thermal.absolute.shutdown_c`（当前 93/98 为经验值）

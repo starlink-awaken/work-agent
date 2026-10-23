@@ -38,7 +38,9 @@ fi
 # 2. 忙碌检查（有在跑的作业就不睡，除非 --force）
 if [ "$FORCE" != "--force" ]; then
   BUSY=$(ssh "${SSH_OPTS[@]}" -i "$KEY" "root@$IP" \
-    "ps -eo comm= | grep -cE '^(python3?|node|docker|chromium)$'" 2>/dev/null || echo "?")
+    'TOTAL=$(ps -eo comm= | grep -cE "^(python3?|node|docker|chromium)$"); '\
+'WORKER=$(pgrep -fc "[/]opt/lb-worker/app.py" 2>/dev/null || echo 0); '\
+'echo $((TOTAL - WORKER))' 2>/dev/null || echo "?")
   if [ "$BUSY" != "0" ] && [ "$BUSY" != "?" ]; then
     echo "节点 $IP 有 $BUSY 个任务类进程在跑，拒绝休眠（加 --force 强制）"
     exit 1
