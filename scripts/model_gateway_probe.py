@@ -468,20 +468,49 @@ def load_port_registry(root, ports_rel=PORTS_CONFIG):
 
 OMLXC_STATE_REL = '~/.config/omlxc/state.db'
 
+#: **哪些桶在 `policies` 之下、而 `policies` 整块没有运行时消费方**（§5.49）——
+#:
+#: §5.45 用 omlc 全仓 grep 查实：`presets` / `fallbacks` / `ollama_fallbacks` /
+#: `resident_models` / `sampling_defaults` / `legacy_extensions` **只出现在 schema、
+#: migration、测试、文档里**；生产代码里**只有 `daemon/composition.py:1459` 读
+#: `policies.idle_ttl_seconds`**。
+#:
+#: ⇒ **引用这些桶里的名字缺失 ⇒ 是「死配置里的悬空引用」**
+#: ⇒ **它不导致任何请求被拒**（名字从来不会被解析）⇒ **它是假红**。
+#: ⚠ **但仍留在 `config_drift` 里** —— 「要不要不再为死配置判红」属于 `#40`
+#: ⇒ **会改 `--fail-on-config-drift` 的退出码行为 ⇒ 要你点头**。
+#: ⇒ 本波只做**零副作用**的那部分：**分开报「真红」与「死配置里的假红」**。
+DEAD_CONFIG_BUCKETS = ('fallbacks_keys', 'fallbacks_values', 'presets_values',
+                       'resident_models')
+
 
 def audit_route_names(route):
     """**声明引用的名字，在不在路由表里**（§5.42）。
 
     路由表的 `presets` / `fallbacks` / `resident_models` 都是**按名字**指向模型的。
-    ⚠ **引用的名字不在 `models` 里 ⇒ 那一档永远选不中** ⇒ 请求在候选阶段就
-    被拒（`no_candidate` / `model_mismatch`）⇒ **这是矛盾，不是缺口**。
+
+    ⚠⚠ **「名字缺失」与「请求被拒」是两件事**（§5.49 订正）——
+    本函数此前在 docstring 里断言「引用的名字不在 `models` 里 ⇒ 请求在候选阶段就被拒
+    ⇒ 这是矛盾，不是缺口」。**那句话是错的**：
+    上面这几个桶**全部位于 `policies` 之下**，而 §5.45 已用 omlc 全仓 grep 查实
+    **`policies` 整块在 omlxc 里没有运行时消费方**（只有 `daemon/composition.py:1459`
+    读 `policies.idle_ttl_seconds`）
+    ⇒ ⇒ **这些名字**从来不会被解析** ⇒ **它们不导致任何请求被拒**
+    ⇒ ⇒ **它们是「死配置里的悬空引用」** ⇒ **改它们不影响任何运行时行为**
+    ⇒ ⇒ **它们是假红**（真红会淹没真问题，推广规则第七十五版）。
+
+    ⚠ **但结论仍要照实报**：名字确实缺失 ⇒ 声明与实物不一致 ⇒ 仍是 `DRIFT`；
+    ⚠ **本函数不删它们、也不改退出码** —— 那属于「要不要让探针不再为死配置判红」
+    （`#40`）⇒ **需要你点头**（会改 `--fail-on-config-drift` 的退出码行为）。
+    ⇒ 这里只做**零副作用**的那部分：**把「真红」和「死配置里的假红」分开报**。
 
     ⚠ **读不到路由表 ⇒ 不可判**（不是「没有缺陷」）。
     """
     if not route or route.get('state') != 'READ':
         return {'verdict': 'UNDECIDED', 'detail': '路由表读不到 ⇒ 名字对账**不可判**',
                 'drift': [], 'referenced': [], 'missing': [],
-                'model_ids': [], 'policy_refs': {}}
+                'model_ids': [], 'policy_refs': {},
+                'dead_config_missing': 0, 'live_missing': 0}
     model_ids = route.get('model_ids') or []
     known = set(model_ids)
     refs = route.get('policy_refs') or {}
@@ -500,14 +529,29 @@ def audit_route_names(route):
     drift = []
     for m in missing:
         drift.append({'kind': 'route_name_missing', 'host': route.get('host'),
+                      'bucket': m['bucket'], 'name': m['name'],
+                      # ⚠⚠ **这一条是不是「死配置里的悬空引用」**（§5.49）——
+                      #   `CHECKED` 的四个桶**全部在 `policies` 之下**，
+                      #   而 §5.45 查实 `policies` 无运行时消费方 ⇒ **它不导致请求被拒**
+                      #   ⇒ **它是假红**（但**仍在 `config_drift` 里**，
+                      #   因为「要不要不再为它判红」属于 `#40` ⇒ 要你点头）。
+                      'dead_config': m['bucket'] in DEAD_CONFIG_BUCKETS,
                       'detail': '路由表的 %s 引用了 **%s**，但 models 里没有这个名字'
                                 % (m['bucket'], m['name'])})
+    dead = sum(1 for d in drift if d.get('dead_config'))
+    live = len(drift) - dead
+    detail = ('%d 条模型名引用里有 **%d 条指向不存在的模型**'
+              % (len(referenced), len(missing))) if referenced \
+        else '路由表里没有任何按名字的模型引用'
+    if dead:
+        detail += ('（**其中 %d 条是 `policies` 死配置里的悬空引用**'
+                   ' ⇒ §5.45 实测该块**无运行时消费方** ⇒ **不影响任何运行时行为**'
+                   '；**真红 %d 条**）' % (dead, live))
     return {'verdict': 'DRIFT' if drift else 'OK',
-            'detail': ('%d 条模型名引用里有 **%d 条指向不存在的模型**'
-                       % (len(referenced), len(missing))) if referenced
-                      else '路由表里没有任何按名字的模型引用',
+            'detail': detail,
             'drift': drift, 'referenced': referenced, 'missing': missing,
             'model_ids': model_ids, 'policy_refs': refs,
+            'dead_config_missing': dead, 'live_missing': live,
             'skipped_buckets': sorted(set(refs) - set(CHECKED))}
 
 
@@ -1973,6 +2017,10 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
             'route_name_verdict': route_names.get('verdict'),
             'route_names_referenced': len(route_names.get('referenced') or []),
             'route_names_missing': len(route_names.get('missing') or []),
+            # ⚠⚠ **真红 vs 死配置里的假红**（§5.49）—— 分开报，假红才不淹没真红。
+            'route_names_missing_dead_config': route_names.get(
+                'dead_config_missing'),
+            'route_names_missing_live': route_names.get('live_missing'),
             'requests_state': request_metrics.get('state'),
             'requests_24h': request_metrics.get('window_total'),
             'requests_24h_ok': request_metrics.get('window_success'),
@@ -2086,8 +2134,16 @@ def render(data):
                  + (f"　引用 {s.get('route_names_referenced')} 条，"
                     f"**缺 {s.get('route_names_missing')} 条**"
                     if rn.get('verdict') == 'DRIFT' else ''))
+    # ⚠⚠ **「真红」与「死配置里的假红」必须分开报**（§5.49）——
+    #   假红会淹没真红（推广规则第七十五版）。
+    if rn.get('verdict') == 'DRIFT':
+        lines.append(f"    ⚠⚠ **其中死配置里的悬空引用 {rn.get('dead_config_missing')} 条**"
+                     f"（`policies` 无运行时消费方 ⇒ **不影响任何运行时行为**）"
+                     f" · **真红 {rn.get('live_missing')} 条**")
     for d in (rn.get('drift') or [])[:6]:
-        lines.append(f"    ⚠ {d['kind']}: {d['detail']}")
+        lines.append(f"    ⚠ {d['kind']}: {d['detail']}"
+                     + ('　（**死配置里的悬空引用** ⇒ 不影响运行时）'
+                        if d.get('dead_config') else ''))
     rm = data.get('request_metrics') or {}
     if rm.get('state') == 'READ':
         r_rate = rm.get('rolling_24h_rate')
