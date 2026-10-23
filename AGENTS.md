@@ -131,6 +131,9 @@
 | `~/.claude.json` | 双机 | 是 | MCP 注册清单（**kos / gbrain / cockpit / funes** 四个记忆入口的声明处）；**读数必须按机器取** —— 两台的 `mcpServers.kos.env.KOS_HOME` 指向的索引**一份存在一份不存在** |
 | `~/.kos` | 双机 | 是 | KOS 索引的**包默认 home**（`kos-index.sqlite`）；⚠ **同一个路径在两台机器上是两个世界** —— **mini 73 KB 空壳（连 `documents` 表都没有 ⇒ 0 篇）**，**MBP 213 MB / 13,588 篇** |
 | `config/machine-anchors.json` | 双机 | 是 | **机器锚点表**（§5.40）：跨线的「同一台机器」判定基准 —— `asset_id` ⇄ `fleet_name` ⇄ `hostname` ⇄ **物理身份**（machine-id / IOPlatformUUID）⇄ 端点；**只读、不授予任何动作** |
+| `~/.config/omlxc/omlxcd.sock` | MBP | 否 | omlxcd 的 **Unix socket API**（§5.43 第 6 层读数源：只 `GET` `/api/v1/models`）—— ⚠ **绝不调** `/models/{id}/load`、**绝不调** `routes/plan`（后者可能触发按需加载 ⇒ **有副作用**）⇒ 有合同测试钉住；**只在 MBP 上** |
+| `~/.local/share/uv/tools/omlxc/lib/python3.13/site-packages/omlxc/adapters/omlx_app.py` | MBP | 否 | **版本兼容上界就在这个文件里**（§5.44）：`DEFAULT_MINIMUM_VERSION` / `DEFAULT_MAXIMUM_VERSION` —— ⚠ **改了必须重启 `com.omlxc.daemon` 才生效**；**只在 MBP 上**（mini 没有这个 uv 工具安装） |
+| `~/Workspace/projects/omlxc/src/omlxc/adapters/omlx_app.py` | 双机 | 是 | **同一个文件的源码仓副本**（两台各一份）—— ⚠ **§5.44 只改了 MBP 那份** ⇒ **mini 那份仍是 `(0, 7, 0)`**（运行上无影响：mini 没有 omlxcd） |
 <!-- contract-table:end -->
 
 ## 常用命令
@@ -170,7 +173,7 @@
   - ⚠ **liveness 段只报告、不加退出码**（遵守「不再加门禁」）—— 是否升级成门禁待用户拍板
   - `--fail-on-stale` 读数过期退出码 2 / `--fail-on-unreadable` 存在「被当成 0 的读不到」退出码 3（CI 用）
   - `--fail-on-path-divergence` **状态目录分叉**退出码 5 —— 运行时（`projects/omo/src/omo/resident/cell_state.py` 的 `ROOT=parents[N]`）与采集器读的不是同一个目录；探针**从源码推导**写方路径，不写死
-  - **登记**（可机检）：合同测试 **56 项** · 变异 **36/36 全被抓住** · 退出码 2 / 3 / 5
+  - **登记**（可机检）：合同测试 **57 项** · 变异 **36/36 全被抓住** · 退出码 2 / 3 / 5
 - 知识策展候选集只读探针（**不写文件、不读文件内容**，只看路径与 mtime）：
   - `python3 scripts/curation_candidates_probe.py` —— W1 ①「选取规则」的实测：按 mtime 窗口（7/14/30 天）× 类型限制（docx/pdf/md）算出**每个域**的候选数；**单位域与家庭域默认排除**
   - 域与 data_class 判定**复用** `scripts/memory_layer_probe.py`，域注册表 `L4-DOMAIN-REGISTRY.yaml` 是唯一 SSOT
@@ -273,22 +276,26 @@
   - ⚠ **落点存在性核对**（§5.19）：**「端点活着」≠「它供得上路由表要的模型」**。逐条拿落点的 `backend_model_id`（**后端认的名字**，不是路由层的 `model_id` —— 两个名字空间）去它**自己声明的端点**上对。实测 33 条落点：**当前可服务 19（57.6%）／装了没加载 10／模型压根没有 4**
   - ⚠ **路由名字对账（§5.42，第 4 层）**：`presets` / `fallbacks` / `resident_models` 里**按名字**引用的模型必须在 `models` 里 —— **引用不存在 ⇒ 那一档永远选不中 ⇒ 请求在候选阶段就被拒**。实测 **19 条模型名引用 / 3 条缺失** ⇒ `DRIFT`
   - ⚠⚠ **「档位名」与「模型名」是两个名字空间**：`presets` 的**键**（dev/coding/chat）是**档位名**、`ollama_fallbacks` 属 **ollama 名字空间** ⇒ **只查 `fallbacks_keys`/`fallbacks_values`/`presets_values`/`resident_models`**，查错桶就是**满屏假红**（第一版把 30 条当缺陷，复算后真实只有 3 条）
-  - ⚠ **端到端请求成功率（§5.42，第 5 层）**：只读读 omlxc 请求账（`~/.config/omlxc/state.db`，**`mode=ro`**）算近 24h 成功率 ＋ 拒因分布。实测 **98 / 653 = 15.0%**，拒因 **`no_candidate` × 555** ⇒ **端点可达 / 落点存在 ≠ 请求能成**。⚠ **这是滚动窗口，数字会变** —— 同口径复跑读到 **98/659 = 14.9%**（×561）；**成功数 98 与最后成功时刻都没变，变的是分母** ⇒ **引用这个数必须带测量时刻**（推广规则第六十版）
+  - ⚠ **端到端请求成功率（§5.42，第 5 层）**：只读读 omlxc 请求账（`~/.config/omlxc/state.db`，**`mode=ro`**）算近 24h 成功率 ＋ 拒因分布。实测 **102 / 1092 = 9.3%**（`measured_from 2026-10-23T13:12:59Z`），拒因 **`no_candidate` × 988** ⇒ **端点可达 / 落点存在 ≠ 请求能成**。⚠ **这是滚动窗口，数字会变** —— 同口径复跑读到 **98/659 = 14.9%**（×561）；**成功数 98 与最后成功时刻都没变，变的是分母** ⇒ **引用这个数必须带测量时刻**（推广规则第六十版）
+  - ⚠⚠ **这个「近 24h」其实是「昨天零点起」**（§5.44 实测）：`substr(observed_at,1,10) >= date('now','-1 day')` ⇒ 窗口含**昨天全天** ≈ **37 小时** ⇒ **分母混着故障期**。同一时刻三个数：**102/1092 = 9.3%**（含昨天）· **4/832 = 0.5%**（真滚动 24h）· **3/3 = 100%**（修后 15 分钟窗）⇒ **「修好之后滚动窗口读数会先变差」** ⇒ **必须同时给短窗**（推广规则第六十九版）
   - ⚠ **日期过滤必须按分隔符对齐**：`observed_at` 是 **`T`** 分隔 ⇒ **不能**与空格分隔的 `datetime('now','-1 day')` 直接字符串比（会把全部历史算进来 ⇒ **假读数**）⇒ 用 `substr(observed_at,1,10) >= date('now','-1 day')`
   - ⚠ **读不到 ≠ 0 ≠ 空**：非 `READ` 的账，`window_total` / `window_success` 必须是 **`None`**（未知），**不是 0**（0 会被当成「窗口内零请求」写进台账）
-  - ⚠⚠ **可路由模型数（§5.43，第 6 层）**：`GET ~/.config/omlxc/omlxcd.sock` 的 `/api/v1/models`（**只走 Unix socket + GET**）⇒ 量「路由表声明的模型里**真能选出候选**的有几个」（`available ∧ ready`）。实测 **8 / 28 = 28.6%**，**MBP 本机 22 落点只有 1 个能路由（4.5%）**，mini+y7000p **11 → 8（72.7%）**
-  - ⚠ **「加载着」≠「可路由」**：`mythos-fast` 是 `loaded=True` + `authorized=True` 却 `available=False` ⇒ **声明与实物之间的缝有第二个方向**（实物在、声明说不行）⇒ 单独计数
+  - ⚠⚠ **可路由模型数（§5.43，第 6 层）**：`GET ~/.config/omlxc/omlxcd.sock` 的 `/api/v1/models`（**只走 Unix socket + GET**）⇒ 量「路由表声明的模型里**真能选出候选**的有几个」（`available ∧ ready`）。⚠ **§5.44 订正**：故障期实测 **8 / 28 = 28.6%**，**MBP 本机 22 落点只有 1 个能路由（4.5%）**，mini+y7000p **11 → 8（72.7%）**；**根因修后复测 = 15 / 28 = 53.6%**（`measured_from 2026-10-23T13:12:59Z`），**`mbp-m5-max-128g-omlx-app` 落点 8/8 全可路由**
+  - ⚠ **「加载着」≠「可路由」**：`mythos-fast` 是 `loaded=True` + `authorized=True` 却 `available=False` ⇒ **声明与实物之间的缝有第二个方向**（实物在、声明说不行）⇒ 单独计数（**修后已归零**）
   - ⚠⚠ **探活超时会一票否决整个后端**：omlxcd 的 `_apply` 在探活失败时否决**该后端全部已加载的 placement** ⇒ 单点故障被复制成全后端故障（实测 `mbp-m5-max-128g-omlx-app` 8 个落点全灭）
   - ⚠⚠ **端到端成功率必须分层报**：omlxcd 层 **15%** 与网关层 **100%** **可以同时为真** —— 网关把每个失败都**兜到云端** ⇒ **只看最外层会把「本地推理全废、全走云端」藏起来**
+  - ⚠⚠⚠ **后端版本兼容性（§5.44，第 7 层）**：读 oMLX App 的 `/api/status` 版本 ＋ 适配器里的兼容区间 ⇒ 判「**声明（兼容上界）与实测（应用版本）自相矛盾**」。⚠ **这个组合会把整个后端判死而端到端仍 100% 成功**（云兜底）⇒ **属于「静默零比红更危险」⇒ 必须红** ⇒ **并入既有 `config_drift`**（**退出码 2，未加新退出码**）。⚠ **只读**：一次 `GET /api/status` ＋ 读一个源码文件；**读不全 ⇒ 不可判，不判红**
+  - ⚠ **「能跑的接口」与「被判兼容」是两回事**：实测热态推理 **0.09–0.12 s**、`/api/status` **3 ms**、`/v1/models` **6.6 ms** —— **端点全快、模型完全正常**，仍然可以因为一个**版本号**被判死
+  - ⚠ **需要人记得改的常量就该变成机检**：`DEFAULT_MAXIMUM_VERSION` 在 `~/.local/share/uv/tools/omlxc/lib/python3.13/site-packages/omlxc/adapters/omlx_app.py` 里，**同一个病复发过两次**（2026-08-26、2026-10-22）；源码仓那份在 `~/Workspace/projects/omlxc/src/omlxc/adapters/omlx_app.py`
   - ⚠ **只用 `GET`**：绝不调 `/models/{id}/load`、**绝不调 `routes/plan`**（后者可能触发按需加载 ⇒ **有副作用**）⇒ 有合同测试钉住
-  - ⚠ **不并入 `config_drift`** —— 这是**运行时可用性**不是配置漂移（并进去会把「内存紧张」误报成「配置写错了」）⇒ **只报告、不拦**（§4.9）
+  - ⚠ **第 6 层不并入 `config_drift`** —— 那是**运行时可用性**不是配置漂移（并进去会把「内存紧张」误报成「配置写错了」）⇒ **只报告、不拦**（§4.9）；**第 7 层要并入** —— 那是**声明与实测互相矛盾**
   - ⚠ **「端点没有」≠「没装」**：`/v1/models` 在 LM Studio 上只列**已加载**的 ⇒ 还要读一份**库存清单**（`/api/v1/models` 列**已下载**的）。库存里有 ⇒ **装了没加载**（JIT 能救 ⇒ **缺口，不判红**）；库存里也没有 ⇒ **模型压根没有**（**矛盾，判红**）。没有库存接口的后端（Ollama）⇒ served 清单就是全部
   - ⚠ **库存相似度有门槛**：`embedding` 是 `embeddinggemma-2:latest` 的**子串** —— 不设门槛就会把一个**真没有**的模型误判成「已下载未加载」
   - ⚠ **反向缺口也要报**：端点上有货但路由表**没有落点**（实测 160 条／85 个不同模型名）—— 这**不等于坏**（LM Link 池可能自行分流），但**路由表视角下这些模型不可达**
   - `--mode offline`（默认，**CI 跑这个**：runner 上既没有网关进程也没有 omlxc 路由表）／`--mode fleet` 加测端点／`--peer mbp` 加测对机
   - `--fail-on-config-drift` 退出码 2（**声明与实测自相矛盾**）／`--fail-on-shared-key` 退出码 3（**共用同一把 key**，安全项）／`--fail-on-route-ambiguity` 退出码 4。**落点漂移只报告、不拦**（§4.9「不再加门禁」）
   - **矛盾判红、缺口不判红**：「共用 key」是**安全项**（单独判定），**不是**声明漂移
-  - **登记**（可机检）：合同测试 **135 项** · 变异 **10/10 全被抓住** · 退出码 2 / 3 / 4
+  - **登记**（可机检）：合同测试 **152 项** · 变异 **10/10 全被抓住**（另加版本层 **V01–V10 10/10**） · 退出码 2 / 3 / 4
 - 算力层只读探针（**不写文件、只测已授权资产、不碰未授权**）：
   - `python3 scripts/compute_capability_probe.py` —— §4.4 算力角度的**第一个读数**：**五处**声明处对账（work-agent `config/assets.json` ＋ omostation `nodes.yaml`/`engines.yaml` ＋ local-ops `services.yaml` ＋ omlxc `config.toml` ＋ `ops_config.json` 的 bot 池）＋ **声明健康** ＋ **「能不能用」**
   - ⚠ **登记 ≠ 采集授权**（不变量 ①）：只测「域在 `in_scope_domains` 内 **且** `collection_policy == authorized_read_only`」的资产；其余**明确标「不测」**，一个都不碰。探针**自查**，万一碰了未授权的**退出码 3**（安全门禁）
