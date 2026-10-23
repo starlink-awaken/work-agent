@@ -229,6 +229,25 @@ class ProbeIdentityMustBeInterpreterStable(unittest.TestCase):
         self.assertIn("platform.release()", src)
         self.assertIn("platform.machine()", src)
 
+    def test_machine_identity_must_contain_a_machine_discriminator(self):
+        """⚠⚠⚠ **OS 三字段不够** —— §5.62 实测：mini 与 MBP 上**逐字相同**。
+
+        ⚠⚠⚠ **为什么这条必须存在**（§5.61 留下的洞）：
+        §5.61 修的是「同一台机器在两个解释器上被认成两台」⇒
+        它选的键（`system` + `release` + `machine`）**跨解释器稳定** ✓
+        ⇒ **但它在两台不同机器上也一样** ⇒ 跨机对账按它配对
+        ⇒ **两台不同的机器被认成一台** ⇒ 造出假差异。
+        ⇒ ⇒ **机器身份必须含一个跨机器唯一的区分位** —— 本仓用 `uname().node`。
+        """
+        src = _read(self.PROBE_DIR / 'memory_layer_probe.py')
+        self.assertIn('machine_id', src,
+                      '⚠⚠ 记忆层探针没有机器身份（`machine_id`）')
+        self.assertTrue(
+            re.search(r'from\s+_provenance\s+import[^\n]*machine_node', src)
+            or re.search(r'from\s+_provenance\s+import[^\n]*machine_id', src),
+            '⚠⚠ 记忆层探针的机器身份**没有**来自 `_provenance` '
+            '⇒ 机器区分位（`uname().node`）缺失')
+
     def test_no_probe_reads_py_version_as_identity(self):
         """⚠⚠ **`sys.version` 不许当机器身份**。
 

@@ -56,6 +56,15 @@ import sqlite3
 import subprocess
 import sys
 from datetime import datetime, timezone
+# ⚠⚠⚠ **读数必须自带出处**（§5.62）—— 测量时刻 + 机器身份。
+#   ① `measured_from` 这个键名**只许是时间戳**（本仓一度有 4 处塞的是主机名
+#      ⇒ 而文档机检把同一个键名当**日期**用 ⇒ **同名不同义**）。
+#   ② `machine_id` **必须含机器区分位**（`uname().node`）——
+#      只用 OS 三字段的话，mini 与 MBP 上**逐字相同** ⇒ 跨机配对会把两机认成一机。
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _provenance import provenance  # noqa: E402  —— 读数出处的唯一真源
+from _provenance import machine_id, machine_node  # noqa: E402  —— §5.62 机器身份
+from _provenance import measured_from  # noqa: E402  —— §5.62：键名只许是时间戳
 
 # 四级分级取自本仓 docs/TASK-PROTOCOL.md §4（协议层对 unit-restricted / home-private 拒收）。
 DATA_CLASSES = ('public', 'internal', 'unit-restricted', 'home-private')
@@ -579,6 +588,13 @@ def build_inventory_report(ledger_path, with_sizes=True):
             #     —— 三个都来自 `uname()`，**3.9 与 3.15 完全一致**。
             'platform': '%s-%s-%s' % (platform.system(), platform.release(),
                                       platform.machine()),
+            # ⚠⚠⚠ **§5.62 订正：`platform` 不是机器身份** ——
+            #   实测 mini 与 MBP 上它**逐字相同**（两边都是 `Darwin-27.0.0-arm64`）
+            #   ⇒ 拿它跨机配对 ⇒ **两台不同的机器被认成一台** ⇒ 造出假差异。
+            #   ⇒ ⇒ **机器身份必须含机器区分位**（`uname().node` = hostname：
+            #      实测 mini=`Mac-mini` / MBP=`mbp`，**跨解释器逐字稳定**）。
+            'machine_id': machine_id(),
+            'node': machine_node(),
             'machine': platform.machine(),
             'system': platform.system(),
             'release': platform.release(),
@@ -1223,7 +1239,13 @@ def build_index_fuel_report(mcp_envs=None, environ=None, control_path=None,
         # 台账跨机失真是已知的病，**索引也一样** ——
         # 实测 mini 的 `~/.kos` 73 KB / 0 篇文档，MBP 的同一个路径 213 MB / 13,588 篇
         # ⇒ **同一个路径在两台机器上读出的是两个世界**。
-        'measured_from': socket.gethostname(),
+        # ⚠⚠⚠ **§5.62 订正：这个键名此前装的是 `socket.gethostname()`** ——
+        #   而 `measured_from` 在**文档机检**里是**日期**（`MEASURED_FROM_RE` 要
+        #   `measured_from` 后头跟 `\d{4}-\d{2}-\d{2}`）⇒ **同名不同义**
+        #   ⇒ 谁按时间戳消费，谁就拿到一个主机名。
+        #   ⇒ ⇒ **这里改回本义**（测量时刻）；**「哪台机器」归 `machine_id`**。
+        'measured_from': measured_from(),
+        'machine_id': machine_id(),
         'indexes': readings,
         'indexes_declared': len(indexes),
         'indexes_existing': sum(1 for r in readings if r['exists']),
@@ -1270,7 +1292,8 @@ def print_fuel(report):
     """打印记忆链两端交集读数。"""
     print('记忆链「两端交集」对账（摄入根声明可检索 ⇒ 索引里已索引了多少文档）')
     print('  ⚠ 读数来源机器: %s（**同一路径在另一台机器上可能是另一个世界**）'
-          % report.get('measured_from'))
+          % report.get('machine_id'))
+    print('  ⚠ 测量时刻: %s' % report.get('measured_from'))
     print('  索引声明处（读的不是同一处就等于没读）:')
     for item in report.get('indexes') or []:
         r = item.get('reading') or {}
@@ -1463,6 +1486,8 @@ def main(argv=None):
             mcp_envs=mcp_envs, environ=os.environ,
             control_path=os.path.abspath(os.path.expanduser(control)), home=home)
 
+    # ⚠⚠⚠ **读数必须自带出处**（§5.62）：测量时刻 + 机器身份。
+    payload['provenance'] = provenance()
     if args.json:
         print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True))
     else:
