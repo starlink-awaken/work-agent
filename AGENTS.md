@@ -123,6 +123,7 @@
 | `~/.config/l4-kernel/` | MBP | 否 | Documents 域清单的投影之一（真源在 `@公共/_control/`）；**只在 MBP 上**，mini 没有 |
 | `~/Documents` | 双机 | 是 | 知识库根；`KOS_L4_ROOT` 与 cockpit `L4_DOCUMENTS_ROOT` 默认都指向它 |
 | `/usr/bin/python3` | 双机 | 是 | macOS 系统解释器（3.9.6）；脚本用系统 Python 是为绕开本地网络隐私的代码签名归属 |
+| `/opt/homebrew/bin/python3.13` | 双机 | 是 | Homebrew 的 **3.13** 解释器（mini **3.13.16** / MBP **3.13.17**）—— ⚠ **规划「入口层」在 MBP 上解析到的就是它**（`interpreter_verdict=OK`），而 **mini 上解析到 `/usr/bin/python3`（3.9.6）⇒ `TOO_OLD`** ⇒ **同一个入口两机一活一死**（§5.57 · 推广规则第一百零四版） |
 | `/usr/bin` | 双机 | 是 | cron / launchd 的**搜索路径首段**（`channel_probe` 用它解析裸 `python3`）⇒ ⚠⚠ **它的 `python3` 版本因机器而异**（macOS 3.9.6 · Ubuntu 3.12）⇒ **判定不许依赖它** ⇒ 路径**可注入**（§5.52） |
 | `~/.localbrain-*` | MBP | 否 | `~/.localbrain-bot-expected-offline` 与 `~/.localbrain-last-restore` 的通配写法 |
 | `~/.kems-pilot/` | mini | 是 | kems 蒸馏链的**数据面**（`domains/<域>/instances.yaml` ＋ `evidence/`）；**只在 mini 上存在**（MBP 无此目录），且**无调度**（crontab 35 条里 0 条跑它） |
@@ -270,6 +271,13 @@
   - **登记**（可机检）：合同测试 **125 项** · **变异 6/6 全被抓住**（§5.53 层 B1–B6） · 退出码 2 / 7 / 8 / 9
 - 模型/网关层只读探针（**不写文件、不改配置、输出里只有 key 指纹没有明文**）：
   - `python3 scripts/model_gateway_probe.py` —— §4.1 模型角度的**第一个读数**：双网关清单（进程/端口/launchd/guard）、**key 指纹对账**、路由表（`~/.config/omlxc/config.toml` 的模型/落点/后端 ＋ **多落点模型**）、各推理端点的模型清单、**逐条落点存在性核对**、**端口归属（§5.41）**
+  - ⚠⚠⚠ **模型层读数必须在「有路由表的那台机器」上取**（§5.57）——
+    实测：**mini 不带 `--peer` 时整层 `UNDECIDED`**（`model_availability` / `model_ownership` /
+    `placement_verification` 全是「读不到路由表」）；**MBP 上模型层全有**，
+    但 `keys.verdict=UNDECIDED`（「没测对机 ⇒ 无法判定是否共用」）。
+    ⇒ ⇒ **两机各有一半**：**mini 拿密钥侧**（keychain ＋ 进程 env 指纹）· **MBP 拿路由侧**。
+    ⇒ ⇒ ⚠ **「不可判」有时是「对面才有」，不是「这台机器缺东西」**（推广规则第一百零二版）。
+    ⇒ ⇒ **引用模型层读数必须写清「路由表在哪台」**（§7「默认可执行率」那一行量的是 **MBP 的路由表**）。
   - ⚠ **端口归属＝第三层**（§5.41）：**监听归属 ≠ 服务归属**。`config/ports.json` 的每条声明经 `config/machine-anchors.json` 归到**哪台机器**；`forward_to` 标**跨机转发**（实测 `mini:18080` 是 `ssh -L 18080:127.0.0.1:8000 studio` ⇒ **监听在 mini、服务在 studio**）。⚠ **回环绑定（`127.0.0.1`）不指向任何一台机器 ⇒ 只能判「不可核」，判矛盾就是假红**；机器未锚定（`nas`）⇒ 不可判
   - ⚠ **同一服务多机各一份 = 多份常驻内存**：实测 `omlx` 在 mini/mbp/studio 各一份（约 8.7/10/19 GB ≈ 38 GB）⇒ 「端点层可连率 100%」**不含「内存记在谁头上」**
   - **key 只出指纹**（sha256 前 16 位 ＋ 长度），**绝不输出明文**；判据取**运行进程 env**，**不取 Keychain** —— Keychain 锁着时读不到（实测 MBP 就是这样），只看它会得出「MBP 没有 key」的**错误结论**
@@ -429,6 +437,13 @@
   - **登记**（可机检）：合同测试 **135 项** · 退出码 2 / 3 / 4 / 5 · **变异 70/70 全被抓住**（§5.55 层 **V63–V68 6/6** ＋ §5.56 层 **V69–V75 7/7**）
 - 规划层只读探针（**不写文件、只读蓝图/台账/快照/cron 文本，不执行被检查的脚本**）：
   - `python3 scripts/planning_probe.py --mode all` —— §4.7 规划角度的**第一个读数**：**日历层**（Plan 日历到底是什么 · 今天在哪个窗口 · 台账窗口有没有按 A1 重同步 · 日历表自带的「唯一验收问题」列）＋ **读数层**（三个读数各自**是不是活的**）＋ **入口层**（Panorama Agent Brief 停更的**根因**）
+  - ⚠⚠⚠ **「停更」与「从来没跑起来过」是两句话**（§5.57）——
+    实测：`entry.interpreter_verdict` **mini = `TOO_OLD`**（`/usr/bin/python3` = 3.9.6 ⇒
+    `from datetime import UTC` ⇒ `ImportError`）· **MBP = `OK`**（`/opt/homebrew/bin/python3.13`）；
+    `entry.age_days` **mini = 32.26 天** / **MBP = 0.0 天**
+    ⇒ ⇒ **「入口层停更 31 天」只对 mini 成立**，MBP 上它**今天刚产出过**（推广规则第一百零四版）。
+  - ⚠ **bet 台账两机不是同一份**：`3y-bet-ledger.yaml` **mini 544**（done 534）· **MBP 561**（done 553）
+    ⇒ 任何「台账里 N 条」的引用**必须带机器**（§5.57）。
   - 实测（mini，2026-10-23）：日历层 = **`MARKDOWN_TABLE_IN_BLUEPRINT`**（**不是**可执行的日程源，就是蓝图里一张 markdown 表）· 蓝图自标战略时间 **`DESYNCED`** · 今天在 **Y1Q1** · A1 重同步 **NOT_RESYNCED** —— **台账把日历还没到的 Y1Q2/Y1Q3/Y1Q4（355 条 bet）记成了 done**；台账另有 **6 个窗口**在日历里**没有对应行**
   - ⚠ **三个「读数」里只有一个是活的**（判定 `ONE_LIVE_TWO_STATIC`）：① 台账 = **活的 yaml**（544 条 / done 534）· ② 目标覆盖 = **① 的一份快照**（`objective_coverage.source` 指的就是同一个 yaml；快照口径 **441/438** ⇒ **与实时台账矛盾**）· ③ 七域完成度 = **手写 markdown 里的字面百分比**
   - ⚠ **台账的机读出口是坏的**：`list --json` 用 `json.dumps(rows)` **没有 `default=`**，而 **364 条** bet 的 `done_at` 是 YAML `date`/`datetime` 对象 ⇒ **必崩**；`status` **也没有 `--json`** ⇒ 没有替代出口
@@ -541,6 +556,9 @@
   按下标比对时 `memory_layer` 的假差异占 **113 / 338**。
   ⚠ **别急着说「被上限截断」** —— 实测 `scanned_files=10000` 看着像截断，
   独立复算却是 `8587 + 927 + 486 = 10000` ⇒ **恰好 10000**，是巧合。
+  ⇒ ⚠ **跨机差异分三类**（§5.57）：**① 仓库属性**（换机还是同一判定，实测
+  `plan_coverage` **1014 项零差异** ⇒ 可跨机引用）· **② 机器作用域**（必须标机器）·
+  **③ 互补**（一机有一机无 ⇒ **「不可判」可能是「对面才有」**）。
 - ⚠⚠⚠ **每份测试文件都必须接进 CI**（§5.52）——
   实测曾有 **6 份**（`test_channel_probe` / `test_home_domain_probe` /
   `test_infra_node_type` / `test_node_alerts` / `test_planning_probe` /
