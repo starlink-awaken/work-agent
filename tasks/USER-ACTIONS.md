@@ -655,13 +655,29 @@
   > 2. **自动桥 `scene-outcome-bridge` 硬编码 `verdict: accept` 要不要改** ——
   >    它把机器 closeout 写成 `Outcome.Human.v1`，**这是命名层的错误**，会持续污染台账
   >    （要么换一个事件类型，要么在载荷里显式标 `actor=machine`）。**落 omostation 仓，需窗口。**
+  >    ⚠⚠⚠ **2026-10-24 追到根（§5.56）：这件事比「硬编码 verdict」更大，而且有三条子问题。**
+  >    实测（MBP，只读）：`scene-outcomes.jsonl` **391** 行 ＋ 台账 `Outcome.Human.v1` **170** 行。
+  >    | 子问题 | 实测 | 性质 |
+  >    |---|---|---|
+  >    | ① **镜像行按设计就是「每条署名裁决写一行」** | 台账里带 `feedback_id` 的（=**内核落地**）**0** 条 | **命名层**（复盘 `BET-Y2Q4-SH-5.3` 已写明，follow-up 1 点名 `BET-Y2Q4-SH-5.4`：count rows that carry `feedback_id`） |
+  >    | ② **生产证据面被测试污染** | 面 1 里那 **115** 条 `actor='human'` 记录 **100% 是测试夹具行**（`run-001` / `val-win-*`）；`~/Workspace/tests/test_scene_outcome_episode_bridge.py` **只 hermetic 了台账**、`OUTCOME_LOG` 仍指向生产 ⇒ 污染直落生产 | **测试隔离缺失** |
+  >    | ③ **桥写台账不可靠 ＋ jsonl 无幂等** | 台账只接住 **110**/313 个唯一对（其中 **93** 条发生在台账存在之后）⇒ 桥丢了行；面 1 **391 行只有 313 个唯一对**（**78 行重复**）⇒ 虚增产出 | **写方可靠性** |
+  >    ⇒ **三条子问题各有各的修法**，**不要当成一件事**：
+  >    - **A（读侧，最小）**：把 `check-episode-pipeline.py` 改成「只数带 `feedback_id` 的行」⇒ 不改台账内容，**这是复盘自己点名的做法**；
+  >    - **B（写侧，治本）**：镜像行**换一个事件类型**或载荷标 `actor=machine` ⇒ 这就是上面那个「命名层的错误」的正解；
+  >    - **C（治标）**：让 recorder 的 `OUTCOME_LOG` **可注入**（测试走 tmp）＋ 清理生产文件里那 **115** 条污染行（**不可逆写，先备份**）。
+  >    ⇒ **三条都落 `~/Workspace`（27+ 条 dirty、他人改动）⇒ 需窗口 ＋ 需你点头。**
+  >    ⇒ ⚠ **探针侧已先堵住**：环 I 闭环判据已改用**权威面**（台账 ＋ 严格判据），
+  >    `actor`/`adjudication`/`revision_diff` 降级为**自述** ⇒
+  >    MBP 的 `closure.verdict` 已从 **`ESTABLISHED` 订正为 `NOT_ESTABLISHED`**（§5.56）。
   > 3. **「真实裁决通过判据」要不要升级成门禁** —— 本轮**故意没加**（遵守 §4.9「不再加门禁」），
   >    只报告不拦；要拦需要新的退出码 ⇒ **要你点头**。
   > 4. **#24 第 2 件事的口径订正** —— 从「造 Evidence 机制」改成「**走一次那五个子命令**」，
   >    成本从「造机制」降到「跑一次」。**这一条已经落进 #24，不需要额外决定，只是同步。**
   >
-  > **Agent 可立刻做、零授权**：这条读数已做成**可复跑**（探针 `adjudication` 段 ＋ **新增 `canonical_chain` 段**，
-  > 合同测试 **116 项**、变异 **57/57 全被抓住**）。
+  > **Agent 可立刻做、零授权**：这条读数已做成**可复跑**（探针 `adjudication` 段 ＋ **新增 `canonical_chain` 段**
+  > ＋ **§5.55/§5.56 新增 `adoption_rate_kernel` / `evidence_faces` / `established_on` / `scene_to_ledger`**，
+  > 合同测试 **135 项**、变异 **70/70 全被抓住**）。
   > **在你点头前，Agent 不代你裁决、不改 omostation 仓。**
 
   >
