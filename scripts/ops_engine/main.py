@@ -80,20 +80,24 @@ class LocalBrainOpsEngine:
             try:
                 status_data = self.health_checker.check_node(ip)
                 is_online = bool(status_data.get('ping_ok')) and bool(status_data.get('ssh_port_open'))
-                node.update({'is_online': is_online})
-                was_online = prev_online.get(ip)
-                if was_online is not None and was_online != is_online:
-                    self._node_transition_alert(node, ip, was_online, is_online)
-                if is_online:
-                    online_count += 1
+            except Exception as e:
+                # 检查失败=无法判定连通性，按离线处理
+                print(f"[Error] Failed checking {ip}: {e}", flush=True)
+                is_online = False
+            node.update({'is_online': is_online})
+            was_online = prev_online.get(ip)
+            if was_online is not None and was_online != is_online:
+                self._node_transition_alert(node, ip, was_online, is_online)
+            if is_online:
+                online_count += 1
 
-                # 登记静态档案 + 在线态
+            # 登记静态档案 + 在线态。落库失败只记日志，绝不改判在线状态：
+            # bot-05 的 CHECK 约束事故里，upsert 失败曾把健康节点反复标成离线
+            try:
                 self.db_engine.upsert_node(node)
                 self.db_engine.update_node_status(ip, is_online)
-
             except Exception as e:
-                print(f"[Error] Failed checking {ip}: {e}", flush=True)
-                self.db_engine.update_node_status(ip, False)
+                print(f"[DB] persist failed {ip}: {e}", flush=True)
 
         # 资源水位采集
         metrics_snapshot = self.resource_monitor.collect_all_metrics(all_nodes)

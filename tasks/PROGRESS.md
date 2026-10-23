@@ -1755,3 +1755,25 @@ MBP 归属的行不得声称 mini 上存在｜契约表无重复路径。
 - MBP 自身默认路由仍走 `en11`（单位办公网 `192.168.17.254`）；`en0`（Wi-Fi）网段由
   `192.168.44.114` 变为 `192.168.47.96`。**切换后实验网出网完全绕开单位办公网，
   但 MBP 自身的 K01（双网口合规性）不受本次切换影响，仍需单位确认。**
+
+### 2026-10-23 11:10 · 修复：bot-05「反复掉线」实为 CHECK 约束事故（非硬件）
+
+**定性 `[已验证]`**：昨夜 18 条 node_offline/recovered 告警（~10 分钟一对）全部是软件故障，机器本身稳
+（uptime 18h+ 未重启）。根因：`71c12c8` 把 bot-05 登记为 `type=infra`，但 DB 保留旧
+`CHECK(type IN ('host','vm','bot'))` → `upsert_node` 每周期撞约束抛异常 → 旧异常分支把健康节点标离线
+→ 翻转检测看到 0→1 → 刷 `node_recovered`。晨间告警起点（09:36 local）与服务加载新配置的时点吻合。
+
+**修复 `[已验证]`**
+1. `db/models.py` 新增 `_migrate_nodes_type_infra`：检测旧 CHECK 即重建 `nodes` 表（`nodes_new` 搬运后改名，
+   先 `DROP IF EXISTS nodes_new` 防半途残留）；`ops_schema.sql` 同步加 `infra`（新库直对）。
+2. `main.py` 健康循环拆开「检查失败」与「落库失败」：检查失败=离线；落库失败只记 `[DB] persist failed`，
+   **绝不改判在线状态**。
+
+**验证 `[已验证]`**：新增 `tests/test_infra_node_type.py` 6/6（旧库迁移后 infra 可写且数据/在线态保留、
+幂等、新库直对、落库失败不发 offline 告警不落 False）；`test_ops_engine` 51/51、`test_thermal_guard` 12/12、
+`test_node_alerts` 7/7、`test_studio_maintenance` 28/28、`test_agents_md_contracts` 10/10(1 skip)、
+`test_memory_secret_scan` 19/19、合规测试 OK、`project_check` 绿。服务重启后迁移自动执行：
+bot-05 `type=infra`、CHECK 含 infra、快照 **8/8 在线**；再跑周期 0 告警，`alerts_log` 停在 19 条。
+
+**预存问题（非本轮引入，未修）**：`test_model_gateway_probe` 等探针套件在本机跑有红
+（3.13 下也有 1 失败），因部分合同测试读本机实时状态，与 CI 干净环境不同——归探针会话处理。

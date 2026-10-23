@@ -50,6 +50,7 @@ class OpsDatabase:
                 with open(thermal_path, 'r') as f:
                     conn.executescript(f.read())
             self._migrate_nodes_columns(conn)
+            self._migrate_nodes_type_infra(conn)
             conn.commit()
             print(f"[DB] Initialized database at {self.db_path}")
         except Exception as e:
@@ -73,6 +74,31 @@ class OpsDatabase:
         # 旧数据里 is_active 存的是在线态；迁移后在线态统一由 is_online 承载
         conn.execute('UPDATE nodes SET is_online = is_active WHERE is_active IN (0, 1)')
         conn.execute('UPDATE nodes SET is_active = 1')
+
+    @staticmethod
+    def _migrate_nodes_type_infra(conn: sqlite3.Connection):
+        """旧 CHECK(type IN ('host','vm','bot')) 不认 'infra'。
+
+        bot-05 是 PBS 备份宿主，2026-10-23 被登记为 type=infra 后，upsert_node
+        每周期撞约束失败，健康节点被异常分支反复标成离线（告警刷屏的根因）。
+        SQLite 不能改 CHECK，检测到旧约束时重建表搬运数据。
+        """
+        row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='nodes'").fetchone()
+        if not row or 'infra' in (row['sql'] or ''):
+            return  # 已是新约束
+        old_sql = row['sql']
+        new_sql = old_sql.replace(
+            "type IN ('host', 'vm', 'bot')", "type IN ('host', 'vm', 'bot', 'infra')")
+        conn.executescript(f'''
+            DROP TABLE IF EXISTS nodes_new;
+            CREATE TABLE nodes_new {new_sql[new_sql.index('('):]}
+            ;
+            INSERT INTO nodes_new SELECT * FROM nodes;
+            DROP TABLE nodes;
+            ALTER TABLE nodes_new RENAME TO nodes;
+        ''')
+        print('[DB] Migration: nodes.type CHECK now includes infra')
 
     # ==================== Node Operations ====================
 

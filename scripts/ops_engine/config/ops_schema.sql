@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS nodes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ip TEXT UNIQUE NOT NULL,
     hostname TEXT,
-    type TEXT CHECK(type IN ('host', 'vm', 'bot')),
+    type TEXT CHECK(type IN ('host', 'vm', 'bot', 'infra')),
     name TEXT,
     role TEXT DEFAULT 'idle', -- idle/pending/task_assigned
     os_version TEXT,
