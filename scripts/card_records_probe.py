@@ -400,6 +400,13 @@ RECEIPT_INSERT_HISTORY_RE = re.compile(r'INSERT\s+INTO\s+card_history\b', re.IGN
 RECEIPT_CALL_RE = re.compile(r'_record_history\s*\(')
 RECEIPT_READ_RE = re.compile(r'FROM\s+card_history\b', re.IGNORECASE)
 RECEIPT_SOURCE_ROOTS = ('projects',)
+# ⚠ **回灌器写的 note 是写死的常量**（`omo_cards_migrate.py:96`：
+#   `_record_history(conn, card_id, None, fm.get("status","planned"), "imported from v1")`）
+#   ⇒ **这些行是「导入记录」，不是「裁决回执」** ⇒ 判「有无裁决回执」时**必须排除它们**，
+#   否则回灌 392 张卡之后会读到「392 条回执」⇒ **假绿**（§5.46）。
+# ⚠ 若迁移器改了这个常量 ⇒ 读数会变成「392 条裁决回执」⇒ **所以 note 分布也一并报出来**，
+#   让「标记变了」这件事**看得见**。
+IMPORT_NOTE = 'imported from v1'
 # 只扫**生产代码** —— 测试文件里的 INSERT 不算写方
 RECEIPT_SOURCE_SKIP_DIRS = ('.venv', 'venv', 'node_modules', '__pycache__',
                              'site-packages', '.git', '.mypy_cache',
@@ -448,12 +455,20 @@ def scan_receipt_chain(workspace, ssot=None, audit_can_find_ssot=None):
         'changed_by_written': None,
         'changed_by_column': False,
         'history_rows': None,
+        'history_rows_imported': None,
+        'history_rows_adjudication': None,
+        'history_rows_signed': None,
+        'history_notes': {},
         'error': None,
     }
     roots = [os.path.join(workspace, r) for r in RECEIPT_SOURCE_ROOTS
              if os.path.isdir(os.path.join(workspace, r))]
     if not roots:
         out['error'] = '找不到源码根目录'
+        # ⚠⚠ **源码找不到 ≠ 库读不到**（§5.46）——
+        #   早退会把**库侧读数一起丢掉** ⇒ 明明从库里读到了 1 行回执，
+        #   却报「不可判」⇒ **假阴性**（读数比事实更保守 ⇒ 会淹没真问题）。
+        _merge_ssot_receipt(out, ssot)
         return out
     for root in roots:
         for path in _iter_source_files(root):
@@ -492,8 +507,7 @@ def scan_receipt_chain(workspace, ssot=None, audit_can_find_ssot=None):
                 if dead:
                     out['dead_readers'] += 1
     if ssot is not None:
-        out['history_rows'] = ssot.get('history_rows')
-        out['changed_by_column'] = 'changed_by' in (ssot.get('history_columns') or [])
+        _merge_ssot_receipt(out, ssot)
     # 扫过了、但没有任何一处写 changed_by → False；没扫到源码 → 保持 None
     # （**「读不到」不等于「真的是没有」** —— 这条规则同样适用于代码扫描）
     if out['changed_by_written'] is None and out['scanned_files']:
@@ -501,8 +515,48 @@ def scan_receipt_chain(workspace, ssot=None, audit_can_find_ssot=None):
     return out
 
 
+def _merge_ssot_receipt(out, ssot):
+    """把**库侧**的回执读数并进结果（§5.46）。
+
+    ⚠ **库侧读数与源码扫描是两条独立的路** ——
+      源码找不到时**不该**把库侧读数一起丢掉（那是**假阴性**）。
+    """
+    if ssot is None:
+        return out
+    out['history_rows'] = ssot.get('history_rows')
+    out['history_rows_imported'] = ssot.get('history_rows_imported')
+    out['history_rows_adjudication'] = ssot.get('history_rows_adjudication')
+    out['history_rows_signed'] = ssot.get('history_rows_signed')
+    out['history_notes'] = ssot.get('history_notes')
+    out['changed_by_column'] = 'changed_by' in (ssot.get('history_columns') or [])
+    return out
+
+
+def _open_ro_wal_aware(db_path):
+    """**WAL 感知**的只读连接（§5.46）。
+
+    ⚠ **`immutable=1` 看不见 `-wal` 里尚未 checkpoint 的行** ⇒ 读的是**过期镜像**
+      ⇒ **假读数**。预演脚本 `scripts/rehearse_card_migration.py` 早就把这个坑踩过
+      并写下了规则（`open_ro` / `source_connect`），**本探针却一直没跟上**。
+
+    ⇒ 规则：**先试 WAL 感知的 `mode=ro`**；只有当 `-wal` **确实为空/不存在**时
+      才允许退回 `immutable=1` —— 否则那就是在**读一个过期镜像**，
+      **宁可报错，也不要给出假读数**。
+    """
+    con = sqlite3.connect(f'file:{db_path}?mode=ro', uri=True)
+    try:
+        con.execute('SELECT 1').fetchone()
+    except sqlite3.Error:
+        con.close()
+        wal = Path(str(db_path) + '-wal')
+        if wal.exists() and wal.stat().st_size:
+            raise
+        return sqlite3.connect(f'file:{db_path}?mode=ro&immutable=1', uri=True)
+    return con
+
+
 def read_ssot(db_path):
-    """只读地读 SSOT 库（**不建连接、不写**）。"""
+    """只读地读 SSOT 库（**不写**）。"""
     out = {
         'db_path': db_path,
         'exists': os.path.isfile(db_path),
@@ -512,6 +566,10 @@ def read_ssot(db_path):
         'ids': [],
         'history_rows': None,
         'history_columns': [],
+        'history_notes': {},
+        'history_rows_imported': None,
+        'history_rows_adjudication': None,
+        'history_rows_signed': None,
         'mtime': None,
         'age_days': None,
         'error': None,
@@ -524,8 +582,14 @@ def read_ssot(db_path):
     except OSError:
         pass
     try:
-        # `mode=ro` + `immutable=1`：绝不写库，也不会建 -wal/-shm 旁文件
-        con = sqlite3.connect(f'file:{db_path}?mode=ro&immutable=1', uri=True)
+        # ⚠⚠ **必须 WAL 感知**（§5.46）——
+        #   原来这里**无条件**用 `mode=ro&immutable=1`，而 `immutable=1` **看不见
+        #   `-wal` 里尚未 checkpoint 的行** ⇒ 读的是**过期镜像** ⇒ **假读数**
+        #   （预演脚本 `rehearse_card_migration.py:22-26/79-114` 早就踩过并写下了规则，
+        #    这里却没跟上 ⇒ **同一个坑在两个文件里各埋一次**）。
+        # ⇒ 现在：先试 WAL 感知的 `mode=ro`；**只有 `-wal` 确实为空时**才允许退回
+        #   `immutable`（否则宁可报错，也不要给假读数）。
+        con = _open_ro_wal_aware(db_path)
         try:
             cur = con.cursor()
             tables = [r[0] for r in cur.execute(
@@ -542,8 +606,34 @@ def read_ssot(db_path):
             if 'card_history' in tables:
                 out['history_rows'] = cur.execute(
                     'select count(*) from card_history').fetchone()[0]
-                out['history_columns'] = [r[1] for r in cur.execute(
+                cols = [r[1] for r in cur.execute(
                     'PRAGMA table_info(card_history)')]
+                out['history_columns'] = cols
+                # ⚠⚠ **「回执」必须拆开数（§5.46）** ——
+                #   回灌器写的是 **note='imported from v1'** 的**导入行**
+                #   （`omo_cards_migrate.py:96` 写死的常量）⇒ 它**不是裁决回执**。
+                #   ⇒ 迁移后 `card_history` 有 392 行，若只报「行数 = 392」⇒ **假绿**
+                #   （读起来像「有 392 次裁决回执」，实际是**一次都没有**）。
+                # ⇒ 这里拆成三个数：**总行数 / 导入行 / 真正的裁决回执**，
+                #   并另给一个**署了名的**行数（`changed_by` 非空）——
+                #   **没有署名的回执，证明不了是人裁决的**。
+                notes = {}
+                signed = 0
+                want = [c for c in ('note', 'changed_by') if c in cols]
+                if want:
+                    for row in cur.execute(
+                            'select %s from card_history'
+                            % ','.join(want)):
+                        rec = dict(zip(want, row))
+                        note = rec.get('note')
+                        notes[note] = notes.get(note, 0) + 1
+                        if rec.get('changed_by'):
+                            signed += 1
+                out['history_notes'] = notes
+                out['history_rows_imported'] = notes.get(IMPORT_NOTE, 0)
+                out['history_rows_adjudication'] = (
+                    out['history_rows'] - out['history_rows_imported'])
+                out['history_rows_signed'] = signed
         finally:
             con.close()
     except sqlite3.Error as exc:
@@ -989,6 +1079,12 @@ def collect(cards_dir, db_path, stale_days, workspace=None,
             'migration_review_visible_after': (impact or {}).get(
                 'review_batch_visible_after'),
             'receipt_rows': (receipt or {}).get('history_rows'),
+            # ⚠⚠ **「回执」不是一个数，是三个（§5.46）** ——
+            #   回灌写的 `imported from v1` 行**不是裁决回执** ⇒ 只报总行数会**假绿**。
+            'receipt_rows_imported': (receipt or {}).get('history_rows_imported'),
+            'receipt_rows_adjudication':
+                (receipt or {}).get('history_rows_adjudication'),
+            'receipt_rows_signed': (receipt or {}).get('history_rows_signed'),
             'receipt_writers': len((receipt or {}).get('writers') or []),
             'receipt_writers_without_receipt':
                 (receipt or {}).get('writers_without_receipt'),
@@ -1138,8 +1234,18 @@ def render(data):
     rc = data.get('receipt_chain') or {}
     if rc:
         lines.append('  回执链（周回顾裁决的「可机读回执」，四处都要通）:')
-        lines.append(f"    回执表 `card_history` 行数 = {rc.get('history_rows')}"
+        lines.append(f"    回执表 `card_history` 总行数 = {rc.get('history_rows')}"
                      f"  列 = {rc.get('changed_by_column') and '含 changed_by' or '无 changed_by'}")
+        # ⚠⚠ **拆开报（§5.46）** —— 只报总行数会让「回灌产生的导入行」冒充「裁决回执」⇒ 假绿。
+        lines.append(f"      其中 **导入行 `imported from v1` = {rc.get('history_rows_imported')}**"
+                     f"（**不是裁决回执**）"
+                     f" · **真正的裁决回执 = {rc.get('history_rows_adjudication')}**"
+                     f" · **署了名的（`changed_by` 非空）= {rc.get('history_rows_signed')}**")
+        notes = rc.get('history_notes') or {}
+        if notes:
+            lines.append('      note 分布: '
+                         + ' · '.join(f'`{k}`×{v}' for k, v in
+                                     sorted(notes.items(), key=lambda kv: -kv[1])[:6]))
         lines.append(f"    写方 {len(rc.get('writers') or [])} 处 → "
                      f"**{rc.get('writers_without_receipt')} 处绕过回执**"
                      f"（直接 INSERT INTO cards，不写 card_history）")

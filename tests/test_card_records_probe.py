@@ -36,6 +36,14 @@ def load_module():
 
 PROBE = load_module()
 
+# ⚠⚠ **这是「外部事实」的字面量，不是探针自己的常量** ——
+#   来源：回灌器 `omo_cards_migrate.py:96` 写死的
+#   `_record_history(conn, card_id, None, fm.get("status","planned"), "imported from v1")`。
+#   ⇒ 夹具**必须钉这个字面量**，不能钉 `PROBE.IMPORT_NOTE`
+#   ⇒ 否则探针的常量一改，夹具跟着改，测试仍全绿 ⇒ **等价变异**
+#   ⇒ **打不中** ⇒ 推广规则第七十一版：「先分清是变异无效，还是那段代码没人测」。
+IMPORT_NOTE_LITERAL = 'imported from v1'
+
 CARD = """---
 id: {cid}
 type: {ctype}
@@ -250,6 +258,199 @@ class ReceiptChainTests(Fixture):
         self.assertEqual(r['summary']['receipt_writers'], 1)
         self.assertEqual(r['summary']['receipt_writers_without_receipt'], 1)
         self.assertTrue(r['summary']['receipt_chain_broken'])
+
+
+class ReceiptSplitTests(Fixture):
+    """**「回执」不是一个数，是三个**（§5.46）。
+
+    ⚠⚠ **为什么必须拆**：回灌器（`omo_cards_migrate.py:96`）写的是
+      **note = `'imported from v1'`** 的**导入行** —— 那是**一次性的迁移痕迹**，
+      **不是「一次裁决产生了一条回执」**。
+      ⇒ 回灌 392 张卡之后，`card_history` 有 392 行；
+        若探针只报「行数 = 392」⇒ 读起来像「**有 392 次裁决回执**」
+        ⇒ 而实际是**一次都没有** ⇒ **假绿**。
+
+    ⇒ 这里拆成三个数：**总行数 / 导入行 / 真正的裁决回执**，
+      并另给**署了名的**（`changed_by` 非空）——
+      **没有署名的回执，证明不了是人裁决的**。
+
+    ⚠⚠⚠ **夹具一律用 `IMPORT_NOTE_LITERAL`（字面量），不许用 `PROBE.IMPORT_NOTE`** ——
+      ⚠ **变异 V27 首轮打不中就是这个**：探针的常量一改，**夹具跟着改**
+      ⇒ 测试仍全绿 ⇒ **等价变异**（推广规则第七十一版：
+      「打不中」有两种含义，**必须先分清是「变异无效」还是「那段代码没人测」**）。
+      ⇒ 探针里的常量**编码的是一个外部事实**（回灌器写死的那个字面量）
+      ⇒ 夹具必须钉**那个事实**，不是钉探针自己的常量。
+    """
+
+    def test_probe_constant_matches_the_external_literal(self):
+        """⚠⚠ **探针的常量必须等于回灌器写死的那个字面量** ——
+        它编码的是**外部事实**，改了它探针就认不出导入行了 ⇒ **假绿回来**。"""
+        self.assertEqual(PROBE.IMPORT_NOTE, IMPORT_NOTE_LITERAL)
+
+    def make_db_with_history(self, history_rows):
+        """造一个带 `card_history` 的库（`history_rows` = (note, changed_by) 列表）。"""
+        con = sqlite3.connect(str(self.db))
+        try:
+            con.execute('CREATE TABLE cards (id TEXT PRIMARY KEY, type TEXT, '
+                        'status TEXT, title TEXT, domain TEXT, priority TEXT, '
+                        'created_at TEXT, updated_at TEXT)')
+            con.execute('CREATE TABLE card_history (id INTEGER PRIMARY KEY, '
+                        'card_id TEXT, old_status TEXT, new_status TEXT, '
+                        'changed_at TEXT, changed_by TEXT, note TEXT)')
+            for note, changed_by in history_rows:
+                con.execute('INSERT INTO card_history '
+                            '(card_id, changed_at, changed_by, note) '
+                            'VALUES (?,?,?,?)',
+                            ('C1', '2026-10-23T00:00:00+00:00', changed_by, note))
+            con.commit()
+        finally:
+            con.close()
+
+    def test_imported_rows_are_not_adjudication_receipts(self):
+        """⚠⚠ **导入行不许冒充裁决回执** —— 这是本波修的那条假绿。"""
+        self.make_db_with_history([
+            (IMPORT_NOTE_LITERAL, 'cli'),
+            (IMPORT_NOTE_LITERAL, 'cli'),
+            (IMPORT_NOTE_LITERAL, 'cli'),
+            ('周回顾裁决', 'xiamingxing'),
+            ('周回顾裁决', 'xiamingxing'),
+        ])
+        ssot = PROBE.read_ssot(str(self.db))
+        self.assertEqual(ssot['history_rows'], 5)
+        self.assertEqual(ssot['history_rows_imported'], 3)
+        self.assertEqual(ssot['history_rows_adjudication'], 2)
+
+    def test_signed_rows_are_counted_separately(self):
+        """⚠ **没有署名的回执证明不了是人裁决的** ⇒ 必须单独报。"""
+        self.make_db_with_history([
+            (IMPORT_NOTE_LITERAL, 'cli'),
+            ('裁决', ''),          # 有回执，没署名
+            ('裁决', 'xiamingxing'),  # 有回执，有署名
+        ])
+        ssot = PROBE.read_ssot(str(self.db))
+        self.assertEqual(ssot['history_rows_adjudication'], 2)
+        self.assertEqual(ssot['history_rows_signed'], 2)  # 导入行也算署了名（cli）
+        self.assertEqual(ssot['history_notes'].get('裁决'), 2)
+
+    def test_note_distribution_is_reported(self):
+        """⚠ **note 分布要一并报出来** —— 迁移器改了这个常量时，读数会突变。"""
+        self.make_db_with_history([
+            (IMPORT_NOTE_LITERAL, 'cli'),
+            ('别的标记', 'cli'),
+            ('别的标记', 'cli'),
+        ])
+        ssot = PROBE.read_ssot(str(self.db))
+        self.assertEqual(ssot['history_notes'].get(IMPORT_NOTE_LITERAL), 1)
+        self.assertEqual(ssot['history_notes'].get('别的标记'), 2)
+
+    def test_empty_history_is_zero_not_missing(self):
+        """⚠ **表在但 0 行 ⇒ 就是 0**（真读数），与「读不到」区分开。"""
+        self.make_db_with_history([])
+        ssot = PROBE.read_ssot(str(self.db))
+        self.assertEqual(ssot['history_rows'], 0)
+        self.assertEqual(ssot['history_rows_imported'], 0)
+        self.assertEqual(ssot['history_rows_adjudication'], 0)
+        self.assertEqual(ssot['history_rows_signed'], 0)
+
+    def test_missing_table_is_not_zero(self):
+        """⚠⚠ **表都没有 ⇒ 不可判**，不是「0 条回执」。
+
+        「读不到 ≠ 0 ≠ 空」—— 少了这一条，
+        就会把「表还没建」读成「一次裁决都没有」⇒ **假绿**。
+        """
+        con = sqlite3.connect(str(self.db))
+        try:
+            con.execute('CREATE TABLE cards (id TEXT PRIMARY KEY)')
+            con.commit()
+        finally:
+            con.close()
+        ssot = PROBE.read_ssot(str(self.db))
+        self.assertIsNone(ssot['history_rows'])
+        self.assertIsNone(ssot['history_rows_imported'])
+        self.assertIsNone(ssot['history_rows_adjudication'])
+        self.assertIsNone(ssot['history_rows_signed'])
+
+    def test_missing_db_is_not_zero(self):
+        ssot = PROBE.read_ssot(str(self.base / 'nope.db'))
+        self.assertIsNone(ssot['history_rows_imported'])
+        self.assertIsNone(ssot['history_rows_adjudication'])
+
+    def test_collect_surfaces_the_split(self):
+        """⚠ **汇总层也要带上这三个数** —— 否则读数到不了人眼前。"""
+        self.make_db_with_history([(IMPORT_NOTE_LITERAL, 'cli')])
+        r = PROBE.collect(str(self.cards), str(self.db), 30,
+                          workspace=str(self.base / 'none'))
+        self.assertEqual(r['summary']['receipt_rows'], 1)
+        self.assertEqual(r['summary']['receipt_rows_imported'], 1)
+        self.assertEqual(r['summary']['receipt_rows_adjudication'], 0)
+        self.assertEqual(r['summary']['receipt_rows_signed'], 1)
+
+    def test_render_shows_the_split(self):
+        """⚠⚠ **渲染必须把「导入行」和「裁决回执」分开写** ——
+        只写「总行数 = 392」⇒ 读者必然理解成「392 次裁决」。"""
+        self.make_db_with_history([(IMPORT_NOTE_LITERAL, 'cli'),
+                                   ('裁决', 'xiamingxing')])
+        r = PROBE.collect(str(self.cards), str(self.db), 30,
+                          workspace=str(self.base / 'none'))
+        text = PROBE.render(r)
+        self.assertIn('导入行', text)
+        self.assertIn('裁决回执', text)
+        self.assertIn('署了名的', text)
+
+    def test_source_not_found_does_not_lose_the_db_numbers(self):
+        """⚠⚠ **源码找不到 ≠ 库读不到** —— 早退不许把库侧读数一起丢掉。
+
+        ⚠ 丢掉就是**假阴性**：明明读到了 1 行，却报「不可判」
+        ⇒ 读数比事实更保守 ⇒ **会淹没真问题**（第七十五版）。
+        """
+        self.make_db_with_history([(IMPORT_NOTE_LITERAL, 'cli')])
+        # workspace 指向一个**没有 projects/** 的目录 ⇒ 源码扫描找不到根
+        r = PROBE.scan_receipt_chain(str(self.base / 'none'),
+                                     PROBE.read_ssot(str(self.db)))
+        self.assertEqual(r['error'], '找不到源码根目录')
+        self.assertEqual(r['history_rows'], 1)
+        self.assertEqual(r['history_rows_imported'], 1)
+        self.assertEqual(r['history_rows_adjudication'], 0)
+
+
+class WalAwarenessTests(Fixture):
+    """**只读连接必须 WAL 感知**（§5.46）。
+
+    ⚠⚠ `immutable=1` **看不见 `-wal` 里尚未 checkpoint 的行** ⇒ 读的是**过期镜像**
+      ⇒ **假读数**。预演脚本 `scripts/rehearse_card_migration.py` 早就踩过这个坑
+      并把规则写进了代码注释 ⇒ **同一个坑在探针里又埋了一次**。
+    """
+
+    def test_rows_in_a_non_empty_wal_are_visible(self):
+        con = sqlite3.connect(str(self.db))
+        try:
+            con.execute('PRAGMA journal_mode=WAL')
+            con.execute('PRAGMA wal_autocheckpoint=0')
+            con.execute('CREATE TABLE cards (id TEXT PRIMARY KEY, type TEXT, '
+                        'status TEXT, title TEXT, domain TEXT, priority TEXT, '
+                        'created_at TEXT, updated_at TEXT)')
+            con.execute('INSERT INTO cards (id) VALUES (?)', ('W1',))
+            con.commit()
+            wal = Path(str(self.db) + '-wal')
+            self.assertTrue(wal.exists() and wal.stat().st_size,
+                            '这个用例需要非空 -wal 才算数')
+            ssot = PROBE.read_ssot(str(self.db))
+        finally:
+            con.close()
+        self.assertEqual(ssot['rows'], 1)
+
+    def test_probe_does_not_create_sidecar_files(self):
+        """⚠ **只读 ⇒ 不许在库里留下 `-wal`/`-shm`**（探针不许写）。"""
+        con = sqlite3.connect(str(self.db))
+        try:
+            con.execute('CREATE TABLE cards (id TEXT PRIMARY KEY)')
+            con.commit()
+        finally:
+            con.close()
+        before = sorted(p.name for p in self.base.iterdir())
+        PROBE.read_ssot(str(self.db))
+        after = sorted(p.name for p in self.base.iterdir())
+        self.assertEqual(before, after)
 
 
 class AdjudicationFuelTests(Fixture):
