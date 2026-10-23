@@ -122,6 +122,21 @@ base_url = "http://100.64.110.118:1234"
 """
 
 
+# ⚠⚠⚠ **§5.52：PyYAML 是这几层的硬依赖**（`scripts/compute_capability_probe.py` /
+# `scripts/goal_vision_probe.py` 都 `import yaml`）⇒ 缺 PyYAML 的机器上
+# **整层不可用**。
+# ⇒ 按本仓 doctrine：**缺口不判红、读不到 ≠ 0** ⇒ **显式 skip 并写明理由**，
+#   而不是让这些断言变成红（那是「环境问题冒充代码问题」），
+#   **也不是**静默地「0 条也算通过」。
+try:
+    import yaml  # noqa: F401
+    HAVE_YAML = True
+except ImportError:  # pragma: no cover - 取决于机器装没装
+    HAVE_YAML = False
+
+requires_yaml = unittest.skipUnless(
+    HAVE_YAML, '缺 PyYAML ⇒ 这一层**不可用**（**不可用 ≠ 通过**）')
+
 class Fixture(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -262,6 +277,7 @@ class TestAuthorisationGuard(Fixture):
 # ── 读不到 ≠ 0 ─────────────────────────────────────────────────────
 
 class TestUnreadableIsNotZero(Fixture):
+    @requires_yaml
     def test_missing_registry_reports_none_count(self):
         data = self.audit(omostation_dir=str(self.missing),
                           local_ops_dir=str(self.missing),
@@ -284,6 +300,7 @@ class TestUnreadableIsNotZero(Fixture):
         self.assertEqual(data['registries']['work-agent_assets']['state'],
                          'READ_ERROR')
 
+    @requires_yaml
     def test_broken_yaml_is_read_error(self):
         (self.omo / 'nodes.yaml').write_text('a: [unclosed', encoding='utf-8')
         data = self.audit()
@@ -351,6 +368,7 @@ class TestIdentityAndCoverage(Fixture):
         self.assertIn('bot-01', fams)
         self.assertIn('intel-mini-01', fams['bot-01'])
 
+    @requires_yaml
     def test_verbatim_shared_is_reported(self):
         data = self.audit()
         self.assertIn('y7000p', data['identity']['verbatim_shared'])
@@ -409,17 +427,20 @@ class TestIdentityAndCoverage(Fixture):
 # ── 声明处解析 ─────────────────────────────────────────────────────
 
 class TestRegistryParsing(Fixture):
+    @requires_yaml
     def test_multi_document_yaml_is_parsed(self):
         rec = PROBE.load_yaml_registry(str(self.omo / 'nodes.yaml'), 'nodes')
         self.assertEqual(rec['state'], 'READ')
         self.assertEqual(rec['count'], 3)
         self.assertEqual(rec['documents'], 2)
 
+    @requires_yaml
     def test_engines_node_ref_is_used_as_name(self):
         rec = PROBE.load_yaml_registry(str(self.omo / 'engines.yaml'), 'engines')
         self.assertEqual({e['node_ref'] for e in rec['items']},
                          {'local-mac', 'macmini'})
 
+    @requires_yaml
     def test_local_ops_nodes_are_read(self):
         rec = PROBE.load_local_ops_services(str(self.lops / 'services.yaml'))
         self.assertEqual(rec['state'], 'READ')

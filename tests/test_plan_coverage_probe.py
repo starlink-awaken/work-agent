@@ -1728,14 +1728,22 @@ class ConvergenceTests(Fixture):
         plan = repo / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md'
 
         # ⚠ 副本里 AGENTS.md 声明的**测试项数**必然与实际对不上
-        #   （这一波正在加测试）⇒ 只把**本探针**的声明同步到实际值，
+        #   （这一波正在加测试）⇒ 只把声明同步到实际值，
         #   免得无关的漂移污染「收敛漂移能不能进得了门禁」这个断言。
+        # ⚠⚠⚠ **§5.52：原来只补 `plan_coverage_probe` 一个块** ⇒
+        #   **别的探针一加测试，这条断言就被无关漂移顶掉**
+        #   （实测：`model_gateway_probe` 从 207 变 212 ⇒ 这条测试直接红了）
+        #   ⇒ ⇒ 改成**通用补法**：**每个登记块都按它自己的测试文件实际计数补**。
         agents = repo / 'AGENTS.md'
         atext = agents.read_text(encoding='utf-8')
-        actual = PROBE.count_tests(
-            repo / 'tests' / 'test_plan_coverage_probe.py')
-        for blk in PROBE.parse_bullet_blocks(atext):
-            if PROBE.block_probe(blk) != 'plan_coverage_probe':
+        blocks = PROBE.parse_bullet_blocks(atext)
+        ranges = PROBE.block_line_numbers(atext)
+        for blk, (lo, hi) in zip(blocks, ranges):
+            probe = PROBE.block_probe(blk)
+            if not probe:
+                continue
+            actual = PROBE.count_tests(repo / 'tests' / ('test_%s.py' % probe))
+            if actual is None:
                 continue
             patched = re.sub(
                 r'(合同测试\s*\**\s*)(\d+)(\s*\**\s*项)',

@@ -2392,3 +2392,75 @@ self.assertFalse(d['pipeline_status_stale'])   # 阈值 DEFAULT_STALE_DAYS = 14
 ### 四、本批次未做（不声称完成）
 
 未改任何探针行为；**未新增门禁、未新增退出码、未新增台账/ADR/bet**。
+
+## 2026-10-23 夜 · §5.52 「套件全绿」这句话，此前**只对 mini 成立**
+
+### 一、现象
+
+§5.50 合入后按惯例**两台机器各跑一遍**全量套件：
+
+```
+mini（M3）: Ran 1414 tests … OK (skipped=7)
+MBP       : Ran 1415 tests … FAILED (failures=11, errors=11, skipped=16)
+```
+
+⇒ **同一次提交（`fd77b30`）、同一份代码** ⇒ 差异只可能来自**机器**。
+
+### 二、先证明这条红**不是我造成的**（回退对照）
+
+MBP 上把工作区回退到 `1ad18ad`（§5.49）再跑：
+
+```
+MBP @ 1ad18ad: Ran 1405 tests … FAILED (failures=12, errors=11, skipped=16)
+```
+
+⇒ **23 条红是既有的**，§5.50 之后变成 22 条 ⇒ **本波净减 1**。
+
+### 三、拆开：23 条红其实是 **4 个病因**
+
+| # | 病因 | 表现 | 性质 |
+|---|---|---|---|
+| A | MBP 系统 `python3` = **3.9.6**（无 `tomllib`） | 探针**路由表整层读不到**且**不红** | 探针的缝 |
+| B | MBP 的 `python3.12` **无 PyYAML** | 三个探针的 YAML 层整层不可用 | 环境缺口 |
+| C | MBP **真的在跑 omlxcd** | 「没给对机 ⇒ 不可判」的断言在真机上不成立 | 测试的缝 |
+| D | MBP **无 `pytest`** | 场景卡 17 条断言**在 `unittest discover` 下从来没跑过** | 静默的零覆盖 |
+
+⚠ **D 最危险**：`import pytest` 成功时，`unittest discover` **收集不到** pytest 风格的模块级
+`test_*` 函数 ⇒ 那 17 条**一次都没跑过**，而套件照样显示 `OK`。
+
+### 四、根因不是「少装了个包」，是**依赖声明没有声明处**
+
+依赖以前只写在 `.github/workflows/project-check.yml` 里 ⇒ **本机没有任何声明** ⇒
+「每台机器自己猜装什么」⇒ mini 装了、MBP 没装 ⇒ 读数分叉。
+⚠ 顺带查出 **6 份合同测试从来没出现在 CI 里**（`test_channel_probe` /
+`test_home_domain_probe` / `test_infra_node_type` / `test_node_alerts` /
+`test_planning_probe` / `test_thermal_guard`）⇒「有合同测试」但**从不起作用**。
+
+### 五、本波做了什么（零批准、零运行时改动）
+
+1. 探针加 `pick_local_python()`：**本机也选带 `tomllib` 的解释器**（候选可注入）⇒ 治 A
+2. 两条「没给对机 ⇒ 不可判」的断言**显式注入 socket 路径** ⇒ 治 C
+3. `tests/test_scene_card_document.py` 改 `unittest.TestCase` ⇒ 17 条**两种 runner 都真跑**；**pytest 依赖清零** ⇒ 治 D
+4. 缺 PyYAML ⇒ **显式 skip 并写明理由**（场景卡 17 条 ＋ 三个探针 18 条，**实测判定**不靠猜）⇒ 治 B
+5. 新增 `requirements-dev.txt`（**依赖声明唯一一处**）＋ CI 改成从它装 ⇒ CI 全 unittest、一个依赖
+6. **6 份漏接的合同测试接进 CI** ＋ 新增 `tests/test_ci_contract.py`
+7. 新增 `tests/test_portability_contract.py`（钉「换台机器是同一个判定」）
+8. `test_plan_coverage_probe` 的「声明数补洞」从**只补一个块**改成**通用补法**
+
+### 六、读数
+
+| 项 | 值 |
+|---|---|
+| mini 全量 | **1442 项 OK**（skipped=7） |
+| 变异 | **V55–V61 7/7 全被抓住** |
+| `plan_coverage --fail-on-plan-drift` | exit 0 |
+
+⇒ ⇒ **推广规则第九十一版**：**「套件全绿」是机器相关的结论，不是仓库属性** ——
+必须写清「在哪台机器、哪个解释器、装了什么依赖下全绿」。
+⇒ **推广规则第九十二版**：**「有测试」≠「测试在起作用」** ——
+「接进 CI」与「被 runner 收集到」是两件事。
+
+### 七、本批次未做（不声称完成）
+
+未改任何探针的判定逻辑；**未新增门禁、未新增退出码、未新增台账/ADR/bet**。
+⚠ MBP 上「装 PyYAML」属**动软件** ⇒ 已列入 `tasks/USER-ACTIONS.md` **#41**，等批准。

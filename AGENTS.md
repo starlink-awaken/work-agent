@@ -351,7 +351,14 @@
   - `--mode offline`（默认，**CI 跑这个**：runner 上既没有网关进程也没有 omlxc 路由表）／`--mode fleet` 加测端点／`--peer mbp` 加测对机
   - `--fail-on-config-drift` 退出码 2（**声明与实测自相矛盾**）／`--fail-on-shared-key` 退出码 3（**共用同一把 key**，安全项）／`--fail-on-route-ambiguity` 退出码 4。**落点漂移只报告、不拦**（§4.9「不再加门禁」）
   - **矛盾判红、缺口不判红**：「共用 key」是**安全项**（单独判定），**不是**声明漂移
-  - **登记**（可机检）：合同测试 **207 项** · 变异 **10/10 全被抓住**（另加版本层 **V01–V10 10/10** ＋ 探活层 **V11–V18 8/8** ＋ §5.46 层 **V19–V26 8/8** ＋ §5.48 层 **V32–V39 8/8** ＋ §5.49 层 **V40–V45 6/6** ＋ §5.50 层 **V46–V54 9/9**） · 退出码 2 / 3 / 4
+  - **登记**（可机检）：合同测试 **212 项** · 变异 **10/10 全被抓住**（另加版本层 **V01–V10 10/10** ＋ 探活层 **V11–V18 8/8** ＋ §5.46 层 **V19–V26 8/8** ＋ §5.48 层 **V32–V39 8/8** ＋ §5.49 层 **V40–V45 6/6** ＋ §5.50 层 **V46–V54 9/9** ＋ §5.52 层 **V55–V61 7/7**） · 退出码 2 / 3 / 4
+  - ⚠⚠⚠⚠⚠ **「本机」也必须选一个带 `tomllib` 的解释器**（§5.52）——
+    对机早就有 `pick_remote_python`，**本机却没有** ⇒ **尺子不对称**：
+    MBP 的**系统 `python3` 是 3.9**（无 `tomllib`）⇒ 用它跑探针 ⇒
+    **路由表整段读不到**（`NO_TOMLLIB`）⇒ 而**探针自己不会红** ⇒ **静默降级**
+    ⇒ 「读不到」被当成了「没有」⇒ **又一处「声明与执行之间的缝隙」**。
+    ⇒ ⇒ **本机与对机用同一把尺子**（`pick_local_python` / `pick_remote_python`），
+    **候选路径可注入** ⇒ 单测不依赖「这台机器装了哪些 python」。
   - ⚠⚠ **`policies` 整块在 omlxc 里没有运行时消费方**（§5.45 实测，omlc 全仓 grep）——
     `presets` / `fallbacks` / `ollama_fallbacks` / `resident_models` / `sampling_defaults` / `legacy_extensions`
     **只出现在 schema、migration、测试、文档里**；生产代码里**只有 `daemon/composition.py:1459` 读 `policies.idle_ttl_seconds`**。
@@ -432,6 +439,25 @@
   `pull_request` 事件会正常触发并出 run；旧的 PR 直接 close。
   ⚠ 别把「PR 的 `head.sha` 还停在旧 commit」当成推送失败 —— 用 `git ls-remote` 核对远端分支真实指向。
 - **解释器版本**：CI 的 `Project checks` 用 Python 3.13 跑 `tests/test_studio_native_benchmark.py`；该套件依赖 `asyncio.timeout`（3.11+），在 macOS 默认的 `/usr/bin/python3`（3.9.6）下会**整体跳过并给出原因**，不产生失败结论。其余套件 3.9 可跑；要覆盖该套件请用 `python3.13 -B -m unittest discover -s tests -p test_studio_native_benchmark.py`。`ops/studio/` 的脚本在 3.9 与 3.11+ 均可运行。
+- ⚠⚠⚠⚠ **依赖声明只有一处：`requirements-dev.txt`**（§5.52）。
+  以前依赖只写在 `.github/workflows/project-check.yml` 里 ⇒ **本机没有任何声明**
+  ⇒ 「每台机器自己猜装什么」⇒ **同一次提交在两台机器上读数不同**
+  （实测：MBP 上 25 条红，mini 上全绿）⇒ ⇒ **「套件全绿」这句话只对 mini 成立**。
+  ⇒ **装法**：`python3 -m pip install --user -r requirements-dev.txt`（CI 装同一份）。
+  ⇒ ⚠ **`tomllib` 不是依赖，是「解释器下限」**（3.11+ 标准库）⇒
+  **探针自己选带 tomllib 的解释器**，不靠这台机器装了什么。
+- ⚠⚠⚠⚠ **测试套件必须「换台机器也是同一个判定」**（§5.52）——
+  ⚠ **断言不许依赖「这台机器恰好在跑什么」**（例：「没给对机 ⇒ 不可判」
+    必须**显式注入** socket 路径，否则 mini 绿、**MBP 红**）。
+  ⚠ **缺依赖 ⇒ 显式 skip 并写明理由**，不是 error、更不是静默 0 条
+    （`scripts/memory_secret_scan.py` 早有先例：它自己写明了
+    「换台机器（CI、/usr/bin/python3、别人的账号）import yaml 就失败」）。
+  ⚠ 这两条由 `tests/test_portability_contract.py` 机检钉住。
+- ⚠⚠⚠ **每份测试文件都必须接进 CI**（§5.52）——
+  实测曾有 **6 份**（`test_channel_probe` / `test_home_domain_probe` /
+  `test_infra_node_type` / `test_node_alerts` / `test_planning_probe` /
+  `test_thermal_guard`）**从来没出现在 CI 里** ⇒ 「有合同测试」但**从不起作用**。
+  ⇒ 由 `tests/test_ci_contract.py` 机检钉住（含「不许在 workflow 里内联钉版本」）。
 
 - 改 shell 脚本先过语法检查：`bash -n scripts/<name>.sh`（本机未装 shellcheck，装了可加 `shellcheck scripts/*.sh`）
 - 端到端闭环看 `scripts/daily_jobs.sh` 末行 `DONE`，逐任务结果在 `~/Results/localbrain/<date>/*.json`（**MBP 原址**，mini 无此目录）

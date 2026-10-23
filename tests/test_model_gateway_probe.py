@@ -2166,8 +2166,14 @@ class TestModelAvailability(unittest.TestCase):
         self.assertEqual(out['unauthorized'], 1)
 
     def test_offline_is_undecided(self):
-        """没测对机 ⇒ **不可判**，不许报 0。"""
-        out = PROBE.read_model_availability(None)
+        """没测对机 ⇒ **不可判**，不许报 0。
+
+        ⚠⚠⚠ **§5.52：这条断言原来依赖「这台机器没在跑 omlxcd」** ——
+        MBP **真的在跑** ⇒ 读得到 socket ⇒ 状态是 `READ` ⇒ **同一条测试在两台机器上
+        一个绿一个红** ⇒ **测的是环境，不是行为**。
+        ⇒ ⇒ **显式指向一个不存在的 socket 路径** ⇒ 测的才是「没给对机 ⇒ 不可判」。
+        """
+        out = PROBE.read_model_availability(None, sock_rel='/nonexistent/omlxcd.sock')
         self.assertEqual(out['state'], 'UNDECIDED')
         self.assertIsNone(out['routable'])
 
@@ -2558,7 +2564,11 @@ class TestBackendDiagnostics(unittest.TestCase):
         self.assertIsNone(out['killed_backends'])
 
     def test_offline_is_undecided(self):
-        out = PROBE.read_backend_diagnostics(None)
+        """没测对机 ⇒ **不可判**。
+
+        ⚠⚠⚠ **§5.52**：同上一条 —— 原来依赖「本机没在跑 omlxcd」⇒ **显式注入**。
+        """
+        out = PROBE.read_backend_diagnostics(None, sock_rel='/nonexistent/omlxcd.sock')
         self.assertEqual(out['verdict'], 'UNDECIDED')
         self.assertIsNone(out['killed_backends'])
 
@@ -2600,6 +2610,67 @@ class TestBackendDiagnosticsWiring(Fixture):
         data = self.audit(peer='mbp')
         self.assertEqual(data['backend_diagnostics']['verdict'], 'UNDECIDED')
         self.assertIsNone(data['backend_diagnostics']['killed_backends'])
+
+
+class TestLocalInterpreterSelection(unittest.TestCase):
+    """**本机**也要选带 `tomllib` 的解释器（§5.52）。
+
+    ⚠⚠⚠ **为什么**：对机早就有 `pick_remote_python`，**本机却没有** ⇒ 尺子不对称。
+    MBP 的**系统 `python3` 是 3.9**（无 `tomllib`）⇒ 用它跑探针 ⇒
+    **路由表整段读不到**（`NO_TOMLLIB`）⇒ **探针不会红** ⇒ **静默降级**
+    ⇒ 「读不到」被当成了「没有」。
+    """
+
+    def test_current_interpreter_is_used_when_it_has_tomllib(self):
+        """⚠ **别乱换解释器** —— 本机这个能 import tomllib ⇒ 就用它（CI 走这条）。"""
+        chosen = PROBE.pick_local_python(
+            candidates=[], has_tomllib=lambda p: True)
+        self.assertEqual(chosen, sys.executable)
+
+    def test_fallback_candidate_is_used_when_current_lacks_tomllib(self):
+        """⚠ **本机这个不行 ⇒ 换一个带 tomllib 的**（这就是 MBP 的情况）。
+
+        ⚠⚠ **候选必须真的在磁盘上**（`os.path.exists` 是判据之一）⇒
+        这里用**临时文件**造一个真实存在的路径 ⇒ **不依赖本机装了哪些 python**。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = os.path.join(tmp, 'python3.12')
+            with open(fake, 'w', encoding='utf-8') as fh:
+                fh.write('#!/bin/sh\n')
+            chosen = PROBE.pick_local_python(
+                candidates=[fake], has_tomllib=lambda p: p == fake)
+            self.assertEqual(chosen, fake)
+
+    def test_falls_back_to_current_when_nothing_has_tomllib(self):
+        """⚠ **一个都没有 ⇒ 退回本机解释器**（而不是把探针整段打挂）
+        ⇒ 仍然是**明确的 `NO_TOMLLIB` 不可判**，不是「路由表是空的」。"""
+        chosen = PROBE.pick_local_python(
+            candidates=['/nonexistent/a'], has_tomllib=lambda p: False)
+        self.assertEqual(chosen, sys.executable)
+
+    def test_candidate_must_exist_on_disk(self):
+        """⚠ **列出来的候选还得真的在**（不许拿不存在的路径去跑）。
+
+        ⚠⚠ **判据必须精确**：当前解释器**没有** tomllib，
+        候选**「好像有」但磁盘上不存在** ⇒ **不许被选中**。
+        """
+        ghost = '/nonexistent/bin/python3.12'
+        chosen = PROBE.pick_local_python(
+            candidates=[ghost], has_tomllib=lambda p: p == ghost)
+        self.assertEqual(chosen, sys.executable)
+
+    def test_local_script_executions_go_through_the_picker(self):
+        """⚠⚠ **本机脚本执行不许再直接用 `sys.executable`** ——
+        那就是「在 3.9 上跑探针 ⇒ 路由表整段死掉」那条缝。
+
+        ⇒ `sys.executable` **只允许出现在 `pick_local_python` 内部**。
+        """
+        src = open(PROBE.__file__, encoding='utf-8').read()
+        head, sep, tail = src.partition('def pick_local_python(')
+        self.assertTrue(sep, '找不到 pick_local_python')
+        self.assertNotIn('sys.executable', head)
+        rest = tail.partition('def pick_remote_python(')[2]
+        self.assertNotIn('sys.executable', rest)
 
 
 if __name__ == '__main__':
