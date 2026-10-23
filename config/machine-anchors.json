@@ -1,0 +1,307 @@
+{
+  "schema_version": "work-agent.machine-anchors/v1",
+  "updated_at": "2026-10-23",
+  "purpose": "跨线机器身份锚点表：把「同一台机器的多种叫法」与「它的物理身份」钉在一起",
+  "purpose_note": "本表不授予任何动作，也不裁决在线状态 —— 它只回答一个问题：这几处写法是不是同一台机器。",
+  "why": "§5.40 实测：权威清单 ops_config.json 原本只用 IP + hostname 认机器（两者都可改），物理身份（machine-id / IOPlatformUUID）只活在一份已经腐烂的台账 CSV 里；家庭域注册表 assets.json 的 intel-mini-01..05 更是逐机无线、domain 还写成了 home（实物在单位实验网）。⇒ 一台机器有 2–4 种叫法、且「哪个叫法对应哪台」靠编号对应去猜。",
+  "field_notes": {
+    "anchor_id": "锚点主键（本表自有编号，= handoff 包 04-ASSET-INVENTORY.csv 的 planned_name）",
+    "asset_id": "config/assets.json 的条目（家庭域 + 云端资产登记）",
+    "fleet_name": "scripts/ops_engine/config/ops_config.json 的条目（单位实验网只读采集清单）",
+    "hostname": "实测 hostname —— ⚠ 可以与 fleet_name 不同名同机（UM870-PVE 实为 exec-host-01）",
+    "endpoints.primary": "主端点 IP：单位实验网机器取内网地址，家庭机器取 tailnet 地址",
+    "identity.kind": "machine_id = Linux /etc/machine-id（32 位十六进制）；io_platform_uuid = macOS IOPlatformUUID",
+    "measured.via": "实测路径（全部只读命令）"
+  },
+  "measured_at": "2026-10-23",
+  "measurement_note": "只读实测：hostname · cat /etc/machine-id · ioreg IOPlatformUUID · /sys/class/dmi/id/product_name · /proc/cpuinfo model name · nproc · /proc/meminfo MemTotal · df -h / · uptime -s · ifconfig；单位实验网机器经 MBP 中转（mini 到 192.168.77.0/24 无路径）",
+  "anchors": [
+    {
+      "anchor_id": "control-01",
+      "asset_id": "mini",
+      "fleet_name": null,
+      "hostname": "Mac-mini",
+      "domain": "home",
+      "endpoints": {
+        "primary": "100.64.110.118",
+        "primary_kind": "tailscale",
+        "others": ["192.168.31.237"]
+      },
+      "identity": {
+        "kind": "io_platform_uuid",
+        "value": "42AC42C1-0D51-5788-8D07-D391AFA72A8A"
+      },
+      "measured": {
+        "via": "本机实测（Mac mini 就是本仓当前宿主）",
+        "model": "Mac16,11",
+        "cpu": "Apple M4 Pro",
+        "cpu_cores": 12,
+        "memory_gib": 24,
+        "os": "macOS 27.0 (26A428)"
+      }
+    },
+    {
+      "anchor_id": "infer-01",
+      "asset_id": "mbp",
+      "fleet_name": null,
+      "hostname": "mbp",
+      "domain": "home",
+      "endpoints": {
+        "primary": "100.68.80.44",
+        "primary_kind": "tailscale",
+        "others": ["192.168.77.2", "192.168.44.114", "192.168.17.248"]
+      },
+      "identity": {
+        "kind": "io_platform_uuid",
+        "value": "D1BA9FE7-4C97-5183-9490-99E9C21F8847"
+      },
+      "measured": {
+        "via": "ssh mbp（只读）",
+        "model": "Mac17,6",
+        "cpu": "Apple M5 Max",
+        "cpu_cores": 18,
+        "memory_gib": 128,
+        "os": "macOS 27.0.1"
+      }
+    },
+    {
+      "anchor_id": "studio-01",
+      "asset_id": "studio",
+      "fleet_name": null,
+      "hostname": "xiamingacStudio",
+      "domain": "home",
+      "endpoints": {
+        "primary": "100.74.244.58",
+        "primary_kind": "tailscale",
+        "others": ["192.168.31.167"]
+      },
+      "identity": {
+        "kind": "io_platform_uuid",
+        "value": "7A3A3F59-17DA-5746-9094-56107F662243"
+      },
+      "measured": {
+        "via": "ssh studio（只读）",
+        "model": "Mac17,14",
+        "cpu": "Apple M5 Max",
+        "cpu_cores": 18,
+        "memory_gib": 64,
+        "os": "macOS 27.0.1"
+      }
+    },
+    {
+      "anchor_id": "exec-host-01",
+      "asset_id": "um870",
+      "fleet_name": "exec-host-01",
+      "hostname": "exec-host-01",
+      "domain": "work_lab",
+      "endpoints": {
+        "primary": "192.168.77.10",
+        "primary_kind": "unit_lab",
+        "others": []
+      },
+      "identity": {
+        "kind": "machine_id",
+        "value": "63003340f2224efb8434fb92fcbed265"
+      },
+      "measured": {
+        "via": "ssh mbp → ssh -i ~/.ssh/id_ed25519_um870 root@192.168.77.10（只读）",
+        "os": "Proxmox VE 9.2.2",
+        "cpu_cores": 8,
+        "name_note": "「UM870-PVE」是旧登记的**显示名**（DB schema 的 name 列），**不是 hostname** —— 实测 hostname 是 exec-host-01，§5.40 已把 ops_config.json 的 hostname 位订正"
+      }
+    },
+    {
+      "anchor_id": "vm-code-01",
+      "asset_id": "um870-vm101",
+      "fleet_name": "vm-code-01",
+      "hostname": "vm-code-01",
+      "domain": "work_lab",
+      "endpoints": {
+        "primary": "192.168.77.11",
+        "primary_kind": "unit_lab",
+        "others": []
+      },
+      "identity": {
+        "kind": "machine_id",
+        "value": "ffacb2d975fc4586bdd5e7877aabfcf0"
+      },
+      "measured": {
+        "via": "ssh mbp → ssh -i ~/.ssh/id_ed25519_um870 root@192.168.77.11（只读）",
+        "os": "Debian 13",
+        "cpu_cores": 6,
+        "memory_gib": 12
+      }
+    },
+    {
+      "anchor_id": "vm-browser-01",
+      "asset_id": "um870-vm102",
+      "fleet_name": "vm-browser-01",
+      "hostname": "vm-browser-01",
+      "domain": "work_lab",
+      "endpoints": {
+        "primary": "192.168.77.12",
+        "primary_kind": "unit_lab",
+        "others": []
+      },
+      "identity": {
+        "kind": "machine_id",
+        "value": "8e4919e7178f4daa830a9621610bcf9f"
+      },
+      "measured": {
+        "via": "ssh mbp → ssh -i ~/.ssh/id_ed25519_um870 root@192.168.77.12（只读）",
+        "os": "Debian 13",
+        "cpu_cores": 4,
+        "memory_gib": 8
+      }
+    },
+    {
+      "anchor_id": "bot-01",
+      "asset_id": "intel-mini-01",
+      "fleet_name": "bot-01",
+      "hostname": "bot-01",
+      "domain": "work_lab",
+      "endpoints": {
+        "primary": "192.168.77.21",
+        "primary_kind": "unit_lab",
+        "others": []
+      },
+      "identity": {
+        "kind": "machine_id",
+        "value": "8fab20ecaa1f423e85e68cf1319c5f08"
+      },
+      "measured": {
+        "via": "ssh mbp → ssh -i ~/.ssh/id_ed25519_um870 root@192.168.77.21（只读）",
+        "dmi_product": "Macmini5,1",
+        "cpu": "Intel(R) Core(TM) i5-2415M CPU @ 2.30GHz",
+        "cpu_cores": 4,
+        "memory_gib": 15,
+        "storage_gib": 207,
+        "boot_at": "2026-10-22T14:32:41"
+      }
+    },
+    {
+      "anchor_id": "bot-02",
+      "asset_id": "intel-mini-02",
+      "fleet_name": "bot-02",
+      "hostname": "bot-02",
+      "domain": "work_lab",
+      "endpoints": {
+        "primary": "192.168.77.22",
+        "primary_kind": "unit_lab",
+        "others": []
+      },
+      "identity": {
+        "kind": "machine_id",
+        "value": "99bb80bb7cbd4ad1b9fe74847afd1802"
+      },
+      "measured": {
+        "via": "ssh mbp → ssh -i ~/.ssh/id_ed25519_um870 root@192.168.77.22（只读）",
+        "dmi_product": "Macmini5,2",
+        "cpu": "Intel(R) Core(TM) i5-2520M CPU @ 2.50GHz",
+        "cpu_cores": 4,
+        "memory_gib": 16,
+        "storage_gib": 207,
+        "boot_at": "2026-10-22T14:32:25"
+      }
+    },
+    {
+      "anchor_id": "bot-03",
+      "asset_id": "intel-mini-03",
+      "fleet_name": "bot-03",
+      "hostname": "bot-03",
+      "domain": "work_lab",
+      "endpoints": {
+        "primary": "192.168.77.23",
+        "primary_kind": "unit_lab",
+        "others": []
+      },
+      "identity": {
+        "kind": "machine_id",
+        "value": "f0bdb31f7cf24468a0a9b24a866aa691"
+      },
+      "measured": {
+        "via": "ssh mbp → ssh -i ~/.ssh/id_ed25519_um870 root@192.168.77.23（只读）",
+        "dmi_product": "Macmini5,2",
+        "cpu": "Intel(R) Core(TM) i5-2520M CPU @ 2.50GHz",
+        "cpu_cores": 4,
+        "memory_gib": 16,
+        "storage_gib": 312,
+        "boot_at": "2026-10-22T14:32:30"
+      }
+    },
+    {
+      "anchor_id": "bot-04",
+      "asset_id": "intel-mini-04",
+      "fleet_name": "bot-04",
+      "hostname": "bot-04",
+      "domain": "work_lab",
+      "endpoints": {
+        "primary": "192.168.77.24",
+        "primary_kind": "unit_lab",
+        "others": []
+      },
+      "identity": {
+        "kind": "machine_id",
+        "value": "e3881f39727b43ff900ee6cdedca8514"
+      },
+      "measured": {
+        "via": "ssh mbp → ssh -i ~/.ssh/id_ed25519_um870 root@192.168.77.24（只读）",
+        "dmi_product": "Macmini5,2",
+        "cpu": "Intel(R) Core(TM) i5-2520M CPU @ 2.50GHz",
+        "cpu_cores": 4,
+        "memory_gib": 16,
+        "storage_gib": 207,
+        "boot_at": "2026-10-22T14:32:06"
+      }
+    },
+    {
+      "anchor_id": "bot-05",
+      "asset_id": "intel-mini-05",
+      "fleet_name": "bot-05",
+      "hostname": "bot-05",
+      "domain": "work_lab",
+      "endpoints": {
+        "primary": "192.168.77.25",
+        "primary_kind": "unit_lab",
+        "others": []
+      },
+      "identity": {
+        "kind": "machine_id",
+        "value": "da1a4197f5c14fcebb7e31680e98d111"
+      },
+      "measured": {
+        "via": "ssh mbp → ssh -i ~/.ssh/id_ed25519_um870 root@192.168.77.25（只读）",
+        "dmi_product": "Macmini5,2",
+        "cpu": "Intel(R) Core(TM) i5-2520M CPU @ 2.50GHz",
+        "cpu_cores": 4,
+        "memory_gib": 16,
+        "storage_gib": 221,
+        "boot_at": "2026-10-22T16:47:24",
+        "role_note": "PBS 备份宿主（type: infra / role: pbs），不是 worker —— 见 ops_config.json 与方案 §5.39"
+      }
+    }
+  ],
+  "not_anchored": [
+    {
+      "asset_ids": ["y7000p"],
+      "reason": "Windows 机器，没有 /etc/machine-id；本轮未取 SMBIOS UUID ⇒ 物理身份未锚定。SSH 可达，但只读采集未授权（assets.json 的 allowed_actions 为空）"
+    },
+    {
+      "asset_ids": ["embp2014"],
+      "reason": "未盘点（observed_at 为 null、reachability UNKNOWN）⇒ 本轮无从实测"
+    },
+    {
+      "asset_ids": ["nas"],
+      "reason": "只开放 Web/SMB、无 SSH ⇒ 读不到机器身份"
+    },
+    {
+      "asset_ids": ["tencent-sh", "tencent-sv", "gcp", "aly", "bj-aly", "bd-bj", "bwg2", "bwg3", "hk-vm"],
+      "reason": "9 台云端 VPS，各有一份 machine-id，但本轮**未逐台实测** ⇒ 不猜、不写占位值"
+    },
+    {
+      "asset_ids": ["ha-01"],
+      "reason": "已停机（2026-10-20 实测全端口关闭）⇒ 不可达；且它**不在** config/assets.json（只在 04-ASSET-INVENTORY.csv 的家庭台账里）"
+    }
+  ],
+  "not_anchored_note": "本清单必须**覆盖 assets.json 里每一台没有锚点的资产** —— 漏登记即静默缺口（探针按 `unanchored_not_declared` 报）。"
+}

@@ -196,7 +196,7 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 
 | 事实 | 现状（副本数 / 分裂面） | 收口后 | 动作 |
 |---|---|---|---|
-| 资产与可达性 | `assets.json`（23 条，8 条 specs 空、7 条 `observed_at` 为 null、**全表超过 24 h TTL**）＋ `ROADMAP.md`（实测）＋ `ops_config.json`（采集清单）＋ home-agent `reports/`；**4 台 bot 已登记在 `ops_config.json` 的 `bots_fleet`**（另 1 台 PBS 宿主在 `nodes`，`type: infra`） —— 不是缺失；而 `assets.json` 的 `intel-mini-01..05` 是**家庭域待接入候选**，与 bot 池是否同一批设备**未确认** | **注册表 = 声明态**（`assets.json` 补 `observed_at`/specs）；**ROADMAP 只写完成度 + 引用注册表**（不再重复登记规格）；采集清单保持独立 | 补观测值 + 修引用方向（`assets.json` 曾把权威指回 ROADMAP，形成循环引用） |
+| 资产与可达性 | `assets.json`（23 条，**2** 条 specs 空、**1** 条 `observed_at` 为 null、**逐条**观测超 24 h TTL 的 **17** 条 —— 文件级 `updated_at` 已是今天，**逐条**才是真新鲜度）＋ `ROADMAP.md`（实测）＋ `ops_config.json`（采集清单）＋ home-agent `reports/`；**4 台 bot 已登记在 `ops_config.json` 的 `bots_fleet`**（另 1 台 PBS 宿主在 `nodes`，`type: infra`） —— 不是缺失；⚠ **2026-10-23 订正（§5.40）**：`assets.json` 的 `intel-mini-01..05` **就是** bot 池那 5 台（逐机 machine-id 实测对上）⇒ 其 `domain` 由 `home` 改为 `work_lab`，**原先把「家庭域以后要接入」这个计划态当成了事实态** | **注册表 = 声明态**（`assets.json` 补 `observed_at`/specs）；**ROADMAP 只写完成度 + 引用注册表**（不再重复登记规格）；采集清单保持独立；**逐机身份由 `config/machine-anchors.json` 统一裁决**（跨线、不授予动作） | 补观测值 + 修引用方向（`assets.json` 曾把权威指回 ROADMAP，形成循环引用）＋ **逐条 TTL 可读数** |
 | 端口 | `ports.json`（12）＋ `port-registry.yaml`（omostation 域内）＋ `services.yaml`（local-ops） | **不合并**；但 work-agent 的 `ports.json` 须补**重叠项消歧列**（8088/8000/9290/9222/4000 三处重叠） | 消歧表落地即可 |
 | 密钥 | `registry.yaml`（唯一权威）＋ 固化进 Markdown 的轮换清单（会静默过期）＋ dotfiles 明文 ＋ **`.secrets/bot-passwords.txt` 明文 5 台 bot 密码** ＋ **`AETHERFORGE_API_KEY` 双机共用且明文在 `magpie/providers.json`** ＋ **PVE API Token 已 401 失效** | **登记表唯一可写**；轮换清单**每次动态重算**（已有 `scripts/secret_rotation_checklist.py`），Markdown 只作快照并标注生成时间 | 快照加 `generated_at` ＋ 指纹校验；dotfiles/双机共用 key/PVE token 并入统一轮换清单 |
 | **模型网关与端点**（v2 新增） | aetherforge **×2**（mini + MBP，**同一把 key**，`OMLX_MODE` 分别 `legacy`/`shadow`）＋ magpie **×3**（mini/MBP/Studio `:3425`，且 mini 的 `studio-m5max` 指向 Studio 的 `:3425` ⇒ 嵌套两层）＋ oMLX **×3**（mini 全死）＋ LM Studio **×4** | **一个网关宿主 + 一把一机一 key**；magpie 单层（去掉 mini→Studio 嵌套）；oMLX 只保留活着的那套 | 定唯一网关宿主；**换 key**；解嵌套；清僵尸 pid |
@@ -314,9 +314,19 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 ### 4.5 集群（bot 池）：**协议已部署，派工端也在跑 —— 缺的是 bot 的目标与身份**（v2 最重要的降本结论 · **2026-10-23 订正**）
 
 - **对应读数**：`scripts/bot_dispatch_probe.py`（**§4.5 的第一个读数**，见 §5.14；
-  **第二个读数**，见 **§5.28**）—— 派工目标里**有没有 bot**、bot 的 `GET /metrics` 工单数、
+  **第二个读数**，见 **§5.28**；**第三个读数＝逐机身份锚点**，见 **§5.40**）—— 派工目标里**有没有 bot**、bot 的 `GET /metrics` 工单数、
   逐机 `worker_id` 身份、声明 vs 实测；**§5.28 再加两段**：**协议客户端在不在**
   （扫代码找 `lb-task` 客户端）＋ **身份（token）覆盖**（`.secrets/` 里有没有）。
+
+- ⚠ **【§5.40 订正】「缺的是 bot 的目标与身份」——「身份」这半句已经变了**：
+  这里的「身份」原指 **token**（派工端要哪把钥匙）。但**机器自己的身份**此前是缺的：
+  权威清单只用 **IP + hostname** 认机器（两者都可改），物理身份只活在一份**已经腐烂**的
+  台账 CSV 里；`assets.json` 的 `intel-mini-01..05` 更与 bot 池**逐机无线**、域还写错。
+  ⇒ 现已落地 **`config/machine-anchors.json`**：**11 台机器逐台钉住物理身份**
+  （5 bot ＋ 2 VM ＋ PVE 宿主 ＋ 3 台 Mac，全部实测），
+  两份注册表**逐机连线强度由「池级」升为 `PER_MACHINE`**。
+  ⚠ 探针因此**多了第三段读数**：锚点 ↔ 资产注册表 ↔ 权威清单的**三方对账**
+  （矛盾判红、缺口只报告；**不加退出码**）。
 
 - ⚠ **【§5.28 订正】本节标题原为「协议已部署，缺的只是派工端」—— 已不准确**：
   **派工端早就在跑**（`scripts/daily_jobs.sh`，MBP 上的 launchd
@@ -3884,6 +3894,78 @@ MBP 上由 launchd 托管（`RunAtLoad` + `KeepAlive`）⇒
 - ⚠ **未新增任何文档 / ADR / 台账 / bet / 门禁 / 退出码**；
   只改了**一份登记**＋**一条排序**＋**一个探针的两视图**。
 
+### 5.40 机器锚点表：**「同一台机器有几种叫法」必须有一处裁决**（2026-10-23）
+
+§4.5 的「顺带牵出两件**方案没写**的事」第 1 条留了个真缺口：
+`config/assets.json` 的 `intel-mini-01…05` 的 `authority_path` **就是** `ops_config.json`，
+但**逐机没有任何字段把它们连起来**（`observed_specs` 全空、连 IP 都没有），
+连「是否同一批设备」都写进 `role` 里说「尚未确认」⇒ 连线强度是**池级**。
+
+⚠ 本轮**只读实测**（经 MBP 中转 —— mini 到 `192.168.77.0/24` 无路径）把它从「池级」推到**逐机**，
+并**第一次拿到客观锚点**。
+
+#### ① 只读实测：11 台机器的物理身份全部拿到
+
+| 锚点 | 实物身份 | 实测手段 |
+|---|---|---|
+| `bot-01`…`bot-05` | machine-id `8fab20ec…` / `99bb80bb…` / `f0bdb31f…` / `e3881f39…` / `da1a4197…` | `cat /etc/machine-id` |
+| `vm-code-01` / `vm-browser-01` | `ffacb2d9…` / `8e4919e7…` | 同上 |
+| `exec-host-01`（PVE） | `63003340…` | 同上 |
+| `control-01`（本机 mini） | IOPlatformUUID `42AC42C1-…` | 本机 `ioreg` |
+| `infer-01`（MBP） | `D1BA9FE7-…` | `ssh mbp` |
+| `studio-01` | `7A3A3F59-…` | `ssh studio` |
+
+⚠ **顺带查实三处「声明 ≠ 实物」**（都不是本轮要修的，是**测出来才知道**的）：
+
+- **UM870 的 hostname 不是 `UM870-PVE`** —— 实测是 **`exec-host-01`**；
+  `UM870-PVE` 是 DB schema 里的 **`name`（显示名）列**，
+  `ops_config.json` 把它写进了 **`hostname` 位** ⇒ 已订正（并与 `09-MACHINE-STATE.json` 的 `host` 对齐）。
+- **bot-04 / bot-05 早就装好了** —— 台账 CSV 还写着「已购; 未盘点 / 待装」；
+  实测 bot-04 **在跑** `/opt/lb-worker`、监听 `:8080`；bot-05 是 PBS 宿主。
+- **磁盘容量两处写错** —— bot-04 实测 **207G**（台账写 256G）、bot-05 实测 **221G**（写 256G）。
+  ⚠ bot-05 的 **221G** 也与 bot-01/02 的 207G 不同 ⇒ **不能按「同型号同容量」推**。
+
+#### ② 落点：**一张跨线锚点表** ＋ 两处登记补字段
+
+| 位置 | 改动 |
+|---|---|
+| `config/machine-anchors.json`（**新建**） | **11 条锚点**：`anchor_id`（＝ handoff 包 `04-ASSET-INVENTORY.csv` 的 `planned_name`）⇄ `asset_id` ⇄ `fleet_name` ⇄ `hostname` ⇄ **物理身份** ⇄ 端点；另附 `not_anchored` 清单（**12 台未锚定资产**，必须覆盖全表） |
+| `config/assets.json` | `intel-mini-01..05`：**`domain` 由 `home` 改为 `work_lab`**（实物在单位实验网；原值把**计划态**当成了事实态）＋ `observed_specs.machine_id` ＋ `observed_at=2026-10-23`；文件级 `updated_at` 同步 |
+| `scripts/ops_engine/config/ops_config.json` | 8 个节点条目各加 `machine_id` / `machine_id_measured_at` / `asset_ref`；**`hostname` 位 `UM870-PVE` → `exec-host-01`** |
+| `local-brain-agent-handoff-v4/docs/04-ASSET-INVENTORY.csv` | **活台账回写**（`DOC-LAYERS.md` §3 硬要求）：bot-03 machine-id 补全、bot-04/05 从「待装」改为实测、容量订正；**顺带修掉两处 CSV 列错位** —— `control-01` / `studio-01` **本来就少一个 `notes` 列**，而 `cpu_arch` 里一处**未加引号的逗号**恰好把列数凑成 10 ⇒ **校验一直过、缺陷一直被藏着**（见 ④ 第五十版） |
+| `tasks/MINI-INVENTORY.md` | 同上（L1 活台账）：bot-03/04/05 三行从「离线未实测 / 待盘点」改为实测值 |
+| `local-brain-agent-handoff-v4/docs/09-MACHINE-STATE.json` | 补宿主与两台 VM 的 machine-id；`as_of` → 2026-10-23 |
+| `local-brain-agent-handoff-v4/SHA256SUMS.txt` | **重生成**（包内文件改动后必须）⇒ **26 个文件校验全 OK** |
+
+#### ③ 探针：**扩展既有的两个**，不新建探针、不加退出码
+
+| 探针 | 扩展 |
+|---|---|
+| `bot_dispatch_probe.py` | 新增 `load_anchors` / `load_fleet_nodes` / `audit_anchors`：**锚点 ↔ 资产注册表 ↔ 权威清单三方对账**。判据分两桶：**矛盾判红**（域不一致 / machine-id 不一致 / 端点不一致 / `asset_ref` 反向指错 / 两台机器共用一个物理身份 / 锚点指向不存在的条目）＋ **缺口只报告**（某台机器没锚点 / 锚点没物理身份 / **未锚定清单没覆盖全表**）。逐机连线强度由 `POOL_LEVEL_ONLY` 升为 **`PER_MACHINE`** |
+| `compute_capability_probe.py` | `identity_matrix` 的口径订正（原文写「跨库**没有客观锚点**」，现在**有了**）＋ 新增 `load_anchor_coverage`：**已锚定 11 台** / **未锚定的多写法族 0**（那些只有编号对应，**不判定是同一台**）；另加**逐条观测 TTL** 计数（文件级 `updated_at` **会掩盖逐条过期** ⇒ 实测 **17 条**资产逐条已超 24 h） |
+
+⚠ **两条死分支已删**（不是新增门禁，是**减少**判据）：
+`config/assets.json` **禁止**出现 IPv4（`fleet_observe.registry_errors`）⇒
+「按 IP 连线」与「同 IP 不同 hostname」**结构上不可达** ⇒ 换成**物理身份**判据
+（同一条保护，从**不可达的口径**换成**可达的口径**）。
+
+#### ④ 教训与推广规则
+
+- 推广规则**第四十八版**：**计划态不能写进事实字段** ——
+  `domain: home` 写的是「以后要接入」，机器却**物理上**在另一个域；
+  事实字段只放当前实物，计划另开字段/文档。
+- 推广规则**第四十九版**：**一处笔误会掩盖另一处缺陷** ——
+  `control-01` 行少一个 `notes` 列，却因为 `cpu_arch` 里一处未加引号的逗号，
+  **列数恰好**是 10 ⇒ 校验一路绿灯。⇒ **「校验通过」不等于「数据对」**；
+  修掉引号缺陷的那一刻，真缺陷才露出来。
+- 推广规则**第五十版**：**跨注册表的逐机连线只能走物理身份，不能走 IP** ——
+  资产注册表**禁止**存 IP ⇒ 「按 IP 连线」这条路**结构上不可达**；
+  把判据换成 machine-id，才既**合法**又**可判**。
+- 推广规则**第五十一版**：**文件级新鲜度会掩盖逐条新鲜度** ——
+  今天改过那张表，不代表每条资产都是今天观测的 ⇒ 两层必须分开报。
+- ⚠ **未新增任何文档 / ADR / 台账 / bet / 门禁 / 退出码**；
+  只加了**一张跨线锚点表** ＋ 两处登记补字段 ＋ **两个既有探针的扩展**。
+
 ## 6. 只开 5 个 bet（蓝图的防复发条款）
 
 > 「只开能对上日历验收问题的项，总数仍宜 ≤ 5。」以下 5 个直接对应 A1–A4 与 §5。
@@ -3934,7 +4016,7 @@ MBP 上由 launchd 托管（`RunAtLoad` + `KeepAlive`）⇒
 | **记忆链两端交集**（v2.5 新增） | ↑ | **mini 0 篇 / MBP 29,682 篇** —— 摄入根覆盖 **5.3 GiB**（台账 70 条 / 本机存在 38 条）；⚠ **同一路径两台两个世界**，且**两处索引并存互不一致**（29,682 vs 13,588 篇，差 8 天）⇒ **「哪份是权威」没定过**；**L4 专用索引两台都不存在** ⇒ L4 知识没进任何索引；**无调度**（`schedule: manual`）· **无聚合**（`provisioned`）· **实体↔文档交叉表三处全 0** · 召回执行 **0 次**（§5.20） | `memory_layer_probe --mode fuel`（**§5.24**，读数带 `measured_from`） | ⚠ **不是「召回不好用」，是「没有一份索引是权威的」** —— 第二十版：**先确认这一层的数据从哪张表来，那张表在真机上被写了吗**（`kos_entity_docs` 恒为 0，用它当判据会把「有索引」误报成「没索引」） |
 | **规划层：日历 / 三个读数 / 入口**（v2.7 新增） | — | **日历 = 蓝图里一张 markdown 表**（蓝图自标 `DESYNCED`）· 今天在 **Y1Q1** · A1 重同步 **NOT_RESYNCED**（台账把日历还没到的 **Y1Q2/Y1Q3/Y1Q4 = 355 条**记成 done）· **三个读数只有一个是活的**（`ONE_LIVE_TWO_STATIC`：活 1 / 静态 2）· 台账 **544/534** vs 快照 **441/438**（矛盾）· **台账机读出口 `list --json` 必崩**（364 条 `done_at` 是 date）· 入口页停更 **31 天**，根因两层：**写的是别的文件** ＋ **cron 解释器 3.9.6 < 需要 3.11** | `planning_probe`（**§5.26**） | ⚠ **日历表自带「唯一验收问题」列，而三个读数没有一个在回答它** —— 规划层缺的不是「再收一个数」，是「让读数回答日历问的那个问题」；⚠ **日历还没到的窗口被记成 done**（蓝图 §2.2「时间作弊」）；⚠ **日志 mtime / 日志在不在都不是「cron 死没死」的判据**（第二十二版） |
 | **单位域条目进个人索引数** | ↓ | **20.5 GB / 19,679 文件**（`@工作文档` 及其嵌套子域，去重后） | `memory_layer_probe`（§5.1） | 目标 0（对应第 6 条不变量） |
-| **bot 池工单数 / 回执率** | ↑ | **0（实测真的是 0**，4 台在听）＋ 派工目标里 **0 个 bot** ＋ 接线 `POOL_LEVEL_ONLY` | `bot_dispatch_probe`（§5.14） | 协议已部署，看的是有没有真活 |
+| **bot 池工单数 / 回执率** | ↑ | **0（实测真的是 0**，4 台在听）＋ 派工目标里 **0 个 bot** ＋ 接线 `PER_MACHINE`（**§5.40 起**：逐机连线由池级升为逐机，锚点 **11** 台全部实测） | `bot_dispatch_probe`（§5.14 / **§5.40**） | 协议已部署，看的是有没有真活 |
 | **派工链：协议客户端 / 身份覆盖**（v2.8 新增） | — | **协议客户端 = 0**（扫 9,999 个代码文件，**零个**讲 `lb-task`）＋ **`dispatcher.py` 讲的是 compute_mesh，不是同一个协议** ｜ **身份 = `PAIRED`**（派工端要的 2 个 worker token 都在）**但执行池 4 台 ⇒ 缺口 2**（且那 2 个是 VM 的、**bot 一个都没有**） ｜ 派工端**存在**（`daily_jobs.sh`，MBP launchd）**但目标是写死常量 ⇒ bot 0 个** ｜ `data_class` 协议层拒收 `unit-restricted`/`home-private` | `bot_dispatch_probe`（**§5.28**） | ⚠ **§4.5「缺的只是派工端」已订正** —— 派工端早就在跑，缺的是**目标与 bot 的身份**；⚠ **接 bot 的真实前置**（token 配对 / 散热 / `data_class` 边界 / 目标写死 / 派工端必须在 MBP）；⚠ **「找到了派工器代码」≠「派工端可用」**（第二十六版） |
 | **每日闭环红任务数** | ↓ | 2（fx / weather failed） | 上轮实测 | 日常闭环当前是红的（根因＝PVE 防火墙，#14） |
 | **重算成本** | ↓ | **13 个探针全量 ≈ 24.4 秒/轮**（三轮中位数；memory_layer ＋ curation_candidates ＋ goal_vision ＋ bot_dispatch ＋ card_records ＋ channel ＋ 其余 < 0.3）；**加 fleet 形态**（SSH 到 MBP 实测）**≈ 28 秒** | 本轮计时 | 每个读数每周重算需多少分钟/多少 token —— **不是「未知」了** |
@@ -4163,6 +4245,10 @@ v0 同步、**只有 `succeeded` 才算通过**、`FAILED_TASKS=$FAIL` ⇒ exit 
 | 结论 | 出处 |
 |---|---|
 | **bot-05 是 PBS 备份宿主、不是 worker**（2026-10-23 只读实测） | 经 MBP 的 um870 key ⇒ bot-05：`/opt/lb-worker/` **不存在**、监听 **`:8007`**、跑 **`proxmox-backup-api`/`proxmox-backup-proxy`**；bot-01 对照：`/opt/lb-worker/app.py` ＋ **`:8080`**（§5.39 ①） |
+| **11 台机器的物理身份已实测锚定**（§5.40） | `config/machine-anchors.json`（**新建**）：5 bot ＋ 2 VM ＋ PVE 宿主 ＋ 3 台 Mac ＝ **11 条**，全部只读实测（`cat /etc/machine-id` ／ macOS `ioreg IOPlatformUUID`） |
+| **`intel-mini-01..05` 就是 bot 池那 5 台**（域由 `home` 订正为 `work_lab`） | 逐机 machine-id 实测对上（`8fab20ec…` / `99bb80bb…` / `f0bdb31f…` / `e3881f39…` / `da1a4197…`）＋ `config/assets.json` ＋ `scripts/ops_engine/config/ops_config.json`（§5.40） |
+| **UM870 的 hostname 是 `exec-host-01`，不是 `UM870-PVE`** | 实测 `hostname` ＝ `exec-host-01`；`UM870-PVE` 是 `ops_schema.sql` 的 **`name`（显示名）列**（§5.40） |
+| **逐机连线强度已由池级升为逐机** | `python3 scripts/bot_dispatch_probe.py --mode offline` → `连线强度 **PER_MACHINE**` ＋ `机器锚点表 **11 条**，矛盾 0 / 缺口 0`（§5.40） |
 | 门禁 8 红 / 0 cell / EMPTY lifecycle / 3-11 通过 | `~/Workspace/runtime/dashboard/agent-brief.json` → `health` |
 | 目标覆盖 10 项、`BUSINESS_VALUE=NOT_PROVEN` | 同上 → `objective_coverage` |
 | bet 台账实时口径 544/534 | `bin/plan/bet-ledger.py status` |

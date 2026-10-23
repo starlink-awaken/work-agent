@@ -75,6 +75,7 @@ import sys
 DEFAULT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OPS_CONFIG = 'scripts/ops_engine/config/ops_config.json'
 ASSET_CONFIG = 'config/assets.json'
+ANCHOR_CONFIG = 'config/machine-anchors.json'
 DAILY_JOBS = 'scripts/daily_jobs.sh'
 INVENTORY_CSV = 'local-brain-agent-handoff-v4/docs/04-ASSET-INVENTORY.csv'
 MINI_INVENTORY_MD = 'tasks/MINI-INVENTORY.md'
@@ -192,6 +193,7 @@ def load_asset_links(root, config_rel=ASSET_CONFIG):
                 'source': config_rel, 'link': 'UNKNOWN'}
     pool_rel = OPS_CONFIG
     linked = []
+    all_assets = [a for a in (data.get('assets') or []) if isinstance(a, dict)]
     for a in data.get('assets') or []:
         if (a.get('authority_path') or '') == pool_rel:
             specs = a.get('observed_specs') or {}
@@ -201,19 +203,177 @@ def load_asset_links(root, config_rel=ASSET_CONFIG):
                 'reachability': a.get('reachability'),
                 'collection_policy': a.get('collection_policy'),
                 'observed_specs_empty': not specs,
-                'has_ip': bool(specs.get('ip')),
-                'ip': specs.get('ip'),
-                'hostname': specs.get('hostname') or specs.get('name'),
+                # 逐机连线靠**物理身份**（machine-id），**不是 IP** ——
+                # `config/assets.json` 禁止出现 IPv4（`fleet_observe.registry_errors`）
+                # ⇒ IP 口径那条路**结构上不可达**（§5.40：死分支已删）。
+                'machine_id': specs.get('machine_id'),
                 'role_text': (a.get('role') or '')[:120],
             })
-    # 逐机连线强度：有 IP 字段 ＝ 逐机可对账；只有池级 authority_path ＝ 仅池级
+    # 逐机连线强度：有 machine-id ＝ 逐机可对账；只有池级 authority_path ＝ 仅池级
     link = 'NONE'
     if linked:
         link = 'POOL_LEVEL_ONLY'
-        if any(a['has_ip'] for a in linked):
-            link = 'PER_HOST'
+        if any(a['machine_id'] for a in linked):
+            link = 'PER_MACHINE'
     return {'error': None, 'assets': linked, 'source': config_rel,
-            'link': link, 'total_assets': len(data.get('assets') or [])}
+            'link': link, 'total_assets': len(all_assets),
+            # ⚠ **全表**索引（不是「指向本池」那个子集）——
+            #   锚点表里的家庭域/宿主/VM 条目不在子集里（§5.40 实测踩到过）
+            'by_id': {a.get('asset_id'): a for a in all_assets}}
+
+
+# ── 机器锚点（§5.40）───────────────────────────────────────────────
+
+def load_anchors(root, rel=ANCHOR_CONFIG):
+    """读**机器锚点表** —— 跨线的「同一台机器」判定基准。
+
+    ⚠ 这张表**不授予任何动作**，也不裁决在线状态；
+    它只回答一个问题：**这几处写法是不是同一台机器**。
+
+    ⚠ 读不到 ≠ 没有锚点 ⇒ `state=UNREADABLE`，锚点数为 `None`（**不是 0**）。
+    """
+    text = _read(os.path.join(root, rel))
+    if text is None:
+        return {'state': 'UNREADABLE', 'source': rel, 'anchors': [],
+                'not_anchored': [], 'count': None, 'error': '读不到 %s' % rel}
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        return {'state': 'READ_ERROR', 'source': rel, 'anchors': [],
+                'not_anchored': [], 'count': None,
+                'error': '解析 %s 失败: %s' % (rel, exc)}
+    if data.get('schema_version') != 'work-agent.machine-anchors/v1':
+        return {'state': 'SCHEMA_UNKNOWN', 'source': rel, 'anchors': [],
+                'not_anchored': [], 'count': None,
+                'error': '不认识的 schema_version: %r' % data.get('schema_version')}
+    anchors = [a for a in (data.get('anchors') or []) if isinstance(a, dict)]
+    return {'state': 'READ', 'source': rel, 'anchors': anchors,
+            'not_anchored': data.get('not_anchored') or [],
+            'count': len(anchors), 'error': None,
+            'measured_at': data.get('measured_at')}
+
+
+def load_fleet_nodes(root, rel=OPS_CONFIG):
+    """读**权威清单认识的全部机器**（`nodes` ＋ `bots_fleet`）。
+
+    ⚠ **两视图分开**（§5.39）：执行池是 `type == 'bot'` 的那几台；
+    这里要的是「**哪几处声明认识这台机器**」⇒ 含 `type: infra` 的 PBS 宿主。
+    """
+    text = _read(os.path.join(root, rel))
+    if text is None:
+        return {'state': 'UNREADABLE', 'source': rel, 'nodes': [],
+                'count': None, 'error': '读不到 %s' % rel}
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        return {'state': 'READ_ERROR', 'source': rel, 'nodes': [],
+                'count': None, 'error': '解析 %s 失败: %s' % (rel, exc)}
+    nodes = list(data.get('nodes') or []) + list(data.get('bots_fleet') or [])
+    return {'state': 'READ', 'source': rel, 'nodes': nodes,
+            'count': len(nodes), 'error': None}
+
+
+def audit_anchors(anchors, fleet, assets):
+    """锚点表 ↔ 两份注册表 的三方对账（§5.40）。
+
+    **判据边界（沿用两桶）**：
+      * **矛盾 → drift（判红）**：两处说同一台机器，却给出**不同的物理身份或端点**。
+      * **缺口 → gaps（只报告）**：某台机器还没有锚点 / 锚点没有物理身份。
+
+    ⚠ **不猜**：锚点表没写的机器就是「没锚」，不是「不匹配」。
+    """
+    drift = []
+    gaps = []
+    rows = []
+    asset_by_id = assets.get('by_id') or {}
+    if not asset_by_id:
+        asset_by_id = {a.get('asset_id'): a
+                       for a in (assets.get('assets') or [])}
+    fleet_by_name = {}
+    for node in fleet or []:
+        name = node.get('hostname')
+        if name:
+            fleet_by_name.setdefault(name, node)
+    seen_anchor = {}
+    seen_identity = {}
+    for a in anchors or []:
+        aid = a.get('anchor_id')
+        ident = (a.get('identity') or {}).get('value')
+        row = {'anchor_id': aid, 'asset_id': a.get('asset_id'),
+               'fleet_name': a.get('fleet_name'), 'identity': ident,
+               'verdict': 'CONSISTENT', 'problems': []}
+
+        def bad(kind, detail):
+            row['verdict'] = 'CONFLICT'
+            row['problems'].append(kind)
+            drift.append({'kind': kind, 'detail': detail})
+
+        if not aid:
+            bad('anchor_missing_id', '锚点条目没有 anchor_id: %s' % str(a)[:60])
+        elif aid in seen_anchor:
+            bad('duplicate_anchor_id', 'anchor_id 重复: %s' % aid)
+        else:
+            seen_anchor[aid] = True
+        if ident:
+            if ident in seen_identity and seen_identity[ident] != aid:
+                bad('duplicate_machine_identity',
+                    '%s 与 %s 用了同一个物理身份 %s'
+                    % (seen_identity[ident], aid, ident))
+            else:
+                seen_identity.setdefault(ident, aid)
+        else:
+            gaps.append({'kind': 'anchor_without_identity',
+                         'detail': str(aid)})
+
+        # ① 资产注册表（家庭域 + 云端登记）
+        asset_id = a.get('asset_id')
+        if asset_id:
+            asset = asset_by_id.get(asset_id)
+            if asset is None:
+                bad('anchor_asset_missing',
+                    '%s 指向 assets.json 里不存在的 %s' % (aid, asset_id))
+            else:
+                if asset.get('domain') != a.get('domain'):
+                    bad('anchor_domain_conflict',
+                        '%s 说域是 %s，assets.json 说 %s'
+                        % (aid, a.get('domain'), asset.get('domain')))
+                asset_mid = (asset.get('observed_specs') or {}).get('machine_id')
+                if asset_mid and ident and asset_mid != ident:
+                    bad('anchor_machine_id_conflict',
+                        '%s 说 %s，assets.json 的 %s 说 %s'
+                        % (aid, ident, asset_id, asset_mid))
+        # ② 单位实验网权威清单
+        fname = a.get('fleet_name')
+        if fname:
+            node = fleet_by_name.get(fname)
+            if node is None:
+                bad('anchor_fleet_missing',
+                    '%s 指向权威清单里不存在的 %s' % (aid, fname))
+            else:
+                primary = (a.get('endpoints') or {}).get('primary')
+                if primary and node.get('ip') and primary != node.get('ip'):
+                    bad('anchor_endpoint_conflict',
+                        '%s 说 %s 是 %s，权威清单说 %s'
+                        % (aid, fname, primary, node.get('ip')))
+                node_mid = node.get('machine_id')
+                if node_mid and ident and node_mid != ident:
+                    bad('fleet_machine_id_conflict',
+                        '%s 说 %s，权威清单的 %s 说 %s'
+                        % (aid, ident, fname, node_mid))
+                aref = node.get('asset_ref')
+                if aref and asset_id and aref != asset_id:
+                    bad('fleet_asset_ref_conflict',
+                        '%s 说 %s，权威清单的 %s 反向指 %s'
+                        % (aid, asset_id, fname, aref))
+        rows.append(row)
+
+    # ③ 覆盖完整性：权威清单里**每台**机器都该有锚点（没有 ⇒ 缺口，不是矛盾）
+    anchored = {r.get('fleet_name') for r in rows if r.get('fleet_name')}
+    for node in fleet or []:
+        name = node.get('hostname')
+        if name and name not in anchored:
+            gaps.append({'kind': 'fleet_unanchored', 'detail': str(name)})
+    return drift, gaps, rows
 
 
 def read_dispatch_targets(root, jobs_rel=DAILY_JOBS):
@@ -532,17 +692,10 @@ def registry_drift(pool, assets, targets):
             drift.append({'kind': 'duplicate_dispatch_target',
                           'detail': t.get('host')})
         seen_target[key] = t.get('name')
-    # 同一 IP 在两份注册表里指向不同 hostname —— 那才是真矛盾
-    for a in assets.get('assets') or []:
-        asset_ip = a.get('ip')
-        if not asset_ip:
-            continue
-        if asset_ip in seen_ip and a.get('hostname') \
-                and seen_ip[asset_ip] != a.get('hostname'):
-            drift.append({'kind': 'ip_hostname_conflict',
-                          'detail': '%s 说 %s 是 %s，bot 池说它是 %s'
-                                    % (assets.get('source'), asset_ip,
-                                       a.get('hostname'), seen_ip[asset_ip])})
+    # ⚠ 跨注册表的「同一台机器对不上」判据**搬到了 `audit_anchors`**：
+    #   `config/assets.json` **禁止**出现 IPv4（`fleet_observe.registry_errors`）
+    #   ⇒ 原来那条「同 IP 不同 hostname」**永远不会触发**（死代码，§5.40 已删）；
+    #   真正可判的跨注册表身份对账用**物理身份**做。
     # 缺口（**不判红**）：第二份注册表声明了同一池，但逐机连不上
     if assets.get('link') == 'POOL_LEVEL_ONLY' and assets.get('assets'):
         gaps.append({'kind': 'pool_level_link_only',
@@ -713,6 +866,36 @@ def audit(root, mode='offline', ssh_alias=None, workspace=DEFAULT_WORKSPACE,
     inventory = read_declared_inventory(root)
     drift, gaps = registry_drift(pool, assets, targets)
 
+    # 机器锚点（§5.40）—— 离线可判：只比三份**声明**之间是否自相矛盾
+    anchors = load_anchors(root)
+    fleet = load_fleet_nodes(root)
+    if anchors.get('state') == 'READ':
+        a_drift, a_gaps, a_rows = audit_anchors(anchors.get('anchors') or [],
+                                                 fleet.get('nodes') or [],
+                                                 assets)
+    else:
+        # ⚠ **锚点表读不到 ⇒ 逐机身份不可判** —— 报**一条**，不刷 N 条「没锚点」
+        a_drift, a_rows = [], []
+        a_gaps = [{'kind': 'anchor_table_unreadable',
+                   'detail': '机器锚点表 %s（%s）⇒ 逐机身份**不可判**，'
+                             '**不是**「没有锚点」'
+                             % (anchors.get('state'), anchors.get('error'))}]
+    drift.extend(a_drift)
+    gaps.extend(a_gaps)
+
+    # ④ 锚点表的「未锚定」清单必须**覆盖全表** —— 漏登记的机器 = 静默缺口
+    declared_na = set()
+    for item in (anchors.get('not_anchored') or []):
+        if isinstance(item, dict):
+            declared_na.update(item.get('asset_ids') or [])
+        elif isinstance(item, str):
+            declared_na.add(item)
+    anchored_ids = {r.get('asset_id') for r in a_rows if r.get('asset_id')}
+    for asset_id in (assets.get('by_id') or {}):
+        if asset_id and asset_id not in anchored_ids and asset_id not in declared_na:
+            gaps.append({'kind': 'unanchored_not_declared',
+                         'detail': '%s 既没有锚点，也没被列进未锚定清单' % asset_id})
+
     bot_ips = [b['ip'] for b in pool['bots'] if b.get('ip')]
     target_ips = {t['ip'] for t in targets['targets']}
     bot_target_names = sorted(t['name'] for t in targets['targets']
@@ -822,6 +1005,17 @@ def audit(root, mode='offline', ssh_alias=None, workspace=DEFAULT_WORKSPACE,
         'expected_protocol': expected_protocol,
         'bot_pool': pool,
         'asset_links': assets,
+        'machine_anchors': {
+            'source': anchors.get('source'),
+            'state': anchors.get('state'),
+            'error': anchors.get('error'),
+            'count': anchors.get('count'),
+            'measured_at': anchors.get('measured_at'),
+            'rows': a_rows,
+            'not_anchored': anchors.get('not_anchored') or [],
+            'fleet_state': fleet.get('state'),
+            'fleet_count': fleet.get('count'),
+        },
         'dispatch_targets': targets,
         'bot_target_names': bot_target_names,
         'dispatcher_code': find_dispatcher_code(workspace),
@@ -856,6 +1050,11 @@ def audit(root, mode='offline', ssh_alias=None, workspace=DEFAULT_WORKSPACE,
             'jobs_total_known': jobs_total,
             'asset_link': assets.get('link'),
             'asset_entries': len(assets.get('assets') or []),
+            'anchors_declared': anchors.get('count'),
+            'anchors_state': anchors.get('state'),
+            'anchors_conflict': sum(1 for r in a_rows
+                                    if r.get('verdict') == 'CONFLICT'),
+            'anchors_gap': len(a_gaps),
             'registry_drift': len(drift),
             'registry_gaps': len(gaps),
             'worker_down': bool(refused or unreachable or unhealthy),
@@ -916,6 +1115,17 @@ def render(data):
     lines.append(f"  第二份注册表: {data['asset_links'].get('source')}"
                  f" → {s['asset_entries']} 条指向该池，"
                  f"连线强度 **{s['asset_link']}**")
+    ma = data.get('machine_anchors') or {}
+    if ma.get('state') == 'READ':
+        lines.append(f"  机器锚点表: {ma.get('source')} → "
+                     f"**{ma.get('count')} 条**锚点"
+                     f"（实测于 {ma.get('measured_at')}）"
+                     f"  矛盾 {s['anchors_conflict']} 条"
+                     f"  缺口 {s['anchors_gap']} 条")
+    else:
+        lines.append(f"  机器锚点表: ⚠ **{ma.get('state')}**"
+                     f"（{ma.get('error') or '读不到'}）—— **不可判**"
+                     f"，不是「没有锚点」")
     if data['mode'] == 'offline':
         lines.append('  ⚠ 离线模式：**未测**舰队（不发网络请求）'
                      '—— 这是有意为之，CI 上没有 bot 网段')

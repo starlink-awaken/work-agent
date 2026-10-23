@@ -129,6 +129,7 @@
 | `~/.config/omlxc/config.toml` | MBP | 否 | omlxc 守护进程的**路由表**（模型→落点→后端）；**只在 MBP 上**（mini 没有 omlxc），是模型层「声明的表」 |
 | `~/.claude.json` | 双机 | 是 | MCP 注册清单（**kos / gbrain / cockpit / funes** 四个记忆入口的声明处）；**读数必须按机器取** —— 两台的 `mcpServers.kos.env.KOS_HOME` 指向的索引**一份存在一份不存在** |
 | `~/.kos` | 双机 | 是 | KOS 索引的**包默认 home**（`kos-index.sqlite`）；⚠ **同一个路径在两台机器上是两个世界** —— **mini 73 KB 空壳（连 `documents` 表都没有 ⇒ 0 篇）**，**MBP 213 MB / 13,588 篇** |
+| `config/machine-anchors.json` | 双机 | 是 | **机器锚点表**（§5.40）：跨线的「同一台机器」判定基准 —— `asset_id` ⇄ `fleet_name` ⇄ `hostname` ⇄ **物理身份**（machine-id / IOPlatformUUID）⇄ 端点；**只读、不授予任何动作** |
 <!-- contract-table:end -->
 
 ## 常用命令
@@ -257,7 +258,9 @@
   - `--fail-on-registry-drift` 退出码 2（**声明自相矛盾**）／`--fail-on-worker-down` 退出码 7／`--fail-on-identity-mismatch` 退出码 8／`--fail-on-unwired-dispatch` 退出码 9
   - **矛盾判红、缺口不判红**：「逐机还没连线」是**已登记的缺口**（`config/assets.json` 自己写着「尚未确认」），进 `registry_gaps` 不进 `registry_drift`
   - ⚠ **第二层读数（§5.28）**：**协议客户端**（扫 `~/Workspace` 的 `.py/.sh/.js/.ts` 找讲 `lb-task` 的代码 —— **`.md` 不算客户端**；**「没扫到」报 `UNKNOWN` 不报 `NO_CLIENT`** ⇒ 不许假 0）＋ **身份（token）覆盖**（**只数 `.secrets/` 里的文件名与存在性，绝不读内容**；只算 `worker-token-*`；「要哪些 token」**从 `daily_jobs.sh` 源码推导**；三态 `PAIRED`/`MISSING`/`UNKNOWN` ＋ `NO_TOKEN_REQUIRED`）。⚠ **「找到了派工器代码」≠「派工端可用」**（`compute_mesh` 与 `lb-task` 不是同一个协议）
-  - **登记**（可机检）：合同测试 **99 项** · 退出码 2 / 7 / 8 / 9
+  - ⚠ **第三层读数（§5.40）：机器锚点三方对账** —— `config/machine-anchors.json`（**跨线、只读、不授予动作**）把「同一台机器的几种叫法」与**物理身份**钉在一起；探针核对**锚点 ↔ `config/assets.json` ↔ `ops_config.json`** 三方：域不一致 / machine-id 不一致 / 端点不一致 / `asset_ref` 反向指错 / 两台机器共用一个物理身份 / 锚点指向不存在的条目 ⇒ **矛盾判红**；某台机器没锚点 / 锚点没物理身份 / **未锚定清单没覆盖全表** ⇒ **缺口只报告**。⚠ **锚点表读不到 ⇒ 报一条「不可判」，不刷 N 条「没锚点」**
+  - ⚠ **逐机连线只能走物理身份**：`config/assets.json` **禁止**存 IPv4（`fleet_observe.registry_errors`）⇒ 「按 IP 连线」与「同 IP 不同 hostname」**结构上不可达** ⇒ 那两条判据**已删**（不是新增门禁，是把不可达的口径换成可达的）⇒ 连线强度档位：`POOL_LEVEL_ONLY` → **`PER_MACHINE`**
+  - **登记**（可机检）：合同测试 **125 项** · 退出码 2 / 7 / 8 / 9
 - 模型/网关层只读探针（**不写文件、不改配置、输出里只有 key 指纹没有明文**）：
   - `python3 scripts/model_gateway_probe.py` —— §4.1 模型角度的**第一个读数**：双网关清单（进程/端口/launchd/guard）、**key 指纹对账**、路由表（`~/.config/omlxc/config.toml` 的模型/落点/后端 ＋ **多落点模型**）、各推理端点的模型清单、**逐条落点存在性核对**
   - **key 只出指纹**（sha256 前 16 位 ＋ 长度），**绝不输出明文**；判据取**运行进程 env**，**不取 Keychain** —— Keychain 锁着时读不到（实测 MBP 就是这样），只看它会得出「MBP 没有 key」的**错误结论**
@@ -275,12 +278,13 @@
   - `python3 scripts/compute_capability_probe.py` —— §4.4 算力角度的**第一个读数**：**五处**声明处对账（work-agent `config/assets.json` ＋ omostation `nodes.yaml`/`engines.yaml` ＋ local-ops `services.yaml` ＋ omlxc `config.toml` ＋ `ops_config.json` 的 bot 池）＋ **声明健康** ＋ **「能不能用」**
   - ⚠ **登记 ≠ 采集授权**（不变量 ①）：只测「域在 `in_scope_domains` 内 **且** `collection_policy == authorized_read_only`」的资产；其余**明确标「不测」**，一个都不碰。探针**自查**，万一碰了未授权的**退出码 3**（安全门禁）
   - ⚠ **域的边界优先于策略**：`domain` 不在范围内时，**即使写着 `authorized_read_only` 也不探**
-  - ⚠ **差集才是真缺口**（§5.15 第十二版）：只在一处出现的机器 ＝ 别处没人知道它；「一台机器几个写法」用**明示的归一规则**算，**不猜**别名（跨库**没有客观锚点** —— `assets.json` 不含 IP/host）
+  - ⚠ **差集才是真缺口**（§5.15 第十二版）：只在一处出现的机器 ＝ 别处没人知道它；「一台机器几个写法」用**明示的归一规则**算，**不猜**别名（⚠ **§5.40 订正**：跨库**现在有客观锚点**了 —— `config/machine-anchors.json` 把同一族钉在**物理身份**上；**没有锚点的族仍只算「编号对应」，不判定是同一台**）
   - ⚠ **「这台文件认识谁」与「执行池有几台」是两视图**（§5.39）：**执行池**＝ `bots_fleet` 里 `type == 'bot'` 的那些（**可派工容量**）；**认识的机器**＝ `nodes` ＋ `bots_fleet`（**权威清单里出现的全部机器**）⇒ 只拿执行池当「认识的机器」，会让一台**被移出执行池**的机器（bot-05：PBS 宿主）凭空变成「别处没人知道它」的**假差集**
   - ⚠ **矛盾判红、缺口不判红**：重复 `asset_id` / 授权了却没动作 ＝ **矛盾**（退出码 2）；TTL 过期 / 可达却没给动作 / `control`·`billing`·`backup` UNKNOWN ＝ **缺口**（不判红）
+  - ⚠ **逐条观测新鲜度**（§5.40）：文件级 `updated_at` **会掩盖逐条过期** —— 今天改过那张表，不代表每条资产都是今天观测的 ⇒ **逐条 TTL 单独计数**（实测 **17** 条已超 24 h）；**没观测过（`observed_at` 为 null）≠ 观测过期** ⇒ 两档严格分开
   - `--probe-usability` 加测**已授权**资产的连通性（远端**只跑 `true`**，不读数据）；`--omostation-dir` / `--local-ops-dir` / `--omlxcd-config` 可注入路径（**CI 与本机读数必须一致**）
   - `--fail-on-registry-drift` 退出码 2 / `--fail-on-coverage-gap` 退出码 4
-  - **登记**（可机检）：合同测试 **42 项** · 退出码 2 / 3 / 4
+  - **登记**（可机检）：合同测试 **53 项** · 退出码 2 / 3 / 4
 - 目标与愿景只读探针（**不写文件、只读源码文本推导仪表要什么**）：
   - `python3 scripts/goal_vision_probe.py` —— §4.8 目标与愿景角度的**第一个读数**：北极星**声明处对账**（同一组数字被 6 处各写一遍）＋ 环 I 闭合标志判定（**产出 ∩ 本人裁决 ∩ 据裁决改进**）＋ 闭合标志**仪表**与事件台账的 **schema 对账** ＋ bet 台账三轴分布 ＋ 目标 bet 的**登记处对账**
   - 实测：**北极星 6 处声明完全一致（0 漂移）**，三元组 = `2027-12-31` / `12 周` / `3 条`；环 I 闭合标志 **NOT_ESTABLISHED** —— 署名产出 **8** → 本人裁决 **0** → 据裁决改进 **0** ⇒ **合格记录 0**；连续达标周数 **0 / 12**

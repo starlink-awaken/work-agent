@@ -2,14 +2,15 @@
 
 **状态：** 待设备接入交换机（腾达口 4–8）。每台接好后跑 `scripts/mini_inventory.sh`（在本机执行），输出登记下表。
 **回填：** 2026-10-20 —— bot-01/02/03 已装机上线，数据源自 `tasks/PROGRESS.md` 施工记录（[已验证]）；bot-04/05 待装。
+**回填：** 2026-10-23 —— **5 台全部实测完毕**（经 MBP 中转，只读：hostname / `/etc/machine-id` / DMI / cpuinfo / MemTotal / df / `uptime -s` / lb-worker 在位情况）。**bot-04/05 已装机上线**（原写「待装」已订正）；**bot-05 实测是 PBS 备份宿主、不是 worker**（§5.39）；逐机物理身份已钉进 `config/machine-anchors.json`。
 
 | mini | 型号/年份 | CPU/内存 | 磁盘 | 当前系统 | 远程登录 | 规划角色 | 试点候选 |
 |---|---|---|---|---|---|---|---|
 | bot-01 | 2011 Mac mini (i5-2415M) | 4C / 15GiB | 207G | Debian 13 trixie，kernel 6.12.57，machine-id `8fab20ecaa1f423e85e68cf1319c5f08` | 192.168.77.21，仅密钥（prohibit-password），重启存活 ✅ | 状态与通知 | ⚠️ 装机靠手工接管（无网卡驱动 → 离线 ISO → shell 重设 root → 手动配网） |
 | bot-02 | 2011 Mac mini (i5-2520M) | 4C / 16GB | 207G | Debian 13.2，kernel 6.12.57，machine-id `99bb80bb7cbd4ad1b9fe74847afd1802` | 192.168.77.22，仅密钥，networkd 持久化，NTP 同步 ✅ | 材料预处理 | ⚠️ 同上，U 盘 v2 + 种子 v2.1 |
-| bot-03 | 2011 Mac mini (i5-2520M) | 4C / 16GB | 312G | Debian 13，machine-id `f0bdb31f…`（**离线，未实测**） | 192.168.77.23，仅密钥，重启持久化 ✅ | 公开采集 | ✅ **已试点**：U 盘 v2.1 Autoinstall 全自动，全程零手输 |
-| bot-04 | 待盘点 | | | | | 可信测试 | |
-| bot-05 | 待盘点 | | | | | 冷备 | |
+| bot-03 | 2011 Mac mini (i5-2520M) | 4C / 16GB | 312G | Debian 13，machine-id `f0bdb31f7cf24468a0a9b24a866aa691`（**2026-10-23 实测补全** —— 此前只写截断前缀且标「离线，未实测」） | 192.168.77.23，仅密钥，重启持久化 ✅；`/opt/lb-worker` 在位、监听 :8080 | 公开采集 | ✅ **已试点**：U 盘 v2.1 Autoinstall 全自动，全程零手输 |
+| bot-04 | 2011 Mac mini (i5-2520M / Macmini5,2) | 4C / 16GB | 207G | Debian 13，machine-id `e3881f39727b43ff900ee6cdedca8514`（**2026-10-23 实测** —— 此前「待盘点」，连装机状态与磁盘容量都没登记） | 192.168.77.24，仅密钥；`/opt/lb-worker` 在位、监听 :8080 | 可信测试 | ✅ 已装机上线（**原台账写 256GB，实测根分区 207G**） |
+| bot-05 | 2011 Mac mini (i5-2520M / Macmini5,2) | 4C / 16GB | 221G | Debian 13，machine-id `da1a4197f5c14fcebb7e31680e98d111`（**2026-10-23 实测**） | 192.168.77.25，仅密钥；**没有 `lb-worker` 目录**，跑 `proxmox-backup-api` / `proxmox-backup-proxy` 监听 :8007 | **PBS 备份宿主**（**不是 worker** —— §5.39 已改登记 `type: infra` / `role: pbs`） | ✅ 已装机上线（**原台账写 256GB，实测根分区 221G**） |
 
 **注意（2026-10-20）：** bot-02、bot-03 已关机入机柜，早间巡检会报 `bot-02-down` / `bot-03-down`（属预期噪声，非故障）。
 > 实测更正（2026-10-20 19:56）：**bot-02 当前在线**（TCP:22 可达），**bot-03 离线**。

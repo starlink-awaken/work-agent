@@ -521,7 +521,8 @@ class TestExitCodes(Fixture):
         """「逐机还没连线」是**已知缺口**，**不判红**。"""
         data = self.audit(mode='offline')
         self.assertEqual(data['summary']['registry_drift'], 0)
-        self.assertEqual(data['summary']['registry_gaps'], 1)
+        kinds = {g['kind'] for g in data['registry_gaps']}
+        self.assertIn('pool_level_link_only', kinds)
         rc, _o, _e = self.run_cli(['--fail-on-registry-drift'])
         self.assertEqual(rc, 0)
 
@@ -619,20 +620,9 @@ class TestRegistryParsing(Fixture):
         self.assertEqual(assets['link'], 'POOL_LEVEL_ONLY')
         self.assertEqual(len(assets['assets']), 5)
 
-    def test_asset_link_becomes_per_host_with_ip(self):
-        self.write_assets(with_ip=True)
-        assets = PROBE.load_asset_links(str(self.repo))
-        self.assertEqual(assets['link'], 'PER_HOST')
-
-    def test_asset_conflicting_hostname_is_drift(self):
-        self.write_assets(with_ip=True)
-        self.write(ASSETS, json.dumps({'assets': [{
-            'asset_id': 'intel-mini-01', 'authority_path': OPS,
-            'observed_specs': {'ip': '192.168.77.21', 'hostname': 'other-01'},
-            'domain': 'home'}], }, ensure_ascii=False))
-        data = self.audit(mode='offline')
-        self.assertTrue(any(d['kind'] == 'ip_hostname_conflict'
-                            for d in data['registry_drift']))
+    # ⚠ §5.40：`assets.json` **禁止**存 IPv4 ⇒ 「按 IP 连线」与
+    #   「同 IP 不同 hostname」**结构上不可达** ⇒ 那两条判据已删，
+    #   替代品是**物理身份**口径（见 TestMachineAnchors）。
 
     def test_incomplete_bot_entry_is_drift(self):
         self.write_ops([('192.168.77.21', 'bot-01'), (None, 'bot-02')])
@@ -1041,6 +1031,279 @@ class TestMachineIdIdentity(Fixture):
             out = PROBE.probe_machine_id('192.168.77.25')
         self.assertEqual(out['state'], 'CHANNEL_CLOSED')
         self.assertIsNone(out['machine_id'])
+
+
+
+class TestMachineAnchors(Fixture):
+    """机器锚点（§5.40）—— **逐机连线强度** ＋ **三方对账**。
+
+    这组测试守的是本轮新立的四条判据：
+
+      * **锚点表读不到 ⇒ 不可判**（不是「没有锚点」，更不是「0 条锚点」）
+      * **矛盾判红、缺口不判红**（缺锚点是**缺口**，不是漂移）
+      * **逐机连线只能走物理身份** —— `config/assets.json` **禁止**存 IPv4
+        ⇒ 「按 IP 连线」这条路径**结构上不可达**，不能算逐机连线
+      * **未锚定清单必须覆盖全表** —— 漏登记的机器就是**静默的缺口**
+    """
+
+    ANCHORS = 'config/machine-anchors.json'
+    MID = 'aaaa1111222233334444555566667777'
+
+    def write_minimal(self, asset_mid=None, fleet_mid=None, asset_domain='work_lab',
+                      fleet_ref='intel-mini-01', fleet_ip='192.168.77.21',
+                      asset_ids=('intel-mini-01',), fleet_names=('bot-01',),
+                      extra_assets=()):
+        """把两份注册表缩到**各一条**，好让每条判据只被一件事触发。"""
+        assets = [{'asset_id': aid, 'kind': 'physical', 'domain': asset_domain,
+                   'role': '单位实验网 Intel mini', 'authority_path': OPS,
+                   'observed_specs': {'machine_id': self.MID if asset_mid is None
+                                      else asset_mid},
+                   'observed_at': '2026-10-23', 'reachability': 'UNKNOWN',
+                   'collection_policy': 'skip_pending_authorization'}
+                  for aid in asset_ids]
+        assets.extend(extra_assets)
+        self.write(ASSETS, json.dumps({'assets': assets}, ensure_ascii=False))
+        fleet = [{'ip': fleet_ip, 'hostname': name, 'type': 'bot',
+                  'role': 'idle', 'os_version': 'Debian 13',
+                  'cpu_cores': 4, 'memory_gb': 16,
+                  'machine_id': self.MID if fleet_mid is None else fleet_mid,
+                  'asset_ref': fleet_ref}
+                 for name in fleet_names]
+        self.write(OPS, json.dumps({'bots_fleet': fleet}, ensure_ascii=False))
+
+    def anchor(self, **kw):
+        base = {'anchor_id': 'bot-01', 'asset_id': 'intel-mini-01',
+                'fleet_name': 'bot-01', 'hostname': 'bot-01',
+                'domain': 'work_lab',
+                'endpoints': {'primary': '192.168.77.21'},
+                'identity': {'kind': 'machine_id', 'value': self.MID}}
+        base.update(kw)
+        return base
+
+    def write_anchors(self, anchors=None, not_anchored=None,
+                      schema='work-agent.machine-anchors/v1', raw=None):
+        if raw is not None:
+            self.write(self.ANCHORS, raw)
+            return
+        body = {'schema_version': schema, 'updated_at': '2026-10-23',
+                'measured_at': '2026-10-23',
+                'anchors': anchors if anchors is not None else [self.anchor()]}
+        if not_anchored is not None:
+            body['not_anchored'] = not_anchored
+        self.write(self.ANCHORS, json.dumps(body, ensure_ascii=False))
+
+    def audit(self, anchors=None, not_anchored=None):
+        self.write_anchors(anchors=anchors, not_anchored=not_anchored)
+        assets = PROBE.load_asset_links(str(self.repo))
+        fleet = PROBE.load_fleet_nodes(str(self.repo))
+        return PROBE.audit_anchors(
+            anchors if anchors is not None else [self.anchor()],
+            fleet['nodes'], assets)
+
+    # ── 装载 ──────────────────────────────────────────────────────────
+    def test_anchor_table_readable_and_counted(self):
+        self.write_anchors()
+        out = PROBE.load_anchors(str(self.repo))
+        self.assertEqual(out['state'], 'READ')
+        self.assertEqual(out['count'], 1)
+
+    def test_anchor_table_unreadable_is_unknown_not_zero(self):
+        """⚠ 读不到 ≠ 0 条 —— **不可判**必须与「真的没有」分开。"""
+        out = PROBE.load_anchors(str(self.repo))
+        self.assertEqual(out['state'], 'UNREADABLE')
+        self.assertIsNone(out['count'])
+
+    def test_anchor_table_broken_json_is_read_error(self):
+        self.write_anchors(raw='{ not json')
+        out = PROBE.load_anchors(str(self.repo))
+        self.assertEqual(out['state'], 'READ_ERROR')
+        self.assertIsNone(out['count'])
+
+    def test_anchor_table_unknown_schema_is_reported(self):
+        self.write_anchors(schema='something-else/v9')
+        out = PROBE.load_anchors(str(self.repo))
+        self.assertEqual(out['state'], 'SCHEMA_UNKNOWN')
+        self.assertIsNone(out['count'])
+
+    def test_fleet_nodes_includes_nodes_and_bots_fleet(self):
+        """⚠ 「认识的机器」＝ `nodes` ＋ `bots_fleet`（**两视图**，§5.39）。"""
+        self.write(OPS, json.dumps({
+            'nodes': [{'ip': '192.168.77.25', 'hostname': 'bot-05',
+                       'type': 'infra', 'role': 'pbs'}],
+            'bots_fleet': [{'ip': '192.168.77.21', 'hostname': 'bot-01',
+                            'type': 'bot', 'role': 'idle'}]}))
+        out = PROBE.load_fleet_nodes(str(self.repo))
+        self.assertEqual(out['state'], 'READ')
+        self.assertEqual(out['count'], 2)
+
+    def test_unreadable_anchor_table_reports_one_gap_not_n(self):
+        """⚠ 锚点表读不到 ⇒ 报**一条**「不可判」，**不刷 N 条**「没锚点」。"""
+        self.write_minimal(fleet_names=('bot-01', 'bot-02', 'bot-03'))
+        out = PROBE.audit(str(self.repo), 'offline')
+        kinds = [g['kind'] for g in out['registry_gaps']]
+        self.assertEqual(kinds.count('anchor_table_unreadable'), 1)
+        self.assertNotIn('fleet_unanchored', kinds)
+
+    # ── 逐机连线强度 ─────────────────────────────────────────────────
+    def test_asset_link_is_per_machine_with_machine_id(self):
+        self.write_minimal()
+        self.assertEqual(PROBE.load_asset_links(str(self.repo))['link'],
+                         'PER_MACHINE')
+
+    def test_asset_link_is_pool_level_without_machine_id(self):
+        self.write_assets()
+        self.assertEqual(PROBE.load_asset_links(str(self.repo))['link'],
+                         'POOL_LEVEL_ONLY')
+
+    def test_asset_link_ignores_ip_because_registry_forbids_it(self):
+        """⚠ IP 口径**结构上不可达**（`assets.json` 禁止 IPv4）⇒ 不能算逐机连线。"""
+        self.write_assets(with_ip=True)
+        self.assertEqual(PROBE.load_asset_links(str(self.repo))['link'],
+                         'POOL_LEVEL_ONLY')
+
+    # ── 三方对账：矛盾判红 ───────────────────────────────────────────
+    def test_audit_detects_machine_id_conflict_with_assets(self):
+        self.write_minimal(asset_mid='cccc0000222233334444555566667777')
+        drift, _gaps, _rows = self.audit()
+        self.assertIn('anchor_machine_id_conflict', {d['kind'] for d in drift})
+
+    def test_audit_detects_machine_id_conflict_with_fleet(self):
+        self.write_minimal(fleet_mid='dddd0000222233334444555566667777')
+        drift, _gaps, _rows = self.audit()
+        self.assertIn('fleet_machine_id_conflict', {d['kind'] for d in drift})
+
+    def test_audit_detects_domain_conflict(self):
+        self.write_minimal(asset_domain='home')
+        drift, _gaps, _rows = self.audit()
+        self.assertIn('anchor_domain_conflict', {d['kind'] for d in drift})
+
+    def test_audit_detects_endpoint_conflict(self):
+        self.write_minimal(fleet_ip='192.168.77.99')
+        drift, _gaps, _rows = self.audit()
+        self.assertIn('anchor_endpoint_conflict', {d['kind'] for d in drift})
+
+    def test_audit_detects_asset_ref_conflict(self):
+        self.write_minimal(fleet_ref='intel-mini-02')
+        drift, _gaps, _rows = self.audit()
+        self.assertIn('fleet_asset_ref_conflict', {d['kind'] for d in drift})
+
+    def test_audit_detects_missing_asset(self):
+        self.write_minimal(asset_ids=())
+        drift, _gaps, _rows = self.audit()
+        self.assertIn('anchor_asset_missing', {d['kind'] for d in drift})
+
+    def test_audit_detects_missing_fleet_entry(self):
+        self.write_minimal(fleet_names=())
+        drift, _gaps, _rows = self.audit()
+        self.assertIn('anchor_fleet_missing', {d['kind'] for d in drift})
+
+    def test_audit_detects_two_machines_sharing_one_identity(self):
+        """⚠ 两台机器共用一个物理身份 ⇒ **必判红**（锚点表自己就自相矛盾）。"""
+        anchors = [self.anchor(),
+                   self.anchor(anchor_id='bot-02', asset_id='intel-mini-02',
+                               fleet_name='bot-02', hostname='bot-02')]
+        drift, _gaps, _rows = self.audit(anchors=anchors)
+        self.assertIn('duplicate_machine_identity', {d['kind'] for d in drift})
+
+    def test_audit_detects_duplicate_anchor_id(self):
+        anchors = [self.anchor(), self.anchor(identity={
+            'kind': 'machine_id', 'value': 'eeee1111222233334444555566667777'})]
+        drift, _gaps, _rows = self.audit(anchors=anchors)
+        self.assertIn('duplicate_anchor_id', {d['kind'] for d in drift})
+
+    # ── 三方对账：缺口只报告 ─────────────────────────────────────────
+    def test_fleet_machine_without_anchor_is_gap_not_drift(self):
+        self.write_minimal(fleet_names=('bot-01', 'bot-02'))
+        anchors = [self.anchor()]
+        drift, gaps, _rows = self.audit(anchors=anchors)
+        self.assertEqual(drift, [])
+        self.assertIn('fleet_unanchored', {g['kind'] for g in gaps})
+
+    def test_anchor_without_identity_is_gap_not_drift(self):
+        self.write_minimal()
+        anchors = [self.anchor(identity=None)]
+        drift, gaps, _rows = self.audit(anchors=anchors)
+        self.assertEqual(drift, [])
+        self.assertIn('anchor_without_identity', {g['kind'] for g in gaps})
+
+    def test_unanchored_asset_must_be_declared(self):
+        """⚠ 未锚定的资产**必须**进 `not_anchored` 清单 ⇒ 否则是静默缺口。"""
+        self.write_minimal(extra_assets=[{
+            'asset_id': 'nas', 'kind': 'physical', 'domain': 'home',
+            'role': '存储', 'authority_path': 'reports/HOME-INVENTORY.md',
+            'observed_specs': {}, 'observed_at': None,
+            'reachability': 'UNKNOWN',
+            'collection_policy': 'skip_pending_authorization'}])
+        self.write_anchors()
+        out = PROBE.audit(str(self.repo), 'offline')
+        kinds = {g['kind'] for g in out['registry_gaps']}
+        self.assertIn('unanchored_not_declared', kinds)
+
+    def test_declared_unanchored_asset_is_not_a_gap(self):
+        self.write_minimal(extra_assets=[{
+            'asset_id': 'nas', 'kind': 'physical', 'domain': 'home',
+            'role': '存储', 'authority_path': 'reports/HOME-INVENTORY.md',
+            'observed_specs': {}, 'observed_at': None,
+            'reachability': 'UNKNOWN',
+            'collection_policy': 'skip_pending_authorization'}])
+        self.write_anchors(not_anchored=[{'asset_ids': ['nas'],
+                                          'reason': '只开放 Web/SMB'}])
+        out = PROBE.audit(str(self.repo), 'offline')
+        kinds = {g['kind'] for g in out['registry_gaps']}
+        self.assertNotIn('unanchored_not_declared', kinds)
+
+    def test_audit_surfaces_anchor_reading_in_summary(self):
+        self.write_minimal()
+        self.write_anchors()
+        out = PROBE.audit(str(self.repo), 'offline')
+        s = out['summary']
+        self.assertEqual(s['anchors_state'], 'READ')
+        self.assertEqual(s['anchors_declared'], 1)
+        self.assertEqual(s['anchors_conflict'], 0)
+        self.assertEqual(out['machine_anchors']['state'], 'READ')
+
+
+class TestRealRepoAnchors(unittest.TestCase):
+    """**本仓自身**的锚点表必须自洽 —— 这条不是夹具，是真的跑一遍。"""
+
+    def setUp(self):
+        self.assets = PROBE.load_asset_links(str(ROOT))
+        self.fleet = PROBE.load_fleet_nodes(str(ROOT))
+        self.anchors = PROBE.load_anchors(str(ROOT))
+
+    def test_real_anchor_table_is_readable(self):
+        self.assertEqual(self.anchors['state'], 'READ')
+        self.assertGreaterEqual(self.anchors['count'], 11)
+
+    def test_real_anchor_table_has_no_drift(self):
+        """⚠ 本仓三份声明（锚点 / 资产注册表 / 权威清单）**必须互相对得上**。"""
+        drift, gaps, rows = PROBE.audit_anchors(self.anchors['anchors'],
+                                                 self.fleet['nodes'],
+                                                 self.assets)
+        self.assertEqual([d['detail'] for d in drift], [])
+        self.assertEqual([g['detail'] for g in gaps], [])
+        self.assertTrue(all(r['verdict'] == 'CONSISTENT' for r in rows))
+
+    def test_real_every_fleet_machine_has_a_machine_id(self):
+        """⚠ 权威清单里**每台**机器都要钉住物理身份（否则它只是 IP）。"""
+        for node in self.fleet['nodes']:
+            self.assertTrue(node.get('machine_id'),
+                            '缺 machine_id: %s' % node.get('hostname'))
+            self.assertTrue(node.get('asset_ref'),
+                            '缺 asset_ref: %s' % node.get('hostname'))
+
+    def test_real_identities_are_unique(self):
+        seen = {}
+        for a in self.anchors['anchors']:
+            value = (a.get('identity') or {}).get('value')
+            self.assertTrue(value, '锚点缺物理身份: %s' % a.get('anchor_id'))
+            self.assertNotIn(value, seen,
+                             '物理身份重复: %s / %s' % (seen.get(value),
+                                                      a.get('anchor_id')))
+            seen[value] = a.get('anchor_id')
+
+    def test_real_asset_link_is_per_machine(self):
+        self.assertEqual(self.assets['link'], 'PER_MACHINE')
 
 
 if __name__ == '__main__':

@@ -1,7 +1,8 @@
 {
   "schema": "local-brain-handoff-status-v2",
-  "as_of": "2026-10-19",
+  "as_of": "2026-10-23",
   "host": "exec-host-01",
+  "host_machine_id": "63003340f2224efb8434fb92fcbed265",
   "facts": {
     "proxmox_version": "9.2.2",
     "kernel": "7.0.2-6-pve",
@@ -17,8 +18,8 @@
       {"id": "vm-fast", "status": "active", "data_pct": 0}
     ],
     "vms": [
-      {"vmid": 101, "name": "vm-code-01", "os": "Debian 13.7", "specs": "6C/12G/64G", "ip": "192.168.77.11", "services": ["worker(lb-task/0.1, prlimit沙盒)", "chrony(NTP for LAN)"], "tools": ["python3.13", "node22", "git", "guest-agent"]},
-      {"vmid": 102, "name": "vm-browser-01", "os": "Debian 13.7", "specs": "4C/8G/48G", "ip": "192.168.77.12", "services": ["browser-worker(node白名单)"], "tools": ["Playwright+Chromium", "git", "node22", "guest-agent"]}
+      {"vmid": 101, "name": "vm-code-01", "os": "Debian 13.7", "specs": "6C/12G/64G", "ip": "192.168.77.11", "machine_id": "ffacb2d975fc4586bdd5e7877aabfcf0", "services": ["worker(lb-task/0.1, prlimit沙盒)", "chrony(NTP for LAN)"], "tools": ["python3.13", "node22", "git", "guest-agent"]},
+      {"vmid": 102, "name": "vm-browser-01", "os": "Debian 13.7", "specs": "4C/8G/48G", "ip": "192.168.77.12", "machine_id": "8e4919e7178f4daa830a9621610bcf9f", "services": ["browser-worker(node白名单)"], "tools": ["Playwright+Chromium", "git", "node22", "guest-agent"]}
     ],
     "network_bridge": {"vmbr0": "管理/LAN 77.0/24", "vmbr1": "10.77.0.1/24 沙盒预建(MASQUERADE就绪,未迁移)"},
     "backup": {"pve_job": "每日21:00 keep-last=3", "offsite": "MBP rsync 每日09:00 + 宿主配置快照", "restore_drill": "2026-10-17 通过(VMID199)"},
