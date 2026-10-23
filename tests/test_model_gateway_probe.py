@@ -1126,6 +1126,138 @@ class TestPlacementVerification(unittest.TestCase):
             PROBE._inventory_match('embedding', ['embeddinggemma-2:latest']))
 
 
+class TestPlacementJitReachability(unittest.TestCase):
+    """**「装了没加载」能不能被救回来**（§5.48）。
+
+    ⚠⚠ **这一层原来是个假绿**：探针把「库存里有、当前没加载」一律判成
+    **缺口**（「JIT 按需加载能救 ⇒ 不判红」），**而且还把它算进了「可用率」的分子**。
+
+    ⇒ 但 §5.47 查实：**`lm_studio` / `lm_link` 的按需加载必须走控制通道**
+    （`adapters/lmstudio.py:802` `_run_control` → `_ssh_argv:277-283`：
+    无 `ssh_target` ⇒ 抛 `UNSUPPORTED`）⇒ **MBP 那条后端没有 `control_endpoint`
+    ⇒ JIT 发不出去 ⇒ 那 10 条「装好了」永远用不上** ⇒ **那是矛盾，不是缺口**。
+
+    ⇒ 而 `omlx_app` / `ollama` 走各自后端 API ⇒ **不需要控制通道** ⇒ 仍是缺口。
+    """
+
+    @staticmethod
+    def route_with_backend(*placements, kind=None, control=None,
+                           backend_id='b1'):
+        """造一份**带后端 kind 与控制通道**的路由表。"""
+        r = route_of(*placements)
+        entry = {'id': backend_id, 'node_id': 'n1', 'base_url': 'http://x'}
+        if kind is not None:
+            entry['kind'] = kind
+        if control is not None:
+            entry['control_endpoint'] = control
+        r['backend_list'] = [entry]
+        return r
+
+    def test_lm_studio_without_control_channel_is_a_contradiction(self):
+        """⚠⚠ **装好了却永远用不上 ⇒ 矛盾**，不是缺口。"""
+        r = PROBE.verify_placements(
+            self.route_with_backend(
+                placement('p1', 'm1', 'm1', 'http://x'),
+                kind='lm_studio', control=False),
+            [endpoint('http://x', ['other'], inventory=['m1'])])
+        self.assertEqual(r['by_status']['NOT_LOADED_UNREACHABLE'], 1)
+        self.assertEqual(r['contradictions'], 1)
+        self.assertEqual(r['verdict'], 'DRIFT')
+
+    def test_lm_studio_with_control_channel_stays_a_gap(self):
+        """⚠ **有控制通道 ⇒ JIT 真的能救** ⇒ 仍是缺口，不判红。"""
+        r = PROBE.verify_placements(
+            self.route_with_backend(
+                placement('p1', 'm1', 'm1', 'http://x'),
+                kind='lm_studio', control=True),
+            [endpoint('http://x', ['other'], inventory=['m1'])])
+        self.assertEqual(r['by_status']['NOT_LOADED'], 1)
+        self.assertEqual(r['contradictions'], 0)
+        self.assertEqual(r['verdict'], 'OK')
+
+    def test_omlx_app_without_control_channel_stays_a_gap(self):
+        """⚠ **`omlx_app` 走 oMLX 自己的 API** ⇒ 不需要控制通道 ⇒ 缺口。"""
+        r = PROBE.verify_placements(
+            self.route_with_backend(
+                placement('p1', 'm1', 'm1', 'http://x'),
+                kind='omlx_app', control=False),
+            [endpoint('http://x', ['other'], inventory=['m1'])])
+        self.assertEqual(r['by_status']['NOT_LOADED'], 1)
+        self.assertEqual(r['contradictions'], 0)
+
+    def test_ollama_without_control_channel_stays_a_gap(self):
+        """⚠ **`ollama` 走 `POST /api/generate`** ⇒ 不需要控制通道 ⇒ 缺口。"""
+        r = PROBE.verify_placements(
+            self.route_with_backend(
+                placement('p1', 'm1', 'm1', 'http://x'),
+                kind='ollama', control=False),
+            [endpoint('http://x', ['other'], inventory=['m1'])])
+        self.assertEqual(r['by_status']['NOT_LOADED'], 1)
+        self.assertEqual(r['contradictions'], 0)
+
+    def test_unknown_kind_is_not_judged(self):
+        """⚠⚠ **读不到 kind ⇒ 不判红**（**读不到 ≠ 判定**）。"""
+        r = PROBE.verify_placements(
+            self.route_with_backend(
+                placement('p1', 'm1', 'm1', 'http://x'),
+                kind=None, control=False),
+            [endpoint('http://x', ['other'], inventory=['m1'])])
+        self.assertEqual(r['by_status']['NOT_LOADED'], 1)
+        self.assertEqual(r['contradictions'], 0)
+        self.assertEqual(r['verdict'], 'OK')
+
+    def test_unknown_control_channel_is_not_judged(self):
+        """⚠⚠ **读不到控制通道 ⇒ 不判红**（`None` ≠ `False`）。"""
+        r = PROBE.verify_placements(
+            self.route_with_backend(
+                placement('p1', 'm1', 'm1', 'http://x'),
+                kind='lm_studio', control=None),
+            [endpoint('http://x', ['other'], inventory=['m1'])])
+        self.assertEqual(r['by_status']['NOT_LOADED'], 1)
+        self.assertEqual(r['contradictions'], 0)
+
+    def test_available_rate_excludes_the_unreachable_ones(self):
+        """⚠⚠⚠ **「装好了却用不上」不许算进可用率** —— 那是把假的算成真的。"""
+        r = PROBE.verify_placements(
+            self.route_with_backend(
+                placement('p1', 'm1', 'm1', 'http://x'),
+                kind='lm_studio', control=False),
+            [endpoint('http://x', ['other'], inventory=['m1'])])
+        self.assertEqual(r['available_rate'], 0.0)
+        self.assertEqual(r['served_rate'], 0.0)
+        self.assertEqual(r['not_loaded_unreachable'], 1)
+
+    def test_per_backend_counts_the_unreachable_ones(self):
+        r = PROBE.verify_placements(
+            self.route_with_backend(
+                placement('p1', 'm1', 'm1', 'http://x'),
+                kind='lm_studio', control=False),
+            [endpoint('http://x', ['other'], inventory=['m1'])])
+        slot = list(r['per_backend'].values())[0]
+        self.assertEqual(slot['not_loaded_unreachable'], 1)
+        self.assertEqual(slot['not_loaded'], 0)
+
+    def test_detail_separates_the_two_contradiction_kinds(self):
+        """⚠⚠ **两类矛盾必须分开说** —— 处置方向完全不同。"""
+        r = PROBE.verify_placements(
+            self.route_with_backend(
+                placement('p1', 'm1', 'm1', 'http://x'),
+                placement('p2', 'm2', 'm2', 'http://x'),
+                kind='lm_studio', control=False),
+            [endpoint('http://x', ['other'], inventory=['m1'])])
+        self.assertIn('压根没有', r['detail'])
+        self.assertIn('装好了却用不上', r['detail'])
+
+    def test_unreachable_examples_are_listed(self):
+        r = PROBE.verify_placements(
+            self.route_with_backend(
+                placement('p1', 'm1', 'm1', 'http://x'),
+                kind='lm_studio', control=False),
+            [endpoint('http://x', ['other'], inventory=['m1'])])
+        self.assertEqual(len(r['unreachable_examples']), 1)
+        self.assertEqual(r['unreachable_examples'][0]['backend_model_id'], 'm1')
+
+
 class TestPlacementAuditIntegration(Fixture):
     """探针整体（`audit()`）这一层：离线不许探端点、也不许判红。"""
 
@@ -1835,6 +1967,7 @@ backend_model_id = "coding-next"
 id = "b1"
 node_id = "n1"
 base_url = "http://127.0.0.1:1234"
+kind = "lm_studio"
 [policies]
 memory_free_percent_floor = 15.0
 idle_ttl_seconds = 900
@@ -1890,6 +2023,44 @@ chat = ["qwen-3.8-27b"]
         data = self.run_script()
         self.assertEqual(data['memory_free_percent_floor'], 15.0)
         self.assertEqual(data['idle_ttl_seconds'], 900)
+
+    def test_backend_list_carries_kind_and_control_presence(self):
+        """⚠⚠ **路由脚本必须把 `kind` 与「有没有控制通道」带出来**（§5.48）。
+
+        ⚠ **少了它，落点层就分不出「装了没加载」能不能被救回来**
+        ⇒ 判据退化成「一律缺口」⇒ **回到那个假绿**。
+        ⚠ **只带存在性，不带 SSH 目标串**（那里面有 host+user）。
+        """
+        data = self.run_script()
+        entry = [b for b in data['backend_list'] if b['id'] == 'b1'][0]
+        self.assertEqual(entry['kind'], 'lm_studio')
+        self.assertIs(entry['control_endpoint'], False)
+
+    def test_control_endpoint_presence_is_a_boolean_not_the_target(self):
+        """⚠⚠ **不许把 SSH 目标串带进输出** —— 只带「有没有」。"""
+        import tempfile
+        toml = (
+            '[[backends]]\n'
+            'id = "b2"\n'
+            'node_id = "n2"\n'
+            'base_url = "http://127.0.0.1:1234"\n'
+            'kind = "lm_studio"\n'
+            'control_endpoint = "someone@10.0.0.9"\n'
+            'known_hosts_file = "/tmp/known_hosts"\n')
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'config.toml')
+            with open(path, 'w', encoding='utf-8') as fh:
+                fh.write(toml)
+            script = PROBE.ROUTE_SCRIPT.replace('__PATH__', repr(path))
+            proc = subprocess.run([sys.executable, '-'], input=script,
+                                  capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr[:300])
+        raw = proc.stdout
+        self.assertNotIn('someone@10.0.0.9', raw)
+        self.assertNotIn('/tmp/known_hosts', raw)
+        data = json.loads(raw.strip().splitlines()[-1])
+        entry = [b for b in data['backend_list'] if b['id'] == 'b2'][0]
+        self.assertIs(entry['control_endpoint'], True)
 
 
 class TestRealRouteNames(unittest.TestCase):

@@ -294,7 +294,15 @@
   - ⚠⚠⚠ **后端探活健康（§5.45，第 8 层）**：读 omlxcd 的 `/api/v1/nodes` ＋ `/api/v1/nodes/{id}/diagnostics` ⇒ **「后端死了」与「模型不在」必须分两桶报**：**后端级**（`probe_failed` / `timeout` / `authorization_denied` / `incompatible` / `unreachable` / `stale`）⇒ **整个后端的落点全灭** ⇒ 修后端；**模型级**（`model_unavailable` / `generation_not_ready` / `runtime_unknown` / `not_probed`）⇒ 只有那一个模型不可用 ⇒ 修模型。⚠ **混报 ⇒ 处置方向直接错**（第七十二版）。⚠ **只报、不拦**（运行时状态）；⚠ **不猜是哪个后端**（诊断按节点聚合，不带 `backend_id`）
   - ⚠ **「一个探针失败就否决整个后端」时，先问「它否决的是谁」** —— `probe_failed` 与 `model_unavailable` 长得极像，但一个是整端端死、一个是单个模型缺席（第七十三版）
   - ⚠ **「同一个探针在 A 上失败、在 B 上成功」⇒ 问题在实例不在接口** —— macmini / y7000p 的 LM Studio 后端**一个模型都没加载却 `available=True`** ⇒ 排除「接口坏了」这种解释（第七十四版）
-  - ⚠ **「端点没有」≠「没装」**：`/v1/models` 在 LM Studio 上只列**已加载**的 ⇒ 还要读一份**库存清单**（`/api/v1/models` 列**已下载**的）。库存里有 ⇒ **装了没加载**（JIT 能救 ⇒ **缺口，不判红**）；库存里也没有 ⇒ **模型压根没有**（**矛盾，判红**）。没有库存接口的后端（Ollama）⇒ served 清单就是全部
+  - ⚠ **「端点没有」≠「没装」**：`/v1/models` 在 LM Studio 上只列**已加载**的 ⇒ 还要读一份**库存清单**（`/api/v1/models` 列**已下载**的）。库存里有 ⇒ **装了没加载**；库存里也没有 ⇒ **模型压根没有**（**矛盾，判红**）。没有库存接口的后端（Ollama）⇒ served 清单就是全部
+  - ⚠⚠⚠ **「装了没加载」还要再分一层：它**能不能被救回来**（§5.48）** —— 判据**从 omlxc 源码推导**，不是假设：
+    · **`lm_studio` / `lm_link`** 的 `lms load` **必须**走 SSH 控制通道（`adapters/lmstudio.py:802` `_run_control` → `_ssh_argv:277-283`：无 `ssh_target` ⇒ 抛 `UNSUPPORTED`）
+    · **`omlx_app`** 走 oMLX 自己的 API（`omlx_app.py:433`）· **`ollama`** 走 `POST /api/generate`（`ollama.py:542`）⇒ **都不需要控制通道**
+    ⇒ **该 kind 需要控制通道、而该后端没有 `control_endpoint` ⇒ 装好了也永远用不上 ⇒ 矛盾，判红**（新桶 `NOT_LOADED_UNREACHABLE`）；
+    ⇒ 否则仍是**缺口**（JIT 真能救）⇒ **不判红**。
+    ⇒ ⚠ **读不到 kind 或控制通道 ⇒ 按缺口处理**（**读不到 ≠ 判定**）。
+    ⇒ ⚠⚠⚠ **「含未加载」的可用率分子必须剔掉这一桶** —— 实测 MBP：剔掉后可用率 **84.8% → 51.5%**（那 33 个百分点是假的）。
+    ⇒ ⚠ **这一层不进 `config_drift`** ⇒ **改分桶不改任何退出码**（§4.9「不再加门禁」）
   - ⚠ **库存相似度有门槛**：`embedding` 是 `embeddinggemma-2:latest` 的**子串** —— 不设门槛就会把一个**真没有**的模型误判成「已下载未加载」
   - ⚠ **反向缺口也要报**：端点上有货但路由表**没有落点**（实测 160 条／85 个不同模型名）—— 这**不等于坏**（LM Link 池可能自行分流），但**路由表视角下这些模型不可达**
   - ⚠⚠⚠ **`lm_studio` 适配器把「装没装」实现成了「在不在」**（§5.47，omlc 源码读出来的病根）——
@@ -320,7 +328,7 @@
   - `--mode offline`（默认，**CI 跑这个**：runner 上既没有网关进程也没有 omlxc 路由表）／`--mode fleet` 加测端点／`--peer mbp` 加测对机
   - `--fail-on-config-drift` 退出码 2（**声明与实测自相矛盾**）／`--fail-on-shared-key` 退出码 3（**共用同一把 key**，安全项）／`--fail-on-route-ambiguity` 退出码 4。**落点漂移只报告、不拦**（§4.9「不再加门禁」）
   - **矛盾判红、缺口不判红**：「共用 key」是**安全项**（单独判定），**不是**声明漂移
-  - **登记**（可机检）：合同测试 **177 项** · 变异 **10/10 全被抓住**（另加版本层 **V01–V10 10/10** ＋ 探活层 **V11–V18 8/8** ＋ §5.46 层 **V19–V26 8/8**） · 退出码 2 / 3 / 4
+  - **登记**（可机检）：合同测试 **189 项** · 变异 **10/10 全被抓住**（另加版本层 **V01–V10 10/10** ＋ 探活层 **V11–V18 8/8** ＋ §5.46 层 **V19–V26 8/8** ＋ §5.48 层 **V32–V39 8/8**） · 退出码 2 / 3 / 4
   - ⚠⚠ **`policies` 整块在 omlxc 里没有运行时消费方**（§5.45 实测，omlc 全仓 grep）——
     `presets` / `fallbacks` / `ollama_fallbacks` / `resident_models` / `sampling_defaults` / `legacy_extensions`
     **只出现在 schema、migration、测试、文档里**；生产代码里**只有 `daemon/composition.py:1459` 读 `policies.idle_ttl_seconds`**。
