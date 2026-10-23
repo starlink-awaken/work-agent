@@ -4251,6 +4251,25 @@ MBP 上由 launchd 托管（`RunAtLoad` + `KeepAlive`）⇒
 ⇒ §7 的「默认可执行率」必须再加一层：**「本地可路由模型数」**（§5.43 新增），
 否则**端点层 100% 会一路掩盖到「本地推理其实没在跑」。**
 
+#### ③之二 云端兜底**比断点早**，而且 omlxcd 的账**不是网关本地尝试的全集**
+
+网关日志里 `cloud_upstream` 兜底次数（按最近一次 `aiohttp.access` 时间戳归属，**有分钟级偏差**）：
+
+| 日期 | 落云端次数 |
+|---|---|
+| 10-19 | **15** |
+| 10-20 | **138** |
+| 10-21 | **69** |
+| 10-22 | **92** |
+| **10-23（到 09:25）** | **108** ⇒ **折算 260+ / 天** |
+
+⇒ ⚠ **本地推理「部分失败」从 10-19/10-20 就开始了** ——
+10-22 那个断点是「**全部**失败」的那一步，**不是**「从零开始失败」的那一步。
+⇒ ⚠⚠ **而 10-20 的 138 次 > omlxcd 账上同期的失败数（≈38）** ⇒
+**网关还有一批本地后端（LM Link / Ollama / legacy 直连端口）**，
+**它们的失败根本不经过 omlxcd** ⇒ **omlxcd 的请求账不是网关本地尝试的全集**
+⇒ §5.42 把它当「端到端」口径，**口径不完整**（本波**没有**修这个口径，只把它记下来）。
+
 #### ④ 落点：探针新增第 6 层「可路由模型数」（**扩展既有的**，不新建探针、不加退出码）
 
 | 读数 | 判据 | 实测 |
@@ -4625,6 +4644,7 @@ v0 同步、**只有 `succeeded` 才算通过**、`FAILED_TASKS=$FAIL` ⇒ exit 
 | **本地失败被云端兜底 ⇒ 用户看不出来**（§5.43） | 网关 `POST /v1/chat/completions` **全部 200**（08:54:45 / 08:59:52 / 09:04:58）；`cloud_upstream` 兜底 **418** 次；反复 `mythos-fast failed [cloud_upstream]: oMLX App/legacy 本地后端不可用, 无 LM Link 兜底, 无 Ollama 兜底` |
 | **断点不是配置改出来的**（§5.43） | `route_audits.config_revision` **恒为 `scheduler-v1`**；`config.toml` mtime **2026-10-10 15:22**；成功时间线：10-22 **08:00Z 前** 11–12 次/小时零失败 → **08:00Z 起** 33–36 次/小时零成功（最后一次 **08:22:51Z**） |
 | **路由审计不记「被请求的名字」**（§5.43） | `route_audits` 的列只有 `request_id/observed_at/selected_placement_id/candidate_json/rejection_json/config_revision` ⇒ **事后判不出「谁要了什么」**（`rejection_json` 的键是**落点名**，不是请求名） |
+| **云端兜底比断点早，且 omlxcd 的账不是全集**（§5.43） | 网关日志 `cloud_upstream` 按天（按最近一次 `aiohttp.access` 时间戳归属，**有分钟级偏差**）：**10-19 = 15** · **10-20 = 138** · 10-21 = 69 · 10-22 = 92 · **10-23（到 09:25）= 108 ⇒ 260+ / 天**。⚠ **10-20 的 138 次 > omlxcd 同期失败数（≈38）** ⇒ 网关还有一批本地后端（LM Link / Ollama / legacy 直连端口）**不经过 omlxcd** |
 | 门禁 8 红 / 0 cell / EMPTY lifecycle / 3-11 通过 | `~/Workspace/runtime/dashboard/agent-brief.json` → `health` |
 | 目标覆盖 10 项、`BUSINESS_VALUE=NOT_PROVEN` | 同上 → `objective_coverage` |
 | bet 台账实时口径 544/534 | `bin/plan/bet-ledger.py status` |
