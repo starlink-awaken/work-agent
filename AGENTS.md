@@ -401,9 +401,32 @@
     `audit_closure` 原来**写死** `Outcome.Human.v1`，而 `audit_episodes` 用
     **源码推导**的事件名 ⇒ 两个口径量的可能不是同一个事件类型
     ⇒ 现在两边**共用同一个推导值**（推广规则第九十八版）。
+  - ⚠ **闭环判据改用权威面**（§5.56）——
+    实测（MBP）：环 I 闭环判定原本只看面 1（`scene_outcomes` 的 `actor` 字段），
+    而面 1 里那 **115** 条 `actor='human'` 记录 **100% 是测试夹具行** ——
+    `~/Workspace/tests/test_scene_outcome_episode_bridge.py` 与
+    `~/Workspace/tests/test_scene_outcome_value_v2_bridge.py` 直接调 `record_outcome()`，
+    **只 hermetic 了台账**（`OMO_EVENT_LEDGER_DB` 指向 tmp），
+    **`OUTCOME_LOG` 仍指向生产文件** ⇒ 污染直落生产证据面；
+    并且它们**在台账里一条也没有**（写台账时用的是 tmp 库）。
+    ⇒ ⇒ 探针改判据：**「本人裁决」只认权威面**（事件台账 + 四条「是人做的」判据），
+    `actor` / `adjudication` / `revision_diff` 都降级为**自述**。
+    ⇒ 读数变化（MBP）：`closure.verdict` **ESTABLISHED → NOT_ESTABLISHED**。
+  - ⚠ **「本人采纳」的真口径 ＝ 内核落地行**（§5.56）——
+    recorder 的**镜像行**（每条署名裁决都写一行，`source: scene-outcome-bridge`）
+    是**按设计**的，**不是**本人裁决；**内核落地行** = 载荷带 **`feedback_id`** 的那种
+    （recorder 源码 ＋ 另一个仓的 `~/Workspace/tests/test_scene_outcome_episode_bridge.py`
+    的 `_kernel_outcomes()`
+    + 复盘 `BET-Y2Q4-SH-5.3` **三处一致声明**）⇒ 探针新增
+    `adoption.kernel_outcomes` / `mirror_rows` / **`adoption_rate_kernel`**。
+    ⚠ 实测（MBP）：内核落地 **0** 条 / 镜像 **170** 条 ⇒ **本人采纳率 = 0.0**。
+  - ⚠ **面 1 ↔ 台账要对账**（§5.56）—— 实测（MBP）：面 1 **391** 行，台账只接住
+    **110** 个唯一对 ⇒ **链条本身是断的**；且 **391 行只有 313 个唯一对**
+    （**78 行重复**）⇒ **jsonl 侧没有幂等键**（台账侧有 `idempotency_key`）⇒
+    重复行会**虚增「署名产出」**。
   - ⚠ **矛盾判红、缺口不判红**：蓝图/台账/快照链**读不到**是**缺口**；声明处数值不一致 / 仪表 schema 对不上 / 台账样本数与实测不符 / bet 引用的路径在实物里不存在 ⇒ **矛盾**
   - `--fail-on-vision-drift` 退出码 2（声明处数值不一致，**或本方案擅自改了愿景**）／`--fail-on-ledger-drift` 退出码 3（台账样本数 ≠ 实测）／`--fail-on-meter-drift` 退出码 4（仪表与台账 schema 对不上）／`--fail-on-claim-drift` 退出码 5（bet 引用的路径在实物里不存在）
-  - **登记**（可机检）：合同测试 **126 项** · 退出码 2 / 3 / 4 / 5 · **变异 63/63 全被抓住**（§5.55 层 **V63–V68 6/6**）
+  - **登记**（可机检）：合同测试 **135 项** · 退出码 2 / 3 / 4 / 5 · **变异 70/70 全被抓住**（§5.55 层 **V63–V68 6/6** ＋ §5.56 层 **V69–V75 7/7**）
 - 规划层只读探针（**不写文件、只读蓝图/台账/快照/cron 文本，不执行被检查的脚本**）：
   - `python3 scripts/planning_probe.py --mode all` —— §4.7 规划角度的**第一个读数**：**日历层**（Plan 日历到底是什么 · 今天在哪个窗口 · 台账窗口有没有按 A1 重同步 · 日历表自带的「唯一验收问题」列）＋ **读数层**（三个读数各自**是不是活的**）＋ **入口层**（Panorama Agent Brief 停更的**根因**）
   - 实测（mini，2026-10-23）：日历层 = **`MARKDOWN_TABLE_IN_BLUEPRINT`**（**不是**可执行的日程源，就是蓝图里一张 markdown 表）· 蓝图自标战略时间 **`DESYNCED`** · 今天在 **Y1Q1** · A1 重同步 **NOT_RESYNCED** —— **台账把日历还没到的 Y1Q2/Y1Q3/Y1Q4（355 条 bet）记成了 done**；台账另有 **6 个窗口**在日历里**没有对应行**
@@ -492,6 +515,19 @@
   ⇒ ⇒ **模块级隔离 `HOME`**（`setUpModule` / `tearDownModule`，用完还原）
   ⇒ **一处不漏**，比逐个用例加 `patch.dict` 更难漏。
   ⇒ ⚠⚠⚠ **一次偶发只记「未复现、未查清」，不许写「已修」**（推广规则第九十五版）。
+- ⚠⚠⚠⚠ **自述的字段不是证据**（§5.56）——
+  `actor` / `adjudication` / `revision_diff` / `verdict` 都是**写方自己写的字段**
+  ⇒ **谁写谁说了算** ⇒ 只能算**自述**。
+  ⚠ 实测（MBP）：面 1 的 **115** 条 `actor='human'` 记录 **100% 是测试夹具行**
+  （测试只 hermetic 了台账、没隔离 jsonl）⇒ 「闭环成立」曾**完全由测试数据撑着**。
+  ⇒ **证据必须是另一个面能对上的东西** ⇒ 探针新增 `closure.self_asserted`
+  （自述面）／`closure.evidence_faces`（证据面账）／`closure.established_on`（三态：
+  `authoritative_face` / `self_asserted_only` / `none`）。
+  ⇒ ⚠ **读不到 ≠ 成立**：判据读不到时 **fail-closed**（判「不成立」），
+  不许把「不可判」当「成立」（推广规则第一百版）。
+  ⇒ ⚠ **写方的测试不许往生产证据文件里写** —— 这是**另一个仓**的缺陷
+  （`~/Workspace/bin/ssot/scene-outcome-recorder.py` 的 `OUTCOME_LOG` 是模块级常量，
+  只认生产 `ROOT`）⇒ **治本要改那边 ⇒ 需当次批准**。
 - ⚠⚠⚠⚠ **读数必须逐条标机器**（§5.55）——
   ⚠ **跨机比较读数前，先确认该字段是不是机器作用域的** ——
   不然会把「两个世界」当成「两个结论」（推广规则第九十六版）。
