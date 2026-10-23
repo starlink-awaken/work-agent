@@ -1321,6 +1321,24 @@
   > **只** `GET /api/status` ＋ 读一个源码文件）⇒ **越界会判红**
   > （并入既有 `config_drift`，**退出码 2，未加新退出码**）。
   > ⇒ **「再升一次 oMLX App 又静默毒死整个后端」这件事，现在会被自动发现。**
+  >
+  > ⚠⚠⚠ **2026-10-24 升级（§5.67）—— ② 这一条已经不是「推不推」，是「D0 的地基」**
+  > - **实测（MBP，只读）**：**已装的 `omlxc 3.4.0` 里那一行是手工改的** ——
+  >   `~/.local/share/uv/tools/omlxc/lib/python3.13/site-packages/omlxc/adapters/omlx_app.py`
+  >   的 `DEFAULT_MAXIMUM_VERSION` = **`(0, 8, 0)`**，而同目录留着
+  >   `.bak-20261023T205254`（**实测 diff 就这一行**：`(0,7,0)` → `(0,8,0)`）。
+  > - **app 自报 `version: "0.7.2"`**（`GET :8000/api/status`）；
+  >   判据是 `not (self._minimum_version <= version < self._maximum_version)` ⇒ **上界是开区间**。
+  > - ⇒ ⇒ **原上界 `(0,7,0)` 下 app 不兼容** ⇒ `omlx_app.discover()` 直接返回 `_incompatible_snapshot`
+  >   ⇒ **整个 `omlx-app` 后端 stale** ⇒ **8 条（现 12 条）落点全灭**。
+  > - ⇒ ⇒ **任何人重装 / 升级 omlxc，主力后端就没了** —— **而且 §5.67 刚做的 D0″ 那 4 条新落点也跟着没。**
+  > - ⇒ **`#38` 的 ② 从「可选项」变成「耐久性前提」**：
+  >   **推远端（或至少出一版可重装的发行包）＝ 让这套配置在重装后仍然成立。**
+  >   ⚠ **但推之前仍要先解决**：那个仓 **本地 `main` 落后 origin/main 14 个提交** ＋ **他人未提交改动**。
+  > - ⇒ **③ mini 那份副本仍是 `(0, 7, 0)`** ⇒ 结论不变：**两机必须从同一个 commit 取**。
+  > - ⇒ **顺带**：`omlx daemon reload` **是被文档化的空操作**（CLI docstring 承诺「in-place reload」，
+  >   实现只做「磁盘配置 vs 进程已加载配置」的 sha256 比对 ⇒ 回你一句「run `omlxc daemon restart` to apply it」）
+  >   ⇒ **改配置必须 `restart`**；但 `reload` 是个好仪器（改完报 `stale`、重启完报 `reloaded`）。
 - [ ] **39. MBP 的 `lm_studio` 后端 12 条落点全灭 —— 病根在 omlc 适配器，且「装好了」这个前提有 5 条是假的**（2026-10-23 夜，**§5.45 → §5.47 → §5.50 三次定位**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.47 与 §5.50）
   > **⚠⚠⚠ 2026-10-23 再订正（§5.50）：本条最早的版本说「那 12 条落点的模型**早已装在库存里**」—— 那是错的，已作废。**
   > ⇒ **「装好了」这个前提，对 12 条里的 5 条不成立。**
@@ -1461,6 +1479,37 @@
   > - ⚠ **一处要你判断的语义**：D0 第 4 条把 `qwen3.6-35b-a3b-splash`（splash 微调包）
   >   改指等价的 `qwen-3.6-35b`（`weights-local/reasoning/qwen3.6-35b-a3b-4bit`）⇒
   >   **是「等价替代」不是「同一份」** ⇒ **会丢掉那个微调** ⇒ **这是产品判断，要你点头**。
+
+  > ⚠⚠⚠ **2026-10-24 再订正（§5.67）—— D0 已经真做完了（运行时改动，已备份/已回滚可还原）**
+  > - ⚠⚠⚠ **上一段那个「点头即可执行」的 diff 有三处错，照做会得到「假绿」**：
+  >   | # | §5.66 的说法 | 实测 | 后果 |
+  >   |---|---|---|---|
+  >   | ① | 「只改一个文件 8 行」 | **要 12 行**（8 行改指向 ＋ **4 行 `memory_gb`**）| 缺 `memory_gb` ⇒ 4 条落点**报表全绿、真请求全 500** |
+  >   | ② | diff 改 `gemma-4-e2b-it-mlx-8bit--…lm_studio` | **改错了那一行** —— 那个 `model_id` **已经**有一条活的同后端落点 | 造出**重复落点**（全库原本 0 个）**且收益为 0** ⇒ 真要改的是**兄弟**那条 `google/gemma-4-e2b--…lm_studio` |
+  >   | ③ | 「收益 14/28 → 18/28」 | **全局口径会飘**：同一台机同一份配置实测 **11/28 与 14/28** 都出现过 | 验收要改用**稳态分母**（本机落点 **6/18 → 10/18**）|
+  > - ⚠ **`omlx daemon reload` 是空操作**（CLI docstring 承诺「in-place reload」，实现只做身份比对）⇒ **改配置必须 `restart`**。
+  > - ⇒ **已执行（D0″）**：改 1 个文件 · 12 行值变更 ＋ 12 行注释 · 备份 `config.toml.bak.20261024-055757`（26 704 B，**与改前逐字节一致**）·
+  >   `omlxc daemon restart --yes --confirm-impact` · 只读验证 ＋ **真实冷启动请求**。
+  > - ⇒ **实测结果**：本机落点可路由 **6/18 → 10/18** · 全局 **14/28 → 18/28** · **退化 0 条** · 新增 4 条
+  >   （`google/gemma-4-e2b` · `qwen3.6-35b-a3b-splash` · `qwen/qwen3-coder-next` · `baai-bge-reranker-v2-m3-mlx`）·
+  >   重复落点 **0** · **真实冷启动请求 3/3 → HTTP 200**（17.3 s / 4.3 s / 19.2 s）· `daemon reload` = `reloaded` · `err.log` **无新错误种类**。
+  > - ⚠⚠⚠ **本波最重要的发现（新推广规则 140–144）**：
+  >   **`available=true` ≠ 能服务** —— 只改 8 行那会儿，4 条落点**全绿**但真请求**全 500**；
+  >   病根 = `composition.py:686-687` 的 `ValueError("placement memory budget is required for lifecycle operations")`
+  >   ⇒ 被 `orchestrator.py:587-604` 放过 ⇒ 被 `api/app.py:293-295` 的裸 `except Exception` 吞成**没有 traceback 的 500**。
+  >   ⇒ **改落点时 `memory_gb` 不是可选字段**；**验收必须含一次真实冷请求，不能只看 `available`**。
+  > - ⚠ **产品判断我替你定了（你说过「其他的你来决定」）**：splash 那条改指 `qwen-3.6-35b` ——
+  >   理由不是「差不多」，而是 **app 自己的 `_SPLASH_PACKAGE_REPLACEMENTS` 就是这么规定的**
+  >   （`splash-packed-q4-moe` → `Qwen3.6-35B-A3B-4bit`，而本地的 `weights-local/reasoning/qwen3.6-35b-a3b-4bit` 正是它）；
+  >   ⇒ **splash 包在 app 侧 1.3.1 起就加载不了** ⇒ **保留原指向就是保留一条永远死的路由**。
+  >   ⇒ **要反悔**：把该落点的 `backend_id`/`backend_model_id` 改回 `lm_studio` ＋ 删掉新增的 `memory_gb` 即可（备份还在）。
+  > - ⚠ **两个不是 D0 造成的既有问题（对照组已分离）**：
+  >   **rerank 路径本来就坏**（新落点与既有 `-fp16` 落点**都** 503 E300）·
+  >   **`coding-next` 真实体积 43.85 GB**（声明 17.2 GB，差 2.5 倍）⇒ 顶爆 app 动态内存上限并驱逐其它模型 ⇒ **它可用但不稳**。
+  > - ⚠ **副作用已清理**：验证期间加载的 `coding-next` 已卸载；app 回到 `['embedding','mythos-fast','qwen-3.6-35b']` / 38.06 GB / 101.51 GB。
+  > - ⇒ **本条现在只剩两件事没做**：**D1 两条**（`minicpm-v-4.6` · `google/gemma-4-26b-a4b-qat` ⇒ 建软链 ＋ `omlx app sync --apply` ⇒ **要碰 `~/omlx`，需窗口**）
+  >   与 **路径 E**（修 omlxc 源码 ⇒ 治 `lm_studio` 的病根 ⇒ **剩下 8 条**）。
+  >   ⚠⚠⚠ **但 E 现在多了一层前置**：见 **#38** —— **`omlx-app` 后端整体靠一个「手改已装包」的补丁撑着**，**重装即全灭**。
 
 - [ ] **40. 路由表里有一整块配置**根本没人读** —— `policies` 的 9 个字段 + `legacy_extensions` 全是死配置**（2026-10-23 夜，**§5.45**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.45）
   > **实测结论 `[已验证]`**（omlc 全仓 grep，排除 `.venv`/`.git`/`__pycache__`）：
