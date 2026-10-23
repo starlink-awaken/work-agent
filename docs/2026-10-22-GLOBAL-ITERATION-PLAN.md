@@ -227,7 +227,22 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
   3. **解 magpie 嵌套**：去掉 mini → Studio 的 `studio-m5max` 这一跳，或明确「magpie 单层归属 + Studio 直连 oMLX」。
   4. **`model_router.py` Stub → 真路由**（复用已有 `route_scheduler.py` 三层 Provider→Model→Node）。
   5. **清 omlx 僵尸态**：退役 mini 的死端口集，判活逻辑改为**按端口探活**而非按 pid 文件。
-  6. **模型驻留择一**：⚠ **2026-10-23 实测订正（§5.41）**：原写的「mini 与 MBP 同时常驻」**机器归属是错的** —— 实测 `qwen3.6-35b-a3b-splash`（**20.95 GB**）只驻留在 **MBP**（`app-splash` PID **33845**，2026-10-23 06:25:07 起）；**mini 当前无模型驻留**（空闲约 10.7 GB），Studio 有 `omlx-server` 约 19 GB。**「同一权重三份」要改成「同一推理服务三份」**：omlx 在 mini / mbp / studio 各有一份实例（约 8.7 / 10 / 19 GB，**合计 ≈ 38 GB 常驻**）。按「同模型双份 → 择一」处理，与 W0-7 合并。
+  6. **模型驻留择一**：⚠ **2026-10-23 实测订正（§5.41）**：原写的「mini 与 MBP 同时常驻」**机器归属是错的** —— **「同一权重三份」要改成「同一推理服务三份」**：omlx 在 mini / mbp / studio 各有一份实例。按「同模型双份 → 择一」处理，与 W0-7 合并。
+     ⚠⚠ **2026-10-24 二次订正（§5.64）—— 这一条把「驻留了什么」整个换掉了**：
+     **① §5.41 记的 PID 33845 已不存在**（MBP 实测 `ps -p 33845` 空）；
+     **② §5.41 记的三台内存（8.7 / 10 / 19 GB）是 `ps` 的 RSS 口径 —— 在 macOS 上不可信**，
+     同一进程 `vmmap -summary` 的 **Physical footprint** 与 RSS **差 2.5 倍**（MBP：7.7 GB vs **19.2 GB**）。
+     **重算（`measured_from 2026-10-24`）**：
+     | 机器 | `omlx-server` | RSS | **footprint** | 换出 |
+     |---|---|---|---|---|
+     | mini | PID 84823 | 0.05 GB | **8.5G** | ⚠ **93% 已换出** |
+     | MBP | PID 925 | 7.7 GB | **19.2G** | 1% |
+     | Studio | PID 96432 | 20.7 GB | **22.7G** | 0% |
+     ⇒ **合计 footprint ≈ 50.4 GB**（不是 ≈ 38 GB）。
+     **③ 现在真正驻留的不是 splash**：MBP 上 `resident=true` 的只有 **`embedding`（8.0 GB）＋ `mythos-fast`（10.0 GB）＝ 18 GB**
+     （与 footprint 19.2 GB 对上）⇒ **`qwen-3.6-35b`（声明 20.4 GB）是 `resident=false` ⇒ 35B 现在不在内存里**；
+     ⇒ **「同一权重三份」这个前提本身要重画** —— 现在是「**同一推理服务三份、但常驻的模型各不相同**」。
+     **④ mini 的「无模型驻留」原因也变了**：不是「没加载」，是**加载了、被换出 93%**（24 GB 机器装不下）⇒ 它的 8.5 GB **躺在 swap 里**。
   7. ⚠ **2026-10-23 夜订正（§5.44）：「模型在磁盘不在内存」之外，还有第三种形态 ——「模型在内存、却被判死」**。
      - 根因：`omlxcd` 的 `omlx_app` 适配器里有一行**硬编码版本上界** `DEFAULT_MAXIMUM_VERSION = (0, 7, 0)`，
        而 oMLX App 已是 **`0.7.2`** ⇒ 判定越界 ⇒ `_incompatible_snapshot()`
@@ -3119,7 +3134,7 @@ ImportError: cannot import name 'UTC' from 'datetime'
 | **W0-4** | **消解 local-ops 调度双轨**（**v2.2 订正后执行**）：在 `local-ops/README.md` 增「运行态事实表」。**实测比原文多两层** —— 原文只说「launchd 12 个 vs crontab 5 条 双列」，实际是**三层错位**：① 本仓 `launchd/` 声明 12 个 plist，本机**只装上 1 个**（11 个未安装）—— 真正在跑的 `magpie-webdav` 来自 `launchd/mini/`，而 `install.sh` 只软链**顶层** 12 个、**不含 `launchd/mini/`**；② 另有 **8 个**已加载的 local 相关 LaunchAgent **本仓完全没有声明**（来自 dotfiles 仓等外部来源）；③ 每天在跑的 5 条 local-ops 调度**全在 crontab**，由 omostation 的 `~/Workspace/bin/scheduler-compile.py` 生成，**不由本仓生成**。另记三处「声明与执行不符」：install.sh 的软链范围与实际在跑那份不重合；crontab 头部声明「整份由 `scheduler-compile.py` 生成」、尾部却有**手写 Clash 段落**（会不会被下次生成覆盖 —— 未验证）；`magpie-quota-patrol` 那条 cron 指向 `bin/magpie-quota-patrol.py`，而该文件在本机**未跟踪未入库** —— **crontab 声明了一个仓里没有的脚本**，换机 clone 即失败。**刻意不写快照**（同 W0-1 的 AGENTS.md 修法：快照必腐），改为附三条自查命令供当场刷新 | local-ops | 任何人能一眼看出「哪条调度真的在跑、谁生成的」，且**不必信本文** —— 三条自查命令可复现，输出已逐行核对：11 个未装、8 个仓内无声明、5 条 crontab 调度 |
 | **W0-5** | **Panorama 读数修复**：刷新 `runtime/dashboard/agent-brief.json`（停更一个月）并解决它与实时 `bet-ledger` 的 441/438 vs 544/534 矛盾；把「日历真实进度」列为独立读数（承 A1） | omostation（**需与另一条会话协调，只读复核先行**） | Agent Brief 新鲜度 < 24h；两处读数口径一致且互相注明 |
 | **W0-6** | **记忆台账跨机标注 + 知识摄入边界只读探针**（v2 新增）：① `docs/MEMORY-INVENTORY.md` 增加「采样主机 / 采样时间」抬头，把 MBP 的数字**显式标注为「非本机」**，本机数字单列；② 在 work-agent 增加一个**纯只读**探针脚本，列出 `KOS_L4_ROOT` / `L4_DOCUMENTS_ROOT` 覆盖了哪些 `@域`、其中哪些是单位域（`@工作文档`）与家庭域（`@家庭生活`），并输出「当前会被个人检索层摄入的单位域体量」 | work-agent | 台账不再跨机失真；探针输出可复现，**不写任何记忆面**（守不变量 ③） |
-| **W0-7** | ⚠ **2026-10-23 订正（§5.41）**：原写「mini 内存止血」—— **目标机器就错了**（Broker 宿主是 **MBP**，mini 从来不是；mini 现在无模型驻留）。改为：**① 在 MBP 上处置那 20.95 GB 的 splash（它带 30 分钟 TTL，会自动回载 ⇒ 先查谁在按需加载它）**；② 退役 mini 的 18 个残留 `run/*.pid` 与其死端口集；③ 把判活逻辑从「读 pid 文件」改为「探端口」 | 本机运行时（**运行时变更，需你当次批准**） | **MBP** swap 使用归零且 splash 不再自动回载；mini 空闲内存 > 2 GiB；路由表声明的端点可连率 > 0 |
+| **W0-7** | ⚠ **2026-10-23 订正（§5.41）**：原写「mini 内存止血」—— **目标机器就错了**（Broker 宿主是 **MBP**，mini 从来不是）。⚠⚠ **2026-10-24 再订正（§5.64）—— 这一项的**前提**整个变了**：① **MBP 上那 20.95 GB 的 splash 现在不在内存里**（PID 33845 已不存在；现在 `resident=true` 的只有 `embedding` 8.0 GB ＋ `mythos-fast` 10.0 GB ＝ 18 GB；`qwen-3.6-35b` 是 `resident=false`）⇒ **「处置 splash」这件事当前不存在**；② **MBP 的 49.3 GB swap（98.4%）是历史残留**（内存压力 37%、空闲 11.1 GB、`omlx-server` 只换出 176 MB）⇒ **「内存不足」不是当前约束**；③ **mini 的 8.5 GB 是「加载了但被换出 93%」**（不是「没加载」）⇒ 它的 swap（14.8 GB / 16 GB）**大部分就是它**。⇒ **改为：① 退役 mini 的 18 个残留 `run/*.pid` 与其死端口集；② 把判活逻辑从「读 pid 文件」改为「探端口」；③ 「MBP 内存止血」降级为「先查清谁在那 47 秒一次地拉起一个必失败的后端」（→ `#39`，**病根是 omlxc 的 pydantic 校验矛盾，不是内存**）；④ ⚠ 口径订正：进程内存一律用 `vmmap -summary` 的 **Physical footprint**，`ps` 的 RSS **不可信**（MBP 同一进程 7.7 GB vs **19.2 GB**） | 本机运行时（**运行时变更，需你当次批准**） | mini 空闲内存 > 2 GiB；路由表声明的端点可连率 > 0；**「MBP swap 归零」这个验收标志作废**（它是历史残留，回收它要重启/系统动作）⇒ 换成「**MBP 内存压力 < 50% 且 `omlx-server` 无重复实例**」 |
 | **W0-8** | **每日闭环回绿**（**v2.2 订正后执行**，见 §5.3）：**真实根因不是任务坏了 —— 是 VM101 的出向被 PVE 防火墙全封**（`/etc/pve/firewall/101.fw` 为 `policy_in: DROP` ＋ `policy_out: DROP`，`[RULES]` 无任何 OUT 规则，`docs/PROJECT_SUMMARY.md` §2 已标注 `[已验证]`）。这与 `tasks/USER-ACTIONS.md` **#14 是同一件事**，且你已于 2026-10-21 明确指示**暂缓**（等随身 WiFi 到货后与出口切换一并处理），并明确接受代价「每日闭环持续 3/3 失败、巡检持续 exit 1」。**故 W0-8 不是「零批准可自主推进」项** —— 修出网要改 PVE 防火墙（危险动作，需你逐项批准），且已被你暂缓。本轮只做**不需要授权的那一半**：① 修 `weather.py` 的**超时预算缺陷** —— 回退链最坏 `25+2+25+2+40 = 94s`，而 payload timeout 只有 `60s`，**即便出网恢复也会被 worker 在 60s 杀掉**，且对外表现是 `status=failed / stderr=timeout`，与「真的失败」无法区分；② 把三层超时预算（任务内 → worker payload → curl `--max-time`）变成**显式声明 ＋ 机器校验**（`tests/test_daily_jobs_budget.py`，6 项，变异 5/5 抓住，已接 CI）；③ 订正本项的归属（原写 local-ops，实为 work-agent）与授权等级 | **work-agent**（不是 local-ops） | ① 端到端自洽且被合同测试锁住：`payload timeout 120 ≥ weather 声明 100 ≥ 源码超时总和 69`，`curl --max-time 180 > 120`；② **fx / weather 回绿仍待 WISP 切换 ＋ 定稿 `101.fw`**（需你当次批准 ＋ 明天硬件到货）；③ 在此之前，`FAILED_TASKS=2` 是**已知且已接受**的状态，不是待修的缺陷 |
 
 > **W0 之外我明确不做**：不改任何节点配置、不动 PVE 防火墙、不重跑 install.sh（会改 `~/.local/bin` 入口，**需你批准**）、不充值/不切换外部账户（**需你批准**）、不动 omostation 的 43 条 dirty、**不处置 14 TB 盘的 NTFS（会毁数据）**、**不擅自做 bot 物理散热处置**。
@@ -6771,6 +6786,313 @@ mini 的 13 条尺子盲区 = **12 条** `channel.reachability.*.verdict = INTER
 本波两轮普查之间，`bot_dispatch` 的一个判定点就变了（形态差异）⇒
 **「不可判率」是小数点后一位会动的数** ⇒ **报的时候要写清条件**（形态 · 解释器 · 时刻）。
 
+### 5.64 为三个待拍板项复算事实 —— 并查出「5 条救不回来」是**探针自己造出来的**（2026-10-24）
+
+#### ① 起因：三个待拍板项，都在等一个**从来没被正确量过**的数
+
+`#37`（路由链 / W0-7 内存）· `#39`（`lm_studio` 后端 12 条落点全灭）· `#40`（`policies` 整块死配置）
+—— 三件都在等同一批读数：**MBP 上这些模型到底能不能用、内存到底紧不紧、兜底链指到哪儿**。
+
+⚠ 而支撑它们的所有读数，**用的全是没被核对过的口径**：
+**进程内存用 `ps` 的 RSS** · **「实物在不在」用 LM Studio 的清单字段** · **「后端为什么不健康」只看症状不看日志**。
+
+⇒ 本波**只做一件事**：把这三个数**重算一遍**，并把**算错的地方连根拔掉**。
+
+#### ② ⚠ 口径修正一：macOS 上 `ps` 的 RSS **不可信** —— 差 2.5 倍
+
+`[已验证]`（MBP，`measured_from 2026-10-24`）：
+
+| 口径 | 读数 |
+|---|---|
+| `ps -o rss`（`omlx-server` PID **925**） | **7 908 272 KB ≈ 7.7 GB** |
+| `vmmap -summary 925` → **Physical footprint** | **19.2G**（peak **23.5G**） |
+| `vmmap` → Writable regions | Total 19.7G · **resident 19.0G (96%)** · **swapped_out 175.9M (1%)** |
+
+⇒ **模型一个字节都没被换出**（换出率 1%）⇒ **内存账必须用 footprint，不能用 RSS**。
+
+⚠⚠ **这条直接作废 §5.41 的「omlx 三台 8.7 / 10 / 19 GB」** —— 那是 **RSS 口径**。重算（三台实测，`measured_from 2026-10-24`）：
+
+| 机器 | `omlx-server` PID / 起于 | RSS | **footprint** | 换出 |
+|---|---|---|---|---|
+| **mini** | **84823** / 2026-10-23 06:48:18 | **0.05 GB** | **8.5G** | ⚠ **swapped_out 8.5G = 93%** |
+| **MBP** | **925** / 2026-10-23 10:50:17 | 7.7 GB | **19.2G** | 176 MB = 1% |
+| **Studio** | **96432** / 2026-10-23 06:21:12 | 20.7 GB | **22.7G** | **0K = 0%** |
+
+⇒ **合计 footprint ≈ 50.4 GB**（不是 §5.41 的 ≈ 38 GB）。
+⇒ ⚠ **mini 的 8.5 GB 里 93% 已经换出** ⇒ mini 的 swap（**16 384M / 14 822.56M = 90.5%**）**大部分就是它**
+⇒ **§5.41 说的「mini 当前无模型驻留」是对的，但原因不同**：不是「没加载」，是**加载了、被换出了**（24 GB 机器装不下）。
+
+#### ③ ⚠⚠ `#37` 的结论**变了**：那 49 GB swap 是**历史残留**，不是当前约束
+
+`[已验证]`（MBP，`measured_from 2026-10-24`）：
+
+| 项 | 读数 |
+|---|---|
+| 物理内存 | **128.0 GB** |
+| `vm.swapusage` | total **50 176.00M** / used **49 350.62M** / free **825.38M**（**98.4%**） |
+| 内存压力 | **37%**（free percentage） |
+| 空闲页 | 710 705 页 × 16 KB ≈ **11.1 GB** |
+| `omlx-server` 换出 | **175.9 MB（1%）** |
+
+⇒ **那 49 GB swap 里没有 omlx**（它只换出 176 MB）⇒ 是**旧账**
+（macOS **不主动收缩 swap** ⇒ 峰值留下的账会一直挂着）。
+⇒ ⇒⇒ **「内存不足」不是当前约束** ⇒ **`#37` 的紧迫性下降**；
+⇒ 且 **`#39` 的 `A′`（「吃内存的加载」）其实没有前置** —— 这条路的问题从来不是内存。
+
+#### ④ ⚠⚠⚠⚠ `#39` 的病根：**带时间戳的实锤**
+
+`[已验证]`（MBP，`measured_from 2026-10-24`）——
+`~/.local/log/com.omlxc.daemon.err.log`（**54 834 941 B ≈ 52.3 MB**）里：
+
+```
+backend probe failed: mbp-m5-max-128g-lm_studio
+```
+出现 **3 223 次** · 首 **2026-10-05 10:37:19** · 末 **2026-10-24 05:01:39** · **每 47 秒一次**，**至今仍在**。
+每次前面都跟着同一个异常：
+
+```
+pydantic_core.ValidationError: 1 validation error for CapabilitySnapshot
+  Value error, generation_ready requires reachability, compatibility, and a model
+```
+
+**源码链**（`~/Workspace/projects/omlxc`，HEAD `1f75cf5`，分支 `fix/omlx-app-version-bound-0.8`）：
+
+1. `src/omlxc/adapters/lmstudio.py` —— `lmstudio` 适配器把 `generation_ready` 声明成 `True`，
+   却**拿不出 reachability / compatibility / model** ⇒ 触发 `CapabilitySnapshot` 的**校验失败**；
+2. `src/omlxc/daemon/composition.py:396-400` —— `_probe_backend` 的 `except Exception:` ⇒
+   `_logger.exception("backend probe failed: %s")` ⇒ **`_fail_stale(backend.id, …)`** ⇒ `NodeDiagnosticCode.PROBE_FAILED`；
+3. `src/omlxc/daemon/composition.py:558-569` —— `_fail_stale` 把**该后端的所有** placement 一律标成
+   `fresh=False, available=False, memory_admitted=None, available_concurrency=0`；
+4. `src/omlxc/scheduler/planner.py:125` —— `evaluate()` 的拒因顺序里 **STALE 排在 UNAVAILABLE 之前** ⇒
+   **STALE 一命中就全拒**。
+
+**实测落点表**（只读 `GET ~/.config/omlxc/omlxcd.sock/api/v1/models`，**33 条落点**）：
+
+| 后端 | 落点数 | `available` | `fresh` |
+|---|---|---|---|
+| `mbp-m5-max-128g-lm_studio` | **12** | **12/12 = false** | **12/12 = false**（`stale=true`） |
+| `mbp-m5-max-128g-omlx-app` | **8** | **8/8 = true** | **8/8 = true** |
+| `mbp-m5-max-128g-ollama` | 2 | 0/2 | ⚠ **2/2 = true**（**另一个病**：模型不在库存，§5.19 那 4 条） |
+| `macmini-m4pro-24g-ollama` / `-lm_studio` | 5 / 3 | 5/5 · 2/3 | true |
+| `y7000p-rtx4070-8g-lm_studio` | 3 | 3/3 | true |
+
+⇒ **模型级 14/28 可路由**（`available=true`）—— 与 §5.43 修后记的 **14/28** 一致 ✔
+（§5.44 记的「15/28」是 10-23 的读数；差的那 1 条是 `qwen3.6-35b-a3b-splash` ——
+它现在 `loaded=true` 但 `available=false`，**「加载着」来自适配器清单，不是真在跑**，正是 §5.47 那条）。
+
+⚠ **一处自我订正**：我先前以为「第一道门是 MEMORY」⇒ **不是** ——
+那 12 条落点的 `memory_gb` 全是 `None`，**回落到 `models.size_gb`**（1.2–45.0 GB，节点 `memory_gb=128.0`）
+⇒ **MEMORY 门是开着的** ⇒ **第一道门就是 STALE**。
+
+#### ⑤ ⚠⚠⚠⚠⚠ 由此：**旧的 A′ / C1 / C2 三条路**全部**无效**
+
+| 路 | 原设想 | 为什么**作废** |
+|---|---|---|
+| **A′** | MBP 本机 `lms load <某个>` | 它改的是**加载状态** ⇒ 适配器「`generation_ready=True` 却无 reachability」的**矛盾一字不变** ⇒ probe **照样抛** ⇒ 后端**照样 stale** ⇒ **无效** |
+| **C1** | 改适配器，让 state 模式列**库存** | 治不了 **schema 校验矛盾**（`generation_ready` 与 reachability 的自相矛盾）⇒ **无效** |
+| **C2** | 给 MBP 这条后端补 `control_endpoint` ＋ `known_hosts_file` | 与 stale 无关（那是**授权**通道，不是**能力**通道）⇒ **无效** |
+
+⇒ ⇒⇒ **`#39` 从「A′ / C1 / C2 三选一」变成「**D（绕过）vs E（治本）**」的真二选一**。
+⇒ ⚠ **这三条路是在旧病根下算出来的** ⇒ 病根换了，**三条同时作废** —— 不能把「已经想好的三条」直接搬进新的拍板项。
+
+#### ⑥ ⚠⚠⚠⚠⚠ 顺带**翻案**：「5 条救不回来」是**探针自己造出来的**
+
+§5.47 / §5.50 的分桶（`LOCAL_PRESENT 7` · `PHANTOM 4` · `ABSENT 1`）**用的是 `lms ls --json` 的 `path` 字段**。
+⚠ 那个字段**有两层坑**：
+
+**第一层 —— 它是相对路径**，基准是 `~/.lmstudio/settings.json` 的 `downloadsFolder` = **`/Volumes/Model/LMStudio`**。
+读错基准 ⇒ 12 条**全判 PHANTOM**。
+
+**第二层（更隐蔽）—— 就算读对了基准，字段本身对 4 条是过时/异形的** `[已验证]`（MBP，`measured_from 2026-10-24`）：
+
+| `model_id` | `lms ls` 给的 `path` | **磁盘实物** | 判定 |
+|---|---|---|---|
+| `qwen/qwen3-coder-next` | `qwen/qwen3-coder-next`（**无此目录**） | `lmstudio-community/Qwen3-Coder-Next-MLX-4bit` **44.9 GB** | ✅ **在**（给了错的仓库名） |
+| `gemma-4-e2b-it-mlx-8bit` | **压根不在 `lms ls` 清单里** | `lmstudio-community/gemma-4-E2B-it-MLX-8bit` **5.9 GB** | ✅ **在**（清单里没有） |
+| `qwopus3.8-27b-flash-1m` | `…/Qwopus….gguf`（**指向一个文件**） | `Solstice-AI/Qwopus3.8-27B-Flash-GGUF-1M` **18.5 GB**（**是目录**） | ✅ **在**（形态不同） |
+| `google/gemma-4-26b-a4b-qat` | `google/gemma-4-26b-a4b-qat`（**无 `google/` 目录**） | `lmstudio-community/gemma-4-26B-A4B-it-QAT-MLX-4bit` **15.6 GB** | ✅ **在** |
+| `zai-org/glm-4.6v-flash` | 不在清单 | 全盘搜 `glm-4.6` **零命中** | ❌ **真没有** |
+
+⇒ ⇒⇒ **11/12 实物在磁盘上，只有 1 条真的没有。**
+⇒ ⇒⇒ **§5.47 / §5.50 的「最多救 7 条 / 5 条救不回来」被证伪。**
+
+⇒ **根因不是「库存不准」，是「拿索引当实物」的**第二层**：
+§5.47 已经发现「索引 ≠ 实物」，**但只查了 `lms ls` 清单，没查文件系统本身**
+⇒ **清单里的 `path` 字段，本身就是第二层索引** ⇒ 而它对 4 条是坏的。
+
+⚠ **这条要记成病灶，不是记成数据**：
+它同时是**第四十三例**「声明与执行之间的缝隙」——
+**声明（路由表说它在那儿）· 索引（清单说它在这儿）· 实物（文件系统说它在另一个地方）**，
+**三层各说各话，而三层都不报错**。
+
+#### ⑦ 路径 D（绕过）的**完整配方** —— 已到可执行粒度
+
+**为什么「改路由表指向 omlx-app」是对的** `[已验证]`（MBP，`measured_from 2026-10-24`）：
+
+* oMLX App 服务的模型集 = 它的 `--model-dir` 里的**扁平软链目录**；
+* `~/omlx/app-models` 与 `~/.local/share/omlxc/releases/v3.0.14/app-models` **inode 相同（260954785）** ⇒ **同一目录**；
+* `~/omlx/bin/omlx:561` `_app_model_paths()`：`逻辑模型 id → models-active/<alias> 的 realpath`；
+  `~/omlx/bin/omlx:590` `_app_sync()`：**把嵌套 `models-active` 投影成 App 能发现的扁平目录**；
+* `src/omlxc/adapters/omlx_app.py:369` `list_models()`：读 App 的 `GET /v1/models`，**用 `id` 匹配 `placement.backend_model_id`**。
+
+⇒ **一条落点要成立，必须同时有**：① `models-active` 里一条可解析的别名 · ② `app-models` 里同名软链 · ③ `config.toml` 一条 `[[placements]]`。
+
+⇒ ⚠ **「同名双落点」不是问题（决定性证据）**：
+`gemma-4-e2b-it-mlx-8bit` 同时在 `lm_studio`（`available=false`）与 `omlx-app`（`available=true`）
+⇒ **模型级 `available=true`**；`minicpm-v-4.6` 同理（macmini 的落点可用）⇒
+**模型级可用性 =「任一落点可用」** ⇒ **不可用的那条会被拒，可用的那条胜出**。
+
+**11 条可救清单**（每条 = 一次软链 + 一条落点 ⇒ **零下载 · 零常驻内存**）`[已验证]`：
+
+| # | `model_id` | 实物（`/Volumes/Model/LMStudio/…`） | 体积 |
+|---|---|---|---|
+| 1 | `qwen3.6-35b-a3b-splash` | `incoai/Qwen3.6-35B-A3B-Splash` | 20.9 GB |
+| 2 | `qwen3.8-27b-splash` | `incoai/Qwen3.8-27B-Splash` | 17.4 GB |
+| 3 | `qwen/qwen3-coder-next` | `lmstudio-community/Qwen3-Coder-Next-MLX-4bit` | 44.9 GB |
+| 4 | `minicpm-v-4.6` | `mlx-community/MiniCPM-V-4.6-4bit` | 2.2 GB |
+| 5 | `baai-bge-reranker-v2-m3-mlx` | `flaglow/BAAI-bge-reranker-v2-m3-mlx-fp16` | 2.3 GB |
+| 6 | `gemma-4-e2b-it-mlx-8bit` | `lmstudio-community/gemma-4-E2B-it-MLX-8bit` | 5.9 GB |
+| 7 | `ornith-1.5-35b-a3b-splash` | `ezoushen/ornith-1.5-35b-a3b-splash` | 20.9 GB |
+| 8 | `swift-1.5-qwen3.8-27b-splash` | `SiliconSpecies/Swift-1.5-Qwen3.8-27b-Splash` | 17.4 GB |
+| 9 | `qwopus3.8-27b-flash-1m` | `Solstice-AI/Qwopus3.8-27B-Flash-GGUF-1M` | 18.5 GB |
+| 10 | `google/gemma-4-26b-a4b-qat` | `lmstudio-community/gemma-4-26B-A4B-it-QAT-MLX-4bit` | 15.6 GB |
+| — | `zai-org/glm-4.6v-flash` | **无实物** ⇒ 只能**摘掉落点**或**真下载** | — |
+
+**执行路径** `[设计]`（**每一步都还没跑** ⇒ 需你当次批准）：
+
+1. **备份**（带时间戳）：`~/.config/omlxc/config.toml` · `~/omlx/conf/models.json`；
+2. `~/omlx/models-active/<分类>/<名字>`：建软链 → `/Volumes/Model/LMStudio/…`
+   （**`models-active/` 是 git 跟踪的 ⇒ 持久**；⚠ `~/omlx` 是**独立仓**，HEAD `7acb004`，**当前有 dirty ⇒ 需窗口**）；
+3. `~/omlx/conf/models.json`：给该逻辑 id 加 `{ "alias": "<分类>/<名字>" }`；
+4. `omlx app sync --apply` ⇒ 重建 `app-models` 软链 ＋ `POST /admin/api/reload`（**只改运行时产物**）；
+5. `~/.config/omlxc/config.toml`：加 `[[placements]]`
+   （`backend_id="mbp-m5-max-128g-omlx-app"` · `backend_model_id=<逻辑 id>` · `model_path=<分类>/<名字>` ·
+   `memory_gb=<实测体积>` · **`resident=false`**）；
+6. **`omlxc daemon restart`** ⇒ **重启服务 ⇒ 需你当次批准**
+   （⚠ `omlxc daemon reload` 实测**只报告不改**：MBP 上输出 `✔ com.omlxc.daemon reloaded (nodes=3, models=28)`，
+   说明磁盘配置与已加载**一致**、无待重载 ⇒ **它救不了这一类改动**）；
+7. **验证（只读）**：`GET http://127.0.0.1:8000/v1/models`（新 id 出现）＋
+   `GET ~/.config/omlxc/omlxcd.sock/api/v1/models`（该模型 `available=true`）；
+8. **回滚**：还原 3 个备份 ⇒ `omlx app sync --apply` ⇒ `omlx daemon restart`。
+
+⚠⚠ **持久性风险（成因已实测出）**：
+`app-models/` 是**运行时产物、故意 `.gitignore` 掉不入库** ——
+`~/omlx/bin/omlx:634` 的注释原文：
+「release 切版本**永远不会自动重建**它 —— 只能靠**人肉**记得跑 `omlx app sync --apply`。
+2026-08-15 实测: 3.0.14 升级后没人跑, **app-models 静默塌陷成空目录**」。
+
+⇒ **oMLX App 一升级，路径 D 加的软链全部消失** ⇒
+「升级后跑一次 `omlx app sync --apply`」必须进升级清单
+（⚠ **§8 不新建台账 ⇒ 只能挂在既有的 `#38`（「`:8000` 归谁保活」）下**）。
+⇒ 且 `~/omlx/bin/omlx:643` 的 `_app_projection_health()` **只在「投影全空」时告警**
+⇒ **部分塌陷（11 条里少 3 条）不告警** ⇒ ⚠ **已有守卫的盲区**。
+
+#### ⑧ 路径 E（治本）
+
+改 `~/Workspace/projects/omlxc`：`src/omlxc/adapters/lmstudio.py`（让 `generation_ready` 的声明与 reachability 的口径对齐）
+＋/或 `src/omlxc/config/schema.py:238-247` 的 `CapabilitySnapshot` 校验。
+
+⚠ 该仓 HEAD `1f75cf5`（分支 `fix/omlx-app-version-bound-0.8`，**未推远端**）· **落后 14** · **他人 dirty**
+⇒ **需窗口 ＋ 点头**。
+⚠ **治本的收益不在这 12 条** —— 是**以后不再复发**（§5.44 的版本上界已经复发过两次）。
+
+⇒ **两条路的取舍**：
+**D 是绕过**（不动被治理系统、零下载、零常驻内存、可回滚、**当天能做完**）
+· **E 是治本**（改源码、要窗口、**但一劳永逸**）⇒
+**建议 D 先走（把 11 条救回来、把兜底链接上），E 排进 W0-5 的窗口** ⇒ **两条不冲突，可以都做**。
+
+#### ⑨ `#40` 的交叉：`policies.fallbacks` 6 条的实况
+
+`[已验证]`（MBP，`measured_from 2026-10-24`）：
+
+| fallback | 指向 | 实况 |
+|---|---|---|
+| `coding-next` | `qwen3.6-35b-a3b-splash` | ❌ **目标模型整体不可用**（只有 lm_studio 那一条落点）⇒ **真死链** |
+| `gemma-4-e2b-it-mlx-8bit` | `google/gemma-4-e2b` | ❌ **目标模型整体不可用**（同上）⇒ **真死链** |
+| `baai-bge-reranker-v2-m3-mlx-fp16` | `baai-bge-reranker-v2-m3-mlx` | ❌ **目标模型整体不可用**（同上）⇒ **真死链** |
+| `vision` | `minicpm-v-4.6` | ⚠ **模型级可用**（macmini 的落点 `available=true`）⇒ **不是死链，但 MBP 本机那条走不通 ⇒ 跨机兜底** |
+| `mythos-fast` | `qwythos-9b-claude-mythos-5-1m-mlx-oq8-mtp` | ⚠ **悬空**（路由表里没有这个模型 id） |
+| `embed-bge-m3` | `bge-m3-mlx` | ⚠ **ollama 名字空间**（不在 `models` 里 ⇒ 不是路由表模型） |
+
+⇒ **6 条里 3 条真死 ＋ 1 条降级跨机 ＋ 2 条不在路由表模型空间**
+⇒ ⚠ **主模型不可用时，兜底链指向的也不可用** ⇒ 与 §5.42 ④ 一致。
+⇒ ✅ **路径 D 可一并修掉那 3 条真死链**（它们的实物都在：20.9 GB / 5.9 GB / 2.3 GB）。
+⇒ ⚠ **`policies` 整块仍是死配置**（§5.45）⇒ **接线还是清理，仍要你拍板**（→ `#40`）。
+
+#### ⑩ 附带发现（不在本波范围，但必须记录）
+
+1. **三个日志在长** `[已验证]`（MBP，`measured_from 2026-10-24`）：
+   ① `~/.local/log/com.omlxc.daemon.err.log` = **54 834 941 B ≈ 52.3 MB**；
+   ② ⚠ `~/.omlx/logs/manual-server.log` = **358 697 062 B ≈ 357 MB**，实测增速 **582 B/s ⇒ ≈ 50 MB/天**；
+   ③ `~/.local/log` 共 **155 MB**。
+   ⇒ **磁盘在涨，且没有人在看** ⇒ 与 §5.54「那次偶发 error 未复现未查清」**无关**，是**另一件事**。
+2. ⚠ **远端后端授权被拒 29 100 次**（首 **2026-10-04 15:37:23**）：
+   `macmini-m4pro-24g-ollama` **10 123** · `macmini-m4pro-24g-lm_studio` **10 112** · `y7000p-rtx4070-8g-lm_studio` **8 865**。
+   ⇒ 源码：`composition.py:425-438` `_authorize()` 对**非 loopback** 后端要求 `node.tailscale` + tailscale 作者 + allowlist
+   ⇒ 失败走 `composition.py:384-386` ⇒ **`_fail_authorization` + `NodeDiagnosticCode.AUTHORIZATION_DENIED`**。
+   ⇒ ⇒ **§5.47 把那 6 条远端落点记成「不可判」是错的：它们是**明确的 `AUTHORIZATION_DENIED`**（判它不行，不是问不到）。
+3. **`:8000` 的属主** `[已验证]`（MBP，`measured_from 2026-10-24`）：
+   `lsof` ⇒ **PID 925（`omlx-server`）持有 `127.0.0.1:8000`**；`curl /v1/models` ⇒ **http 200 / 4 ms**；
+   而 `launchctl list` ⇒ **`com.local.omlx-headless` 退出码 3**（一直没成功）。
+   ⇒ ⇒ **这正是 `#38` 那个问题的实测证据：现在保活它的是 GUI 应用（`oMLX.app` PID 735），headless 作业一直失败。**
+4. ⚠ **§5.41 的「omlx 三台 8.7 / 10 / 19 GB」作废**（RSS 口径）⇒ 见 ②。
+5. ⚠ **§4.1 拍板项 6 的 PID 33845 已不存在**（MBP 实测 `ps -p 33845` 空）
+   ⇒ 现由 **PID 925** 承载，且**驻留的是 `embedding`(8.0 GB, `resident=true`) ＋ `mythos-fast`(10.0 GB, `resident=true`) = 18 GB**
+   （与 footprint 19.2 GB 对上 ✔）
+   ⇒ **`qwen-3.6-35b`（声明 20.4 GB）是 `resident=false` ⇒ 35B 现在不在内存里**
+   ⇒ ⇒ **§4.1 那句「`qwen3.6-35b-a3b-splash`（20.95 GB）只驻留在 MBP」已经不成立**（PID 没了、splash 不在内存、该落点 `available=false`）。
+
+#### ⑪ 读数（2026-10-24，`measured_from 2026-10-24`）
+
+| 项 | 值 |
+|---|---|
+| 覆盖 | MBP（主仓 · 同一份代码）＋ mini ＋ Studio · 全部只读 |
+| 内存口径 | `ps` RSS **≠** `vmmap` footprint（MBP 7.7 GB vs **19.2 GB**，差 **2.5 倍**） |
+| 三台 omlx footprint | mini **8.5G**（**93% 已换出**）· MBP **19.2G**（1%）· Studio **22.7G**（0%）⇒ **合计 ≈ 50.4 GB** |
+| MBP swap | 50 176M total / **49 350.62M used（98.4%）** ⇒ **历史残留**，当前内存压力 **37%**、空闲 **11.1 GB** |
+| `#39` 病根 | `com.omlxc.daemon.err.log` **3223 次** `backend probe failed: mbp-m5-max-128g-lm_studio`（**2026-10-05 10:37:19 → 2026-10-24 05:01:39，每 47 秒一次**）⇒ pydantic `CapabilitySnapshot` 校验失败 |
+| 落点实况 | lm_studio **12/12** `available=false` · omlx-app **8/8** `true` · 模型级 **14/28** |
+| `#39` 可救条数 | **11/12**（§5.47 记的 7 条 **被证伪**）⇒ 唯一真没有的是 `zai-org/glm-4.6v-flash` |
+| 旧路作废 | **A′ / C1 / C2 三条全部无效** ⇒ `#39` 变 **D（绕过）vs E（治本）** |
+| 远端后端 | `AUTHORIZATION_DENIED` **29 100 次**（不是「不可判」） |
+| 日志 | err.log **52.3 MB** · manual-server.log **357 MB**（**582 B/s**） |
+| `:8000` | PID 925 持有 · http 200 / 4 ms · `com.local.omlx-headless` **退出码 3** |
+
+#### ⑫ 本波**没有**做的事（不声称完成）
+
+**未改任何运行时**（路由表 / `~/omlx` / `omlxcd` 一个字节没动）·
+**未重启任何服务**（`omlxc daemon restart` 没跑）· **未卸载/加载任何模型** ·
+**未清理任何日志**（52.3 MB / 357 MB 都还在）· **未改 `policies`** ·
+**未动 `~/Workspace`**（`omo` / `omlxc` 两仓的 dirty 一条没碰）·
+**未加探针 / 未加退出码 / 未加门禁** · **未新增台账 / ADR / bet** ·
+**未改任何既有判定逻辑**（本波是**只读调查**，结论全部落在文档与待办里）·
+**未把「11/12 可救」写成「已救」**（路径 D **一步都还没执行**）。
+
+#### ⑬ ⇒ ⇒⇒ **五条新推广规则**
+
+⇒ **推广规则第一百二十七版**：
+**「进程占多少内存」在 macOS 上必须用 `vmmap -summary` 的 Physical footprint，`ps` 的 RSS 不是同一个量**
+（实测 MBP 同一进程 **7.7 GB vs 19.2 GB**，差 2.5 倍；mini 更极端：**RSS 0.05 GB / footprint 8.5 GB**）
+⇒ **凡是进程内存账，必须标口径** ⇒ §5.41 的三台数字据此作废。
+
+⇒ **推广规则第一百二十八版**：
+**「拿索引当实物」有第二层** —— 索引里的**路径字段本身**也可能是**过时**的、**异形**的、或者**压根不在这份索引里**
+⇒ **判「实物在不在」必须落到文件系统**（解析真实路径 ＋ 递归求和 ＋ 必要时全盘搜关键词），
+**停在清单层 ⇒ 会把「在别处」判成「没有」**（本波 **12 条里错判 4 条**）。
+
+⇒ **推广规则第一百二十九版**：
+**「不可判」有时是「明确的否」** —— `AUTHORIZATION_DENIED` 不是「问不到」，是「判它不行」
+⇒ 把「读不到」与「判为否」混在一张表里 ⇒ **会把能修的写成不可修**（§5.47 记的「6 条远端落点不可判」就是这种错）。
+
+⇒ **推广规则第一百三十版**：
+**已有守卫 ≠ 有覆盖** —— `_app_projection_health()` **只在「投影全空」时告警** ⇒
+**部分塌陷（11 条少 3 条）不告警** ⇒ **要报「守卫漏掉了哪一段」，而不只是「守卫在」。**
+
+⇒ **推广规则第一百三十一版**：
+**病根被定位之后，必须重算「所有旧处方」** ——
+`#39` 的 A′ / C1 / C2 是**在旧病根下算出来的** ⇒ 病根一换，**三条同时作废**
+⇒ **不能把「已经想好的三条路」直接搬进新的拍板项**（那会把一个错选项摆在最显眼的位置）。
+
 ## 6. 只开 5 个 bet（蓝图的防复发条款）
 
 
@@ -6885,6 +7207,12 @@ mini 的 13 条尺子盲区 = **12 条** `channel.reachability.*.verdict = INTER
 > **§5.45 再订正一次**（**`policies` 整块是死配置** ⇒ §5.42/§5.43 的两处归因要改）
 > 并新增 **#39 / #40**）。
 > **§5.52 再新增一条 #41**（**MBP 装 `PyYAML`** —— 「套件全绿」此前**只对 mini 成立**，§5.52 把仓库侧的缝补上后，**剩下的是环境缺口**）。
+> ⚠ **§5.64 把 #37 / #39 / #40 三条的**事实**全部重算了一遍**（**只读调查，运行时一步没动**）——
+> **病根被钉死**（`#39`：3223 次 · 每 47 秒 · pydantic 校验 ⇒ 后端级 stale）·
+> **旧的三条路全作废**（⇒ `#39` 变真二选一）·
+> **「5 条救不回来」被翻案**（⇒ **11/12 实物在盘上**）·
+> **内存口径换掉**（`ps` RSS 在 macOS 上不可信 ⇒ 改用 `vmmap` footprint）·
+> **#37 的 swap 结论反转**（49 GB 是历史残留 ⇒ 不是当前约束）。
 > 逐条细节见 `tasks/USER-ACTIONS.md`（**#14 / #17 / #18 / #19 / #20 / #21 / #22 / #23 / #24 / #25 / #26 / #27 / #28 / #29 / #30 / #31 / #32 / #33 / #34 / #35 / #36 / #37 / #38 / #39 / #40 / #41 / 9b**）。
 >
 > ⚠ **这一页现在有机器检查**（`plan_coverage_probe` 的「§9 行动页一致性」段，§5.32）：
@@ -7003,11 +7331,19 @@ mini 的 13 条尺子盲区 = **12 条** `channel.reachability.*.verdict = INTER
 > 且要先定与现有 2 行 `DEBT-ENFORCE-*` 的冲突处理）；
 > **③ 家庭域的物理动作**（**#34** 的认领人是你：盒子接电/改地址、给恢复点找第二个落点）；
 > **④ 服务商侧换 key ＋ 定唯一网关宿主**（**#21** —— 我碰不到你的账户）；
-> **⑤ 当次授权**：**#37**（路由链 —— ⚠ **主因已修**，剩下 ① W0-7 内存 ② 3 条坏引用**已降级为死配置**，见 **#40**）·
-> **#38**（**`:8000` 归谁保活** ＋ 源码仓 `fix/omlx-app-version-bound-0.8` 推不推远端）·
-> **#39**（**MBP 的 `lm_studio` 后端 12 条落点全灭** —— omlc 自己一个 pydantic 校验 bug；
-> ⚠ **§5.47/§5.50 已把承诺改了**：「加载一个模型」**最多救 7 条**（4 条索引残留 ＋ 1 条压根没有））·
-> **#40**（`policies` 整块是死配置 —— **清理还是接线**，外加「让探针不再为死配置判红」）·
+> **⑤ 当次授权**：**#37**（路由链 —— ⚠ **主因已修**；⚠⚠ **§5.64 把「W0-7 内存」这一半的结论整个换掉**：
+> MBP 那 49 GB swap 是**历史残留**、当前内存压力 37%、空闲 11.1 GB ⇒ **内存不再是当前约束**；
+> 剩下 ② 3 条坏引用**已降级为死配置**，见 **#40**）·
+> **#38**（**`:8000` 归谁保活** —— ⚠ **§5.64 给了实测证据：现在保活它的是 GUI 应用（`omlx-server` PID 925，http 200 / 4 ms），而 launchd 的 `com.local.omlx-headless` 退出码 3**；＋ 源码仓 `fix/omlx-app-version-bound-0.8` 推不推远端）·
+> **#39**（**MBP 的 `lm_studio` 后端 12 条落点全灭** —— ⚠⚠⚠ **§5.64 把病根钉死了**：
+> `com.omlxc.daemon.err.log` 里 **3223 次**、**每 47 秒一次**的
+> `pydantic ValidationError: generation_ready requires reachability, compatibility, and a model`
+> ⇒ probe 抛 ⇒ `_fail_stale` ⇒ **后端级 stale** ⇒ 12 条全被 STALE 拒；
+> ⇒ ⚠⚠⚠ **旧的 A′ / C1 / C2 三条路全部作废** ⇒ **真二选一**：**D（落点改指 omlx-app，零下载零常驻内存，最多 11 条）**
+> vs **E（修 omlxc 源码，治本，需窗口）**；
+> ⚠ **且 §5.64 翻案了「5 条救不回来」—— 11/12 实物在盘上**）·
+> **#40**（`policies` 整块是死配置 —— **清理还是接线**，外加「让探针不再为死配置判红」；
+> ⚠ **§5.64 补了一条判据**：**「指向不存在」无害、**「指向当前不可用」才有害**（一接线就是 3 条真死链）**）·
 > **#41**（**MBP 上装 `PyYAML`** —— 只差一条命令；⚠ 属「动软件」⇒ 要当次批准；详见 **§5.52**）·
 > **W0-7**（mini 内存止血 ＋ omlx 僵尸 pid）· **#25**（`ollama pull` 数十 GB）·
 > **#26**（MOS 生产后端开不开）；
