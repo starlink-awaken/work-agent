@@ -1259,6 +1259,22 @@
   > **在你点头前，Agent 不重启任何进程、不加载任何模型、不改路由表。**
   > ⚠ **本条与 #25 是两件事**：#25 查的是**落点**（模型在不在它声明的端点上）；
   > 本条查的是**运行时能不能选出候选**（选出来了没有）—— **两者可以同时为真**。
+  > ⚠⚠⚠ **2026-10-24 再订正（§5.64）—— 本条「内存」那一半的结论整个变了**：
+  > - **MBP 的 swap 49 350.62M / 50 176M（98.4%）是**历史残留**，不是当前压力**：
+  >   内存压力 **37%** · 空闲页 **≈ 11.1 GB** · `omlx-server` **只换出 175.9 MB（1%）** ⇒
+  >   **那 49 GB 里没有 omlx**（macOS 不主动收缩 swap ⇒ 峰值旧账一直挂着）⇒
+  >   ⇒ **「内存不足」不是当前约束** ⇒ **本条紧迫性下降**。
+  > - ⚠ **口径订正（这条本身就是病灶）**：§5.41 记的三台内存（8.7 / 10 / 19 GB）是 **`ps` 的 RSS**，
+  >   **在 macOS 上不可信** ⇒ 同一进程 `vmmap -summary` 的 **Physical footprint** 差 **2.5 倍**
+  >   （MBP **7.7 GB vs 19.2 GB**；mini 更极端：**RSS 0.05 GB vs footprint 8.5 GB**）。
+  >   ⇒ **§5.41 的三台数字作废**（重算见方案 §4.1 拍板项 6 与 §5.64 ②）。
+  > - ⇒ **剩下的「W0-7 内存」不再是「止血」**，而是「**查清谁在每 47 秒拉起一个必失败的后端**」
+  >   （病根见 **[#39](tasks/USER-ACTIONS.md)**）⇒ **W0-7 的验收标志「MBP swap 归零」随之作废**
+  >   （回收它要重启/系统动作）⇒ 换成「**MBP 内存压力 < 50% 且 `omlx-server` 无重复实例**」。
+  > - ⇒ **3 条坏引用仍降级为死配置**（§5.45 结论不变）⇒ 处置见 **[#40](tasks/USER-ACTIONS.md)**；
+  >   ⚠ 但 **§5.64 实测：`policies.fallbacks` 里另有 3 条指向「存在但当前不可用」的模型**
+  >   ⇒ **「死配置」不等于「无害」**（将来一旦接线，它们会立刻变成 3 条真死链）。
+  > - ⇒ **「补 `reasoning` 档位」继续降级**（理由不变：网关已经能映射，omlxcd 没有档位概念）。
 
 - [ ] **38. §5.44/§5.45 的两个收尾：**`:8000` 归谁保活** ＋ 源码仓那一行推不推**（2026-10-23 夜，**§5.44 ＋ §5.45**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.44 ＋ §5.45）
   > **背景（都是这两波的副产品，Agent 不能替你决定）**：
@@ -1356,7 +1372,59 @@
   > （`read_model_ownership` / `audit_model_ownership`；数据源 `lms ls --json`，**只读**；
   > **必须跑在对机上** —— §5.41 实测本机 `lms` 会跨机命中 MBP；
   > **四个桶分开报**；**只报告、不拦** ⇒ 未加新退出码；
-  > 合同测试 **+10**、变异 **V46–V54 9/9**；**远端脚本本地真跑**（假 `lms` ＋ 临时 settings ⇒ hermetic））。
+  > 合同测试 **+10**、变异 **V46–V54 9/9**；**远端脚本本地真跑**（假 `lms` ＋ 临时 settings ⇒ hermetic））。  > ⚠⚠⚠⚠⚠ **2026-10-24 重大订正（§5.64）—— 病根首次被**带时间戳的实锤**钉住，
+  > 而**三条旧路（A′ / C1 / C2）因此全部作废** ⇒ 本条变成**真二选一**。
+  >
+  > **① 病根实锤**（MBP，`measured_from 2026-10-24`）：
+  > `~/.local/log/com.omlxc.daemon.err.log`（**52.3 MB**）里
+  > `backend probe failed: mbp-m5-max-128g-lm_studio` 出现 **3 223 次**，
+  > **首 2026-10-05 10:37:19 · 末 2026-10-24 05:01:39 · 每 47 秒一次、至今仍在**，每次前面都跟着：
+  > ```
+  > pydantic_core.ValidationError: 1 validation error for CapabilitySnapshot
+  >   Value error, generation_ready requires reachability, compatibility, and a model
+  > ```
+  > **源码链**（`~/Workspace/projects/omlxc`，HEAD `1f75cf5`）：
+  > `adapters/lmstudio.py`（`generation_ready` 声明为 True 却无 reachability）
+  > → `daemon/composition.py:396-400`（`except Exception` ⇒ `_fail_stale` ⇒ `PROBE_FAILED`）
+  > → `composition.py:558-569`（`_fail_stale` 把**该后端所有**落点标 `fresh=False, available=False`）
+  > → `scheduler/planner.py:125`（`evaluate()` 拒因顺序里 **STALE 在 UNAVAILABLE 之前** ⇒ STALE 一命中就全拒）。
+  > ⇒ **实测落点表**（只读 `GET ~/.config/omlxc/omlxcd.sock/api/v1/models`，33 条）：
+  > `lm_studio` **12/12 `available=false`** · `omlx-app` **8/8 `available=true`** · 模型级 **14/28**。
+  >
+  > **② 三条旧路全部作废**：
+  > | 路 | 为什么作废 |
+  > |---|---|
+  > | **A′** `lms load` | 改的是**加载状态** ⇒ 适配器「`generation_ready=True` 却无 reachability」的**矛盾一字不变** ⇒ probe 照样抛 ⇒ 后端照样 stale |
+  > | **C1** 改适配器列库存 | 治不了 **schema 校验矛盾**（`generation_ready` 与 reachability 自相矛盾） |
+  > | **C2** 补 `control_endpoint` ＋ `known_hosts_file` | 那是**授权**通道，与 stale 无关 |
+  > ⇒ ⇒ **本条从「A′/C1/C2 三选一」变成「D（绕过）vs E（治本）」的真二选一**。
+  >
+  > **③ ⚠⚠⚠ 顺带翻案：「5 条救不回来」是探针自己造出来的** —— **11/12 实物在磁盘上**。
+  > §5.47/§5.50 的分桶用的是 **`lms ls --json` 的 `path` 字段**，它有**两层坑**：
+  > ① 它是**相对** `settings.json` 的 `downloadsFolder`（`/Volumes/Model/LMStudio`）⇒ 读错基准则 12 条全判 PHANTOM；
+  > ② **即使读对基准，字段本身对 4 条是过时/异形的** ——
+  > `qwen/qwen3-coder-next` 给了错的仓库名（实物在 `lmstudio-community/` 44.9 GB）·
+  > `gemma-4-e2b-it-mlx-8bit` **压根不在清单里**（实物 5.9 GB）·
+  > `qwopus3.8-27b-flash-1m` 指向一个**文件**而实物是**目录**（18.5 GB）·
+  > `google/gemma-4-26b-a4b-qat` 指向一个**不存在的仓库目录**（实物 15.6 GB）。
+  > ⇒ ⇒ **§5.47/§5.50 的「最多救 7 条 / 5 条救不回来」被证伪**；
+  > ⇒ **唯一真没有的是 `zai-org/glm-4.6v-flash`**（全盘搜 `glm-4.6` 零命中）。
+  > ⇒ **根因**：「拿索引当实物」的**第二层** —— 清单里的 `path` **本身就是一层索引**，而它对 4 条是坏的
+  > ⇒ **判「实物在不在」必须落到文件系统**（解析真实路径 ＋ 递归求和 ＋ 必要时全盘搜关键词）。
+  >
+  > **④ 两条有效路**（**都要你点头**；**Agent 本波一步都没执行**）：
+  > | 路 | 做什么 | 代价 | 能救回 |
+  > |---|---|---|---|
+  > | **D（绕过）** | 把要用到的模型**落点挪到 `mbp-m5-max-128g-omlx-app`**：① `~/omlx/models-active/<分类>/<名字>` 建软链 → `/Volumes/Model/LMStudio/…`（**git 跟踪 ⇒ 持久**）② `~/omlx/conf/models.json` 加 `alias` ③ `omlx app sync --apply` ④ `config.toml` 加 `[[placements]]`（`resident=false`）⑤ **`omlxc daemon restart`（重启服务 ⇒ 需当次批准）** | **零下载**（权重已在盘上）· **零常驻内存**（按需 JIT）· 不动被治理系统 · 可回滚 | **最多 11 条** |
+  > | **E（治本）** | 修 `~/Workspace/projects/omlxc` 的 lmstudio 适配器 / `CapabilitySnapshot` 校验一致性 | 需窗口（该仓**落后 14 + 他人 dirty**）＋ 点头 | 12 条，且**以后不再复发** |
+  > ⇒ **建议 D 先走、E 排进 W0-5 窗口**（两条不冲突，可以都做）。
+  > ⇒ ⚠ **D 的持久性风险（成因已实测出）**：`app-models/` 是**运行时产物、故意 gitignore**，
+  >   `~/omlx/bin/omlx:634` 注释原文：「release 切版本**永远不会自动重建**它 —— 只能靠**人肉**记得跑 `omlx app sync --apply`」
+  >   ⇒ **oMLX App 一升级，D 加的软链全消失** ⇒ 「升级后跑一次 sync」必须进升级清单（挂 **#38**）
+  >   ⇒ 且 `_app_projection_health()` **只在全空时告警** ⇒ **部分塌陷不告警**。
+  > ⇒ ⚠ **D 的执行面**（三件都要授权）：改 `~/omlx`（**独立仓、当前 dirty ⇒ 需窗口**）＋ 改 `~/.config/omlxc/config.toml` ＋ **重启 omlxcd**。
+  > ⇒ ✅ **附带收益**：D 会一并修掉 **`policies.fallbacks` 里 3 条指向不可用模型的死链**（见 **[#40](tasks/USER-ACTIONS.md)**）。
+
 - [ ] **40. 路由表里有一整块配置**根本没人读** —— `policies` 的 9 个字段 + `legacy_extensions` 全是死配置**（2026-10-23 夜，**§5.45**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.45）
   > **实测结论 `[已验证]`**（omlc 全仓 grep，排除 `.venv`/`.git`/`__pycache__`）：
   > | 配置 | 有没有运行时消费方 |
@@ -1382,7 +1450,24 @@
   >
   > **Agent 可立刻做、零授权**：**§5.42/§5.43 的两处归因已在方案里订正**
   > （「兜底链自己也是断的」⇒「**根本没接**」；「splash 是被 `fallbacks.coding-next` 拉起的」⇒ **归因错**）。
-  > ⚠ **本波没有改探针的判定** —— 改它要跨仓取证 ＋ 会改既有退出码行为 ⇒ 等你定。
+  > ⚠ **本波没有改探针的判定** —— 改它要跨仓取证 ＋ 会改既有退出码行为 ⇒ 等你定。  > ⚠⚠ **2026-10-24 订正（§5.64）—— 「死配置」不等于「无害」**：
+  > `policies.fallbacks` 6 条的实况（MBP，`measured_from 2026-10-24`）：
+  > | fallback | 指向 | 实况 |
+  > |---|---|---|
+  > | `coding-next` | `qwen3.6-35b-a3b-splash` | ❌ **目标模型整体不可用**（只有 lm_studio 那一条落点）⇒ **真死链** |
+  > | `gemma-4-e2b-it-mlx-8bit` | `google/gemma-4-e2b` | ❌ **目标模型整体不可用**（同上）⇒ **真死链** |
+  > | `baai-bge-reranker-v2-m3-mlx-fp16` | `baai-bge-reranker-v2-m3-mlx` | ❌ **目标模型整体不可用**（同上）⇒ **真死链** |
+  > | `vision` | `minicpm-v-4.6` | ⚠ **模型级可用**（macmini 的落点 `available=true`）⇒ 不是死链，但 **MBP 本机那条走不通 ⇒ 跨机兜底** |
+  > | `mythos-fast` | `qwythos-9b-claude-mythos-5-1m-mlx-oq8-mtp` | ⚠ **悬空**（路由表里没有这个模型 id） |
+  > | `embed-bge-m3` | `bge-m3-mlx` | ⚠ **ollama 名字空间**（不在 `models` 里 ⇒ 不是路由表模型） |
+  > ⇒ **6 条里 3 条真死 ＋ 1 条降级跨机 ＋ 2 条不在路由表模型空间**。
+  > ⇒ ⚠ **注意与 §5.45 的「3 条悬空引用」不是同一批**：那 3 条是**指向不存在的模型**
+  >   （死配置里，改它不影响运行时）；**这 3 条是「指向存在但当前不可用的模型」**
+  >   ⇒ **今天无害（没人读），一旦接线就是 3 条真死链**。
+  > ⇒ ✅ **它们的目标实物都在盘上**（20.9 GB / 5.9 GB / 2.3 GB）⇒ **路径 D（见 #39）可一并修掉这 3 条**。
+  > ⇒ ⇒ **给「① 清理 / ② 接线」补一条判据**：**接线之前先问「兜底目标现在可不可用」**
+  >   ⇒ **死配置里的「悬空引用」不可怕，死配置里的「指向不可用」才可怕**（它一接线就变成真死链）。
+
 - [ ] **41. MBP 上「两个探针的 YAML 层」是死的 —— 只差一个包**（2026-10-23 夜，**§5.52**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.52）
   > **实测结论 `[已验证]`**（MBP，只读）：
   > | 项 | 值 |
