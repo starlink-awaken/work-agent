@@ -605,6 +605,151 @@ def read_request_metrics(ssh_alias=None, path=OMLXC_STATE_REL, timeout=60):
 #   （后者可能触发按需加载 ⇒ **有副作用**）。
 
 OMLXC_SOCK_REL = '~/.config/omlxc/omlxcd.sock'
+OMLXC_APP_STATUS_URL = 'http://127.0.0.1:8000/api/status'
+OMLXC_ADAPTER_GLOB = '~/.local/share/uv/tools/omlxc/lib/*/site-packages/omlxc/adapters/omlx_app.py'
+
+
+def summarize_version_compat(data):
+    """**后端版本 vs 适配器兼容上界** → 判定（§5.44，**纯函数**）。
+
+    ⚠ **为什么这一层必须存在**：omlxcd 的 `omlx_app` 适配器有一个**硬编码**的
+    版本上界，且比较是**严格小于**：
+
+        not (self._minimum_version <= version < self._maximum_version)
+
+    ⇒ oMLX App 一旦升级越过上界，适配器就判 `compatible=False`
+    ⇒ **该后端全部已加载 placement 一律 `available=False`**
+    ⇒ 路由表里绝大多数模型选不出候选 ⇒ **每笔请求都落云端**
+    ⇒ 而网关端到端仍 100% 成功 ⇒ **静默无告警**。
+
+    ⚠ **同一个病已经复发过两次**（2026-08-26 的 0.6.2、2026-10-23 的 0.7.2）
+    ⇒ 每一版 App 升级都要有人记得改上界 ⇒ **那就让它变成机检**。
+
+    ⚠ **读不到 ⇒ 不可判**（不是「兼容」也不是「不兼容」）。
+    """
+    if not isinstance(data, dict) or data.get('state') != 'READ':
+        return {'state': (data or {}).get('state', 'UNKNOWN'),
+                'detail': (data or {}).get('detail', '读不到'),
+                'app_version': None, 'min_version': None, 'max_version': None,
+                'compatible': None, 'verdict': 'UNDECIDED'}
+    app = data.get('app_version')
+    lo = data.get('min_version')
+    hi = data.get('max_version')
+    out = dict(data)
+    if app is None or lo is None or hi is None:
+        out['compatible'] = None
+        out['verdict'] = 'UNDECIDED'
+        out['detail'] = '版本三元组读不全 ⇒ **不可判**（读不到 ≠ 兼容）'
+        return out
+    compatible = bool(lo <= app < hi)
+    out['compatible'] = compatible
+    out['verdict'] = 'OK' if compatible else 'OUT_OF_BOUNDS'
+    if compatible:
+        out['detail'] = ('oMLX App %s 在适配器兼容范围内 [%s, %s)'
+                         % (fmt_version(app), fmt_version(lo), fmt_version(hi)))
+    else:
+        out['detail'] = ('⚠ oMLX App %s **超出适配器兼容上界 %s** ⇒ '
+                         '适配器会判 incompatible ⇒ **该后端全部 placement '
+                         '一律不可用**，而网关端到端仍 100%% 成功（云兜底）'
+                         % (fmt_version(app), fmt_version(hi)))
+    return out
+
+
+def fmt_version(v):
+    """版本三元组 → 字符串（读不出来就如实说读不出来）。"""
+    try:
+        return '.'.join(str(int(x)) for x in v)
+    except (TypeError, ValueError):
+        return str(v)
+
+
+VERSION_SCRIPT = r"""
+import glob, json, os, re, sys, urllib.request
+
+STATUS_URL = sys.argv[1]
+ADAPTER_GLOB = sys.argv[2]
+
+out = {"state": "READ"}
+
+# ① 应用版本（只读 GET）
+try:
+    with urllib.request.urlopen(STATUS_URL, timeout=15) as resp:
+        doc = json.loads(resp.read().decode("utf-8", "replace"))
+    out["app_version_raw"] = doc.get("version")
+    ver = doc.get("version")
+    if isinstance(ver, str):
+        parts = ver.split(".")
+        if len(parts) >= 2:
+            nums = []
+            for p in parts[:3]:
+                m = re.match(r"^(\d+)", p)
+                nums.append(int(m.group(1)) if m else 0)
+            while len(nums) < 3:
+                nums.append(0)
+            out["app_version"] = tuple(nums)
+except Exception as exc:
+    print(json.dumps({"state": "READ_ERROR", "error": type(exc).__name__,
+                      "detail": "读不到 %s" % STATUS_URL}))
+    sys.exit(0)
+
+# ② 适配器里的兼容上下界（只读文件）
+paths = sorted(glob.glob(os.path.expanduser(ADAPTER_GLOB)))
+if not paths:
+    print(json.dumps({"state": "READ", "app_version": out.get("app_version"),
+                      "detail": "找不到适配器文件 ⇒ **不可判**"}))
+    sys.exit(0)
+out["adapter_path"] = paths[0]
+try:
+    src = open(paths[0], encoding="utf-8").read()
+except Exception as exc:
+    print(json.dumps({"state": "READ_ERROR", "error": type(exc).__name__}))
+    sys.exit(0)
+for name, key in (("DEFAULT_MINIMUM_VERSION", "min_version"),
+                  ("DEFAULT_MAXIMUM_VERSION", "max_version")):
+    m = re.search(r"^%s\s*=\s*\(([^)]*)\)" % name, src, re.M)
+    if m:
+        nums = []
+        for x in m.group(1).split(","):
+            x = x.strip()
+            if x.isdigit():
+                nums.append(int(x))
+        if len(nums) == 3:
+            out[key] = tuple(nums)
+print(json.dumps(out, ensure_ascii=False))
+"""
+
+
+def read_version_compat(ssh_alias=None, status_url=OMLXC_APP_STATUS_URL,
+                         adapter_glob=OMLXC_ADAPTER_GLOB, timeout=90):
+    """读 **oMLX App 版本** 与 **适配器兼容上界**（只读）—— §5.44。
+
+    ⚠ 只读：一次 `GET /api/status` ＋ 读一个源码文件。
+    ⚠ 读不到 ⇒ **不可判**，不判「兼容」也不判「不兼容」。
+    """
+    if not ssh_alias:
+        return summarize_version_compat(
+            {'state': 'UNDECIDED',
+             'detail': '没测对机 ⇒ 版本兼容性**不可判**'})
+    cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
+           ssh_alias, pick_remote_python(ssh_alias), '-', status_url,
+           adapter_glob]
+    try:
+        proc = subprocess.run(cmd, input=VERSION_SCRIPT, capture_output=True,
+                              text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return summarize_version_compat(
+            {'state': 'READ_ERROR', 'error': str(exc)[:120]})
+    out = (proc.stdout or '').strip().splitlines()
+    if not out:
+        return summarize_version_compat(
+            {'state': 'UNDECIDED', 'detail': '对机没有输出 ⇒ 不可判'})
+    try:
+        data = json.loads(out[-1])
+    except ValueError:
+        return summarize_version_compat(
+            {'state': 'READ_ERROR', 'error': '解析失败'})
+    return summarize_version_compat(data)
+
 
 MODELS_SCRIPT = r"""
 import http.client, json, os, socket, sys
@@ -1464,6 +1609,21 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
     # ⚠ **不并入 config_drift** —— 这是**运行时可用性**，不是配置漂移
     #   （并进去会把「内存紧张」误报成「配置写错了」）⇒ 只报告、不拦（§4.9）。
 
+    # 后端版本 vs 适配器兼容上界（§5.44）—— **越界 ⇒ 整个后端静默判死**
+    version_compat = (read_version_compat(peer) if peer
+                      else {'state': 'UNDECIDED',
+                            'detail': '没测对机 ⇒ 版本兼容性**不可判**'})
+    # ⚠ **这一条要并入 config_drift** —— 它是**声明（兼容上界）与实测（应用版本）
+    #   自相矛盾**，后果是**整个后端被判不可用**，而端到端仍然 100% 成功
+    #   ⇒ 属于「静默零比红更危险」那一类 ⇒ 必须红。
+    #   沿用既有退出码 2（§4.9：不加新退出码）。
+    if version_compat.get('verdict') == 'OUT_OF_BOUNDS':
+        drift.append({
+            'kind': 'backend_version_out_of_bounds',
+            'host': route_host,
+            'detail': version_compat.get('detail'),
+        })
+
     # 端口归属（§5.41）—— **离线可判**（锚点表 + 端口登记都在本仓）
     anchors = load_anchor_index(root)
     attribution = attribute_ports(registry.get('all_ports') or [],
@@ -1517,6 +1677,14 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
             'routable_count': model_availability.get('routable'),
             'routable_loaded_but_unavailable': model_availability.get(
                 'loaded_but_unavailable'),
+            'compat_state': version_compat.get('state'),
+            'compat_verdict': version_compat.get('verdict'),
+            'compat_app_version': (version_compat.get('app_version')
+                                   and fmt_version(
+                                       version_compat.get('app_version'))),
+            'compat_max_version': (version_compat.get('max_version')
+                                   and fmt_version(
+                                       version_compat.get('max_version'))),
             'placement_verdict': placements.get('verdict'),
             'placement_total': placements.get('total'),
             'placement_exact': placements.get('exact'),
@@ -1537,6 +1705,7 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
         'route_name_audit': route_names,
         'request_metrics': request_metrics,
         'model_availability': model_availability,
+        'version_compat': version_compat,
         'anchor_index': {'state': anchors.get('state'),
                          'count': anchors.get('count'),
                          'source': anchors.get('source'),
@@ -1633,6 +1802,13 @@ def render(data):
     else:
         lines.append(f"  可路由模型数（§5.43）: ⚠ **{ma.get('state')}**"
                      f"（{ma.get('detail') or ma.get('error') or '读不到'}）—— **不可判**")
+    vc = data.get('version_compat') or {}
+    if vc.get('state') == 'READ':
+        lines.append(f"  后端版本兼容性（§5.44）: 判定 **{vc.get('verdict')}** —— "
+                     f"{vc.get('detail')}")
+    else:
+        lines.append(f"  后端版本兼容性（§5.44）: ⚠ **{vc.get('state')}**"
+                     f"（{vc.get('detail') or vc.get('error') or '读不到'}）—— **不可判**")
     pa = data.get('port_attribution') or {}
     lines.append(f"  端口归属（§5.41 · {data['registry'].get('total_ports')} 条登记）: "
                  f"已归一 **{s.get('ports_attributed')}** · "
