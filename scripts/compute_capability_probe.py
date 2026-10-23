@@ -71,6 +71,7 @@ import sys
 DEFAULT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS_CONFIG = 'config/assets.json'
 OPS_CONFIG = 'scripts/ops_engine/config/ops_config.json'
+ANCHOR_CONFIG = 'config/machine-anchors.json'
 OMOSTATION_COMPUTE_DIR = '~/Workspace/.omo/_truth/registry/compute'
 LOCAL_OPS_AICTL_DIR = '~/local-ops/config/aictl'
 OMLXC_CONFIG_REL = '~/.config/omlxc/config.toml'
@@ -79,9 +80,10 @@ OMLXC_CONFIG_REL = '~/.config/omlxc/config.toml'
 NORMALISE_STRIP_PREFIX = ('engine-', 'node-', 'node_')
 NORMALISE_STRIP_SUFFIX = ('.local',)
 # 「同族」判定：`intel-mini-0N` 与 `bot-0N` 是**编号一一对应**的两套叫法
-# （`config/assets.json` 的 `authority_path` 指向 ops_config.json，
-#   但**逐机没有连线字段** —— 见 §5.14）。这条规则只影响**差集归并**，
-#   **不影响**「逐字交集」的读数。
+# （`config/assets.json` 的 `authority_path` 指向 ops_config.json）。
+# ⚠ §5.40 起，**逐机连线字段已经有了**（`config/machine-anchors.json`
+#   的物理身份锚点）⇒ 这条规则**只用于差集归并**，
+#   **不再**是「这几族是不是同一台机器」的唯一依据。
 FAMILY_RULES = (
     ('intel-mini-', 'bot-'),
 )
@@ -156,11 +158,33 @@ def load_assets(root, rel=ASSETS_CONFIG):
     }
 
 
-def assets_health(assets):
-    """`assets.json` 自身的声明健康 —— 逐项计数。"""
+def _parse_observed_at(value):
+    """`observed_at` → datetime（容忍 `Z` / 纯日期 / 带时区偏移）。"""
+    if not value or not isinstance(value, str):
+        return None
+    text = value.strip()
+    if text.endswith('Z'):
+        text = text[:-1] + '+00:00'
+    try:
+        stamp = dt.datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=dt.timezone.utc)
+    return stamp
+
+
+def assets_health(assets, ttl_hours=None, now=None):
+    """`assets.json` 自身的声明健康 —— 逐项计数。
+
+    ⚠ **逐条新鲜度**（§5.40）：文件级 `updated_at` **会掩盖逐条过期** ——
+    今天改过这张表，不代表每条资产都是今天观测的 ⇒ 两层必须分开报。
+    """
     total = len(assets or [])
     if not total:
         return {'total': 0}
+    if now is None:
+        now = dt.datetime.now(dt.timezone.utc)
     h = {
         'total': total,
         'specs_empty': sum(1 for a in assets if not (a.get('observed_specs') or {})),
@@ -175,6 +199,18 @@ def assets_health(assets):
         'reachability_unknown': sum(1 for a in assets
                                     if (a.get('reachability') or 'UNKNOWN') == 'UNKNOWN'),
     }
+    # ⚠ **逐条观测是否还在 TTL 内**（读不到时间的条目**不算过期** —— 那是「未观测」）
+    stale = []
+    if ttl_hours:
+        limit = dt.timedelta(hours=float(ttl_hours))
+        for a in assets:
+            stamp = _parse_observed_at(a.get('observed_at'))
+            if stamp is None:
+                continue
+            if now - stamp > limit:
+                stale.append(a.get('asset_id'))
+    h['observed_at_stale'] = len(stale)
+    h['observed_at_stale_assets'] = stale
     # ⚠ **可达却没有任何被允许的动作** —— 可读性上像「能用」，实际被挡住
     h['reachable_but_no_actions'] = [
         a.get('asset_id') for a in assets
@@ -327,10 +363,14 @@ def collect_names(registries):
 def identity_matrix(names_by_registry):
     """「同一台机器有几种写法」—— **逐字** 与 **归一后** 两层，分开报。
 
-    ⚠ **不猜**哪几个归一是同一台：跨库**没有客观锚点**
-    （`assets.json` 不含 IP/host），所以这里只报：
+    ⚠ **不猜**哪几个归一是同一台：
+      * **有客观锚点的族** ⇒ `config/machine-anchors.json` 说了算（§5.40）；
+      * **没有锚点的族** ⇒ 这里只报「**编号对应**」（`intel-mini-01` 与 `bot-01`
+        这种编号一一对应），**不判定是同一台**。
+
+    所以这里报的是：
       * **逐字交集**（客观）
-      * **同族倍数**（`intel-mini-01` 与 `bot-01` 这种**编号对应**才算一族）
+      * **同族倍数**（编号对应，不等于同一台）
       * **别名未归一的证据**：同一族在不同注册表里出现**不同拼法**
     """
     per_reg = names_by_registry
@@ -352,6 +392,58 @@ def identity_matrix(names_by_registry):
         'verbatim_shared': shared,
         'verbatim_shared_count': len(shared),
     }
+
+
+def load_anchor_coverage(root, names_by_registry=None, rel=ANCHOR_CONFIG):
+    """**客观锚点**覆盖了哪些「同族」—— §5.40。
+
+    `config/machine-anchors.json` 把「同一台机器的几种叫法」与它的**物理身份**
+    钉在一起 ⇒ 被它覆盖的族是**客观归一的**，不再是「编号对应而已」。
+
+    ⚠ 读不到 ⇒ `UNKNOWN`（**不可判**），**不是**「一族都没锚定」。
+    """
+    text = _read(os.path.join(root, rel))
+    if text is None:
+        return {'state': 'UNREADABLE', 'source': rel, 'count': None,
+                'anchored': {}, 'anchored_count': None,
+                'unanchored_families': {}, 'unanchored_count': None,
+                'error': '读不到 %s' % rel}
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        return {'state': 'READ_ERROR', 'source': rel, 'count': None,
+                'anchored': {}, 'anchored_count': None,
+                'unanchored_families': {}, 'unanchored_count': None,
+                'error': '解析 %s 失败: %s' % (rel, exc)}
+    if data.get('schema_version') != 'work-agent.machine-anchors/v1':
+        return {'state': 'SCHEMA_UNKNOWN', 'source': rel, 'count': None,
+                'anchored': {}, 'anchored_count': None,
+                'unanchored_families': {}, 'unanchored_count': None,
+                'error': '不认识的 schema_version: %r' % data.get('schema_version')}
+    anchored = {}
+    for a in data.get('anchors') or []:
+        if not isinstance(a, dict):
+            continue
+        names = [a.get('anchor_id'), a.get('asset_id'), a.get('fleet_name'),
+                 a.get('hostname')]
+        names = [n for n in names if n]
+        if not names:
+            continue
+        anchored[family_key(names[0])] = sorted(set(names))
+    known = set()
+    for names in (names_by_registry or {}).values():
+        known.update(names)
+    fam = {}
+    for n in known:
+        fam.setdefault(family_key(n), []).append(n)
+    multi = {k: sorted(v) for k, v in fam.items() if len(v) > 1}
+    unanchored = {k: v for k, v in multi.items() if k not in anchored}
+    return {'state': 'READ', 'source': rel, 'count': len(anchored),
+            'anchored': anchored, 'anchored_count': len(anchored),
+            'multi_families': multi,
+            'unanchored_families': unanchored,
+            'unanchored_count': len(unanchored), 'error': None,
+            'measured_at': data.get('measured_at')}
 
 
 def coverage_gaps(names_by_registry):
@@ -460,6 +552,11 @@ def registry_gaps(assets, health):
         gaps.append({'kind': 'ttl_expiry',
                      'detail': 'updated_at=%s，TTL=%sh ⇒ 观测已过期'
                                % (assets.get('updated_at'), ttl)})
+    stale = health.get('observed_at_stale_assets') or []
+    if stale:
+        gaps.append({'kind': 'observed_at_stale',
+                     'detail': '%d 条资产的逐条观测已超过 TTL=%sh：%s'
+                               % (len(stale), ttl, ', '.join(sorted(stale)))})
     for aid in (health.get('reachable_but_no_actions') or []):
         gaps.append({'kind': 'reachable_but_no_actions', 'asset': aid,
                      'detail': '可达已核实，但 allowed_actions 为空 ⇒ 采集仍被挡住'})
@@ -484,7 +581,8 @@ def audit(root, probe_usability_flag=False, timeout=8,
     `~/Workspace`／`~/local-ops`，**测试就不可复跑**（CI 与本机读数会不同）。
     """
     assets = load_assets(root)
-    health = assets_health(assets.get('assets') or [])
+    health = assets_health(assets.get('assets') or [],
+                           ttl_hours=assets.get('observation_ttl_hours'))
     allowed, denied = authorised_assets(assets.get('assets') or [],
                                          assets.get('in_scope_domains'))
 
@@ -517,6 +615,7 @@ def audit(root, probe_usability_flag=False, timeout=8,
     ])
     identity = identity_matrix(names)
     gaps = coverage_gaps(names)
+    anchors = load_anchor_coverage(root, names)
 
     usability, violations = ([], [])
     if probe_usability_flag:
@@ -563,6 +662,7 @@ def audit(root, probe_usability_flag=False, timeout=8,
                           'allowed_count': len(allowed),
                           'denied_count': len(denied)},
         'identity': identity,
+        'anchor_coverage': anchors,
         'coverage_gaps': gaps,
         'local_ops_services': lo_services,
         'local_ops_services_macmini': lo_macmini,
@@ -579,11 +679,16 @@ def audit(root, probe_usability_flag=False, timeout=8,
             'denied_not_probed': len(denied),
             'distinct_machine_names': identity.get('distinct_names'),
             'name_families': identity.get('family_count'),
+            'anchors_state': anchors.get('state'),
+            'anchors_declared': anchors.get('count'),
+            'families_anchored': anchors.get('anchored_count'),
+            'families_unanchored': anchors.get('unanchored_count'),
             'verbatim_shared_names': identity.get('verbatim_shared_count'),
             'coverage_gap_total': sum(g.get('count', 0)
                                        for g in gaps.values()),
             'assets_specs_empty': health.get('specs_empty'),
             'assets_observed_at_null': health.get('observed_at_null'),
+            'assets_observed_at_stale': health.get('observed_at_stale'),
             'assets_control_unknown': health.get('control_unknown'),
             'assets_billing_unknown': health.get('billing_unknown'),
             'assets_backup_unknown': health.get('backup_unknown'),
@@ -625,6 +730,16 @@ def render(data):
                  f"逐字跨处共有 {s['verbatim_shared_names']} 个")
     for fam, names in sorted((idn.get('families') or {}).items())[:6]:
         lines.append(f"    · 同族 {fam}: {names}")
+    ac = data.get('anchor_coverage') or {}
+    if ac.get('state') == 'READ':
+        lines.append(f"  客观锚点（{ac.get('source')}）: **{ac.get('anchored_count')} 台**"
+                     f" 已归一 · 未锚定的多写法族 **{ac.get('unanchored_count')}**"
+                     f"（那些只有编号对应，**不判定是同一台**）")
+        for fam, names in sorted((ac.get('unanchored_families') or {}).items())[:6]:
+            lines.append(f"    ⚠ 未锚定族 {fam}: {names}")
+    else:
+        lines.append(f"  客观锚点: ⚠ **{ac.get('state')}**"
+                     f"（{ac.get('error') or '读不到'}）—— **不可判**")
     lines.append('  差集（**只在一处出现** ＝ 别处没人知道它）:')
     for key, g in sorted((data['coverage_gaps'] or {}).items()):
         if g.get('count'):

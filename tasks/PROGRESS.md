@@ -1381,3 +1381,61 @@ MBP 归属的行不得声称 mini 上存在｜契约表无重复路径。
 未动 PVE 防火墙 / MBP NAT / WISP；未处置 14 TB 的 `Getea` NTFS；未卸载模型、未清 pid、未改网关进程或 key
 （W0-7 待授权）；未改 `control`/`billing`/`backup`（校验器强制 UNKNOWN）；未充值、未重跑 `install.sh`；
 未删备份、未轮换密钥；未动 local-ops 仓（W0-3/W0-4/W0-8 留待下一批）。
+
+---
+
+## 2026-10-23 · §5.40 机器锚点表：把「同一台机器有几种叫法」变成一处裁决
+
+### 一、性质
+
+**只读实测 + 一张跨线锚点表 + 两个既有探针的扩展**；
+**未开 bet、未写台账 done、未新增 ADR、未新增退出码**。
+
+### 二、实测（本机 + 经 MBP 中转，全部只读）
+
+11 台机器的**物理身份**一次拿齐：
+5 台 bot（`cat /etc/machine-id`）· 2 台 VM · PVE 宿主 · mini / MBP / Studio（macOS `ioreg IOPlatformUUID`）。
+
+顺带查实**三处「声明 ≠ 实物」**：
+
+| 对象 | 台账/登记说的 | 实测 |
+|---|---|---|
+| UM870 的 hostname | `UM870-PVE` | **`exec-host-01`**（`UM870-PVE` 是 DB schema 的 `name` 显示名列） |
+| bot-04 / bot-05 | 「已购; 未盘点 / 待装」 | **早已装机上线**；bot-04 在跑 `/opt/lb-worker` 监听 `:8080`；bot-05 是 PBS 宿主 |
+| bot-04 / bot-05 磁盘 | 256G | **207G** / **221G**（两台还不一样 ⇒ 不能按同型号推容量） |
+
+### 三、落点
+
+- **新建** `config/machine-anchors.json`：11 条锚点，`asset_id` ⇄ `fleet_name` ⇄ `hostname` ⇄ **物理身份** ⇄ 端点；
+  另附 `not_anchored` 清单（12 台未锚定资产，**必须覆盖全表**）。
+- `config/assets.json`：`intel-mini-01..05` 的 `domain` 由 `home` → **`work_lab`**（**把计划态当成了事实态**）＋ 补 machine-id。
+- `scripts/ops_engine/config/ops_config.json`：8 个节点条目各补 `machine_id` / `asset_ref`；`hostname` 位订正。
+- 活台账回写（`04-ASSET-INVENTORY.csv` / `MINI-INVENTORY.md` / `09-MACHINE-STATE.json`）＋ **`SHA256SUMS.txt` 重生成（26 项全 OK）**。
+- 探针：**`bot_dispatch_probe`** 加锚点三方对账（判红 10 条矛盾 / 报告 4 类缺口）；
+  **`compute_capability_probe`** 加锚点覆盖 ＋ **逐条**观测 TTL。
+  ⚠ **未新建探针、未加退出码**；只**删**了两条**结构上不可达**的死分支（资产注册表禁止存 IPv4 ⇒ IP 口径不可达）。
+
+### 四、过程中抓到的三处自身缺陷
+
+1. **锚点对账拿「指向 bot 池的资产子集」当全表** ⇒ mini/mbp/studio/um870 被误判「资产不存在」。
+   改成**全表**索引后才正确。
+2. **CSV 的列错位被一处笔误掩盖** —— `control-01` / `studio-01` 两行**本来就少一个 `notes` 列**，
+   却因为 `cpu_arch` 里一处**未加引号的逗号**，列数**恰好**是 10 ⇒ 校验一路绿灯。
+   修掉引号缺陷的那一刻，真缺陷才露出来。
+3. **锚点表读不到时会刷出 N 条「没锚点」** —— 那是**不可判**，不是「没有锚点」⇒ 改成报**一条**。
+
+### 五、门禁（本机复算，非转述）
+
+- `plan_coverage_probe --fail-on-plan-drift` → **exit 0**（七段全 CONSISTENT）
+- `unittest discover` → **1286 项 OK（skipped=7）**（原 1249）
+- `project_check.py` → `PROJECT_CHECK_PASSED: 61 candidate tasks`
+- `bot_dispatch_probe --mode offline --fail-on-registry-drift` → **exit 0**（连线强度 `PER_MACHINE`，锚点 **11 条**、矛盾 0、缺口 0）
+- `compute_capability_probe --fail-on-registry-drift` → **exit 0**（已锚定 11 台、未锚定多写法族 0）
+- `fleet_observe.py` → `REGISTRY_OK: 23 assets`
+- **变异 19/19 全被抓住**（B01–B15 · C01–C04）；⚠ 其中 **3 条等价变异已按纪律删除/换掉**（不充数）。
+
+### 六、本批次未做（不声称完成）
+
+未开 bet；未改 `~/Workspace`；未动 `~/Documents`；未改 PVE 防火墙 / MBP NAT / WISP；
+未派任何工单、未改 `daily_jobs.sh`；**未开 `y7000p` / `nas` 的采集授权**（等 #23 剩下的一半拍板）；
+未动 local-ops 仓与 home-agent 仓；未写 `cards.db`。

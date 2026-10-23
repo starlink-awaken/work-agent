@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import contextlib
+import datetime
 import importlib.util
 import io
 import json
@@ -509,6 +510,133 @@ class TestOutput(Fixture):
         data = self.audit()
         text = PROBE.render(data)
         self.assertIn('未测连通性', text)
+
+
+
+class TestMachineAnchors(unittest.TestCase):
+    """机器锚点覆盖（§5.40）＋ **逐条**观测新鲜度。
+
+    两条判据：
+
+      * **锚点表读不到 ⇒ 不可判**（不是「一族都没锚定」）
+      * **文件级 `updated_at` 会掩盖逐条过期** ⇒ 两层必须分开报
+    """
+
+    def test_real_anchor_table_is_readable(self):
+        out = PROBE.load_anchor_coverage(str(ROOT))
+        self.assertEqual(out['state'], 'READ')
+        self.assertGreaterEqual(out['anchored_count'], 11)
+
+    def test_real_unanchored_multi_family_is_zero(self):
+        """⚠ 本仓那 5 组「同族」（`intel-mini-0N` / `bot-0N`）**必须**已被锚定。"""
+        assets = json.loads((ROOT / 'config' / 'assets.json').read_text(
+            encoding='utf-8'))
+        ops = json.loads((ROOT / 'scripts' / 'ops_engine' / 'config'
+                          / 'ops_config.json').read_text(encoding='utf-8'))
+        names = {
+            'assets': [a.get('asset_id') for a in assets.get('assets') or []],
+            'ops_config': [b.get('hostname') for b in
+                           (ops.get('nodes') or []) + (ops.get('bots_fleet') or [])],
+        }
+        out = PROBE.load_anchor_coverage(str(ROOT), names)
+        self.assertEqual(out['unanchored_count'], 0)
+        self.assertEqual(sorted(out['unanchored_families']), [])
+
+    def test_unanchored_multi_family_is_detected(self):
+        """⚠ 锚点表**没覆盖**的「多写法族」必须被报出来 ——
+        不能因为「表在」就当所有族都归一了（§5.40）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / 'config' / 'machine-anchors.json'
+            p.parent.mkdir(parents=True)
+            p.write_text(json.dumps({
+                'schema_version': 'work-agent.machine-anchors/v1',
+                'anchors': [{'anchor_id': 'bot-01',
+                             'asset_id': 'intel-mini-01',
+                             'fleet_name': 'bot-01', 'hostname': 'bot-01',
+                             'identity': {'kind': 'machine_id',
+                                          'value': 'aaaa'}}]}),
+                encoding='utf-8')
+            names = {'assets': ['intel-mini-01', 'intel-mini-02'],
+                     'ops_config': ['bot-01', 'bot-02']}
+            out = PROBE.load_anchor_coverage(tmp, names)
+        self.assertEqual(out['state'], 'READ')
+        self.assertEqual(out['anchored_count'], 1)
+        self.assertEqual(out['unanchored_count'], 1)
+        self.assertIn('bot-02', out['unanchored_families'])
+
+    def test_anchor_coverage_unreadable_is_unknown(self):
+        """⚠ 读不到 ⇒ `UNKNOWN`（**不可判**），不是「一族都没锚定」。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            out = PROBE.load_anchor_coverage(tmp)
+        self.assertEqual(out['state'], 'UNREADABLE')
+        self.assertIsNone(out['anchored_count'])
+        self.assertIsNone(out['unanchored_count'])
+
+    def test_anchor_coverage_broken_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / 'config' / 'machine-anchors.json'
+            p.parent.mkdir(parents=True)
+            p.write_text('{not json', encoding='utf-8')
+            out = PROBE.load_anchor_coverage(tmp)
+        self.assertEqual(out['state'], 'READ_ERROR')
+
+    def test_anchor_coverage_unknown_schema(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / 'config' / 'machine-anchors.json'
+            p.parent.mkdir(parents=True)
+            p.write_text(json.dumps({'schema_version': 'x/v1',
+                                     'anchors': []}), encoding='utf-8')
+            out = PROBE.load_anchor_coverage(tmp)
+        self.assertEqual(out['state'], 'SCHEMA_UNKNOWN')
+
+
+class TestPerAssetFreshness(unittest.TestCase):
+    """**逐条**观测新鲜度（§5.40）—— 文件级 `updated_at` **会掩盖逐条过期**。"""
+
+    def assets(self):
+        return [
+            {'asset_id': 'a', 'observed_at': '2026-10-20T00:00:00Z'},
+            {'asset_id': 'b', 'observed_at': '2026-10-23T00:00:00Z'},
+            {'asset_id': 'c', 'observed_at': None},
+            {'asset_id': 'd', 'observed_at': '2026-10-19T00:00:00+08:00'},
+        ]
+
+    def test_stale_assets_are_counted_per_entry(self):
+        now = datetime.datetime(2026, 10, 23, 12, 0, tzinfo=datetime.timezone.utc)
+        h = PROBE.assets_health(self.assets(), ttl_hours=24, now=now)
+        self.assertEqual(h['observed_at_stale'], 2)
+        self.assertEqual(sorted(h['observed_at_stale_assets']), ['a', 'd'])
+
+    def test_missing_observed_at_is_not_stale(self):
+        """⚠ **没观测过 ≠ 观测过期** —— 那是另一档（`observed_at_null`）。"""
+        now = datetime.datetime(2026, 10, 23, 12, 0, tzinfo=datetime.timezone.utc)
+        h = PROBE.assets_health(self.assets(), ttl_hours=24, now=now)
+        self.assertNotIn('c', h['observed_at_stale_assets'])
+        self.assertEqual(h['observed_at_null'], 1)
+
+    def test_no_ttl_means_no_staleness_judgement(self):
+        h = PROBE.assets_health(self.assets())
+        self.assertEqual(h['observed_at_stale'], 0)
+
+    def test_real_registry_stale_list_only_has_observed_assets(self):
+        assets = json.loads((ROOT / 'config' / 'assets.json').read_text(
+            encoding='utf-8'))
+        h = PROBE.assets_health(assets.get('assets') or [],
+                               ttl_hours=24)
+        for asset_id in h['observed_at_stale_assets']:
+            entry = next(a for a in assets['assets']
+                         if a.get('asset_id') == asset_id)
+            self.assertTrue(entry.get('observed_at'),
+                            '%s 没有 observed_at 却被判过期' % asset_id)
+
+    def test_real_registry_reports_both_layers(self):
+        """⚠ 文件级与逐条**都**要报 —— 只报一层就是掩耳盗铃。"""
+        assets = json.loads((ROOT / 'config' / 'assets.json').read_text(
+            encoding='utf-8'))
+        h = PROBE.assets_health(assets.get('assets') or [],
+                               ttl_hours=24)
+        self.assertEqual(h['total'], 23)
+        self.assertGreater(h['observed_at_stale'], 0)
 
 
 if __name__ == '__main__':

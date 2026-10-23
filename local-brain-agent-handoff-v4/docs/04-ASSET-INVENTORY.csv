@@ -1,13 +1,13 @@
 ﻿asset,planned_name,site,os,cpu_arch,ram,storage,role,evidence,notes
 UM870 Slim,exec-host-01,单位个人实验网,Proxmox VE 9.2.2,Ryzen 7 8745H 8C16T,32GB (OS约29GiB),Kingston 1TB + Lexar THOR PRO 2TB,PVE宿主/隔离VM,实机已验证,管理192.168.77.10; 四存储active; 防火墙DROP; PermitRootLogin prohibit-password; API Token agent@pve!localbrain
-Mac mini M4 Pro,control-01,家庭,macOS 27.0 (26A428),Apple M4 Pro 12C(8P+4E) Mac16,11,24GB,内置494GB + 外接盘x2,主任务调度 + 推理,实机已验证 2026-10-20;序列号 NJK02QWYXG; 100.64.110.118/192.168.31.237; 已在跑 magpie+cockpit-mcp+aetherforge网关+ollama(4模型)+omlx-embed; 提供Tailscale exit node; swap 8G已用6.8G
-Mac Studio,studio-01,家庭,macOS 27.0 arm64,Apple M5 Max 18C(6S+12P) Mac17,14,64GB,内置926GB + 外接盘x1,推理 + work-agent 节点,实机已验证 2026-10-20;100.74.244.58/192.168.31.167; 已部署另一套work-agent releases/ededb1300e66 (studio health/snapshot/proxy/omlx) —— 与本仓库为两条并行线
+Mac mini M4 Pro,control-01,家庭,macOS 27.0 (26A428),"Apple M4 Pro 12C(8P+4E) Mac16,11",24GB,内置494GB + 外接盘x2,主任务调度 + 推理,实机已验证 2026-10-20,序列号 NJK02QWYXG; 100.64.110.118/192.168.31.237; 已在跑 magpie+cockpit-mcp+aetherforge网关+ollama(4模型)+omlx-embed; 提供Tailscale exit node; swap 8G已用6.8G; 2026-10-23 实测复核：hostname Mac-mini / IOPlatformUUID 42AC42C1-0D51-5788-8D07-D391AFA72A8A / 192.168.31.237 + 100.64.110.118
+Mac Studio,studio-01,家庭,macOS 27.0 arm64,"Apple M5 Max 18C(6S+12P) Mac17,14",64GB,内置926GB + 外接盘x1,推理 + work-agent 节点,实机已验证 2026-10-20,100.74.244.58/192.168.31.167; 已部署另一套work-agent releases/ededb1300e66 (studio health/snapshot/proxy/omlx) —— 与本仓库为两条并行线; 2026-10-23 实测复核：hostname xiamingacStudio / macOS 27.0.1 / IOPlatformUUID 7A3A3F59-17DA-5746-9094-56107F662243
 MacBook Pro,infer-01,移动/单位或家庭,macOS待核,Apple Silicon 具体型号待核,128GB,2TB内置+1TB外置(历史陈述),主要推理/运维终端（设计）,用户陈述,连单位网+个人实验网是否获许可待核; 当前为本仓库作业机; tailnet 100.68.80.44
-Mac mini Intel #1,bot-01,单位实验网,Debian 13 trixie (kernel 6.12.57),Intel i5-2415M 4C,15GB,207GB,监测通知 Bot,实机已验证 2026-10-20,192.168.77.21; machine-id 8fab20ecaa1f423e85e68cf1319c5f08; 仅密钥SSH; 装机靠手工接管
-Mac mini Intel #2,bot-02,单位实验网,Debian 13.2 (kernel 6.12.57),Intel i5-2520M 4C,16GB,207GB,文件预处理 Bot,实机已验证 2026-10-20,192.168.77.22; machine-id 99bb80bb7cbd4ad1b9fe74847afd1802; networkd持久化; 仅密钥SSH
-Mac mini Intel #3,bot-03,单位实验网,Debian 13 (kernel 6.12.57),Intel i5-2520M 4C,16GB,312GB,公开采集 Bot,实机已验证 2026-10-20,192.168.77.23; machine-id f0bdb31f; U盘v2.1 Autoinstall 全自动零手输装机已验证
-Mac mini Intel #4,bot-04,单位实验网,待装,Intel i5 年份待核,16GB,256GB,轻量开发验证（设计）,已购; 未盘点,U盘GRUB Autoinstall bot-04 项已烧入(用户2026-10-20确认); 待接网线装机
-Mac mini Intel #5,bot-05,单位实验网,待装,Intel i5 年份待核,16GB,256GB,冷备替代（设计）,已购; 未盘点,U盘GRUB Autoinstall bot-05 项已烧入(用户2026-10-20确认); 待接网线装机
+Mac mini Intel #1,bot-01,单位实验网,Debian 13 trixie (kernel 6.12.57),Intel i5-2415M 4C,15GB,207GB,监测通知 Bot,实机已验证 2026-10-20,192.168.77.21; machine-id 8fab20ecaa1f423e85e68cf1319c5f08; 仅密钥SSH; 装机靠手工接管; 2026-10-23 实测复核一致（machine-id/207G/15.5GiB/监听 :8080）
+Mac mini Intel #2,bot-02,单位实验网,Debian 13.2 (kernel 6.12.57),Intel i5-2520M 4C,16GB,207GB,文件预处理 Bot,实机已验证 2026-10-20,192.168.77.22; machine-id 99bb80bb7cbd4ad1b9fe74847afd1802; networkd持久化; 仅密钥SSH; 2026-10-23 实测复核一致（machine-id/207G/15.6GiB/监听 :8080）
+Mac mini Intel #3,bot-03,单位实验网,Debian 13 (kernel 6.12.57),Intel i5-2520M 4C,16GB,312GB,公开采集 Bot,实机已验证 2026-10-20,192.168.77.23; machine-id f0bdb31f7cf24468a0a9b24a866aa691; U盘v2.1 Autoinstall 全自动零手输装机已验证; 2026-10-23 实测补全 machine-id（此前只有截断前缀 f0bdb31f）
+Mac mini Intel #4,bot-04,单位实验网,Debian 13 (kernel 6.12.57),"Intel i5-2520M 4C (Macmini5,2)",16GB,207GB,轻量开发验证（设计）,实机已验证 2026-10-23,192.168.77.24; machine-id e3881f39727b43ff900ee6cdedca8514; 2026-10-23 经 MBP 只读实测：已装机上线、/opt/lb-worker 在位、监听 :8080、根分区 207G；**原台账写「待装、256GB」已订正**
+Mac mini Intel #5,bot-05,单位实验网,Debian 13 (kernel 6.12.57),"Intel i5-2520M 4C (Macmini5,2)",16GB,221GB,PBS 备份宿主（实测订正）,实机已验证 2026-10-23,192.168.77.25; machine-id da1a4197f5c14fcebb7e31680e98d111; 2026-10-23 实测：**它不是 worker** —— 跑 proxmox-backup-api/proxmox-backup-proxy 监听 :8007、无 lb-worker 目录 ⇒ 已改登记 type=infra/role=pbs（§5.39）；根分区 221G；**原台账写「待装、256GB」已订正**
 Home Assistant 专用盒子,ha-01,家庭,未运行,硬件待核,待核,待核,家庭设备自动化,实机已验证 2026-10-20（已停机）,192.168.31.5 全端口关闭 + 无 _home-assistant._tcp 广播 → HA 已停机; 旧URL失效; 未授权远程读写
 小米NAS,storage-01,家庭,待核,待核,待核,8TB红盘(报告),资料/备份（设计）,实机已验证 2026-10-20,minasc74188 @ 192.168.31.180; 开放 80/443(nginx1.24)/5000/445; 无SSH → 不能直接作rsync备份目标
 希捷外置机械硬盘,backup-media-01,家庭,不适用,不适用,不适用,6TB,备份辅助（设计）,mDNS可见未定位,家庭LAN mDNS 广播名 SMARTSTORAGE (iface 8/19; 独立于三台Mac); 地址未解析
@@ -17,6 +17,6 @@ Tenda TEG2208D,sw-office-lab,单位个人实验网,设备固件待核,千兆可�
 小米路由器,router-home,家庭,固件待核,千兆路由,不适用,不适用,家庭网关,实机已验证 2026-10-20,192.168.31.1; nginx 1.24 静态页; 家庭LAN默认网关
 360路由疑似P1,router-wisp-candidate,备选,原厂固件待核,型号/版本待核,未知,未知,无线WAN转有线候选(备选),用户推测,2026-10-20 用户告知可能改用带网口随身WiFi; 本设备降级为备选
 TP-Link TL-WDR8640 V1,router-spare,家庭闲置,原厂固件待核,硬件1.0用户确认,未知,未知,备选设备,用户确认,无可靠OpenWrt适配证据，暂不刷机; 2026-10-20 未出现在家庭LAN邻居表
-随身Wi-Fi,wan-mobile,单位个人实验网计划,未知,型号待核,未知,1.5TB/月标称流量,移动上游互联网(计划改用),待核实,台账记"无RJ45 LAN"与用户陈述"带网口"矛盾 → 以实物为准; 决定 docs/WISP-CUTOVER.md 的方案分支
+随身Wi-Fi,wan-mobile,单位个人实验网计划,未知,型号待核,未知,1.5TB/月标称流量,移动上游互联网(计划改用),待核实,"台账记""无RJ45 LAN""与用户陈述""带网口""矛盾 → 以实物为准; 决定 docs/WISP-CUTOVER.md 的方案分支"
 旧AP ×2,ap-spare,家庭闲置,未知,型号待核,未知,未知,候选客户端桥接/覆盖,用户陈述,暂不部署; 2026-10-20 未出现在家庭LAN邻居表
 VPS ×7–10,cloud-pool,云端,配置待盘点,低配未知,未知,未知,公开任务/监测（设计）,用户陈述,可从 ~/.ssh/config 反查: bwg2/bwg3/tencent-sh/tencent-sv/gcp/aly/bj-aly/bd-bj/hk-vm 等 9+ 台已在用
