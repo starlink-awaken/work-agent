@@ -302,6 +302,11 @@ class TestReachabilityTotals(unittest.TestCase):
     """「静态不可达」的**计数**必须是真的。"""
 
     def test_dead_entries_counted(self):
+        """⚠⚠⚠ **§5.52：这条断言原来依赖「这台机器的 `/usr/bin/python3` 是什么版本」** ——
+        macOS 是 **3.9.6**（⇒ 恰好判「太老」⇒ 绿）· Ubuntu 是 **3.12**（⇒ 不判 ⇒ 红）
+        ⇒ ⇒ **它从来没进过 CI，所以没人发现它其实是在测机器**。
+        ⇒ ⇒ **显式注入** cron 的搜索路径（指向那个假解释器）⇒ 测的才是行为本身。
+        """
         with tempfile.TemporaryDirectory() as tmp:
             script = _write(os.path.join(tmp, 'a.py'), UNGUARDED)
             bindir = os.path.join(tmp, 'bin')
@@ -310,11 +315,24 @@ class TestReachabilityTotals(unittest.TestCase):
                        '0 4 * * * cd %s && make thing\n' % (tmp, script, tmp))
             launchd_dir = os.path.join(tmp, 'LaunchAgents')
             os.makedirs(launchd_dir, exist_ok=True)
-            reach = PROBE.audit_reachability(tmp, crontab, launchd_dir)
+            reach = PROBE.audit_reachability(tmp, crontab, launchd_dir,
+                                             cron_path=bindir)
             self.assertEqual(reach['entry_count'], 2)
             self.assertEqual(reach['statically_dead_count'], 1)
             self.assertEqual(reach['alive_by_reachability'], 1)
             self.assertEqual(reach['verdict_counts']['INTERPRETER_TOO_OLD'], 1)
+            # ⚠⚠ **这一条才是「注入真的生效了」的判据** ——
+            # 只断言计数的话，在 macOS 上**照样绿**（因为 `/usr/bin/python3`
+            # 恰好是 3.9.6）⇒ **变异打不中** ⇒ 必须钉住「解析到的是注入的那个」。
+            self.assertEqual(reach['entries'][0]['interpreter'],
+                             os.path.join(bindir, 'python3'))
+
+    def test_reachability_path_is_injectable(self):
+        """⚠⚠ **判据不许依赖本机 `/usr/bin/python3` 的版本** ⇒ 两个路径都能注入。"""
+        import inspect
+        params = inspect.signature(PROBE.audit_reachability).parameters
+        self.assertIn('cron_path', params)
+        self.assertIn('launchd_path', params)
 
 
 class TestAuditLaunchdJob(unittest.TestCase):

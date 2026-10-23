@@ -5297,6 +5297,15 @@ pytest 风格的**模块级 `test_*` 函数** ⇒ 那 17 条断言**一次都没
 | 7 | 新增 `tests/test_portability_contract.py`（钉「换台机器是同一个判定」：socket 必须注入、缺依赖必须 skip 不许 error、探针不许直接用 `sys.executable`） | A/C/D |
 | 8 | `test_plan_coverage_probe` 的「声明数补洞」逻辑从**只补一个块**改成**通用补法** ⇒ 不再被别的探针加测试顶掉 | §5.51 同族 |
 
+⇒ ⚠⚠⚠ **第 6 份漏接的测试（`test_channel_probe`）一接进 CI 就当场红了** ——
+⇒ **它证明了一件事：那 6 份「有合同测试但从不起作用」的文件里，藏着真实的缺陷。**
+⇒ 根因：`audit_reachability` 读**硬编码的** `/usr/bin:/bin:/usr/sbin:/sbin` 去解析
+cron 的裸 `python3` ⇒ **判定依赖这台机器的 `/usr/bin/python3` 是什么版本**
+（macOS **3.9.6** ⇒ 判「太老」⇒ 绿；Ubuntu **3.12** ⇒ 不判 ⇒ **红**）。
+⇒ ⇒ **修法**：`audit_reachability(..., cron_path=..., launchd_path=...)`
+**两个搜索路径都可注入**（**默认值不变 ⇒ 运行时行为零变化、不加退出码**）
+⇒ **这才是「测的是机器，不是行为」的教科书一例**。
+
 ⇒ ⚠⚠ **B 的处置选择**：**不改探针**（不把 PyYAML 依赖写成自研 YAML 解析器 ——
 风险太高），而是**照仓里已有的先例**（`scripts/memory_secret_scan.py` 自己写明
 「换台机器 import yaml 就失败」）⇒ **缺依赖 ⇒ 显式 skip 并写明理由**，

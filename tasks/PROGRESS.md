@@ -2447,12 +2447,27 @@ MBP @ 1ad18ad: Ran 1405 tests … FAILED (failures=12, errors=11, skipped=16)
 7. 新增 `tests/test_portability_contract.py`（钉「换台机器是同一个判定」）
 8. `test_plan_coverage_probe` 的「声明数补洞」从**只补一个块**改成**通用补法**
 
+### 五之二、第 6 份漏接的测试**一接进 CI 就当场红了**
+
+`test_channel_probe.TestReachabilityTotals.test_dead_entries_counted` 在
+**Ubuntu runner 上红**（`statically_dead_count` 期望 1、实得 0），
+在 **mini 上绿** ⇒ **它从来没进过 CI，所以没人发现它其实是在测机器**。
+
+根因：`audit_reachability` 读**硬编码的** `/usr/bin:/bin:/usr/sbin:/sbin`
+去解析 cron 的裸 `python3` ⇒ **判定依赖这台机器的 `/usr/bin/python3` 是什么版本**
+（macOS **3.9.6** ⇒ 判「太老」· Ubuntu **3.12** ⇒ 不判）。
+
+⇒ **修法**：`audit_reachability(..., cron_path=..., launchd_path=...)`
+**两个搜索路径都可注入**（**默认值不变 ⇒ 运行时行为零变化、不加退出码**）
+⇒ 另加一条**任何机器都能抓住**的断言（钉住「解析到的是注入的那个」）
+⇒ 变异 **V62 1/1 被抓住**。
+
 ### 六、读数
 
 | 项 | 值 |
 |---|---|
-| mini 全量 | **1442 项 OK**（skipped=7） |
-| 变异 | **V55–V61 7/7 全被抓住** |
+| mini 全量 | **1448 项 OK**（skipped=7） |
+| 变异 | **V55–V62 8/8 全被抓住** |
 | `plan_coverage --fail-on-plan-drift` | exit 0 |
 
 ⇒ ⇒ **推广规则第九十一版**：**「套件全绿」是机器相关的结论，不是仓库属性** ——

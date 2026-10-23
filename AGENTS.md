@@ -123,6 +123,7 @@
 | `~/.config/l4-kernel/` | MBP | 否 | Documents 域清单的投影之一（真源在 `@公共/_control/`）；**只在 MBP 上**，mini 没有 |
 | `~/Documents` | 双机 | 是 | 知识库根；`KOS_L4_ROOT` 与 cockpit `L4_DOCUMENTS_ROOT` 默认都指向它 |
 | `/usr/bin/python3` | 双机 | 是 | macOS 系统解释器（3.9.6）；脚本用系统 Python 是为绕开本地网络隐私的代码签名归属 |
+| `/usr/bin` | 双机 | 是 | cron / launchd 的**搜索路径首段**（`channel_probe` 用它解析裸 `python3`）⇒ ⚠⚠ **它的 `python3` 版本因机器而异**（macOS 3.9.6 · Ubuntu 3.12）⇒ **判定不许依赖它** ⇒ 路径**可注入**（§5.52） |
 | `~/.localbrain-*` | MBP | 否 | `~/.localbrain-bot-expected-offline` 与 `~/.localbrain-last-restore` 的通配写法 |
 | `~/.kems-pilot/` | mini | 是 | kems 蒸馏链的**数据面**（`domains/<域>/instances.yaml` ＋ `evidence/`）；**只在 mini 上存在**（MBP 无此目录），且**无调度**（crontab 35 条里 0 条跑它） |
 | `/etc/machine-id` | bot | 否 | 逐机身份的**地面真值**；bot 派工端探针 `--probe-ssh` 只读它（**默认关** —— bot 的登录通道当前是断的） |
@@ -402,7 +403,14 @@
   - ⚠ **「通道数」数的是条目，不是活着的通道**：**60 条排程条目里 6 条静态不可达** —— cron 的裸 `python3` 解析到 **`/usr/bin/python3`（3.9.6）**，而脚本要 **Python 3.11**（模块级裸 `from datetime import UTC`）⇒ **每条一次都没成功过**（其中 `scene-signal-poller.py` 是**工作日 9–18 点每 15 分钟**）
   - ✅ **launchd 侧是干净的**：11 个指向 `.py` 的作业**全部用绝对路径**（3.11–3.15）⇒ **是 cron 的问题，不是 launchd 的**
   - ⚠ **判据纪律**：**被 `try/except ImportError` 兜住的 `from datetime import UTC` 在 3.9 上是好的** ⇒ 静态判据用 **AST** 分清「有没有被兜住」（推广规则第二十三版）；**`uv run` 自带解释器** ⇒ 不用系统 python 判它；**语法层检查必须无条件跑**（不能被别的判据短路 —— 第四十四例）；**声明值必须锚定「首格就是通道数」那一行**（方案里多行提到通道数）
-  - **登记**（可机检）：合同测试 **38 项** · **变异 16/16 全被抓住** · ⚠ **刻意不加退出码**（遵守「不再加门禁」）
+  - ⚠⚠⚠⚠ **cron 的搜索路径必须可注入**（§5.52）—— 判据要是读**硬编码的**
+    `/usr/bin:/bin:/usr/sbin:/sbin`，那它就**依赖这台机器的 `/usr/bin/python3`
+    是什么版本**（macOS **3.9.6** ⇒ 判「太老」· Ubuntu **3.12** ⇒ 不判）
+    ⇒ **同一条断言在两台机器上一个绿一个红** ⇒ **测的是机器，不是行为**。
+    ⇒ ⇒ `audit_reachability(..., cron_path=..., launchd_path=...)` **两个路径都能注入**
+    （默认值不变 ⇒ **运行时行为零变化**）；⚠ 这条断言**以前根本没进过 CI**，
+    是 §5.52 把它接进 CI 时**当场抓出来的**。
+  - **登记**（可机检）：合同测试 **39 项** · **变异 16/16 ＋ §5.52 层 V62 1/1 全被抓住** · ⚠ **刻意不加退出码**（遵守「不再加门禁」）
 - 手机推送：`scripts/push_alert.sh "标题" "内容"`（未配 `.secrets/push-url` 则自动跳过）
 
 ## Project layout
