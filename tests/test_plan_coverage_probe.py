@@ -344,7 +344,7 @@ class SheetConsistencyTests(Fixture):
         return titles
 
     def make_sheet_plan(self, rows=None, sec5_titles=None, current_extra='',
-                        probe_claims=None):
+                        probe_claims=None, verdict='判定'):
         rows = self._sheet_rows() if rows is None else rows
         titles = self._sec5_titles() if sec5_titles is None else sec5_titles
         probe_claims = ([1] if probe_claims is None else probe_claims)
@@ -354,7 +354,7 @@ class SheetConsistencyTests(Fixture):
                    str(c) for c in probe_claims),
                '| 角度 | 读数 | 判定 |\n|---|---|---|\n']
         for ang in sorted(rows):
-            out.append('| **§%s** | %s | 判定 |\n' % (ang, rows[ang]))
+            out.append('| **§%s** | %s | %s |\n' % (ang, rows[ang], verdict))
         out.append('\n## 1. 诊断\n\n正文\n\n')
 
         out.append('## 4. 九个角度\n\n')
@@ -693,6 +693,114 @@ class SheetConsistencyTests(Fixture):
         self.assertIn('sheet', data)
         self.assertEqual(data['sheet']['verdict'], 'CONSISTENT')
         self.assertIn('sheet_verdict', data['summary'])
+
+    # —— ⑦ **「一页」不许无限长**（§5.81）——
+
+    def test_a_sheet_row_that_is_too_long_is_drifted(self):
+        """⚠⚠⚠⚠⚠⚠ **一行太长 ⇒ 判红**（§5.81）。
+
+        ⚠ **§0.1 是给「还没完全想清楚」的读者准备的那一页**
+        ⇒ ⇒ **它一旦长到几千字，这一页就没有读者了**
+        ⇒ ⇒ ⚠ **而它是被「就地追加」长大的**（每波都把订正史塞进同一个单元）
+        ⇒ ⇒ ⇒ **必须给它上限**（否则它自己成了那个「会腐的东西」）。
+        """
+        # ⚠⚠⚠⚠⚠ **只加长、不能弄丢 §5.x 指针** ——
+        #   ⚠ 第一版把整行换成没有指针的长文本 ⇒ ⇒ **「追不到出处」先判红**
+        #   ⇒ ⇒ **遮住了「太长」这条判据** ⇒ ⇒ **变异「判据不参与判定」抓不住**
+        #   ⇒ ⇒ **测一条判据，就得让它是【唯一的】判红理由**
+        long_row = self._sheet_rows()['4.1'] + '· 逐波订正追加' * 60
+        self.make_probe('x_probe')
+        self.make_sheet_plan(rows=self._sheet_rows({'4.1': long_row}))
+        sheet = self.sheet()
+        self.assertEqual(sheet.get('verdict'), 'DRIFTED')
+        too_long = sheet.get('rows_too_long') or []
+        self.assertTrue(any(r['angle'] == '4.1' for r in too_long),
+                        '太长的那一行没被点名：%r' % too_long)
+        self.assertGreater(too_long[0]['chars'], PROBE.SHEET_ROW_MAX_CHARS)
+        # ⚠⚠⚠ **判红必须看得见【原因】**（推广规则第二百一十四版）
+        self.assertIn('太长', sheet.get('detail') or '')
+
+    def test_the_limit_measures_the_reading_column_not_the_verdict_column(self):
+        """⚠⚠⚠⚠⚥⚠⚠ **量的是【读数列】，不是整行**（§5.81）。
+
+        ⚠ **判定列是「结论」**，它带解释、本来就该长一点
+        ⇒ ⇒ ⚠ **不该被这条判据打中**（否则会逼着把结论也砍成短句）
+        ⇒ ⇒ ⇒ **只量「读数列」**（只有它会变成过程记录的堆放处）。
+        """
+        self.make_probe('x_probe')
+        self.make_sheet_plan(verdict='结论与解释' * 300)
+        sheet = self.sheet()
+        self.assertEqual(sheet.get('rows_too_long'), [])
+        self.assertEqual(sheet.get('verdict'), 'CONSISTENT')
+
+    def test_the_reading_column_is_the_one_before_the_first_pipe(self):
+        """⚠⚠⚠⚠⚠ **读数列要取【第一个竖线之前】的部分**（实现陷阱）。
+
+        ⚠ 若实现取「最后一个竖线之后」⇒ ⇒ **量到的其实是判定列**
+        ⇒ ⇒ **判据会假绿**（真正的超长行反而不报）。
+        """
+        rows = self._sheet_rows({
+            '4.1': '**§4.1** —— 读数（`measured_from 2026-10-24`）| 夹带竖线'})
+        self.make_probe('x_probe')
+        self.make_sheet_plan(rows=rows)
+        sheet = self.sheet()
+        self.assertEqual(sheet.get('rows_too_long'), [],
+                         '读数列被竖线切错了：%r' % (sheet.get('rows_too_long'),))
+
+    def test_the_real_sheet_is_within_the_size_limit(self):
+        """⚠⚠⚠⚠⚥⚠⚠ **方案自己的一页底片必须在下限内**（§5.81）。
+
+        ⚠⚠⚠ **这条测的是【方案文档自身】** ⇒ ⇒ **「一页底片」以后不许再悄悄长回去**
+        ⇒ ⇒ ⚠ **实测（§5.81）**：压缩前读数列合计 **11066 字符**
+        （模型那一行独占 **5460**、**19 个分句**）⇒ ⇒ **「一页」名不副实**
+        ⇒ ⇒ ✅ **压缩后 3676 字符（压到 33%）**。
+        """
+        sheet = PROBE.audit(str(ROOT))['sheet']
+        self.assertEqual(sheet.get('rows_too_long'), [],
+                         '§0.1 的读数列又变长了：%r' % (sheet.get('rows_too_long'),))
+        self.assertEqual(sheet.get('verdict'), 'CONSISTENT')
+
+    def test_the_sheet_reports_its_own_reading_total(self):
+        """⚠⚠⚠ **「这一页现在有多长」必须能报出来**（可复跑的数，不是感觉）。"""
+        self.make_probe('x_probe')
+        self.make_sheet_plan()
+        sheet = self.sheet()
+        self.assertIsInstance(sheet.get('reading_chars_total'), int)
+        self.assertGreater(sheet.get('reading_chars_total') or 0, 0)
+        self.assertIn('读数列合计', sheet.get('detail') or '')
+
+    def test_the_cli_exit_code_is_2_when_a_sheet_row_is_too_long(self):
+        """⚠⚠⚠⚠⚠ **判红必须真的挡住 CI**（退出码 2）—— §5.81。
+
+        ⚠⚠⚠ **而且「太长几行」必须进汇总**（推广规则第二百一十四版：
+        **判红要看得见原因**，不只是「红」）。
+        """
+        # ⚠⚠⚠⚠⚠ **只加长、不能弄丢 §5.x 指针** ——
+        #   ⚠ 第一版把整行换成没有指针的长文本 ⇒ ⇒ **「追不到出处」先判红**
+        #   ⇒ ⇒ **遮住了「太长」这条判据** ⇒ ⇒ **变异「判据不参与判定」抓不住**
+        #   ⇒ ⇒ **测一条判据，就得让它是【唯一的】判红理由**
+        long_row = self._sheet_rows()['4.1'] + '· 逐波订正追加' * 60
+        self.make_probe('x_probe')
+        self.make_sheet_plan(rows=self._sheet_rows({'4.1': long_row}))
+        rc, _out, err = self.run_cli(['--fail-on-plan-drift'])
+        self.assertEqual(rc, 2)
+        self.assertIn('太长', err)
+        _rc2, out2, _e2 = self.run_cli(['--json'])
+        self.assertEqual(json.loads(out2)['summary']['sheet_rows_too_long'], 1)
+
+    def test_the_report_names_the_too_long_row_with_its_length(self):
+        """⚠⚠⚠⚠⚥ **报告里要点名那一行并带【长度】**（不然不知道该砍多少）。"""
+        # ⚠⚠⚠⚠⚠ **只加长、不能弄丢 §5.x 指针** ——
+        #   ⚠ 第一版把整行换成没有指针的长文本 ⇒ ⇒ **「追不到出处」先判红**
+        #   ⇒ ⇒ **遮住了「太长」这条判据** ⇒ ⇒ **变异「判据不参与判定」抓不住**
+        #   ⇒ ⇒ **测一条判据，就得让它是【唯一的】判红理由**
+        long_row = self._sheet_rows()['4.1'] + '· 逐波订正追加' * 60
+        self.make_probe('x_probe')
+        self.make_sheet_plan(rows=self._sheet_rows({'4.1': long_row}))
+        _rc, out, _e = self.run_cli([])
+        self.assertIn('§4.1', out)
+        self.assertIn('字符', out)
+        self.assertIn(str(PROBE.SHEET_ROW_MAX_CHARS), out)
 
 
 class LayerConsistencyTests(Fixture):

@@ -2149,10 +2149,22 @@
   >
   > | 步 | 做什么 | ⚠ 动什么 |
   > |---|---|---|
-  > | 1 | 探针进 release 目录（`releases/<SHA>/scripts/`） | 生成新 release ⇒ **新 SHA** |
-  > | 2 | manifest 补上探针的 sha256 | ⚠ **「caller-reviewed」＝ 要人审** |
-  > | 3 | 重新 pin（`install-monitor.py --replace`） | ⚠⚠⚠ **改运行时 ⇒ 要授权 + 窗口** |
+  > | 1 | 探针进 release 目录（`releases/<SHA>/scripts/`） | ⚠⚠⚠ **仓库里没有「构建 release」的工具** ⇒ **要先有发布器**（§5.81 ⑤） |
+  > | 2 | manifest 补上探针的 sha256 | ⚠ **「caller-reviewed」＝ 要人审**；⚠⚠⚠ **且 `required` 里只有 3 个文件 ⇒ 探针不在被校验清单里** |
+  > | 3 | 重新 pin（`install-monitor.py --replace`） | ⚠⚠⚠ **改运行时 ⇒ 要授权 + 窗口**；⚠⚠⚠ **`--replace` 换不了 pin**（§5.81 ⑤） |
   > | 4 | 把第 13 面的判定接进已有回执/告警面 | ⚠ **只报告、不拦**（§4.9） |
+  >
+  > ⚠⚠⚥⚠⚥⚠ **⇒ ⇒ 2026-10-24 23:3x（§5.81 ⑤ 订正）：上面三步逐条对着源码核了一遍 ⇒ 三步要改写** ——
+  > ① `release_root()` 要求 release 目录名是 **12–40 位十六进制**，而**仓库里没有任何构建 release 的工具**
+  > ⇒ ⇒ ⚠ **步 1 不是「复制文件」，是「新增一条发布器」**；
+  > ② `plan_agent()` 的 `required` **只有 3 个文件**（`ops/studio/<suffix>.py` ＋ health 的 `studio_config.py`
+  > ＋ `config/studio.json`）⇒ ⇒ ⚠ **步 2 补了探针的 sha256 也不会被校验**（要么改 `required` 的构成，
+  > 要么探针不走这条链）；
+  > ③ ⚠⚠⚠ **`--replace` 换不了 pin**：已有 plist 时 `plan_agent()` 走 `mode='existing'`，
+  > 传了不同的 `--script-root` ⇒ **`raise ValueError('Maintenance does not replace the installed script root')`**；
+  > 不传时**沿用旧 argv** ⇒ ⇒ **必须先卸载旧 monitor ⇒ 就变成 fresh 路径 ⇒ ⇒ 步 2 的 manifest 就不是可选项了**
+  > ⇒ ⇒ ⚠⚠ **所以步 2 与步 3 是同一条路上的连续动作，不是可选的两步**；
+  > ⇒ ⇒ ⚠ **`#48` 的真正前置比原先写的多一条（发布器）**。
   >
   > ⇒ ⇒ ⚠ **本波做到步 4 的探针侧**（第 13 面 + 合同测试 + 变异）；⚠ **步 1–3 动运行时 ⇒ 要你点头**
   >
