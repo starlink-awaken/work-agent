@@ -3193,3 +3193,459 @@ class TestLocalInterpreterSelection(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+# ══════════════════════════════════════════════════════════════════
+# §5.73 第 10 层：上下文承诺层
+#
+# ⚠⚠⚠ **这一层存在的理由**：§5.70 把「承诺」与「实到」并到了**同一个函数**上，
+#   但那只覆盖了**三条后端路径里的一条**（`lm_studio`）。
+#   ⇒ `ollama` **从不设 `options.num_ctx`** ⇒ `omlx_app` 的 load 端点**没有 body**
+#   ⇒ ⇒ **同一个承诺，三条路径三个实到**。
+#
+# ⚠ **这些测试必须 hermetic**（§5.53：测试不许读机器状态）：
+#   自带**假的已装包**（`domain/context.py` + 三个适配器 + `daemon/composition.py`）·
+#   自带**假配置** · 本地**回环 HTTP 端点** · **隔离 `HOME`**。
+#   ⇒ CI 上跑出来的数与本机无关。
+# ══════════════════════════════════════════════════════════════════
+
+CONTEXT_MODULE_SRC = '''
+"""假的 domain/context.py（测试专用）。"""
+
+DEFAULT_CONTEXT_LIMIT = 32768
+
+
+def effective_context_limit(declared, native, *, ceiling=DEFAULT_CONTEXT_LIMIT):
+    if declared is not None:
+        return min(declared, native) if native is not None else declared
+    if native is not None:
+        return min(native, ceiling)
+    return ceiling
+'''
+
+#: 一个**故意不一样的**算法 —— 用来证明探针用的是**已装的那个函数**，
+#: 而不是自己抄了一份（抄一份 ⇒ 上游改了这里就漂）。
+CONTEXT_MODULE_ALT_SRC = '''
+DEFAULT_CONTEXT_LIMIT = 8192
+
+
+def effective_context_limit(declared, native, *, ceiling=DEFAULT_CONTEXT_LIMIT):
+    return 12345
+'''
+
+LMSTUDIO_SRC = '''
+def _load_arguments(model_id, options):
+    arguments = ("load", model_id)
+    if options.context_length:
+        arguments.extend(("-c", str(options.context_length)))
+    return arguments
+'''
+
+LMSTUDIO_NO_C_SRC = '''
+def _load_arguments(model_id, options):
+    return ("load", model_id)
+'''
+
+OLLAMA_SRC = '''
+def _inventory(endpoint):
+    context = item.get("context_length")
+    return context
+
+
+def _chat_payload(request, *, stream):
+    payload = {
+        "model": request.model,
+        "stream": stream,
+        "options": {
+            "num_predict": request.max_tokens,
+            "temperature": request.temperature,
+        },
+        "keep_alive": 300,
+    }
+    return payload
+
+
+async def _change_model_state(model_id, *, load, idempotency_key):
+    payload = {
+        "model": model_id,
+        "prompt": "",
+        "stream": False,
+        "keep_alive": 300,
+    }
+    response = await self._send("POST", "/api/generate", payload=payload)
+    return response
+'''
+
+OLLAMA_WITH_NUM_CTX_SRC = '''
+def _chat_payload(request, *, stream):
+    payload = {
+        "options": {"num_ctx": 4096},
+    }
+    return payload
+
+
+async def _change_model_state(model_id, *, load, idempotency_key):
+    payload = {"options": {"num_ctx": 4096}}
+    response = await self._send("POST", "/api/generate", payload=payload)
+    return response
+'''
+
+OMLX_APP_SRC = '''
+async def _change_model_state(model_id, *, load, idempotency_key):
+    endpoint = "/v1/models/%s/load" % model_id
+    headers = {"Idempotency-Key": idempotency_key}
+    response = await self._send("POST", endpoint, payload={}, headers=headers)
+    return response
+'''
+
+OMLX_APP_WITH_BODY_SRC = '''
+async def _change_model_state(model_id, *, load, idempotency_key):
+    endpoint = "/v1/models/%s/load" % model_id
+    response = await self._send("POST", endpoint, payload={"context_length": 4096})
+    return response
+'''
+
+COMPOSITION_SRC = '''
+def _memory_admitted(self, placement):
+    memory_gb = placement.memory_gb
+    node_id = self._backend_nodes.get(placement.backend_id)
+    available = self._nodes[node_id].memory_gb
+    return memory_gb <= available
+'''
+
+COMPOSITION_WITH_CONTEXT_SRC = '''
+def _memory_admitted(self, placement):
+    memory_gb = placement.memory_gb
+    context_bytes = placement.context_limit * 2
+    node_id = self._backend_nodes.get(placement.backend_id)
+    available = self._nodes[node_id].memory_gb
+    return memory_gb + context_bytes <= available
+'''
+
+
+class ContextFixture(unittest.TestCase):
+    """自带假安装包 + 假配置 + 回环端点 ⇒ **不读机器状态**。"""
+
+    #: 回环 HTTP 端点返回的原生面
+    LM_MODELS = {'models': [{'key': 'm-native', 'max_context_length': 262144}]}
+    OLLAMA_TAGS = {'models': [
+        {'name': 'm-native', 'details': {'context_length': 262144}},
+        # ⚠ **顶层**也放一个**错的**数 ⇒ 探针必须用 `details` 那个
+        {'name': 'm-top', 'context_length': 999, 'details': {'context_length': 40960}},
+    ]}
+    OLLAMA_PS = {'models': []}
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix='ctx-layer-')
+        self.home = os.path.join(self.tmp, 'home')
+        os.makedirs(self.home, exist_ok=True)
+        self.site = os.path.join(self.tmp, 'site', 'site-packages')
+        self._write_site(
+            context_src=CONTEXT_MODULE_SRC,
+            lmstudio=LMSTUDIO_SRC, ollama=OLLAMA_SRC,
+            omlx_app=OMLX_APP_SRC, composition=COMPOSITION_SRC)
+        self.server = None
+        self.base = None
+        self._start_server()
+
+    def tearDown(self):
+        if self.server is not None:
+            self.server.shutdown()
+            self.server.server_close()
+
+    # ── 假安装包 ────────────────────────────────────────────────
+    def _write_site(self, *, context_src=CONTEXT_MODULE_SRC, lmstudio=LMSTUDIO_SRC,
+                    ollama=OLLAMA_SRC, omlx_app=OMLX_APP_SRC,
+                    composition=COMPOSITION_SRC):
+        pkg = os.path.join(self.site, 'omlxc')
+        for rel, src in (('domain/context.py', context_src),
+                         ('adapters/lmstudio.py', lmstudio),
+                         ('adapters/ollama.py', ollama),
+                         ('adapters/omlx_app.py', omlx_app),
+                         ('daemon/composition.py', composition)):
+            path = os.path.join(pkg, rel)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'w', encoding='utf-8') as fh:
+                fh.write(src)
+        for rel in ('domain/__init__.py', 'adapters/__init__.py', 'daemon/__init__.py'):
+            path = os.path.join(pkg, rel)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            open(path, 'a', encoding='utf-8').close()
+
+    # ── 回环 HTTP 端点 ──────────────────────────────────────────
+    def _start_server(self):
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802
+                body = None
+                if self.path == '/api/v1/models':
+                    body = outer.LM_MODELS
+                elif self.path == '/api/tags':
+                    body = outer.OLLAMA_TAGS
+                elif self.path == '/api/ps':
+                    body = outer.OLLAMA_PS
+                if body is None:
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                raw = json.dumps(body).encode('utf-8')
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def log_message(self, *args):
+                pass
+
+        self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.base = 'http://127.0.0.1:%d' % self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    # ── 假配置 ──────────────────────────────────────────────────
+    def _write_config(self, placements, backends=None):
+        path = os.path.join(self.tmp, 'config.toml')
+        lines = []
+        lines.append('[[backends]]')
+        for b in (backends or []):
+            for k, v in b.items():
+                lines.append('%s = %s' % (k, json.dumps(v)))
+            lines.append('')
+        for p in placements:
+            lines.append('[[placements]]')
+            for k, v in p.items():
+                # ⚠ **TOML 没有 `null`** ⇒ `None` 的字段**必须整个省略**
+                if v is None:
+                    continue
+                lines.append('%s = %s' % (k, json.dumps(v)))
+            lines.append('')
+        with open(path, 'w', encoding='utf-8') as fh:
+            fh.write('\n'.join(lines))
+        return path
+
+    def _fake_lms(self, payload='[]'):
+        path = os.path.join(self.tmp, 'lms')
+        with open(path, 'w', encoding='utf-8') as fh:
+            fh.write('#!/bin/sh\ncat <<\'JSON\'\n%s\nJSON\n' % payload)
+        os.chmod(path, 0o755)
+        return path
+
+    # ── 跑远端脚本 ──────────────────────────────────────────────
+    def run_layer(self, config_path, *, home=None):
+        env = dict(os.environ)
+        env['HOME'] = home or self.home
+        proc = subprocess.run(
+            [sys.executable, '-', config_path, self.site, '5'],
+            input=PROBE.CONTEXT_SCRIPT, capture_output=True, text=True,
+            timeout=60, env=env)
+        self.assertEqual(proc.returncode, 0, proc.stderr[-800:])
+        return json.loads(proc.stdout.strip().splitlines()[-1])
+
+    def summarize(self, config_path, **kw):
+        return PROBE.summarize_context_promise(self.run_layer(config_path, **kw))
+
+
+class TestContextPromiseLayer(ContextFixture):
+    def test_ceiling_comes_from_the_installed_module(self):
+        """天花板**必须从已装的 `domain/context.py` 读** —— 不许硬编码。"""
+        self._write_site(context_src=CONTEXT_MODULE_ALT_SRC)
+        cfg = self._write_config([
+            {'id': 'p1', 'model_id': 'm', 'backend_id': 'b1',
+             'backend_model_id': 'm-native', 'context_limit': None},
+        ], backends=[{'id': 'b1', 'kind': 'lm_studio', 'base_url': self.base}])
+        data = self.run_layer(cfg)
+        self.assertEqual(data['default_context_limit'], 8192)
+        self.assertEqual(data['placements'][0]['promise'], 12345)
+
+    def test_promise_is_computed_by_the_installed_function(self):
+        """承诺**必须由已装的函数算** —— 抄一份 ⇒ 上游改了这里就漂。"""
+        self._write_site(context_src=CONTEXT_MODULE_ALT_SRC)
+        cfg = self._write_config([
+            {'id': 'p1', 'model_id': 'm', 'backend_id': 'b1',
+             'backend_model_id': 'm-native', 'context_limit': 999},
+        ], backends=[{'id': 'b1', 'kind': 'lm_studio', 'base_url': self.base}])
+        data = self.run_layer(cfg)
+        # 假模块恒返回 12345 ⇒ 探针若自己抄一份算法，这里会得到 999
+        self.assertEqual(data['placements'][0]['promise'], 12345)
+
+    def test_ollama_native_context_is_read_from_details(self):
+        """⚠ **差一层**：ollama 把 `context_length` 放在 `details` 里。"""
+        cfg = self._write_config([
+            {'id': 'p1', 'model_id': 'm', 'backend_id': 'b1',
+             'backend_model_id': 'm-top', 'context_limit': None},
+        ], backends=[{'id': 'b1', 'kind': 'ollama', 'base_url': self.base}])
+        data = self.run_layer(cfg)
+        item = data['placements'][0]
+        self.assertEqual(item['native'], 40960)      # details 里的数
+        self.assertNotEqual(item['native'], 999)     # 顶层那个是错的
+
+    def test_client_cannot_control_context_is_reported(self):
+        """ollama 从不设 `num_ctx` ⇒ **客户端控制不了上下文**。"""
+        cfg = self._write_config([
+            {'id': 'p1', 'model_id': 'm', 'backend_id': 'b1',
+             'backend_model_id': 'm-native', 'context_limit': None},
+        ], backends=[{'id': 'b1', 'kind': 'ollama', 'base_url': self.base}])
+        summary = self.summarize(cfg)
+        self.assertEqual(summary['not_controllable'], 1)
+        self.assertFalse(summary['adapters']['ollama']['client_controls_context'])
+
+    def test_equal_numbers_do_not_hide_a_missing_contract(self):
+        """⚠ **两个数相等 ≠ 没问题** —— 客户端控制不了 ⇒ 没有契约。"""
+        item = {'promise': 4096, 'actual': 4096, 'client_controls_context': False}
+        verdict, _detail = PROBE.judge_context(item)
+        self.assertEqual(verdict, 'NOT_CONTROLLABLE')
+
+    def test_undecidable_and_not_controllable_are_two_buckets(self):
+        """「没判过」与「判出没有契约」**必须分开数**。"""
+        a = PROBE.judge_context({'promise': 4096, 'actual': None,
+                                  'client_controls_context': True})[0]
+        b = PROBE.judge_context({'promise': 4096, 'actual': 4096,
+                                  'client_controls_context': False})[0]
+        self.assertEqual(a, 'UNDECIDABLE')
+        self.assertEqual(b, 'NOT_CONTROLLABLE')
+        self.assertNotEqual(a, b)
+
+    def test_async_functions_are_found(self):
+        """⚠ **`async def` 是 `AsyncFunctionDef`** —— 只认 `FunctionDef` 会漏掉
+        `_change_model_state` ⇒ 端点收不收 body 判成「判不出」⇒ **一个假的不可判**。"""
+        cfg = self._write_config([
+            {'id': 'p1', 'model_id': 'm', 'backend_id': 'b1',
+             'backend_model_id': 'm-native', 'context_limit': None},
+        ], backends=[{'id': 'b1', 'kind': 'omlx_app', 'base_url': self.base}])
+        data = self.run_layer(cfg)
+        self.assertIs(data['adapters']['omlx_app']['load_payload_empty'], True)
+        self.assertFalse(data['adapters']['omlx_app']['client_controls_context'])
+
+    def test_client_control_is_detected_when_the_backend_supports_it(self):
+        """lm_studio 传 `-c` ⇒ **能**控制；ollama 带 `num_ctx` ⇒ **能**控制。"""
+        self._write_site(ollama=OLLAMA_WITH_NUM_CTX_SRC)
+        cfg = self._write_config([
+            {'id': 'p1', 'model_id': 'm', 'backend_id': 'b1',
+             'backend_model_id': 'm-native', 'context_limit': None},
+            {'id': 'p2', 'model_id': 'm', 'backend_id': 'b2',
+             'backend_model_id': 'm-native', 'context_limit': None},
+        ], backends=[{'id': 'b1', 'kind': 'lm_studio', 'base_url': self.base},
+                     {'id': 'b2', 'kind': 'ollama', 'base_url': self.base}])
+        data = self.run_layer(cfg)
+        self.assertTrue(data['adapters']['lm_studio']['client_controls_context'])
+        self.assertTrue(data['adapters']['ollama']['client_controls_context'])
+
+    def test_a_backend_without_the_context_flag_is_not_controllable(self):
+        """⚠ **反向情形也要覆盖** —— 否则「`-c` 检查恒为真」是**等价变异**。
+
+        ⇒ `LMSTUDIO_NO_C_SRC` 的 argv 里**没有** `-c`
+        ⇒ ⇒ 客户端**控制不了**上下文 ⇒ 必须判成 `False`（不是「判不出」）。
+        """
+        self._write_site(lmstudio=LMSTUDIO_NO_C_SRC)
+        cfg = self._write_config([
+            {'id': 'p1', 'model_id': 'm', 'backend_id': 'b1',
+             'backend_model_id': 'm-native', 'context_limit': None},
+        ], backends=[{'id': 'b1', 'kind': 'lm_studio', 'base_url': self.base}])
+        data = self.run_layer(cfg)
+        self.assertFalse(data['adapters']['lm_studio']['sends_context_flag'])
+        self.assertFalse(data['adapters']['lm_studio']['client_controls_context'])
+
+    def test_the_two_failure_buckets_stay_separate_in_the_summary(self):
+        """⚠ 「没判过」与「判出没有契约」**在汇总里也必须分开数**。"""
+        data = {
+            'state': 'READ',
+            'default_context_limit': 32768,
+            'algorithm': 'effective_context_limit',
+            'guard': {'accounts_for_context': False},
+            'adapters': {'ollama': {'state': 'READ',
+                                    'client_controls_context': False}},
+            'placements': [
+                {'placement_id': 'a', 'promise': 4096, 'actual': 4096,
+                 'client_controls_context': False, 'measured_on_this_host': True},
+                {'placement_id': 'b', 'promise': 4096, 'actual': None,
+                 'client_controls_context': True, 'measured_on_this_host': True},
+            ],
+        }
+        summary = PROBE.summarize_context_promise(data)
+        self.assertEqual(summary['not_controllable'], 1)
+        self.assertEqual(summary['undecidable'], 1)
+        self.assertEqual(summary['matched'], 0)
+        self.assertEqual(summary['total'], 2)
+
+    def test_promise_over_and_under_are_distinguished(self):
+        over = PROBE.judge_context({'promise': 32768, 'actual': 4096,
+                                    'client_controls_context': True})[0]
+        under = PROBE.judge_context({'promise': 4096, 'actual': 32768,
+                                     'client_controls_context': True})[0]
+        same = PROBE.judge_context({'promise': 4096, 'actual': 4096,
+                                    'client_controls_context': True})[0]
+        self.assertEqual(over, 'PROMISE_OVER')
+        self.assertEqual(under, 'PROMISE_UNDER')
+        self.assertEqual(same, 'MATCH')
+
+    def test_guard_not_accounting_for_context_is_reported(self):
+        """⚠ **守卫完全不看 `context_limit`** ⇒ KV cache 不在预算里。"""
+        cfg = self._write_config([
+            {'id': 'p1', 'model_id': 'm', 'backend_id': 'b1',
+             'backend_model_id': 'm-native', 'context_limit': 262144},
+        ], backends=[{'id': 'b1', 'kind': 'lm_studio', 'base_url': self.base}])
+        data = self.run_layer(cfg)
+        self.assertFalse(data['guard']['accounts_for_context'])
+        self._write_site(composition=COMPOSITION_WITH_CONTEXT_SRC)
+        data2 = self.run_layer(cfg)
+        self.assertTrue(data2['guard']['accounts_for_context'])
+
+    def test_remote_endpoints_are_undecidable(self):
+        """⚠ **归位纪律**：远端端点的实到**必须在对机测** ⇒ 本层报不可判。
+
+        ⚠ **不许连真机**：这里的「远端」地址必须是**连不上的本地回环别名**
+        （`127.0.0.2`）—— 写成 `100.64.110.118` 会**真的去连 mini**。
+        """
+        cfg = self._write_config([
+            {'id': 'p1', 'model_id': 'm', 'backend_id': 'b1',
+             'backend_model_id': 'm-native', 'context_limit': None},
+        ], backends=[{'id': 'b1', 'kind': 'ollama',
+                      'base_url': 'http://127.0.0.2:9'}])
+        summary = self.summarize(cfg)
+        item = summary['items'][0]
+        self.assertEqual(item['verdict'], 'NOT_CONTROLLABLE')
+        self.assertIsNone(item['actual'])
+        self.assertFalse(item['measured_on_this_host'])
+
+    def test_actual_measured_on_another_host_is_discarded(self):
+        """⚠⚠⚠ **归位纪律在判定层也要有一道** ——
+        「实到」必须是在**端点所属的那台机器**上量的
+        ⇒ 本机量到的**一律不算**（§5.72 第十六例原地复发）。
+        """
+        item = {'promise': 4096, 'actual': 4096,
+                'client_controls_context': True,
+                'measured_on_this_host': False}
+        verdict, _detail = PROBE.judge_context(item)
+        self.assertEqual(verdict, 'UNDECIDABLE')
+        # ⚠ **同一个数**，但量它的机器不对 ⇒ 不可判
+        item['measured_on_this_host'] = True
+        self.assertEqual(PROBE.judge_context(item)[0], 'MATCH')
+
+    def test_layer_is_read_only(self):
+        """这一层**不许写任何文件**（§5.63 的只读边界）。"""
+        cfg = self._write_config([
+            {'id': 'p1', 'model_id': 'm', 'backend_id': 'b1',
+             'backend_model_id': 'm-native', 'context_limit': None},
+        ], backends=[{'id': 'b1', 'kind': 'lm_studio', 'base_url': self.base}])
+        before = sorted(os.walk(self.tmp))
+        self.run_layer(cfg)
+        after = sorted(os.walk(self.tmp))
+        self.assertEqual([p for p, _, _ in before], [p for p, _, _ in after])
+
+    def test_missing_algorithm_is_reported_not_guessed(self):
+        """读不到 `effective_context_limit` ⇒ **如实报不可判**，不许自己编一个。"""
+        pkg = os.path.join(self.site, 'omlxc', 'domain', 'context.py')
+        os.remove(pkg)
+        cfg = self._write_config([
+            {'id': 'p1', 'model_id': 'm', 'backend_id': 'b1',
+             'backend_model_id': 'm-native', 'context_limit': None},
+        ], backends=[{'id': 'b1', 'kind': 'lm_studio', 'base_url': self.base}])
+        data = self.run_layer(cfg)
+        self.assertEqual(data['state'], 'NO_ALGORITHM')
+        summary = PROBE.summarize_context_promise(data)
+        self.assertEqual(summary['verdict'], 'UNDECIDED')
+        self.assertEqual(summary['total'], 0)

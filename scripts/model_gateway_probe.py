@@ -396,6 +396,12 @@ for pl in (d.get("placements") or []):
         "base_url": b.get("base_url"),
         "node_id": b.get("node_id"),
         "backend_known": bool(bid) and bid in backends,
+        # ⚠⚠⚠ **§5.73：上下文承诺层需要这两个字段** ——
+        #   `context_limit` = **人为的刻意收紧**（配置里的声明值）
+        #   `backend_kind` = 后端类型（决定「客户端能不能控制上下文」）
+        # ⇒ 少了 `context_limit` ⇒ 承诺层**整层不可判**（而不是「没声明」）。
+        "context_limit": pl.get("context_limit"),
+        "backend_kind": b.get("kind"),
     })
 pol = d.get("policies") or {}
 # ⚠ **哪些键是「模型名」、哪些是「档位名」，必须分清楚** ——
@@ -1994,6 +2000,619 @@ print(json.dumps(out))
 '''
 
 
+# ── 第 10 层：上下文承诺层（§5.73）────────────────────────────────
+#
+# ⚠⚠⚠ **为什么必须有这一层**（§5.70 修完 lm_studio 之后才发现）：
+#   §5.70 把「承诺」与「实到」并到了**同一个函数**上（`domain/context.py`），
+#   但那只覆盖了**三条后端路径里的一条**：
+#
+#   | kind        | 客户端能控制上下文吗 | 实到从哪来 |
+#   |-------------|----------------------|-----------|
+#   | lm_studio   | ✅ `-c`（本地直跑/SSH 都传） | `-c` 真的传下去 ⇒ 承诺 = 实到 |
+#   | ollama      | ❌ **从不设 `options.num_ctx`** | **ollama 自己算的默认值** |
+#   | omlx_app    | ❌ **load 端点没有 body 参数** | app 自己的引擎窗口 |
+#
+#   ⇒ ⇒ **同一个承诺（32768），三条路径三个实到**；
+#   ⇒ ⇒ 而 **ollama 的实到由「那台机器有多少 VRAM」决定**
+#   （MBP `112.0 GiB ⇒ default_num_ctx=262144`；mini `17.8 GiB ⇒ 4096`）
+#   ⇒ ⇒ **一份配置跨机用 ⇒ 同一个承诺在两台机器上是两个相反的实到**。
+#
+# ⚠ **这一层的三个「不」**：
+#   ① **不硬编码算法** —— 承诺值由**已装的** `omlxc/domain/context.py` 里的
+#      `effective_context_limit()` 算出来（importlib 直接加载那个文件）
+#      ⇒ ⇒ **与运行时逐位同源** ⇒ 上游改了这里自动跟上（零漂移）。
+#   ② **不硬编码判定** —— 「客户端能不能控制上下文」**从已装适配器源码用 `ast` 推导**
+#      ⇒ ⇒ 上游改了适配器，这里自动跟上；⇒ ⇒ 而且**不会被注释或字符串骗**（§5.68 的教训）。
+#   ③ **不发 POST** —— 原生面全走 GET（`/api/v1/models` · `/api/tags` · `/api/ps`）。
+#
+# ⚠ **归位纪律（§5.72）**：这一层**只测「读到路由表的那台机器」上的端点**。
+#   远端端点（y7000p / mini）的「实到」**必须在对机测** ⇒ 本层报**不可判**，
+#   不拿本机读数冒充对机的（§5.15 第十六例）。
+CONTEXT_SCRIPT = r'''
+"""§5.73 第 10 层：上下文承诺层 —— **只读**。
+
+只读边界：配置文件（只读）· 已装 omlcx 源码（只读 · ast 判定）·
+HTTP（**只发 GET**）· `lms ps --json`（只读）· ollama 服务端日志（只读）。
+"""
+import ast
+import glob
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+import urllib.request
+
+# ⚠⚠⚠ **只读边界**：`importlib` 加载 `domain/context.py` 时**默认会写 `__pycache__`**
+#   ⇒ 那等于**往已装的包里写文件** ⇒ 违反这一层的只读契约（§5.63）⇒ 必须关掉。
+sys.dont_write_bytecode = True
+
+CONFIG = sys.argv[1]
+SITE_GLOB = sys.argv[2]
+TIMEOUT = float(sys.argv[3]) if len(sys.argv) > 3 else 15.0
+
+out = {
+    "state": "READ",
+    "config": CONFIG,
+    "site": None,
+    "default_context_limit": None,
+    "algorithm": "effective_context_limit",
+    "algorithm_source": None,
+    "adapters": {},
+    "guard": {},
+    "placements": [],
+    "errors": [],
+}
+
+
+def err(msg):
+    if len(out["errors"]) < 20:
+        out["errors"].append(str(msg)[:200])
+
+
+def read_text(path):
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            return fh.read()
+    except Exception as exc:
+        err("读不到 %s: %s" % (path, type(exc).__name__))
+        return None
+
+
+def parse(src):
+    if not src:
+        return None
+    try:
+        return ast.parse(src)
+    except SyntaxError as exc:
+        err("源码解析失败: %s" % exc)
+        return None
+
+
+def find_fn(tree, name):
+    """按名字找函数 —— ⚠ **`async def` 是 `AsyncFunctionDef`，不是 `FunctionDef`**
+    （§5.73 实测踩到：只认 `FunctionDef` ⇒ `async def _change_model_state` 整个找不到
+    ⇒ 「端点收不收 body」判成「判不出」⇒ **一个假的不可判**）。
+    """
+    if tree is None:
+        return None
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) \
+                and node.name == name:
+            return node
+    return None
+
+
+def dict_keys(fn):
+    """函数体内**所有 Dict 字面量**的常量字符串键（**ast**，不看注释/字符串）。"""
+    keys = set()
+    if fn is None:
+        return keys
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Dict):
+            for key in node.keys:
+                if isinstance(key, ast.Constant) and isinstance(key.value, str):
+                    keys.add(key.value)
+    return keys
+
+
+def has_const(fn, value):
+    """函数体内是否出现某个字符串常量（**ast**，不看注释/字符串里的同形文本）。"""
+    if fn is None:
+        return False
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Constant) and node.value == value:
+            return True
+    return False
+
+
+def send_payload_empty(fn):
+    """`_send(..., payload={})` ⇒ **端点不接受 body** ⇒ 上下文不可控。
+
+    返回 True / False / None（判不出）。
+    """
+    if fn is None:
+        return None
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
+                and node.func.attr == "_send":
+            for kw in node.keywords:
+                if kw.arg == "payload":
+                    if isinstance(kw.value, ast.Dict):
+                        return len(kw.value.keys) == 0
+                    return False
+    return None
+
+
+def names_in(fn):
+    """函数体内被引用的标识符/属性名集合（**ast**）。"""
+    names = set()
+    if fn is None:
+        return names
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Name):
+            names.add(node.id)
+        elif isinstance(node, ast.Attribute):
+            names.add(node.attr)
+    return names
+
+
+# ── ① 已装包的位置 ────────────────────────────────────────────────
+sites = sorted(glob.glob(os.path.expanduser(SITE_GLOB)))
+if not sites:
+    out["state"] = "NO_SITE"
+    out["detail"] = "已装 omlcx 找不到：%s" % SITE_GLOB
+    print(json.dumps(out))
+    sys.exit(0)
+site = sites[-1]
+out["site"] = site
+
+pkg = os.path.join(site, "omlxc")
+out["pkg"] = pkg
+
+# ── ② 承诺的唯一真源：**直接加载已装的** `domain/context.py` ──────
+ctx_path = os.path.join(pkg, "domain", "context.py")
+if os.path.exists(ctx_path):
+    try:
+        spec = importlib.util.spec_from_file_location("_omlxc_ctx", ctx_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        out["algorithm_source"] = ctx_path
+        out["default_context_limit"] = getattr(mod, "DEFAULT_CONTEXT_LIMIT", None)
+        effective = getattr(mod, "effective_context_limit", None)
+    except Exception as exc:
+        err("加载 domain/context.py 失败: %s" % type(exc).__name__)
+        effective = None
+else:
+    err("没有 domain/context.py：%s" % ctx_path)
+    effective = None
+
+if not callable(effective):
+    out["state"] = "NO_ALGORITHM"
+    out["detail"] = "读不到 `effective_context_limit` ⇒ **承诺层不可判**"
+    print(json.dumps(out))
+    sys.exit(0)
+
+# ── ③ 静态能力层：**从已装适配器源码用 ast 推导** ─────────────────
+# lm_studio：`lms load` 的 argv 里带 `-c` ⇒ 客户端**能**控制上下文
+lm_facts = {"state": "UNREADABLE"}
+lm_src = read_text(os.path.join(pkg, "adapters", "lmstudio.py"))
+lm_tree = parse(lm_src)
+if lm_tree is not None:
+    lm_facts["state"] = "READ"
+    lm_facts["path"] = os.path.join(pkg, "adapters", "lmstudio.py")
+    lm_facts["sends_context_flag"] = has_const(find_fn(lm_tree, "_load_arguments"), "-c")
+    lm_facts["client_controls_context"] = lm_facts["sends_context_flag"]
+    lm_facts["evidence"] = ("`_load_arguments` 的 argv 里出现常量 '-c'"
+                            if lm_facts["sends_context_flag"]
+                            else "⚠ `_load_arguments` 里**没有** '-c' ⇒ 客户端控制不了上下文")
+out["adapters"]["lm_studio"] = lm_facts
+
+# ollama：chat payload / load payload 里**有没有** `num_ctx`
+ol_facts = {"state": "UNREADABLE"}
+ol_src = read_text(os.path.join(pkg, "adapters", "ollama.py"))
+ol_tree = parse(ol_src)
+if ol_tree is not None:
+    ol_facts["state"] = "READ"
+    ol_facts["path"] = os.path.join(pkg, "adapters", "ollama.py")
+    chat_keys = dict_keys(find_fn(ol_tree, "_chat_payload"))
+    load_keys = dict_keys(find_fn(ol_tree, "_change_model_state"))
+    ol_facts["num_ctx_in_chat"] = "num_ctx" in chat_keys
+    ol_facts["num_ctx_in_load"] = "num_ctx" in load_keys
+    ol_facts["client_controls_context"] = bool(
+        ol_facts["num_ctx_in_chat"] or ol_facts["num_ctx_in_load"])
+    ol_facts["reads_native_context"] = has_const(find_fn(ol_tree, "_inventory"), "context_length")
+    ol_facts["native_context_key"] = "context_length"
+    ol_facts["evidence"] = (
+        "chat payload 的 options %s num_ctx；load payload %s num_ctx"
+        % ("**含**" if ol_facts["num_ctx_in_chat"] else "**不含**",
+           "**含**" if ol_facts["num_ctx_in_load"] else "**不含**"))
+out["adapters"]["ollama"] = ol_facts
+
+# omlx_app：load 请求的 payload 是不是空的 ⇒ 端点收不收 body
+om_facts = {"state": "UNREADABLE"}
+om_src = read_text(os.path.join(pkg, "adapters", "omlx_app.py"))
+om_tree = parse(om_src)
+if om_tree is not None:
+    om_facts["state"] = "READ"
+    om_facts["path"] = os.path.join(pkg, "adapters", "omlx_app.py")
+    empty = send_payload_empty(find_fn(om_tree, "_change_model_state"))
+    om_facts["load_payload_empty"] = empty
+    om_facts["client_controls_context"] = False if empty is True else None
+    om_facts["evidence"] = (
+        "load 端点的 payload 是**空字典** ⇒ 端点不接受 body ⇒ 上下文不可控"
+        if empty is True else
+        ("load 端点的 payload **非空** ⇒ 也许能传" if empty is False else "判不出"))
+out["adapters"]["omlx_app"] = om_facts
+
+# 内存守卫：`_memory_admitted` 里**有没有**引用 context ⇒ KV cache 在不在预算里
+gd_facts = {"state": "UNREADABLE"}
+gd_src = read_text(os.path.join(pkg, "daemon", "composition.py"))
+gd_tree = parse(gd_src)
+if gd_tree is not None:
+    gd_facts["state"] = "READ"
+    gd_facts["path"] = os.path.join(pkg, "daemon", "composition.py")
+    guard_names = names_in(find_fn(gd_tree, "_memory_admitted"))
+    gd_facts["accounts_for_context"] = any("context" in n.lower() for n in guard_names)
+    gd_facts["evidence"] = (
+        "`_memory_admitted` 里**没有**引用 context ⇒ **KV cache 不在预算里**"
+        if not gd_facts["accounts_for_context"]
+        else "`_memory_admitted` 里引用了 context ⇒ 守卫已计入上下文")
+out["guard"] = gd_facts
+
+# ── ④ 读配置（只读）──────────────────────────────────────────────
+try:
+    import tomllib
+except ImportError:
+    out["state"] = "NO_TOMLLIB"
+    out["detail"] = "这台机器的 python 没有 tomllib ⇒ 配置读不到"
+    print(json.dumps(out))
+    sys.exit(0)
+
+try:
+    with open(CONFIG, "rb") as fh:
+        cfg = tomllib.load(fh)
+except Exception as exc:
+    out["state"] = "NO_CONFIG"
+    out["detail"] = "配置读不到：%s" % type(exc).__name__
+    print(json.dumps(out))
+    sys.exit(0)
+
+backends = {}
+for b in (cfg.get("backends") or []):
+    if isinstance(b, dict) and b.get("id"):
+        backends[b["id"]] = b
+placements = [p for p in (cfg.get("placements") or []) if isinstance(p, dict)]
+out["placement_total"] = len(placements)
+out["backend_total"] = len(backends)
+
+# ── ⑤ 原生面（**只发 GET**）────────────────────────────────────────
+def get_json(url):
+    try:
+        with urllib.request.urlopen(url, timeout=TIMEOUT) as resp:
+            return json.loads(resp.read(16_000_000).decode("utf-8", "replace"))
+    except Exception as exc:
+        err("GET %s 失败: %s" % (url, type(exc).__name__))
+        return None
+
+
+native = {}      # (kind, base_url) -> {model_key: native_context}
+for bid, b in sorted(backends.items()):
+    kind = b.get("kind")
+    base = b.get("base_url")
+    if not kind or not base:
+        continue
+    key = (kind, base)
+    if key in native:
+        continue
+    if kind == "lm_studio":
+        doc = get_json(base.rstrip("/") + "/api/v1/models")
+        items = (doc or {}).get("models") if isinstance(doc, dict) else None
+        table = {}
+        for it in (items or []):
+            if not isinstance(it, dict):
+                continue
+            mk = it.get("key")
+            mc = it.get("max_context_length")
+            if mk and isinstance(mc, int) and not isinstance(mc, bool) and mc > 0:
+                table[str(mk)] = mc
+        native[key] = table
+    elif kind == "ollama":
+        doc = get_json(base.rstrip("/") + "/api/tags")
+        items = (doc or {}).get("models") if isinstance(doc, dict) else None
+        table = {}
+        for it in (items or []):
+            if not isinstance(it, dict):
+                continue
+            mk = it.get("name") or it.get("model")
+            # ⚠⚠⚠ **差一层**（§5.73）：ollama 把 `context_length` 放在
+            #   **`details.context_length`**，而适配器读的是**顶层** ⇒ 永远读不到。
+            det = it.get("details")
+            mc = (det or {}).get("context_length") if isinstance(det, dict) else None
+            if mk and isinstance(mc, int) and not isinstance(mc, bool) and mc > 0:
+                table[str(mk)] = mc
+        native[key] = table
+    else:
+        # omlx_app：原生面要 API key ⇒ 本层**不碰** ⇒ 原生上限不可判
+        native[key] = None
+
+# ── ⑥ 实到（只读；**只测本机端点** —— 远端必须在对机测）──────────
+actual = {}      # (kind, base_url) -> {model_key: actual_context} or None
+actual_source = {}
+
+# lm_studio：`lms ps --json`（**绝对路径**，相对路径 launchd 找不到）
+for bid, b in sorted(backends.items()):
+    if b.get("kind") != "lm_studio":
+        continue
+    key = ("lm_studio", b.get("base_url"))
+    if key in actual:
+        continue
+    lms = b.get("lms_executable")
+    if not lms or not str(lms).startswith("/"):
+        actual[key] = None
+        actual_source[key] = "no_lms_executable"
+        continue
+    try:
+        proc = subprocess.run([str(lms), "ps", "--json"], capture_output=True,
+                              text=True, timeout=TIMEOUT)
+        doc = json.loads(proc.stdout or "[]")
+    except Exception as exc:
+        err("lms ps 失败: %s" % type(exc).__name__)
+        actual[key] = None
+        actual_source[key] = "lms_ps_failed"
+        continue
+    items = doc if isinstance(doc, list) else (
+        (doc.get("models") or doc.get("items") or []) if isinstance(doc, dict) else [])
+    table = {}
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        ident = it.get("identifier")
+        cl = it.get("contextLength")
+        if ident and isinstance(cl, int) and not isinstance(cl, bool) and cl > 0:
+            table[str(ident)] = cl
+    actual[key] = table
+    actual_source[key] = "lms_ps"
+
+# ollama：`/api/ps`（已加载的实到）＋ 服务端日志的 `default_num_ctx`（未加载时的实到）
+for bid, b in sorted(backends.items()):
+    if b.get("kind") != "ollama":
+        continue
+    key = ("ollama", b.get("base_url"))
+    if key in actual:
+        continue
+    doc = get_json(b.get("base_url", "").rstrip("/") + "/api/ps")
+    items = (doc or {}).get("models") if isinstance(doc, dict) else None
+    table = {}
+    for it in (items or []):
+        if not isinstance(it, dict):
+            continue
+        nm = it.get("name") or it.get("model")
+        cl = it.get("context_length")
+        if nm and isinstance(cl, int) and not isinstance(cl, bool) and cl > 0:
+            table[str(nm)] = cl
+    actual[key] = table
+    actual_source[key] = "api_ps"
+
+# ollama 服务端算出来的默认窗口（**日志里写着**；未加载时也能判）
+server_default = {}
+for path in (os.path.expanduser("~/.ollama/logs/server.log"),):
+    txt = read_text(path)
+    if not txt:
+        continue
+    hits = re.findall(r"default_num_ctx=(\d+)", txt)
+    if hits:
+        server_default["value"] = int(hits[-1])
+        server_default["source"] = path
+    break
+out["ollama_server_default"] = server_default
+
+# ── ⑦ 逐落点算「承诺 vs 实到」─────────────────────────────────────
+ceiling = out["default_context_limit"]
+for pl in placements:
+    bid = pl.get("backend_id")
+    b = backends.get(bid, {})
+    kind = b.get("kind")
+    base = b.get("base_url")
+    bm = pl.get("backend_model_id")
+    declared = pl.get("context_limit")
+    nkey = (kind, base)
+    nat = (native.get(nkey) or {}) if native.get(nkey) is not None else {}
+    nat_val = nat.get(str(bm)) if bm else None
+    try:
+        promise = int(effective(declared if declared is not None else None,
+                                nat_val, ceiling=ceiling))
+    except Exception as exc:
+        err("算承诺失败: %s" % type(exc).__name__)
+        promise = None
+    controls = (out["adapters"].get(kind) or {}).get("client_controls_context")
+    item = {
+        "placement_id": pl.get("id"),
+        "backend_id": bid,
+        "kind": kind,
+        "base_url": base,
+        "backend_model_id": bm,
+        "declared": declared,
+        "native": nat_val,
+        "promise": promise,
+        "client_controls_context": controls,
+        "actual": None,
+        "actual_source": None,
+        "verdict": "UNDECIDABLE",
+        "detail": "",
+    }
+    # 实到：**本机端点**才可判（远端必须在对机测 ⇒ §5.72 的归位纪律）
+    local = base is not None and (
+        base.startswith("http://127.0.0.1") or base.startswith("http://localhost"))
+    item["measured_on_this_host"] = bool(local)
+    if kind == "ollama" and not local:
+        item["detail_hint"] = "远端 ollama 端点 ⇒ 实到必须在对机测 ⇒ 不可判"
+    elif kind == "lm_studio" and not local:
+        item["detail_hint"] = "远端 LM Studio 端点 ⇒ 实到必须在对机测 ⇒ 不可判"
+    else:
+        table = actual.get(nkey)
+        if table is None:
+            item["detail_hint"] = "实到读不到 ⇒ 不可判"
+        else:
+            val = table.get(str(bm)) if bm else None
+            if val is None and kind == "ollama" and server_default.get("value"):
+                # 未加载 ⇒ 实到 = min(服务端默认窗口, 模型自身上限)
+                val = min(server_default["value"], nat_val) if nat_val else server_default["value"]
+                item["actual_source"] = "server_log_default"
+            elif val is not None:
+                item["actual_source"] = actual_source.get(nkey)
+            if val is None:
+                item["detail_hint"] = "实到读不到 ⇒ 不可判"
+            else:
+                item["actual"] = val
+    # ⚠ **判定在父进程做**（远端只采集事实）—— 与本探针其他层同一个分工。
+    item["verdict"] = None
+    out["placements"].append(item)
+
+print(json.dumps(out))
+'''
+
+
+def judge_context(item, controls=None):
+    """逐落点判定 —— **纯函数**（§5.73）。
+
+    ⚠ **顺序很重要**：先问「客户端能不能控制上下文」——
+      **不能控制 ⇒ 承诺与实到之间没有契约** ⇒ 报 `NOT_CONTROLLABLE`，
+      而不是拿两个碰巧相等的数报 `MATCH`。
+    ⚠ **「没判过」必须写成「没判过」**（推广规则第一百六十二版）：
+      `UNDECIDABLE`（读不到）≠ `NOT_CONTROLLABLE`（判了，判出没有契约）。
+    """
+    if controls is None:
+        controls = item.get('client_controls_context')
+    promise = item.get('promise')
+    actual = item.get('actual')
+    # ⚠⚠⚠ **顺序有讲究**：
+    #   ① **结构性**结论优先 —— 「客户端根本控制不了上下文」这件事
+    #      **与实到在哪台机器上量无关** ⇒ 它比任何测量问题都更硬、更可行动。
+    #   ② 归位纪律（§5.72）只影响**能不能拿两个数比** ⇒ 放在后面。
+    if controls is False:
+        return ('NOT_CONTROLLABLE',
+                '⚠ **客户端控制不了上下文** ⇒ 承诺与实到之间**没有契约**'
+                '（实到由后端自己的默认值决定）')
+    # ⚠⚠⚠ **归位纪律（§5.72）在判定层也要有一道** ——
+    #   「实到」必须是在**端点所属的那台机器**上量的
+    #   ⇒ 远端端点的实到**必须在对机测** ⇒ 本机量到的**一律不算**。
+    #   ⚠ 这条**不能只靠远端脚本自觉** ⇒ 判定层自己再挡一次。
+    if item.get('measured_on_this_host') is False:
+        return ('UNDECIDABLE', item.get('detail_hint')
+                or '实到是在**别的机器**上量的 ⇒ 不可判（§5.72 归位纪律）')
+    if promise is None:
+        return ('UNDECIDABLE', item.get('detail_hint')
+                or '承诺算不出来 ⇒ 不可判')
+    if actual is None:
+        return ('UNDECIDABLE', item.get('detail_hint')
+                or '实到读不到 ⇒ 不可判（读不到 ≠ 没问题）')
+    if promise == actual:
+        return ('MATCH', '承诺 = 实到 = %d' % promise)
+    if promise > actual:
+        return ('PROMISE_OVER',
+                '⚠ 承诺 %d **大于**实到 %d ⇒ 请求可能被截断/超限' % (promise, actual))
+    return ('PROMISE_UNDER',
+            '承诺 %d **小于**实到 %d ⇒ 能力被压低了' % (promise, actual))
+
+
+def summarize_context_promise(data):
+    """上下文承诺层 → 判定（§5.73，**纯函数**）。
+
+    ⚠ **「没判过」必须写成「没判过」**（推广规则第一百六十二版）——
+      `UNDECIDABLE` 与 `NOT_CONTROLLABLE` **是两个不同的数**：
+      前者是「没读到」，后者是「判了，而且判出没有契约」。
+    """
+    if not isinstance(data, dict) or data.get('state') != 'READ':
+        return {'state': (data or {}).get('state', 'UNKNOWN'),
+                'detail': (data or {}).get('detail', '读不到'),
+                'total': 0, 'matched': 0, 'promise_over': 0, 'promise_under': 0,
+                'not_controllable': 0, 'undecidable': 0, 'items': [],
+                'guard_accounts_for_context': None, 'verdict': 'UNDECIDED'}
+    items = data.get('placements') or []
+    counts = {'MATCH': 0, 'PROMISE_OVER': 0, 'PROMISE_UNDER': 0,
+              'NOT_CONTROLLABLE': 0, 'UNDECIDABLE': 0}
+    # ⚠ **判定在父进程做**（远端只采集事实）—— 与本探针其他层同一个分工。
+    for it in items:
+        verdict, detail = judge_context(it)
+        it['verdict'] = verdict
+        it['detail'] = detail
+        if verdict in counts:
+            counts[verdict] += 1
+    guard = data.get('guard') or {}
+    out = {
+        'state': 'READ',
+        'total': len(items),
+        'matched': counts['MATCH'],
+        'promise_over': counts['PROMISE_OVER'],
+        'promise_under': counts['PROMISE_UNDER'],
+        'not_controllable': counts['NOT_CONTROLLABLE'],
+        'undecidable': counts['UNDECIDABLE'],
+        'default_context_limit': data.get('default_context_limit'),
+        'algorithm': data.get('algorithm'),
+        'algorithm_source': data.get('algorithm_source'),
+        'adapters': {k: {'state': v.get('state'),
+                          'client_controls_context': v.get('client_controls_context'),
+                          'evidence': v.get('evidence')}
+                     for k, v in (data.get('adapters') or {}).items()},
+        'guard_accounts_for_context': guard.get('accounts_for_context'),
+        'guard_evidence': guard.get('evidence'),
+        'ollama_server_default': data.get('ollama_server_default'),
+        'items': items,
+    }
+    if out['not_controllable']:
+        out['verdict'] = 'NOT_CONTROLLABLE'
+        out['detail'] = ('⚠ **%d 条落点的客户端控制不了上下文** ⇒ 承诺与实到没有契约'
+                         % out['not_controllable'])
+    elif out['promise_over']:
+        out['verdict'] = 'PROMISE_OVER'
+        out['detail'] = ('⚠ **%d 条「承诺 > 实到」** ⇒ 请求可能被截断/超限'
+                         % out['promise_over'])
+    elif out['promise_under']:
+        out['verdict'] = 'PROMISE_UNDER'
+        out['detail'] = ('**%d 条「承诺 < 实到」** ⇒ 能力被压低了' % out['promise_under'])
+    elif out['matched'] and not out['undecidable']:
+        out['verdict'] = 'MATCH'
+        out['detail'] = '**全部可判的落点：承诺 = 实到**'
+    else:
+        out['verdict'] = 'UNDECIDABLE'
+        out['detail'] = '实到读不到 ⇒ **不可判**（读不到 ≠ 没问题）'
+    return out
+
+
+def probe_context(config_path=None, ssh_alias=None, timeout=120):
+    """在**读到路由表的那台机器**上跑上下文承诺层（§5.73）。
+
+    ⚠ **归位**（§5.72）：回环端点必须在「读到路由表的那台机器」上测
+    ⇒ 本机路由表 ⇒ 本机跑；对机路由表 ⇒ 经对机 SSH 跑。
+    """
+    import subprocess
+    cfg = config_path or os.path.expanduser('~/.config/omlxc/config.toml')
+    site_glob = ('~/.local/share/uv/tools/omlxc/lib/*/site-packages')
+    script = CONTEXT_SCRIPT
+    if ssh_alias:
+        cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
+               ssh_alias, pick_remote_python(ssh_alias), '-',
+               cfg, site_glob, '15']
+    else:
+        cmd = [pick_local_python(), '-', cfg, site_glob, '15']
+    try:
+        proc = subprocess.run(cmd, input=script, capture_output=True,
+                              text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {'state': 'ERROR', 'detail': '跑不动：%s' % type(exc).__name__,
+                'placements': []}
+    out = (proc.stdout or '').strip()
+    if proc.returncode != 0 or not out:
+        return {'state': 'ERROR', 'detail': (proc.stderr or '').strip()[:200] or '无输出',
+                'placements': []}
+    try:
+        return json.loads(out.splitlines()[-1])
+    except ValueError as exc:
+        return {'state': 'ERROR', 'detail': '解析失败: %s' % exc, 'placements': []}
+
+
 def probe_endpoints(urls, ssh_alias=None, timeout=120):
     """在**指定宿主**上读这些端点的 `/v1/models` —— **只发 GET**。
 
@@ -2737,6 +3356,18 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
         'detail': '没测对机 ⇒ 模型归属**不可判**（且本机的 `lms` 会跨机命中别的机器）'}
     ownership_audit = audit_model_ownership(route, model_ownership)
 
+    # ── 上下文承诺层（§5.73）──────────────────────────────────────
+    # ⚠⚠⚠ **这一层回答的是「承诺 = 实到」在**三条**后端路径上成不成立** ——
+    #   §5.70 只修好了 `lm_studio` 一条；`ollama` 与 `omlx_app` 两条
+    #   **客户端根本控制不了上下文** ⇒ 承诺与实到之间**没有契约**。
+    # ⚠ **归位**（§5.72）：必须在「读到路由表的那台机器」上跑 ——
+    #   对机路由表 ⇒ 经对机 SSH（**用别名**，不用 hostname）；
+    #   本机路由表 ⇒ 本机直接跑。
+    # ⚠ **只报告、不拦** ⇒ 不进 `drift` ⇒ **不改任何退出码**。
+    context_raw = probe_context(
+        ssh_alias=peer if (peer and route_via_peer) else None)
+    context = summarize_context_promise(context_raw)
+
     drift = config_drift(local_data, peer_data, registry)
 
     # 路由名字对账（§5.42）—— presets/fallbacks 引用的名字必须在 models 里
@@ -2893,6 +3524,23 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
             #   ⚠ **本机身份不可判 ⇒ 这两个数只报端点层的**（不许拿猜的当判定）。
             'placement_wrong_target': placements.get('wrong_target'),
             'placement_wrong_target_judged': placements.get('wrong_target_judged'),
+            # ⚠⚠⚠ **上下文承诺层（§5.73）** —— 「承诺」与「实到」对不对得上
+            #   ⚠ **「没判过」≠「没问题」** ⇒ `undecidable` 与
+            #   `not_controllable` **是两个不同的数**（推广规则第一百六十二版）
+            'context_promise_verdict': context.get('verdict'),
+            'context_promise_total': context.get('total'),
+            'context_promise_matched': context.get('matched'),
+            'context_promise_over': context.get('promise_over'),
+            'context_promise_under': context.get('promise_under'),
+            'context_not_controllable': context.get('not_controllable'),
+            'context_undecidable': context.get('undecidable'),
+            'context_default_limit': context.get('default_context_limit'),
+            'context_client_controls': {
+                k: v.get('client_controls_context')
+                for k, v in (context.get('adapters') or {}).items()},
+            'context_guard_accounts': context.get('guard_accounts_for_context'),
+            'context_ollama_server_default': (
+                (context.get('ollama_server_default') or {}).get('value')),
             'placement_available_rate_strict': placements.get(
                 'available_rate_strict'),
             'placement_local_identity_state': (
@@ -2909,6 +3557,9 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
         # ⚠⚠ **模型归属层（§5.50）** —— 落点引用的模型**实物在哪台机器、文件在不在**
         #   ⇒ **只报告、不拦**（不进 `drift` ⇒ **不改任何退出码**）
         'model_ownership': ownership_audit,
+        # ⚠⚠⚠ **上下文承诺层（§5.73）** —— 「承诺」与「实到」在三条后端路径上对不对得上
+        #   ⇒ **只报告、不拦**（不进 `drift` ⇒ **不改任何退出码**）
+        'context_promise': context,
         'config_drift': drift,
         'port_attribution': attribution,
         'route_name_audit': route_names,
