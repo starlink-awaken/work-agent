@@ -1666,6 +1666,9 @@ def read_request_metrics(ssh_alias=None, path=OMLXC_STATE_REL, timeout=60):
 OMLXC_SOCK_REL = '~/.config/omlxc/omlxcd.sock'
 OMLXC_APP_STATUS_URL = 'http://127.0.0.1:8000/api/status'
 OMLXC_ADAPTER_GLOB = '~/.local/share/uv/tools/omlxc/lib/*/site-packages/omlxc/adapters/omlx_app.py'
+# ⚠⚠⚠ **§5.78：App 的设置文件** —— **只取白名单字段**（`model.model_dir`），
+#   **绝不打印** `auth.api_key` / `secret_key` 那一块（§5.69 的密钥纪律）。
+OMLX_APP_SETTINGS_REL = '~/.omlx/settings.json'
 
 
 def summarize_version_compat(data):
@@ -3078,6 +3081,697 @@ def probe_context(config_path=None, ssh_alias=None, timeout=120):
         return {'state': 'ERROR', 'detail': '解析失败: %s' % exc, 'placements': []}
 
 
+# ── 第 11 层：权重存储依赖层（§5.78）────────────────────────────────
+#
+# ⚠⚠⚠ **为什么必须有这一层（§5.77 实测，MBP）**：
+#   29 小时那次本地算力全灭，**触发条件之一是外置卷 `/Volumes/Model` 卡死**。
+#   ⚠ **而实测发现：oMLX App 的 12 个模型（含主力 `mythos-fast`）的权重软链
+#   **全部指向 `/Volumes/Model/LMStudio/**`** ⇒ ⇒ **整个本地对话能力挂在一个外置盘上**
+#   ⇒ ⇒ 而**没有任何一层在核这件事**（§5.77：探针只判「后端 kind」，不判「权重在哪个卷」）。
+#   ⇒ ⇒ 这一层回答三个问题：
+#     ① **权重在哪个卷上** ② **那个卷现在通不通** ③ **只有一个落点的模型是不是也在那个卷上**
+#     （**单点故障**：它一挂，那个模型 100% 不可用 ⇒ 整个本地对话能力塌掉）
+#
+# ⚠ **只读边界**：`settings.json`（**只取白名单字段**）· 目录列举（**带硬超时**）·
+#   符号链接（**只 `readlink`，不碰目标文件系统**）· **不写任何文件**。
+#
+# ⚠⚠⚠ **「超时本身就是读数」**（§5.43 实测）：
+#   外置卷卡死时，`stat` / `df` **正常**，但 **`ls` 最顶层就挂**（8s 硬超时被杀）
+#   ⇒ ⇒ **判据必须是「能不能列出那个卷」**，不是「能不能 stat 到它」
+#   ⇒ ⇒ **超时报 `UNREADABLE`（卷挂了），不是「不可判」** ——
+#       **「测不出来」与「测不动」是两件事**（§5.60）。
+STORAGE_SCRIPT = r'''
+"""§5.78 第 11 层：权重存储依赖层 —— **只读**。
+
+只读边界：App 的 `settings.json`（**只取白名单字段**）· 目录列举（**带硬超时**）·
+符号链接（**只 readlink**，不碰目标文件系统）· **不写任何文件**。
+"""
+import json
+import os
+import subprocess
+import sys
+
+TIMEOUT = float(sys.argv[2]) if len(sys.argv) > 2 else 8.0
+# ⚠⚠⚠ **必须自己展开 `~`**（§5.78 实测踩到）：
+#   远端走 `ssh host python - <args>` ⇒ **远端 shell 会把 `~` 展开**
+#   ⇒ 而本地走 `[python, '-', <args>]` ⇒ **没有 shell ⇒ `~` 不展开**
+#   ⇒ ⇒ **同一个脚本，两条路径读的不是同一个文件**
+#   ⇒ ⇒ **本机那条恒为「不可判」** —— 这是**尺子坏了**，不是「那台机没模型」
+#   ⇒ ⇒ **展开必须在脚本里做**（不依赖 shell 的隐式行为 —— §5.41 的老毛病）。
+SETTINGS = os.path.expanduser(sys.argv[1])
+# ⚠⚠⚠ **子进程用哪个解释器，由宿主指定**（argv[3]）——
+#   ⚠ **不许从 `sys` 里取解释器路径**：`tests/test_portability_contract.py` 有既有合同
+#   「本机脚本执行不许直接用当前解释器」⇒ ⇒ 那就是「在 3.9 上跑探针 ⇒
+#   整层静默死掉」那条缝（§5.52）。
+#   ⇒ ⇒ 宿主传**它自己挑出来的那个**（`pick_local_python()` / `pick_remote_python()`）
+#   ⇒ ⇒ 实在没传 ⇒ 退回 `python3`（子程序只用 `os.scandir` + `json` ⇒ 3.9 也够）。
+PY = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] else "python3"
+# ⚠⚠⚠ **卷根由宿主填进脚本体** —— 「这个模型在哪个卷上」是**事实**（哪个挂载点），
+#   **不是**「路径看起来像不像外置盘」的启发式。
+#   ⇒ ⇒ 宿主把它实测到的**已挂载卷**列表填进来 ⇒ ⇒ 脚本按**最长前缀**归组。
+#   ⇒ ⇒ **这样判据就可以被测试**（填一个假的卷根进去即可）。
+#   ⚠⚠⚠ **不能把它当命令行参数传** —— `python3 -` 的 stdin 是程序本身，
+#   而远端 **zsh 会把 `[...]` 当 glob 展开**（实测 `bad pattern`，§5.43 同一个坑）。
+ROOTS = __ROOTS__
+# ⚠⚠⚠ **仓库那份软链农场**（`models-active/`）也要读 ——
+#   `bin/omlx app sync --apply` 是**从它**投影出 `app-models/` 的
+#   ⇒ ⇒ 所以它才是「**下一次物化会把什么带进 App 的清单**」的答案
+#   ⇒ ⇒ **App 现在那份是好的，不代表下一次物化还是好的**（§5.78 实测：
+#   仓里 30 条软链有 21 条断链，而 App 那份 11 条全好）。
+FARM = __FARM__
+
+# ⚠ 子进程只做一件事：**列一个目录**。**超时 = 那个目录读不动** ⇒ 杀掉它。
+# ⚠⚠⚠ **子进程必须报出「为什么读不到」**（§5.78 实测，MBP）：
+#   `FileNotFoundError`（**目录根本不存在**）与「超时（卷挂了）」是**两件事**：
+#   · 前者 ⇒ **目标必然不存在 ⇒ 可判定为断链**
+#   · 后者 ⇒ **不可判**（「测不出来」≠「测不动」，§5.60）
+#   ⇒ ⇒ **混在一起 ⇒ 断链数被少报**：实测 MBP 农场 30 条软链里
+#   **8 条的目标父目录不存在** ⇒ 当成「不可判」⇒ 断链报 **11**，
+#   真值 **20** ⇒ ⇒ **一个「不可判」吃掉了 9 条本可判定的事实**。
+_CHILD = (
+    "import os,sys,json\n"
+    "try:\n"
+    "    names=[]\n"
+    "    with os.scandir(sys.argv[1]) as it:\n"
+    "        for e in it:\n"
+    "            names.append(e.name)\n"
+    "            if len(names)>=500: break\n"
+    "    print(json.dumps({'ok': True, 'names': names}))\n"
+    "except Exception as exc:\n"
+    "    print(json.dumps({'ok': False, 'err': type(exc).__name__}))\n"
+)
+
+# ⚠⚠⚠ **「这个模型在不在」必须在**同一个带硬超时的子进程**里判** ——
+#   `os.path.exists()` 会去 stat 目标 ⇒ **目标所在的卷挂着时它会挂住**
+#   ⇒ ⇒ 「列那个目录，看有没有这个名字」是**唯一安全**的判法（§5.43 的形态）。
+
+out = {
+    "state": "READ",
+    "model_root": None,
+    "model_root_state": None,
+    "models": [],
+    "volumes": {},
+    "errors": [],
+}
+
+
+def err(msg):
+    if len(out["errors"]) < 20:
+        out["errors"].append(str(msg)[:200])
+
+
+def list_dir(root, timeout):
+    """列一个目录。⇒ ('READ', names) / ('MISSING', why) / ('UNREADABLE', None)
+                      / ('UNDECIDED', why)
+
+    ⚠⚠⚠ **四种状态不许混**（§5.60：「测不出来」≠「测不动」≠「不在」）：
+      · `READ`       —— 列得出来
+      · `MISSING`    —— **目录不存在** ⇒ **可判定为「不在」**
+      · `UNREADABLE` —— **超时** ⇒ **那个卷挂着**（§5.43 的形态）
+      · `UNDECIDED`  —— **读不到但不知道为什么**（权限 / 解析失败 / 别的错）
+    ⚠⚠ **超时不是「不可判」** —— §5.43 实测：卡死的卷上 `stat`/`df` 正常、
+      但 `ls` 挂死 ⇒ ⇒ **列不出来 = 那个卷读不动** ⇒ 报 `UNREADABLE`。
+    """
+    try:
+        proc = subprocess.run([PY, "-c", _CHILD, root],
+                              capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return "UNREADABLE", None
+    except Exception as exc:
+        return "UNDECIDED", type(exc).__name__
+    try:
+        payload = json.loads((proc.stdout or "").strip().splitlines()[-1])
+    except Exception:
+        return "UNDECIDED", "parse"
+    if isinstance(payload, dict) and payload.get("ok"):
+        return "READ", payload.get("names") or []
+    _err = payload.get("err") if isinstance(payload, dict) else None
+    if _err in ("FileNotFoundError", "NotADirectoryError"):
+        # ⚠⚠⚠ **「目标必然不存在」** —— 某个路径分量不存在 / 不是目录
+        #   ⇒ ⇒ 目标**不可能存在** ⇒ ⇒ **可判定为断链**（不是「不可判」）。
+        return "MISSING", _err
+    return "UNDECIDED", _err or "unknown"
+
+
+def resolve_chain(path, safe_root, max_hops=8):
+    """沿软链链走到底 —— **只 `readlink`，绝不 stat 目标**。
+
+    ⚠⚠⚠ **为什么必须解链**（§5.78 实测，MBP）：
+      农场里有 `reasoning/current -> mythos-fast -> /Volumes/Model/...` 这种
+      **两跳**的链 ⇒ ⇒ **只解一跳会把「断链」漏判成好链**
+      ⇒ ⇒ 实测：只解一跳 ⇒ 19 条断链；解链 ⇒ **20 条**
+      （与 `os.path.exists` 的真值逐条一致）。
+    ⚠⚠⚠ **安全边界**：**只在 `safe_root` 之内继续解链** ——
+      农场与 `app-models` 都在**系统盘**上 ⇒ ⇒ `readlink` 它们**不会碰到外置卷**
+      ⇒ ⇒ **卡死的卷不会把这一层挂住**（§5.43 的形态）。
+      下一跳一旦跑到 `safe_root` 之外 ⇒ ⇒ 那就是终点（**不再 readlink 外置卷上的东西**）。
+    """
+    cur = path
+    root = os.path.abspath(safe_root)
+    for _ in range(max_hops):
+        try:
+            nxt = os.readlink(cur)
+        except OSError:
+            return cur
+        nxt_abs = nxt if os.path.isabs(nxt) else os.path.join(os.path.dirname(cur), nxt)
+        nxt_abs = os.path.abspath(nxt_abs)
+        if not (nxt_abs == root or nxt_abs.startswith(root + os.sep)):
+            return nxt_abs
+        cur = nxt_abs
+    return cur
+
+
+def volume_root_of(path):
+    """路径落在哪个卷上。
+
+    ⚠ **按宿主传进来的已挂载卷做最长前缀匹配** ⇒ ⇒ 这是**事实**。
+    ⚠ 都不匹配 ⇒ 归 `host`（**不随任何外置卷走**）。
+    """
+    best = "host"
+    for root in ROOTS:
+        if path == root or path.startswith(root.rstrip(os.sep) + os.sep):
+            if len(root) > len(best):
+                best = root
+    return best
+
+
+# ① App 的模型根（**白名单**：只取 `model.model_dir`，绝不打印密钥那块）
+try:
+    with open(SETTINGS, "r", encoding="utf-8", errors="replace") as fh:
+        _settings = json.load(fh)
+    _model = _settings.get("model") or {}
+    _root = _model.get("model_dir")
+    out["model_root"] = _root if isinstance(_root, str) and _root else None
+except Exception as exc:
+    out["state"] = "UNDECIDED"
+    out["detail"] = ("读不到 %s ⇒ 权重存储**不可判**（读不到 ≠ 没有）"
+                     % SETTINGS)
+    print(json.dumps(out, ensure_ascii=False))
+    sys.exit(0)
+
+if not out["model_root"]:
+    out["state"] = "UNDECIDED"
+    out["detail"] = "%s 里没有 `model.model_dir` ⇒ 权重存储**不可判**" % SETTINGS
+    print(json.dumps(out, ensure_ascii=False))
+    sys.exit(0)
+
+# ② 列举模型根（**带硬超时** ⇒ 模型根本身也可能挂）
+_root_state, _names = list_dir(out["model_root"], TIMEOUT)
+out["model_root_state"] = _root_state
+if _root_state == "MISSING":
+    # ⚠⚠⚠ **模型根不存在是「可判定的事实」**，不是「不可判」
+    #   ⇒ ⇒ 留给汇总层判红（**权重不在那儿 ⇒ App 一个模型都加载不了**）。
+    out["detail"] = ("模型根 %s **不存在** ⇒ ⇒ **权重不在那儿**"
+                     " ⇒ ⇒ **App 一个模型都加载不了**" % out["model_root"])
+    print(json.dumps(out, ensure_ascii=False))
+    sys.exit(0)
+if _root_state != "READ":
+    out["detail"] = ("模型根列不出来（%s）⇒ **权重存储不可判**"
+                     % ("超时 ⇒ 那个卷可能挂着" if _root_state == "UNREADABLE"
+                        else _root_state))
+    print(json.dumps(out, ensure_ascii=False))
+    sys.exit(0)
+
+# ③ 每条软链：**只 `readlink`**（不 stat 目标 ⇒ **目标挂着也不会卡住这里**）
+_volumes = {}
+for _name in _names or []:
+    # ⚠ **隐藏文件不是模型** —— `app-models/.omlxc-managed.json` 是**清单**，
+    #   把它算成「一个模型」会把外置卷上的模型数报多一个（假数）。
+    if _name.startswith("."):
+        continue
+    _entry = os.path.join(out["model_root"], _name)
+    # ⚠⚠⚠ **解链**（§5.78）：只看一跳会把「两跳链」判错 ⇒ ⇒
+    #   **卷归属**必须按**最终目标**算（`app-models/x -> y -> /Volumes/Model/...`）。
+    _physical = resolve_chain(_entry, out["model_root"])
+    _volume = volume_root_of(_physical)
+    _volumes.setdefault(_volume, []).append(_name)
+    out["models"].append({"name": _name, "physical": _physical,
+                          "volume": _volume, "resolves": None})
+
+# ③-2 **投影 vs 实物**：每个模型的**目标是不是真的在**（**带硬超时**）
+#   ⚠ **判法只能是「列那个目录，看有没有这个名字」** —— `exists()` 会 stat 目标，
+#   而**目标所在的卷挂着时 stat 也会卡** ⇒ ⇒ 必须复用上面那个带硬超时的子进程。
+#   ⚠ **按目标父目录归组** ⇒ ⇒ 同一个卷上的十几个模型只列几次。
+_parents = {}
+for _m in out["models"]:
+    _parent = os.path.dirname(_m["physical"])
+    _parents.setdefault(_parent, []).append(_m["name"])
+for _parent, _names_in in _parents.items():
+    _state, _listing = list_dir(_parent, TIMEOUT)
+    if _state == "READ":
+        _set = set(_listing or [])
+        for _m in out["models"]:
+            if _m["name"] in _names_in:
+                _m["resolves"] = os.path.basename(_m["physical"]) in _set
+                _m["resolve_state"] = "READ"
+    elif _state == "MISSING":
+        # ⚠⚠⚠ **父目录不存在 ⇒ 目标必然不存在** ⇒ **可判定为断链**
+        #   ⇒ ⇒ 不许当成「不可判」（§5.60：「测不出来」≠「测不动」≠「不在」）。
+        for _m in out["models"]:
+            if _m["name"] in _names_in:
+                _m["resolves"] = False
+                _m["resolve_state"] = "MISSING"
+    else:
+        # ⇒ 列不出来（超时 / 别的错）⇒ **不可判**（不是「不在」）
+        for _m in out["models"]:
+            if _m["name"] in _names_in:
+                _m["resolves"] = None
+                _m["resolve_state"] = _state
+
+# ④ 每个卷现在通不通（**带硬超时** ⇒ 超时 = 读不动）
+for _volume, _members in _volumes.items():
+    if _volume == "host":
+        out["volumes"][_volume] = {"models": len(_members), "readable": "READ",
+                                   "members": sorted(_members)}
+        continue
+    _state, _why = list_dir(_volume, TIMEOUT)
+    out["volumes"][_volume] = {"models": len(_members), "readable": _state,
+                               "members": sorted(_members)}
+
+# ⑤ **仓库那份农场**（`models-active/`）——「下一次物化会把什么带上去」
+out["repo_farm"] = {"path": FARM, "state": "UNDECIDED", "links": 0,
+                    "broken": [], "unresolved": []}
+if FARM:
+    _fstate, _fnames = list_dir(FARM, TIMEOUT)
+    out["repo_farm"]["state"] = _fstate
+    if _fstate == "READ":
+        _broken = []
+        _unresolved = []
+        _total = 0
+        for _sub in _fnames or []:
+            if _sub.startswith("."):
+                continue
+            _subpath = os.path.join(FARM, _sub)
+            _sstate, _snames = list_dir(_subpath, TIMEOUT)
+            if _sstate != "READ":
+                continue
+            for _leaf in _snames or []:
+                if _leaf.startswith("."):
+                    continue
+                _leafpath = os.path.join(_subpath, _leaf)
+                try:
+                    os.readlink(_leafpath)
+                except OSError:
+                    continue
+                _total += 1
+                # ⚠⚠⚠ **解链**（§5.78 实测）：农场里有 **两跳**的链
+                #   （`reasoning/current -> reasoning/mythos-fast -> /Volumes/Model/...`）
+                #   ⇒ ⇒ 只解一跳 ⇒ **断链被漏判成好链**（实测 19 vs 真值 20）。
+                _abs = resolve_chain(_leafpath, FARM)
+                _pstate, _plist = list_dir(os.path.dirname(_abs), TIMEOUT)
+                if _pstate == "READ":
+                    if os.path.basename(_abs) not in set(_plist or []):
+                        _broken.append("%s/%s" % (_sub, _leaf))
+                elif _pstate == "MISSING":
+                    # ⚠⚠⚠ **父目录不存在 ⇒ 目标必然不存在** ⇒ **可判定为断链**
+                    _broken.append("%s/%s" % (_sub, _leaf))
+                else:
+                    # ⇒ 读不动（超时 / 别的错）⇒ **不可判**（不算断链，也不算好）
+                    _unresolved.append("%s/%s" % (_sub, _leaf))
+        out["repo_farm"]["links"] = _total
+        out["repo_farm"]["broken"] = sorted(_broken)
+        out["repo_farm"]["unresolved"] = sorted(_unresolved)
+
+print(json.dumps(out, ensure_ascii=False))
+'''
+
+
+def bounded_listdir(path, timeout=8):
+    """列一个目录，**带硬超时**（子进程 ⇒ 超时会被杀掉）。
+
+    ⚠⚠⚠ **为什么必须是子进程**：卡死的卷上 `stat`/`df` **正常**，
+    但 **`ls` 最顶层就挂**（§5.43 实测：8s 硬超时被杀）
+    ⇒ ⇒ **在同一个进程里 `os.listdir` 会把整个探针挂住** ⇒ ⇒ 必须隔在子进程里。
+
+    ⚠⚠⚠ **四种状态不许混**（§5.60：「测不出来」≠「测不动」≠「不在」）：
+      · `READ`       —— 列得出来
+      · `MISSING`    —— **目录不存在** ⇒ **可判定为「不在」**
+      · `UNREADABLE` —— **超时** ⇒ **那个卷挂着**（§5.43 的形态）
+      · `UNDECIDED`  —— **读不到但不知道为什么**（权限 / 解析失败 / 别的错）
+    ⚠⚠ **口径必须与远端脚本的 `list_dir` 一致** —— 两处各写一份 ⇒ 必然漂移
+      ⇒ ⇒ `TestStorageDependencyLayer` 里有一条**行为等价**测试盯着这件事。
+
+    :returns: ``('READ', names)`` / ``('MISSING', why)`` / ``('UNREADABLE', None)``
+              / ``('UNDECIDED', why)``
+    """
+    child = ("import os,sys,json\n"
+             "try:\n"
+             "    names=[]\n"
+             "    with os.scandir(sys.argv[1]) as it:\n"
+             "        for e in it:\n"
+             "            names.append(e.name)\n"
+             "            if len(names)>=500: break\n"
+             "    print(json.dumps({'ok': True, 'names': names}))\n"
+             "except Exception as exc:\n"
+             "    print(json.dumps({'ok': False, 'err': type(exc).__name__}))\n")
+    try:
+        proc = subprocess.run([pick_local_python(), '-c', child, path],
+                              capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return 'UNREADABLE', None
+    except Exception as exc:
+        return 'UNDECIDED', type(exc).__name__
+    try:
+        payload = json.loads((proc.stdout or '').strip().splitlines()[-1])
+    except Exception:
+        return 'UNDECIDED', 'parse'
+    if isinstance(payload, dict) and payload.get('ok'):
+        return 'READ', payload.get('names') or []
+    err = payload.get('err') if isinstance(payload, dict) else None
+    if err in ('FileNotFoundError', 'NotADirectoryError'):
+        # ⚠⚠⚠ **「目标必然不存在」** ⇒ **可判定为「不在」**
+        return 'MISSING', err
+    return 'UNDECIDED', err or 'unknown'
+
+
+def candidate_volume_roots(timeout=8):
+    """实测**已挂载的用户可见卷**（只读）—— `/Volumes` 下的那些。
+
+    ⚠ **只列 `/Volumes` 本身**（它在系统盘上 ⇒ 列它不会挂）
+    ⇒ ⇒ **挂死的卷不会让这一行失败** —— 它的「读不动」要由脚本里
+    **带硬超时的列举**去报（§5.43 的形态）。
+    ⚠ **列不出来 ⇒ 返回空列表**（⇒ 全部归 `host`）⇒ **不是「没有卷」**。
+    """
+    state, names = bounded_listdir('/Volumes', timeout)
+    if state != 'READ':
+        return []
+    roots = []
+    for name in names or []:
+        if name.startswith('.'):
+            continue
+        p = os.path.join('/Volumes', name)
+        try:
+            if os.path.isdir(p):
+                roots.append(p)
+        except OSError:
+            continue
+    return sorted(roots)
+
+
+def summarize_storage_dependency(data, route=None):
+    """权重存储依赖 → **单点故障判据**（§5.78，**纯函数** —— 便于单测钉住）。
+
+    ⚠⚠⚠ **这一层回答的是「事故链里那一环」**：
+      **卷挂 ⇒ 权重读不到 ⇒ 后端探测失败 ⇒ 后端判死 ⇒ 只有一条落点的模型 100% 不可用**
+      ⇒ ⇒ 前面三环在 §5.77 查清了，**这一环从来没人核过**。
+
+    ⚠ **四条口径不许混**（§5.60：「测不出来」≠「测不动」≠「不在」）：
+      · `READ` —— **列得出来** ⇒ 那个卷现在读得动
+      · `UNREADABLE` —— **列不动（超时）** ⇒ **那个卷现在挂了**（§5.43 的形态）
+      · `MISSING` —— **那个东西根本不存在** ⇒ **可判定的事实**（不是「不可判」）
+      · `UNDECIDED` —— **读不到/解析不了** ⇒ **不可判**（不是「挂了」）
+
+    :param data: 远端脚本的输出
+    :param route: 路由表（用来数「这个模型有几个落点」⇒ **单点故障**）
+    :returns: ``{'state', 'detail', 'verdict', 'volumes', 'external_volumes',
+      'models_on_external_volume', 'single_point_failures', 'unreadable_volumes',
+      'missing_volumes', 'unresolved_models', 'repo_farm_broken'}``
+    """
+    if not isinstance(data, dict) or data.get('state') != 'READ':
+        return {'state': (data or {}).get('state', 'UNKNOWN'),
+                'detail': (data or {}).get('detail', '读不到'),
+                'verdict': 'UNDECIDED', 'volumes': {},
+                'external_volumes': [], 'models_on_external_volume': [],
+                'single_point_failures': [], 'unreadable_volumes': [],
+                'missing_volumes': [], 'unresolved_models': [],
+                'repo_farm_broken': [], 'repo_farm_unresolved': [],
+                'models': []}
+    volumes = data.get('volumes') or {}
+    models = data.get('models') or []
+    external = sorted(v for v in volumes if v and v != 'host')
+    unreadable = sorted(v for v in external
+                         if (volumes.get(v) or {}).get('readable') == 'UNREADABLE')
+    # ⚠⚠⚠ **「卷不见了」与「卷读不动」是两条口径**（§5.60）
+    #   ⇒ 但**两条都意味着「在那个卷上的权重读不到」** ⇒ ⇒ 都判红。
+    missing = sorted(v for v in external
+                     if (volumes.get(v) or {}).get('readable') == 'MISSING')
+    on_external = sorted(m.get('name') for m in models
+                          if m.get('volume') and m.get('volume') != 'host'
+                          and m.get('name'))
+    # ⚠ **单点故障**：**只有一个落点**的模型，其权重又在**外置卷**上
+    #   ⇒ ⇒ **那个卷一挂，这个模型 100% 不可用** ⇒ ⇒ 整个本地对话能力塌掉。
+    placement_count = {}
+    for p in ((route or {}).get('placements_detail') or []):
+        mid = p.get('model_id')
+        if mid:
+            placement_count[mid] = placement_count.get(mid, 0) + 1
+    by_name = {m.get('name'): m for m in models if m.get('name')}
+    single = []
+    # ⚠⚠⚠ **「连不上名字」的那些必须单列** —— 这一格是**同名匹配**出来的
+    #   ⇒ ⇒ **App 的模型名与路由表的 `model_id` 不是同一个命名空间**
+    #   （实测 mini：App 里叫 `mythos` / `coding`，路由表里叫 `mythos-fast` / `coding-next`）
+    #   ⇒ ⇒ **同名才算得出单点** ⇒ ⇒ **算不上的那些，单点状况**不可判**
+    #   ⇒ ⇒ **不许把它们悄悄算成「不是单点」**（那会把上界说成实测值）。
+    unmatched = []
+    for name in on_external:
+        m = by_name.get(name) or {}
+        count = placement_count.get(name)
+        if count is None:
+            unmatched.append(name)
+        elif count == 1:
+            single.append({'model': name, 'volume': m.get('volume'),
+                           'placements': count})
+    out = dict(data)
+    out['volumes'] = volumes
+    out['external_volumes'] = external
+    out['models_on_external_volume'] = on_external
+    out['unreadable_volumes'] = unreadable
+    out['missing_volumes'] = missing
+    out['single_point_failures'] = sorted(single, key=lambda x: x['model'])
+    out['unmatched_external_models'] = sorted(unmatched)
+    # ⚠⚠⚠ **投影 vs 实物**（§5.78）：软链**指的地方现在到底有没有那个模型**
+    #   ⇒ ⇒ 这是「仓库里的软链农场」与「盘上的实物」之间的那条缝
+    #   ⇒ ⇒ **断链 = 投影过期** ⇒ ⇒ **下一次 `app sync --apply` 会把它物化进
+    #   App 的清单** ⇒ ⇒ **App 的模型清单会少掉这些模型**（§5.78 实测）。
+    unresolved = sorted(m.get('name') for m in models
+                        if m.get('resolves') is False and m.get('name'))
+    out['unresolved_models'] = unresolved
+    # ⚠⚠⚠ **仓库那份农场**（`models-active/`）—— 「下一次物化会把什么带进 App 的清单」
+    farm = data.get('repo_farm') or {}
+    farm_broken = sorted(farm.get('broken') or [])
+    # ⚠ **「不可判」必须单列**（§5.60）—— **不能混进断链数**，
+    #   也不能混进好链数 ⇒ ⇒ 报告里两个数分开报。
+    farm_unresolved = sorted(farm.get('unresolved') or [])
+    farm_links = farm.get('links')
+    out['repo_farm'] = farm
+    out['repo_farm_broken'] = farm_broken
+    out['repo_farm_unresolved'] = farm_unresolved
+    out['repo_farm_links'] = farm_links
+    out['verdict'] = 'OK'
+    bits = []
+    # ⚠⚠⚠ **模型根不存在** ⇒ **可判定的事实** ⇒ 判红（不是「不可判」）
+    if data.get('model_root_state') == 'MISSING':
+        out['verdict'] = 'DEGRADED'
+        bits.append('⚠⚠⚠ **模型根 %s 不存在** ⇒ ⇒ **权重不在那儿**'
+                    ' ⇒ ⇒ **App 一个模型都加载不了**' % (data.get('model_root') or '—'))
+    if farm_broken:
+        out['verdict'] = 'DEGRADED'
+        bits.append('⚠⚠⚠ **仓库那份软链农场有 %s 条断链**（共 %s 条软链：%s）'
+                    ' ⇒ ⇒ **下一次 `app sync --apply` 会把它们物化进 App 的清单**'
+                    ' ⇒ ⇒ **App 的模型清单会塌掉**'
+                    % (len(farm_broken),
+                       farm_links if farm_links is not None else '?',
+                       '、'.join(farm_broken[:5])))
+    if farm_unresolved:
+        # ⚠ **不可判 ⇒ 只报、不判红**（「缺口不判红」，§5.63）
+        bits.append('⚠ **农场另有 %s 条不可判**（目标所在目录读不动 ⇒ '
+                    '**既不能算断链，也不能算好**）' % len(farm_unresolved))
+    if unresolved:
+        out['verdict'] = 'DEGRADED'
+        bits.append('⚠⚠⚠ **%d 个模型的软链已经断了**（%s）⇒ ⇒ **投影过期**'
+                    ' ⇒ ⇒ **下一次物化会把它们带进 App 的清单**'
+                    % (len(unresolved), '、'.join(unresolved[:6])))
+    if unreadable:
+        out['verdict'] = 'DEGRADED'
+        bits.append('⚠⚠⚠ **%d 个卷现在读不动**（%s）⇒ ⇒ **在那个卷上的权重全都读不到**'
+                    % (len(unreadable), '、'.join(unreadable)))
+    if missing:
+        out['verdict'] = 'DEGRADED'
+        bits.append('⚠⚠⚠ **%d 个卷现在不见了**（%s）⇒ ⇒ **在那个卷上的权重全都读不到**'
+                    % (len(missing), '、'.join(missing)))
+    if external:
+        bits.append('⚠ **%d/%d 个模型的权重在外置卷上**（%s）'
+                    % (len(on_external), len(models),
+                       '、'.join(on_external[:6])))
+    if out['single_point_failures']:
+        bits.append('⚠⚠⚠ **%d 个「只有一条落点」的模型**的权重在外置卷上：%s '
+                    '⇒ ⇒ **那个卷一挂 ⇒ 这些模型 100%% 不可用**'
+                    % (len(out['single_point_failures']),
+                       '、'.join(s['model'] for s in out['single_point_failures'][:6])))
+    if out.get('unmatched_external_models'):
+        # ⚠ **缺口不判红，但必须报**（§5.63）—— 「连不上名字」不是「不是单点」
+        bits.append('⚠ **另有 %d 个外置卷上的模型**（%s）**在路由表里没有同名项**'
+                    ' ⇒ ⇒ **它们有没有冗余**不可判**（这一格是同名匹配出来的下界）'
+                    % (len(out['unmatched_external_models']),
+                       '、'.join(out['unmatched_external_models'][:6])))
+    out['detail'] = '；'.join(bits) if bits else '权重都在系统盘上'
+    return out
+
+
+def _volume_roots_on(ssh_alias=None, timeout=60):
+    """在**指定机器**上实测已挂载的用户可见卷（只读）。
+
+    ⚠ **归位（§5.15 第十六例）**：挂载点是**那台机器**的事实
+    ⇒ ⇒ 本机测到的是本机的卷，对机的卷必须在对机上测。
+    ⚠ **测不到 ⇒ 空列表**（⇒ 全部归 `host`）⇒ **不是「没有卷」**。
+    """
+    if not ssh_alias:
+        return candidate_volume_roots()
+    script = ("import os,sys,json\n"
+              "roots=[]\n"
+              "try:\n"
+              "    for name in sorted(os.listdir('/Volumes')):\n"
+              "        if name.startswith('.'):\n"
+              "            continue\n"
+              "        p=os.path.join('/Volumes',name)\n"
+              "        try:\n"
+              "            if os.path.isdir(p):\n"
+              "                roots.append(p)\n"
+              "        except OSError:\n"
+              "            continue\n"
+              "except Exception:\n"
+              "    pass\n"
+              "print(json.dumps(roots))\n")
+    cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
+           ssh_alias, pick_remote_python(ssh_alias), '-']
+    try:
+        proc = subprocess.run(cmd, input=script, capture_output=True,
+                              text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    out = (proc.stdout or '').strip()
+    if proc.returncode != 0 or not out:
+        return []
+    try:
+        roots = json.loads(out.splitlines()[-1])
+    except ValueError:
+        return []
+    return [str(r) for r in roots] if isinstance(roots, list) else []
+
+
+# ⚠⚠⚠ **仓库那份软链农场**（`models-active/`）在 omlcx 仓里 ——
+#   它是 git 跟踪的软链（mode 120000）⇒ ⇒ **部署时会被逐字节原样带走**
+#   ⇒ ⇒ 所以它就是「**下一次部署会把什么带上去**」的答案。
+MODEL_FARM_CANDIDATES = (
+    '~/Workspace/projects/omlxc/models-active',
+    '~/Workspace/projects/omlxc-deploy/models-active',
+    '~/.local/share/omlxc-deploy/models-active',
+)
+
+
+def _model_farm_on(ssh_alias=None, timeout=60):
+    """在**指定机器**上找出软链农场的路径（只读；找不到 ⇒ 空串）。
+
+    ⚠ **归位（§5.15 第十六例）**：农场是**那台机器**上的实物
+    ⇒ ⇒ 本机测到的是本机的农场，对机的农场必须在对机上测。
+    """
+    if not ssh_alias:
+        for cand in MODEL_FARM_CANDIDATES:
+            p = os.path.expanduser(cand)
+            if os.path.isdir(p):
+                return p
+        return ''
+    # ⚠⚠⚠ **候选路径填进脚本体** —— 不能当参数传：远端 **zsh 会把 JSON 的引号吃掉**
+    #   ⇒ ⇒ `json.loads` 收到的是坏串（§5.43 同一个坑，本波已经踩了两次）。
+    script = ("import os,sys,json\n"
+              "cands=json.loads(__CANDS__)\n"
+              "found=''\n"
+              "for c in cands:\n"
+              "    p=os.path.expanduser(c)\n"
+              "    if os.path.isdir(p):\n"
+              "        found=p\n"
+              "        break\n"
+              "print(json.dumps(found))\n").replace(
+                  '__CANDS__', json.dumps(json.dumps(list(MODEL_FARM_CANDIDATES))))
+    cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
+           ssh_alias, pick_remote_python(ssh_alias), '-']
+    try:
+        proc = subprocess.run(cmd, input=script, capture_output=True,
+                              text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return ''
+    out = (proc.stdout or '').strip()
+    if proc.returncode != 0 or not out:
+        return ''
+    try:
+        return str(json.loads(out.splitlines()[-1]) or '')
+    except ValueError:
+        return ''
+
+
+def _build_storage_script(ssh_alias=None):
+    """把**宿主实测到的事实**填进远端脚本，返回**填好的脚本**。
+
+    ⚠⚠⚠ **为什么把「填」与「跑」拆开**（§5.78 补测）：
+      `probe_storage()` 一口气做完 ⇒ ⇒ **接线（填哪个卷根、填哪个农场）
+      没有任何测试咬得住** ⇒ ⇒ 变异打不中 ⇒ ⇒ 「合同测试全过」是**假的**。
+      ⇒ ⇒ 这里单独暴露一个**纯函数**（只填不跑）⇒ ⇒ 可以直接断言。
+
+    ⚠ **归位（§5.15 第十六例）**：卷根与农场都是**那台机器**的事实
+      ⇒ ⇒ 本机测到的是本机的，对机的必须在对机上测。
+
+    :returns: 填好 `__ROOTS__` / `__FARM__` 的脚本文本
+    """
+    script = STORAGE_SCRIPT
+    # ⚠ **卷根必须在「跑 omlxcd 的那台」上实测** —— 挂载点是**那台机器**的事实
+    #   ⇒ ⇒ 本机测到的是**本机的卷**，不是对机的卷（§5.15 第十六例）。
+    roots = _volume_roots_on(ssh_alias)
+    # ⚠ 填进去的是 **Python 字面量**（`["/Volumes/Model", ...]`）
+    #   ⇒ 不是 JSON 字符串 ⇒ 脚本里直接当列表用，不 `json.loads`。
+    script = script.replace('__ROOTS__', json.dumps(list(roots)))
+    # ⚠ **农场路径填进脚本体**（不能当参数传 —— 路径里有空格会被远端 shell 拆开）
+    farm = _model_farm_on(ssh_alias)
+    script = script.replace('__FARM__', json.dumps(farm))
+    return script
+
+
+def _storage_cmd(ssh_alias=None, settings_rel=OMLX_APP_SETTINGS_REL):
+    """构造第 11 层的执行命令（**纯函数** —— 接线必须可测）。
+
+    ⚠⚠⚠ **argv[3] 那个解释器不许省** —— 它是**子进程用的那个**：
+    ⚠ **不许取当前解释器**（既有可移植性合同）⇒ ⇒ 必须由宿主指定
+    ⇒ ⇒ ⚠ **省掉它 ⇒ 脚本退回 `python3`** ⇒ ⇒ **在 3.9 的机器上就是那个静默降级**
+    ⇒ ⇒ **所以「传没传」必须被测试盯住**（⚠ 变异 N05 就是这么漏的：
+    **在测试机上两者等价 ⇒ 等价变异 ⇒ 无效变异** ⇒ ⇒ 必须换一个**不依赖本机**的判据）。
+
+    :returns: 命令参数列表
+    """
+    if ssh_alias:
+        interp = pick_remote_python(ssh_alias)
+        return ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
+                ssh_alias, interp, '-', settings_rel, '8', interp]
+    interp = pick_local_python()
+    return [interp, '-', settings_rel, '8', interp]
+
+
+def probe_storage(ssh_alias=None, settings_rel=OMLX_APP_SETTINGS_REL,
+                  timeout=120):
+    """读 **App 的权重落在哪个卷上**（§5.78）—— 只读。
+
+    ⚠ **归位（§5.72）**：权重在**跑 omlxcd 的那台**（MBP）⇒
+      对机路由表 ⇒ 经对机 SSH 跑；本机路由表 ⇒ 本机跑。
+    ⚠ **读不到 ⇒ 不可判**（不是「没有外置卷」）。
+    """
+    script = _build_storage_script(ssh_alias)
+    cmd = _storage_cmd(ssh_alias, settings_rel)
+    try:
+        proc = subprocess.run(cmd, input=script, capture_output=True,
+                              text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {'state': 'READ_ERROR', 'detail': '跑不动：%s' % type(exc).__name__,
+                'verdict': 'UNDECIDED'}
+    out = (proc.stdout or '').strip()
+    if proc.returncode != 0 or not out:
+        return {'state': 'READ_ERROR',
+                'detail': (proc.stderr or '').strip()[:200] or '无输出',
+                'verdict': 'UNDECIDED'}
+    try:
+        data = json.loads(out.splitlines()[-1])
+    except ValueError:
+        return {'state': 'READ_ERROR', 'detail': '解析失败', 'verdict': 'UNDECIDED'}
+    return data
+
+
 def probe_endpoints(urls, ssh_alias=None, timeout=120):
     """在**指定宿主**上读这些端点的 `/v1/models` —— **只发 GET**。
 
@@ -3872,6 +4566,23 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
             'detail': version_compat.get('detail'),
         })
 
+    # ── 权重存储依赖层（§5.78）────────────────────────────────────
+    # ⚠⚠⚠ **这一层回答的是事故链里那一环**：**卷挂 ⇒ 权重读不到 ⇒ 后端判死
+    #   ⇒ 只有一条落点的模型 100% 不可用**（§5.77 实测：App 的 12 个模型
+    #   的权重软链**全部指向 `/Volumes/Model/LMStudio/**`** ⇒ 整个本地对话能力
+    #   挂在一个外置盘上 ⇒ 而**没有任何一层在核这件事**）。
+    # ⚠ **只报、不拦**（§4.9）：这是运行时状态，不是配置漂移。
+    # ⚠ **归位（§5.72）**：权重在**跑 omlxcd 的那台** ⇒
+    #   **路由表是对机读的 ⇒ 就对机测**；本机读的 ⇒ 本机测。
+    if route_via_peer and peer:
+        storage_raw = probe_storage(peer)
+    elif route.get('state') == 'READ':
+        storage_raw = probe_storage(None)
+    else:
+        storage_raw = {'state': 'UNDECIDED',
+                       'detail': '没读到路由表 ⇒ 权重存储依赖**不可判**'}
+    storage = summarize_storage_dependency(storage_raw, route)
+
     # 后端探活健康（§5.45）—— **谁被判死了、因为什么**
     # ⚠ **只报、不拦**：这是**运行时**状态，不是配置漂移（同第 6 层的归属，§4.9）。
     diagnostics = (read_backend_diagnostics(peer) if peer
@@ -3978,6 +4689,20 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
             'diag_state': diagnostics.get('state'),
             'diag_killed_backends': diagnostics.get('killed_backends'),
             'diag_degraded_models': diagnostics.get('degraded_models'),
+            # ⚠⚠⚠ **§5.78：权重存储依赖**
+            'storage_state': storage.get('state'),
+            'storage_verdict': storage.get('verdict'),
+            'storage_external_volumes': storage.get('external_volumes'),
+            'storage_models_on_external': len(storage.get(
+                'models_on_external_volume') or []),
+            'storage_unreadable_volumes': storage.get('unreadable_volumes'),
+            'storage_missing_volumes': storage.get('missing_volumes'),
+            'storage_single_point_failures': storage.get(
+                'single_point_failures'),
+            'storage_farm_broken': len(storage.get('repo_farm_broken') or []),
+            'storage_farm_unresolved': len(storage.get(
+                'repo_farm_unresolved') or []),
+            'storage_farm_links': storage.get('repo_farm_links'),
             # ⚠⚠⚠ **§5.77：失败 → 后端归因**（爆炸半径 + 声明 vs 执行对账）
             'failure_backend_verdict': failure_backends.get('verdict'),
             'failure_backends': len(failure_backends.get(
@@ -4076,6 +4801,8 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
         'model_availability': model_availability,
         'version_compat': version_compat,
         'backend_diagnostics': diagnostics,
+        # ⚠⚠⚠ **§5.78：权重存储依赖**（卷 + 可读性 + 单点故障）
+        'storage_dependency': storage,
         # ⚠⚠⚠ **§5.77：失败 → 后端归因**（爆炸半径 + 「声明 vs 执行」对账）
         'failure_backends': failure_backends,
         'anchor_index': {'state': anchors.get('state'),
@@ -4288,6 +5015,33 @@ def render(data):
     else:
         lines.append(f"  后端探活健康（§5.45）: ⚠ **{dg.get('state')}**"
                      f"（{dg.get('detail') or dg.get('error') or '读不到'}）—— **不可判**")
+    # ⚠⚠⚠ **§5.78：权重存储依赖层** —— 「权重在哪个卷上 · 那个卷现在通不通」
+    st = data.get('storage_dependency') or {}
+    if st.get('state') == 'READ':
+        lines.append(f"  权重存储依赖（§5.78）: 判定 **{st.get('verdict')}** —— "
+                     f"模型根 **{st.get('model_root') or '—'}**")
+        for vol in (st.get('external_volumes') or []):
+            rec = (st.get('volumes') or {}).get(vol) or {}
+            lines.append(
+                f"    ⚠ 卷 **{vol}**: **{rec.get('readable')}**"
+                f"（{rec.get('models')} 个模型的权重在上面）")
+        for sf in (st.get('single_point_failures') or [])[:6]:
+            lines.append(
+                f"    ⚠⚠⚠ **单点故障**: **{sf.get('model')}** 只有 **1** 条落点，"
+                f"权重在 **{sf.get('volume')}** ⇒ ⇒ **那个卷一挂 ⇒ 这个模型 100% 不可用**")
+        farm = st.get('repo_farm') or {}
+        if farm.get('state') == 'READ':
+            lines.append(
+                f"    ⚠⚠⚠ **仓库软链农场**（{farm.get('path') or '—'}）: "
+                f"**{len(st.get('repo_farm_broken') or [])} 条断链**"
+                f"（共 {farm.get('links')} 条软链）"
+                f" · 另有 **{len(st.get('repo_farm_unresolved') or [])} 条不可判**"
+                f" ⇒ ⇒ **下一次 `app sync --apply` 会把断链物化进 App 的清单**")
+        if not (st.get('external_volumes') or []):
+            lines.append("    · 权重都在系统盘上 ⇒ **不随外置卷走**")
+    else:
+        lines.append(f"  权重存储依赖（§5.78）: ⚠ **{st.get('state')}**"
+                     f"（{st.get('detail') or st.get('error') or '读不到'}）—— **不可判**")
     pa = data.get('port_attribution') or {}
     lines.append(f"  端口归属（§5.41 · {data['registry'].get('total_ports')} 条登记）: "
                  f"已归一 **{s.get('ports_attributed')}** · "

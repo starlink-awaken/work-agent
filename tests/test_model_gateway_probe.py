@@ -18,6 +18,7 @@ import io
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -4291,3 +4292,627 @@ class TestPlacementBackendMap(unittest.TestCase):
         self.assertEqual(rec.get('placements'), 2)
         self.assertEqual(rec.get('routable'), 1)
         self.assertEqual(rec.get('dead_placements'), 1)
+
+
+def _run_storage_script(root_dir, *, timeout='5', farm=None):
+    """在临时目录上真跑**远端脚本**（**hermetic**：不连网、不连真机）。
+
+    ⚠⚠⚠ **为什么这一段不能只有纯函数测试**（§5.44 同一个教训）：
+      `summarize_storage_dependency()` 是纯函数 ⇒ 好测；
+      但「**从 `settings.json` 取模型根**」「**把软链解析成物理路径**」
+      「**按卷根归组**」「**带硬超时地探卷**」「**农场断链判定**」这五步
+      **都在远端脚本里** ⇒ ⇒ 不真跑它，变异打不中 ⇒ ⇒ 这里在临时目录上**真跑**。
+
+    ⚠⚠⚠ **`__ROOTS__` / `__FARM__` 必须都替换掉** —— 这两个占位符是
+      **宿主填进去的事实**（已挂载卷、农场路径）⇒ ⇒ **漏一个 ⇒ 脚本 `NameError`**
+      ⇒ ⇒ **测试自己先炸**（§5.77：「红的形态不对也得改」）。
+    """
+    vol = os.path.join(root_dir, 'FakeVol')
+    script = PROBE.STORAGE_SCRIPT.replace(
+        '__ROOTS__', json.dumps([vol]))
+    script = script.replace('__FARM__', json.dumps(farm or ''))
+    settings_path = os.path.join(root_dir, 'settings.json')
+    # ⚠⚠⚠ **argv[3] = 子进程用哪个解释器** —— 生产路径是
+    #   `pick_local_python()` / `pick_remote_python()`；这里传同一个，
+    #   **不许传 `sys.executable`**（既有可移植性合同，§5.78 踩过）。
+    proc = subprocess.run([PROBE.pick_local_python(), '-', settings_path, timeout,
+                           PROBE.pick_local_python()],
+                          input=script, capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 0, proc.stderr[:400]
+    lines = [ln for ln in (proc.stdout or '').splitlines() if ln.strip()]
+    assert lines, '远端脚本没有任何输出'
+    return json.loads(lines[-1])
+
+
+class TestStorageDependencyLayer(unittest.TestCase):
+    """**权重存储依赖层**（§5.78）—— 「权重在哪个卷上 · 那个卷现在通不通」。
+
+    ⚠⚠⚠ **为什么必须有这一层（§5.77 实测，MBP）**：
+      29 小时那次本地算力全灭的**触发条件之一是外置卷卡死**；
+      而实测发现 **oMLX App 的权重软链全部指向 `/Volumes/Model/LMStudio/**`**
+      ⇒ ⇒ **整个本地对话能力挂在一个外置盘上**
+      ⇒ ⇒ 而**没有任何一层在核这件事** ⇒ ⇒ 这一层就是补那个洞的。
+    """
+
+    def _tree(self):
+        """临时目录：一根**假的外置卷** + 一个模型根 + 软链 + 一个清单文件。"""
+        tmp = tempfile.mkdtemp(prefix='s578-')
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        vol = os.path.join(tmp, 'FakeVol')
+        app = os.path.join(tmp, 'app-models')
+        os.makedirs(vol)
+        os.makedirs(app)
+        target = os.path.join(vol, 'LMStudio', 'some', 'model')
+        os.makedirs(target)
+        os.symlink(target, os.path.join(app, 'mythos-fast'))
+        os.makedirs(os.path.join(app, 'host-model'))
+        with open(os.path.join(app, '.omlxc-managed.json'), 'w') as fh:
+            fh.write('{}')
+        settings = {'model': {'model_dir': app},
+                    'auth': {'api_key': 'SECRET-MUST-NEVER-APPEAR'}}
+        with open(os.path.join(tmp, 'settings.json'), 'w') as fh:
+            json.dump(settings, fh)
+        return tmp
+
+    # ── 远端脚本（hermetic：临时目录上真跑）────────────────────────
+
+    def test_model_on_a_volume_is_attributed_to_that_volume(self):
+        """⚠⚠ **软链目标所在的卷必须被认出来** —— 这一层存在的理由。"""
+        out = _run_storage_script(self._tree())
+        self.assertEqual(out.get('state'), 'READ')
+        by_name = {m.get('name'): m for m in (out.get('models') or [])}
+        self.assertIn('mythos-fast', by_name)
+        self.assertTrue(str(by_name['mythos-fast'].get('volume')).endswith('FakeVol'))
+
+    def test_host_model_is_not_external(self):
+        """⚠ **不在任何卷上的模型归 `host`** ⇒ 不随外置卷走。"""
+        out = _run_storage_script(self._tree())
+        by_name = {m.get('name'): m for m in (out.get('models') or [])}
+        self.assertEqual(by_name.get('host-model', {}).get('volume'), 'host')
+
+    def test_manifest_file_is_not_a_model(self):
+        """⚠⚠ **隐藏文件不是模型** —— `.omlxc-managed.json` 是**清单**。
+
+        ⇒ 把它算成模型 ⇒ **外置卷上的模型数报多一个** ⇒ **假数**。
+        """
+        out = _run_storage_script(self._tree())
+        names = [m.get('name') for m in (out.get('models') or [])]
+        self.assertNotIn('.omlxc-managed.json', names)
+
+    def test_script_never_prints_secrets(self):
+        """⚠⚠⚠ **密钥绝不许进输出** —— `settings.json` 里有 `auth.api_key`。"""
+        out = _run_storage_script(self._tree())
+        blob = json.dumps(out, ensure_ascii=False)
+        self.assertNotIn('SECRET', blob)
+        self.assertNotIn('api_key', blob)
+
+    def test_missing_settings_is_undecided_not_empty(self):
+        """⚠⚠ **读不到 ⇒ 不可判**（不是「没有外置卷」）。"""
+        tmp = tempfile.mkdtemp(prefix='s578-')
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        out = _run_storage_script(tmp)
+        self.assertEqual(out.get('state'), 'UNDECIDED')
+        self.assertIn('不可判', out.get('detail') or '')
+
+    def test_settings_without_model_dir_is_undecided(self):
+        """⚠ **没有 `model.model_dir` ⇒ 不可判** —— 不许当成「权重都在系统盘上」。"""
+        tmp = tempfile.mkdtemp(prefix='s578-')
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        with open(os.path.join(tmp, 'settings.json'), 'w') as fh:
+            json.dump({'model': {'other': 1}}, fh)
+        out = _run_storage_script(tmp)
+        self.assertEqual(out.get('state'), 'UNDECIDED')
+
+    def test_script_only_reads(self):
+        """⚠⚠⚠ **只读**：不许写、不许删、不许改权限、不许开 shell。
+
+        ⚠ **注意**：脚本**确实**会 `subprocess.run` —— 但那是**带硬超时的目录列举**
+        （§5.43：卡死的卷上 `ls` 会挂 ⇒ 必须隔在子进程里）
+        ⇒ ⇒ 断言落在「**子进程只许读**」上，不是「不许开子进程」。
+        """
+        script = PROBE.STORAGE_SCRIPT
+        for forbidden in ('os.remove', 'os.rename', 'os.makedirs', 'shutil',
+                          'os.chmod', 'os.utime', 'os.truncate', 'shell=True'):
+            self.assertNotIn(forbidden, script)
+        self.assertIn('os.readlink', script)
+        # ⚠ 子程序只许**读目录** —— 不许写、不许删
+        child = script.split('_CHILD = (', 1)[1].split(')', 1)[0]
+        for forbidden in ('os.remove', 'os.rename', 'os.makedirs', 'open('):
+            self.assertNotIn(forbidden, child)
+        self.assertIn('os.scandir', child)
+
+    def test_child_process_is_bounded_by_a_timeout(self):
+        """⚠⚠⚠ **子进程必须带硬超时** —— 不带的话，卡死的卷会把探针**整个挂住**。
+
+        ⚠ **这是这一层能不能存在的硬前提**（§5.43 同一个坑）。
+        """
+        script = PROBE.STORAGE_SCRIPT
+        self.assertIn('timeout=timeout', script)
+        self.assertIn('TimeoutExpired', script)
+
+    def test_child_interpreter_is_passed_in_not_sys_executable(self):
+        """⚠⚠⚠ **子进程不许用当前解释器** —— 既有可移植性合同。
+
+        ⚠⚠⚠ **本波真的踩过**：第一版 `STORAGE_SCRIPT` 与 `bounded_listdir`
+          都直接取当前解释器 ⇒ ⇒ 被 `tests/test_portability_contract.py`
+          的既有合同逮到（**「在 3.9 上跑探针 ⇒ 整层静默死掉」那条缝**）
+          ⇒ ⇒ 改成：**宿主把它挑出来的解释器当参数传进去**。
+          ⚠ **连注释里写那个字面量都会触发合同** ⇒ ⇒ 断言按「文件里没有那个字面量」写。
+        """
+        script = PROBE.STORAGE_SCRIPT
+        self.assertNotIn('sys.executable', script)
+        self.assertIn('PY = sys.argv[3]', script)
+        with open(PROBE.__file__, encoding='utf-8') as fh:
+            src = fh.read()
+        head, sep, tail = src.partition('def pick_local_python(')
+        self.assertTrue(sep)
+        rest = tail.partition('def pick_remote_python(')[2]
+        self.assertNotIn('sys.executable', rest)
+
+    def test_child_interpreter_argument_is_really_honoured(self):
+        """⚠⚠ **传进去的解释器必须真的被用** —— 否则「传了等于没传」。
+
+        ⇒ ⇒ 塞一个**不存在的解释器** ⇒ ⇒ 子进程跑不起来
+        ⇒ ⇒ 模型根必须列不出来（`model_root_state != 'READ'`）。
+        """
+        tmp = tempfile.mkdtemp(prefix='s578-')
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        vol = os.path.join(tmp, 'FakeVol')
+        app = os.path.join(tmp, 'app-models')
+        os.makedirs(vol)
+        os.makedirs(app)
+        with open(os.path.join(tmp, 'settings.json'), 'w') as fh:
+            json.dump({'model': {'model_dir': app}}, fh)
+        script = PROBE.STORAGE_SCRIPT.replace('__ROOTS__', json.dumps([vol]))
+        script = script.replace('__FARM__', json.dumps(''))
+        proc = subprocess.run([PROBE.pick_local_python(), '-',
+                               os.path.join(tmp, 'settings.json'), '5',
+                               '/nonexistent/python-does-not-exist'],
+                              input=script, capture_output=True, text=True,
+                              timeout=60)
+        lines = [ln for ln in (proc.stdout or '').splitlines() if ln.strip()]
+        out = json.loads(lines[-1])
+        self.assertNotEqual(out.get('model_root_state'), 'READ')
+
+    # ── 「挂死」这条路径必须被覆盖（它是这一层存在的理由）──────────────
+
+    def test_settings_path_must_expand_tilde_inside_the_script(self):
+        """⚠⚠⚠ **`~` 必须由脚本自己展开** —— 不许依赖 shell 的隐式行为。
+
+        ⚠⚠⚠ **本波真的踩到**：远端走 `ssh host python - <args>` ⇒ **远端 shell 会展开 `~`**；
+          而本地走 `[python, '-', <args>]` ⇒ **没有 shell ⇒ `~` 不展开**
+          ⇒ ⇒ **同一个脚本、两条路径、读的不是同一个文件**
+          ⇒ ⇒ **本机那条恒为「不可判」** —— ⚠ **那是尺子坏了，不是「那台机没模型」**
+          （§5.60：先问「是尺子坏了还是东西坏了」）。
+        """
+        script = PROBE.STORAGE_SCRIPT
+        self.assertIn('SETTINGS = os.path.expanduser(sys.argv[1])', script)
+
+    def test_tilde_settings_path_is_actually_expanded(self):
+        """⚠⚠⚠ **展开必须真的生效**（不是只写在那儿）。
+
+        ⇒ ⇒ 把 `settings.json` 放进一个**假 HOME** ⇒ ⇒ 用 `~/settings.json`
+          传进去 ⇒ ⇒ **必须读到**（不展开就读不到）。
+        """
+        tmp = tempfile.mkdtemp(prefix='s578-')
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        fake_home = os.path.join(tmp, 'home')
+        os.makedirs(fake_home)
+        vol = os.path.join(tmp, 'FakeVol')
+        app = os.path.join(fake_home, 'app-models')
+        os.makedirs(vol)
+        os.makedirs(app)
+        with open(os.path.join(fake_home, 'settings.json'), 'w') as fh:
+            json.dump({'model': {'model_dir': app}}, fh)
+        script = PROBE.STORAGE_SCRIPT.replace('__ROOTS__', json.dumps([vol]))
+        script = script.replace('__FARM__', json.dumps(''))
+        env = dict(os.environ)
+        env['HOME'] = fake_home
+        proc = subprocess.run([PROBE.pick_local_python(), '-', '~/settings.json',
+                               '5', PROBE.pick_local_python()],
+                              input=script, capture_output=True, text=True,
+                              timeout=60, env=env)
+        lines = [ln for ln in (proc.stdout or '').splitlines() if ln.strip()]
+        out = json.loads(lines[-1])
+        self.assertEqual(out.get('state'), 'READ')
+        self.assertEqual(out.get('model_root'), app)
+
+    def test_bounded_listdir_reports_unreadable_on_timeout(self):
+        """⚠⚠⚠ **超时 ⇒ `UNREADABLE`** —— 不是「不可判」。
+
+        ⚠ **「测不出来」与「测不动」是两件事**（§5.60）：
+          §5.43 实测卡死的卷上 `stat`/`df` 正常、但 `ls` 挂死
+          ⇒ ⇒ **列不动 = 那个卷读不动** ⇒ ⇒ 必须报 `UNREADABLE`。
+        """
+        tmp = tempfile.mkdtemp(prefix='s578-')
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        for i in range(50):
+            os.makedirs(os.path.join(tmp, 'd%d' % i))
+        state, _ = PROBE.bounded_listdir(tmp, timeout=0.001)
+        self.assertEqual(state, 'UNREADABLE')
+
+    def test_model_root_timeout_is_reported_not_swallowed(self):
+        """⚠⚠ **模型根本身列不出来** ⇒ **必须报出来**，不许当成「没有模型」。"""
+        tmp = tempfile.mkdtemp(prefix='s578-')
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        app = os.path.join(tmp, 'app-models')
+        os.makedirs(app)
+        with open(os.path.join(tmp, 'settings.json'), 'w') as fh:
+            json.dump({'model': {'model_dir': app}}, fh)
+        out = _run_storage_script(tmp, timeout='0.001')
+        self.assertEqual(out.get('model_root_state'), 'UNREADABLE')
+        self.assertIn('不可判', out.get('detail') or '')
+
+    # ── 汇总层（纯函数）──────────────────────────────────────────────
+
+    @staticmethod
+    def _data(volumes, models, state='READ'):
+        return {'state': state, 'model_root': '/x/app-models',
+                'volumes': volumes, 'models': models}
+
+    def test_unreadable_volume_is_flagged(self):
+        """⚠⚠⚠ **卷读不动必须判红** —— 那就是「权重读不到」。
+
+        ⚠ **判据是「能不能列出那个卷」**（§5.43：卡死的卷上 `stat`/`df` 正常，
+        但 `ls` 最顶层就挂）⇒ ⇒ **超时 = `UNREADABLE`**。
+        """
+        out = PROBE.summarize_storage_dependency(self._data(
+            {'/Volumes/Model': {'models': 10, 'readable': 'UNREADABLE'}},
+            [{'name': 'mythos-fast', 'volume': '/Volumes/Model'}]))
+        self.assertEqual(out.get('verdict'), 'DEGRADED')
+        self.assertEqual(out.get('unreadable_volumes'), ['/Volumes/Model'])
+
+    def test_undecided_volume_is_not_reported_as_unreadable(self):
+        """⚠⚠⚠ **测不出来 ≠ 测不动**（§5.60）—— 两条口径必须分开。"""
+        out = PROBE.summarize_storage_dependency(self._data(
+            {'/Volumes/Model': {'models': 10, 'readable': 'UNDECIDED'}},
+            [{'name': 'mythos-fast', 'volume': '/Volumes/Model'}]))
+        self.assertEqual(out.get('unreadable_volumes'), [])
+        self.assertNotEqual(out.get('verdict'), 'DEGRADED')
+
+    def test_single_point_failure_is_detected(self):
+        """⚠⚠⚠ **单点故障判据**（§5.78 的核心）：只有一个落点 + 权重在外置卷。
+
+        ⇒ ⇒ **那个卷一挂 ⇒ 这个模型 100% 不可用** ⇒ ⇒ 整个本地对话能力塌掉。
+        """
+        route = {'placements_detail': [
+            {'placement_id': 'mythos-fast-local', 'model_id': 'mythos-fast'}]}
+        out = PROBE.summarize_storage_dependency(self._data(
+            {'/Volumes/Model': {'models': 10, 'readable': 'READ'}},
+            [{'name': 'mythos-fast', 'volume': '/Volumes/Model'}]), route)
+        names = [s.get('model') for s in (out.get('single_point_failures') or [])]
+        self.assertEqual(names, ['mythos-fast'])
+
+    def test_multi_placement_model_is_not_a_single_point_failure(self):
+        """⚠ **有两条落点的模型不算单点故障** —— 那不是单点。"""
+        route = {'placements_detail': [
+            {'placement_id': 'a', 'model_id': 'mythos-fast'},
+            {'placement_id': 'b', 'model_id': 'mythos-fast'}]}
+        out = PROBE.summarize_storage_dependency(self._data(
+            {'/Volumes/Model': {'models': 10, 'readable': 'READ'}},
+            [{'name': 'mythos-fast', 'volume': '/Volumes/Model'}]), route)
+        self.assertEqual(out.get('single_point_failures'), [])
+
+    def test_host_model_is_not_a_single_point_failure(self):
+        """⚠ **权重在系统盘上的模型 ⇒ 不受外置卷影响** ⇒ 不算单点故障。"""
+        route = {'placements_detail': [
+            {'placement_id': 'a', 'model_id': 'host-model'}]}
+        out = PROBE.summarize_storage_dependency(self._data(
+            {'host': {'models': 1, 'readable': 'READ'}},
+            [{'name': 'host-model', 'volume': 'host'}]), route)
+        self.assertEqual(out.get('single_point_failures'), [])
+        self.assertEqual(out.get('external_volumes'), [])
+
+    def test_unreadable_state_is_never_a_verdict(self):
+        """⚠ **读不到 ⇒ 不可判** —— 不许报成「没问题」也不许报成「坏了」。"""
+        out = PROBE.summarize_storage_dependency({'state': 'UNDECIDED'})
+        self.assertEqual(out.get('verdict'), 'UNDECIDED')
+        self.assertEqual(out.get('external_volumes'), [])
+
+    # ── 「投影 vs 实物」这条口径（§5.78 补测）─────────────────────
+    # ⚠⚠⚠ **这两块能力一开始零覆盖** —— `resolves`（软链指的地方到底有没有那个模型）
+    #   与 `repo_farm`（仓库那份农场）**都没有任何测试咬住**
+    #   ⇒ ⇒ 变异打不中 ⇒ ⇒ 「合同测试全过」是**假的**（§5.77 同一个教训：
+    #   **测试自己先炸也是红，红的形态不对也得改**）。
+
+    def _tree_with_farm(self):
+        """临时目录：**假外置卷** + **模型根** + **仓库农场**。
+
+        ⚠⚠⚠ **形状照着 MBP 实测的真农场搭**（§5.78 实测）：
+          · **两跳链** `reasoning/current -> reasoning/mythos-fast -> 外置盘/...`
+          · **父目录在、名字不在**的断链
+          · **父目录根本不存在**的断链（⇒ `FileNotFoundError`）
+          · **目标父目录读不动**的链（⇒ 不可判）
+          · 好链
+        """
+        tmp = tempfile.mkdtemp(prefix='s578-')
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        vol = os.path.join(tmp, 'FakeVol')
+        app = os.path.join(tmp, 'app-models')
+        farm = os.path.join(tmp, 'farm')
+        os.makedirs(vol)
+        os.makedirs(app)
+        os.makedirs(farm)
+        lms = os.path.join(vol, 'LMStudio')
+        os.makedirs(os.path.join(lms, 'some'))
+        os.makedirs(os.path.join(lms, 'some', 'model'))
+        # ── 模型根 ────────────────────────────────────────────
+        os.symlink(os.path.join(lms, 'some', 'model'),
+                   os.path.join(app, 'mythos-fast'))
+        os.symlink(os.path.join(lms, 'some', 'ghost'),
+                   os.path.join(app, 'ghost-model'))
+        # ── 农场 ──────────────────────────────────────────────
+        for sub in ('reasoning', 'coding'):
+            os.makedirs(os.path.join(farm, sub))
+        os.symlink(os.path.join(lms, 'some', 'model'),
+                   os.path.join(farm, 'reasoning', 'mythos-fast'))
+        os.symlink('mythos-fast', os.path.join(farm, 'reasoning', 'current'))
+        os.symlink(os.path.join(lms, 'some', 'ghost'),
+                   os.path.join(farm, 'coding', 'missing-name'))
+        os.symlink(os.path.join(vol, 'NoSuchAuthor', 'model'),
+                   os.path.join(farm, 'coding', 'missing-parent'))
+        os.symlink(os.path.join(lms, 'some', 'model'),
+                   os.path.join(farm, 'coding', 'good'))
+        # ⚠ **目标父目录读不动** ⇒ 不可判 —— 用**软链环**（`ELOOP`），
+        #   `os.scandir` 会抛 `OSError`（不是 `FileNotFoundError`）⇒ ⇒ **确定性地**
+        #   落进「不可判」那一档（不用 chmod，也不会在 root 下失效）。
+        loop_a = os.path.join(farm, 'loop-a')
+        loop_b = os.path.join(farm, 'loop-b')
+        os.symlink(loop_b, loop_a)
+        os.symlink(loop_a, loop_b)
+        os.symlink(os.path.join(loop_a, 'model'),
+                   os.path.join(farm, 'coding', 'unreadable'))
+        settings = {'model': {'model_dir': app},
+                    'auth': {'api_key': 'SECRET-MUST-NEVER-APPEAR'}}
+        with open(os.path.join(tmp, 'settings.json'), 'w') as fh:
+            json.dump(settings, fh)
+        return tmp, farm
+
+    def test_resolves_is_true_when_the_target_is_really_there(self):
+        """⚠⚠ **软链指的地方真的有那个模型** ⇒ `resolves=True`。
+
+        ⇒ ⇒ 这是「投影 vs 实物」这条口径的**正面**一半。
+        """
+        tmp, _farm = self._tree_with_farm()
+        out = _run_storage_script(tmp)
+        by_name = {m.get('name'): m for m in (out.get('models') or [])}
+        self.assertIs(by_name.get('mythos-fast', {}).get('resolves'), True)
+
+    def test_resolves_is_false_when_the_name_is_not_there(self):
+        """⚠⚠ **父目录在、但那个名字不在** ⇒ `resolves=False` ⇒ **断链**。"""
+        tmp, _farm = self._tree_with_farm()
+        out = _run_storage_script(tmp)
+        by_name = {m.get('name'): m for m in (out.get('models') or [])}
+        self.assertIs(by_name.get('ghost-model', {}).get('resolves'), False)
+
+    def test_resolves_is_false_when_the_parent_dir_is_missing(self):
+        """⚠⚠⚠ **父目录根本不存在 ⇒ 目标必然不存在** ⇒ `resolves=False`。
+
+        ⚠⚠⚠ **这是 §5.78 实测踩出来的真 bug**：把「父目录不存在」当成「不可判」
+          ⇒ ⇒ 断链数被少报（实测 **11 vs 真值 20**）
+          ⇒ ⇒ 「测不出来」≠「测不动」≠「不在」（§5.60）。
+        """
+        tmp = tempfile.mkdtemp(prefix='s578-')
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        vol = os.path.join(tmp, 'FakeVol')
+        app = os.path.join(tmp, 'app-models')
+        os.makedirs(vol)
+        os.makedirs(app)
+        os.symlink(os.path.join(vol, 'NoSuchAuthor', 'model'),
+                   os.path.join(app, 'ghost-model'))
+        with open(os.path.join(tmp, 'settings.json'), 'w') as fh:
+            json.dump({'model': {'model_dir': app}}, fh)
+        out = _run_storage_script(tmp)
+        by_name = {m.get('name'): m for m in (out.get('models') or [])}
+        self.assertIs(by_name.get('ghost-model', {}).get('resolves'), False)
+
+    def test_farm_broken_links_are_counted_and_reported(self):
+        """⚠⚠⚠ **仓库那份农场的断链必须数出来** —— 它就是「下一次物化会带什么」。
+
+        ⇒ ⇒ **两种断链形态都要算**：
+          · 父目录在、名字不在（`coding/missing-name`）
+          · 父目录根本不存在（`coding/missing-parent`）
+        """
+        tmp, farm = self._tree_with_farm()
+        out = _run_storage_script(tmp, farm=farm)
+        rf = out.get('repo_farm') or {}
+        self.assertEqual(rf.get('state'), 'READ')
+        broken = rf.get('broken') or []
+        self.assertIn('coding/missing-name', broken)
+        self.assertIn('coding/missing-parent', broken)
+        self.assertNotIn('coding/good', broken)
+        self.assertEqual(rf.get('links'), 6)
+
+    def test_farm_two_hop_chain_is_resolved_to_its_final_target(self):
+        """⚠⚠⚠ **两跳的链必须按最终目标判** —— 否则「断链」被漏判成好链。
+
+        ⚠⚠⚠ **§5.78 实测**：农场里 `reasoning/current -> reasoning/mythos-fast
+          -> 外置盘/...`；只解一跳 ⇒ 断链数 **19**；解链 ⇒ **20**（真值）。
+        """
+        tmp, farm = self._tree_with_farm()
+        out = _run_storage_script(tmp, farm=farm)
+        rf = out.get('repo_farm') or {}
+        broken = rf.get('broken') or []
+        # ⚠ `reasoning/current` 的最终目标是**存在**的 ⇒ 不许算断链
+        self.assertNotIn('reasoning/current', broken)
+        self.assertNotIn('reasoning/mythos-fast', broken)
+
+    def test_farm_unreadable_target_is_unresolved_not_broken(self):
+        """⚠⚠⚠ **读不动 ⇒ 不可判** —— 既不算断链，也不算好链。
+
+        ⚠ **「不可判」必须单列**（§5.60）：混进断链数 = 假数；混进好链数 = 假绿。
+        """
+        tmp, farm = self._tree_with_farm()
+        out = _run_storage_script(tmp, farm=farm)
+        rf = out.get('repo_farm') or {}
+        broken = rf.get('broken') or []
+        unresolved = rf.get('unresolved') or []
+        self.assertNotIn('coding/unreadable', broken)
+        self.assertIn('coding/unreadable', unresolved)
+
+    def test_farm_state_is_undicided_when_no_farm_is_configured(self):
+        """⚠ **没有农场路径 ⇒ 不可判** —— 不是「农场是好的」。"""
+        tmp, _farm = self._tree_with_farm()
+        out = _run_storage_script(tmp, farm='')
+        rf = out.get('repo_farm') or {}
+        self.assertEqual(rf.get('state'), 'UNDECIDED')
+        self.assertEqual(rf.get('links'), 0)
+        self.assertEqual(rf.get('broken'), [])
+
+    def test_host_and_remote_listdir_agree_on_a_missing_dir(self):
+        """⚠⚠⚠ **两处列举口径不许漂** —— 宿主 `bounded_listdir` 与远端 `list_dir`。
+
+        ⚠⚠⚠ **两处各写一份实现** ⇒ ⇒ **必然漂** ⇒ ⇒ 必须有一条**行为等价**测试盯着。
+        """
+        tmp = tempfile.mkdtemp(prefix='s578-')
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        state, _ = PROBE.bounded_listdir(os.path.join(tmp, 'nope'), timeout=5)
+        self.assertEqual(state, 'MISSING')
+
+    # ── 汇总层：新增口径 ──────────────────────────────────────
+
+    def test_missing_volume_is_degraded(self):
+        """⚠⚠⚠ **卷不见了** ⇒ **权重读不到** ⇒ 判红。
+
+        ⚠⚠⚠ **「卷不见了」与「卷读不动」是两条口径**（§5.60）
+          ⇒ 但两条都意味着「在那个卷上的权重读不到」⇒ ⇒ 都判红。
+        """
+        out = PROBE.summarize_storage_dependency(self._data(
+            {'/Volumes/Model': {'models': 10, 'readable': 'MISSING'}},
+            [{'name': 'mythos-fast', 'volume': '/Volumes/Model'}]))
+        self.assertEqual(out.get('verdict'), 'DEGRADED')
+        self.assertEqual(out.get('missing_volumes'), ['/Volumes/Model'])
+        self.assertEqual(out.get('unreadable_volumes'), [])
+
+    def test_missing_model_root_is_degraded(self):
+        """⚠⚠⚠ **模型根不存在** ⇒ **权重不在那儿** ⇒ 判红（不是「不可判」）。"""
+        out = PROBE.summarize_storage_dependency(
+            {'state': 'READ', 'model_root': '/x/app-models',
+             'model_root_state': 'MISSING', 'volumes': {}, 'models': []})
+        self.assertEqual(out.get('verdict'), 'DEGRADED')
+
+    def test_farm_broken_makes_the_verdict_degraded(self):
+        """⚠⚠⚠ **农场有断链 ⇒ 判红** —— 下一次物化会把 App 的清单带塌。"""
+        out = PROBE.summarize_storage_dependency({
+            'state': 'READ', 'model_root': '/x/app-models',
+            'volumes': {}, 'models': [],
+            'repo_farm': {'state': 'READ', 'links': 30,
+                          'broken': ['coding/x', 'reasoning/y'],
+                          'unresolved': []}})
+        self.assertEqual(out.get('verdict'), 'DEGRADED')
+        self.assertEqual(out.get('repo_farm_broken'), ['coding/x', 'reasoning/y'])
+        self.assertIn('app sync', out.get('detail') or '')
+
+    def test_farm_unresolved_alone_does_not_turn_red(self):
+        """⚠⚠ **不可判 ⇒ 只报、不判红**（「缺口不判红」，§5.63）。
+
+        ⚠⚠⚠ **反过来也不许漏报** —— 断链数与不可判数**必须分开报**
+          （混在一起 ⇒ 「11 条断链」那种假数）。
+        """
+        out = PROBE.summarize_storage_dependency({
+            'state': 'READ', 'model_root': '/x/app-models',
+            'volumes': {}, 'models': [],
+            'repo_farm': {'state': 'READ', 'links': 30,
+                          'broken': [], 'unresolved': ['coding/z']}})
+        self.assertNotEqual(out.get('verdict'), 'DEGRADED')
+        self.assertEqual(out.get('repo_farm_unresolved'), ['coding/z'])
+        self.assertIn('不可判', out.get('detail') or '')
+
+    def test_unresolved_models_are_reported(self):
+        """⚠⚠ **App 自己的软链断了** ⇒ 必须列出来 ⇒ 投影过期。"""
+        out = PROBE.summarize_storage_dependency(self._data(
+            {'/Volumes/Model': {'models': 2, 'readable': 'READ'}},
+            [{'name': 'ghost', 'volume': '/Volumes/Model', 'resolves': False}]))
+        self.assertEqual(out.get('unresolved_models'), ['ghost'])
+        self.assertEqual(out.get('verdict'), 'DEGRADED')
+
+    def test_unmatched_external_models_are_reported_not_silently_dropped(self):
+        """⚠⚠⚠ **连不上名字的必须单列** —— 否则会把上界说成实测值。
+
+        ⚠⚠⚠ **实测（mini）**：App 里的模型叫 `mythos` / `coding`，
+          而路由表 `model_id` 叫 `mythos-fast` / `coding-next`
+          ⇒ ⇒ **两套命名空间** ⇒ ⇒ **同名才连得上**
+          ⇒ ⇒ **连不上的那些，单点状况**不可判**（不是「不是单点」）。
+        """
+        route = {'placements_detail': [
+            {'placement_id': 'a', 'model_id': 'mythos-fast'}]}
+        out = PROBE.summarize_storage_dependency(self._data(
+            {'/Volumes/Model': {'models': 2, 'readable': 'READ'}},
+            [{'name': 'mythos-fast', 'volume': '/Volumes/Model'},
+             {'name': 'mythos', 'volume': '/Volumes/Model'}]), route)
+        self.assertEqual([s.get('model') for s in
+                          (out.get('single_point_failures') or [])], ['mythos-fast'])
+        self.assertEqual(out.get('unmatched_external_models'), ['mythos'])
+        # ⚠ **缺口不判红**（§5.63）—— 但必须出现在报告文字里
+        self.assertNotEqual(out.get('verdict'), 'DEGRADED')
+        self.assertIn('不可判', out.get('detail') or '')
+
+    # ── 接线（§5.78 补测：这一段一开始零覆盖）─────────────────────
+    # ⚠⚠⚠ **「填事实」与「跑脚本」必须拆开** —— 不拆 ⇒ ⇒ **接线没有任何测试咬住**
+    #   ⇒ ⇒ 变异打不中 ⇒ ⇒ 「合同测试全过」是**假的**。
+
+    def test_storage_script_gets_the_measured_roots_and_farm(self):
+        """⚠⚠⚠ **卷根与农场必须被填进脚本** —— 那是**实测到的事实**。
+
+        ⚠⚠⚠ **不能靠「路径看起来像不像外置盘」的启发式** ⇒ ⇒ 必须把
+          宿主实测到的已挂载卷**按最长前缀**填进去。
+        """
+        orig_roots, orig_farm = PROBE._volume_roots_on, PROBE._model_farm_on
+        PROBE._volume_roots_on = lambda *a, **k: ['/Volumes/Fake']
+        PROBE._model_farm_on = lambda *a, **k: '/fake/farm'
+        self.addCleanup(setattr, PROBE, '_volume_roots_on', orig_roots)
+        self.addCleanup(setattr, PROBE, '_model_farm_on', orig_farm)
+        script = PROBE._build_storage_script(None)
+        self.assertIn('ROOTS = ["/Volumes/Fake"]', script)
+        self.assertIn('FARM = "/fake/farm"', script)
+        # ⚠ **占位符必须被全部替换掉** —— 漏一个 ⇒ 远端 `NameError`
+        self.assertNotIn('__ROOTS__', script)
+        self.assertNotIn('__FARM__', script)
+
+    def test_storage_script_facts_come_from_the_target_machine(self):
+        """⚠⚠⚠ **归位（§5.15 第十六例）** —— 卷根/农场必须问**那台机器**。
+
+        ⚠⚠⚠ **本机测到的是本机的卷** ⇒ ⇒ 对机的必须走对机的 SSH。
+        """
+        seen = {}
+
+        def fake_roots(alias=None, timeout=60):
+            seen['roots_alias'] = alias
+            return []
+
+        def fake_farm(alias=None, timeout=60):
+            seen['farm_alias'] = alias
+            return ''
+
+        orig_roots, orig_farm = PROBE._volume_roots_on, PROBE._model_farm_on
+        PROBE._volume_roots_on = fake_roots
+        PROBE._model_farm_on = fake_farm
+        self.addCleanup(setattr, PROBE, '_volume_roots_on', orig_roots)
+        self.addCleanup(setattr, PROBE, '_model_farm_on', orig_farm)
+        PROBE._build_storage_script('mbp')
+        self.assertEqual(seen.get('roots_alias'), 'mbp')
+        self.assertEqual(seen.get('farm_alias'), 'mbp')
+
+    def test_unreachable_peer_yields_no_roots_and_no_farm(self):
+        """⚠⚠ **测不到 ⇒ 空列表 / 空串** ⇒ **不是「那台机没有卷」**。
+
+        ⚠⚠⚠ **读不到 ≠ 没有**（§5.60）—— 这是这一层的地基。
+        """
+        self.assertEqual(PROBE._volume_roots_on('no-such-alias-xyz', timeout=20), [])
+        self.assertEqual(PROBE._model_farm_on('no-such-alias-xyz', timeout=20), '')
+
+    def test_storage_cmd_must_pass_the_child_interpreter(self):
+        """⚠⚠⚠ **argv[3] 那个解释器不许省** —— 省掉就是静默降级。
+
+        ⚠⚠⚠ **这个判据是被变异逼出来的**（变异 N05 **MISSED**）：
+        原来的写法把命令**内联**在 `probe_storage` 里 ⇒ ⇒ 没有任何测试能盯住
+        「传没传那个解释器」⇒ ⇒ 而**在测试机上省掉它并不改变行为**
+        （脚本退回 `python3`，本机 `python3` 也能跑）⇒ ⇒ **等价变异 ⇒ 无效变异**
+        ⇒ ⇒ **修法：把命令构造抽成纯函数，让「传没传」可以被直接断言**。
+        """
+        cmd = PROBE._storage_cmd(None, '~/.omlx/settings.json')
+        self.assertEqual(cmd[-1], PROBE.pick_local_python())
+        self.assertEqual(cmd[-3], '~/.omlx/settings.json')
+        self.assertEqual(cmd[-2], '8')
+        # ⚠⚠⚠ **不许出现「当前解释器」**（既有可移植性合同）
+        self.assertNotIn('sys.executable', ' '.join(cmd))
