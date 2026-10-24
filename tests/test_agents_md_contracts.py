@@ -41,6 +41,11 @@ HTTP_ENDPOINT_TOKENS = {
     '/api/v1/nodes/{id}/diagnostics': 'omlxcd 的节点诊断端点（HTTP 路径，§5.45 读**判死码**用它）',
     '/models/{id}/load': 'omlxcd 的「加载模型」端点（HTTP 路径）—— **明确不调用**：'
                          '探针只用 `GET`，调它会触发按需加载（§5.43）',
+    '/api/tags': 'ollama 的「已下载模型」清单端点（HTTP 路径，§5.73 读**原生上下文上限**用它：'
+                 '⚠ **`context_length` 放在 `details.context_length`**，顶层没有）',
+    '/api/ps': 'ollama 的「运行中模型」端点（HTTP 路径，§5.73 读**实到窗口**用它：'
+               '⚠ **只列已加载的** ⇒ 未加载时实到取**服务端日志里的 `default_num_ctx`**，'
+               '⚠ **那个默认值由「那台机器有多少 VRAM」决定**）',
 }
 
 # 契约表的列
