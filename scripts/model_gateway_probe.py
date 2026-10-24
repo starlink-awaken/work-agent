@@ -5931,27 +5931,12 @@ def render(data):
         lines.append(f"  部署漂移（§5.80）: ⚠ **{dd.get('state')}**"
                      f" —— {dd.get('detail') or ''}")
 
-    # ⚠⚠⚠⚠⚠ **§5.82 第 14 面：本机读数 vs 方案声明**
-    #   ⚠ **只比同一台机** ⇒ 别台的声明 ⇒ **不可判**（不判红）
-    dm = data.get('declared_vs_measured') or {}
-    if dm.get('verdict') == 'DRIFTED':
-        lines.append(f"  方案声明 vs 本机读数（§5.82）: 判定 **DRIFTED** —— "
-                     f"{dm.get('detail')}")
-        for c in dm.get('checks') or []:
-            if c.get('state') == 'MISMATCH':
-                lines.append(f"    ✗ **`{c.get('path')}`** 声明 **{c.get('declared')}**"
-                             f" / 实测 **{c.get('measured')}** ⇒ ⇒ "
-                             f"**方案里的「现在」已经腐了**")
-    elif dm.get('verdict') == 'CONSISTENT':
-        lines.append(f"  方案声明 vs 本机读数（§5.82）: 判定 **CONSISTENT** —— "
-                     f"{dm.get('detail')}")
-    elif dm:
-        lines.append(f"  方案声明 vs 本机读数（§5.82）: ⚠ **不可判** —— "
-                     f"{dm.get('detail') or ''}")
-    for c in dm.get('machine_relative') or []:
-        lines.append(f"    ⚠ **`{c.get('path')}` 在两台机上声明不同** ⇒ ⇒ "
-                     f"**两台机的配置不同**（⚠ **不是「同一份配置指向不同机器」** —— "
-                     f"§5.82 实测两份配置**本来就不一样**）⇒ ⇒ **跨机比率不可比**")
+    # ⚠⚠⚥⚠⚥⚠⚥ **§5.85：渲染也走【共享实现】** ——
+    #   ⚠⚠⚥⚠⚥ **实测：这一段原先是各探针各写一份** ⇒ ⇒ ⚠ **已经分叉了**
+    #   （⚠ **model 侧只显示 MISMATCH，goal 侧显示全部** ⇒ ⇒ **同一份事实两种长相**）
+    #   ⇒ ⇒ ✅ **所以连渲染也抽成一份**（推广规则第二百一十版的同族）
+    lines.extend(_dvm.render_declared_section(
+        data.get('declared_vs_measured'), '方案声明 vs 本机读数（§5.85）'))
 
     # ⚠⚠⚠ **§5.78：权重存储依赖层** —— 「权重在哪个卷上 · 那个卷现在通不通」
     st = data.get('storage_dependency') or {}

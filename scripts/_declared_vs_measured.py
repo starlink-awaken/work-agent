@@ -48,6 +48,9 @@ __all__ = [
     'PLAN_DOC_REL', 'plan_declaration_zone', 'parse_declared_claims',
     'collect_readings', 'summarize_declared_vs_measured',
     'declared_vs_measured', 'declared_metric_paths',
+    # ⚠⚠⚥⚠⚥⚠⚥ **§5.85**：认领归属图 + 统一渲染（一份字节）+ 声明去重
+    'declared_metric_claim_map', 'render_declared_section',
+    'default_plan_path', 'dedupe_declarations',
 ]
 
 # ⚠ **声明的写法**：〔机检 `route_table.models=28` `route_table.placements=33` @Mac-mini〕
@@ -74,6 +77,17 @@ DECLARATION_ZONES = (
 
 # ⚠ **方案文档在仓里的位置**（相对仓根）—— ⚠ **只读**
 PLAN_DOC_REL = os.path.join('docs', '2026-10-22-GLOBAL-ITERATION-PLAN.md')
+
+
+def default_plan_path():
+    """本仓方案文档的默认路径 ⇒ **一份字节**（§5.85）。
+
+    ⚠⚠⚥ **为什么要有它**：§5.85 要给 **8 个探针**都接上第 14 面
+    ⇒ ⇒ ⚠ **每个探针各写一遍「仓根 + 相对路径」⇒ ⇒ 8 份必然有一份写错**
+    ⇒ ⇒ ✅ **路径只有这一份**（⚠ **而且它随本文件移动**）。
+    """
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(repo_root, PLAN_DOC_REL)
 
 
 def plan_declaration_zone(text):
@@ -111,6 +125,56 @@ def parse_declared_claims(text):
                         'value': int(it.group('value')),
                         'machine': machine})
     return out
+
+
+def dedupe_declarations(decls):
+    """把「**同一份声明**」折叠成一条 ⇒ **(unique, duplicates, conflicts)**（§5.85）。
+
+    ⚠⚠⚥⚠⚥ **为什么必须去重**（§5.85 的实测 —— 一条自造的「计数不自洽」）：
+
+    ⚠ **§7 那张表里，一个指标可以出现在【不止一行】** ——
+    ⚠ **实测那一例**：⚠ **「修订率」那行要引用「署名产出数」那行的分母**
+    ⇒ ⇒ ⚠ **于是同一个指标被声明了两遍**（两台机各一遍 ⇒ 2 条重复）
+    ⇒ ⇒ ⚠⚠⚥ **实测后果**：⚠ **十个探针 own 计数之和 = 50**，
+    ⚠ **而归属图的路径总数 = 49** ⇒ ⇒ ⚠⚠⚥⚠⚥ **两个数对不上，
+    而【没有任何判据会发现】** —— 因为那 1 条重复**两遍都是 MATCH**
+    ⇒ ⇒ ⚠ **既不是假绿也不是假红，是「口径不自洽」**。
+
+    ⚠⚠⚥ **折叠的键是 `(path, machine, value)`** ——
+    ⚠ **同一路径写了两个【不同的值】不许折叠**
+    ⇒ ⇒ ⚠ **那是【方案自相矛盾】** ⇒ ⇒ ✅ **两条都留着**
+    ⇒ ⇒ ✅ **判定层会自己判红**（一条 MATCH 一条 MISMATCH）
+    ⇒ ⇒ ✅ **而这里额外把它们单列一个桶**（规则 214：判红必须看得见**原因**）。
+
+    ⚠ **重复本身不是缺陷** ⇒ ⇒ **不许因为「写了两遍」就判红**
+    ⇒ ⇒ 📌 **同一个指标在表格里出现两行，是这张表的正常写法**。
+
+    :param decls: ``parse_declared_claims()`` 的结果
+    :returns: ``(unique, duplicates, conflicts)``
+      · ``unique`` ⇒ **每份声明只出现一次**（保持首次出现的顺序）
+      · ``duplicates`` ⇒ **同一份声明被写了几遍**（``count > 1`` 的那些）
+      · ``conflicts`` ⇒ **同一 (path, machine) 声明了不同的值**
+    """
+    seen = {}
+    order = []
+    counts = {}
+    for d in decls or []:
+        key = (d.get('path'), d.get('machine'), d.get('value'))
+        if key in seen:
+            counts[key] = counts.get(key, 1) + 1
+            continue
+        seen[key] = d
+        order.append(key)
+        counts.setdefault(key, 1)
+    unique = [seen[k] for k in order]
+    duplicates = [{'path': k[0], 'machine': k[1], 'value': k[2],
+                   'count': counts[k]} for k in order if counts[k] > 1]
+    by_pm = {}
+    for k in order:
+        by_pm.setdefault((k[0], k[1]), set()).add(k[2])
+    conflicts = [{'path': pm[0], 'machine': pm[1], 'values': sorted(vals)}
+                 for pm, vals in sorted(by_pm.items()) if len(vals) > 1]
+    return unique, duplicates, conflicts
 
 
 def collect_readings(sources, whitelist):
@@ -164,12 +228,24 @@ def summarize_declared_vs_measured(decls, readings, node, whitelist):
     :param whitelist: **该探针自己的**白名单（``{路径: (段名, 键…)}``）
     """
     out = {'verdict': 'UNVERIFIABLE', 'checks': [], 'other_machine': [],
-           'machine_relative': [], 'not_mine': [], 'detail': ''}
+           'machine_relative': [], 'not_mine': [], 'detail': '',
+           'duplicate_declarations': [], 'self_conflict': [],
+           'self_conflict_not_mine': []}
     if not decls:
         out['detail'] = ('方案里没有【机检】声明 ⇒ 本机读数**不可判**'
                          '（不是「一致」—— 读不到 ≠ 一致，§5.60）')
         return out
     known = whitelist if isinstance(whitelist, dict) else {}
+    # ⚠⚠⚥⚠⚥ **§5.85：同一份声明只算一次**（`dedupe_declarations`）——
+    #   ⚠ **§7 的表格里，一个指标可以出现在不止一行**（实测：「修订率」那行
+    #   ⚠ **要引用「署名产出数」那行的分母**）⇒ ⇒ ⚠ **同一个指标被声明了两遍**
+    #   ⇒ ⇒ ⚠ **不去重 ⇒ 计数与归属图对不上**（实测：50 vs 49）
+    #   ⇒ ⇒ ⚠ **而两边都是 MATCH ⇒ 假绿也假红都不是 ⇒ 只是一处「口径不自洽」**
+    decls, duplicates, conflicts = dedupe_declarations(decls)
+    # ⚠ **只报本探针认领的那部分**（规则 232：一个探针不许拖垮另一个的判定）
+    out['duplicate_declarations'] = [d for d in duplicates if d['path'] in known]
+    out['self_conflict'] = [c for c in conflicts if c['path'] in known]
+    out['self_conflict_not_mine'] = [c for c in conflicts if c['path'] not in known]
     for d in decls:
         path = d.get('path')
         if d.get('machine') != node:
@@ -212,7 +288,20 @@ def summarize_declared_vs_measured(decls, readings, node, whitelist):
     #   ⚠ **别的探针的声明（UNKNOWN_METRIC）不许拖垮本探针的判定**
     #   ⇒ ⇒ ⚠ **但「认领路径但本机读不到」（UNREADABLE）仍然拦住 CONSISTENT**
     #   ⇒ ⇒ ⚠⚠⚠ **「谁都不认的路径」不靠探针抓** ⇒ ⇒ **由 `plan_coverage_probe` 判红**
-    if any(c['state'] == 'MISMATCH' for c in mine):
+    if out['self_conflict']:
+        # ⚠⚠⚥⚠⚥⚠⚥ **§5.85：方案自相矛盾 ⇒ 判红，且必须【点名】**
+        #   ⚠ **同一路径同一台机写了两个不同的值** ⇒ ⇒ ⚠ **不可能两个都对**
+        #   ⇒ ⇒ ⚠ **那不是「读数腐了」，是「方案里两处写法打架」** ⇒ ⇒ **原因要单独说**
+        out['verdict'] = 'DRIFTED'
+        out['detail'] = ('⚠ **方案里同一条声明写了两个不同的值** ⇒ ⇒ '
+                         '**方案自相矛盾**（%d 处：%s）⇒ ⇒ '
+                         '**本机判不出哪一条才是真的**'
+                         % (len(out['self_conflict']),
+                            '、'.join(
+                                '`%s`=%s' % (c.get('path'),
+                                             '/'.join(str(v) for v in c.get('values') or []))
+                                for c in out['self_conflict'][:3])))
+    elif any(c['state'] == 'MISMATCH' for c in mine):
         out['verdict'] = 'DRIFTED'
         out['detail'] = ('⚠ **本机上 %d 条声明与实测不一致** ⇒ ⇒ **方案里的「现在」'
                          '已经腐了**（要么改方案，要么改实物）'
@@ -225,6 +314,10 @@ def summarize_declared_vs_measured(decls, readings, node, whitelist):
                               % len(out['other_machine']))
         if out['machine_relative']:
             out['detail'] += ('；⚠ **同指标在两台机上声明不同 ⇒ 配置是机器相对的**')
+        if out['duplicate_declarations']:
+            out['detail'] += ('；⚠ **有 %d 条声明在表格里被写了两遍'
+                              '⇒ 已按「同一份声明只算一次」折叠**（⚠ 重复不是缺陷）'
+                              % len(out['duplicate_declarations']))
     else:
         out['verdict'] = 'UNVERIFIABLE'
         out['detail'] = ('⚠ **本机没有可比对的声明**（读不到 / 指标不认识）'
@@ -351,3 +444,125 @@ def declared_metric_paths(root):
             paths.update(static)
             claimers += 1
     return paths, errors, claimers
+
+
+# ⚠⚠⚥⚠⚥⚠⚥ **§5.85：认领归属图（路径 → 认领它的探针）** ——
+#   ⚠ **「路径集合」看不出「谁认领的」** ⇒ ⇒ ⚠ **同一路径被两个探针认领时，
+#   ⚠   「24/24 被认领」会照样通过，而两个探针读的是【不同的东西】**
+#   ⇒ ⇒ ✅ **所以这里返回「归属图」** ⇒ ⇒ **重复认领要判红**
+def declared_metric_claim_map(root):
+    """**声明路径 → 认领它的探针** ⇒ **{路径: [探针名, …]}**（§5.85）。
+
+    ⚠⚠⚥⚠⚥ **为什么要它** ——
+    ⚠ **§5.84 的「认领关系」只算了并集** ⇒ ⇒ ⚠ **两个探针认领同一个路径名**
+    ⚠ **是查不出来的**（并集里就一个）⇒ ⇒ ⚠⚠⚥ **而那会造成「静默的错配」**：
+    ⚠ **探针 A 把 `foo.bar` 接到自己的 `x` 段，探针 B 把 `foo.bar` 接到自己的 `y` 段**
+    ⇒ ⇒ ⚠ **同一行 §7 声明，在两台机上会被两个探针用【不同的读数】去核**
+    ⇒ ⇒ ⚠⚠⚥ **而「认领率 24/24」看上去是好的** ⇒ ⇒ ⚠ **必须有一层把这件事点出来**。
+
+    :returns: ``(归属图, import 错误列表, 认领者探针数)``
+    """
+    claim_map = {}
+    errors = []
+    claimers = 0
+    scripts_dir = os.path.join(root, 'scripts')
+    for path in sorted(glob.glob(os.path.join(scripts_dir, '*.py'))):
+        try:
+            with open(path, encoding='utf-8') as fh:
+                text = fh.read()
+        except Exception:
+            continue
+        if _DECLARED_METRICS_MARK not in text:
+            continue
+        probe = os.path.basename(path)
+        mod = None
+        try:
+            name = '_dvm_probe_' + probe[:-3]
+            spec = importlib.util.spec_from_file_location(name, path)
+            if spec and spec.loader:
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+        except Exception as exc:
+            errors.append({'probe': probe, 'error': type(exc).__name__})
+        wm = getattr(mod, 'DECLARED_METRICS', None) if mod else None
+        mine = set()
+        if isinstance(wm, dict) and wm:
+            mine = {k for k in wm if isinstance(k, str)}
+        else:
+            # ⚠ **静态兜底**（import 失败或没有白名单）
+            mine = set(_DECLARED_PATH_KEY_RE.findall(text))
+        if not mine:
+            continue
+        claimers += 1
+        for k in mine:
+            claim_map.setdefault(k, []).append(probe)
+    return claim_map, errors, claimers
+
+
+# ⚠⚠⚥⚠⚥⚠⚥ **§5.85：渲染也必须是【一份字节】** ——
+#   ⚠⚠⚥ **§5.84 把【比较逻辑】抽成了一份** ⇒ ⇒ ✅ **但【渲染】还是各探针各写一份**
+#   ⚠ ⇒ ⇒ ⚠⚠⚥ **而实测：model 侧只显示 MISMATCH，goal 侧显示全部** ⇒ ⇒ **已经分叉了**
+#   ⇒ ⇒ ✅ **所以连渲染也抽成一份**（推广规则第二百一十版的同族）
+def render_declared_section(dm, label='方案声明 vs 本机读数'):
+    """把第 14 面的判定渲染成报告行 ⇒ **一份字节**（§5.85）。
+
+    ⚠⚠⚥ **判红必须看得见【原因】**（推广规则第二百一十四版）
+    ⇒ ⇒ ⚠ **不一致的逐条点名**；⚠ **一致的只报条数**（⚠ **刷屏没人看**）
+    ⇒ ⇒ ⚠ **但「不是本探针认领的」也要报**（⚠ **否则 §7 里少了一条声明没人知道**）
+    """
+    lines = []
+    if not dm:
+        return lines
+    verdict = dm.get('verdict') or 'UNKNOWN'
+    lines.append('  %s: 判定 **%s**' % (label, verdict))
+    if dm.get('detail'):
+        lines.append('    %s' % dm['detail'])
+    checks = dm.get('checks') or []
+    matched = 0
+    for c in checks:
+        state = c.get('state')
+        if state == 'MATCH':
+            matched += 1
+            continue
+        if state == 'MISMATCH':
+            lines.append(
+                '    ✗ **`%s`** 声明 **%s** / 实测 **%s** ⇒ ⇒ '
+                '**方案里的「现在」已经腐了**（要么改方案，要么改实物）'
+                % (c.get('path'), c.get('declared'), c.get('measured')))
+        elif state == 'UNREADABLE':
+            lines.append(
+                '    ⚠ **`%s`** 声明 **%s** / 实测 **读不到** ⇒ ⇒ **不可判**'
+                '（⚠ **读不到 ≠ 0 ≠ 不在**）' % (c.get('path'), c.get('declared')))
+        else:
+            lines.append(
+                '    · `%s`: **%s**（声明 %s）⇒ ⇒ **不是本探针认领的**'
+                % (c.get('path'), state, c.get('declared')))
+    if matched:
+        lines.append('    ✅ 本机核到的 **%d** 条声明与实测一致' % matched)
+    if dm.get('other_machine'):
+        lines.append('    ⚠ 别台的声明 **%d** 条 ⇒ 本机不可判（不判红）'
+                     % len(dm['other_machine']))
+    if dm.get('not_mine'):
+        lines.append('    ⚠ **不是本探针的**声明 **%d** 条 ⇒ 归别的探针核'
+                     '（⚠ **「谁都不认」由 `plan_coverage_probe` 判红**）'
+                     % len(dm['not_mine']))
+    for c in dm.get('machine_relative') or []:
+        lines.append('    ⚠ **`%s`** 在两台机上声明不同 ⇒ ⇒ **两台机的配置不同**'
+                     '（⚠ **不是「同一份配置指向不同机器」** —— §5.82 实测'
+                     '**两份配置本来就不一样**）⇒ ⇒ **配置是机器相对的**'
+                     '（⚠ **只报，不判红**）' % c.get('path'))
+    # ⚠⚠⚥⚠⚥ **§5.85：自相矛盾必须点名**（规则 214：判红必须看得见【原因】）
+    for c in dm.get('self_conflict') or []:
+        lines.append('    ⚠ **`%s`** 在 @%s 上声明了**两个不同的值**（**%s**）'
+                     '⇒ ⇒ **方案自相矛盾**（⚠ **不是「读数腐了」，'
+                     '是「方案里两处写法打架」**）'
+                     % (c.get('path'), c.get('machine'),
+                        ' / '.join(str(v) for v in c.get('values') or [])))
+    # ⚠⚠⚥ **重复声明是【正常表格写法】不是缺陷**（§7 的两行会引用同一个指标）
+    #   ⇒ ⇒ **只报口径，不判红**
+    dups = dm.get('duplicate_declarations') or []
+    if dups:
+        lines.append('    · ⚠ **同一个指标在表格里被写了两遍**（**%d** 条）'
+                     '⇒ ⇒ **已按「同一份声明只算一次」折叠**（⚠ **重复不是缺陷**）'
+                     % len(dups))
+    return lines

@@ -64,6 +64,41 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _provenance import provenance  # noqa: E402  —— 读数出处的唯一真源
 
+# ⚠⚠⚥⚠⚥⚠⚥ **§5.85：声明 vs 读数的比较逻辑【不在本文件里】** ——
+#   ⚠ **它在 `scripts/_declared_vs_measured.py`（共享实现，唯一一份字节）**
+#   ⇒ ⇒ ✅ **既被各探针调用、又被合同测试直接执行** ⇒ ⇒ **不可能再分叉**
+#   ⚠ **本探针只提供两样东西**：① **自己的白名单** ② **自己的读数段**
+#   ⇒ ⇒ ⚠ **不读别的探针的输出** ⇒ ⇒ **没有读数总线**（§4.9 守住）
+import _declared_vs_measured as _dvm  # noqa: E402  —— §5.85 的唯一真源
+
+# ⚠⚠⚥⚠▣⚠⚥ **§5.85：本探针的声明白名单** ——
+#   ⚠ **只有下面这张表里的路径可被核对**（⚠ **不许让文档指定任意 JSON 路径**）
+DECLARED_METRICS = {
+    # ⚠⚠⚥ **§7「家庭域接线度」那行** ——
+    #   ⚠⚠⚥ **权威口径＝「接线」三面**（版本控制 / 调度 / 设备）（§5.30 · §4.10）
+    #   ⇒ ⇒ ⚠ **分子分母都要声明**（⚠ **「0 / 3」少一半就说不清了**）
+    'home.wired_lines': ('summary', 'wired_lines'),
+    'home.wired_total': ('summary', 'wired_total'),
+}
+
+
+def declared_section(data, plan_path=None):
+    """**第 14 面**（「方案声明 vs 本机读数」）—— **只读** —— **薄封装**。
+
+    ⚠⚠⚥⚠⚥⚠⚥ **§5.85：比较逻辑在共享实现里**
+    （`scripts/_declared_vs_measured.py`）—— ⚠ **本探针只提供两样东西**：
+    ① **自己的白名单**（`DECLARED_METRICS`）② **自己的读数段**
+    ⇒ ⇒ ⚠ **不读别的探针的输出** ⇒ ⇒ **没有读数总线**（§4.9 守住）。
+
+    ⚠⚠⚥⚠⚥⚠⚥ **为什么单独抽成一个函数** —— ⚠ **判据要打在
+    「调用方 → 被调方」的那条接线上**（推广规则第二百零三版）
+    ⇒ ⇒ ✅ **这样合同测试能直接调用它**（⚠ **不许只测文本**）。
+    """
+    return _dvm.declared_vs_measured(
+        {'summary': data.get('summary') or {}},
+        plan_path=plan_path, whitelist=DECLARED_METRICS)
+
+
 DEFAULT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_HOME_AGENT = os.path.expanduser('~/Project/home-agent')
 DEFAULT_FAMILY_DOC = os.path.expanduser('~/Documents/@家庭生活')
@@ -627,6 +662,8 @@ def render(data):
                  % (s['wired_lines'], s['wired_total']))
     if s['unwired']:
         lines.append('    ⚠ **家庭域没有任何一条接线是通的**')
+    lines.extend(_dvm.render_declared_section(data.get('declared_vs_measured'),
+        '方案声明 vs 本机读数（§5.85）'))
     return '\n'.join(lines)
 
 
@@ -652,6 +689,11 @@ def main(argv=None):
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--fail-on-unwired', action='store_true',
                     help='退出码 2：家庭域一条接线都没有')
+    # ⚠⚠⚥⚠⚥⚠⚥ **§5.85：方案文档路径【可注入】** ——
+    #   ⚠ **默认指向本仓的方案文档**（§5.84 的唯一真源）
+    #   ⇒ ⇒ ✅ **可注入 ⇒ CI hermetic**（合成夹具不用碰真文档）
+    ap.add_argument('--plan-doc', default=None,
+                    help='方案文档路径（默认本仓 docs/2026-10-22-GLOBAL-ITERATION-PLAN.md）')
     args = ap.parse_args(argv)
 
     data = audit(root=args.root, home_agent=args.home_agent,
@@ -660,7 +702,17 @@ def main(argv=None):
                  launchd_dir=args.launchd_dir,
                  inventory_rel=args.inventory, port=args.port)
     # ⚠⚠⚠ **读数必须自带出处**（§5.62）：测量时刻 + 机器身份。
+    plan_doc = os.path.abspath(os.path.expanduser(
+        args.plan_doc or _dvm.default_plan_path()))
     data['provenance'] = provenance()
+    # ⚠⚠⚥⚠▣⚠▣ **§5.85：第 14 面（「方案声明 vs 本机读数」）接上本探针** ——
+    #   ⚠ **比较逻辑在共享实现里**（`scripts/_declared_vs_measured.py`）
+    #   ⇒ ⇒ ⚠ **本探针只提供两样东西**：① **自己的白名单** ② **自己的读数段**
+    #   ⇒ ⇒ ⚠ **不读别的探针的输出** ⇒ ⇒ **没有读数总线**（§4.9 守住）
+    #   ⚠⚠⚥⚠▣⚠▣ **判定只进报告层，不进退出码** —— ⚠ **CI 上的读数必然与本机不同**
+    #   ⇒ ⇒ ⚠ **拿它当门禁就是恒红**（§7 表头明写）
+    data['declared_vs_measured'] = declared_section(data, plan_doc)
+
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2))
     else:

@@ -55,6 +55,43 @@ import memory_layer_probe as mlp  # noqa: E402  —— 复用域注册表解析
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _provenance import provenance  # noqa: E402  —— 读数出处的唯一真源
 
+# ⚠⚠⚥⚠⚥⚠⚥ **§5.85：声明 vs 读数的比较逻辑【不在本文件里】** ——
+#   ⚠ **它在 `scripts/_declared_vs_measured.py`（共享实现，唯一一份字节）**
+#   ⇒ ⇒ ✅ **既被各探针调用、又被合同测试直接执行** ⇒ ⇒ **不可能再分叉**
+#   ⚠ **本探针只提供两样东西**：① **自己的白名单** ② **自己的读数段**
+#   ⇒ ⇒ ⚠ **不读别的探针的输出** ⇒ ⇒ **没有读数总线**（§4.9 守住）
+import _declared_vs_measured as _dvm  # noqa: E402  —— §5.85 的唯一真源
+
+# ⚠⚠⚥⚠⚥⚠⚥ **§5.85：本探针的声明白名单** ——
+#   ⚠ **只有下面这张表里的路径可被核对**（⚠ **不许让文档指定任意 JSON 路径**）
+DECLARED_METRICS = {
+    # ⚠⚠⚥ **§7「知识加工率」那行的【机器侧】** ——
+    #   ⚠⚠⚥ **注意：那一行的「加工率」本身来自散文（本方案开篇勘查）**
+    #   ⇒ ⇒ ⚠ **机检只能核「机器侧那半」** ⇒ ⇒ **散文那半必须明说不可机检**
+    'kems.domains_with_instances': ('summary', 'domains_with_instances'),
+    'kems.instances_total': ('summary', 'instances_total'),
+    'kems.evidence_count': ('evidence', 'count'),
+}
+
+
+def declared_section(data, plan_path=None):
+    """**第 14 面**（「方案声明 vs 本机读数」）—— **只读** —— **薄封装**。
+
+    ⚠⚠⚥⚠⚥⚠⚥ **§5.85：比较逻辑在共享实现里**
+    （`scripts/_declared_vs_measured.py`）—— ⚠ **本探针只提供两样东西**：
+    ① **自己的白名单**（`DECLARED_METRICS`）② **自己的读数段**
+    ⇒ ⇒ ⚠ **不读别的探针的输出** ⇒ ⇒ **没有读数总线**（§4.9 守住）。
+
+    ⚠⚠⚥⚠⚥⚠⚥ **为什么单独抽成一个函数** —— ⚠ **判据要打在
+    「调用方 → 被调方」的那条接线上**（推广规则第二百零三版）
+    ⇒ ⇒ ✅ **这样合同测试能直接调用它**（⚠ **不许只测文本**）。
+    """
+    return _dvm.declared_vs_measured(
+        {'summary': data.get('summary') or {},
+         'evidence': data.get('evidence') or {}},
+        plan_path=plan_path, whitelist=DECLARED_METRICS)
+
+
 DEFAULT_KEMS_ROOT = os.path.expanduser('~/.kems-pilot')
 DEFAULT_ROOT = os.path.expanduser('~/Documents')
 DEFAULT_REGISTRY = os.path.join(DEFAULT_ROOT, '@公共', '_control', 'L4-DOMAIN-REGISTRY.yaml')
@@ -407,6 +444,8 @@ def render(data):
     lines.append('  注意: 「停更」不是「从来没有」—— 有实例 ≠ 现在在跑')
     lines.append('  注意: 蒸馏的输入是控制面（_control/*），不是策展选出的原始资料'
                  ' —— ① 与 ② 之间缺「人工整理」这一步')
+    lines.extend(_dvm.render_declared_section(data.get('declared_vs_measured'),
+        '方案声明 vs 本机读数（§5.85）'))
     return "\n".join(lines)
 
 
@@ -420,6 +459,11 @@ def main(argv=None):
     ap.add_argument('--fail-on-stale', action='store_true')
     ap.add_argument('--fail-on-gate-alert', action='store_true')
     ap.add_argument('--fail-on-stale-control', action='store_true')
+    # ⚠⚠⚥⚠⚥⚠⚥ **§5.85：方案文档路径【可注入】** ——
+    #   ⚠ **默认指向本仓的方案文档**（§5.84 的唯一真源）
+    #   ⇒ ⇒ ✅ **可注入 ⇒ CI hermetic**（合成夹具不用碰真文档）
+    ap.add_argument('--plan-doc', default=None,
+                    help='方案文档路径（默认本仓 docs/2026-10-22-GLOBAL-ITERATION-PLAN.md）')
     args = ap.parse_args(argv)
 
     root = os.path.abspath(os.path.expanduser(args.root))
@@ -433,7 +477,17 @@ def main(argv=None):
     data = collect(kems_root, registry, args.max_stale_days)
     # ⚠⚠⚠ **读数必须自带出处**（§5.62）：测量时刻 + 机器身份。
     #   （判定 `verdict` 已由 `collect()` 一并带上 —— §5.63）
+    plan_doc = os.path.abspath(os.path.expanduser(
+        args.plan_doc or _dvm.default_plan_path()))
     data['provenance'] = provenance()
+    # ⚠⚠⚥⚠⚥⚠⚥ **§5.85：第 14 面（「方案声明 vs 本机读数」）接上本探针** ——
+    #   ⚠ **比较逻辑在共享实现里**（`scripts/_declared_vs_measured.py`）
+    #   ⇒ ⇒ ⚠ **本探针只提供两样东西**：① **自己的白名单** ② **自己的读数段**
+    #   ⇒ ⇒ ⚠ **不读别的探针的输出** ⇒ ⇒ **没有读数总线**（§4.9 守住）
+    #   ⚠⚠⚥⚠⚥ **判定只进报告层，不进退出码** —— ⚠ **CI 上的读数必然与本机不同**
+    #   ⇒ ⇒ ⚠ **拿它当门禁就是恒红**（§7 表头明写）
+    data['declared_vs_measured'] = declared_section(data, plan_doc)
+
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))
     else:
