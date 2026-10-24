@@ -89,6 +89,21 @@ SHEET_HEADING_RE = re.compile(r'^###\s+0\.1\b', re.M)
 SECTION5_RE = re.compile(r'^###\s+(5\.\d+)\s+(.+?)\s*$', re.M)
 # §0.1 的角度行：`| **§4.5 集群 bot** | 一句话读数 | 判定 |`
 SHEET_ROW_RE = re.compile(r'^\|\s*\*\*§\s*4\.(\d+)[^|]*\*\*\s*\|(.*)$', re.M)
+# ⚠⚠⚠⚠⚠⚠ **§0.1「一页底片」的体量上限**（§5.81 新增）
+#
+#   ⚠ **为什么要有这个**：§0.1 是**给「还没完全想清楚」的读者准备的那一页**
+#   ⇒ ⇒ **它一旦长到几千字，这一页就没有读者了**
+#   ⇒ ⇒ ⚠ **而它是被「就地追加」长大的** —— 每来一波，就把那一波的**订正史**
+#   ⇒ ⇒ **全塞进同一个表格单元** ⇒ ⇒ **线性增长** ⇒ ⇒ **它自己成了那个「会腐的东西」**
+#   ⇒ ⇒ ⚠⚠⚠ **实测（§5.81）**：**模型那一行的「一句话读数」是 5460 字符 / 19 个分句**
+#   ⇒ ⇒ **整页读数列合计 11066 字符** ⇒ ⇒ **「一页」已经名不副实**
+#   ⇒ ⇒ ✅ **所以「一页」从此有可机检的含义**：**每行的读数列不得超过这个上限**
+#   ⇒ ⇒ ⇒ **细节回 §5.x（那里本来就有）⇒ 压缩是去重，不是丢信息**
+#
+#   ⚠ **为什么只量「读数列」而不是整行**：判定列是**结论**，本来就该短；
+#   **角度名列**是导航。**只有「读数列」会变成过程记录的堆放处** ⇒ ⇒ 只量它。
+SHEET_ROW_MAX_CHARS = 420
+
 ANGLE_REF_RE = re.compile(r'§\s*4\.(\d+)')
 SECTION5_REF_RE = re.compile(r'§\s*(5\.\d+)')
 # 「N 个探针」「N 个只读探针」—— 数字可以是阿拉伯或中文
@@ -461,6 +476,10 @@ def audit_sheet(text, probe_count):
     for m in SHEET_ROW_RE.finditer(sheet):
         angle = '4.' + m.group(1)
         line = m.group(2)
+        # ⚠⚠⚠ **「读数列」单独量**（不是整行）——
+        #   ⚠ 整行还含判定列（结论，本就该短）与角度名（导航）
+        #   ⇒ ⇒ **只有读数列会变成过程记录的堆放处** ⇒ ⇒ **只量它**
+        reading = line.split('|')[0]
         refs = sorted(set(SECTION5_REF_RE.findall(line)))
         traced, mismatched = [], []
         for ref in refs:
@@ -471,7 +490,8 @@ def audit_sheet(text, probe_count):
             if owner != angle:
                 mismatched.append({'ref': ref, 'owner': owner})
         rows.append({'angle': angle, 'refs': refs, 'traced': traced,
-                     'mismatched': mismatched, 'line': line})
+                     'mismatched': mismatched, 'line': line,
+                     'reading_chars': len(reading)})
     out['rows'] = rows
     sheet_angles = {r['angle'] for r in rows}
     out['missing_angles'] = [a for a in SHEET_ANGLES if a not in sheet_angles]
@@ -504,13 +524,21 @@ def audit_sheet(text, probe_count):
         r['angle'] for r in rows
         if UNDECIDABLE_RE.search(r['line'])
         and not UNDECIDABLE_CAUSE_RE.search(r['line'])]
+    # ⚠⚠⚠⚠⚠⚠ ⑦ **「一页底片」不许无限长**（§5.81）——
+    #   ⚠ **每一波的订正史都被就地追加进表格单元** ⇒ ⇒ **线性增长**
+    #   ⇒ ⇒ **这一页自己成了那个「会腐的东西」** ⇒ ⇒ **必须给它上限**
+    out['rows_too_long'] = [
+        {'angle': r['angle'], 'chars': r['reading_chars']}
+        for r in rows if r['reading_chars'] > SHEET_ROW_MAX_CHARS]
+    out['reading_chars_total'] = sum(r['reading_chars'] for r in rows)
 
     bad_counts = [c for c in out['probe_count_claims'] if not c['matches']]
     if bad_counts or out['missing_angles'] or out['trace_mismatches'] \
             or out['rows_without_trace'] \
             or out['rows_without_measured_from'] \
             or out['rows_with_undefined_window'] \
-            or out['rows_with_unclassified_undecidable']:
+            or out['rows_with_unclassified_undecidable'] \
+            or out['rows_too_long']:
         out['verdict'] = 'DRIFTED'
         parts = []
         if bad_counts:
@@ -530,14 +558,18 @@ def audit_sheet(text, probe_count):
         if out['rows_with_unclassified_undecidable']:
             parts.append('%d 行只写「不可判」却没分清尺子/数据问题'
                          % len(out['rows_with_unclassified_undecidable']))
+        if out['rows_too_long']:
+            parts.append('%d 行太长（读数列 > %d 字符 ⇒ 「一页」名不副实）'
+                         % (len(out['rows_too_long']), SHEET_ROW_MAX_CHARS))
         out['detail'] = '；'.join(parts)
     else:
         out['verdict'] = 'CONSISTENT'
         out['detail'] = ('%d 个角度齐备 · 每行都追得到自己的 §5.x · '
                          '每行都写了测量时刻 · 每行都写清了窗口口径 · '
                          '「不可判」都分清了尺子/数据问题 · '
-                         '探针数 %d 对得上'
-                         % (len(SHEET_ANGLES), probe_count))
+                         '探针数 %d 对得上 · 读数列合计 %d 字符（每行 ≤ %d）'
+                         % (len(SHEET_ANGLES), probe_count,
+                            out['reading_chars_total'], SHEET_ROW_MAX_CHARS))
     return out
 
 def structured_lines(body):
@@ -1653,6 +1685,7 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
             sheet.get('rows_with_undefined_window', [])),
         'sheet_rows_with_unclassified_undecidable': len(
             sheet.get('rows_with_unclassified_undecidable', [])),
+        'sheet_rows_too_long': len(sheet.get('rows_too_long', [])),
         'layers_verdict': layers.get('verdict'),
         'layers_rows_without_source': len(layers.get('rows_without_source', [])),
         'layers_angle_count_mismatched': len(
@@ -1759,6 +1792,10 @@ def render(data):
                          f" / 实际 {c['actual']} 个（{c['text']}）")
     for a in sheet.get('missing_angles') or []:
         lines.append(f"    ✗ §{a} 在底片里**没有这一行**")
+    for r in sheet.get('rows_too_long') or []:
+        lines.append(f"    ✗ §{r['angle']} 的读数列 {r['chars']} 字符"
+                     f"（上限 {SHEET_ROW_MAX_CHARS}）⇒ **「一页底片」名不副实**"
+                     f" ⇒ 细节回 §5.x")
     for m in sheet.get('trace_mismatches') or []:
         lines.append(f"    ✗ §{m['angle']} 的行引用了 §{m['ref']}"
                      f"（那是 §{m['owner']} 的读数）—— **角度串味**")
@@ -1907,6 +1944,8 @@ def main(argv=None):
               f"行动页漏 {s['action_page_missing']} 条 · "
               f"幽灵编号 {s['action_page_ghost']} 个 · "
               f"§7/§8 结构或出处 {s['metrics_page_verdict']} · "
+              f"§0.1 底片 {s['sheet_verdict']}"
+              f"（太长 {s.get('sheet_rows_too_long', 0)} 行）· "
               f"USER-ACTIONS 清单自身 {s['actions_file_verdict']} · "
               f"撤回残留 {s.get('retractions_still_present', 0)} 条 —— "
               f"文档与实物已经对不上了", file=sys.stderr)
