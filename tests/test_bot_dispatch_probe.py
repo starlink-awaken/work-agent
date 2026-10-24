@@ -1308,3 +1308,75 @@ class TestRealRepoAnchors(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class IdleDeclaredBotsTests(Fixture):
+    """⚠⚠⚥⚠▣⚠▣ **§5.86：「闲置算力」那行的可复现折计数**。
+
+    ⚠⚠⚥ **为什么要有这一层** —— §7「闲置算力」原先写的是**散文**
+    （「16 核 / 64 GiB · load 0.00–0.16」）⇒ ⇒ **那是时变的** ⇒ ⇒ **接不上机检**
+    ⇒ ⇒ ✅ **口径收窄成【池里声明了、但没有任何派工目标点名的 bot 数】** ——
+    ⚠ **纯本地事实**（`ops_config.json` ＋ `daily_jobs.sh`）⇒ ⇒ **离线也能算**。
+    """
+
+    def test_a_bot_named_by_two_targets_is_counted_once(self):
+        """⚠⚠⚥ **必须按【去重后的 IP 集合】算** —— ⚠ **按目标数算会多减**。
+
+        ⚠ **这个错在真仓上今天是【看不见的】**（真仓一个 bot 都没被点名 ⇒ 两种算法同值）
+        ⇒ ⇒ ⚠ **所以它只能靠合成夹具钉住**（否则它会一直躺着，直到有人在真仓上点名一个 bot）。
+        """
+        self.write_jobs('#!/bin/bash\n'
+                        'W101="http://192.168.77.21:8080"\n'
+                        'W102="http://192.168.77.21:8080"\n'
+                        'submit "$W101" ...\n')
+        out = PROBE.audit(str(self.repo), mode='offline')
+        s = out.get('summary') or {}
+        self.assertEqual(
+            s.get('targeted_declared_bots'), 1,
+            '⚠ **同一个 bot 被两个目标点名 ⇒ 只能算 1 台**'
+            '（⚠ **按目标数算会算成 2 台 ⇒ 闲置数会多减一台**）')
+        self.assertEqual(
+            s.get('idle_declared_bots'), 4,
+            '⚠ **闲置数 = 声明 %d 台 − 被点名 1 台**'
+            % (s.get('bots_declared') or 0))
+
+    def test_no_bot_is_named_means_every_declared_bot_is_idle(self):
+        """⚠ **真仓今天就是这个形状**（派工目标里 0 个 bot）⇒ ⇒ **闲置 = 全部**。"""
+        out = PROBE.audit(str(self.repo), mode='offline')
+        s = out.get('summary') or {}
+        self.assertEqual(s.get('targeted_declared_bots'), 0)
+        self.assertEqual(s.get('idle_declared_bots'),
+                         s.get('bots_declared'),
+                         '⚠ **没有任何目标点名 ⇒ 闲置 = 声明的全部**')
+
+    def test_the_count_is_a_summary_field_and_not_only_in_the_report(self):
+        """⚠⚠⚥ **§5.83：清单型判据要先折成计数** ⇒ ⇒ **它必须在 `summary` 里**，
+        ⚠ **而不许只存在于渲染出来的那行字里**（⚠ **渲染是人读的，机检读不到**）。"""
+        out = PROBE.audit(str(self.repo), mode='offline')
+        self.assertIn('idle_declared_bots', out.get('summary') or {})
+        self.assertIn('targeted_declared_bots', out.get('summary') or {})
+
+    def test_the_probe_claims_the_idle_count_in_its_whitelist(self):
+        """⚠⚠⚥ **§7 ⑪：声明路径必须被某个探针认领** ⇒ ⇒ ⚠ **本探针得认领它**。"""
+        self.assertIn('bot_pool.idle_declared_bots',
+                      getattr(PROBE, 'DECLARED_METRICS', None) or {})
+        self.assertEqual(
+            PROBE.DECLARED_METRICS['bot_pool.idle_declared_bots'],
+            ('summary', 'idle_declared_bots'),
+            '⚠ **白名单必须指向真的那个字段** ⇒ ⇒ **声明核的是这一格**')
+
+    def test_the_report_shows_the_idle_line(self):
+        """⚠⚠⚥ **报告层也得看得见**（⚠ **只进 `summary` 不进报告 ⇒ 没人会看到**）。"""
+        out = PROBE.audit(str(self.repo), mode='offline')
+        text = PROBE.render(out)
+        self.assertIn('闲置（声明了但没被派工目标点名）', text,
+                      '⚠ **报告里没有「闲置」那一行** ⇒ ⇒ **读者看不到这个数**')
+        self.assertRegex(text, r'闲置（声明了但没被派工目标点名）: \*\*\d+\*\* 台')
+
+    def test_the_idle_count_does_not_depend_on_any_remote_reading(self):
+        """⚠⚠⚥ **离线也能算** ⇒ ⇒ **它是纯本地事实**（⚠ **不然 CI 上就是恒红**）。"""
+        out = PROBE.audit(str(self.repo), mode='offline')
+        s = out.get('summary') or {}
+        self.assertEqual(out.get('measured'), False,
+                         '⚠ **离线模式不许发任何网络请求**')
+        self.assertIsInstance(s.get('idle_declared_bots'), int)

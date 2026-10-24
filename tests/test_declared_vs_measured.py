@@ -447,8 +447,10 @@ MLP = load('mlp_585', 'memory_layer_probe.py')
 PLP = load('plp_585', 'planning_probe.py')
 BDP = load('bdp_585', 'bot_dispatch_probe.py')
 HDP = load('hdp_585', 'home_domain_probe.py')
+# ⚠⚠⚥⚠▣⚠▣ **§5.86：治理层探针也接上第 14 面**（§5.55：**不新建探针** ⇒ 扩展它）
+CHP = load('chp_586', 'channel_probe.py')
 
-# ⚠⚠⚥⚠⚥⚠⚥ **十个探针的「接线入口」** ——
+# ⚠⚠⚥⚠⚥⚠⚥ **十一个探针的「接线入口」** ——
 #   ⚠ **判据要打在「调用方 → 被调方」的那条接线上**（推广规则第二百零三版）
 #   ⚠ ⇒ ⇒ **每个探针都有一个可直调的入口**（§5.85 抽成了 `declared_section`）
 ALL_PROBES = [
@@ -462,19 +464,21 @@ ALL_PROBES = [
     ('bot_dispatch_probe', BDP),
     ('home_domain_probe', HDP),
     ('plan_coverage_probe', PCP),
+    ('channel_probe', CHP),
 ]
 
 
 class CrossProbeWiringTests(unittest.TestCase):
     """⚠⚠⚥⚠⚥ **§5.85：8 个探针接上第 14 面 ＋ 统一渲染 ＋ 认领冲突**。"""
 
-    def test_all_ten_probes_call_the_shared_implementation(self):
-        """⚠⚠⚥⚠⚥ **十个探针的判定必须走【共享实现】** ——
+    def test_all_eleven_probes_call_the_shared_implementation(self):
+        """⚠⚠⚥⚠⚥ **十一个探针的判定必须走【共享实现】** ——
         ⚠ **把共享实现改坏 ⇒ 每一个探针的判定都必须跟着变**。
 
         ⚠⚠⚥⚠⚥ **为什么这条最重要**：§5.84 把比较逻辑抽成了一份，
-        ⚠ **但 8 个新探针各写各的调用 ⇒ 8 处接线就可能漏一处**
+        ⚠ **但每个新探针各写各的调用 ⇒ 每处接线就可能漏一处**
         ⇒ ⇒ ⚠ **而「漏一处」的后果是「那个探针的声明永远没人核」**（§5.83 的病）。
+        ⚠⚠⚥ **§5.86：认领者从 10 个涨到 11 个** ⇒ ⇒ ⚠ **这条判据的数字必须跟着走**。
         """
         sentinel = {'verdict': 'MUTATED_BY_SHARED_IMPL', 'checks': [],
                     'other_machine': [], 'not_mine': [],
@@ -510,7 +514,8 @@ class CrossProbeWiringTests(unittest.TestCase):
         probes = [('agent_cell_probe', AGP), ('card_records_probe', CRP),
                   ('kems_pipeline_probe', KPP), ('memory_layer_probe', MLP),
                   ('planning_probe', PLP), ('bot_dispatch_probe', BDP),
-                  ('home_domain_probe', HDP), ('plan_coverage_probe', PCP)]
+                  ('home_domain_probe', HDP), ('plan_coverage_probe', PCP),
+                  ('channel_probe', CHP)]
         for name, module in probes:
             wm = module.DECLARED_METRICS
             synthetic = {}
@@ -1000,6 +1005,68 @@ class DedupeAndCountingTests(unittest.TestCase):
                          '⚠ **汇总里必须有「声明实例数」**')
         self.assertGreater(instances, 0,
                            '⚠ **实例数必须是一个真实存在的数**')
+
+
+# ══════════════════════════════════════════════════════════════════════
+# ⚠⚠⚥⚠▣⚠▣ **§5.86：两行「已接」的声明必须真的被认领**
+# ══════════════════════════════════════════════════════════════════════
+
+
+class Section586ClaimTests(unittest.TestCase):
+    """⚠⚠⚥⚠▣⚠▣ **§5.86：「通道数」与「闲置算力」两行的声明。**
+
+    ⚠⚠⚥ **这一波接的是两条【契约】，不是两个【测量值】** ——
+    ⚠ **「通道数 = 31」「闲置算力 = 4」都是趋势读数**（会天天变）
+    ⇒ ⇒ ⚠ **拿它们当契约 ⇒ 每台机器、每个时刻都对不上**
+    ⇒ ⇒ ✅ **契约是那条【本该恒为 0 / 本该不漂】的不变量**。
+    """
+
+    def test_the_governance_probe_claims_the_static_dead_contract(self):
+        """⚠ **§7 ⑪：声明路径必须被某个探针认领** ⇒ ⇒ ⚠ **认领者必须是它自己**。"""
+        paths, errors, _claimers = DVM.declared_metric_paths(str(ROOT))
+        self.assertEqual(errors, [])
+        self.assertIn('channel.statically_dead_entries', paths,
+                      '⚠ **「静态不可达 = 0」这条契约没人认领** ⇒ ⇒ '
+                      '**它永远不会被核对**')
+
+    def test_the_bot_probe_claims_the_idle_count(self):
+        """⚠ **同上** —— ⚠ **「闲置算力」的折计数必须被认领**。"""
+        paths, errors, _claimers = DVM.declared_metric_paths(str(ROOT))
+        self.assertEqual(errors, [])
+        self.assertIn('bot_pool.idle_declared_bots', paths,
+                      '⚠ **「闲置算力」的折计数没人认领** ⇒ ⇒ '
+                      '**它永远不会被核对**')
+
+    def test_the_real_plan_declares_both_contracts(self):
+        """⚠⚠⚥ **真实仓的 §7 里必须有这两条声明** ——
+        ⚠ **没有声明 ⇒ 探针认领了也没东西可核**。"""
+        text = (ROOT / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md').read_text(
+            encoding='utf-8')
+        zone, zones = DVM.plan_declaration_zone(text)
+        self.assertIn('§7', zones, '⚠ **§7 那一区切不出来** ⇒ ⇒ '
+                                   '**声明根本不会被读到**')
+        decls = DVM.parse_declared_claims(zone)
+        paths = {d.get('path') for d in decls}
+        self.assertIn('channel.statically_dead_entries', paths,
+                      '⚠ **§7 里没有「静态不可达 = 0」这条声明**')
+        self.assertIn('bot_pool.idle_declared_bots', paths,
+                      '⚠ **§7 里没有「闲置算力」这条声明**')
+
+    def test_the_two_new_contracts_are_declared_for_both_machines(self):
+        """⚠⚠⚥ **声明必须带机器身份**（推广规则第二百零七版）⇒ ⇒
+        ⚠ **两台机各有一条**（⚠ **否则其中一台永远不可判**）。"""
+        text = (ROOT / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md').read_text(
+            encoding='utf-8')
+        zone, _zones = DVM.plan_declaration_zone(text)
+        decls = DVM.parse_declared_claims(zone)
+        for path in ('channel.statically_dead_entries',
+                     'bot_pool.idle_declared_bots'):
+            machines = {d.get('machine') for d in decls
+                        if d.get('path') == path}
+            self.assertEqual(len(machines), 2,
+                             '⚠ **%s 只在一台机上声明** ⇒ ⇒ '
+                             '**另一台永远不可判**（实测过：%s）'
+                             % (path, sorted(m for m in machines if m)))
 
 
 if __name__ == '__main__':

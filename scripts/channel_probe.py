@@ -60,6 +60,16 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _provenance import provenance  # noqa: E402  —— 读数出处的唯一真源
 from _provenance import measured_from, machine_id  # noqa: E402  —— §5.62 键名只许是时间戳
+import _declared_vs_measured as _dvm  # noqa: E402  —— §5.86：比较逻辑的唯一真源
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.86：本探针的声明白名单** ——
+#   ⚠ **只有下面这张表里的路径可被核对**（⚠ **不许让文档指定任意 JSON 路径**）
+#   ⚠⚠⚥ **为什么只有这一条** —— ⚠ **「通道数」本身是趋势读数**（排程条目会天天变）
+#   ⇒ ⇒ ⚠ **不能把「当前是多少」当契约** ⇒ ⇒ ⚠ **契约是那条【应该恒为 0 的不变量】**：
+#   ⚠ **排程里不许有静态不可达的条目**（⚠ **它一次都没成功过，却算一个通道**）
+DECLARED_METRICS = {
+    'channel.statically_dead_entries': ('reachability', 'statically_dead_count'),
+}
 
 CRON_PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
 LAUNCHD_PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
@@ -664,6 +674,24 @@ def build_report(workspace=None, plan_path=None, launchd_dir=None,
     return report
 
 
+def declared_section(data, plan_path=None):
+    """**第 14 面**（「方案声明 vs 本机读数」）—— **只读** —— **薄封装**。
+
+    ⚠⚠⚥⚠▣⚠▣ **§5.86：比较逻辑在共享实现里**
+    （`scripts/_declared_vs_measured.py`）—— ⚠ **本探针只提供两样东西**：
+    ① **自己的白名单**（`DECLARED_METRICS`）② **自己的读数段**
+    ⇒ ⇒ ⚠ **不读别的探针的输出** ⇒ ⇒ **没有读数总线**（§4.9 守住）。
+
+    ⚠⚠⚥⚠▣⚠▣ **为什么这里不用新加 `--plan-doc`** ——
+    ⚠ **本探针本来就在读方案文档**（§4.9 的「声明的通道数」）
+    ⇒ ⇒ ⚠ **同一份文档、同一个 `--plan`** ⇒ ⇒ ✅ **零新增读取**
+    ⇒ ⇒ 📌 **能复用就别新开一个口子**（否则两个参数指向两份文档 ⇒ 又是一处分叉）
+    """
+    return _dvm.declared_vs_measured(
+        {'reachability': data.get('reachability') or {}},
+        plan_path=plan_path, whitelist=DECLARED_METRICS)
+
+
 def render(data):
     lines = ['治理层只读探针 —— 环 II 闭合标志「bin 与调度入口数下降」今天能验证吗',
              '=' * 66]
@@ -713,6 +741,11 @@ def render(data):
                 lines.append('        %-32s %s' % (key, value))
         if criterion.get('detail'):
             lines.append('    %s' % criterion.get('detail'))
+    # ⚠⚠⚥⚠▣⚠▣ **§5.86：第 14 面的报告段**（⚠ **用共享渲染，那一份字节**）
+    dm = data.get('declared_vs_measured') or {}
+    if dm:
+        lines.append('  方案声明 vs 本机读数（§5.86）:')
+        lines.extend(_dvm.render_declared_section(dm))
     return '\n'.join(lines)
 
 
@@ -747,6 +780,10 @@ def main(argv=None):
                           crontab_text=crontab_text)
     if args.mode != 'all':
         report = {args.mode: report.get(args.mode), 'meta': report.get('meta')}
+    # ⚠⚠⚥⚠▣⚠▣ **§5.86：第 14 面接上** ——
+    #   ⚠ **声明漂移【只进报告层、不进退出码】**（§5.85 决定 ③）
+    #   ⇒ ⇒ ⚠ **CI 上的读数必然与本机不同 ⇒ 拿它当判据就是恒红**
+    report['declared_vs_measured'] = declared_section(report, plan)
     # ⚠⚠⚠ **读数必须自带出处**（§5.62）：测量时刻 + 机器身份。
     report['provenance'] = provenance()
     if args.json:
