@@ -121,8 +121,8 @@
     {
       "relative_path": "OMLXC-DEAD-REFS-20261024.md",
       "classification": "document",
-      "bytes": 3687,
-      "sha256": "0aac48cecfd230fcef278eac620bcf3f2f798a41dddbaa2790d98213a7a4a47c",
+      "bytes": 5584,
+      "sha256": "da07238defec15081c764129dce19e1461afd8530b6b0e5c4ae9851dda9cc736",
       "materials_matches": [],
       "review_status": "REVIEWED",
       "scope": "2026-10-24 CST 只读证据：mini omlxc config.toml 三处死引用 + MBP state.db 请求账失血点（1090 次 no_candidate）；仅离线只读探针与 SSH 只读取数，未动任何配置，当前生产状态 UNKNOWN"
