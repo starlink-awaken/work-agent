@@ -25,6 +25,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'scripts' / 'model_gateway_probe.py'
@@ -3492,6 +3493,459 @@ class TestLocalInterpreterSelection(unittest.TestCase):
         self.assertNotIn('sys.executable', head)
         rest = tail.partition('def pick_remote_python(')[2]
         self.assertNotIn('sys.executable', rest)
+
+
+class TestDeployDriftLayer(unittest.TestCase):
+    """**第 13 面「部署漂移」**（§5.80）—— 已装运行时 vs 上游的特征集。
+
+    ⚠⚠⚠⚠⚠ **这一面存在的理由**（§5.80 实测）：
+      「上游合了 PR」与「本机跑的是那一版」之间，隔着一条**没有任何守卫**的链：
+      `上游合并 → 源码检出 → 装包 → 重启 → 库迁移`
+      ⇒ ⇒ **这五步没有一步会被任何调度核对**
+      ⇒ ⇒ 实测：两台机都报 `omlxc v3.4.0`（**版本号相同 ≠ 代码相同**）。
+
+    ⚠⚠⚠ **判据必须是「逐特征」** —— 本波第一版用「拿单个文件 `diff` 定位整版」
+      ⇒ ⇒ **两个数全错**（每个 PR 都改过同一文件 ⇒ 命中哪个取决于「最后改它的是谁」）。
+    """
+
+    FEATURES = (
+        ('PR104_failure_attribution', 'dataplane/telemetry.py',
+         'requested_model', '失败请求要能说出要的是哪个模型'),
+        ('PR105_credential_ref', 'adapters/omlx_app.py', 'credential_ref', ''),
+        ('PR106_local_reranker', 'daemon/local_reranker.py', '', ''),
+        ('PR107_physical_memory_budget', 'daemon/composition.py',
+         '_local_physical_memory_gb', ''),
+        ('PR107_kv_cache_in_budget', 'daemon/composition.py',
+         'estimate_kv_cache_mb', ''),
+    )
+
+    def _features(self, found):
+        """模拟远端的真实行为：**每条特征都报**，缺的那条报 `state=MISSING`。
+
+        ⚠⚠⚠ **远端永远报全部特征**（它遍历清单）⇒ ⇒ **远端没报某条 = 不可判**，
+        ⚠ **不是「缺」** ⇒ ⇒ 这两者必须分列（§5.60：读不到 ≠ 0 ≠ 不在内置）。
+        """
+        out = {}
+        for name, _rel, _needle, _desc in self.FEATURES:
+            if name in found:
+                out[name] = {'state': 'READ', 'found': True}
+            else:
+                out[name] = {'state': 'MISSING'}
+        return out
+
+    def test_all_features_present_is_ok(self):
+        """✅ **全部特征在位 ⇒ OK**（这一版已部署）。"""
+        out = PROBE.summarize_deploy_drift(
+            {'state': 'READ', 'features': self._features(
+                {f[0] for f in self.FEATURES})}, self.FEATURES)
+        self.assertEqual(out.get('verdict'), 'OK')
+        self.assertEqual(out.get('missing'), [])
+
+    def test_a_missing_feature_is_degraded(self):
+        """⚠⚠⚠ **缺一条 ⇒ 判红**（这一版没部署到这台机器）。"""
+        out = PROBE.summarize_deploy_drift(
+            {'state': 'READ', 'features': self._features(
+                {'PR104_failure_attribution', 'PR105_credential_ref'})},
+            self.FEATURES)
+        self.assertEqual(out.get('verdict'), 'DEGRADED')
+        self.assertEqual(out.get('missing'),
+                         ['PR106_local_reranker', 'PR107_kv_cache_in_budget',
+                          'PR107_physical_memory_budget'])
+        self.assertIn('上游合了', out.get('detail') or '')
+
+    def test_a_file_present_but_needle_absent_counts_as_missing(self):
+        """⚠⚠⚠⚠ **文件在、字面量不在 ⇒ 算「缺」**（§5.80 的核心判据）。
+
+        ⚠ **这是「版本号看不出来」的替代判据** —— 文件存在不代表是那一版。
+        """
+        out = PROBE.summarize_deploy_drift(
+            {'state': 'READ', 'features': {
+                'PR104_failure_attribution': {'state': 'READ', 'found': False},
+                'PR105_credential_ref': {'state': 'READ', 'found': True},
+                'PR106_local_reranker': {'state': 'READ', 'found': True},
+                'PR107_physical_memory_budget': {'state': 'READ', 'found': True},
+                'PR107_kv_cache_in_budget': {'state': 'READ', 'found': True},
+            }}, self.FEATURES)
+        self.assertEqual(out.get('verdict'), 'DEGRADED')
+        self.assertEqual(out.get('missing'), ['PR104_failure_attribution'])
+
+    def test_unreadable_is_not_missing(self):
+        """⚠⚠⚠⚠⚠ **读不到 ≠ 缺** —— 不可判的**不许算成缺**（§5.60）。
+
+        ⚠ **这是本面最容易犯的错**：把「没读到」当成「没部署」
+        ⇒ ⇒ **会报出一个假的漂移** ⇒ ⇒ **假红**。
+        """
+        out = PROBE.summarize_deploy_drift(
+            {'state': 'READ', 'features': {
+                'PR104_failure_attribution': {'state': 'READ', 'found': True},
+                'PR105_credential_ref': {'state': 'UNDECIDED'},
+                'PR106_local_reranker': {'state': 'READ', 'found': True},
+                'PR107_physical_memory_budget': {'state': 'READ', 'found': True},
+                'PR107_kv_cache_in_budget': {'state': 'READ', 'found': True},
+            }}, self.FEATURES)
+        self.assertNotEqual(out.get('verdict'), 'DEGRADED')
+        self.assertEqual(out.get('missing'), [])
+        self.assertIn('PR105_credential_ref', out.get('unreadable'))
+
+    def test_a_machine_without_the_installed_package_is_undecidable(self):
+        """⚠⚠⚠⚠⚥⚠ **CI runner 上压根没装 omlxc ⇒ 不可判**，不是「全缺」。
+
+        ⚠⚠⚠ **这是「恒红的假红」** —— ⚠ **CI 上没有 omlxc 是常态**
+        ⇒ ⇒ 若报成「缺 5 条特征」⇒ ⇒ **CI 永远红** ⇒ ⇒ **等于没有这道检查**
+        ⇒ ⇒ ⚠ **两种「不在」必须分开**（§5.60：读不到 ≠ 0 ≠ 不在）：
+        · **「已装包根本不存在」** ⇒ **不可判**（这台机上没有这个东西）
+        · **「已装包在、但某个特征不在」** ⇒ **缺**（这一版没部署）
+        """
+        out = PROBE.summarize_deploy_drift(
+            {'state': 'NO_INSTALL', 'root': '/nonexistent'}, self.FEATURES)
+        self.assertEqual(out.get('verdict'), 'UNDECIDED')
+        self.assertEqual(out.get('missing'), [])
+        self.assertIn('没有已装的 omlxc', out.get('detail') or '')
+
+    # ── ⑦ 行为级判据（§5.80 本轮修正）──────────────────────────────
+    # ⚠⚠⚠⚠⚠⚠ **上一批判据是「脚本里有没有这一句话」** ⇒ ⇒ 那是**测文本**，不是**测行为**
+    #   ⇒ ⇒ **写法一改、句子一挪 ⇒ 判据就哑了**（而远端早就不对了）
+    #   ⇒ ⇒ ⚠ **而且它测不到最要命的那件事**：python 版本探测**到底管不管用**
+    #   ⇒ ⇒ ⇒ **现在直接执行生产那一份**（`DEPLOY_PROBE_BLOCK` ⇒ 与拼进远端的是同一份字节）
+
+    def _probe(self, root, features=None):
+        """执行**生产那一份**部署探测（⚠ **不是**测试自己抄的那份）。"""
+        ns = {}
+        exec(PROBE.DEPLOY_PROBE_BLOCK, ns)  # noqa: S102 —— 执行的就是拼进远端的那段
+        return ns['_probe_deploy_features'](
+            root, self.FEATURES if features is None else features)
+
+    def test_a_missing_installed_package_root_is_no_install_not_missing(self):
+        """⚠⚠⚠⚠⚠ **已装包根不在 ⇒ `NO_INSTALL`，不是「特征全缺」**（行为级）。
+
+        ⚠ **这是 CI 恒红的根因** ⇒ ⇒ 必须由**脚本层**分 ⇒ 不能只在宿主侧补。
+        ⚠ **CI runner 上压根没装 omlxc** ⇒ ⇒ 那不是「这一版没部署」。
+        """
+        with tempfile.TemporaryDirectory() as td:
+            root = os.path.join(td, 'lib', 'python3.13', 'site-packages', 'omlxc')
+            out = self._probe(root)
+        self.assertEqual(out.get('state'), 'NO_INSTALL')
+        self.assertEqual(out.get('features'), {})
+        # ⚠ **不许把「没装」算成「缺」** —— 那是恒红的假红（§5.60）
+        self.assertNotIn('PR104_failure_attribution', out.get('features') or {})
+
+    def test_the_probe_expands_the_tilde_in_the_injected_root_itself(self):
+        """⚠⚠⚠⚠⚠ **填进脚本体里的 `~` 必须由探针自己展开**（行为级）。
+
+        ⚠ **远端 zsh 不展开 `~`** ⇒ ⇒ 不展开 ⇒ 「读不到」被误报成「特征不在」
+        ⇒ ⇒ ⇒ **尺子坏了，不是东西坏了**（推广规则第二百零八版）。
+        """
+        with tempfile.TemporaryDirectory() as td:
+            home = os.path.join(td, 'home')
+            pkg = os.path.join(home, 'pkg')
+            os.makedirs(pkg)
+            with open(os.path.join(pkg, 'a.py'), 'w') as fh:
+                fh.write('requested_model\n')
+            feats = [('F1', 'a.py', 'requested_model', '给人看的说明')]
+            with mock.patch.dict(os.environ, {'HOME': home}):
+                out = self._probe('~/pkg', feats)
+        self.assertEqual(out.get('state'), 'READ')
+        self.assertEqual(out.get('features', {}).get('F1', {}).get('found'), True)
+
+    def test_the_probe_finds_the_package_even_when_the_python_version_moved(self):
+        """⚠⚠⚠⚠⚠⚠ **路径里的 python 版本【不许写死】**（**行为级**）。
+
+        ⚠ 宿主注入的是 `.../lib/python3.13/...`，而机器上真实装的是 `python3.14`
+        ⇒ ⇒ **不许报「全缺」** ⇒ ⇒ 那会是**假红**（真机上其实一切正常）。
+        ⚠ **这是「清单会腐」的同族**（§5.80：清单没更新 ＝ 假绿）。
+        """
+        with tempfile.TemporaryDirectory() as td:
+            lib = os.path.join(td, 'lib')
+            real = os.path.join(lib, 'python3.14', 'site-packages', 'omlxc')
+            os.makedirs(real)
+            with open(os.path.join(real, 'a.py'), 'w') as fh:
+                fh.write('requested_model\n')
+            stale = os.path.join(lib, 'python3.13', 'site-packages', 'omlxc')
+            feats = [('F1', 'a.py', 'requested_model', '给人看的说明')]
+            out = self._probe(stale, feats)
+        self.assertEqual(out.get('state'), 'READ')
+        self.assertIn('python3.14', out.get('root') or '')
+        self.assertEqual(out.get('features', {}).get('F1', {}).get('found'), True)
+
+    def test_the_probe_picks_the_newest_python_not_the_lexicographically_last(self):
+        """⚠⚠⚠⚠⚠⚠ **版本号不许按字典序挑**（行为级）。
+
+        ⚠ 字典序里 **`python3.9` > `python3.14`**（`'9' > '1'`）
+        ⇒ ⇒ 挑 `python3.9` ⇒ ⇒ 读到旧的那份 ⇒ ⇒ **假红**。
+        """
+        with tempfile.TemporaryDirectory() as td:
+            lib = os.path.join(td, 'lib')
+            for ver in ('python3.9', 'python3.14'):
+                real = os.path.join(lib, ver, 'site-packages', 'omlxc')
+                os.makedirs(real)
+                with open(os.path.join(real, 'a.py'), 'w') as fh:
+                    fh.write('requested_model\n')
+            stale = os.path.join(lib, 'python3.13', 'site-packages', 'omlxc')
+            feats = [('F1', 'a.py', 'requested_model', '给人看的说明')]
+            out = self._probe(stale, feats)
+        self.assertEqual(out.get('state'), 'READ')
+        self.assertIn('python3.14', out.get('root') or '')
+
+    def test_the_probe_falls_back_to_the_injected_root_when_the_probe_finds_nothing(self):
+        """⚠⚠⚠⚠ **探测落空 ⇒ 回落原路径**（不许直接判「没装」）。
+
+        ⚠ 布局不是 `python3.X` 的（自定义安装）⇒ ⇒ 探测必然落空
+        ⇒ ⇒ **这时原路径仍可能是对的** ⇒ ⇒ 判成「没装」＝ **假红**。
+        """
+        with tempfile.TemporaryDirectory() as td:
+            real = os.path.join(td, 'site-packages', 'omlxc')
+            os.makedirs(real)
+            with open(os.path.join(real, 'a.py'), 'w') as fh:
+                fh.write('requested_model\n')
+            feats = [('F1', 'a.py', 'requested_model', '给人看的说明')]
+            out = self._probe(real, feats)
+        self.assertEqual(out.get('state'), 'READ')
+        self.assertEqual(out.get('features', {}).get('F1', {}).get('found'), True)
+
+    def test_the_probe_skips_a_python_dir_that_does_not_hold_the_package(self):
+        """⚠⚠⚠⚠⚠ **候选目录里没装这个包 ⇒ 跳过它**（行为级）。
+
+        ⚠ 装到一半的样子：`lib/python3.14/`（新，空的）＋
+        `lib/python3.13/`（旧的，真装了）⇒ ⇒ **挑了新的那个 ⇒ 读不到**
+        ⇒ ⇒ ⇒ **尺子坏了**（不是东西坏了）。
+        """
+        with tempfile.TemporaryDirectory() as td:
+            lib = os.path.join(td, 'lib')
+            empty = os.path.join(lib, 'python3.14', 'site-packages')
+            os.makedirs(empty)                      # ⚠ 新版本，**没装包**
+            real = os.path.join(lib, 'python3.13', 'site-packages', 'omlxc')
+            os.makedirs(real)
+            with open(os.path.join(real, 'a.py'), 'w') as fh:
+                fh.write('requested_model\n')
+            stale = os.path.join(lib, 'python3.13', 'site-packages', 'omlxc')
+            feats = [('F1', 'a.py', 'requested_model', '给人看的说明')]
+            out = self._probe(stale, feats)
+        self.assertEqual(out.get('state'), 'READ')
+        self.assertIn('python3.13', out.get('root') or '')
+        self.assertEqual(out.get('features', {}).get('F1', {}).get('found'), True)
+
+    def test_the_injected_root_reaches_the_remote_script_verbatim(self):
+        """⚠⚠⚠⚠⚠ **宿主填的事实必须【逐字】进到远端脚本**（接线层）。
+
+        ⚠ **判据必须打在「调用方 → 被调方」接线上**（推广规则 203）
+        ⇒ ⇒ 只测「探针函数本身对不对」⇒ ⇒ **宿主把参数丢掉时打不中**。
+        """
+        script = PROBE._fill_storage_script(
+            [], '', {}, '', '/root/pkg', self.FEATURES)
+        self.assertIn('DEPLOY_ROOT = "/root/pkg"', script)
+
+    def test_the_placeholder_guard_list_matches_the_template(self):
+        """⚠⚠⚠⚠⚠⚠ **占位符名单不许和模板分叉**（§5.80 第 13 面补）。
+
+        ⚠ **新加一个占位符而忘了加进守卫名单** ⇒ ⇒ **漏替换不会被发现**
+        ⇒ ⇒ 远端 `NameError` ⇒ ⇒ **整层静默死掉**（而测试全绿）。
+        ⚠ **这正是「清单会腐」的同族** —— ⚠ **本波就差点踩中**
+        （`__DEPLOY_BLOCK__` 进了模板、却差点没进名单）。
+        """
+        found = set(re.findall(r"__[A-Z_]+__", PROBE.STORAGE_SCRIPT))
+        self.assertTrue(found, '模板里一个占位符都没有 ⇒ 判据本身失效了')
+        self.assertEqual(found, set(PROBE.SCRIPT_PLACEHOLDERS))
+
+    def test_the_block_the_test_runs_is_the_block_that_goes_into_the_remote_script(self):
+        """⚠⚠⚠⚠⚠⚠ **判据必须打在「接线」上**（推广规则 203）。
+
+        ⚠ 「测试跑的那份」与「远端跑的那份」若是两份 ⇒ ⇒ **远端早坏了测试还全绿**
+        ⇒ ⇒ ⇒ 这正是 §5.79 的病 ③（判据只打被调方、绕过调用方）。
+
+        ⚠⚠⚠⚠⚠⚠ **判据必须打在【调用点】上，不许打在【函数名】上** ——
+        ⚠ **上一版断言的是 `_probe_deploy_features(DEPLOY_ROOT, DEPLOY_FEATURES)`**
+        ⇒ ⇒ **而函数定义行 `def _probe_deploy_features(DEPLOY_ROOT, DEPLOY_FEATURES):`
+        本身就含这段子串** ⇒ ⇒ **变异「把调用点换成桩」照样通过** ⇒ ⇒ **假绿**
+        ⇒ ⇒ ⇒ **现在断言的是整条调用语句**（⇒ 变异 D19 被抓住）
+        """
+        script = PROBE._fill_storage_script(
+            [], '', {}, '', '/root/pkg', self.FEATURES)
+        self.assertIn('def _probe_deploy_features(', script)
+        # ⚠ **整条调用语句**（不是函数名）⇒ ⇒ **「调用点被换成桩」会被抓住**
+        self.assertIn(
+            'out["deploy_features"] = _probe_deploy_features(DEPLOY_ROOT, DEPLOY_FEATURES)',
+            script)
+        # ⚠ **且拼进去的必须就是那一份字节**（不是「长得像」）
+        self.assertIn(PROBE.DEPLOY_PROBE_BLOCK, script)
+
+    def test_a_feature_that_checks_nothing_is_illegal_even_when_the_remote_reported_it(self):
+        """⚠⚠⚠⚠⚠⚠ **「什么都不查」的特征 ⇒ 判非法（**哪怕远端报了它**）**。
+
+        ⚠⚠⚠⚠⚠ **这一条是变异验证逼出来的** —— 原判据只覆盖「远端没报」那条路
+        ⇒ ⇒ **非法特征照样落进 `unreadable`** ⇒ ⇒ **变异「把非法判据删掉」抓不住**
+        ⇒ ⇒ ⚠ **「清单自身的病」与「远端没报」必须分开判**
+        （前者是**我们自己的清单坏了**，后者是**对机没读出来**）
+        ⇒ ⇒ ⇒ **否则一条什么都不查的特征 = 永远「在位」= 假绿**
+        """
+        bad = [('PR_bad', 'weird', '', '什么都不查')]
+        out = PROBE.summarize_deploy_drift(
+            {'state': 'READ', 'features': {
+                'PR_bad': {'state': 'READ', 'found': True}}}, bad)
+        self.assertNotEqual(out.get('verdict'), 'OK')
+        self.assertIn('PR_bad', out.get('unreadable'))
+        self.assertEqual(out.get('present'), [])
+
+    def test_the_expected_feature_names_are_reported(self):
+        """⚠⚠⚠ **期望清单必须报出来**（不然「缺」与「压根没这条」分不清）。"""
+        out = PROBE.summarize_deploy_drift(
+            {'state': 'READ', 'features': {}}, self.FEATURES)
+        self.assertEqual(sorted(out.get('expected') or []),
+                         sorted(f[0] for f in self.FEATURES))
+
+    def test_a_features_payload_that_is_not_a_dict_does_not_crash(self):
+        """⚠⚠⚠⚠ **远端回来的 `features` 不是 dict ⇒ 不许崩**（崩 ⇒ 整层读数全丢）。"""
+        out = PROBE.summarize_deploy_drift(
+            {'state': 'READ', 'features': 'not-a-dict'}, self.FEATURES)
+        self.assertEqual(out.get('verdict'), 'UNDECIDED')
+        self.assertEqual(out.get('missing'), [])
+
+    def test_when_nothing_can_be_read_the_verdict_is_undecidable_not_ok(self):
+        """⚠⚠⚥⚠⚠⚠ **一条都读不出来 ⇒ 不可判**（不许判成「OK」）。
+
+        ⚠⚠⚠ **「没读到」被算成「没问题」= 假绿** ⇒ ⇒ 必须显式判成不可判。
+        """
+        out = PROBE.summarize_deploy_drift(
+            {'state': 'READ', 'features': {}}, self.FEATURES)
+        self.assertEqual(out.get('verdict'), 'UNDECIDED')
+        self.assertEqual(out.get('missing'), [])
+        self.assertEqual(out.get('present'), [])
+
+    def test_the_remote_script_probes_the_python_version_itself(self):
+        """⚠⚠⚠⚠⚠⚠ **路径里的 python 版本【不许写死】**（接线层的静态形态）。
+
+        ⚠ **宿主若写死 `.../lib/python3.13/site-packages/omlxc`** ⇒ ⇒
+        **uv 一换 Python 版本（3.13 → 3.14）⇒ 路径就不对了**
+        ⇒ ⇒ **探针报「全缺」⇒ 假红** ⇒ ⇒ **而真机上一切正常**
+        ⇒ ⇒ ⚠ **这是「清单会腐」的同族**（§5.80：清单没更新 ＝ 假绿）
+        ⇒ ⇒ ✅ **远端自己探测**（在 `lib/` 下找 `python*`）⇒ **版本变了也不用改探针**。
+        """
+        script = PROBE._fill_storage_script(
+            [], '', {}, '', '/root/lib/python3.13/site-packages/omlxc',
+            self.FEATURES)
+        self.assertIn('import glob', script)
+        self.assertIn('glob.glob(os.path.join(_lib, "python*"))', script)
+        self.assertIn('site-packages", "omlxc"', script)
+
+    def test_the_remote_script_distinguishes_no_install_from_missing(self):
+        """⚠⚠⚠⚠⚠ **远端脚本必须先看「已装包根在不在」** ⇒ 不在就报 `NO_INSTALL`。
+
+        ⚠ **这是 CI 恒红的根因** ⇒ ⇒ 必须由**脚本层**分 ⇒ 不能只在宿主侧补。
+        ⚠⚠⚠ **静态形态只说明「那句话在那儿」** ⇒ ⇒ **真正管不管用看行为**：
+        ⇒ ⇒ ⇒ 行为级判据见上面 `test_a_missing_installed_package_root_is_no_install_not_missing`。
+        """
+        script = PROBE._fill_storage_script(
+            [], '', {}, '', '/root/pkg', self.FEATURES)
+        self.assertIn('NO_INSTALL', script)
+        self.assertIn('if not _root or not os.path.isdir(_root):', script)
+
+    def test_a_remote_state_that_is_not_read_is_undecidable(self):
+        """⚠⚠⚠ **远端没读到 ⇒ 整条不可判**（不是「没漂移」也不是「漂移了」）。"""
+        out = PROBE.summarize_deploy_drift(
+            {'state': 'UNDECIDED', 'detail': '没测对机'}, self.FEATURES)
+        self.assertEqual(out.get('verdict'), 'UNDECIDED')
+        self.assertNotEqual(out.get('verdict'), 'OK')
+
+    def test_a_feature_the_remote_never_reported_is_undecidable_not_missing(self):
+        """⚠⚠⚠⚠ **远端没报这条特征 ⇒ 不可判**（不许算成「缺」）。
+
+        ⚠ **「清单没更新」与「已装包没更新」长得一模一样** ⇒ ⇒ **分不开就不许判红**。
+        """
+        out = PROBE.summarize_deploy_drift(
+            {'state': 'READ', 'features': {}}, self.FEATURES)
+        self.assertNotEqual(out.get('verdict'), 'DEGRADED')
+        self.assertEqual(out.get('missing'), [])
+        self.assertEqual(len(out.get('unreadable') or []), len(self.FEATURES))
+
+    def test_a_malformed_feature_entry_is_illegal(self):
+        """⚠⚠⚠⚠⚠ **条目本身残缺 ⇒ 判非法**（不许 IndexError 崩掉）。
+
+        ⚠ **实现必须先判长度再取下标** —— ⚠ 否则一条坏清单会让整层崩掉。
+
+        ⚠⚠⚠⚠⚠⚠ **⚠ 这条测试原本【因为错误的原因而通过】**（本波变异验证抓出）——
+        ⚠ **原来把「一个特征」直接当 `features` 传进去** ⇒ ⇒ **函数迭代的是那个元组的元素**
+        ⇒ ⇒ **也就是那几个字符串** ⇒ ⇒ **它测的是「元素不是元组」那半条判据**
+        ⇒ ⇒ **它从没测过「长度不足」那半条**（⇒ ⇒ **假信心**）
+        ⇒ ⇒ ✅ **现在用「装着一个特征的列表」传** ⇒ ⇒ **迭代的才是那个特征本身**
+        """
+        for bad in ([('PR_bad',)], [('PR_bad', 'a/b.py')],
+                    [('PR_bad', 'weird', '', '什么都不查')]):
+            out = PROBE.summarize_deploy_drift(
+                {'state': 'READ', 'features': {}}, bad)
+            self.assertNotEqual(out.get('verdict'), 'OK')
+            self.assertIn('PR_bad', out.get('unreadable'))
+            self.assertEqual(out.get('present'), [])
+
+    def test_a_feature_that_checks_nothing_is_illegal(self):
+        """⚠⚠⚠⚠⚠ **一条什么都不查的特征 = 永远「在位」= 假绿** ⇒ 判非法。
+
+        ⚠ **「文件不存在 + 字面量为空」这种条目**（例如写了个裸文件名）
+        ⇒ ⇒ 它**永远查不出任何东西** ⇒ ⇒ 必须判成「不可判」而不是「在位」。
+
+        ⚠⚠⚠⚠⚠⚠ **⚠ 同上：原来把「一个特征」当 `features` 传** ⇒ ⇒ **迭代的是它的元素**
+        ⇒ ⇒ **走的不是「什么都不查」那条路** ⇒ ⇒ **它因为错误的原因而通过**
+        ⇒ ⇒ ✅ **现在用「装着一个特征的列表」传**
+        """
+        bad = [('PR_bad', 'weird', '', '什么都不查')]
+        out = PROBE.summarize_deploy_drift(
+            {'state': 'READ', 'features': {'PR_bad': {'state': 'READ',
+                                                      'found': True}}}, bad)
+        self.assertNotEqual(out.get('verdict'), 'OK')
+        self.assertIn('PR_bad', out.get('unreadable'))
+        self.assertEqual(out.get('present'), [])
+
+    def test_the_remote_script_unpacks_only_the_first_three_fields(self):
+        """⚠⚠⚠⚠⚠ **远端脚本只解前三个**（名 / 路径 / 字面量）。
+
+        ⚠ **第四个是给人看的说明，不进脚本** —— ⚠ **带进去就会 `ValueError`**
+        ⇒ ⇒ **远端整个脚本崩掉** ⇒ ⇒ **一整层的读数全丢**（§5.80 实测踩过）。
+        """
+        script = PROBE._fill_storage_script(
+            [], '', {}, '', '/root/pkg',
+            [('N1', 'a/b.py', 'needle', '说明文字')])
+        self.assertIn('DEPLOY_FEATURES = [["N1", "a/b.py", "needle"', script)
+        # ⚠ **解包那一行必须只取三个**
+        self.assertIn('_name, _rel, _needle = _feat[0], _feat[1], _feat[2]',
+                      script)
+
+    def test_the_deploy_root_is_expanded_by_the_script_itself(self):
+        """⚠⚠⚠⚠⚠ **`~` 必须由脚本自己展开** —— §5.79 踩过的坑。
+
+        ⚠ **路径填进脚本体时，远端 shell 不会展开 `~`**
+        ⇒ ⇒ **不展开 ⇒ 读不到 ⇒ 被误报成「特征不在」**
+        ⇒ ⇒ ⚠ **尺子坏了，不是东西坏了**（推广规则第二百零八版）。
+        """
+        script = PROBE._fill_storage_script(
+            [], '', {}, '', '~/.local/share/x', self.FEATURES)
+        self.assertIn('DEPLOY_ROOT = os.path.expanduser(', script)
+
+    def test_the_placeholders_are_always_replaced(self):
+        """⚠⚠⚠⚠⚠ **漏替换一个占位符 ⇒ 远端 `NameError` ⇒ 整层静默死掉**。"""
+        script = PROBE._fill_storage_script(
+            [], '', {}, '', '/root/pkg', self.FEATURES)
+        for ph in ('__ROOTS__', '__FARM__', '__VOLINFO__', '__FSCK_LOG__',
+                   '__DEPLOY_ROOT__', '__DEPLOY_FEATURES__', '__DEPLOY_BLOCK__'):
+            self.assertNotIn(ph, script)
+
+    def test_the_host_fills_the_feature_list_from_the_repo(self):
+        """✅ **特征清单来自本仓**（⇒ CI hermetic ⇒ 上游合了新 PR 就加一行）。"""
+        self.assertTrue(PROBE.DEPLOY_FEATURES)
+        for item in PROBE.DEPLOY_FEATURES:
+            self.assertEqual(len(item), 4, '特征必须是四元组（含说明）')
+            self.assertTrue(item[1], '特征必须有相对路径')
+            self.assertTrue(item[2] or item[1].endswith('.py'),
+                            '特征要么有字面量，要么是「文件存在即算」')
+
+    def test_the_real_feature_list_covers_the_known_upstream_prs(self):
+        """⚠⚠⚠⚠⚠ **清单必须跟着上游走** —— ⚠ **清单没更新 ＝ 假绿**。
+
+        ⚠ **这一条就是「清单自己的部署漂移」的守卫**（§5.80 的自指问题）。
+        """
+        names = {f[0] for f in PROBE.DEPLOY_FEATURES}
+        for expected in ('PR104_failure_attribution', 'PR105_credential_ref',
+                         'PR106_local_reranker',
+                         'PR107_physical_memory_budget',
+                         'PR107_kv_cache_in_budget'):
+            self.assertIn(expected, names)
 
 
 if __name__ == '__main__':

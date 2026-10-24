@@ -1949,5 +1949,140 @@ class ConvergenceTests(Fixture):
         self.assertIn('三件事收敛', out)
 
 
+class RetractionTests(Fixture):
+    """**撤回登记 vs 当前口径区**（§5.80 审计逼出来的一条检查）。
+
+    ⚠⚠⚠ **为什么要有这一条**（实测逼出来的）：
+      本波第一版在 §5.80 写下了一个**错的结论**，随后**自己订正**了
+      ⇒ ⇒ **但 §9 行动页 ＋ §10 ＋ §11 仍在逐字断言那个错结论**
+      ⇒ ⇒ ⚠ **同一份文档内部自相矛盾** ⇒ ⇒ 而**没有任何机器检查发现它**
+      ⇒ ⇒ ⚠ **人眼只审一处 ⇒ 另一处照抄 ⇒ 分叉**。
+
+    ⚠ **机制**：§5.x 里用 `<!-- retracted: 关键词 -->` 登记撤回
+      ⇒ ⇒ 扫 §9 / §10 / §11 是否**还出现那个关键词** ⇒ ⇒ 出现 ⇒ 判红。
+    """
+
+    def _doc(self, body9='', body10='', body11=''):
+        return ('## 9. 需要你现在就做的四件事\n\n%s\n'
+                '## 10. 证据\n\n%s\n'
+                '## 11. 索引\n\n%s\n' % (body9, body10, body11))
+
+    def _plan_with_retraction(self, mark, body9=''):
+        self.make_probe('x_probe')
+        self.make_agents('- 条目：\n  - `python3 scripts/x_probe.py` —— 说明\n')
+        self.write('docs/2026-10-22-GLOBAL-ITERATION-PLAN.md',
+                   '### 5.1 x\n%s\n\n%s' % (mark, self._doc(body9)))
+
+    def test_no_retraction_marker_means_consistent(self):
+        """⚠ **没登记过撤回 ⇒ 无话可说**（不是「无漂移」的另一种说法）。"""
+        self.make_probe('x_probe')
+        self.make_agents('- 条目：\n  - `python3 scripts/x_probe.py` —— 说明\n')
+        self.write('docs/2026-10-22-GLOBAL-ITERATION-PLAN.md', self._doc())
+        data = PROBE.audit(str(self.repo))
+        self.assertEqual(data['retractions']['verdict'], 'CONSISTENT')
+        self.assertEqual(data['retractions']['retracted'], [])
+
+    def test_retracted_claim_removed_from_the_current_zone_passes(self):
+        """✅ **撤回之后 §9/§10/§11 都不再断言 ⇒ 通过**。"""
+        self._plan_with_retraction('<!-- retracted: 从未生效 -->',
+                                   body9='> 这条已经改口径了。\n')
+        data = PROBE.audit(str(self.repo))
+        self.assertEqual(data['retractions']['verdict'], 'CONSISTENT')
+        self.assertEqual(data['retractions']['still_present'], [])
+
+    def test_retracted_claim_still_in_the_action_page_is_drifted(self):
+        """⚠⚠⚠⚠ **撤回过的断言还在 §9 ⇒ 判红**（这一条是这条检查存在的理由）。"""
+        self._plan_with_retraction(
+            '<!-- retracted: 从未生效 -->',
+            body9='> §5.76 的失败可归因在 MBP 上从未生效。\n')
+        data = PROBE.audit(str(self.repo))
+        self.assertEqual(data['retractions']['verdict'], 'DRIFTED')
+        self.assertIn('从未生效', data['retractions']['still_present'])
+        self.assertTrue(data['summary']['drifted'])
+
+    def test_retracted_claim_in_section10_is_also_drifted(self):
+        """⚠⚠⚠ **§10 也是当前口径区** ⇒ 残留同样判红。"""
+        self.make_probe('x_probe')
+        self.make_agents('- 条目：\n  - `python3 scripts/x_probe.py` —— 说明\n')
+        self.write('docs/2026-10-22-GLOBAL-ITERATION-PLAN.md',
+                   '### 5.1 x\n<!-- retracted: 从未生效 -->\n\n%s'
+                   % self._doc(body10='> 从未生效。\n'))
+        data = PROBE.audit(str(self.repo))
+        self.assertEqual(data['retractions']['verdict'], 'DRIFTED')
+
+    def test_retracted_claim_in_section11_is_also_drifted(self):
+        """⚠⚠⚠ **§11 也是当前口径区** ⇒ 残留同样判红。"""
+        self.make_probe('x_probe')
+        self.make_agents('- 条目：\n  - `python3 scripts/x_probe.py` —— 说明\n')
+        self.write('docs/2026-10-22-GLOBAL-ITERATION-PLAN.md',
+                   '### 5.1 x\n<!-- retracted: 从未生效 -->\n\n%s'
+                   % self._doc(body11='> 从未生效。\n'))
+        data = PROBE.audit(str(self.repo))
+        self.assertEqual(data['retractions']['verdict'], 'DRIFTED')
+
+    def test_the_process_record_itself_is_not_scanned(self):
+        """⚠⚠⚠⚠⚠ **§5.x 不扫** —— 撤回的那句话**留在过程记录里是对的**
+        （那是「当时这么写、后来改了」的历史）⇒ ⇒ 扫它必然误报。"""
+        self.make_probe('x_probe')
+        self.make_agents('- 条目：\n  - `python3 scripts/x_probe.py` —— 说明\n')
+        self.write('docs/2026-10-22-GLOBAL-ITERATION-PLAN.md',
+                   '### 5.1 x\n<!-- retracted: 从未生效 -->\n\n'
+                   '> 第一版写的是「从未生效」。\n\n%s' % self._doc())
+        data = PROBE.audit(str(self.repo))
+        self.assertEqual(data['retractions']['verdict'], 'CONSISTENT')
+
+    def test_render_shows_the_retraction_line(self):
+        """⚠ **报告里必须有这一行** —— 否则它判红了也没人看得见。
+
+        ⚠⚠⚠⚠⚠ **本波变异验证两次逼出来的加强** ——
+        ⚠ ① 原来只断言「报告里有『撤回登记』这几个字」
+        ⇒ ⇒ **把判定换成写死的 `OK` 也照样过** ⇒ ⇒ **假绿**；
+        ⚠ ② 改成断言「报告里有 `CONSISTENT`」**还是被旁路** ——
+        ⇒ ⇒ **报告里另外 6 个小节也写着 `CONSISTENT`**（§0.1 / §2§6 / §9 / §7 / …）
+        ⇒ ⇒ ⇒ **整份输出的包含判断不具区分力** ⇒ ⇒ **必须指到【那一行】上**
+        """
+        self._plan_with_retraction('<!-- retracted: 从未生效 -->')
+        _rc, out, _e = self.run_cli([])
+        lines = [ln for ln in out.splitlines() if '撤回登记' in ln]
+        self.assertTrue(lines, '报告里没有「撤回登记」这一行')
+        # ⚠⚠⚠ **只看【那一行】**（不许拿整份输出做包含判断 —— 别的行也有一样的词）
+        self.assertIn('CONSISTENT', lines[0])
+
+    def test_the_summary_counts_the_retraction_residue(self):
+        """⚠⚠⚠⚠⚠ **汇总里的「残留条数」必须是真的**（本波变异验证逼出来）。
+
+        ⚠ 原来只断言「报告里有『撤回残留』这几个字」
+        ⇒ ⇒ **把条数改成 0 也照样过** ⇒ ⇒ **报出来的数字是假的**
+        ⇒ ⇒ ⇒ **现在断言条数本身**
+        """
+        self._plan_with_retraction('<!-- retracted: 从未生效 -->',
+                                   body9='> 从未生效。\n')
+        data = PROBE.audit(str(self.repo))
+        self.assertEqual(data['summary']['retractions_still_present'], 1)
+
+    def test_a_plan_without_the_current_zone_is_undecidable(self):
+        """⚠⚠⚠⚠⚠ **找不到 §9/§10/§11 ⇒ 不可判**（不许判成「一致」）。
+
+        ⚠⚠⚠ **「没找到」≠「没有残留」** ⇒ ⇒ **判成一致 = 假绿**
+        ⇒ ⇒ ⇒ **这一条是「尺子坏了 vs 东西坏了」的同族**（推广规则第二百零八版）
+        """
+        self.make_probe('x_probe')
+        self.make_agents('- 条目：\n  - `python3 scripts/x_probe.py` —— 说明\n')
+        self.write('docs/2026-10-22-GLOBAL-ITERATION-PLAN.md',
+                   '### 5.1 x\n<!-- retracted: 从未生效 -->\n\n### 5.2 y\n正文\n')
+        data = PROBE.audit(str(self.repo))
+        self.assertEqual(data['retractions']['verdict'], 'UNDECIDED')
+        self.assertNotEqual(data['retractions']['verdict'], 'CONSISTENT')
+
+    def test_the_cli_exit_code_is_2_when_a_retraction_residue_exists(self):
+        """⚠⚠⚠ **判红必须真的挡住 CI**（退出码 2）—— 否则只是一段文字。"""
+        self._plan_with_retraction(
+            '<!-- retracted: 从未生效 -->',
+            body9='> 从未生效。\n')
+        rc, _out, err = self.run_cli(['--fail-on-plan-drift'])
+        self.assertEqual(rc, 2)
+        self.assertIn('撤回残留', err)
+
+
 if __name__ == '__main__':
     unittest.main()
