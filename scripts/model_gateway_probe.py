@@ -1099,6 +1099,21 @@ reasons = q("SELECT error_code, COUNT(*) n FROM request_metrics "
             "GROUP BY error_code ORDER BY n DESC LIMIT 10")
 last_ok = q("SELECT observed_at FROM request_metrics WHERE success=1 "
             "ORDER BY rowid DESC LIMIT 1")
+# ── §5.75：**归因能力**（请求账里有没有「要的是哪个模型」这一列）────────
+# ⚠⚠⚠ **为什么这是「能力位」而不是一个普通读数**：
+#   实测（MBP，2026-10-24）：`request_metrics` **没有** `requested_model` 这一列
+#   ⇒ ⇒ **失败根本不可归因** —— 分不清「业务失败」与「仪表自检流量」
+#   ⇒ ⇒ 而这两者在数字上**长得一模一样**（都是 `no_candidate`）。
+#   ⇒ ⇒ 所以「能不能归因」必须**自己可机检** ⇒ 上游加列之后，这一格会自己变绿。
+_cols = {}
+for _t in ('request_metrics', 'route_audits'):
+    _names = [r.get('name') for r in q("PRAGMA table_info(%s)" % _t)]
+    _cols[_t] = sorted(n for n in _names if n)
+attribution = {
+    'request_metrics_has_requested_model': 'requested_model' in (_cols.get('request_metrics') or []),
+    'route_audits_has_requested_model': 'requested_model' in (_cols.get('route_audits') or []),
+    'columns': _cols,
+}
 # ── 真滚动 24 小时窗（§5.46）────────────────────────────────────
 # ⚠ **为什么不用 SQL 直接比**：`observed_at` 形如 `2026-10-23T13:10:10.197135+00:00`
 #   （**带微秒、带时区偏移**）⇒ 纯字符串比较会在**时区偏移不同**时错序。
@@ -1122,9 +1137,19 @@ def _normalize_iso(text):
 
 
 _cut = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=24)
+_cut6 = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=6)
 roll_total = 0
 roll_ok = 0
 roll_reasons = {}
+r6_total = 0
+r6_ok = 0
+# ⚠⚠⚠ **逐小时直方图**（§5.75）——
+#   **为什么要逐小时而不是只给两个窗**：
+#   实测（MBP，2026-10-24）：24h 滚动窗里 **295 次失败中有 273 次来自一段
+#   连续 8 小时的事故**（10-23 05:00–13:00 UTC）⇒ ⇒ **「41% 的成功率」是
+#   **被那 8 小时污染的数字**，**不能**用来证明「恢复得怎么样」。
+#   ⇒ ⇒ 只报「两个窗」= **只报一个被污染的数** ⇒ 必须把**形状**也报出来。
+_hourly = {}
 for _r in recent:
     _ts = _r.get('observed_at')
     if not _ts:
@@ -1137,6 +1162,15 @@ for _r in recent:
         continue
     if _d.tzinfo is None:
         _d = _d.replace(tzinfo=datetime.timezone.utc)
+    _d = _d.astimezone(datetime.timezone.utc)
+    _e = _hourly.setdefault(_d.strftime('%Y-%m-%dT%H'), {'n': 0, 'ok': 0})
+    _e['n'] += 1
+    if _r.get('success'):
+        _e['ok'] += 1
+    if _d > _cut6:
+        r6_total += 1
+        if _r.get('success'):
+            r6_ok += 1
     if _d <= _cut:
         continue
     roll_total += 1
@@ -1148,11 +1182,15 @@ for _r in recent:
 roll = {"n": roll_total, "ok": roll_ok,
         "reasons": sorted(roll_reasons.items(), key=lambda kv: -kv[1])[:10],
         "cut": _cut.isoformat()}
+hourly = [{'h': k, 'n': v['n'], 'ok': v['ok']} for k, v in sorted(_hourly.items())]
 print(json.dumps({"state": "READ", "path": DB,
                   "total": (total or [{}])[0],
                   "day": day, "daily": daily,
                   "reasons": reasons,
                   "rolling_24h": roll,
+                  "hourly": hourly,
+                  "recent_6h": {"n": r6_total, "ok": r6_ok},
+                  "attribution": attribution,
                   "last_success": (last_ok or [{}])[0].get("observed_at")},
                  ensure_ascii=False))
 """
@@ -1199,7 +1237,116 @@ def summarize_request_metrics(data):
     out['rolling_24h_cut'] = roll.get('cut')
     out['lifetime_total'] = total.get('n')
     out['lifetime_success'] = total.get('ok')
+    # ── §5.75：窗口形状 + 归因能力 ───────────────────────────────────
+    hourly = data.get('hourly') or []
+    out['hourly'] = hourly
+    segments, contaminated = judge_incident_segments(hourly)
+    out['incident_segments'] = segments
+    out['window_contaminated'] = contaminated
+    recent6 = data.get('recent_6h') or {}
+    r6_n = recent6.get('n')
+    r6_ok = recent6.get('ok')
+    out['recent_6h_total'] = r6_n
+    out['recent_6h_success'] = r6_ok
+    out['recent_6h_rate'] = ((r6_ok / r6_n) if (r6_n and r6_ok is not None) else None)
+    attribution = data.get('attribution') or {}
+    out['attribution'] = attribution
+    out['attributable'] = bool(attribution.get('route_audits_has_requested_model')
+                                or attribution.get('request_metrics_has_requested_model'))
+    # ⚠⚠⚠ **诚实边界**（§5.75）：**分母里混着「仪表自检流量」** ——
+    #   仪器（`aictl check` 之类）**按设计**会去试那些「不在任何后端清单里」的目标
+    #   ⇒ ⇒ 那些请求**必然** `no_candidate` ⇒ ⇒ **它们不是业务失败**。
+    #   ⚠ **服务器侧没有 `requested_model` 这一列 ⇒ 自检与业务分不开**
+    #   ⇒ ⇒ **本层只报「形状」，绝不报「业务成功率」**。
+    detail_bits = []
+    if contaminated:
+        _in = [s for s in segments if s.get('in_window')]
+        detail_bits.append(
+            '⚠ **窗口被污染**：近 24h 内有 **%d 段连续事故**（逐小时失败率 ≥ 50%%）'
+            '⇒ ⇒ **这个成功率不能用来证明「恢复得怎么样」**'
+            % (len(_in) if _in else len(segments)))
+    if not out['attributable']:
+        detail_bits.append(
+            '⚠ **失败不可归因**：请求账**没有**「要的是哪个模型」这一列 '
+            '⇒ ⇒ **分不清「业务失败」与「仪表自检」** ⇒ **只报形状，不报业务成功率**')
+    if detail_bits:
+        out['detail'] = '；'.join(detail_bits)
     return out
+
+
+def judge_incident_segments(hourly, *, min_n=3, fail_rate=0.5):
+    """逐小时直方图 → **连续事故段**（§5.75，**纯函数**）。
+
+    ⚠⚠⚠ **为什么要有这一段**：实测（MBP，2026-10-24）——
+      24h 滚动窗里 **295 次失败中有 273 次来自一段连续 8 小时的事故**
+      ⇒ ⇒ **「41% 的成功率」是被那段事故污染的数字**
+      ⇒ ⇒ 只报两个窗 = **只报一个被污染的数**。
+
+    :param hourly: ``[{'h': '2026-10-23T05', 'n': 33, 'ok': 0}, ...]``（UTC 小时）
+    :param min_n: 一个小时至少要有这么多请求才参与判定（**样本太少不算事故**）
+    :param fail_rate: 失败率 ≥ 这个数算「坏小时」
+    :returns: ``(segments, contaminated)`` —— 段是 ``{'from', 'to', 'n', 'ok'}``
+    """
+    rows = []
+    for r in (hourly or []):
+        try:
+            n = int(r.get('n') or 0)
+            ok = int(r.get('ok') or 0)
+        except (TypeError, ValueError):
+            continue
+        h = r.get('h')
+        if not h or n <= 0:
+            continue
+        rows.append((str(h), n, ok))
+    rows.sort()
+    segments = []
+    cur = None
+    for h, n, ok in rows:
+        bad = (n >= min_n) and ((n - ok) / float(n) >= fail_rate)
+        if bad:
+            if cur is None:
+                cur = {'from': h, 'to': h, 'n': 0, 'ok': 0}
+            cur['to'] = h
+            cur['n'] += n
+            cur['ok'] += ok
+        elif cur is not None:
+            segments.append(cur)
+            cur = None
+    if cur is not None:
+        segments.append(cur)
+    # ⚠ **污染判定只看最近 24 小时**（与滚动窗同口径）——
+    #   半小时前的事故**不该**污染「现在」的读数。
+    # ⚠⚠⚠ **窗口必须按「钟点」算，不能按「桶数」算**（§5.75 实测踩到）：
+    #   **没有请求的小时根本不在直方图里** ⇒ 若取「最后 24 个桶」，
+    #   窗口会**往回多算好几个钟点** ⇒ ⇒ 实测把 30–39 小时前的事故
+    #   **误判成「污染现在」** ⇒ ⇒ 那就是**恒红的假红**（推广规则：假红同样要清）。
+    #   ⇒ ⇒ 这里用「最新桶往前 24 个**钟点**」来定窗口。
+    recent_hours = set()
+    if rows:
+        import datetime as _dt
+        try:
+            latest = _dt.datetime.strptime(rows[-1][0], '%Y-%m-%dT%H').replace(
+                tzinfo=_dt.timezone.utc)
+            start = latest - _dt.timedelta(hours=23)
+            for h, _n, _ok in rows:
+                try:
+                    hh = _dt.datetime.strptime(h, '%Y-%m-%dT%H').replace(
+                        tzinfo=_dt.timezone.utc)
+                except ValueError:
+                    continue
+                if hh >= start:
+                    recent_hours.add(h)
+        except ValueError:
+            recent_hours = {h for h, _n, _ok in rows[-24:]}
+    in_window = 0
+    for seg in segments:
+        seg_hours = {h for h, _n, _ok in rows
+                     if seg['from'] <= h <= seg['to']}
+        seg['in_window'] = bool(seg_hours & recent_hours)
+        seg['hours'] = len(seg_hours)
+        if seg['in_window']:
+            in_window += 1
+    return segments, in_window > 0
 
 
 def read_request_metrics(ssh_alias=None, path=OMLXC_STATE_REL, timeout=60):
@@ -3499,6 +3646,12 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
             'requests_rolling_24h': request_metrics.get('rolling_24h_total'),
             'requests_rolling_24h_ok': request_metrics.get('rolling_24h_success'),
             'requests_rolling_24h_rate': request_metrics.get('rolling_24h_rate'),
+            # ⚠⚠⚠ **§5.75**：窗口**被污染**了吗？失败**可归因**吗？——
+            #   这两个是「这个数能不能当现状看」的前置条件（只报告、不拦）。
+            'requests_window_contaminated': request_metrics.get('window_contaminated'),
+            'requests_incident_segments': len(request_metrics.get('incident_segments') or []),
+            'requests_recent_6h_rate': request_metrics.get('recent_6h_rate'),
+            'requests_attributable': request_metrics.get('attributable'),
             'requests_last_success': request_metrics.get('last_success'),
             'routable_state': model_availability.get('state'),
             'routable_total': model_availability.get('total'),
@@ -3688,6 +3841,24 @@ def render(data):
                      + (f" = **{rate * 100:.1f}%**" if rate is not None else ''))
         for r in (rm.get('reasons') or [])[:5]:
             lines.append(f"    · 拒因 `{r.get('error_code')}` × {r.get('n')}")
+        # ⚠⚠⚠ **§5.75：把「形状」和「能不能归因」也报出来** ——
+        #   只报两个窗 = **只报一个被污染的数**（实测 295 次失败里 273 次来自
+        #   一段连续 8 小时的事故）⇒ ⇒ 读者会拿被污染的数当「现状」。
+        if rm.get('window_contaminated'):
+            segs = [s for s in (rm.get('incident_segments') or []) if s.get('in_window')]
+            for seg in segs[:3]:
+                lines.append(f"  ⚠⚠⚠ **窗口被污染**：事故段 **{seg.get('from')} → {seg.get('to')}**"
+                             f"（{seg.get('hours')} 小时、{seg.get('n')} 次请求、成功 {seg.get('ok')}）"
+                             f" ⇒ ⇒ **这个成功率不能用来证明「恢复得怎么样」**")
+        r6 = rm.get('recent_6h_rate')
+        if r6 is not None:
+            lines.append(f"  · **近 6 小时**（干净窗）: "
+                         f"**{rm.get('recent_6h_success')} / {rm.get('recent_6h_total')}**"
+                         f" = **{r6 * 100:.1f}%**")
+        if rm.get('attributable') is False:
+            lines.append("  ⚠⚠⚠ **失败不可归因**：请求账**没有**「要的是哪个模型」这一列 "
+                         "⇒ ⇒ **分不清「业务失败」与「仪表自检」**"
+                         " ⇒ ⇒ **上面那个数不是业务成功率**")
         lines.append(f"  · 最后一次成功 {rm.get('last_success')}"
                      if rm.get('last_success') else '')
     else:

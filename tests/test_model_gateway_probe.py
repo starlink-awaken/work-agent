@@ -2509,6 +2509,171 @@ class TestRollingWindowScript(unittest.TestCase):
         self.assertIsNotNone(parsed.tzinfo, '窗口起点必须带时区')
 
 
+class TestRequestWindowShape(unittest.TestCase):
+    """**窗口形状 + 归因能力**（§5.75）—— 「这个数能不能当现状看」的前置条件。
+
+    ⚠⚠⚠ **为什么要有这一段**：实测（MBP，2026-10-24）——
+      「24h 端到端成功率 41.7%」里 **295 次失败有 273 次来自一段连续事故**
+      ⇒ ⇒ **只报两个窗 = 只报一个被污染的数**；
+      而且服务器侧**没有**「要的是哪个模型」这一列 ⇒ **分不清业务失败与仪表自检**
+      ⇒ ⇒ **这两个能力必须自己可机检**（上游加列后第一格会自己变绿）。
+    """
+
+    @staticmethod
+    def _iso(hours_ago):
+        import datetime as dt
+        base = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours_ago)
+        return base.isoformat()
+
+    def _run(self, rows, *, columns=()):
+        """在临时 SQLite 库上真跑远端脚本（**hermetic**：不连网、不连真机）。"""
+        import sqlite3
+        with tempfile.TemporaryDirectory() as tmp:
+            db = os.path.join(tmp, 'state.db')
+            con = sqlite3.connect(db)
+            try:
+                extra_def = ''.join(', %s TEXT' % c for c in columns)
+                extra_cols = ''.join(', %s' % c for c in columns)
+                extra_ph = ''.join(', ?' for _ in columns)
+                con.execute('CREATE TABLE request_metrics (id INTEGER PRIMARY KEY, '
+                            'success INTEGER, error_code TEXT, observed_at TEXT%s)'
+                            % extra_def)
+                con.execute('CREATE TABLE route_audits (request_id TEXT, observed_at TEXT)')
+                for success, error_code, ts in rows:
+                    con.execute('INSERT INTO request_metrics '
+                                '(success, error_code, observed_at%s) '
+                                'VALUES (?,?,?%s)' % (extra_cols, extra_ph),
+                                (success, error_code, ts) + tuple(None for _ in columns))
+                con.commit()
+            finally:
+                con.close()
+            script = PROBE.REQUEST_SCRIPT.replace('__PATH__', repr(db))
+            proc = subprocess.run([PROBE.pick_local_python(), '-'], input=script,
+                                  capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr[:400])
+        lines = [ln for ln in (proc.stdout or '').splitlines() if ln.strip()]
+        self.assertTrue(lines, '远端脚本没有任何输出')
+        return json.loads(lines[-1])
+
+    def test_hourly_histogram_is_reported(self):
+        """⚠ **逐小时直方图必须报出来** —— 只有两个窗 = 只报一个被污染的数。"""
+        out = self._run([(1, None, self._iso(h)) for h in (1, 2, 3, 4)])
+        hourly = out.get('hourly') or []
+        self.assertTrue(hourly, '没有逐小时直方图')
+        self.assertEqual(sum(int(h['n']) for h in hourly), 4)
+        self.assertEqual(sum(int(h['ok']) for h in hourly), 4)
+
+    def test_recent_six_hour_window_is_reported(self):
+        """⚠ **干净窗（近 6h）必须单独给** —— 24h 窗被污染时它是唯一的现状读数。"""
+        out = self._run([
+            (1, None, self._iso(1)),      # 6h 内·成功
+            (0, 'no_candidate', self._iso(2)),   # 6h 内·失败
+            (0, 'no_candidate', self._iso(10)),  # 6h 外·失败
+        ])
+        r6 = out.get('recent_6h') or {}
+        self.assertEqual(r6.get('n'), 2)
+        self.assertEqual(r6.get('ok'), 1)
+
+    def test_attribution_capability_is_reported_as_false_without_the_column(self):
+        """⚠⚠⚠ **「能不能归因」必须可机检** —— 没有这列 ⇒ 失败分不清业务与自检。"""
+        out = self._run([(0, 'no_candidate', self._iso(1))])
+        attr = out.get('attribution') or {}
+        self.assertIn('request_metrics_has_requested_model', attr)
+        self.assertFalse(attr['request_metrics_has_requested_model'])
+        self.assertFalse(attr['route_audits_has_requested_model'])
+
+    def test_attribution_capability_flips_when_the_column_exists(self):
+        """⚠⚠ **上游加列之后，这一格必须自己变绿** —— 能力位不是写死的。"""
+        out = self._run([(0, 'no_candidate', self._iso(1))],
+                        columns=('requested_model',))
+        attr = out.get('attribution') or {}
+        self.assertTrue(attr['request_metrics_has_requested_model'])
+
+    def test_incident_segment_is_detected(self):
+        """⚠ **连续事故段必须被认出来** —— 污染的窗不能被当成现状。
+
+        ⚠ **每小时至少 3 次请求**才算「坏小时」—— 样本太少不能叫事故。
+        """
+        rows = []
+        for h in range(1, 31):
+            for _ in range(3):
+                rows.append((0, 'no_candidate', self._iso(h)))   # 30 小时全坏
+        for h in range(31, 41):
+            for _ in range(3):
+                rows.append((1, None, self._iso(h)))             # 更早的时段正常
+        out = self._run(rows)
+        segs, contaminated = PROBE.judge_incident_segments(out.get('hourly'))
+        self.assertTrue(contaminated, '事故段没被认出来')
+        self.assertTrue(segs)
+        self.assertTrue(any(s['in_window'] for s in segs))
+
+    def test_small_samples_are_not_incidents(self):
+        """⚠ **样本太少不算事故** —— 1 次失败不是「一段事故」。"""
+        rows = [(0, 'no_candidate', self._iso(1)), (0, 'no_candidate', self._iso(1.1))]
+        rows += [(1, None, self._iso(h)) for h in range(2, 20)]
+        out = self._run(rows)
+        segs, contaminated = PROBE.judge_incident_segments(out.get('hourly'))
+        self.assertFalse(contaminated, '1 次失败被当成了事故段')
+
+    def test_clean_window_is_not_contaminated(self):
+        """⚠⚠ **干净的窗不许被说成污染** —— 假红同样要清。"""
+        rows = [(1, None, self._iso(h)) for h in range(1, 30)]
+        out = self._run(rows)
+        _segs, contaminated = PROBE.judge_incident_segments(out.get('hourly'))
+        self.assertFalse(contaminated)
+
+    def test_an_old_incident_does_not_contaminate_the_present(self):
+        """⚠⚠⚠ **旧事故不该污染「现在」** —— 实测（MBP）历史上有 5 天前的小段。
+
+        ⇒ 若把「所有历史事故段」都算进污染，**每次读数都会永远说「被污染」**
+        ⇒ ⇒ 那这一格就变成了**恒红的假红**（推广规则：假红同样要清）。
+        """
+        rows = []
+        for h in range(30, 40):            # 30–39 小时前：事故
+            for _ in range(3):
+                rows.append((0, 'no_candidate', self._iso(h)))
+        for h in range(1, 20):             # 最近 19 小时：正常
+            for _ in range(3):
+                rows.append((1, None, self._iso(h)))
+        out = self._run(rows)
+        segs, contaminated = PROBE.judge_incident_segments(out.get('hourly'))
+        self.assertFalse(contaminated, '旧事故污染了「现在」')
+        self.assertTrue(segs, '旧事故段应当仍被记录下来（只是不污染现在）')
+        self.assertFalse(any(s['in_window'] for s in segs))
+
+    def test_summary_says_the_number_is_not_a_business_rate(self):
+        """⚠⚠⚠ **诚实边界必须落在文字上** —— 不可归因时**不许**只报一个成功率。
+
+        ⚠ 分母里混着「仪表自检流量」（仪器按设计去试那些**不在任何后端清单里**的
+        目标 ⇒ 那些请求**必然** `no_candidate`）⇒ ⇒ **那个数不是业务成功率**。
+        """
+        out = PROBE.summarize_request_metrics({
+            'state': 'READ', 'day': [], 'total': {'n': 10, 'ok': 4},
+            'rolling_24h': {'n': 10, 'ok': 4, 'cut': '2026-10-24T00:00:00+00:00'},
+            'hourly': [{'h': '2026-10-24T00', 'n': 10, 'ok': 4}],
+            'recent_6h': {'n': 10, 'ok': 4},
+            'attribution': {'request_metrics_has_requested_model': False,
+                            'route_audits_has_requested_model': False},
+        })
+        self.assertFalse(out.get('attributable'))
+        self.assertIn('不可归因', out.get('detail') or '')
+
+    def test_summary_reports_the_shape_when_attributable(self):
+        """⚠ **上游加列之后**：污染判定与归因能力**都要报出来**。"""
+        out = PROBE.summarize_request_metrics({
+            'state': 'READ', 'day': [], 'total': {'n': 10, 'ok': 4},
+            'rolling_24h': {'n': 10, 'ok': 4, 'cut': '2026-10-24T00:00:00+00:00'},
+            'hourly': [{'h': '2026-10-24T00', 'n': 10, 'ok': 0}],
+            'recent_6h': {'n': 10, 'ok': 9},
+            'attribution': {'request_metrics_has_requested_model': True,
+                            'route_audits_has_requested_model': True},
+        })
+        self.assertTrue(out.get('attributable'))
+        self.assertTrue(out.get('window_contaminated'))
+        self.assertEqual(out.get('recent_6h_rate'), 0.9)
+        self.assertNotIn('不可归因', out.get('detail') or '')
+
+
 class TestRollingWindowSummary(unittest.TestCase):
     """**两个窗口，两个口径**（§5.46）—— 汇总层不许把它们混成一个。"""
 
