@@ -4294,7 +4294,26 @@ class TestPlacementBackendMap(unittest.TestCase):
         self.assertEqual(rec.get('dead_placements'), 1)
 
 
-def _run_storage_script(root_dir, *, timeout='5', farm=None):
+def _storage_script(vol, farm='', volinfo=None, fsck_log=''):
+    """把 STORAGE_SCRIPT 的**四个占位符**全部替换掉（**唯一一处**）。
+
+    ⚠⚠⚠ **为什么必须只有这一处**（§5.79 踩过）：
+    内联建脚本的地方**漏替换一个占位符** ⇒ ⇒ 远端 `NameError`
+    ⇒ ⇒ **测试自己先炸**（2 个 error）⇒ ⇒ 「红了」但形态不对。
+    ⇒ ⇒ **构造脚本只许有一个入口**。
+
+    ⚠⚠⚠⚠⚠ **为什么必须走生产那份**（§5.79 变异 F12/F13 逼出来的）：
+    原来这里**自己抄了一份**替换逻辑 ⇒ ⇒ **测的是测试自己那份**
+    ⇒ ⇒ 变异把**生产那份**的 `__VOLINFO__` / `__FSCK_LOG__` 填成空
+    ⇒ ⇒ **整套测试照样全绿** ⇒ ⇒ 「合同测试全过」是**假的**（§5.78 同一个教训）。
+    ⇒ ⇒ **现在直接调生产那个纯函数** ⇒ ⇒ 生产与测试**只有一处实现**。
+    """
+    return PROBE._fill_storage_script([vol], farm or '', volinfo or {},
+                                      fsck_log or '')
+
+
+def _run_storage_script(root_dir, *, timeout='5', farm=None,
+                       volinfo=None, fsck_log=''):
     """在临时目录上真跑**远端脚本**（**hermetic**：不连网、不连真机）。
 
     ⚠⚠⚠ **为什么这一段不能只有纯函数测试**（§5.44 同一个教训）：
@@ -4308,9 +4327,7 @@ def _run_storage_script(root_dir, *, timeout='5', farm=None):
       ⇒ ⇒ **测试自己先炸**（§5.77：「红的形态不对也得改」）。
     """
     vol = os.path.join(root_dir, 'FakeVol')
-    script = PROBE.STORAGE_SCRIPT.replace(
-        '__ROOTS__', json.dumps([vol]))
-    script = script.replace('__FARM__', json.dumps(farm or ''))
+    script = _storage_script(vol, farm, volinfo, fsck_log)
     settings_path = os.path.join(root_dir, 'settings.json')
     # ⚠⚠⚠ **argv[3] = 子进程用哪个解释器** —— 生产路径是
     #   `pick_local_python()` / `pick_remote_python()`；这里传同一个，
@@ -4463,8 +4480,7 @@ class TestStorageDependencyLayer(unittest.TestCase):
         os.makedirs(app)
         with open(os.path.join(tmp, 'settings.json'), 'w') as fh:
             json.dump({'model': {'model_dir': app}}, fh)
-        script = PROBE.STORAGE_SCRIPT.replace('__ROOTS__', json.dumps([vol]))
-        script = script.replace('__FARM__', json.dumps(''))
+        script = _storage_script(vol)
         proc = subprocess.run([PROBE.pick_local_python(), '-',
                                os.path.join(tmp, 'settings.json'), '5',
                                '/nonexistent/python-does-not-exist'],
@@ -4504,8 +4520,7 @@ class TestStorageDependencyLayer(unittest.TestCase):
         os.makedirs(app)
         with open(os.path.join(fake_home, 'settings.json'), 'w') as fh:
             json.dump({'model': {'model_dir': app}}, fh)
-        script = PROBE.STORAGE_SCRIPT.replace('__ROOTS__', json.dumps([vol]))
-        script = script.replace('__FARM__', json.dumps(''))
+        script = _storage_script(vol)
         env = dict(os.environ)
         env['HOME'] = fake_home
         proc = subprocess.run([PROBE.pick_local_python(), '-', '~/settings.json',
@@ -4866,8 +4881,8 @@ class TestStorageDependencyLayer(unittest.TestCase):
         self.assertIn('ROOTS = ["/Volumes/Fake"]', script)
         self.assertIn('FARM = "/fake/farm"', script)
         # ⚠ **占位符必须被全部替换掉** —— 漏一个 ⇒ 远端 `NameError`
-        self.assertNotIn('__ROOTS__', script)
-        self.assertNotIn('__FARM__', script)
+        for _ph in ('__ROOTS__', '__FARM__', '__VOLINFO__', '__FSCK_LOG__'):
+            self.assertNotIn(_ph, script)
 
     def test_storage_script_facts_come_from_the_target_machine(self):
         """⚠⚠⚠ **归位（§5.15 第十六例）** —— 卷根/农场必须问**那台机器**。
@@ -4916,3 +4931,378 @@ class TestStorageDependencyLayer(unittest.TestCase):
         self.assertEqual(cmd[-2], '8')
         # ⚠⚠⚠ **不许出现「当前解释器」**（既有可移植性合同）
         self.assertNotIn('sys.executable', ' '.join(cmd))
+
+
+# ══════════════════════════════════════════════════════════════════════
+# §5.79 探针第 12 面「卷的身份 + 取证痕迹」
+# ══════════════════════════════════════════════════════════════════════
+
+
+class TestVolumeForensicsLayer(unittest.TestCase):
+    """⚠⚠⚠ **第 12 面：「这个卷是谁」＋「它坏过没有」**（§5.79）。
+
+    ⚠⚠⚠⚠ **为什么这一面必须存在**：
+    §5.78 报的是「**现在**能不能读」⇒ ⇒ **「今天能读」不等于「没出过事」**
+    ⇒ ⇒ 而 §5.77 根因链的**第 1 环**（「外置卷卡死」）**至今没有任何系统级证据**
+    ⇒ ⇒ **「这盘坏过没有」必须有机器可读的答案**，否则下一次真卡住时**仍然查不清**。
+
+    ⚠⚠⚠ **这一面的两条铁律**：
+    ① **判据必须按卷 UUID** —— ⚠ **`/dev/rdiskN` 会漂**
+      （实测：同一个 `rdisk7s1` 在 10-04 是卷 `Model`、10-06 是卷 `Lex`）
+      ⇒ ⇒ **按编号归属 = 随机归属**；
+    ② ⚠⚠⚠ **「无痕迹」≠「没坏过」** —— 读不到日志 ⇒ **不可判**，
+      **不许**把「没记录」写成「它没坏过」。
+    """
+
+    # ── ① 纯函数：fsck 行解析 ────────────────────────────────
+
+    def test_fsck_device_level_rows_are_not_attributed_to_any_volume(self):
+        """⚠⚠⚠⚠ **设备级行必须被排除** —— `uuid=0000...` 不属于任何卷。
+
+        ⚠⚠⚠ 实测：`dev=/dev/rdisk1 uuid=00000000-0000-0000-0000-000000000000
+          result=65` ⇒ ⇒ **那是设备级检查** ⇒ ⇒ **不能算到某个卷头上**
+          ⇒ ⇒ **算上去 = 编造证据**。
+        """
+        recs = PROBE.parse_fsck_records([
+            'Fri Oct 23 10:49:49 2026: dev=/dev/rdisk1 '
+            'uuid=00000000-0000-0000-0000-000000000000 vers=3288.1.3 '
+            'default_ans=n result=65 fp=2 fl=156 repairs=0 time=0 iter=1'])
+        zero = '00000000-0000-0000-0000-000000000000'
+        self.assertIn(zero, recs)
+        self.assertTrue(recs[zero].get('device_level'))
+        # ⚠⚠⚠ **不得有任何「真实卷」被凭空造出来**
+        for uuid, rec in recs.items():
+            if uuid != zero:
+                self.fail('设备级行被归到了 %s' % uuid)
+
+    def test_fsck_dirty_result_is_detected(self):
+        """⚠⚠⚠ **`result != 0` ＝ 判定不干净** ⇒ ⇒ 必须报出来。
+
+        ⚠⚠⚠ **别被文件名骗** —— `fsck_apfs_error.log` 里**全是 `result=0` 的行**
+        ⇒ ⇒ **判据只能看内容**。
+        """
+        recs = PROBE.parse_fsck_records([
+            'Fri Oct 23 10:51:05 2026: dev= '
+            'uuid=BEE12A71-64D4-410F-BFC2-B82D59098FBB vers=3288.1.3 '
+            'default_ans=n result=7 fp=1 fl=2 repairs=3 time=0 iter=1'])
+        rec = recs['BEE12A71-64D4-410F-BFC2-B82D59098FBB']
+        self.assertTrue(rec.get('dirty'))
+        self.assertEqual(rec.get('last_result'), 7)
+        self.assertEqual(rec.get('last_repairs'), 3)
+        self.assertEqual(rec.get('checks'), 1)
+        self.assertIn('10:51:05', rec.get('last') or '')
+
+    def test_fsck_clean_result_is_not_dirty(self):
+        """⚠ **干净就不许说脏** —— 假红也要清。"""
+        recs = PROBE.parse_fsck_records([
+            'Thu Oct 22 16:26:16 2026: dev= '
+            'uuid=3F484A82-4AC1-414F-BCA5-DE41E32DD0E2 vers=3288.1.3 '
+            'default_ans=n result=0 fp=0 fl=-1 repairs=0 time=0 iter=1'])
+        rec = recs['3F484A82-4AC1-414F-BCA5-DE41E32DD0E2']
+        self.assertFalse(rec.get('dirty'))
+        self.assertEqual(rec.get('last_result'), 0)
+
+    def test_fsck_garbage_lines_are_ignored(self):
+        """⚠⚠ **不许把日志里的噪声当记录** ⇒ ⇒ 解析必须容错。"""
+        recs = PROBE.parse_fsck_records([
+            '', 'not a record', 'uuid=', 'uuid=ZZZ result=abc',
+            'dev= uuid=3F484A82-4AC1-414F-BCA5-DE41E32DD0E2 result=0'])
+        self.assertEqual(list(recs.keys()), ['3F484A82-4AC1-414F-BCA5-DE41E32DD0E2'])
+
+    # ── ② 纯函数：外置卷筛选 ────────────────────────────────
+
+    def test_internal_volumes_are_dropped_but_unreadable_ones_are_kept(self):
+        """⚠⚠⚠⚠ **只剔「实测为 Internal」的** —— 身份读不到 ⇒ **必须留下**。
+
+        ⚠⚠⚠ 因为「读不到就当系统盘」＝ **假归属**：那块的权重会被算到 `host` 上
+        ⇒ ⇒ **「权重在系统盘上」就成了一句假话**（§5.60：读不到 ≠ 0 ≠ 不在内置）。
+        """
+        roots = ['/Volumes/Model', '/Volumes/Recovery', '/Volumes/Mystery']
+        identity = {
+            '/Volumes/Model': {'Device Location': 'External'},
+            '/Volumes/Recovery': {'Device Location': 'Internal'},
+            '/Volumes/Mystery': {},
+        }
+        kept = PROBE.select_external_roots(roots, identity)
+        self.assertIn('/Volumes/Model', kept)
+        self.assertIn('/Volumes/Mystery', kept)
+        self.assertNotIn('/Volumes/Recovery', kept)
+
+    def test_symlinked_volume_entry_is_not_a_volume(self):
+        """⚠⚠⚠ **软链不是「另一个卷」** —— `/Volumes/Macintosh HD` ⇒ 指向 `/` 的软链。
+
+        ⇒ ⇒ 把它当独立卷 ⇒ ⇒ **同一块盘被数成两个** ⇒ ⇒ 启动卷本来就归 `host`。
+        """
+        tmp = tempfile.mkdtemp(prefix='s579-')
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        real = os.path.join(tmp, 'real')
+        os.makedirs(real)
+        link = os.path.join(tmp, 'link')
+        os.symlink(real, link)
+        self.assertFalse(PROBE.is_real_volume_entry(link))
+        self.assertTrue(PROBE.is_real_volume_entry(real))
+
+    # ── ③ 远端脚本：取证日志真的被读了 ────────────────────────
+
+    def test_storage_script_reads_the_fsck_log(self):
+        """⚠⚠⚠ **取证日志必须真的被读** —— 而且**路径可注入** ⇒ ⇒ CI hermetic。
+
+        ⚠⚠⚠ **日志读不到 ⇒ `MISSING`**（不是「没坏过」）。
+        """
+        tmp = tempfile.mkdtemp(prefix='s579-')
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        vol = os.path.join(tmp, 'FakeVol')
+        app = os.path.join(tmp, 'app-models')
+        os.makedirs(vol)
+        os.makedirs(app)
+        with open(os.path.join(tmp, 'settings.json'), 'w') as fh:
+            json.dump({'model': {'model_dir': app}}, fh)
+        fsck = os.path.join(tmp, 'fsck.log')
+        with open(fsck, 'w') as fh:
+            fh.write('Fri Oct 23 10:51:05 2026: dev= '
+                     'uuid=AAAA1111-2222-3333-4444-555566667777 vers=1 '
+                     'result=0 fp=0 fl=-1 repairs=0 time=0 iter=1\n')
+        script = _storage_script(vol, fsck_log=fsck)
+        proc = subprocess.run([PROBE.pick_local_python(), '-',
+                               os.path.join(tmp, 'settings.json'), '5',
+                               PROBE.pick_local_python()],
+                              input=script, capture_output=True, text=True,
+                              timeout=60)
+        lines = [ln for ln in (proc.stdout or '').splitlines() if ln.strip()]
+        out = json.loads(lines[-1])
+        self.assertEqual(out.get('fsck', {}).get('state'), 'READ')
+        self.assertTrue(out.get('fsck', {}).get('lines'))
+
+    def test_storage_script_reports_a_missing_fsck_log(self):
+        """⚠⚠⚠ **日志不存在 ⇒ `MISSING`** ⇒ ⇒ **「坏过没有」不可判**。
+
+        ⚠⚠⚠ **绝不能报成「它没坏过」** —— 那是「读不到 ≠ 0」的又一个形态。
+        """
+        tmp = tempfile.mkdtemp(prefix='s579-')
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        vol = os.path.join(tmp, 'FakeVol')
+        app = os.path.join(tmp, 'app-models')
+        os.makedirs(vol)
+        os.makedirs(app)
+        with open(os.path.join(tmp, 'settings.json'), 'w') as fh:
+            json.dump({'model': {'model_dir': app}}, fh)
+        script = _storage_script(vol, fsck_log=os.path.join(tmp, 'nope.log'))
+        proc = subprocess.run([PROBE.pick_local_python(), '-',
+                               os.path.join(tmp, 'settings.json'), '5',
+                               PROBE.pick_local_python()],
+                              input=script, capture_output=True, text=True,
+                              timeout=60)
+        lines = [ln for ln in (proc.stdout or '').splitlines() if ln.strip()]
+        out = json.loads(lines[-1])
+        self.assertEqual(out.get('fsck', {}).get('state'), 'MISSING')
+
+    # ── ④ 汇总层 ───────────────────────────────────────────
+
+    def _data_with_fsck(self, identity, fsck_lines):
+        return {
+            'state': 'READ', 'model_root': '/x/app-models',
+            'volumes': {'/Volumes/Model': {
+                'models': 2, 'readable': 'READ', 'identity': identity}},
+            'volume_identity_all': {'/Volumes/Model': identity},
+            'models': [{'name': 'm1', 'volume': '/Volumes/Model'},
+                       {'name': 'm2', 'volume': '/Volumes/Model'}],
+            'fsck': {'path': '/var/log/fsck_apfs_error.log', 'state': 'READ',
+                     'lines': fsck_lines},
+            'repo_farm': {'state': 'READ', 'links': 0, 'broken': [],
+                          'unresolved': []},
+        }
+
+    def test_volume_identity_is_reported(self):
+        """⚠⚠⚠ **「这个卷是谁」必须机器可读** —— ⚠ **不许靠路径猜**。
+
+        ⚠⚠⚠ 实测教训：同一个挂载点名 `/Volumes/Model`，MBP 是 **Lexar SSD · PCIe**，
+        mini 是 ⚠⚠⚠ **My Passport 264F（机械移动硬盘）· USB** ⇒ ⇒ **同名不同物**。
+        """
+        identity = {'Volume UUID': '74AFF121-F175-4001-BC1B-41108B19DB9B',
+                    'Volume Name': 'Model',
+                    'Device / Media Name': 'Lexar SSD NM1090 PRO 2TB',
+                    'Protocol': 'PCI-Express', 'Device Location': 'External'}
+        out = PROBE.summarize_storage_dependency(
+            self._data_with_fsck(identity, []))
+        got = (out.get('volume_identity') or {}).get('/Volumes/Model') or {}
+        self.assertEqual(got.get('Device / Media Name'),
+                         'Lexar SSD NM1090 PRO 2TB')
+        self.assertEqual(got.get('Protocol'), 'PCI-Express')
+        # ⚠⚠⚠ **介质名只有一个来源**（`Device / Media Name`，**只在物理盘上**）
+        #   ⇒ ⇒ 报告里不许记两个键 ⇒ ⇒ **短名必须兜上**
+        self.assertEqual(got.get('Media Name'), 'Lexar SSD NM1090 PRO 2TB')
+
+    def test_no_fsck_record_is_not_the_same_as_never_broken(self):
+        """⚠⚠⚠⚠ **「无痕迹」≠「没坏过」** —— 报告文字必须说清这一点。
+
+        ⚠⚠⚠ **这是本层最容易被误读的一格** ⇒ ⇒ **不许只报「无痕迹」就完事**。
+        """
+        identity = {'Volume UUID': '74AFF121-F175-4001-BC1B-41108B19DB9B',
+                    'Device Location': 'External'}
+        out = PROBE.summarize_storage_dependency(
+            self._data_with_fsck(identity, []))
+        vfs = (out.get('volume_fsck') or {}).get('/Volumes/Model') or {}
+        self.assertEqual(vfs.get('fsck_state'), 'NO_RECORD')
+        self.assertIn('不等于', out.get('detail') or '')
+        self.assertIn('没出过事', out.get('detail') or '')
+
+    def test_dirty_volume_makes_the_verdict_degraded(self):
+        """⚠⚠⚠ **被判过不干净 ⇒ 判红** —— 那是有痕迹的事实。"""
+        identity = {'Volume UUID': 'AAAA1111-2222-3333-4444-555566667777',
+                    'Device Location': 'External'}
+        out = PROBE.summarize_storage_dependency(self._data_with_fsck(
+            identity, ['Fri Oct 23 10:51:05 2026: dev= '
+                       'uuid=AAAA1111-2222-3333-4444-555566667777 '
+                       'result=9 fp=1 fl=2 repairs=1 time=0 iter=1']))
+        self.assertEqual(out.get('verdict'), 'DEGRADED')
+        self.assertEqual(out.get('volumes_dirty'), ['/Volumes/Model'])
+
+    def test_unreadable_fsck_log_makes_it_undecidable_not_clean(self):
+        """⚠⚠⚠ **取证日志读不到 ⇒ 不可判** —— 不许报成「干净」。
+
+        ⚠⚠⚠ **缺口不判红**（§5.63）⇒ ⇒ 只报文字，不改判定。
+        """
+        identity = {'Volume UUID': '74AFF121-F175-4001-BC1B-41108B19DB9B',
+                    'Device Location': 'External'}
+        data = self._data_with_fsck(identity, [])
+        data['fsck'] = {'path': '/var/log/fsck_apfs_error.log',
+                        'state': 'MISSING', 'lines': []}
+        out = PROBE.summarize_storage_dependency(data)
+        self.assertNotEqual(out.get('verdict'), 'DEGRADED')
+        self.assertIn('不可判', out.get('detail') or '')
+
+    # ── ⑤ 缝隙判据（§5.79 变异 F11/F12/F13/F15 逼出来的）────────────
+    # ⚠⚠⚠⚠ **为什么这四条判据必须落在「远端脚本的原始输出」上**：
+    #   远端脚本把卷身份**分两路**带走 ——
+    #     · `volumes[v]["identity"]`   （**逐卷**：只报「摆着权重的那些卷」）
+    #     · `volume_identity_all`       （**全量**：**所有**外置卷）
+    #   而汇总层 `summarize_storage_dependency()` 里 **F11 与 F15 互相兜底**：
+    #     · F11 断（逐卷那路空了）⇒ 汇总层还能从 `volume_identity_all` 拿到
+    #     · F15 断（全量那路空了）⇒ 汇总层还能从 `volumes[v]["identity"]` 拿到
+    #   ⇒ ⇒ **在汇总层测 ⇒ 两条变异都打不中**（⇒ 「合同测试全过」是假的）
+    #   ⇒ ⇒ **判据必须直接读远端脚本吐出来的 JSON** ⇒ ⇒ **两路分别咬住**。
+
+    def _volinfo(self, vol_path):
+        return {vol_path: {
+            'Volume UUID': '74AFF121-F175-4001-BC1B-41108B19DB9B',
+            'Volume Name': 'Model',
+            'Device / Media Name': 'Lexar SSD NM1090 PRO 2TB',
+            'Protocol': 'PCI-Express',
+            'Device Location': 'External',
+        }}
+
+    def test_remote_script_carries_the_volume_identity_per_volume(self):
+        """⚠⚠⚠⚠ **逐卷那路必须真的带上身份**（变异 F11 咬这里）。
+
+        ⚠⚠⚠ **只测汇总层不够** —— F15 断掉时汇总层还能从全量那路兜回来
+        ⇒ ⇒ **两路必须分别咬住**。
+        """
+        tmp = tempfile.mkdtemp(prefix='s579-')
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        vol = os.path.join(tmp, 'FakeVol')
+        app = os.path.join(tmp, 'app-models')
+        os.makedirs(vol)
+        os.makedirs(app)
+        target = os.path.join(vol, 'LMStudio', 'some', 'model')
+        os.makedirs(target)
+        os.symlink(target, os.path.join(app, 'mythos-fast'))
+        with open(os.path.join(tmp, 'settings.json'), 'w') as fh:
+            json.dump({'model': {'model_dir': app}}, fh)
+        out = _run_storage_script(tmp, volinfo=self._volinfo(vol))
+        got = ((out.get('volumes') or {}).get(vol) or {}).get('identity') or {}
+        self.assertEqual(got.get('Volume UUID'),
+                         '74AFF121-F175-4001-BC1B-41108B19DB9B')
+        self.assertEqual(got.get('Device / Media Name'),
+                         'Lexar SSD NM1090 PRO 2TB')
+
+    def test_remote_script_carries_every_volume_identity(self):
+        """⚠⚠⚠⚠ **全量那路必须真的带上身份**（变异 F15 咬这里）。
+
+        ⚠⚠⚠ **「上面摆着权重的卷」≠「全部外置卷」** —— 一块**空的外置盘**
+        （上面一个模型都没有）**也在那个盘上** ⇒ ⇒ **它坏过没有也得有人报**
+        ⇒ ⇒ 所以必须有一条**独立于「摆着权重的那些」**的路。
+        """
+        tmp = tempfile.mkdtemp(prefix='s579-')
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        vol = os.path.join(tmp, 'FakeVol')
+        app = os.path.join(tmp, 'app-models')
+        os.makedirs(vol)
+        os.makedirs(app)
+        with open(os.path.join(tmp, 'settings.json'), 'w') as fh:
+            json.dump({'model': {'model_dir': app}}, fh)
+        out = _run_storage_script(tmp, volinfo=self._volinfo(vol))
+        allid = out.get('volume_identity_all') or {}
+        self.assertIn(vol, allid)
+        self.assertEqual((allid.get(vol) or {}).get('Volume UUID'),
+                         '74AFF121-F175-4001-BC1B-41108B19DB9B')
+
+    def test_host_fills_the_measured_volume_identity_into_the_script(self):
+        """⚠⚠⚠⚠ **宿主实测到的身份必须真的填进脚本**（变异 F12 咬这里）。
+
+        ⚠⚠⚠⚠ **这一条是 §5.79 最贵的一课**：
+          原来**测试自己抄了一份**填法 ⇒ ⇒ 测的是**测试自己那份**
+          ⇒ ⇒ 变异把**生产那份**填成空 ⇒ ⇒ **整套测试照样全绿**
+          ⇒ ⇒ 现在测试走**生产那个纯函数** ⇒ ⇒ **只有一处实现**。
+        """
+        volinfo = {'/Volumes/Fake': {'Volume UUID': 'AAAA-BBBB',
+                                     'Device Location': 'External'}}
+        script = PROBE._fill_storage_script(['/Volumes/Fake'], '/fake/farm',
+                                            volinfo, '/var/log/fsck.log')
+        self.assertIn('"Volume UUID": "AAAA-BBBB"', script)
+        self.assertIn('/var/log/fsck.log', script)
+
+    def test_host_fills_the_measured_fsck_log_into_the_script(self):
+        """⚠⚠⚠⚠ **取证日志路径必须真的填进脚本**（变异 F13 咬这里）。
+
+        ⚠⚠⚠ **填成空串 ⇒ 远端 `FSCK_LOG = ""` ⇒ 那条能力静默消失**
+        ⇒ ⇒ **而汇总层看不出来**（它照样会报「无痕迹」）
+        ⇒ ⇒ **这就是「静默零比红更危险」**（§5.71 推广规则第 7 条）。
+        """
+        script = PROBE._fill_storage_script(['/Volumes/Fake'], '/fake/farm',
+                                            {}, '/var/log/fsck_apfs.log')
+        self.assertIn('/var/log/fsck_apfs.log', script)
+        self.assertIn('FSCK_LOG = "/var/log/fsck_apfs.log"', script)
+
+    # ── ⑥ 接线层判据（变异 F21/F22 咬这里）───────────────────────
+    # ⚠⚠⚠⚠⚠ **上一批判据直接调 `_fill_storage_script()` ⇒ 绕过了「宿主 → 填充器」这一层**
+    #   ⇒ ⇒ 变异「宿主把参数丢掉」（F21/F22）打不中
+    #   ⇒ ⇒ **判据必须打在接线上**：宿主实测的事实 ⇒ 经宿主函数 ⇒ 进脚本
+    #   ⇒ ⇒ **同一个病的两副面孔**：上一次是「测的是测试自己那份」，这一次是「测的是被调方，漏了调用方」。
+
+    def _patch_host_measurements(self, *, roots=None, farm=None,
+                                 volinfo=None, fsck_log=None):
+        """把宿主那四个「实测」函数换成假的（**hermetic**：不连真机）。"""
+        orig = (PROBE._volume_roots_on, PROBE._model_farm_on,
+                PROBE._volume_identity_on, PROBE._fsck_log_on)
+        PROBE._volume_roots_on = lambda *a, **k: list(roots or [])
+        PROBE._model_farm_on = lambda *a, **k: farm or ''
+        PROBE._volume_identity_on = lambda *a, **k: dict(volinfo or {})
+        PROBE._fsck_log_on = lambda *a, **k: fsck_log or ''
+        for name, fn in zip(('_volume_roots_on', '_model_farm_on',
+                             '_volume_identity_on', '_fsck_log_on'), orig):
+            self.addCleanup(setattr, PROBE, name, fn)
+
+    def test_the_host_wiring_passes_the_identity_to_the_filler(self):
+        """⚠⚠⚠⚠ **宿主实测到的身份必须真的到达脚本**（变异 F21 咬这里）。
+
+        ⚠⚠⚠ **只测填充器不够** —— 宿主那层若把参数丢了（`volinfo or {}` 写成 `{}`），
+        填充器照样正确 ⇒ ⇒ **判据必须从宿主那一头进**。
+        """
+        self._patch_host_measurements(
+            roots=['/Volumes/Fake'], farm='/fake/farm',
+            volinfo={'/Volumes/Fake': {'Volume UUID': 'BBBB-CCCC',
+                                       'Device Location': 'External'}},
+            fsck_log='/var/log/fsck_apfs.log')
+        script = PROBE._build_storage_script(None)
+        self.assertIn('"Volume UUID": "BBBB-CCCC"', script)
+        self.assertIn('/var/log/fsck_apfs.log', script)
+
+    def test_the_host_wiring_passes_the_fsck_log_to_the_filler(self):
+        """⚠⚠⚠⚠ **宿主实测到的取证日志必须真的到达脚本**（变异 F22 咬这里）。"""
+        self._patch_host_measurements(
+            roots=['/Volumes/Fake'], farm='/fake/farm',
+            volinfo={'/Volumes/Fake': {'Volume UUID': 'BBBB-CCCC',
+                                       'Device Location': 'External'}},
+            fsck_log='/var/log/fsck_apfs.log')
+        script = PROBE._build_storage_script(None)
+        self.assertIn('FSCK_LOG = "/var/log/fsck_apfs.log"', script)

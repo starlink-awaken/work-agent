@@ -3139,6 +3139,16 @@ ROOTS = __ROOTS__
 #   ⇒ ⇒ **App 现在那份是好的，不代表下一次物化还是好的**（§5.78 实测：
 #   仓里 30 条软链有 21 条断链，而 App 那份 11 条全好）。
 FARM = __FARM__
+# ⚠⚠⚠ **卷的身份**（UUID / 卷名 / 介质 / 协议 / 是否外置）由宿主用
+#   `diskutil info`（**只读**）实测后填进来 —— ⚠ **不能靠路径猜**
+#   ⇒ ⇒ 「同名不等于同物」：`/Volumes/Model` 在两台机上就是两块不同的盘。
+VOLINFO = __VOLINFO__
+# ⚠⚠⚠ **取证痕迹**（§5.79）：macOS 的 `fsck_apfs` 记录**哪个卷被判过不干净**
+#   ⇒ ⇒ **「这盘坏过没有」从此有机器可读的答案**
+#   ⚠⚠⚠ **判据必须按卷 UUID** —— ⚠ **`/dev/rdiskN` 会漂**
+#   （实测：同一个 `rdisk7s1` 在 10-04 是卷 `Model`、10-06 是卷 `Lex`）
+#   ⇒ ⇒ **按编号归属 = 按「当时的编号」归属 = 随机归属**。
+FSCK_LOG = __FSCK_LOG__
 
 # ⚠ 子进程只做一件事：**列一个目录**。**超时 = 那个目录读不动** ⇒ 杀掉它。
 # ⚠⚠⚠ **子进程必须报出「为什么读不到」**（§5.78 实测，MBP）：
@@ -3347,6 +3357,30 @@ for _volume, _members in _volumes.items():
     _state, _why = list_dir(_volume, TIMEOUT)
     out["volumes"][_volume] = {"models": len(_members), "readable": _state,
                                "members": sorted(_members)}
+    # ⚠⚠⚠ **卷的身份**（宿主用 `diskutil info` 实测后填进来的）
+    out["volumes"][_volume]["identity"] = VOLINFO.get(_volume) or {}
+
+# ④' **全部外置卷的身份**（不只「上面摆着权重的那些」）——
+#   ⇒ ⇒ **健康与取证痕迹要报全部外置卷**（否则「那块盘坏过没有」没人看见）
+out["volume_identity_all"] = {p: (VOLINFO.get(p) or {}) for p in VOLINFO}
+
+# ④' **取证痕迹**（§5.79）：`fsck_apfs` 判过哪个卷不干净
+#   ⚠⚠⚠ **这里只把原始行带回去** ⇒ ⇒ **归属与判读在宿主侧做**
+#   ⇒ ⇒ **判读逻辑是纯函数** ⇒ ⇒ **能被测试**（§5.44 同一个教训：
+#   远端脚本里的逻辑不真跑就测不到）。
+out["fsck"] = {"path": FSCK_LOG, "state": "UNDECIDED", "lines": []}
+if FSCK_LOG:
+    try:
+        with open(FSCK_LOG, "r", errors="replace") as _fh:
+            _raw = _fh.read(4 * 1024 * 1024)
+        _lines = [ln for ln in _raw.splitlines() if "uuid=" in ln]
+        out["fsck"]["state"] = "READ"
+        out["fsck"]["lines"] = _lines[-400:]
+    except FileNotFoundError:
+        out["fsck"]["state"] = "MISSING"
+    except Exception as exc:
+        out["fsck"]["state"] = "UNDECIDED"
+        out["fsck"]["error"] = type(exc).__name__
 
 # ⑤ **仓库那份农场**（`models-active/`）——「下一次物化会把什么带上去」
 out["repo_farm"] = {"path": FARM, "state": "UNDECIDED", "links": 0,
@@ -3461,6 +3495,12 @@ def candidate_volume_roots(timeout=8):
             continue
         p = os.path.join('/Volumes', name)
         try:
+            # ⚠⚠⚠ **软链不是「另一个卷」**（§5.79 实测，mini）：
+            #   `/Volumes/Macintosh HD` ⇒ **指向 `/` 的软链**（那是**启动卷的别名**）
+            #   ⇒ ⇒ 把它当独立卷 ⇒ ⇒ **同一个盘被数成两个**
+            #   ⇒ ⇒ 启动卷本来就归 `host` ⇒ ⇒ **软链一律跳过**。
+            if not is_real_volume_entry(p):
+                continue
             if os.path.isdir(p):
                 roots.append(p)
         except OSError:
@@ -3495,6 +3535,8 @@ def summarize_storage_dependency(data, route=None):
                 'single_point_failures': [], 'unreadable_volumes': [],
                 'missing_volumes': [], 'unresolved_models': [],
                 'repo_farm_broken': [], 'repo_farm_unresolved': [],
+                'volume_identity': {}, 'volume_fsck': {}, 'volumes_dirty': [],
+                'fsck_state': 'UNDECIDED', 'fsck_log': None, 'fsck_records': {},
                 'models': []}
     volumes = data.get('volumes') or {}
     models = data.get('models') or []
@@ -3557,6 +3599,48 @@ def summarize_storage_dependency(data, route=None):
     out['repo_farm_broken'] = farm_broken
     out['repo_farm_unresolved'] = farm_unresolved
     out['repo_farm_links'] = farm_links
+    # ⚠⚠⚠⚠ **取证痕迹**（§5.79）：**这个卷被判过不干净吗**
+    #   ⚠⚠⚠ **判据按卷 UUID** —— ⚠ **`/dev/rdiskN` 会漂**（实测同一个
+    #   `rdisk7s1` 在 10-04 是卷 `Model`、10-06 是卷 `Lex`）
+    #   ⇒ ⇒ **按编号归属 = 随机归属**。
+    fsck = data.get('fsck') or {}
+    records = parse_fsck_records(fsck.get('lines') or [])
+    out['fsck_state'] = fsck.get('state', 'UNDECIDED')
+    out['fsck_log'] = fsck.get('path')
+    out['fsck_records'] = records
+    # ⚠⚠⚠ **全部外置卷**（不只「上面摆着权重的那些」）——
+    #   ⇒ ⇒ **健康与取证痕迹要报全部外置卷**（否则「那块盘坏过没有」没人看见）
+    ident_all = dict(data.get('volume_identity_all') or {})
+    for v in volumes:
+        ident_all.setdefault(v, (volumes.get(v) or {}).get('identity') or {})
+    external_all = sorted(v for v, rec in ident_all.items()
+                          if rec.get('Device Location') == 'External')
+    out['external_volumes_all'] = external_all
+    volume_fsck = {}
+    dirty = []
+    for vol in sorted(set(list(external) + list(external_all))):
+        ident = ident_all.get(vol) or (volumes.get(vol) or {}).get('identity') or {}
+        uuid = ident.get('Volume UUID')
+        rec = records.get(uuid) if uuid else None
+        volume_fsck[vol] = {
+            'volume_uuid': uuid,
+            'identity': ident,
+            'fsck_state': ('UNDECIDED' if not uuid else
+                           ('READ' if rec else 'NO_RECORD')),
+            'fsck': rec,
+        }
+        if rec and rec.get('dirty'):
+            dirty.append(vol)
+    volume_identity = {}
+    for v in sorted(set(list(external) + list(external_all))):
+        rec = dict(ident_all.get(v) or (volumes.get(v) or {}).get('identity') or {})
+        _mn = _media_name(rec)
+        if _mn:
+            rec['Media Name'] = _mn
+        volume_identity[v] = rec
+    out['volume_identity'] = volume_identity
+    out['volume_fsck'] = volume_fsck
+    out['volumes_dirty'] = sorted(dirty)
     out['verdict'] = 'OK'
     bits = []
     # ⚠⚠⚠ **模型根不存在** ⇒ **可判定的事实** ⇒ 判红（不是「不可判」）
@@ -3589,6 +3673,23 @@ def summarize_storage_dependency(data, route=None):
         out['verdict'] = 'DEGRADED'
         bits.append('⚠⚠⚠ **%d 个卷现在不见了**（%s）⇒ ⇒ **在那个卷上的权重全都读不到**'
                     % (len(missing), '、'.join(missing)))
+    # ⚠⚠⚠⚠ **取证痕迹**（§5.79）：**被判过不干净** ⇒ ⇒ 那是**实证**
+    if dirty:
+        out['verdict'] = 'DEGRADED'
+        bits.append('⚠⚠⚠ **%d 个卷被文件系统判定过「不干净」**（%s）'
+                    ' ⇒ ⇒ **这盘出过事，是有痕迹的**'
+                    % (len(dirty), '、'.join(dirty)))
+    # ⚠⚠⚠ **「无痕迹」不等于「没坏过」** —— 这是本层最容易被误读的一格
+    _no_trace = [v for v in sorted(set(list(external) + list(external_all)))
+                 if (volume_fsck.get(v) or {}).get('fsck_state') == 'NO_RECORD']
+    if _no_trace:
+        bits.append('⚠ **%d 个卷没有任何 fsck 痕迹**（%s）'
+                    ' ⇒ ⇒ **「没留下痕迹」不等于「没出过事」**'
+                    '（⚠ 只读得到日志才敢说「无痕迹」）'
+                    % (len(_no_trace), '、'.join(_no_trace)))
+    if out.get('fsck_state') in ('MISSING', 'UNDECIDED'):
+        bits.append('⚠ **取证日志读不到**（%s）⇒ ⇒ **「这盘坏过没有」不可判**'
+                    % out.get('fsck_state'))
     if external:
         bits.append('⚠ **%d/%d 个模型的权重在外置卷上**（%s）'
                     % (len(on_external), len(models),
@@ -3649,6 +3750,294 @@ def _volume_roots_on(ssh_alias=None, timeout=60):
     return [str(r) for r in roots] if isinstance(roots, list) else []
 
 
+# ⚠⚠⚠ **卷的身份** —— 「这块盘是谁」必须**实测**，不能靠路径猜（§5.79）
+#   ⚠⚠⚠ **实测依据**：`/Volumes/Model` 在 MBP 是 **Lexar NM1090 PRO 2TB · PCIe**，
+#   在 mini 是 **`2TB SSD Media` · USB** ⇒ ⇒ **同一个挂载点名，两块不同的物理盘**
+#   ⇒ ⇒ **「同名不等于同物」的第六例**（§5.41 的口诀）。
+VOLUME_IDENTITY_FIELDS = (
+    'Volume Name', 'Volume UUID', 'Device Identifier', 'Device / Media Name',
+    'Media Name', 'Bus Protocol', 'Protocol', 'Device Location', 'Internal',
+    'Solid State', 'SMART Status', 'File System Personality', 'Mounted',
+    'Disk Size', 'Part of Whole', 'APFS Physical Store', 'Physical Store',
+)
+
+# ⚠⚠⚠ **取证痕迹的日志路径**（§5.79）——
+#   ⚠ **macOS 才有** ⇒ ⇒ 别的系统上读不到 ⇒ ⇒ **「不可判」，不是「没坏过」**。
+#   ⚠⚠⚠ **注意 `fsck_apfs_error.log` 这个名字骗人** —— 实测它里面**全是 `result=0` 的行**
+#   ⇒ ⇒ **「error log」≠「只记错误」** ⇒ ⇒ **必须按内容判，不能按文件名判**。
+FSCK_LOG_CANDIDATES = (
+    '/var/log/fsck_apfs_error.log',
+    '/var/log/fsck_apfs.log',
+)
+
+
+def _media_name(identity):
+    """卷的**介质短名**（**纯函数**）。
+
+    ⚠⚠⚠ **介质名只有一个来源**：`Device / Media Name` —— ⚠ **它只在物理盘上有**
+    （实测：卷级 `diskutil info` 与容器级**都没有**）⇒ ⇒ 报告里**只记一个键**，
+    短名由这个函数兜上 ⇒ ⇒ **不许在两个地方各写一份**（口径漂移的温床）。
+    """
+    rec = identity or {}
+    return rec.get('Media Name') or rec.get('Device / Media Name')
+
+
+def select_external_roots(roots, identity):
+    """挑出**要探的卷根** —— **只剔「实测为 Internal」的**（**纯函数**）。
+
+    ⚠⚠⚠⚠ **为什么不能「读不到就当系统盘」**（§5.79）：
+    身份读不到 ⇒ **不可判** ⇒ ⇒ **必须留下**（否则那块的权重会被算到 `host` 上
+    ⇒ ⇒ **「在系统盘上」就是个假归属**）⇒ ⇒ **只剔「实测为 Internal」的**。
+
+    :param roots: 实测到的挂载点列表
+    :param identity: ``{挂载点: {字段: 值}}``（`diskutil info` 实测）
+    :returns: 要探的卷根列表
+    """
+    identity = identity or {}
+    out = []
+    for r in roots or []:
+        loc = (identity.get(r) or {}).get('Device Location')
+        if loc == 'Internal':
+            continue
+        out.append(r)
+    return out
+
+
+def is_real_volume_entry(path):
+    """`/Volumes` 下的这个条目**是不是一个真正的卷挂载点**（**纯函数**）。
+
+    ⚠⚠⚠ **软链不是「另一个卷」**（§5.79 实测，mini）：
+      `/Volumes/Macintosh HD` ⇒ **指向 `/` 的软链**（那是**启动卷的别名**）
+      ⇒ ⇒ 把它当独立卷 ⇒ ⇒ **同一块盘被数成两个** ⇒ ⇒ 启动卷本来就归 `host`
+      ⇒ ⇒ **软链一律跳过**。
+    """
+    try:
+        if os.path.islink(path):
+            return False
+    except OSError:
+        return False
+    return True
+
+
+# ⚠⚠⚠ **UUID 的形状**（标准 8-4-4-4-12 十六进制）——
+#   ⇒ ⇒ **用来挡日志噪声**：⚠ **不验 ⇒ 凭空造出一个卷**。
+_UUID_RE = re.compile(
+    r'^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-'
+    r'[0-9A-Fa-f]{12}$')
+
+
+def parse_fsck_records(lines):
+    """把 `fsck_apfs` 的原始行解析成「哪个卷、被判成什么」（**纯函数**）。
+
+    ⚠⚠⚠ **行格式**（实测 macOS）：
+        `dev= uuid=<UUID> vers=... default_ans=n result=0 fp=0 fl=-1 repairs=0 ...`
+        `dev=/dev/rdisk1 uuid=00000000-0000-0000-0000-000000000000 ... result=65 ...`
+
+    ⚠⚠⚠⚠⚠ **设备级行必须被排除** ——
+    `uuid=00000000-0000-0000-0000-000000000000` 是**设备级**检查（不是卷级）
+    ⇒ ⇒ 它**不属于任何卷** ⇒ ⇒ **把它算到某个卷头上 = 编造证据**。
+
+    ⚠⚠⚠ **`result` 才是判据**：实测 `result=65`（`fp=2 fl=156`）＝ **判定不干净**；
+    `result=0` ＝ 干净。⚠ **文件名里有 "error" 不代表行里有错误**。
+
+    :param lines: 原始行（可含任意前后缀）
+    :returns: ``{uuid: {'checks': n, 'last': ts, 'last_result': int,
+      'last_repairs': int, 'dirty': bool, 'results': [...]}}``
+    """
+    out = {}
+    for raw in (lines or []):
+        if not isinstance(raw, str) or 'uuid=' not in raw:
+            continue
+        _uuid = None
+        _result = None
+        _repairs = None
+        _ts = None
+        for token in raw.split():
+            if token.startswith('uuid='):
+                _uuid = token[len('uuid='):].strip().strip(',')
+            elif token.startswith('result='):
+                try:
+                    _result = int(token[len('result='):].strip().strip(','))
+                except ValueError:
+                    _result = None
+            elif token.startswith('repairs='):
+                try:
+                    _repairs = int(token[len('repairs='):].strip().strip(','))
+                except ValueError:
+                    _repairs = None
+        if not _uuid:
+            continue
+        # ⚠⚠⚠ **UUID 必须验格式** —— ⚠ **日志里可能有噪声**
+        #   ⇒ ⇒ 不验 ⇒ **凭空造出一个卷**（§5.43「候选不是判定」的同族）
+        if not _UUID_RE.match(_uuid):
+            continue
+        # ⚠⚠⚠ **时间戳在行首**（macOS：`Thu Oct 22 16:26:16 2026: dev= ...`）
+        _head = raw.split('dev=')[0].strip()
+        if _head:
+            _ts = _head.rstrip(':').strip()
+        rec = out.setdefault(_uuid, {
+            'checks': 0, 'last': None, 'last_result': None,
+            'last_repairs': None, 'dirty': False, 'results': [],
+            'device_level': False})
+        if _uuid.strip().upper() == '00000000-0000-0000-0000-000000000000':
+            # ⚠⚠⚠ **设备级**（不是卷级）⇒ ⇒ 只计数，**不归属到任何卷**
+            rec['device_level'] = True
+            rec['checks'] += 1
+            if _result is not None:
+                rec['results'].append(_result)
+                if _result != 0:
+                    rec['dirty'] = True
+                    if _ts:
+                        rec['last'] = _ts
+                    rec['last_result'] = _result
+            continue
+        rec['checks'] += 1
+        if _result is not None:
+            rec['results'].append(_result)
+        if _ts:
+            rec['last'] = _ts
+        if _result is not None:
+            rec['last_result'] = _result
+        if _repairs is not None:
+            rec['last_repairs'] = _repairs
+        if _result is not None and _result != 0:
+            rec['dirty'] = True
+    return out
+
+
+def _volume_identity_on(ssh_alias=None, roots=None, timeout=60):
+    """实测每个卷的**身份**（UUID / 卷名 / 介质 / 协议 / 是否外置）—— **只读**。
+
+    ⚠ **归位（§5.15 第十六例）**：`diskutil info` 必须在**那台机器**上跑
+    ⇒ ⇒ 本机测到的是本机的盘。
+    ⚠ **读不到 ⇒ 空映射**（⇒ 「没有身份」**不可判**，**不是「它没有身份」**）。
+    """
+    roots = list(roots or [])
+    if not roots:
+        return {}
+    script = ("import json,subprocess,sys\n"
+              "def info(p):\n"
+              "    try:\n"
+              "        pr=subprocess.run(['diskutil','info',p],capture_output=True,\n"
+              "                        text=True,timeout=10)\n"
+              "    except subprocess.TimeoutExpired:\n"
+              "        return {'__state__':'UNREADABLE'}\n"
+              "    except Exception as exc:\n"
+              "        return {'__state__':'UNDECIDED','error':type(exc).__name__}\n"
+              "    if pr.returncode!=0:\n"
+              "        return {'__state__':'UNDECIDED'}\n"
+              "    d={}\n"
+              "    for ln in (pr.stdout or '').splitlines():\n"
+              "        if ':' not in ln:\n"
+              "            continue\n"
+              "        k,_,v=ln.partition(':')\n"
+              "        d[k.strip()]=v.strip()\n"
+              "    return d\n"
+              "# ⚠⚠⚠ **路径填进脚本体**，不当命令行参数传 ——\n"
+              "#   ⚠ **带空格的路径会被远端 shell 拆开**\n"
+              "#   （实测：`/Volumes/Macintosh HD` ⇒ 远端 zsh 拆成两个参数，\n"
+              "#   ⚠ **于是 `diskutil info` 收到半截路径** ⇒ 身份读成空）\n"
+              "#   ⇒ ⇒ 与 `__ROOTS__` / `__FARM__` 同一个理由（§5.43 那个坑）。\n"
+              "VOLPATHS = __VOLPATHS__\n"
+              "out={}\n"
+              "for p in VOLPATHS:\n"
+              "    rec={}\n"
+              "    cur=p\n"
+              "    seen=set()\n"
+              "    # ⚠⚠⚠ **向上遍历到物理盘** —— ⚠ **介质名只在物理盘上**\n"
+              "    #   （实测：`diskutil info disk6` 有 `Device / Media Name`，\n"
+              "    #   ⚠ **容器 `disk6s2` 与卷 `disk7s1` 都没有**）\n"
+              "    #   ⇒ ⇒ 链路：卷 → `APFS Physical Store` → 容器 → `Part of Whole` → 物理盘\n"
+              "    for _step in range(6):\n"
+              "        r=info(cur)\n"
+              "        if not r or r.get('__state__'):\n"
+              "            break\n"
+              "        for k in ('Volume Name','Volume UUID','Device Identifier',\n"
+              "                  'Device / Media Name','Media Name','Bus Protocol',\n"
+              "                  'Protocol','Device Location','Internal','Solid State',\n"
+              "                  'SMART Status','File System Personality','Mounted',\n"
+              "                  'Disk Size','Part of Whole','APFS Physical Store',\n"
+              "                  'Physical Store'):\n"
+              "            if r.get(k) and k not in rec:\n"
+              "                rec[k]=r[k]\n"
+              "        if r.get('Device / Media Name'):\n"
+              "            break\n"
+              "        nxt=(r.get('Part of Whole') or r.get('APFS Physical Store')\n"
+              "             or r.get('Physical Store') or r.get('Device Identifier') or '')\n"
+              "        nxt=nxt.split()[0] if nxt else ''\n"
+              "        if not nxt or nxt in seen:\n"
+              "            break\n"
+              "        seen.add(nxt)\n"
+              "        cur=nxt\n"
+              "    out[p]=rec\n"
+              "print(json.dumps(out))\n")
+    script = script.replace('__VOLPATHS__', json.dumps([str(r) for r in roots]))
+    if ssh_alias:
+        cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
+               ssh_alias, pick_remote_python(ssh_alias), '-']
+    else:
+        cmd = [pick_local_python(), '-']
+    try:
+        proc = subprocess.run(cmd, input=script, capture_output=True,
+                              text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    out = (proc.stdout or '').strip()
+    if proc.returncode != 0 or not out:
+        return {}
+    try:
+        data = json.loads(out.splitlines()[-1])
+    except ValueError:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    keep = {}
+    for path, rec in data.items():
+        if not isinstance(rec, dict):
+            continue
+        keep[path] = {k: rec.get(k) for k in VOLUME_IDENTITY_FIELDS
+                      if rec.get(k) is not None}
+        # ⚠⚠⚠ **介质名只有一个来源**（`Device / Media Name`，**只在物理盘上**）
+        #   ⇒ ⇒ 给一个短名，报告里不必记两个键
+        _mn = _media_name(keep[path])
+        if _mn:
+            keep[path]['Media Name'] = _mn
+        if rec.get('__state__'):
+            keep[path]['__state__'] = rec['__state__']
+    return keep
+
+
+def _fsck_log_on(ssh_alias=None, timeout=30):
+    """在**指定机器**上找 `fsck_apfs` 的日志（**只读**）⇒ 返回路径或 `''`。
+
+    ⚠ **读不到 ⇒ 空串**（⇒ 「没有痕迹」**不可判**，**不是「没坏过」**）。
+    """
+    if not ssh_alias:
+        for cand in FSCK_LOG_CANDIDATES:
+            if os.path.exists(cand):
+                return cand
+        return ''
+    script = ("import os,sys,json\n"
+              "cands=sys.argv[1:]\n"
+              "for c in cands:\n"
+              "    try:\n"
+              "        if os.path.exists(c):\n"
+              "            print(c); break\n"
+              "    except OSError:\n"
+              "        pass\n")
+    cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
+           ssh_alias, pick_remote_python(ssh_alias), '-'] + list(FSCK_LOG_CANDIDATES)
+    try:
+        proc = subprocess.run(cmd, input=script, capture_output=True,
+                              text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return ''
+    if proc.returncode != 0:
+        return ''
+    out = (proc.stdout or '').strip().splitlines()
+    return out[-1].strip() if out else ''
+
+
 # ⚠⚠⚠ **仓库那份软链农场**（`models-active/`）在 omlcx 仓里 ——
 #   它是 git 跟踪的软链（mode 120000）⇒ ⇒ **部署时会被逐字节原样带走**
 #   ⇒ ⇒ 所以它就是「**下一次部署会把什么带上去**」的答案。
@@ -3699,6 +4088,43 @@ def _model_farm_on(ssh_alias=None, timeout=60):
         return ''
 
 
+def _fill_storage_script(roots, farm, volinfo, fsck_log):
+    """把**四份事实**填进远端脚本（**纯函数** —— 接线必须可测）。
+
+    ⚠⚠⚠⚠ **为什么必须是「唯一入口」（§5.79 变异 F12/F13 逼出来的）**：
+      原来「填事实」这段代码在**宿主函数**里，而**测试自己又内联抄了一份**
+      ⇒ ⇒ **测的是测试自己那份，不是生产那份**
+      ⇒ ⇒ 变异把生产那份的 `__VOLINFO__` / `__FSCK_LOG__` 填成空
+      ⇒ ⇒ **整套测试照样全绿** ⇒ ⇒ 「合同测试全过」是**假的**（§5.78 同一个教训）。
+      ⇒ ⇒ **构造脚本只许一个入口**：生产与测试都从这里走。
+
+    ⚠⚠⚠ **四份事实各管一件事**（⚠ 少填一份 ⇒ 那条能力**静默消失**）：
+      · `roots`    —— **已挂载卷**（最长前缀归组用）
+      · `farm`     —— **仓库那份软链农场**（下一次物化的清单）
+      · `volinfo`  —— **卷的身份**（UUID / 介质 / 协议 / 是否外置）
+      · `fsck_log` —— **取证痕迹的日志**（`fsck_apfs` 判过哪个卷不干净）
+
+    ⚠ **填进去的是 Python 字面量**（`["/Volumes/Model", ...]`）
+      ⇒ 不是 JSON 字符串 ⇒ 脚本里直接当列表用，不 `json.loads`。
+
+    ⚠⚠⚠ **入参不许带默认值** —— `None` 填进去会变成 `null`
+      ⇒ ⇒ **那是 JSON 的字面量，不是 Python 的** ⇒ ⇒ 远端 `NameError`
+      ⇒ ⇒ **默认值归调用方管**（这里只做「填」）。
+    """
+    script = STORAGE_SCRIPT
+    script = script.replace('__ROOTS__', json.dumps(list(roots)))
+    script = script.replace('__FARM__', json.dumps(farm))
+    script = script.replace('__VOLINFO__', json.dumps(volinfo))
+    script = script.replace('__FSCK_LOG__', json.dumps(fsck_log))
+    # ⚠⚠⚠⚠ **漏替换一个占位符 ⇒ 远端 `NameError` ⇒ 整层静默死掉**
+    #   ⇒ ⇒ 在**这里**兜住（而不是等远端报错）—— §5.79 踩过：
+    #   测试内联建脚本时漏替换 ⇒ **测试自己先炸**（形态不对）。
+    for _ph in ('__ROOTS__', '__FARM__', '__VOLINFO__', '__FSCK_LOG__'):
+        if _ph in script:
+            raise RuntimeError('远端脚本占位符没替换干净：%s' % _ph)
+    return script
+
+
 def _build_storage_script(ssh_alias=None):
     """把**宿主实测到的事实**填进远端脚本，返回**填好的脚本**。
 
@@ -3710,19 +4136,30 @@ def _build_storage_script(ssh_alias=None):
     ⚠ **归位（§5.15 第十六例）**：卷根与农场都是**那台机器**的事实
       ⇒ ⇒ 本机测到的是本机的，对机的必须在对机上测。
 
-    :returns: 填好 `__ROOTS__` / `__FARM__` 的脚本文本
+    :returns: 填好 `__ROOTS__` / `__FARM__` / `__VOLINFO__` / `__FSCK_LOG__` 的脚本文本
     """
-    script = STORAGE_SCRIPT
     # ⚠ **卷根必须在「跑 omlxcd 的那台」上实测** —— 挂载点是**那台机器**的事实
     #   ⇒ ⇒ 本机测到的是**本机的卷**，不是对机的卷（§5.15 第十六例）。
     roots = _volume_roots_on(ssh_alias)
-    # ⚠ 填进去的是 **Python 字面量**（`["/Volumes/Model", ...]`）
-    #   ⇒ 不是 JSON 字符串 ⇒ 脚本里直接当列表用，不 `json.loads`。
-    script = script.replace('__ROOTS__', json.dumps(list(roots)))
+    # ⚠⚠⚠ **卷的身份**（§5.79）：宿主用 `diskutil info`（**只读**）实测后填进来
+    #   ⇒ ⇒ **不能靠路径猜**（「同名不等于同物」）
+    volinfo = _volume_identity_on(ssh_alias, roots)
+    # ⚠⚠⚠⚠ **「外置」必须由实测决定**（`Device Location`）—— ⚠ **不是靠路径猜**
+    #   ⇒ ⇒ 实测 **Internal** 的（系统卷、Recovery、快照挂载点）**剔掉**
+    #   ⚠⚠⚠ **但「身份读不到」的必须留下** —— ⚠ **因为读不到就当成系统盘 = 假归属**
+    #   ⇒ ⇒ **只剔「实测为 Internal」的**（§5.60：读不到 ≠ 0 ≠ 不在内置）。
+    kept = select_external_roots(roots, volinfo)
+    volinfo = {k: v for k, v in volinfo.items() if k in kept}
     # ⚠ **农场路径填进脚本体**（不能当参数传 —— 路径里有空格会被远端 shell 拆开）
     farm = _model_farm_on(ssh_alias)
-    script = script.replace('__FARM__', json.dumps(farm))
-    return script
+    # ⚠⚠⚠ **取证痕迹的日志**（§5.79）：`fsck_apfs` 判过哪个卷不干净
+    fsck_log = _fsck_log_on(ssh_alias)
+    # ⚠⚠⚠⚠ **唯一的填法**（§5.79 变异 F12/F13 逼出来的）：
+    #   **生产与测试都从这里走** ⇒ ⇒ 测试不再自己抄一份
+    #   ⇒ ⇒ 「填进去的事实对不对」这件事**只有一处实现** ⇒ ⇒ 测得准。
+    #   ⚠ **默认值归调用方**（`None` 会变成 JSON 的 `null` ⇒ 远端 `NameError`）。
+    return _fill_storage_script(list(kept), farm or '', volinfo or {},
+                                fsck_log or '')
 
 
 def _storage_cmd(ssh_alias=None, settings_rel=OMLX_APP_SETTINGS_REL):
@@ -5022,9 +5459,31 @@ def render(data):
                      f"模型根 **{st.get('model_root') or '—'}**")
         for vol in (st.get('external_volumes') or []):
             rec = (st.get('volumes') or {}).get(vol) or {}
+            ident = rec.get('identity') or {}
             lines.append(
                 f"    ⚠ 卷 **{vol}**: **{rec.get('readable')}**"
-                f"（{rec.get('models')} 个模型的权重在上面）")
+                f"（{rec.get('models')} 个模型的权重在上面）"
+                f" · 身份 **{ident.get('Volume Name') or '—'}**"
+                f" / `{ident.get('Device / Media Name') or '—'}`"
+                f" / {ident.get('Protocol') or '—'}"
+                f" / {ident.get('Device Location') or '—'}"
+                f" · UUID `{ident.get('Volume UUID') or '—'}`")
+        for vol, vfs in (st.get('volume_fsck') or {}).items():
+            rec = vfs.get('fsck') or {}
+            if vfs.get('fsck_state') == 'NO_RECORD':
+                lines.append(
+                    f"    ⚠⚠ **取证痕迹**: 卷 **{vol}** —— **没有任何 fsck 记录**"
+                    f" ⇒ ⇒ ⚠ **「没留痕迹」≠「没出过事」**")
+            elif vfs.get('fsck_state') == 'READ':
+                lines.append(
+                    f"    ⚠⚠⚠ **取证痕迹**: 卷 **{vol}** —— 最后一次 fsck "
+                    f"**{rec.get('last') or '—'}** · result **{rec.get('last_result')}**"
+                    f" · repairs **{rec.get('last_repairs')}**"
+                    + (" ⇒ ⇒ **被判过不干净**" if rec.get('dirty') else ""))
+            else:
+                lines.append(
+                    f"    ⚠ **取证痕迹**: 卷 **{vol}** —— "
+                    f"**{vfs.get('fsck_state')}** ⇒ ⇒ **「坏过没有」不可判**")
         for sf in (st.get('single_point_failures') or [])[:6]:
             lines.append(
                 f"    ⚠⚠⚠ **单点故障**: **{sf.get('model')}** 只有 **1** 条落点，"
