@@ -1492,19 +1492,40 @@ class MetricsAnchorTests(Fixture):
             self.assertIn(path + '=', cells[3],
                           '⚠ **「%s」那行声明的不是 %s**' % (name, path))
 
-    def test_the_four_unconnectable_rows_have_no_declaration(self):
-        """⚠⚠⚥⚠▣⚠▣ **四行「不可接」不许有机检声明**（⚠ **那是自相矛盾**）——
-        ⚠ **而「不可接」与「有机检声明」同时出现 ⇒ 它其实接上了**。"""
-        names = ('统一召回入口数', '每日闭环红任务数', '重算成本', '决策通道数')
-        for name in names:
+    def test_the_unconnectable_rows_have_no_declaration(self):
+        """⚠⚠⚥⚠▣⚠▣ **「不可接」不许有机检声明**（⚠ **那是自相矛盾**）——
+        ⚠ **而「不可接」与「有机检声明」同时出现 ⇒ 它其实接上了**。
+
+        ⚠⚠⚥⚠⚥ **这一条不许把「哪些行不可接」写死** —— ⚠ **写死的那一版
+        在 §5.87 就立刻过期了**（⚠ **「统一召回入口数」那行从「不可接」变成「已接」**）
+        ⇒ ⇒ ✅ **所以：集合从表里【派生】，只钉住【本波的结果】**。
+        """
+        for cells in self._real_metrics_rows():
+            anchor_cell = PROBE._plain(cells[5])
+            if not anchor_cell.startswith('不可接'):
+                continue
+            self.assertNotIn('〔机检', cells[3],
+                             '⚠ **「%s」那行写着「不可接」却有机检声明** ⇒ ⇒ '
+                             '**自相矛盾**' % PROBE._plain(cells[0]))
+
+    def test_the_rows_that_are_still_unconnectable_are_pinned(self):
+        """⚠⚠⚥⚠▣⚠▣ **钉住本波的结果**：⚠ **「统一召回入口数」接上了**（§5.87）
+        ⇒ ⇒ ⚠ **剩下三行仍不可接**（⚠ **它们要的是你的拍板，不是口径**）。"""
+        still_unconnectable = ('每日闭环红任务数', '重算成本', '决策通道数')
+        for name in still_unconnectable:
             cells = self._row_by_name(name)
             anchor_cell = PROBE._plain(cells[5])
             self.assertTrue(anchor_cell.startswith('不可接'),
                             '⚠ **「%s」那行不是「不可接」**（实测：%s）'
                             % (name, anchor_cell[:40]))
-            self.assertNotIn('〔机检', cells[3],
-                             '⚠ **「%s」那行写着「不可接」却有机检声明** ⇒ ⇒ '
-                             '**自相矛盾**' % name)
+        # ⚠ **§5.87 的成果**：这一行现在接上了
+        cells = self._row_by_name('统一召回入口数')
+        self.assertTrue(PROBE._plain(cells[5]).startswith('已接'),
+                        '⚠ **「统一召回入口数」那行又变回「不可接」了** ⇒ ⇒ '
+                        '**§5.87 白做了**')
+        self.assertIn('〔机检', cells[3],
+                      '⚠ **「统一召回入口数」那行没有机检声明** ⇒ ⇒ '
+                      '**它是「假接」**')
 
     def test_the_four_unconnectable_rows_each_name_their_gap(self):
         """⚠⚠⚥⚠▣⚠▣ **四行「不可接」的理由必须【各不相同】** ——

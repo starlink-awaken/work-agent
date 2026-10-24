@@ -83,6 +83,12 @@ DECLARED_METRICS = {
         'ingest', 'exposure', 'unit_restricted_files'),
     # ⚠⚠⚥ **摄入根「本机存在」条数**（台账 70 条里本机存在几条）
     'memory.inventory_paths_present': ('inventory', 'summary', 'present'),
+    # ⚠⚠⚥⚠▣⚠▣ **§5.87：统一召回入口的两个数** ——
+    #   ⚠ **「注册数」是机器无关的**（⚠ **四个入口本来就该都注册**）
+    'memory.recall_registered_entries': ('entries', 'summary', 'registered'),
+    #   ⚠ **「有燃料的入口数」是机器相对的**（⚠ **mini 1 / MBP 4**）
+    #   ⚠ ⇒ ⇒ **声明必须带机器身份**（推广规则第二百零七版）
+    'memory.recall_fueled_entries': ('entries', 'summary', 'fueled'),
 }
 
 
@@ -101,7 +107,8 @@ def declared_section(payload, plan_path=None):
     return _dvm.declared_vs_measured(
         {'fuel': payload.get('fuel') or {},
          'ingest': payload.get('ingest') or {},
-         'inventory': payload.get('inventory') or {}},
+         'inventory': payload.get('inventory') or {},
+         'entries': payload.get('entries') or {}},
         plan_path=plan_path, whitelist=DECLARED_METRICS)
 
 from _provenance import machine_id, machine_node  # noqa: E402  —— §5.62 机器身份
@@ -1469,12 +1476,325 @@ def print_recall(report):
           ' —— 观测文件按 %s 限流，per-call 比例它给不出来。' % 'MOS_SEAM_MIN_INTERVAL')
 
 
+# ══════════════════════════════════════════════════════════════════════
+# ⚠⚠⚥⚠▣⚠▣ **§5.87：统一召回入口的「有燃料」判据**
+# ══════════════════════════════════════════════════════════════════════
+#
+# ⚠⚠⚥ **这一段的来历**：§7「统一召回入口数」那行原先写的是
+# ⚠ **四个入口各自的判据**（kos = 文档表行数 · funes = lance 条目 ·
+# ⚠ gbrain = PGlite 规模 · cockpit = 卡片数）⇒ ⇒ **四个单位没法加**
+# ⇒ ⇒ ⚠⚠⚥ **「统一」不是「同一个单位」，是【同一把尺子】** ——
+# ⇒ ⇒ ✅ **尺子 = 这个入口自己的存储里【有没有可召回的内容】**
+# ⇒ ⇒ ⚠ **结果只折成「有 / 没有」这一个布尔量再计数**
+#   （§5.83：清单型判据要先折成计数）
+#
+# ⚠ **落点的权威来源**：`docs/MEMORY-INVENTORY.md` §1 / §9.4
+# （⚠ **台账已经逐条声明了每个系统的落点与两机实测**）
+# ⇒ ⇒ ⚠ **所以本段不是「我猜的路径」，是「台账写明的路径」**
+#
+# ⚠⚠⚥ **四种状态，不许互相顶替**（推广规则第二百零八版）：
+#   `HAS_FUEL`     —— 存储可读 **且** 里面**有内容**
+#   `NO_FUEL`      —— 存储可读 **但** 里面**没有内容**（⚠ **空壳**）
+#   `NO_STORAGE`   —— **落点根本不在**（⚠ **不是「没内容」**）
+#   `UNRESOLVABLE` —— 落点在 **但读不懂**（⚠ **不可判 ≠ 0**）
+
+RECALL_ENTRY_SPECS = (
+    {'id': 'kos', 'label': 'KOS 知识索引', 'kind': 'kos_index',
+     'unit': '篇（已索引文档）',
+     'paths': ('~/.kos/kos-index.sqlite',),
+     'source': 'MEMORY-INVENTORY §1/§9.4 ＋ `resolve_kos_indexes`（3 处候选）'},
+    {'id': 'cockpit', 'label': 'cockpit 研究库', 'kind': 'sqlite',
+     'unit': '条（研究条目）',
+     'paths': ('~/.workspace/data.db',),
+     'tables': ('research',),
+     'source': 'cockpit MCP 的默认 home（`~/.workspace/`）'},
+    {'id': 'funes', 'label': 'funes 记忆分块', 'kind': 'dataset',
+     'unit': '个（数据分片文件）',
+     'paths': ('~/.funes/memory/chunks.lance',),
+     'source': 'MEMORY-INVENTORY §1/§9.4（台账记 8.8 GB / 350 万 chunk）'},
+    {'id': 'gbrain', 'label': 'gbrain 海马体', 'kind': 'dataset',
+     'unit': '个（数据文件）',
+     'paths': ('~/.gbrain/brain.pglite',),
+     'source': 'MEMORY-INVENTORY §1/§9.4（台账记 58 MB）'},
+)
+
+
+def _expand_under_home(raw, home):
+    """把 `~/x` 展开到【给定的 home】下（⚠ 不用真家目录）。
+
+    ⚠⚠⚥ **为什么不能直接 `os.path.expanduser`** —— ⚠ **那会永远展开到真家目录**
+    ⇒ ⇒ ⚠ **合同测试就没法用合成夹具了**（⚠ **测试不许碰真家目录**）
+    ⇒ ⇒ ✅ **所以 home 必须是参数**。
+    """
+    if raw.startswith('~/'):
+        return os.path.abspath(os.path.join(home, raw[2:]))
+    return os.path.abspath(os.path.expanduser(raw))
+
+
+def read_mcp_server_names(claude_json_path):
+    """**已注册的 MCP 服务名单**（⚠ 只要名字）。
+
+    ⚠⚠⚥ **为什么必须单独一个**：⚠ `read_claude_mcp_env` 只给**带 env 的**那些，
+    ⚠ **而 gbrain 与 funes 的 MCP 配置里没有 env** ⇒ ⇒ ⚠ **从 env 字典里
+    根本看不出它们注册过** ⇒ ⇒ ⚠⚠⚥ **那会把「注册」错报成「没注册」**
+    ⇒ ⇒ ✅ **所以这里直接读 `mcpServers` 的键**。
+    """
+    if not claude_json_path or not os.path.isfile(claude_json_path):
+        return set()
+    try:
+        with open(claude_json_path, 'r', encoding='utf-8') as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return set()
+    servers = data.get('mcpServers') or {}
+    return {name for name, spec in servers.items() if isinstance(spec, dict)}
+
+
+def _sqlite_content_count(path, tables):
+    """只读地数一张 sqlite 库里**指定内容表**的行数（⚠ 读不到 ⇒ None）。
+
+    ⚠ **只读**：`mode=ro&immutable=1` ⇒ ⇒ ⚠ **连 `-wal`/`-shm` 都不许建**
+    （⚠ **「打开」本身就是一种写**）。
+    """
+    out = {'state': 'ABSENT', 'count': None, 'tables': {}, 'detail': ''}
+    if not path or not os.path.isfile(path):
+        out['detail'] = '文件不存在 ⇒ 读不到（≠ 没有内容）'
+        return out
+    try:
+        con = sqlite3.connect(f'file:{path}?mode=ro&immutable=1', uri=True)
+    except sqlite3.Error as exc:
+        out['state'] = 'UNREADABLE'
+        out['detail'] = '打不开：%s' % exc
+        return out
+    try:
+        cur = con.cursor()
+        present = {r[0] for r in cur.execute(
+            "select name from sqlite_master where type='table'")}
+        total = 0
+        hit = False
+        for table in tables:
+            if table not in present:
+                out['tables'][table] = None
+                continue
+            hit = True
+            n = cur.execute('select count(*) from "%s"' % table).fetchone()[0]
+            out['tables'][table] = n
+            total += n
+        if not hit:
+            out['detail'] = ('库里没有 %s 表 ⇒ 读不懂'
+                             % ' / '.join(tables))
+            return out
+        out['state'] = 'READ'
+        out['count'] = total
+        out['detail'] = '已读：%s' % '、'.join(
+            '%s %s 行' % (t, out['tables'][t])
+            for t in tables if out['tables'][t] is not None)
+    except sqlite3.Error as exc:
+        out['detail'] = '查询失败：%s' % exc
+    finally:
+        con.close()
+    return out
+
+
+def _dataset_content_count(path):
+    """一个**数据集目录**里有多少数据文件、多少字节（⚠ 只读，不读内容）。
+
+    ⚠⚠⚥ **为什么用「文件数 + 字节」而不是「条目数」** ——
+    ⚠ **lance / PGlite 要精确条目数就得装对应库** ⇒ ⇒ ⚠ **那样这个判据
+    在没装库的机器上会变成「不可判」** ⇒ ⇒ ✅ **用零依赖的量**，
+    ⚠ **并把单位写清楚**（⚠ **「数据分片文件数」≠「chunk 数」**）。
+    """
+    out = {'state': 'ABSENT', 'count': None, 'bytes': None, 'detail': ''}
+    if not path or not os.path.isdir(path):
+        out['detail'] = '目录不存在 ⇒ 读不到（≠ 没有内容）'
+        return out
+    files = 0
+    total = 0
+    for dirpath, _dirnames, filenames in os.walk(path):
+        for name in filenames:
+            try:
+                total += os.path.getsize(os.path.join(dirpath, name))
+                files += 1
+            except OSError:
+                continue
+    out['state'] = 'READ'
+    out['count'] = files
+    out['bytes'] = total
+    out['detail'] = ('目录可读：%d 个数据文件 / %s'
+                     % (files, human_bytes(total)))
+    return out
+
+
+def measure_recall_entry(spec, mcp_envs=None, environ=None, home=None,
+                         control_path=None, fuel_report=None):
+    """**一个召回入口的「有燃料」判定** —— **同一把尺子**（§5.87）。
+
+    ⚠⚠⚥ **kos 走的是【已有的 fuel 判定】** ⇒ ⇒ ✅ **一份实现，两个去处**
+    （推广规则第二百一十版）—— ⚠ **不重写一遍 KOS 的读法**，
+    ⚠ **否则两个数会各自漂**。
+    """
+    home = os.path.expanduser('~') if home is None else home
+    mcp_envs = mcp_envs or {}
+    entry = {'id': spec['id'], 'label': spec['label'], 'kind': spec['kind'],
+             'unit': spec['unit'], 'source': spec['source'],
+             'state': 'NO_STORAGE', 'fuel': 'NO_STORAGE',
+             'count': None, 'bytes': None, 'paths': [], 'detail': ''}
+
+    candidates = []
+    if spec['kind'] == 'kos_index':
+        # ⚠ **kos 的落点有 3 处**（MCP 声明 / 包默认 / L4 专用）⇒ ⇒
+        # ⚠ **必须全部看过**（⚠ **只查第一处会漏掉唯一能用的那一处**）
+        for item in resolve_kos_indexes(mcp_envs, environ, control_path, home):
+            if item.get('path'):
+                candidates.append((item['path'],
+                                   item.get('declared_by') or item.get('role')))
+    else:
+        for raw in spec['paths']:
+            candidates.append((_expand_under_home(raw, home),
+                               '台账声明的落点'))
+
+    entry['paths'] = [{'path': p, 'declared_by': d,
+                       'exists': (os.path.isdir(p) if spec['kind'] == 'dataset'
+                                  else os.path.isfile(p))}
+                      for p, d in candidates]
+
+    if spec['kind'] == 'kos_index':
+        # ⚠⚠⚥ **kos 的燃料 = 已有 fuel 报告的判定**（不重写）
+        verdict = (fuel_report or {}).get('verdict') or FUEL_VERDICT_UNRESOLVABLE
+        entry['count'] = (fuel_report or {}).get('documents')
+        entry['paths'] = [{'path': it.get('path'),
+                           'declared_by': it.get('declared_by') or it.get('role'),
+                           'exists': bool(it.get('exists')),
+                           'state': (it.get('reading') or {}).get('state')}
+                          for it in (fuel_report or {}).get('indexes') or []]
+        if verdict == FUEL_VERDICT_SOME:
+            entry['state'] = 'READ'
+            entry['fuel'] = 'HAS_FUEL'
+        elif verdict == FUEL_VERDICT_NONE:
+            entry['state'] = 'READ'
+            entry['fuel'] = 'NO_FUEL'
+        elif any(p.get('exists') for p in entry['paths']):
+            entry['state'] = 'UNREADABLE'
+            entry['fuel'] = 'UNRESOLVABLE'
+        else:
+            entry['state'] = 'ABSENT'
+            entry['fuel'] = 'NO_STORAGE'
+        entry['detail'] = (fuel_report or {}).get('detail') or ''
+        return entry
+
+    existing = [(p, d) for p, d in candidates
+                if (os.path.isdir(p) if spec['kind'] == 'dataset'
+                    else os.path.isfile(p))]
+    if not existing:
+        entry['detail'] = '落点都不在（⚠ **不是「没内容」，是「连东西都没有」**）'
+        return entry
+
+    total = 0
+    found_any = False
+    details = []
+    for path, declared_by in existing:
+        if spec['kind'] == 'sqlite':
+            reading = _sqlite_content_count(path, spec.get('tables') or ())
+        else:
+            reading = _dataset_content_count(path)
+        details.append('%s → %s / %s'
+                       % (path, reading['state'], reading['detail']))
+        if reading['state'] == 'READ':
+            found_any = True
+            total += reading['count'] or 0
+            if reading.get('bytes') is not None:
+                entry['bytes'] = (entry['bytes'] or 0) + reading['bytes']
+    entry['count'] = total
+    entry['detail'] = '；'.join(details)
+    if not found_any:
+        entry['state'] = 'UNREADABLE'
+        entry['fuel'] = 'UNRESOLVABLE'
+        entry['detail'] += ' ⇒ **不可判**（≠ 没有内容）'
+    elif total > 0:
+        entry['state'] = 'READ'
+        entry['fuel'] = 'HAS_FUEL'
+    else:
+        entry['state'] = 'READ'
+        entry['fuel'] = 'NO_FUEL'
+        entry['detail'] += ' ⇒ **读到了，但是空的**'
+    return entry
+
+
+def build_recall_entries_report(mcp_servers=None, mcp_envs=None, environ=None,
+                                home=None, control_path=None, fuel_report=None):
+    """**统一召回入口对账**（§5.87）—— **同一把尺子**量四个入口。"""
+    home = os.path.expanduser('~') if home is None else home
+    environ = os.environ if environ is None else environ
+    mcp_servers = set(mcp_servers or ())
+    entries = []
+    for spec in RECALL_ENTRY_SPECS:
+        entry = measure_recall_entry(spec, mcp_envs=mcp_envs, environ=environ,
+                                     home=home, control_path=control_path,
+                                     fuel_report=fuel_report)
+        entry['registered'] = spec['id'] in mcp_servers
+        entries.append(entry)
+
+    registered = [e for e in entries if e['registered']]
+    summary = {
+        'entries_total': len(entries),
+        'registered': len(registered),
+        'present': sum(1 for e in entries
+                       if e['state'] in ('READ', 'UNREADABLE')),
+        'fueled': sum(1 for e in entries if e['fuel'] == 'HAS_FUEL'),
+        'no_fuel': sum(1 for e in entries if e['fuel'] == 'NO_FUEL'),
+        'no_storage': sum(1 for e in entries if e['fuel'] == 'NO_STORAGE'),
+        'unresolved': sum(1 for e in entries if e['fuel'] == 'UNRESOLVABLE'),
+        'registered_without_fuel': sum(
+            1 for e in registered if e['fuel'] != 'HAS_FUEL'),
+    }
+    if summary['unresolved']:
+        verdict = 'PARTIAL'
+    elif summary['fueled'] == len(registered) and registered:
+        verdict = 'ALL_FUELLED'
+    elif summary['fueled']:
+        verdict = 'PARTIAL'
+    else:
+        verdict = 'NONE_FUELLED'
+    out = {
+        'measured_from': measured_from(),
+        'machine_id': machine_id(),
+        'entries': entries,
+        'summary': summary,
+        'verdict': verdict,
+        'detail': ('注册 %d / %d 个入口；**有燃料 %d 个**（空壳 %d · 落点不在 %d · 不可判 %d）'
+                   % (summary['registered'], summary['entries_total'],
+                      summary['fueled'], summary['no_fuel'],
+                      summary['no_storage'], summary['unresolved'])),
+    }
+    return out
+
+
+def print_entries(report):
+    """**统一召回入口**（§5.87）—— 人读的段落。"""
+    print('统一召回入口（§5.87 · 同一把尺子：有没有可召回的内容）')
+    summary = report.get('summary') or {}
+    print('  注册 %s / %s 个 · 有燃料 %s · 空壳 %s · 落点不在 %s · 不可判 %s'
+          % (summary.get('registered'), summary.get('entries_total'),
+             summary.get('fueled'), summary.get('no_fuel'),
+             summary.get('no_storage'), summary.get('unresolved')))
+    for entry in report.get('entries') or []:
+        print('  · %-8s %-12s 注册=%-5s %-14s 数量=%s %s'
+              % (entry.get('id'), entry.get('fuel'),
+                 '是' if entry.get('registered') else '否',
+                 entry.get('state'), entry.get('count'),
+                 ('（%s）' % entry.get('unit')) if entry.get('count') is not None
+                 else ''))
+        if entry.get('detail'):
+            print('      %s' % entry.get('detail'))
+
+
 # --------------------------------------------------------------------------
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description='记忆层只读探针：知识摄入边界 + 台账跨机对照 + 召回可执行性')
     parser.add_argument('--mode',
-                        choices=('ingest', 'inventory', 'recall', 'fuel', 'all'),
+                        choices=('ingest', 'inventory', 'recall', 'fuel',
+                                 'entries', 'all'),
                         default='all',
                         help='探针模式（默认 all）')
     parser.add_argument('--json', action='store_true', help='机读输出')
@@ -1526,11 +1846,22 @@ def main(argv=None):
         payload['recall'] = build_recall_report(
             root=args.omostation_dir, seam_path=args.seam,
             environ=os.environ, freshness_days=args.freshness_days)
-    if args.mode in ('fuel', 'all'):
+    # ⚠⚠⚥⚠▣⚠▣ **§5.87：kos 的燃料判定来自【已有的 fuel 段】**
+    #   ⇒ ⇒ **一份实现，两个去处**（推广规则第二百一十版）
+    #   ⇒ ⇒ ⚠ **所以 fuel 必须先算**，entries 才能引用它
+    if args.mode in ('fuel', 'entries', 'all'):
         control = args.kos_control or os.path.join(home, DEFAULT_L4_CONTROL_RELPATH)
         payload['fuel'] = build_index_fuel_report(
             mcp_envs=mcp_envs, environ=os.environ,
             control_path=os.path.abspath(os.path.expanduser(control)), home=home)
+    if args.mode in ('entries', 'all'):
+        payload['entries'] = build_recall_entries_report(
+            mcp_servers=read_mcp_server_names(claude_json),
+            mcp_envs=mcp_envs, environ=os.environ, home=home,
+            control_path=os.path.abspath(os.path.expanduser(
+                args.kos_control or os.path.join(home,
+                                                 DEFAULT_L4_CONTROL_RELPATH))),
+            fuel_report=payload.get('fuel'))
 
     # ⚠⚠⚠ **读数必须自带出处**（§5.62）：测量时刻 + 机器身份。
     plan_doc = os.path.abspath(os.path.expanduser(
@@ -1558,6 +1889,9 @@ def main(argv=None):
             print()
         if 'fuel' in payload:
             print_fuel(payload['fuel'])
+            print()
+        if 'entries' in payload:
+            print_entries(payload['entries'])
         # ⚠⚠⚥⚠▣⚠▣ **§5.85：第 14 面进报告层**（规则第二百一十四版：判红要看得见原因）
         #   ⚠ **本探针没有 render()**（它是一组 print_*）⇒ ⇒ **这里单独打一段**
         for _line in _dvm.render_declared_section(
