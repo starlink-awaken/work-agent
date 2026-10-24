@@ -1816,6 +1816,224 @@ def summarize_deploy_drift(data, features=DEPLOY_FEATURES):
     return out
 
 
+# ⚠⚠⚠⚠⚠⚠⚠⚠⚠ **第 14 面：本机读数 vs 方案声明**（§5.82）
+#
+# ⚠ **为什么要有这一面**（§5.82 的实测与推理）：
+#   ① ⚠⚠⚠ **§7 度量表的「现在」列是纯手写的** ⇒ ⇒ **里面的数字一个都机检不到**
+#      ⇒ ⇒ 而 `plan_coverage_probe` **刻意不查数字**，理由写在常量处：
+#      「**CI runner 上那些读数必然不同** ⇒ 那是恒红，不是检查」（推广规则第三十四版）；
+#   ② ⚠⚠⚠ **但那个理由只对【时变 / 机变】的数字成立** ——
+#      **结构性数字**（同一个文件、同一台机 ⇒ 同一个数）**是可以重跑核对的**；
+#   ③ ⚠⚠⚠⚠⚠ **而推广规则第二百零七版说「读数会因别人动手而腐 ⇒ 必有能重跑的机检」**
+#      ⇒ ⇒ ⚠⚠⚠ **那台机上的机检必须【在那台机上】跑**（CI 上恰恰读不到那些会腐的数）
+#      ⇒ ⇒ ⇒ **所以声明必须带【机器身份】**（§5.62 的 `machine_node`）；
+#   ④ ⇒ ⇒ ✅ **于是：声明写成「指标路径 = 值 @ 机器」**，
+#      ⇒ ⇒ **本机只比【同一台机】的声明** ⇒ **别台的声明 ⇒ 不可判（不判红）**；
+#   ⑤ ⇒ ⇒ ⚠⚠ **而「两台机的声明不一致」这件事本身就是一个读数** ⇒ ⇒
+#      **它就是「配置是机器相对的」的机检证据**（§5.80 ③-2 那个结论的可核对版本）。
+#
+# ⚠ **只报告、不拦**（§4.9）：这一面是**读数对账**，不是门禁；
+# ⚠ **判红只发生在「同一台机上、声明与实测不一致」**。
+#
+# ⚠⚠⚠ **声明里能出现的指标路径是【白名单】** ——
+#   ⚠ **不许让文档指定任意 JSON 路径**（那等于让文档指挥探针去读任意东西）
+#   ⇒ ⇒ **只有下面这张表里的路径可被核对**
+DECLARED_METRICS = {
+    'route_table.models': ('route_table', 'models'),
+    'route_table.placements': ('route_table', 'placements'),
+    'route_table.backends': ('route_table', 'backends'),
+}
+# ⚠ **声明的写法**：〔机检 `route_table.models=28` `route_table.placements=33` @Mac-mini〕
+#   ⇒ ⇒ **一个标签 = 一台机的一组声明**（`@` 后面是机器区分位 = hostname）
+DECLARED_CLAIM_RE = re.compile(
+    r'〔机检\s+(?P<body>[^〕]+?)\s+@\s*(?P<machine>[A-Za-z0-9_.\-]+)\s*〕')
+DECLARED_ITEM_RE = re.compile(
+    r'`(?P<path>[a-z_][a-z_0-9]*\.[a-z_][a-z_0-9]*)=(?P<value>\d+)`')
+
+# ⚠⚠⚠⚠⚠⚠ **声明只从「当前口径区」里读**（§5.82）
+#
+# ⚠⚠⚠⚠⚠⚠ **为什么**（§5.82 的实测 —— 一个自造的假红）：
+#   声明的写法是 〔机检 `路径=值` @机器〕。
+#   ⚠ **而方案文档里讲解这个机制时，必然要写出这个写法本身**
+#   ⇒ ⇒ ⚠⚠⚠ **§5.x（过程记录）里那一句示例，被自己当成了一条真声明**
+#   ⇒ ⇒ ⚠⚠⚠ **本波实测**：§5.82 里那句示例 ⇒ **mini 的 3 条声明被数成 6 条**
+#   ⇒ ⇒ ⚠⚠⚠⚠⚠ **更要命的是**：若示例里写的是【过期数字】⇒ ⇒ **直接假红**
+#   ⇒ ⇒ ⇒ **所以：§5.x 不参与核对**（§0.1 纪律）⇒ ⇒ **只扫 §0.1 / §7**
+#
+# ⚠ **推广规则第二百二十二版的同族**：**机制不能把自己讲解自己时写的例子当输入**。
+DECLARATION_ZONES = (
+    ('§0.1', r'^###\s+0\.1\b', r'^##\s'),
+    ('§7', r'^##\s+7\.', r'^##\s+8\.'),
+)
+
+
+def plan_declaration_zone(text):
+    """从方案文档里切出「当前口径区」⇒ **(text, zones_found)**（§5.82）。
+
+    ⚠⚠⚠ **切不干净的一区不扫** —— 切出来的是别的内容
+    ⇒ ⇒ **会把 §5.x 也扫进去 ⇒ 假红**（与撤回检查同族，规则 208）。
+    """
+    out = []
+    found = []
+    for label, start_pat, end_pat in DECLARATION_ZONES:
+        m = re.search(start_pat, text, re.M)
+        if not m:
+            continue
+        head_end = m.end()
+        m2 = re.search(end_pat, text[head_end:], re.M)
+        if not m2:
+            continue
+        out.append(text[m.start():head_end + m2.start()])
+        found.append(label)
+    return '\n'.join(out), found
+
+
+def parse_declared_claims(text):
+    """从方案文档里解析「机检声明」⇒ **纯函数**（§5.82）。
+
+    :param text: 方案文档全文
+    :returns: ``[{'path', 'value', 'machine'}, ...]``（**按出现顺序**）
+    """
+    out = []
+    for m in DECLARED_CLAIM_RE.finditer(text or ''):
+        machine = m.group('machine')
+        for it in DECLARED_ITEM_RE.finditer(m.group('body')):
+            out.append({'path': it.group('path'),
+                        'value': int(it.group('value')),
+                        'machine': machine})
+    return out
+
+
+def summarize_declared_vs_measured(decls, readings, node):
+    """**本机读数 vs 方案声明** ⇒ 判定（§5.82 第 14 面，**纯函数**）。
+
+    ⚠⚠⚠ **三态，不许混**（§5.60）：
+      · ``MISMATCH``  ⇒ **本机上声明与实测不一致** ⇒ ⇒ **判红**（这一条真的会被抓住）
+      · ``MATCH``     ⇒ **本机上对上了**
+      · ``UNVERIFIABLE`` ⇒ **不可判**（声明在别的机器上 / 本机读不到 / 指标不认识）
+
+    ⚠⚠⚠ **别台的声明不许在这里判红** —— 那正是 §5.80 ③-2 那个结论的形状：
+    **同一份配置在两台机上「谁是自己」相反** ⇒ ⇒ **别的机器的声明对本机不可判**。
+
+    :param decls: ``parse_declared_claims()`` 的结果
+    :param readings: 本机实测值（``{'route_table.models': 28, ...}``）
+    :param node: 本机机器区分位（hostname，§5.62 的 `machine_node`）
+    """
+    out = {'verdict': 'UNVERIFIABLE', 'checks': [], 'other_machine': [],
+           'machine_relative': [], 'detail': ''}
+    if not decls:
+        out['detail'] = ('方案里没有【机检】声明 ⇒ 本机读数**不可判**'
+                         '（不是「一致」—— 读不到 ≠ 一致，§5.60）')
+        return out
+    for d in decls:
+        path = d.get('path')
+        if d.get('machine') != node:
+            # ⚠⚠⚠ **别的机器的声明 ⇒ 本机不可判**（不许判红）
+            out['other_machine'].append(
+                {'path': path, 'machine': d.get('machine'),
+                 'value': d.get('value')})
+            continue
+        if path not in DECLARED_METRICS:
+            out['checks'].append({'path': path, 'state': 'UNKNOWN_METRIC',
+                                  'declared': d.get('value'), 'measured': None})
+            continue
+        measured = readings.get(path)
+        if measured is None:
+            out['checks'].append({'path': path, 'state': 'UNREADABLE',
+                                  'declared': d.get('value'), 'measured': None})
+            continue
+        out['checks'].append({
+            'path': path,
+            'state': 'MATCH' if measured == d.get('value') else 'MISMATCH',
+            'declared': d.get('value'), 'measured': measured})
+    # ⚠⚠ **跨机冲突：同一个指标、不同机器声明了不同的值**
+    #   ⇒ ⇒ **那说明「配置是机器相对的」** ⇒ ⇒ **这是读数，不是判红**
+    #   ⇒ ⇒ （§5.80 ③-2：同一份 config.toml 在两台机上「谁是自己」相反）
+    by_path = {}
+    for d in decls:
+        by_path.setdefault(d.get('path'), {})[d.get('machine')] = d.get('value')
+    for path, vals in sorted(by_path.items()):
+        if len(set(vals.values())) > 1:
+            out['machine_relative'].append({'path': path, 'by_machine': vals})
+    mine = [c for c in out['checks']]
+    if any(c['state'] == 'MISMATCH' for c in mine):
+        out['verdict'] = 'DRIFTED'
+        out['detail'] = ('⚠ **本机上 %d 条声明与实测不一致** ⇒ ⇒ **方案里的「现在」'
+                         '已经腐了**（要么改方案，要么改实物）'
+                         % len([c for c in mine if c['state'] == 'MISMATCH']))
+    elif mine and all(c['state'] == 'MATCH' for c in mine):
+        out['verdict'] = 'CONSISTENT'
+        out['detail'] = ('✅ **本机上 %d 条声明与实测一致**' % len(mine))
+        if out['other_machine']:
+            out['detail'] += ('；⚠ **另有 %d 条别的机器的声明 ⇒ 本机不可判**'
+                              % len(out['other_machine']))
+        if out['machine_relative']:
+            out['detail'] += ('；⚠ **同指标在两台机上声明不同 ⇒ 配置是机器相对的**')
+    else:
+        out['verdict'] = 'UNVERIFIABLE'
+        out['detail'] = ('⚠ **本机没有可比对的声明**（读不到 / 指标不认识）'
+                         '⇒ ⇒ **不可判**（不是「一致」）')
+    return out
+
+
+# ⚠ **方案文档在仓里的位置**（相对仓根）—— ⚠ **只读**
+PLAN_DOC_REL = os.path.join('docs', '2026-10-22-GLOBAL-ITERATION-PLAN.md')
+
+
+def _declared_vs_measured(route, plan_path=None, node=None,
+                           route_is_local=True):
+    """第 14 面的现场装配（§5.82）—— **只读**。
+
+    ⚠⚠⚠ **两个前提，少一个都判不了**：
+      ① **路由表必须是【本机】读的** —— ⚠ **fleet 模式下路由表是【对机】读的**
+         ⇒ ⇒ **对机的声明该在对机上核**（在那台机上跑这个探针）
+         ⇒ ⇒ **本机拿对机的路由表去比本机的声明 = 比错了对象**；
+      ② **方案文档要读得到** —— ⚠ **读不到 ⇒ 不可判**（不是「一致」，§5.60）。
+    """
+    out = {'verdict': 'UNVERIFIABLE', 'checks': [], 'other_machine': [],
+           'machine_relative': [], 'detail': '', 'state': 'UNDECIDED'}
+    if not route_is_local:
+        out['detail'] = ('⚠ **路由表是从【对机】读的** ⇒ ⇒ **那台机的声明该在'
+                         '那台机上核**（在那台机上跑这个探针）'
+                         '⇒ ⇒ **本机拿对机的读数比本机的声明 = 比错了对象**'
+                         '⇒ ⇒ **不可判**（不是「一致」）')
+        out['state'] = 'UNVERIFIABLE'
+        return out
+    readings = {}
+    if isinstance(route, dict):
+        for path, (section, key) in DECLARED_METRICS.items():
+            val = route.get(key)
+            if isinstance(val, int):
+                readings[path] = val
+    text = ''
+    try:
+        with open(plan_path, 'r', encoding='utf-8') as fh:
+            text = fh.read()
+    except Exception as exc:
+        out['detail'] = ('⚠ **读不到方案文档**（%s）⇒ ⇒ **不可判**'
+                         '（读不到 ≠ 一致，§5.60）' % type(exc).__name__)
+        out['state'] = 'UNREADABLE'
+        return out
+    if node is None:
+        from _provenance import machine_node      # §5.62 的机器区分位
+        node = machine_node()
+    # ⚠⚠⚠⚠⚠⚠ **只从「当前口径区」读声明**（§5.82）——
+    #   ⚠ **§5.x 是过程记录** ⇒ ⇒ **§5.x 里讲解声明语法的示例不算声明**
+    zone_text, zones = plan_declaration_zone(text)
+    if not zones:
+        out['detail'] = ('⚠ **找不到「当前口径区」（§0.1 / §7）** ⇒ ⇒ 声明读不到'
+                         '⇒ ⇒ **不可判**（读不到 ≠ 一致，§5.60）')
+        out['state'] = 'UNDECIDED'
+        return out
+    decls = parse_declared_claims(zone_text)
+    res = summarize_declared_vs_measured(decls, readings, node)
+    res['state'] = 'READ'
+    res['machine_node'] = node
+    res['readings'] = readings
+    res['declaration_zones'] = zones
+    return res
+
+
 def summarize_version_compat(data):
     """**后端版本 vs 适配器兼容上界** → 判定（§5.44，**纯函数**）。
 
@@ -5192,7 +5410,7 @@ def config_drift(local, peer, registry):
 
 # ── 汇总 ───────────────────────────────────────────────────────────
 
-def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
+def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120, plan_path=None):
     local = collect_host(None, timeout)
     peer_rec = None
     if peer:
@@ -5346,6 +5564,22 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
     deploy_drift = summarize_deploy_drift(
         (storage_raw or {}).get('deploy_features')
         if isinstance(storage_raw, dict) else None)
+
+    # ⚠⚠⚠⚠⚠ **§5.82 第 14 面：本机读数 vs 方案声明**
+    #   ⇒ ⇒ **只比【同一台机】的声明**（别台的 ⇒ 不可判，不判红）
+    #   ⇒ ⇒ ⚠ **判红只发生在「同机、声明 vs 实测不一致」**
+    #   ⇒ ⇒ ⚠⚠ **前提：路由表必须是【本机】读的**（fleet 模式下它是对机读的
+    #   ⇒ ⇒ **那台机的声明该在那台机上核** ⇒ ⇒ 本机不可判）
+    if plan_path is None:
+        plan_path = os.path.join(root, PLAN_DOC_REL)
+    try:
+        from _provenance import machine_node      # §5.62 的机器区分位
+        _node = machine_node()
+    except Exception:
+        _node = None
+    declared = _declared_vs_measured(
+        route, plan_path=plan_path, node=_node,
+        route_is_local=(route_host == local.get('host')))
 
     # 后端探活健康（§5.45）—— **谁被判死了、因为什么**
     # ⚠ **只报、不拦**：这是**运行时**状态，不是配置漂移（同第 6 层的归属，§4.9）。
@@ -5569,6 +5803,8 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
         'storage_dependency': storage,
         # ⚠⚠⚠⚠⚠ **§5.80：部署漂移**（已装运行时 vs 上游的特征集）
         'deploy_drift': deploy_drift,
+        # ⚠⚠⚠ **§5.82：第 14 面（本机读数 vs 方案声明）**
+        'declared_vs_measured': declared,
         # ⚠⚠⚠ **§5.77：失败 → 后端归因**（爆炸半径 + 「声明 vs 执行」对账）
         'failure_backends': failure_backends,
         'anchor_index': {'state': anchors.get('state'),
@@ -5797,6 +6033,28 @@ def render(data):
     elif dd:
         lines.append(f"  部署漂移（§5.80）: ⚠ **{dd.get('state')}**"
                      f" —— {dd.get('detail') or ''}")
+
+    # ⚠⚠⚠⚠⚠ **§5.82 第 14 面：本机读数 vs 方案声明**
+    #   ⚠ **只比同一台机** ⇒ 别台的声明 ⇒ **不可判**（不判红）
+    dm = data.get('declared_vs_measured') or {}
+    if dm.get('verdict') == 'DRIFTED':
+        lines.append(f"  方案声明 vs 本机读数（§5.82）: 判定 **DRIFTED** —— "
+                     f"{dm.get('detail')}")
+        for c in dm.get('checks') or []:
+            if c.get('state') == 'MISMATCH':
+                lines.append(f"    ✗ **`{c.get('path')}`** 声明 **{c.get('declared')}**"
+                             f" / 实测 **{c.get('measured')}** ⇒ ⇒ "
+                             f"**方案里的「现在」已经腐了**")
+    elif dm.get('verdict') == 'CONSISTENT':
+        lines.append(f"  方案声明 vs 本机读数（§5.82）: 判定 **CONSISTENT** —— "
+                     f"{dm.get('detail')}")
+    elif dm:
+        lines.append(f"  方案声明 vs 本机读数（§5.82）: ⚠ **不可判** —— "
+                     f"{dm.get('detail') or ''}")
+    for c in dm.get('machine_relative') or []:
+        lines.append(f"    ⚠ **`{c.get('path')}` 在两台机上声明不同** ⇒ ⇒ "
+                     f"**两台机的配置不同**（⚠ **不是「同一份配置指向不同机器」** —— "
+                     f"§5.82 实测两份配置**本来就不一样**）⇒ ⇒ **跨机比率不可比**")
 
     # ⚠⚠⚠ **§5.78：权重存储依赖层** —— 「权重在哪个卷上 · 那个卷现在通不通」
     st = data.get('storage_dependency') or {}

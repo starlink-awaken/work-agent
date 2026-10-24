@@ -5760,3 +5760,287 @@ class TestVolumeForensicsLayer(unittest.TestCase):
             fsck_log='/var/log/fsck_apfs.log')
         script = PROBE._build_storage_script(None)
         self.assertIn('FSCK_LOG = "/var/log/fsck_apfs.log"', script)
+
+
+class TestDeclaredVsMeasuredLayer(unittest.TestCase):
+    """**第 14 面：本机读数 vs 方案声明**（§5.82）。
+
+    ⚠⚠⚠ **这一面要解决的是推广规则第二百零七版的最后一个洞**：
+    「读数会因别人动手而腐 ⇒ 必有能重跑的机检」
+    ⇒ ⇒ ⚠ **但那台机上的机检必须【在那台机上】跑**（CI 上恰恰读不到那些会腐的数）
+    ⇒ ⇒ ⇒ **所以声明必须带机器身份** ⇒ ⇒ **本机只比【同一台机】的声明**。
+    """
+
+    NODE = 'Mac-mini'
+
+    def _decl(self, path, value, machine=None):
+        return {'path': path, 'value': value,
+                'machine': machine or self.NODE}
+
+    # ── ① 声明的解析 ──
+
+    def test_a_claim_is_parsed_with_its_machine(self):
+        """⚠ **声明的语法：〔机检 `路径=值` @机器〕** ⇒ ⇒ 机器身份是声明的一部分。"""
+        text = ('§7 的来源列写：〔机检 `route_table.models=28` @Mac-mini〕'
+                '〔机检 `route_table.models=21` @mbp〕')
+        decls = PROBE.parse_declared_claims(text)
+        self.assertEqual(
+            decls,
+            [{'path': 'route_table.models', 'value': 28, 'machine': 'Mac-mini'},
+             {'path': 'route_table.models', 'value': 21, 'machine': 'mbp'}])
+
+    def test_a_text_without_claims_yields_nothing(self):
+        """⚠ **没有声明 ⇒ 没有声明**（不许把散文里的数字猜成声明）。"""
+        self.assertEqual(PROBE.parse_declared_claims('§7 里写着 28 个模型'), [])
+
+    # ── ② 本机对上了 ──
+
+    def test_a_claim_that_matches_the_local_reading_is_consistent(self):
+        """✅ **本机声明与实测一致 ⇒ CONSISTENT**。"""
+        out = PROBE.summarize_declared_vs_measured(
+            [self._decl('route_table.models', 28)],
+            {'route_table.models': 28}, self.NODE)
+        self.assertEqual(out.get('verdict'), 'CONSISTENT')
+        self.assertEqual(out.get('checks')[0].get('state'), 'MATCH')
+
+    def test_a_claim_that_contradicts_the_local_reading_is_drifted(self):
+        """⚠⚠⚠ **同机上声明与实测不一致 ⇒ 判红**（这一条是真的会被抓住）。"""
+        out = PROBE.summarize_declared_vs_measured(
+            [self._decl('route_table.models', 28)],
+            {'route_table.models': 29}, self.NODE)
+        self.assertEqual(out.get('verdict'), 'DRIFTED')
+        self.assertEqual(out.get('checks')[0].get('state'), 'MISMATCH')
+
+    # ── ③ 三条「不许判红」 ──
+
+    def test_a_claim_for_another_machine_is_not_judged_here(self):
+        """⚠⚠⚥⚠⚥⚠ **别的机器的声明 ⇒ 本机不可判**（不许判红）。
+
+        ⚠⚠⚠ **这正是 §5.80 ③-2 那个结论的形状**：
+        **同一份配置在两台机上「谁是自己」相反** ⇒ ⇒ **别的机器的声明
+        对本机根本不是「对不对」的问题**。
+
+        ⚠⚠⚠⚠⚠ **断言必须写成【具体那个状态】**（§5.82 变异验证逼出来的）——
+        ⚠ **只写 `NotEqual DRIFTED` 是弱断言** ⇒ ⇒ **「一致」也满足它**
+        ⇒ ⇒ ⚠ **那样的话，把「不可判」错写成「一致」的变异就抓不住**
+        ⇒ ⇒ ⇒ **三态判定里，「不是 A」永远不等于「是 B」**。
+        """
+        out = PROBE.summarize_declared_vs_measured(
+            [self._decl('route_table.models', 21, machine='mbp')],
+            {'route_table.models': 28}, self.NODE)
+        self.assertEqual(out.get('verdict'), 'UNVERIFIABLE')
+        self.assertEqual(out.get('checks'), [])
+        self.assertEqual(len(out.get('other_machine') or []), 1)
+
+    def test_no_claim_at_all_is_unverifiable_not_consistent(self):
+        """⚠⚠⚠ **没有声明 ⇒ 不可判**（⚠ **不是「一致」** —— 读不到 ≠ 一致，§5.60）。"""
+        out = PROBE.summarize_declared_vs_measured([], {}, self.NODE)
+        self.assertEqual(out.get('verdict'), 'UNVERIFIABLE')
+        self.assertIn('不可判', out.get('detail') or '')
+
+    def test_an_unreadable_metric_is_unverifiable_not_drifted(self):
+        """⚠⚠⚠ **读不到 ⇒ 不可判**（不许判红 —— §5.60 同源）。"""
+        out = PROBE.summarize_declared_vs_measured(
+            [self._decl('route_table.models', 28)], {}, self.NODE)
+        self.assertEqual(out.get('verdict'), 'UNVERIFIABLE')
+        self.assertEqual(out.get('checks')[0].get('state'), 'UNREADABLE')
+
+    def test_a_metric_outside_the_whitelist_is_never_compared(self):
+        """⚠⚠⚥⚠⚥ **不许让文档指定任意指标** ⇒ 不在白名单 ⇒ 只标「不认识」。
+
+        ⚠ **否则等于让文档指挥探针去读任意东西**（白名单是安全边界）。
+        """
+        out = PROBE.summarize_declared_vs_measured(
+            [self._decl('secret.token', 1)], {'secret.token': 2}, self.NODE)
+        self.assertEqual(out.get('verdict'), 'UNVERIFIABLE')
+        self.assertEqual(out.get('checks')[0].get('state'), 'UNKNOWN_METRIC')
+
+    # ── ④ 跨机差异是【读数】，不是判红 ──
+
+    def test_two_machines_declaring_different_values_is_reported(self):
+        """⚠⚠⚠⚠⚠ **两台机声明不同 ⇒ 报告「配置是机器相对的」**（**只报、不判红**）。
+
+        ⚠ **它不是漂移** —— 修好 #45 之后两台机本来就可能不同
+        ⇒ ⇒ ⚠ **所以它只能被报告，不能被当成判红**（§4.9：只报告、不拦）。
+        """
+        out = PROBE.summarize_declared_vs_measured(
+            [self._decl('route_table.models', 28),
+             self._decl('route_table.models', 21, machine='mbp')],
+            {'route_table.models': 28}, self.NODE)
+        self.assertEqual(out.get('verdict'), 'CONSISTENT')
+        self.assertTrue(out.get('machine_relative'))
+        self.assertEqual(out['machine_relative'][0]['by_machine'],
+                         {'Mac-mini': 28, 'mbp': 21})
+
+    # ── ⑤ 现场装配（读文档 · 读路由表）──
+
+    def test_a_route_table_read_from_the_peer_is_unverifiable(self):
+        """⚠⚠⚥⚠⚥⚠ **路由表是从对机读的 ⇒ 本机不可判**（比错了对象）。
+
+        ⚠ **fleet 模式下路由表是对机读的** ⇒ ⇒ **那台机的声明该在那台机上核**
+        ⇒ ⇒ **本机拿对机的读数比本机的声明 = 比错了对象**。
+
+        ⚠⚠⚠⚠⚠ **断言要指到【具体那个 state】** —— 不可判有**两种**原因
+        （路由表是对机读的 / 方案文档读不到）⇒ ⇒ **只断言 verdict 不够**
+        ⇒ ⇒ **否则「两种原因搞混了」也照样过**（§5.82 变异验证逼出来的）。
+        """
+        out = PROBE._declared_vs_measured(
+            {'models': 28, 'placements': 33, 'backends': 6},
+            plan_path='/nonexistent/plan.md', node=self.NODE,
+            route_is_local=False)
+        self.assertEqual(out.get('verdict'), 'UNVERIFIABLE')
+        self.assertEqual(out.get('state'), 'UNVERIFIABLE')
+        self.assertEqual(out.get('checks'), [])
+
+    def test_an_unreadable_plan_document_is_unverifiable(self):
+        """⚠⚠⚠ **读不到方案文档 ⇒ 不可判**（不是「一致」）。"""
+        out = PROBE._declared_vs_measured(
+            {'models': 28, 'placements': 33, 'backends': 6},
+            plan_path='/nonexistent/plan.md', node=self.NODE,
+            route_is_local=True)
+        self.assertEqual(out.get('verdict'), 'UNVERIFIABLE')
+        self.assertEqual(out.get('state'), 'UNREADABLE')
+
+    def test_the_readings_are_taken_from_the_route_table(self):
+        """⚠⚠⚠ **读数只认路由表里的那三个数**（不许顺手多拿几个）。
+
+        ⚠⚠⚠⚠⚠ **声明写在【当前口径区】里**（§5.82）⇒ ⇒ **§7 的度量表**
+        ⇒ ⇒ **所以这份样本必须带 §7 / §8 的结构**（否则「找不到当前口径区」⇒ 不可判）。
+        """
+        out = PROBE._declared_vs_measured(
+            {'models': 28, 'placements': 33, 'backends': 6, 'other': 99},
+            plan_path=self._plan_with(
+                '## 7. 度量\n〔机检 `route_table.models=28` @Mac-mini〕\n\n'
+                '## 8. 不做什么\n正文\n'),
+            node=self.NODE, route_is_local=True)
+        self.assertEqual(out.get('verdict'), 'CONSISTENT')
+        self.assertEqual(sorted((out.get('readings') or {}).keys()),
+                         ['route_table.backends', 'route_table.models',
+                          'route_table.placements'])
+
+    def _plan_with(self, body):
+        import tempfile
+        with tempfile.NamedTemporaryFile('w', suffix='.md', delete=False,
+                                         encoding='utf-8') as fh:
+            fh.write('# 方案\n\n' + body + '\n')
+            self.addCleanup(lambda: os.path.exists(fh.name)
+                            and os.unlink(fh.name))
+            return fh.name
+
+    # ── ⑥ 方案自己 ──
+
+    def test_the_real_plan_declarations_never_contradict_the_local_reading(self):
+        """⚠⚠⚥⚠⚥⚠⚠ **方案自己不许断言一个与本机实测矛盾的数**（§5.82）。
+
+        ⚠⚠⚠ **这条在 CI 上必然是「不可判」**（CI runner 没有 `~/.config/omlxc`）
+        ⇒ ⇒ ⚠ **所以它只断言「不许出现 MISMATCH」** ——
+        ⇒ ⇒ **在有配置的那台机上，它就会真的抓住腐掉的声明**。
+        """
+        out = PROBE._declared_vs_measured(
+            {'models': 28, 'placements': 33, 'backends': 6},
+            plan_path=str(ROOT / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md'),
+            node=self.NODE, route_is_local=True)
+        bad = [c for c in out.get('checks') or []
+               if c.get('state') == 'MISMATCH']
+        self.assertEqual(bad, [], '方案里的声明与本机实测矛盾：%r' % (bad,))
+
+    def test_every_declared_metric_in_the_plan_is_whitelisted(self):
+        """⚠⚠⚥⚠⚥ **方案里出现的声明只能指向白名单里的指标**（结构守卫）。"""
+        text = (ROOT / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md').read_text(
+            encoding='utf-8')
+        for d in PROBE.parse_declared_claims(text):
+            self.assertIn(d['path'], PROBE.DECLARED_METRICS,
+                          '方案里声明了不在白名单的指标：%s' % d['path'])
+
+    # ── ⑦ 声明只从「当前口径区」读（§5.82 补测）──
+
+    def test_a_declaration_in_the_process_record_is_not_a_declaration(self):
+        """⚠⚠⚠⚠⚠⚠⚠ **§5.x 里的声明示例不算声明**（§0.1 纪律）。
+
+        ⚠⚠⚠⚠⚠ **本波实测**：§5.82 里那句讲解声明写法的示例
+        ⇒ ⇒ **被自己当成了一条真声明** ⇒ ⇒ **mini 的 3 条被数成 6 条**
+        ⇒ ⇒ ⚠⚠ **更要命的是：若示例里写的是过期数字 ⇒ 直接假红**
+        ⇒ ⇒ ⇒ **所以只扫 §0.1 / §7**
+        """
+        plan = ('### 5.1 x\n'
+                '〔机检 `route_table.models=99` @Mac-mini〕\n\n'
+                '### 0.1 一页底片\n正文\n\n'
+                '## 1. 诊断\n正文\n\n'
+                '## 7. 度量\n'
+                '〔机检 `route_table.models=28` @Mac-mini〕\n\n'
+                '## 8. 不做什么\n正文\n')
+        out = PROBE._declared_vs_measured(
+            {'models': 28, 'placements': 33, 'backends': 6},
+            plan_path=self._plan_with(plan), node=self.NODE, route_is_local=True)
+        self.assertEqual(out.get('verdict'), 'CONSISTENT')
+        self.assertEqual(len(out.get('checks') or []), 1)
+        self.assertEqual(out['checks'][0].get('declared'), 28)
+
+    def test_a_plan_without_the_current_zone_is_unverifiable(self):
+        """⚠⚠⚠⚠⚠ **找不到 §0.1 / §7 ⇒ 声明读不到 ⇒ 不可判**（不是「一致」）。"""
+        plan = '### 5.1 x\n〔机检 `route_table.models=28` @Mac-mini〕\n'
+        out = PROBE._declared_vs_measured(
+            {'models': 28, 'placements': 33, 'backends': 6},
+            plan_path=self._plan_with(plan), node=self.NODE, route_is_local=True)
+        self.assertEqual(out.get('verdict'), 'UNVERIFIABLE')
+        self.assertEqual(out.get('state'), 'UNDECIDED')
+
+    def test_the_declaration_zone_is_reported(self):
+        """⚠⚠⚠⚠⚠ **声明是从哪一区读的 ⇒ 必须报出来**（规则第二百一十四版）。
+
+        ⚠⚠⚠⚠⚠ **断言要写【完整清单】** —— 只断言「含 §7」的话，
+        ⚠ **少扫了 §0.1 也照样过**（⚠ **这是规则第二百一十一版的第三形态**）。
+        """
+        plan = ('### 0.1 一页底片\n正文\n\n## 1. 诊断\n正文\n\n'
+                '## 7. 度量\n〔机检 `route_table.models=28` @Mac-mini〕\n\n'
+                '## 8. 不做什么\n正文\n')
+        out = PROBE._declared_vs_measured(
+            {'models': 28, 'placements': 33, 'backends': 6},
+            plan_path=self._plan_with(plan), node=self.NODE, route_is_local=True)
+        self.assertEqual(out.get('declaration_zones'), ['§0.1', '§7'])
+
+
+class TestDeclaredVsMeasuredRender(Fixture):
+    """**第 14 面的报告层**（§5.82 补测）。
+
+    ⚠⚠⚠⚠⚠ **判红必须看得见原因**（推广规则第二百一十四版）——
+      判红了却不在报告里 ⇒ ⇒ **等于没判**（人只看报告，不翻 JSON）。
+    """
+
+    def _data_with(self, dm):
+        data = self.audit()
+        data['declared_vs_measured'] = dm
+        return data
+
+    def test_the_report_shows_the_drifted_declaration(self):
+        """⚠⚠⚠⚠⚠ **MISMATCH 那一行必须在报告里**（指到具体那一条）。"""
+        data = self._data_with({
+            'verdict': 'DRIFTED',
+            'detail': '本机上 1 条声明与实测不一致',
+            'checks': [{'path': 'route_table.models', 'state': 'MISMATCH',
+                        'declared': 28, 'measured': 29}],
+            'other_machine': [], 'machine_relative': []})
+        text = PROBE.render(data)
+        self.assertIn('方案声明 vs 本机读数', text)
+        self.assertIn('route_table.models', text)
+        self.assertIn('已经腐了', text)
+
+    def test_the_report_shows_the_machine_relative_difference(self):
+        """⚠⚠⚠⚠⚠ **跨机差异必须在报告里**（只报、不判红 —— 但必须看得见）。"""
+        data = self._data_with({
+            'verdict': 'CONSISTENT', 'detail': '本机上 0 条声明与实测一致',
+            'checks': [], 'other_machine': [],
+            'machine_relative': [{'path': 'route_table.models',
+                                  'by_machine': {'Mac-mini': 28, 'mbp': 21}}]})
+        text = PROBE.render(data)
+        self.assertIn('route_table.models', text)
+        self.assertIn('两台机的配置不同', text)
+
+    def test_the_report_says_unverifiable_instead_of_guessing(self):
+        """⚠⚠⚠ **不可判必须写成「不可判」**（不许说成「一致」）。"""
+        data = self._data_with({
+            'verdict': 'UNVERIFIABLE',
+            'detail': '路由表是从【对机】读的 ⇒ 不可判',
+            'checks': [], 'other_machine': [], 'machine_relative': []})
+        text = PROBE.render(data)
+        self.assertIn('不可判', text)
