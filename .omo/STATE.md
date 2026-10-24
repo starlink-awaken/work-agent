@@ -1,5 +1,22 @@
 # 本轮状态
 
+## 2026-10-24（15:5x CST · mini · oMLX App probe 401 源码修复与落地验证）
+
+- oMLX App 只发过管理面登录，数据面模型库存与探针请求未带 `credential_ref`，导致 omlx_app 12 个落点 stale。
+  修复已通过 [omlxc PR #105](https://github.com/starlink-awaken/omostation-omlxc/pull/105) squash 合入 main，
+  合并提交 `5551fd21c1fd25b9127be016236cf814767b3948`。变更覆盖：Keychain Bearer 注入、组合层转发、
+  Keychain 解析失败 fail-closed 且不回显错误细节。
+- **验证**：本地目标测试 64 passed；全量 `pytest` 1315 passed / 1 skipped；`pyright` 0 errors；
+  CI 4/4 pass。`~/Workspace/projects/omlxc` 快进至 `5551fd2` 后强制重建 uv tool；已装包内源码确认包含
+  `_credential_header` 与 `credential_ref=backend.credential_ref`。
+- 活配置已在 `config.toml.pre-credential-20261024T155807` 备份后加入
+  `credential_ref = "keychain://omlx-api-key/xiamingxing"`；schema valid；daemon 经确认重启后 healthy。
+  实测 `omlxc models list`：28 模型，21 fresh / 21 authorized / 10 available；
+  omlx_app 后端 **12/12 fresh、0 stale、12/12 authorized、4 available/loaded/ready**。
+- doctor `--direct` 判定 degraded 属预期的库存差异与远端探测失败，不是本轮 401：omlx_app 8 条 placement
+  指向 App 当前不 served 的模型；MBP LM Studio 1 条；MBP Ollama 2 条；mini Ollama、y7000p LM Studio、
+  mini LM Studio 探测失败。rerank 503 与 D1 软链仍为遗留事项。
+
 ## 2026-10-23（17:2x · 出口切换完成：舰队出网改走随身 WiFi 蜂窝）
 
 - **P0 #14 关闭**：CPE-S01 LAN 改 `192.168.77.1` 入交换机 → `wisp-cutover.sh --apply`（快照+fw 备份先行）
