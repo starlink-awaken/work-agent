@@ -10493,6 +10493,7 @@ local_control = backend.control_endpoint is None and loopback and backend.lms_ex
 | **变异** | ⚠ **撤回检查层 R01–R28 共 28/28**（五轮：**21/23 → 22/23 → 23/23 → 26/28**〔2 个点因实现变了而过期〕**→ 28/28**）· ⚠ **第 14 面层 X01–X21 共 21/21**（三轮：**16/17 → 17/17 → 21/21**〔后 4 点是 ④-3 补的〕）· ⚠ **底片体量层 S01–S07 共 7/7**（复跑）· ⚠ **部署漂移层 D01–D26 共 26/26**（复跑） |
 | **全量基线** | ⚠ **1770 OK (skipped=7)**（166s；⚠ §5.81 之后是 **1737** ⇒ 本轮 **+33** ＝ plan +13 ＋ model +20） |
 | **三个护栏** | `plan_coverage_probe --fail-on-plan-drift` exit 0 · `project_check` exit 0 · `tests.test_agents_md_contracts` 12 OK |
+| ⚠ **两机复验（第 14 面 · `measured_from 2026-10-25T00:3xZ`）** | ✅ **mini** `verdict=CONSISTENT`（**3 条 MATCH**：28 / 33 / 6 ＋ **3 条别机的 ⇒ 不可判**）· ✅ **MBP** `verdict=CONSISTENT`（**3 条 MATCH**：21 / 26 / 6 ＋ **3 条别机的 ⇒ 不可判**）· ⚠ **两台机都报「同指标在两台机上声明不同 ⇒ 配置是机器相对的」** |
 
 #### ⑥ 这一波落盘了什么
 
