@@ -2439,6 +2439,9 @@ for pl in placements:
         "client_controls_context": controls,
         "actual": None,
         "actual_source": None,
+        # ⚠⚠⚠ **§5.74**：服务器自己算的默认窗口 —— **只有在客户端控制不了上下文时
+        #   才是「实到」**；客户端可控时它是**反事实**（见下面的分支）。
+        "counterfactual_default": None,
         "verdict": "UNDECIDABLE",
         "detail": "",
     }
@@ -2457,9 +2460,30 @@ for pl in placements:
         else:
             val = table.get(str(bm)) if bm else None
             if val is None and kind == "ollama" and server_default.get("value"):
-                # 未加载 ⇒ 实到 = min(服务端默认窗口, 模型自身上限)
-                val = min(server_default["value"], nat_val) if nat_val else server_default["value"]
-                item["actual_source"] = "server_log_default"
+                # ⚠⚠⚠ **§5.74：这里原先有一处「假红」的来源** ——
+                #   原实现把「服务器自己算的默认窗口」直接当成**实到**。
+                #   ⚠ **那在 PR 103 之前是对的**（客户端从不发 num_ctx ⇒ 实到确实由
+                #   服务器默认值决定），**在 PR 103 之后是错的** ——
+                #   适配器**每次都显式下发 `options.num_ctx`** ⇒
+                #   ⇒ **服务器默认值根本不会被使用** ⇒ 那是**反事实**。
+                #   实测（MBP 视角，2026-10-24）：承诺 4096 vs 服务器默认 262144
+                #   ⇒ 误报 **2 条 `PROMISE_UNDER`**（假红）。
+                #   ⇒ ⇒ **「探针的能力模型必须跟得上运行时的能力模型」**
+                #   （推广规则第一百六十版，§5.72）的**又一次复发**。
+                if controls:
+                    # 客户端**能**控制 ⇒ 真正的实到只能来自**服务器上的实况**
+                    # （`/api/ps` = 已加载模型的真实窗口）⇒ 没加载 ⇒ **不可判**。
+                    item["actual_source"] = "not_loaded_client_controls"
+                    item["counterfactual_default"] = server_default["value"]
+                    item["detail_hint"] = (
+                        "模型未加载 ⇒ 实到读不到 ⇒ 不可判；"
+                        "⚠ 客户端已显式下发 num_ctx ⇒ 服务器的默认窗口（%d）"
+                        "**是反事实**，不会被使用"
+                        % server_default["value"])
+                else:
+                    # 客户端**控制不了** ⇒ 实到**由服务器默认值决定** ⇒ 那是真的实到。
+                    val = min(server_default["value"], nat_val) if nat_val else server_default["value"]
+                    item["actual_source"] = "server_log_default"
             elif val is not None:
                 item["actual_source"] = actual_source.get(nkey)
             if val is None:
@@ -2559,6 +2583,10 @@ def summarize_context_promise(data):
         'guard_accounts_for_context': guard.get('accounts_for_context'),
         'guard_evidence': guard.get('evidence'),
         'ollama_server_default': data.get('ollama_server_default'),
+        # ⚠⚠⚠ **§5.74**：有多少条落点的「服务器默认窗口」是**反事实** ——
+        #   客户端已显式下发 num_ctx ⇒ 那个数**不会被使用** ⇒ 拿它当实到就是假红。
+        'counterfactual': sum(1 for it in items
+                              if it.get('counterfactual_default') is not None),
         'items': items,
     }
     if out['not_controllable']:
@@ -2578,6 +2606,10 @@ def summarize_context_promise(data):
     else:
         out['verdict'] = 'UNDECIDABLE'
         out['detail'] = '实到读不到 ⇒ **不可判**（读不到 ≠ 没问题）'
+        if out['counterfactual']:
+            out['detail'] += ('；⚠ **%d 条落点的「服务器默认窗口」是反事实**'
+                              '（客户端已显式下发 num_ctx ⇒ 那个数不会被使用）'
+                              '⇒ **不是实到**' % out['counterfactual'])
     return out
 
 

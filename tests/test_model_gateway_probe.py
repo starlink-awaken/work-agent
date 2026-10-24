@@ -3649,3 +3649,97 @@ class TestContextPromiseLayer(ContextFixture):
         summary = PROBE.summarize_context_promise(data)
         self.assertEqual(summary['verdict'], 'UNDECIDED')
         self.assertEqual(summary['total'], 0)
+
+    # ── §5.74：服务器默认窗口在「客户端可控」时是**反事实** ──────────
+
+    def _write_ollama_log(self, default_num_ctx=262144, total_vram='112.0 GiB'):
+        """在**隔离的 HOME** 里写 ollama 服务端日志（只读事实面）。"""
+        d = os.path.join(self.home, '.ollama', 'logs')
+        os.makedirs(d, exist_ok=True)
+        path = os.path.join(d, 'server.log')
+        with open(path, 'w', encoding='utf-8') as fh:
+            fh.write('level=INFO msg="vram-based default context" '
+                     'total_vram="%s" default_num_ctx=%d\n'
+                     % (total_vram, default_num_ctx))
+        return path
+
+    def test_server_default_is_not_the_actual_when_the_client_controls_context(self):
+        """⚠⚠⚠ **§5.74 的核心修正** —— 客户端显式下发 `num_ctx` 之后，
+        「服务器自己算的默认窗口」是**反事实** ⇒ 拿它当实到 = **假红**。
+
+        实测（MBP 视角，2026-10-24）：承诺 4096 vs 服务器默认 262144
+        ⇒ 原实现误报 **2 条 `PROMISE_UNDER`**。
+        """
+        self._write_site(ollama=OLLAMA_WITH_NUM_CTX_SRC)
+        self._write_ollama_log(default_num_ctx=262144)
+        cfg = self._write_config([
+            {'id': 'p1', 'model_id': 'm', 'backend_id': 'b1',
+             'backend_model_id': 'm-native', 'context_limit': 4096},
+        ], backends=[{'id': 'b1', 'kind': 'ollama', 'base_url': self.base}])
+        data = self.run_layer(cfg)
+        item = data['placements'][0]
+        self.assertTrue(item['client_controls_context'])
+        self.assertIsNone(item['actual'])                    # 实到 = 不可判
+        self.assertEqual(item['actual_source'], 'not_loaded_client_controls')
+        self.assertEqual(item['counterfactual_default'], 262144)  # 反事实单独记
+        summary = self.summarize(cfg)
+        self.assertEqual(summary['items'][0]['verdict'], 'UNDECIDABLE')
+        self.assertEqual(summary['promise_under'], 0)       # ⚠ 不得出现假红
+        self.assertEqual(summary['counterfactual'], 1)
+
+    def test_server_default_is_the_actual_when_the_client_cannot_control(self):
+        """⚠ **反向情形**：客户端**控制不了** ⇒ 实到**确实**由服务器默认值决定。
+
+        ⇒ 这一支**不能一起改掉**（否则就是「把真的也判没了」）。
+        """
+        self._write_site(ollama=OLLAMA_SRC)                 # 不带 num_ctx ⇒ 控制不了
+        self._write_ollama_log(default_num_ctx=262144)
+        cfg = self._write_config([
+            {'id': 'p1', 'model_id': 'm', 'backend_id': 'b1',
+             'backend_model_id': 'm-native', 'context_limit': 4096},
+        ], backends=[{'id': 'b1', 'kind': 'ollama', 'base_url': self.base}])
+        data = self.run_layer(cfg)
+        item = data['placements'][0]
+        self.assertFalse(item['client_controls_context'])
+        self.assertEqual(item['actual'], 262144)
+        self.assertEqual(item['actual_source'], 'server_log_default')
+        self.assertIsNone(item['counterfactual_default'])
+        summary = self.summarize(cfg)
+        self.assertEqual(summary['items'][0]['verdict'], 'NOT_CONTROLLABLE')
+        self.assertEqual(summary['counterfactual'], 0)
+
+    def test_loaded_model_window_is_the_actual(self):
+        """⚠ **已加载** ⇒ 实到来自 `/api/ps`（服务器上的实况）⇒ 那是唯一的真值。"""
+        self._write_site(ollama=OLLAMA_WITH_NUM_CTX_SRC)
+        self.OLLAMA_PS = {'models': [{'name': 'm-native', 'context_length': 4096}]}
+        cfg = self._write_config([
+            {'id': 'p1', 'model_id': 'm', 'backend_id': 'b1',
+             'backend_model_id': 'm-native', 'context_limit': 4096},
+        ], backends=[{'id': 'b1', 'kind': 'ollama', 'base_url': self.base}])
+        data = self.run_layer(cfg)
+        item = data['placements'][0]
+        self.assertEqual(item['actual'], 4096)
+        self.assertEqual(item['actual_source'], 'api_ps')
+        summary = self.summarize(cfg)
+        self.assertEqual(summary['items'][0]['verdict'], 'MATCH')
+        self.assertEqual(summary['matched'], 1)
+        self.assertEqual(summary['counterfactual'], 0)
+
+    def test_a_missing_actual_is_never_promise_under(self):
+        """⚠ **判定层**也有一道：实到**读不到** ⇒ 不可判 ⇒ **绝不**判成 `PROMISE_UNDER`。"""
+        item = {'promise': 4096, 'actual': None,
+                'client_controls_context': True, 'measured_on_this_host': True}
+        self.assertEqual(PROBE.judge_context(item)[0], 'UNDECIDABLE')
+
+    def test_counterfactual_is_reported_in_the_layer_summary(self):
+        """⚠ **反事实要能被机器读到** —— 它是「客户端一停手就会出事」的余量。"""
+        self._write_site(ollama=OLLAMA_WITH_NUM_CTX_SRC)
+        self._write_ollama_log(default_num_ctx=262144)
+        cfg = self._write_config([
+            {'id': 'p1', 'model_id': 'm', 'backend_id': 'b1',
+             'backend_model_id': 'm-native', 'context_limit': 4096},
+        ], backends=[{'id': 'b1', 'kind': 'ollama', 'base_url': self.base}])
+        summary = self.summarize(cfg)
+        self.assertEqual(summary['ollama_server_default']['value'], 262144)
+        self.assertEqual(summary['counterfactual'], 1)
+        self.assertIn('反事实', summary['detail'])
