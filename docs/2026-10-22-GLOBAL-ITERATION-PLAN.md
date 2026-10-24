@@ -10641,6 +10641,16 @@ local_control = backend.control_endpoint is None and loopback and backend.lms_ex
 
 ⇒ ⇒ ✅ **mini 上第 14 面现在核 9 个数，全对**；⚠ **别台的 9 条 ⇒ 不可判**（不判红）。
 
+⇒ ⇒ ✅ **两机复验（`measured_from 2026-10-25`，两台机各自在自己身上跑）**：
+
+| 机器 | 判定 | 本机核到的 9 个数 |
+|---|---|---|
+| **mini**（`Mac-mini`） | **CONSISTENT** | `route_table` **28 / 33 / 6** · `deploy_drift` **5 / 5 / 0** · `storage_dependency` **7 / 7 / 0** |
+| **MBP**（`mbp`） | **CONSISTENT** | `route_table` **21 / 26 / 6** · `deploy_drift` **5 / 5 / 0** · `storage_dependency` **11 / 10 / 0** |
+
+⇒ ⇒ ⚠ **两台的数不一样，但两边都 CONSISTENT** —— ⚠ **这正是「配置是机器相对的」的正常样子**
+（§5.82 实测：**两份 `config.toml` 从来不是同一份**）⇒ ⇒ **声明带机器身份，不是 bug，是设计**。
+
 #### ⑤ ⚠⚠⚠ 本波踩的三个坑（都当场堵掉）
 
 **⑤-1 改大表的脚本，把文档截断了**
