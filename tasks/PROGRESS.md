@@ -2916,3 +2916,29 @@ follow-up 1 点名 **`BET-Y2Q4-SH-5.4`: count rows that carry `feedback_id`**。
 **未把 §0.1 十行的每个数字都重测一遍** ⇒ **§4.3 / §4.4 / §4.6 / §4.10 的数字仍是 §5.2x–§5.3x 那一刻的**
 ⇒ **角度行的内容新鲜度只完成了一部分**。
 **未改任何探针的读数逻辑**（只加一道 §0.1 对账项）· **未新增退出码** · **未加门禁/台账/ADR/bet**。
+
+## 2026-10-24 下午 · omlxc 路由表三处死引用修复（依 reports/OMLXC-DEAD-REFS-20261024.md §5，用户授权）
+
+### 动作（全部在 MBP）
+
+- 备份：`~/.config/omlxc/config.toml.bak-deadrefs-20261024`（原文件 sha256 前 16 位 `620e3906a028069f`）
+- diff 恰 3 处（`ssh mbp diff` 实测）：删 `fallbacks.mythos-fast`（死引用 `qwythos-…-oq8-mtp`，断链 ≥29 天、1090 次 no_candidate 无兜底）· 删 `fallbacks.embed-bge-m3`（死引用 `bge-m3-mlx`）· `presets.chat` `qwen-3.8-27b` → `mythos-fast`（与匿名默认路由一致）
+- `launchctl kickstart -k gui/$UID/com.omlxc.daemon` 重启（PID 74768，`--config` 指向新文件）
+
+### 验证 [已验证]
+
+| 项 | 结果 |
+|---|---|
+| 死引用复扫（fallbacks/presets 对 models） | **0 缺失** |
+| `model_gateway_probe --mode offline` route_name_missing | **0 条** |
+| daemon `/api/v1/models`（Unix socket GET） | total 28 · **routable 23** · `mythos-fast` 可路由 |
+| 真实请求 `POST :8000/v1/chat/completions` model=mythos-fast | **HTTP 200**，正常回包（「I am Qwyth」） |
+| `POST :8000/v1/embeddings` model=embedding | **HTTP 200** |
+| 请求账落账 | 最新 3 行均 `complete/success=1` |
+| err.log | 无新错误（文件不存在，无报错） |
+
+### 未做（不声称完成）
+
+- **未观察 no_candidate 长期趋势**（那是滚动窗口，需后续对比 §5.42 口径读数）
+- **未动 mini 侧 config.toml**（同路径两份世界；mini 侧 `request_metrics` 为 0 行、无流量，死引用待其有流量前再裁决）
+- **未动 `qwen3.8-27b-splash` 家族登记**（presets.chat 现指向 mythos-fast，splash 系列仍只作落点存在）
