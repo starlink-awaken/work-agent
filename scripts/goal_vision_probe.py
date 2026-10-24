@@ -111,6 +111,52 @@ from pathlib import Path
 #      只用 OS 三字段的话，mini 与 MBP 上**逐字相同** ⇒ 跨机配对会把两机认成一机。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _provenance import provenance  # noqa: E402  —— 读数出处的唯一真源
+# ⚠⚠⚥⚠⚥⚠⚥ **§5.84：声明 vs 读数的比较逻辑【不在本文件里】** ——
+#   ⚠ **它在 `scripts/_declared_vs_measured.py`（共享实现，唯一一份字节）**
+#   ⇒ ⇒ ⚠ **模型侧（`model_gateway_probe`）与本探针调的是同一份**
+#   ⇒ ⇒ ✅ **不可能再分叉**（推广规则第二百一十版）
+#   ⚠⚠⚥⚠⚥ **而「谁来读别的探针的输出」—— 答案：谁都不读**
+#   ⇒ ⇒ ✅ **每个探针只读【自己】的读数** ⇒ ⇒ **没有读数总线、没有生产任务库**
+import _declared_vs_measured as _dvm  # noqa: E402  —— §5.84 的唯一真源
+
+# ⚠⚠⚥⚠⚥⚠⚥ **§5.84：声明里能出现的指标路径是【本探针的白名单】** ——
+#   ⚠ **不许让文档指定任意 JSON 路径**（推广规则第二百一十九版）
+#   ⇒ ⇒ **只有下面这张表里的路径可被核对**
+#   ⚠⚠⚥ **键可以有多级**（``('episodes', 'canonical_chain', 'episodes_qualifying')``）
+#   ⇒ ⇒ ✅ **于是「清单型判据」在探针侧先折成计数**（§5.83 的纪律）
+DECLARED_METRICS = {
+    # ── 署名产出 / 真实裁决 / 修订 ──
+    # ⚠⚠⚥⚠⚥⚠⚥ **「真实裁决」必须用【严格判据】那个数** ——
+    #   ⚠ **`closure.chain.human_adjudication` 是【自述口径】**
+    #   （scene-outcomes 的 `actor` 字段**自称** human）
+    #   ⇒ ⇒ ⚠⚠⚠ **实测：MBP 上自述 115 条，而通过「是人做的」四条判据的是 0 条**
+    #   ⇒ ⇒ ✅ **所以这里指向 `adjudication.human_verified`**（§5.62 的权威口径）
+    'closure.curation_output_count': ('closure', 'chain', 'curation_output'),
+    'adjudication.human_verified_count': (
+        'episodes', 'adjudication', 'human_verified'),
+    'closure.revised_by_adjudication_count': (
+        'closure', 'chain', 'revised_by_adjudication'),
+    # ── 合格个人 episode ──
+    'episodes.qualifying_count': ('episodes', 'episodes_qualifying'),
+    'episodes.target_count': ('episodes', 'target'),
+    'episodes.canonical_qualifying_count': (
+        'episodes', 'canonical_chain', 'episodes_qualifying'),
+    'episodes.canonical_total_count': (
+        'episodes', 'canonical_chain', 'episodes_total'),
+    # ── 北极星声明一致性 ──
+    'vision.site_count': ('vision', 'site_count'),
+    'vision.drift_count': ('vision', 'drift_count'),
+    # ── 价值轴 / 工程轴 / 运行轴 ──
+    'ledger.value_axis_accepted_count': ('ledger', 'value_axis_accepted_count'),
+    'ledger.value_axis_total_count': ('ledger', 'value_axis_total_count'),
+    'ledger.engineering_axis_verified_count': (
+        'ledger', 'engineering_axis_verified_count'),
+    'ledger.operational_axis_proven_count': (
+        'ledger', 'operational_axis_proven_count'),
+    # ── 闭合标志仪表可用数 ──
+    'meter_census.meter_count': ('meter_census', 'meter_count'),
+    'meter_census.schema_ok_count': ('meter_census', 'schema_ok_count'),
+}
 
 DEFAULT_WORKSPACE = os.path.expanduser('~/Workspace')
 DEFAULT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -376,6 +422,8 @@ def audit_vision(workspace, blueprint_rel, site_rels):
         'site_count': len(sites),
         'readable_sites': sum(1 for s in sites if s['readable']),
         'drift': drift,
+        # ⚠⚠⚠⚠⚥⚠⚠ **§5.84：漂移条数折成计数**（§5.83 同族：声明比的是【数】）
+        'drift_count': len(drift),
         'gaps': gaps,
     }
 
@@ -725,6 +773,11 @@ def audit_meter_census(workspace, meter_dir, event_ledger_path):
         'schema_ok': [m['meter'] for m in meters if m['verdict'] == 'READS_LEDGER_OK'],
         'schema_drift': [m['meter'] for m in meters if m['verdict'] == 'SCHEMA_DRIFT'],
         'no_ledger': [m['meter'] for m in meters if m['verdict'] == 'NO_LEDGER'],
+        # ⚠⚠⚠⚠⚥⚠⚠ **§5.84：清单型判据折成计数**（§5.83 同族）
+        #   ⚠ **「能读真实 schema 的仪表有几个」是清单型判据** ⇒ ⇒ **折成计数**
+        #   ⚠ **只在【读到了】的时候给**（不可判时不许出现 0 —— §5.83）
+        'schema_ok_count': len([m for m in meters
+                                if m['verdict'] == 'READS_LEDGER_OK']),
         'note': '',
     }
 
@@ -1488,6 +1541,17 @@ def audit_ledger(ledger_path, target_bet, target_scene, measured_scene_samples):
     accepted = out['value_axis'].get('ACCEPTED', 0)
     out['value_accepted_ratio'] = (
         round(accepted / total_value_axes, 4) if total_value_axes else None)
+    # ⚠⚠⚠⚠⚥⚠⚠ **§5.84：清单型判据折成计数**（与 §5.83 同一条纪律）
+    #   ⚠ **声明机制比的是【数】** ⇒ ⇒ **清单写不进 `路径=值`**
+    #   ⇒ ⇒ ✅ **所以探针侧先折成计数** ⇒ ⇒ **§7 那一行才有机检声明**
+    #   ⚠⚠⚠ **只在【读到了】的时候给** —— 不可判时**不许**出现 0
+    #   （⚠ **0 会被读成「一个都没有」** ⇒ **那是「读不到」被说成了「不存在」**）
+    out['value_axis_accepted_count'] = accepted
+    out['value_axis_total_count'] = total_value_axes
+    out['engineering_axis_verified_count'] = out['engineering_axis'].get(
+        'VERIFIED', 0)
+    out['operational_axis_proven_count'] = out['operational_axis'].get(
+        'PROVEN', 0)
     out['gated_bets'] = gated
 
     if target is None:
@@ -1702,6 +1766,15 @@ def audit(root, workspace, blueprint_rel, site_rels, ledger_path,
                      % (episodes['episodes_qualifying'], episodes.get('target'),
                         episodes.get('remaining_to_target'))})
 
+    # ⚠⚠⚠⚠⚥⚠⚥ **§5.84：第 14 面（「方案声明 vs 本机读数」）接上本探针** ——
+    #   ⚠ **比较逻辑在共享实现里**（`scripts/_declared_vs_measured.py`）
+    #   ⇒ ⇒ ⚠ **本探针只提供两样东西**：① **自己的白名单** ② **自己的读数段**
+    #   ⇒ ⇒ ⚠⚠⚠ **不读别的探针的输出** ⇒ ⇒ **没有读数总线**（§4.9 守住）
+    declared = _dvm.declared_vs_measured(
+        {'vision': vision, 'episodes': episodes, 'closure': closure,
+         'ledger': ledger, 'meter_census': census},
+        plan_path=plan_path, whitelist=DECLARED_METRICS)
+
     return {
         'generated_at': _now().isoformat(timespec='seconds'),
         'root': root,
@@ -1716,6 +1789,7 @@ def audit(root, workspace, blueprint_rel, site_rels, ledger_path,
         'closure': closure,
         'ledger': ledger,
         'claims': claims,
+        'declared_vs_measured': declared,
         'drift': drift,
         'gaps': gaps,
         'summary': {
@@ -1954,6 +2028,23 @@ def render(data):
         lines.append('  已知缺口（**不判红**）: %d 处' % len(data['gaps']))
         for g in data['gaps']:
             lines.append('    ○ %s: %s' % (g['kind'], g['detail']))
+    # ⚠⚠⚠⚠⚥⚠⚥ **§5.84：第 14 面进报告层**（规则第二百一十四版：判红要看得见原因）
+    dm = data.get('declared_vs_measured') or {}
+    lines.append('  方案声明 vs 本机读数（§5.84）: 判定 **%s**' % dm.get('verdict'))
+    if dm.get('detail'):
+        lines.append('    %s' % dm['detail'])
+    for c in dm.get('checks') or []:
+        lines.append('    · %s: %s（声明 %s / 实测 %s）' % (
+            c.get('path'), c.get('state'), c.get('declared'), c.get('measured')))
+    if dm.get('other_machine'):
+        lines.append('    ⚠ 别台的声明 %d 条 ⇒ 本机不可判（不判红）' % len(
+            dm['other_machine']))
+    if dm.get('not_mine'):
+        lines.append('    ⚠ **不是本探针的**声明 %d 条 ⇒ 归别的探针核'
+                     '（⚠ **「谁都不认」由 plan_coverage_probe 判红**）' % len(
+                         dm['not_mine']))
+    if dm.get('machine_relative'):
+        lines.append('    ⚠ 同指标两台机声明不同 ⇒ **配置是机器相对的**（只报，不判红）')
     return '\n'.join(lines)
 
 
