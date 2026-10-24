@@ -1087,6 +1087,16 @@ def q(sql):
         return [dict(r) for r in con.execute(sql)]
     except Exception:
         return []
+def qx(sql, params=()):
+    # 严格版取数：失败**不许**静默变成空集。
+    # ⚠⚠⚠ **为什么要有严格版**（§5.76）：
+    #   `q()` 把任何异常吞成 [] ⇒ 一次「列还没加」的查询失败
+    #   ⇒ **归因读数变成 0 条** ⇒ ⇒ **静默零**（§5.52：静默零比红更危险）。
+    # ⇒ ⇒ 这里把错误**带回来**，让上层报「不可判」，而不是报「0」。
+    try:
+        return [dict(r) for r in con.execute(sql, params)], None
+    except Exception as exc:
+        return [], type(exc).__name__
 total = q("SELECT COUNT(*) n, SUM(success) ok FROM request_metrics")
 day = q("SELECT substr(observed_at,1,10) d, COUNT(*) n, SUM(success) ok "
         "FROM request_metrics WHERE substr(observed_at,1,10) >= date('now','-1 day') "
@@ -1118,8 +1128,13 @@ attribution = {
 # ⚠ **为什么不用 SQL 直接比**：`observed_at` 形如 `2026-10-23T13:10:10.197135+00:00`
 #   （**带微秒、带时区偏移**）⇒ 纯字符串比较会在**时区偏移不同**时错序。
 #   ⇒ 这里用**日历粗筛（≥7 天，含边界）** 拉小体积，再在 **Python 侧按真实时刻切 24 小时**。
-recent = q("SELECT observed_at, success, error_code FROM request_metrics "
-           "WHERE substr(observed_at,1,10) >= date('now','-7 day')")
+# ⚠⚠⚠ **§5.76：这列可能还不存在**（上游没加列的机器上）⇒ **不能直接 select**
+#   ⇒ 直接 select 会抛错 ⇒ 旧库上**整窗读数变成 0** ⇒ ⇒ **静默零**（§5.52）。
+#   ⇒ ⇒ **先量列在不在**，在才 select。
+_has_rm = 'requested_model' in (_cols.get('request_metrics') or [])
+_recent_cols = "request_id, observed_at, success, error_code" + (", requested_model" if _has_rm else "")
+recent = q("SELECT %s FROM request_metrics "
+           "WHERE substr(observed_at,1,10) >= date('now','-7 day')" % _recent_cols)
 import datetime
 # ⚠⚠⚠ **让 ISO 时间解析与解释器版本无关**（§5.52）——
 # Python 3.11 之前 `datetime.fromisoformat` **只认 3 位或 6 位的小数秒**
@@ -1150,6 +1165,9 @@ r6_ok = 0
 #   **被那 8 小时污染的数字**，**不能**用来证明「恢复得怎么样」。
 #   ⇒ ⇒ 只报「两个窗」= **只报一个被污染的数** ⇒ 必须把**形状**也报出来。
 _hourly = {}
+# ⚠⚠⚠ **§5.76：滚动 24h 窗内的每一次失败，都要留下「事实」** ——
+#   后面要用它去 `route_audits` 里把这次失败的**归因**捞出来。
+_failed_window = []
 for _r in recent:
     _ts = _r.get('observed_at')
     if not _ts:
@@ -1179,10 +1197,58 @@ for _r in recent:
     else:
         _ec = _r.get('error_code') or '(none)'
         roll_reasons[_ec] = roll_reasons.get(_ec, 0) + 1
+        _failed_window.append({
+            'rid': _r.get('request_id'),
+            'model': (_r.get('requested_model') if _has_rm else None),
+            'error': _ec,
+        })
 roll = {"n": roll_total, "ok": roll_ok,
         "reasons": sorted(roll_reasons.items(), key=lambda kv: -kv[1])[:10],
         "cut": _cut.isoformat()}
 hourly = [{'h': k, 'n': v['n'], 'ok': v['ok']} for k, v in sorted(_hourly.items())]
+# ── §5.76：**失败归因**（失败的那一刻，要的模型到底有没有落点）──────
+# ⚠⚠⚠ **为什么必须查 `route_audits`**：
+#   `request_metrics` 只说「失败了」；`route_audits` 才记着**当次**每个落点
+#   为什么被拒 ⇒ ⇒ 「要的模型一个落点都没有」是**可证的**，而且是
+#   **时间局部**的（用当次 audit）⇒ ⇒ **不需要拿现在的路由表去套历史**
+#   ⇒ ⇒ 路由表改了也不会让历史归因失真。
+# ⚠ **只读**：只有 SELECT；分块查（SQLite 变量数有上限）。
+_audit_read_error = None
+_audit_rows = []
+_failed_ids = [f['rid'] for f in _failed_window if f.get('rid')]
+for _i in range(0, len(_failed_ids), 400):
+    _chunk = _failed_ids[_i:_i + 400]
+    _rows, _err = qx(
+        "SELECT request_id, selected_placement_id, rejection_json FROM route_audits "
+        "WHERE request_id IN (%s)" % ",".join("?" * len(_chunk)), _chunk)
+    if _err and _audit_read_error is None:
+        _audit_read_error = _err
+    _audit_rows.extend(_rows)
+_audit_map = {}
+for _row in _audit_rows:
+    _rid = _row.get('request_id')
+    if _rid:
+        _audit_map[_rid] = _row
+# ⚠ **只带「判据需要的事实」**，不带整份 rejection_json（32 条落点 × 数百行
+#   ⇒ 光是它就有几百 KB）⇒ ⇒ 传回宿主的只有：选中过没有、拒绝理由的**去重集合**。
+_failure_facts = []
+for _f in _failed_window:
+    _a = _audit_map.get(_f.get('rid'))
+    if _a is None:
+        _failure_facts.append({'m': _f.get('model'), 'e': _f.get('error'),
+                               'a': 'NO_AUDIT', 'sel': 0, 'rs': []})
+        continue
+    try:
+        _rej = json.loads(_a.get('rejection_json') or '{}')
+    except ValueError:
+        _rej = {}
+    if not isinstance(_rej, dict):
+        _rej = {}
+    _failure_facts.append({
+        'm': _f.get('model'), 'e': _f.get('error'), 'a': 'AUDIT',
+        'sel': 1 if _a.get('selected_placement_id') else 0,
+        'rs': sorted(set(str(v) for v in _rej.values())),
+    })
 print(json.dumps({"state": "READ", "path": DB,
                   "total": (total or [{}])[0],
                   "day": day, "daily": daily,
@@ -1191,9 +1257,37 @@ print(json.dumps({"state": "READ", "path": DB,
                   "hourly": hourly,
                   "recent_6h": {"n": r6_total, "ok": r6_ok},
                   "attribution": attribution,
+                  "failure_facts": _failure_facts,
+                  "audit_read_error": _audit_read_error,
                   "last_success": (last_ok or [{}])[0].get("observed_at")},
                  ensure_ascii=False))
 """
+
+
+def classify_route_failure(selected, reasons):
+    """一次路由失败的归因（**纯函数** —— §5.76，便于单测钉住）。
+
+    ⚠⚠⚠ **判据来自 planner 的判定顺序**（`scheduler/planner.py: evaluate`）：
+      `model_id` 不匹配 → ``model_mismatch``；**匹配之后**才轮到
+      ``authorization / stale / unavailable / capability / context / memory /
+      capacity / local_security``。
+    ⇒ ⇒ **「拒绝理由里有没有非 `model_mismatch` 的项」＝「要的模型当时有没有落点」**
+    ⇒ ⇒ **选中过落点**也说明模型有落点（失败发生在选中之后）。
+    ⇒ ⇒ 这条判据是**时间局部**的（用当次 audit），**不受现在的路由表变动影响**。
+
+    :param selected: 当次是否**选中过**落点
+    :param reasons: 当次各落点的拒绝理由（去重后的集合）
+    :returns: ``'BUSINESS'``（模型有落点，失败在业务侧）·
+      ``'CONFIG_HOLE'``（要的模型一个落点都没有 ⇒ 配置洞）·
+      ``'UNCLASSIFIED'``（当次 audit 没有拒绝理由 ⇒ 不可判）
+    """
+    if selected:
+        return 'BUSINESS'
+    if not reasons:
+        return 'UNCLASSIFIED'
+    if all(reason == 'model_mismatch' for reason in reasons):
+        return 'CONFIG_HOLE'
+    return 'BUSINESS'
 
 
 def summarize_request_metrics(data):
@@ -1265,10 +1359,53 @@ def summarize_request_metrics(data):
             '⚠ **窗口被污染**：近 24h 内有 **%d 段连续事故**（逐小时失败率 ≥ 50%%）'
             '⇒ ⇒ **这个成功率不能用来证明「恢复得怎么样」**'
             % (len(_in) if _in else len(segments)))
+    # ── §5.76：失败归因（**分类不依赖新列** —— 判据在 `route_audits` 里）────
+    # ⚠⚠⚠ **关键设计**：分类（业务失败 vs 配置洞）**不需要** `requested_model`
+    #   ⇒ ⇒ **上游加列之前就能算**；新列的作用是**说出是哪个模型**，
+    #   好让「排除配置洞」这个判断**可被审计**。
+    facts = data.get('failure_facts') or []
+    kinds = {'BUSINESS': 0, 'CONFIG_HOLE': 0, 'UNCLASSIFIED': 0, 'NO_AUDIT': 0}
+    by_model = {}
+    unattributed = 0
+    for fact in facts:
+        if fact.get('a') == 'NO_AUDIT':
+            kind = 'NO_AUDIT'
+        else:
+            kind = classify_route_failure(fact.get('sel'), fact.get('rs') or [])
+        kinds[kind] = kinds.get(kind, 0) + 1
+        model = fact.get('m')
+        if not model:
+            unattributed += 1
+            continue
+        rec = by_model.setdefault(model, {'failed': 0, 'BUSINESS': 0, 'CONFIG_HOLE': 0,
+                                           'UNCLASSIFIED': 0, 'NO_AUDIT': 0, 'errors': {}})
+        rec['failed'] += 1
+        rec[kind] = rec.get(kind, 0) + 1
+        code = fact.get('e') or '(none)'
+        rec['errors'][code] = rec['errors'].get(code, 0) + 1
+    out['failure_kinds'] = kinds
+    out['failure_by_model'] = by_model
+    out['unattributed_failures'] = unattributed
+    out['models_without_placement'] = sorted(
+        model for model, rec in by_model.items() if rec.get('CONFIG_HOLE'))
+    # ⚠⚠ **业务成功率**＝把「配置洞」排除掉（那是**配置问题**，不是舰队失败）。
+    #   ⇒ 排除项**必须可审计** ⇒ 有失败说不出是哪个模型时 ⇒ 这个数只是**上界**。
+    business_failures = kinds.get('BUSINESS', 0)
+    rate_total = (r_ok or 0) + business_failures
+    out['business_failures'] = business_failures
+    out['business_rate_total'] = rate_total
+    out['business_rate'] = ((r_ok / rate_total)
+                            if (rate_total and r_ok is not None) else None)
+    out['business_rate_auditable'] = (unattributed == 0)
+    out['audit_read_error'] = data.get('audit_read_error')
     if not out['attributable']:
         detail_bits.append(
             '⚠ **失败不可归因**：请求账**没有**「要的是哪个模型」这一列 '
             '⇒ ⇒ **分不清「业务失败」与「仪表自检」** ⇒ **只报形状，不报业务成功率**')
+    if unattributed:
+        detail_bits.append(
+            '⚠ **有 %d 次失败说不出是哪个模型**（老数据或未接线）⇒ ⇒ '
+            '「业务成功率」只能当**上界**看（排除项不可审计）' % unattributed)
     if detail_bits:
         out['detail'] = '；'.join(detail_bits)
     return out
@@ -3859,6 +3996,37 @@ def render(data):
             lines.append("  ⚠⚠⚠ **失败不可归因**：请求账**没有**「要的是哪个模型」这一列 "
                          "⇒ ⇒ **分不清「业务失败」与「仪表自检」**"
                          " ⇒ ⇒ **上面那个数不是业务成功率**")
+        # ⚠⚠⚠ **§5.76：失败归因** —— 把「业务失败」与「配置洞」分开，
+        #   并给出**排除项可审计**的业务成功率。
+        kinds = rm.get('failure_kinds') or {}
+        if kinds:
+            undetermined = kinds.get('UNCLASSIFIED', 0) + kinds.get('NO_AUDIT', 0)
+            lines.append(
+                "  · **失败归因**（滚动 24h，按**当次** `route_audits` 判定）: "
+                f"业务失败 **{kinds.get('BUSINESS', 0)}** · "
+                f"配置洞（要的模型**一个落点都没有**）**{kinds.get('CONFIG_HOLE', 0)}** · "
+                f"不可判 **{undetermined}**")
+            br = rm.get('business_rate')
+            if br is not None:
+                auditable = rm.get('business_rate_auditable')
+                label = ('**业务成功率**' if auditable
+                         else '**业务成功率上界**（排除项不可审计）')
+                lines.append(
+                    f"    · {label}: "
+                    f"**{rm.get('rolling_24h_success')} / {rm.get('business_rate_total')}**"
+                    f" = **{br * 100:.1f}%**"
+                    f"（已排除配置洞；端到端口径是 "
+                    f"{rm.get('rolling_24h_success')} / {rm.get('rolling_24h_total')}）")
+            holes = rm.get('models_without_placement') or []
+            if holes:
+                lines.append(
+                    "    · ⚠ **一个落点都没有的模型**: "
+                    + "、".join(holes[:8]) + ("…" if len(holes) > 8 else "")
+                    + " ⇒ ⇒ **这些请求不是「舰队失败」，是「模型压根不在路由表里」**")
+            if rm.get('unattributed_failures'):
+                lines.append(
+                    f"    · ⚠ **{rm.get('unattributed_failures')} 次失败说不出是哪个模型**"
+                    "（老数据 / 未接线）⇒ ⇒ 排除项**不可审计** ⇒ 上面的数只是**上界**")
         lines.append(f"  · 最后一次成功 {rm.get('last_success')}"
                      if rm.get('last_success') else '')
     else:
