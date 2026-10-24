@@ -2690,11 +2690,19 @@ if gd_tree is not None:
     gd_facts["state"] = "READ"
     gd_facts["path"] = os.path.join(pkg, "daemon", "composition.py")
     guard_names = names_in(find_fn(gd_tree, "_memory_admitted"))
-    gd_facts["accounts_for_context"] = any("context" in n.lower() for n in guard_names)
+    requirements_names = names_in(
+        find_fn(gd_tree, "_backend_memory_requirements"))
+    calls_estimator = "estimate_kv_cache_mb" in guard_names | requirements_names
+    direct_context = any("context" in n.lower() for n in guard_names)
+    gd_facts["direct_context"] = direct_context
+    gd_facts["calls_kv_estimator"] = calls_estimator
+    gd_facts["accounts_for_context"] = direct_context or calls_estimator
     gd_facts["evidence"] = (
         "`_memory_admitted` 里**没有**引用 context ⇒ **KV cache 不在预算里**"
         if not gd_facts["accounts_for_context"]
-        else "`_memory_admitted` 里引用了 context ⇒ 守卫已计入上下文")
+        else "`_memory_admitted` 通过 KV estimator 引用 context ⇒ 守卫已计入上下文"
+        if calls_estimator else
+        "`_memory_admitted` 里引用了 context ⇒ 守卫已计入上下文")
 out["guard"] = gd_facts
 
 # ── ④ 读配置（只读）──────────────────────────────────────────────
