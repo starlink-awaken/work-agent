@@ -1672,6 +1672,292 @@ class TestPlacementJitReachability(unittest.TestCase):
         self.assertEqual(r['unreachable_examples'][0]['backend_model_id'], 'm1')
 
 
+class TestLocalControlChannel(unittest.TestCase):
+    """**本地控制**也算控制通道（§5.72）—— 这一层原来是个**假红**。
+
+    ⚠⚠⚠ **实测的病根**：§5.69 给 omlcx 加了**本地控制**
+    （loopback ⇒ `lms` 直跑，**不开 SSH**），而 `config.toml` 里也确实写了
+    `lms_executable` ⇒ ⇒ **但探针只认 `control_endpoint`（SSH）**
+    ⇒ ⇒ **MBP 本机那 7 条落点被误判成「永远用不上」**
+    ⇒ ⇒ 「落点层可用率」被**压低 21 个百分点**（63.6% vs 真实 84.9%）
+    ⇒ ⇒ 而 §5.69 已实测它们**能真冷启动**（HTTP 200 / 14 秒）
+    ⇒ ⇒ **探针在骗人** ⇒ **假红**（推广规则：假红同样要清）。
+
+    ⇒ ⇒ **三条硬前提，缺一不可**：回环 · `lms_executable` 存在 · **是绝对路径**
+    （§5.69 实测：launchd 的 `PATH` 不含 `~/.local/bin`
+    ⇒ 相对路径在守护进程里**根本找不到 `lms`** ⇒ 判「有」就是**假绿**）。
+    """
+
+    @staticmethod
+    def route_with_backend(*placements, base='http://127.0.0.1:1234',
+                           kind='lm_studio', control=False,
+                           lms_present=None, lms_absolute=None,
+                           backend_id='b1', node_id='n1'):
+        r = route_of(*placements)
+        entry = {'id': backend_id, 'node_id': node_id, 'base_url': base,
+                 'kind': kind, 'control_endpoint': control}
+        if lms_present is not None:
+            entry['lms_executable_present'] = lms_present
+        if lms_absolute is not None:
+            entry['lms_executable_absolute'] = lms_absolute
+        r['backend_list'] = [entry]
+        return r
+
+    def test_loopback_with_local_control_is_a_gap_not_a_contradiction(self):
+        """✅ **回环 ＋ 绝对路径 `lms_executable` ⇒ 有控制通道 ⇒ 仍是缺口。**"""
+        r = PROBE.verify_placements(
+            self.route_with_backend(
+                placement('p1', 'm1', 'm1', 'http://127.0.0.1:1234'),
+                lms_present=True, lms_absolute=True),
+            [endpoint('http://127.0.0.1:1234', ['other'], inventory=['m1'])])
+        self.assertEqual(r['by_status']['NOT_LOADED'], 1)
+        self.assertEqual(r['by_status'].get('NOT_LOADED_UNREACHABLE', 0), 0)
+        self.assertEqual(r['contradictions'], 0)
+        self.assertEqual(r['verdict'], 'OK')
+
+    def test_relative_lms_executable_is_not_local_control(self):
+        """⚠⚠ **相对路径不算本地控制** ⇒ fail-closed ⇒ 仍判「永远用不上」。"""
+        r = PROBE.verify_placements(
+            self.route_with_backend(
+                placement('p1', 'm1', 'm1', 'http://127.0.0.1:1234'),
+                lms_present=True, lms_absolute=False),
+            [endpoint('http://127.0.0.1:1234', ['other'], inventory=['m1'])])
+        self.assertEqual(r['by_status']['NOT_LOADED_UNREACHABLE'], 1)
+        self.assertEqual(r['contradictions'], 1)
+
+    def test_lms_executable_on_a_remote_backend_is_not_local_control(self):
+        """⚠⚠ **「本地控制」只对回环后端成立** ⇒ 远端后端没有本地控制。"""
+        r = PROBE.verify_placements(
+            self.route_with_backend(
+                placement('p1', 'm1', 'm1', 'http://100.64.110.118:1234'),
+                base='http://100.64.110.118:1234',
+                lms_present=True, lms_absolute=True),
+            [endpoint('http://100.64.110.118:1234', ['other'],
+                      inventory=['m1'])])
+        self.assertEqual(r['by_status']['NOT_LOADED_UNREACHABLE'], 1)
+
+    def test_missing_lms_executable_is_not_local_control(self):
+        """⚠ **没有 `lms_executable` ⇒ 没有本地控制**（读不到 ⇒ 不许当成有）。"""
+        r = PROBE.verify_placements(
+            self.route_with_backend(
+                placement('p1', 'm1', 'm1', 'http://127.0.0.1:1234')),
+            [endpoint('http://127.0.0.1:1234', ['other'], inventory=['m1'])])
+        self.assertEqual(r['by_status']['NOT_LOADED_UNREACHABLE'], 1)
+
+    def test_localhost_is_not_loopback_for_the_omlcx_matched_layer(self):
+        """⚠⚠⚠ **控制通道与落点归属层必须用 omlcx 同款口径** ——
+        omlxc 的 `is_loopback_url` 要求**主机名能解析成 IP** ⇒ ⇒ **`localhost` 不算回环**
+        ⇒ ⇒ 两边口径不一样 ⇒ 同一个后端一个算本机一个算远端 ⇒ 又是一处「缝隙」。
+        """
+        self.assertTrue(PROBE._is_loopback_host('http://127.0.0.1:1234'))
+        self.assertFalse(PROBE._is_loopback_host('http://localhost:1234'))
+        self.assertFalse(PROBE._is_loopback_host('http://100.64.110.118:1234'))
+        self.assertFalse(PROBE._is_loopback_host(''))
+        self.assertFalse(PROBE._is_loopback_host(None))
+
+    def test_the_two_loopback_layers_keep_different_semantics(self):
+        """⚠⚠⚠⚠ **本文件里有**两个**回环口径** —— **必须分开命名、不许遮蔽**。
+
+        ⇒ `_is_loopback_url`（**既有** · 端口归属层）用**前缀口径**
+        ⇒ **`localhost` 算本机**；
+        ⇒ `_is_loopback_host`（**新增** · 控制通道 ＋ 落点归属）用**omlcx 同款**
+        ⇒ ⇒ **`localhost` 不算回环**。
+
+        ⚠ **§5.72 实测的坑**：我第一版把新增的那个**直接取名 `_is_loopback_url`**
+        ⇒ ⇒ **Python 里后定义遮蔽先定义** ⇒ ⇒ **端口归属层的语义被静默改掉**
+        ⇒ ⇒ **既有测试当场变红**（`test_localhost_is_not_loopback`）⇒
+        ⇒ ⇒ **它是被机检逮住的，不是被我想起来的** —— 这正是「假红要清」的意义。
+        """
+        self.assertTrue(PROBE._is_loopback_url('http://localhost:1234'))
+        self.assertTrue(PROBE._is_loopback_url('http://127.0.0.1:1234'))
+        self.assertFalse(PROBE._is_loopback_url('http://100.64.110.118:1234'))
+        self.assertFalse(PROBE._is_loopback_host('http://localhost:1234'))
+        self.assertTrue(PROBE._is_loopback_host('http://127.0.0.1:1234'))
+
+    def test_ipv6_loopback_is_loopback(self):
+        """⚠ **`::1` 也是回环**（omlcx 的 `is_loopback` 也认它）。"""
+        self.assertTrue(PROBE._is_loopback_host('http://[::1]:1234'))
+
+
+class TestPlacementTargetIdentity(unittest.TestCase):
+    """**第四类盲区 `WRONG_TARGET`**：「连上了，但不是那个东西」（§5.71 实测 · §5.72 落地）。
+
+    ⚠⚠⚠ **实测的病根**：mini 上 7 条落点绿着标「MBP · 128 GB」，
+    **实际由 mini 自己的 LM Studio 服务** ⇒ ⇒ **端点层可用率 76.2%，
+    严格口径只有 28.6%** ⇒ ⇒ **数字好看、实际服务错对象**。
+
+    ⇒ ⇒ **判据的前提是「本机」必须被证明** ——
+    **回环地址不是身份**（每台机器都有 `127.0.0.1` ⇒ 推广规则第一百五十七版）
+    ⇒ ⇒ **只有「用唯一地址证明了自己是本机」的节点**才能当本机
+    ⇒ ⇒ **认不出来 ⇒ 不可判** ⇒ **绝不判红**（推广规则第六十三版）。
+    """
+
+    @staticmethod
+    def route(*placements, node_addresses=None, local_addresses=None,
+              backend_node='n2', backend_base='http://127.0.0.1:1234'):
+        r = route_of(*placements)
+        r['backend_list'] = [{'id': 'b1', 'node_id': backend_node,
+                              'base_url': backend_base, 'kind': 'lm_studio',
+                              'control_endpoint': True}]
+        if node_addresses is not None:
+            r['node_addresses'] = node_addresses
+        if local_addresses is not None:
+            r['local_addresses'] = local_addresses
+        return r
+
+    def test_loopback_backend_on_a_foreign_node_is_wrong_target(self):
+        """⚠⚠⚠ **回环后端挂在别的节点下 ⇒ `WRONG_TARGET`。**"""
+        r = PROBE.verify_placements(
+            self.route(placement('p1', 'm1', 'm1', 'http://127.0.0.1:1234'),
+                       node_addresses={'n1': ['100.64.110.118'],
+                                       'n2': ['127.0.0.1']},
+                       local_addresses=['100.64.110.118'],
+                       backend_node='n2'),
+            [endpoint('http://127.0.0.1:1234', ['m1'])])
+        self.assertEqual(r['wrong_target'], 1)
+        self.assertEqual(r['local_identity']['state'], 'READ')
+        self.assertEqual(r['local_identity']['self_node_id'], 'n1')
+        ex = r['wrong_target_examples'][0]
+        self.assertEqual(ex['declared_node'], 'n2')
+        self.assertEqual(ex['self_node'], 'n1')
+
+    def test_loopback_backend_on_the_self_node_is_not_wrong_target(self):
+        """✅ **挂在本机节点下 ⇒ 不是错配。**"""
+        r = PROBE.verify_placements(
+            self.route(placement('p1', 'm1', 'm1', 'http://127.0.0.1:1234'),
+                       node_addresses={'n1': ['100.64.110.118']},
+                       local_addresses=['100.64.110.118'],
+                       backend_node='n1'),
+            [endpoint('http://127.0.0.1:1234', ['m1'])])
+        self.assertEqual(r['wrong_target'], 0)
+        self.assertEqual(r['local_identity']['self_node_id'], 'n1')
+
+    def test_identity_needs_a_unique_address(self):
+        """⚠⚠⚠ **只有回环地址的节点不能证明「本机」** ⇒ 不可判。
+
+        ⇒ ⇒ **MBP 的本机节点就长这样**（`addresses = ['127.0.0.1']`）
+        ⇒ ⇒ **它在本机身份上是不可判的** ⇒ ⇒ **不是「没问题」**。
+        """
+        r = PROBE.verify_placements(
+            self.route(placement('p1', 'm1', 'm1', 'http://127.0.0.1:1234'),
+                       node_addresses={'n1': ['127.0.0.1']},
+                       local_addresses=['127.0.0.1'],
+                       backend_node='n1'),
+            [endpoint('http://127.0.0.1:1234', ['m1'])])
+        self.assertEqual(r['local_identity']['state'], 'UNDECIDED')
+        self.assertIsNone(r['local_identity']['self_node_id'])
+        self.assertEqual(r['wrong_target'], 0)
+
+    def test_undecidable_identity_makes_the_strict_rate_undecidable(self):
+        """⚠⚠⚠⚠ **本机身份不可判 ⇒ 严格口径本身就不可判** ——
+        报成「和端点口径一样」就是**过度声称**（读不到 ≠ 没问题）。
+        """
+        r = PROBE.verify_placements(
+            self.route(placement('p1', 'm1', 'm1', 'http://127.0.0.1:1234'),
+                       node_addresses={'n1': ['127.0.0.1']},
+                       local_addresses=['127.0.0.1'],
+                       backend_node='n1'),
+            [endpoint('http://127.0.0.1:1234', ['m1'])])
+        self.assertIsNone(r['available_rate_strict'])
+        self.assertIn('不可判', r['available_rate_strict_detail'])
+
+    def test_strict_rate_excludes_wrong_target_placements(self):
+        """⚠⚠⚠⚠ **严格口径必须把「挂错机器」那批剔出分子。**"""
+        r = PROBE.verify_placements(
+            self.route(placement('p1', 'm1', 'm1', 'http://127.0.0.1:1234'),
+                       placement('p2', 'm2', 'm2', 'http://127.0.0.1:1234'),
+                       node_addresses={'n1': ['100.64.110.118'],
+                                       'n2': ['127.0.0.1']},
+                       local_addresses=['100.64.110.118'],
+                       backend_node='n2'),
+            [endpoint('http://127.0.0.1:1234', ['m1', 'm2'])])
+        self.assertEqual(r['available_rate'], 1.0)
+        self.assertEqual(r['wrong_target'], 2)
+        self.assertEqual(r['wrong_target_judged'], 2)
+        self.assertEqual(r['available_rate_strict'], 0.0)
+
+    def test_remote_backends_are_never_wrong_target(self):
+        """⚠ **远端后端不在本机判错配的范围内** —— 那是 tailscale 授权的事。"""
+        r = PROBE.verify_placements(
+            self.route(placement('p1', 'm1', 'm1', 'http://100.64.43.36:1234'),
+                       node_addresses={'n1': ['100.64.110.118'],
+                                       'n2': ['100.64.43.36']},
+                       local_addresses=['100.64.110.118'],
+                       backend_node='n2',
+                       backend_base='http://100.64.43.36:1234'),
+            [endpoint('http://100.64.43.36:1234', ['m1'])])
+        self.assertEqual(r['wrong_target'], 0)
+
+    def test_ambiguous_identity_is_not_judged(self):
+        """⚠⚠ **两个节点都用唯一地址认领「本机」⇒ 认不出来 ⇒ 不可判，不是「都错」。**"""
+        r = PROBE.verify_placements(
+            self.route(placement('p1', 'm1', 'm1', 'http://127.0.0.1:1234'),
+                       node_addresses={'n1': ['100.64.110.118'],
+                                       'n2': ['100.64.110.118']},
+                       local_addresses=['100.64.110.118'],
+                       backend_node='n2'),
+            [endpoint('http://127.0.0.1:1234', ['m1'])])
+        self.assertEqual(r['local_identity']['state'], 'UNDECIDED')
+        self.assertEqual(r['wrong_target'], 0)
+
+
+class TestLocalRouteEndpointHosting(Fixture):
+    """**回环端点必须在「读到路由表的那台机器」上测**（§5.72 修的第二个假红）。
+
+    ⚠⚠⚠⚠ **原来的代码**：不管路由表从哪儿读的，一律
+    `probe_endpoints(loopback, route_host)` ⇒ 而**本机路径的 `route_host`
+    是 `socket.gethostname()`（不是 SSH 别名！）** ⇒ ⇒ `ssh Mac-mini`
+    ⇒ ⇒ **「Host key verification failed.」**（known_hosts 按 IP 记，不记主机名）
+    ⇒ ⇒ **整批回环端点静默变成 `ENDPOINT_UNREADABLE`**
+    ⇒ ⇒ **mini 上 22 条落点变「不可判」** —— **而且不报错、不判红**。
+    ⇒ ⇒ 而在 MBP 上**碰巧是对的**（hostname 恰好也叫 `mbp` == 别名）
+    ⇒ ⇒ **同一个探针换台机器就是换读数** ⇒ **§5.15 第十六例原地复发**。
+    """
+
+    def test_loopback_endpoints_are_probed_locally_when_route_is_local(self):
+        """✅ **路由表是本机读的 ⇒ 回环端点本机直接测**（不许 SSH 到 hostname）。"""
+        calls = []
+
+        def fake(urls, ssh_alias=None, timeout=120):
+            calls.append((list(urls), ssh_alias))
+            return [{'url': u, 'state': 'READ', 'models': 1,
+                     'model_ids': ['m']} for u in urls]
+        original = PROBE.probe_endpoints
+        PROBE.probe_endpoints = fake
+        self.addCleanup(lambda: setattr(PROBE, 'probe_endpoints', original))
+        local_route = dict(ROUTE_READ)
+        local_route['backend_endpoints'] = ['http://127.0.0.1:1234']
+        # 对机**读不到** ⇒ 落到本机读 ⇒ `route_host` 会是**主机名**而不是别名
+        self.mock_route(by_alias={'mbp': {'state': 'ABSENT'}}, default=local_route)
+        self.mock_collect(local=collected(host='Mac-mini'),
+                          peer=collected(host='mbp'))
+        self.audit(peer='mbp', mode='fleet')
+        loopback_calls = [c for c in calls if any('127.0.0.1' in u for u in c[0])]
+        self.assertTrue(loopback_calls)
+        self.assertIsNone(loopback_calls[0][1])
+
+    def test_loopback_endpoints_are_probed_on_the_peer_when_route_is_from_peer(self):
+        """✅ **路由表是从对机读的 ⇒ 回环端点经对机测**（口径不变）。"""
+        calls = []
+
+        def fake(urls, ssh_alias=None, timeout=120):
+            calls.append((list(urls), ssh_alias))
+            return [{'url': u, 'state': 'READ', 'models': 1,
+                     'model_ids': ['m']} for u in urls]
+        original = PROBE.probe_endpoints
+        PROBE.probe_endpoints = fake
+        self.addCleanup(lambda: setattr(PROBE, 'probe_endpoints', original))
+        peer_route = dict(ROUTE_READ)
+        peer_route['backend_endpoints'] = ['http://127.0.0.1:1234']
+        self.mock_route(by_alias={'mbp': peer_route})
+        self.mock_collect(local=collected(route_state='ABSENT'),
+                          peer=collected(host='mbp'))
+        self.audit(peer='mbp', mode='fleet')
+        loopback_calls = [c for c in calls if any('127.0.0.1' in u for u in c[0])]
+        self.assertTrue(loopback_calls)
+        self.assertEqual(loopback_calls[0][1], 'mbp')
+
+
 class TestPlacementAuditIntegration(Fixture):
     """探针整体（`audit()`）这一层：离线不许探端点、也不许判红。"""
 

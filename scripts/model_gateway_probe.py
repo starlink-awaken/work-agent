@@ -55,11 +55,13 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import ipaddress
 import json
 import os
 import re
 import subprocess
 import sys
+from urllib.parse import urlsplit
 
 # ⚠⚠⚠ **读数必须自带出处**（§5.62）—— 测量时刻 + 机器身份。
 #   ① `measured_from` 这个键名**只许是时间戳**（本仓一度有 4 处塞的是主机名
@@ -268,12 +270,81 @@ print(json.dumps(out, ensure_ascii=False))
 
 
 ROUTE_SCRIPT = r'''
-import json, os, sys
+import json, os, socket, sys
 try:
     import tomllib
 except ImportError:
     print(json.dumps({"state": "NO_TOMLLIB"}))
     sys.exit(0)
+
+
+def _local_addresses():
+    """本机的**唯一地址**（非回环）—— 只读、纯标准库优先。
+
+    ⚠⚠ **回环地址不是身份**（推广规则第一百五十七版，§5.72）：
+    每台机器都有 `127.0.0.1` ⇒ 只有**非回环地址**才能证明「这是哪台机器」。
+    ⇒ 这一层是「第四类盲区 `WRONG_TARGET`」能判定的**前提**。
+    ⚠ **只读**：ioctl `SIOCGIFADDR` 与 `ifconfig`/`ip addr` 都只是**读**接口地址。
+
+    ⚠⚠⚠ **三种取法都要有**（§5.72 实测踩出来的）：
+    ① **ioctl `SIOCGIFADDR`** —— 纯标准库，但**在 macOS 的 POINTOPOINT 接口上取不到**；
+    ② **`ifconfig`** —— macOS/BSD 有，但**tailscale 的 utun 接口要靠它**才看得见
+       （实测 mini 的 tailscale IP `100.64.110.118` 就在 `utun6` 上，
+        `SIOCGIFADDR` 对它**返回失败**）；
+    ③ **`ip -o -4 addr`** —— Linux 用。
+    ⇒ ⇒ **只留一种 ⇒ 在另一类机器上必然「读不到」** ⇒ 而「读不到」会让
+    **整层变成不可判** ⇒ ⇒ **一次读不全就等于没读**（推广规则第六十三版）。
+    """
+    found = set()
+    # ① ioctl
+    try:
+        import fcntl, struct
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            for _idx, ifname in socket.if_nameindex():
+                try:
+                    packed = struct.pack('256s', ifname[:15].encode())
+                    raw = fcntl.ioctl(sock.fileno(), 0x8915, packed)[20:24]
+                    found.add(socket.inet_ntoa(raw))
+                except OSError:
+                    continue
+        finally:
+            sock.close()
+    except Exception:
+        pass
+    # ② ifconfig（macOS / BSD）
+    try:
+        import subprocess
+        out = subprocess.run(['ifconfig'], capture_output=True, text=True,
+                             timeout=10).stdout
+        for line in out.splitlines():
+            parts = line.strip().split()
+            if len(parts) >= 2 and parts[0] == 'inet':
+                found.add(parts[1])
+    except Exception:
+        pass
+    # ③ ip -o -4 addr（Linux）
+    try:
+        import subprocess
+        out = subprocess.run(['ip', '-o', '-4', 'addr', 'show'],
+                             capture_output=True, text=True, timeout=10).stdout
+        for line in out.splitlines():
+            parts = line.split()
+            if 'inet' in parts:
+                idx = parts.index('inet')
+                if idx + 1 < len(parts):
+                    found.add(parts[idx + 1].split('/')[0])
+    except Exception:
+        pass
+    # ④ 解析主机名
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            found.add(info[4][0])
+    except Exception:
+        pass
+    return sorted(a for a in found if not a.startswith("127."))
+
+
 PATH = os.path.expanduser(__PATH__)
 try:
     with open(PATH, "rb") as fh:
@@ -374,15 +445,38 @@ print(json.dumps({
                       "base_url": b.get("base_url"),
                       # ⚠ **kind ＋ 有没有控制通道**（§5.48）——
                       #   「这个后端的按需加载能不能走通」**取决于它是什么 kind**：
-                      #   `lm_studio` / `lm_link` 的 `lms load` **必须**走 SSH 控制通道
+                      #   `lm_studio` / `lm_link` 的 `lms load` **必须有控制通道**，
+                      #   而控制通道**有两种**（§5.69 的 E4 · §5.72 补）：
+                      #   ① **SSH**（`control_endpoint`）—— 远端后端用；
+                      #   ② **本地**（`lms_executable` ＋ 回环 `base_url`）—— 本机后端用，
+                      #      **不开 SSH**（`composition.py:425` 早就约定「loopback ⇒ 不用 SSH」）。
                       #   （`adapters/lmstudio.py:802` `_run_control` → `_ssh_argv:277-283`
                       #     无 ssh_target ⇒ 抛 UNSUPPORTED），
                       #   而 `omlx_app` / `ollama` 走各自后端 API ⇒ **不需要控制通道**。
                       # ⇒ 只有「装了没加载」＋「这个后端按需加载走不通」才是**矛盾**而非缺口。
                       # ⚠ **只带存在性，不带 SSH 目标串**（那里面有 host+user）。
+                      # ⚠⚠⚠ **§5.72 的假红就在这里**：只认 SSH ⇒ **本机那批落点被误判成
+                      #   「永远用不上」** ⇒ 实测 MBP 上 **7 条**（`127.0.0.1:1234`）
+                      #   ⇒ 而 §5.69 已实测它们**能真冷启动**（HTTP 200 / 14 秒）。
                       "kind": b.get("kind"),
-                      "control_endpoint": bool(b.get("control_endpoint"))}
+                      "control_endpoint": bool(b.get("control_endpoint")),
+                      # ⚠ **本地控制**（§5.69）：`lms_executable` 存在 **且 是绝对路径** ——
+                      #   绝对路径是**硬前提**：launchd 的 `PATH` 不含 `~/.local/bin`
+                      #   ⇒ 相对路径在守护进程里**根本找不到 `lms`** ⇒ 判「有」就是**假绿**。
+                      "lms_executable_present": bool(b.get("lms_executable")),
+                      "lms_executable_absolute": bool(
+                          isinstance(b.get("lms_executable"), str)
+                          and b.get("lms_executable").startswith("/"))}
                      for b in backends.values()],
+    # ⚠⚠ **节点声明的地址**（§5.72）——
+    #   「落点挂在哪个节点下」＋「那个节点声明了哪些地址」⇒
+    #   才能判断**回环后端是不是挂错了节点**（第四类盲区 `WRONG_TARGET`）。
+    "node_addresses": {n.get("id"): list(n.get("addresses") or [])
+                       for n in (d.get("nodes") or [])
+                       if isinstance(n, dict) and n.get("id")},
+    # ⚠⚠ **本机的唯一地址**（非回环）—— §5.72：
+    #   **回环不是身份** ⇒ 只有非回环地址才能证明「这是哪台机器」。
+    "local_addresses": _local_addresses(),
     "model_ids": model_ids,
     "placements_detail": placements_detail,
 }, ensure_ascii=False))
@@ -583,7 +677,14 @@ def read_model_ownership(ssh_alias=None, timeout=240):
 
 
 def _is_loopback_url(url):
-    """端点是不是**本机**（loopback）—— 归属判断的前提。"""
+    """端点是不是**本机**（loopback）—— 归属判断的前提。
+
+    ⚠⚠⚠ **这是「前缀口径」**（`http://localhost` 也算本机）⇒ **与 omlxc 的
+    `is_loopback_url`（要求主机名能解析成 IP ⇒ `localhost` **不算**回环）不同口径**
+    ⇒ ⇒ **本函数的调用方只有端口归属层**（`:797`）；
+    ⚠ **控制通道与落点归属层必须用 `_is_loopback_host`**（omlcx 同款）
+    ⇒ ⇒ **同名不同义是最容易静默漂移的一种**（§5.72 实测：同名函数被后定义遮蔽）。
+    """
     s = str(url or '').strip()
     for prefix in ('http://127.', 'https://127.', 'http://localhost',
                    'https://localhost', 'http://[::1]', 'http://0.0.0.0'):
@@ -2036,7 +2137,7 @@ PLACEMENT_GAPS = (PLACEMENT_NO_BACKEND_MODEL, PLACEMENT_UNREADABLE,
 
 #: **哪些后端 kind 的「按需加载」必须走控制通道**（§5.48，从 omlxc 源码推导）：
 #:
-#: · `lm_studio` / `lm_link` ⇒ **必须**有 `control_endpoint` ——
+#: · `lm_studio` / `lm_link` ⇒ **必须**有控制通道 ——
 #:   `adapters/lmstudio.py:802` 的 `lms load` 走 `_run_control` → `_ssh_argv`（`:277-283`）
 #:   ⇒ **没有 `ssh_target` 就抛 `UNSUPPORTED`** ⇒ **按需加载根本发不出去**。
 #:   ⚠ **而且它还只认「已加载」**（`:764-776`：清单里没有 ⇒ 直接拒绝加载）⇒ **双重锁**。
@@ -2046,6 +2147,115 @@ PLACEMENT_GAPS = (PLACEMENT_NO_BACKEND_MODEL, PLACEMENT_UNREADABLE,
 #: ⇒ **「装了没加载」只有在「这个后端按需加载走不通」时才是矛盾**；
 #:   否则它是**缺口**（真能靠按需加载救回来）⇒ **不判红**。
 CONTROL_CHANNEL_REQUIRED_KINDS = ('lm_studio', 'lm_link')
+
+
+# ── §5.72：控制通道的两种形态 ＋ 第四类盲区 `WRONG_TARGET` ───────────────
+#
+# ⚠⚠⚠ **这一段全是 §5.71 逼出来的**：
+#   §5.71 实测 mini 上 **7 条落点绿着、服务的是另一台机器的模型副本**；
+#   而 §5.72 复查时又发现探针**自己**在报假红（只认 SSH ⇒ 本机落点被判「永远用不上」）。
+#   ⇒⇒ **两件事都是「身份」问题**：控制通道有没有、这个端点是不是那台机器。
+
+def _is_loopback_host(value):
+    """`base_url` 的主机是不是**回环地址**（**omlcx 同款口径**）。
+
+    ⚠⚠⚠⚠ **它和本文件里既有的 `_is_loopback_url`（`:679`）不是同一个口径** ———
+    既有那个是**字符串前缀**判定（`http://127.` / `http://localhost` / …），
+    用于**端口归属层**；⚠ **我第一版把它直接改掉了 ⇒ 那个既有层的语义被静默改掉**
+    ⇒ ⇒ **同名不同义 ⇒ 遮蔽 ⇒ 静默漂移**（§5.72 实测踩到）⇒ ⇒ **现在两个口径分开命名**：
+    · `_is_loopback_url`（既有 · 端口归属层 · **前缀口径** · `localhost` **算**本机）
+    · `_is_loopback_host`（新增 · 控制通道 ＋ 落点归属 · **omlcx 同款** · `localhost` **不算**回环）
+
+    ⚠⚠ **为什么这一层必须用 omlcx 同款口径**（`composition.py:1748`）——
+    它要求**主机名能解析成 IP 且 `is_loopback`** ⇒ ⇒ **`localhost` 不算回环**
+    （`ipaddress.ip_address('localhost')` 抛 `ValueError` ⇒ 那个函数返回 `False`）。
+    ⇒ **两边口径不一样 ⇒ 同一个后端在两套系统里一个算本机、一个算远端** ⇒ 又是一处「缝隙」。
+
+    ⚠ **不能用「字符串里有 127.0.0.1」这种判法** —— 那是 §5.71 记过的坑：
+    地址是**机器相对的**，判法必须落在**语义**上，不是落在**字面量**上。
+    """
+    try:
+        host = urlsplit(value or '').hostname
+        return bool(host) and ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _is_loopback_address(value):
+    """一个**裸地址**是不是回环（`127.0.0.0/8` / `::1`）。"""
+    try:
+        return ipaddress.ip_address((value or '').strip()).is_loopback
+    except ValueError:
+        return False
+
+
+def _has_local_control(binfo):
+    """**本地控制**存在吗（§5.69 的 E4）—— 回环 ＋ `lms_executable` 是绝对路径。
+
+    ⚠ **绝对路径是硬前提**（§5.69 实测）：launchd 的 `PATH` 不含 `~/.local/bin`
+    ⇒ 相对路径在守护进程里**根本找不到 `lms`** ⇒ 判「有本地控制」就是**假绿**。
+    ⇒ ⇒ **三个条件缺一不可**：回环 · 存在 · 绝对路径。
+    """
+    if not binfo.get('lms_executable_present'):
+        return False
+    if not binfo.get('lms_executable_absolute'):
+        return False
+    return _is_loopback_host(binfo.get('base_url'))
+
+
+def _control_channel_available(binfo):
+    """这个后端的**按需加载走得通吗** —— SSH **或** 本地控制。
+
+    ⚠⚠ **§5.72 的假红就在这个函数里**：只认 SSH ⇒ **本机那批落点被误判成「永远用不上」**
+    ⇒ 实测 MBP 上 **7 条**（`127.0.0.1:1234`）⇒ 而 §5.69 已实测它们**能真冷启动**
+    （HTTP 200 / 14 秒 · `ttlMs` ＋ `identifier` ⇒ 受控加载）⇒ ⇒ **探针在骗人**。
+
+    ⚠⚠⚠ **返回三态** —— `True` / `False` / **`None`（读不到）**：
+    `control_endpoint` **为 `None` 表示「读不到」**（不是「没有」）
+    ⇒ ⇒ **读不到时必须返回 `None`** ⇒ 调用方只判 `is False`
+    ⇒ ⇒ 否则「读不到」会被压成「没有」⇒ ⇒ **那是假红**（推广规则第六十三版）。
+    ⇒ ⚠ **本地控制也可能是唯一证据** —— 即使 SSH 读不到，
+    **本地控制能证明时就算「有」**（§5.69：loopback ⇒ 不用 SSH）。
+    ⇒ ⚠ **「没有 `lms_executable_*` 字段」＝ 没有本地控制**（不是「读不到」）：
+    真机采集脚本**总是**输出这两个布尔字段 ⇒ 字段缺席只出现在旧形状/夹具里
+    ⇒ ⇒ 按「没有本地控制」处理 ⇒ **既有语义不变**。
+    """
+    ssh_raw = binfo.get('control_endpoint')
+    if ssh_raw:
+        return True
+    if _has_local_control(binfo):
+        return True
+    if ssh_raw is None:
+        return None                      # 读不到 ⇒ 不判
+    return False                         # 明确没有 SSH，也没有本地控制
+
+
+def _resolve_self_node(node_addresses, local_addresses):
+    """**「这台机器」是哪个节点？** —— 用**唯一地址**认，**不许用回环**。
+
+    ⇒ 回环地址每台机器都有 ⇒ 它**不是身份**（推广规则第一百五十七版 · §5.71）
+    ⇒ ⇒ **只在本机这一侧剔回环就够了** —— 节点那一侧声明的回环地址
+    ⇒ ⇒ **天然匹配不上**（本机集合里已经没有回环了）⇒ ⇒ **不需要第二道过滤**
+    ⇒ ⇒ ⚠ **两处都过滤就等于「这道判据测不出来」**（§5.72 的 M4 变异实测：
+    ⇒⇒ 去掉其中任何一处，行为**完全不变** ⇒ ⇒ **等价变异 ⇒ 无效变异**）
+    ⇒ ⇒ **所以这里只留一处** ⇒ ⇒ **变异必须打在唯一的那一处上**。
+    ⇒ ⇒ 认不出来 ⇒ 返回 `None` ⇒ **不可判**（读不到 ≠ 没问题 · 推广规则第六十三版）
+    ⇒ ⇒ **不许拿「猜一个」当判定** —— §5.65 已经吃过「候选不是判定」的亏。
+
+    ⚠ 认出**多个**节点时也返回 `None` ⇒ 同样是**不可判**，不是「都错」。
+    """
+    local = {a for a in (local_addresses or [])
+             if a and not _is_loopback_address(a)}
+    if not local:
+        return None
+    hits = []
+    for nid, addrs in (node_addresses or {}).items():
+        if local & {a for a in (addrs or []) if a}:
+            hits.append(nid)
+    if len(hits) != 1:
+        return None
+    return hits[0]
+
 
 #: 「库存里有」的**相似度门槛** —— 太松会把 `embedding` 匹到
 #: `embeddinggemma-2:latest` 上（那是两个模型）。
@@ -2125,6 +2335,10 @@ def verify_placements(route, endpoints):
         'not_loaded': 0, 'not_loaded_maybe': 0,
         'contradictions': 0, 'gaps': 0, 'unverifiable': 0,
         'served_rate': None, 'available_rate': None,
+        # ⚠⚠⚠⚠ **§5.72**：第四类盲区 `WRONG_TARGET`（「连上了，但不是那个东西」）
+        'wrong_target': 0, 'wrong_target_judged': 0, 'wrong_target_examples': [],
+        'available_rate_strict': None, 'available_rate_strict_detail': '',
+        'local_identity': {'state': 'UNDECIDED', 'self_node_id': None},
         'by_status': {}, 'per_backend': {}, 'missing_examples': [],
         'unrouted_inventory': {'count': 0, 'distinct_names': 0, 'examples': []},
         'items': [],
@@ -2139,15 +2353,31 @@ def verify_placements(route, endpoints):
 
     declared_models = set(route.get('model_ids') or [])
     # ⚠⚠ **「按需加载能不能救回来」取决于后端 kind ＋ 有没有控制通道**（§5.48）——
-    #   `lm_studio` / `lm_link` 的 `lms load` **必须**走 SSH 控制通道
+    #   `lm_studio` / `lm_link` 的 `lms load` **必须有控制通道**
     #   （`adapters/lmstudio.py:802` → `_ssh_argv:277-283`：无 ssh_target ⇒ UNSUPPORTED）
     #   ⇒ **没控制通道 ⇒ 装了没加载的模型永远用不上** ⇒ 那是**矛盾**不是缺口。
     #   `omlx_app` / `ollama` 走各自后端 API ⇒ 不需要 ⇒ 仍是**缺口**。
+    # ⚠⚠⚠ **§5.72 订正**：控制通道**有两种** —— **SSH**（`control_endpoint`）**或本地**
+    #   （§5.69 的 E4：回环 ⇒ `lms` 直跑，**不开 SSH**）⇒ ⇒ **只认 SSH 就是假红**。
     # ⚠ **读不到 kind / 控制通道 ⇒ 一律按「缺口」处理**（**读不到 ≠ 判定**）。
     backend_info = {}
     for b in (route.get('backend_list') or []):
         if isinstance(b, dict) and b.get('id'):
             backend_info[b['id']] = b
+    # ⚠⚠⚠ **第四类盲区 `WRONG_TARGET` 的判据**（§5.71 实测 · §5.72 落地）——
+    #   「**本机**」必须被**证明**：回环后端**必须**挂在**本机**那个节点下。
+    #   ⇒ **只有能证明「本机是哪个节点」时才判**；认不出来 ⇒ **不可判**（不判红）。
+    self_node_id = _resolve_self_node(route.get('node_addresses'),
+                                      route.get('local_addresses'))
+    out['local_identity'] = {
+        'state': 'READ' if self_node_id else 'UNDECIDED',
+        'self_node_id': self_node_id,
+        'local_addresses': list(route.get('local_addresses') or []),
+        'node_addresses': dict(route.get('node_addresses') or {}),
+        'detail': ('本机节点＝**%s**' % self_node_id if self_node_id else
+                   '**本机身份不可判**（没有节点用**唯一地址**证明「这就是本机」'
+                   '⇒ 回环不是身份）⇒ ⇒ **不判红**（读不到 ≠ 没问题）'),
+    }
     ep_index = {}
     for e in endpoints or []:
         u = _norm_url(e.get('url'))
@@ -2196,20 +2426,51 @@ def verify_placements(route, endpoints):
             # ⚠⚠ **「装了没加载」还要看**按需加载走不走得通**（§5.48）——
             #   `lm_studio` / `lm_link` 没有控制通道 ⇒ **JIT 发不出去**
             #   ⇒ 那条模型**永远用不上** ⇒ **矛盾**（不是缺口）。
+            # ⚠⚠⚠ **§5.72 订正**：控制通道**有两种** —— **SSH**（`control_endpoint`）
+            #   **或本地**（§5.69 的 E4：回环 ⇒ `lms` 直跑，**不开 SSH**）
+            #   ⇒ ⇒ **只认 SSH ⇒ 本机那 7 条被误判成「永远用不上」⇒ 假红**。
             # ⚠ **kind 或控制通道读不到 ⇒ 保持「缺口」**（读不到 ≠ 判定 ⇒ 不判红）。
             if status == PLACEMENT_NOT_LOADED:
                 binfo = backend_info.get(pl.get('backend_id')) or {}
                 kind = str(binfo.get('kind') or '').strip().lower()
-                has_control = binfo.get('control_endpoint')
+                has_control = _control_channel_available(binfo)
                 if (kind in CONTROL_CHANNEL_REQUIRED_KINDS
                         and has_control is False):
                     status = PLACEMENT_NOT_LOADED_UNREACHABLE
+        # ⚠⚠⚠⚠ **第四类盲区 `WRONG_TARGET`**（§5.71 实测 · §5.72 落地）——
+        #   **回环后端必须挂在「本机」那个节点下**；挂到别的节点下 ⇒
+        #   **连上了，但不是那个东西**（mini 上 7 条绿着服务错机器的实测）。
+        #   ⇒ **只在能证明「本机是哪个节点」时才判**（`self_node_id is not None`）；
+        #   ⇒ **不可判时绝不判红**（读不到 ≠ 没问题 · 推广规则第六十三版）。
+        #   ⚠ **这是独立于「模型在不在」的一个轴** —— 模型可能**真的在那台机器上**，
+        #     只是那台机器**不是它声明的那台** ⇒ ⇒ 所以**不改 `status`**，
+        #     而是**另起一个字段 ＋ 另一个口径的比率**（§0.1 的「必须分层报」纪律）。
+        wrong_target = False
+        wrong_target_node = None
+        if self_node_id is not None and _is_loopback_host(base):
+            bnode = (backend_info.get(pl.get('backend_id')) or {}).get('node_id')
+            if bnode and bnode != self_node_id:
+                wrong_target = True
+                wrong_target_node = bnode
         rec = {'placement_id': pl.get('placement_id'), 'model_id': mid,
-               'backend_model_id': bm, 'base_url': base, 'status': status}
+               'backend_model_id': bm, 'base_url': base, 'status': status,
+               'wrong_target': wrong_target}
+        if wrong_target:
+            rec['wrong_target_node'] = wrong_target_node
+            rec['self_node_id'] = self_node_id
         if inv_hit:
             rec['inventory_match'] = {'kind': inv_hit[0], 'key': inv_hit[1]}
         items.append(rec)
         out['by_status'][status] = out['by_status'].get(status, 0) + 1
+        if wrong_target:
+            out['wrong_target'] = out.get('wrong_target', 0) + 1
+            out['wrong_target_examples'] = out.get('wrong_target_examples', [])
+            if len(out['wrong_target_examples']) < 12:
+                out['wrong_target_examples'].append(
+                    {'placement_id': rec['placement_id'],
+                     'declared_node': wrong_target_node,
+                     'self_node': self_node_id,
+                     'base_url': base})
         slot = per_backend.setdefault(
             base or '?', {'declared': 0, 'exact': 0, 'alias': 0, 'missing': 0,
                           'not_loaded': 0, 'not_loaded_unreachable': 0,
@@ -2259,6 +2520,42 @@ def verify_placements(route, endpoints):
         #   它们**装好了却永远用不上** ⇒ 算进「可用率」就是**把假的算成真的**。
         out['available_rate'] = round(
             (out['exact'] + out['alias'] + out['not_loaded']) / float(judged), 4)
+        # ⚠⚠⚠⚠ **§5.72：再剔掉「挂错机器」那批**（第四类盲区 `WRONG_TARGET`）——
+        #   **连上了，但不是那个东西** ⇒ 算进「可用率」**同样是假的**
+        #   （mini 实测：端点层 76.2% 好看、严格口径 **28.6%**）。
+        #   ⇒ ⇒ **两个口径必须并排报**（§0.1 的「必须分层报」纪律）：
+        #     `available_rate`（端点层口径）· `available_rate_strict`（加上「是对的那台机器」）。
+        #   ⚠⚠⚠⚠ **本机身份不可判 ⇒ 严格口径本身就不可判** ——
+        #     MBP 实测：它的本机节点**只用回环地址声明** ⇒ **认不出本机**
+        #     ⇒ ⇒ **一条 `WRONG_TARGET` 都判不出来** ⇒ ⇒ **此时「严格口径 == 端点口径」
+        #     不是「严格口径没问题」，而是「严格口径没判过」** ⇒ ⇒ **必须报 `None`（不可判）**
+        #     ⇒ **报成同一个数就是过度声称**（推广规则第六十三版：读不到 ≠ 没问题）。
+        #   ⚠⚠ **分母与分子必须同口径** —— `wrong_target` 是**全部落点**上的计数，
+        #   而分子只统计**可判**（`judged`）的那些 ⇒ ⇒ **必须只扣落在 `judged` 里的那批**，
+        #   否则「不可判的那批」会把「可判的那些」的分子扣成负数 ⇒ **口径串了**。
+        unverifiable_statuses = (PLACEMENT_NO_BACKEND_MODEL, PLACEMENT_UNREADABLE,
+                                 PLACEMENT_NOT_PROBED)
+        strict_bad = sum(
+            1 for i in items
+            if i.get('wrong_target') and i['status'] not in unverifiable_statuses)
+        out['wrong_target_judged'] = strict_bad
+        if self_node_id is None:
+            out['available_rate_strict'] = None
+            out['available_rate_strict_detail'] = (
+                '**本机身份不可判** ⇒ 判不出「挂错机器」⇒ **严格口径不可判**，'
+                '不是「严格口径没问题」')
+        else:
+            out['available_rate_strict'] = round(
+                max(0, out['exact'] + out['alias'] + out['not_loaded'] - strict_bad)
+                / float(judged), 4)
+            out['available_rate_strict_detail'] = (
+                '本机节点＝**%s** ⇒ 挂错机器的 %d 条已从分子里剔掉'
+                % (self_node_id, strict_bad))
+    out['wrong_target'] = out.get('wrong_target', 0)
+    out['wrong_target_examples'] = out.get('wrong_target_examples', [])
+    # ⚠ **本机身份不可判时，`WRONG_TARGET` 一条都不许报** ——
+    #   「认不出本机」⇒ 「挂错机器」**判不出来** ⇒ 报出来就是**假红**。
+    #   ⇒ 而「认不出」本身**要报**（读不到 ≠ 没问题）⇒ 落在 `local_identity` 里。
     out['per_backend'] = per_backend
     out['missing_examples'] = [i for i in items
                                if i['status'] == PLACEMENT_HARD_MISSING][:12]
@@ -2378,10 +2675,26 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
     peer_route = read_route_table(ssh_alias=peer) if peer else \
         {'state': 'UNREADABLE', 'detail': '没测对机'}
     local_route = read_route_table()
+    # ⚠⚠⚠ **§5.72：必须记住「路由表是从哪儿读到的」** ——
+    #   回环端点**必须在「读到路由表的那台机器」上测**（§5.15 第十六例：
+    #   「同一个探针换位置就是换读数」）。
+    #   ⇒ 路由表是**从对机读的** ⇒ 经对机 SSH 测；
+    #   ⇒ 路由表是**本机读的** ⇒ **本机直接测**。
+    # ⚠⚠⚠⚠ **原来的代码在这里是错的**（§5.72 实测逮到）：
+    #   它**不管路由表从哪儿读的**，一律 `probe_endpoints(loopback, route_host)`
+    #   ⇒ 而**本机路径的 `route_host` 是 `socket.gethostname()`（不是 SSH 别名！）**
+    #   ⇒ ⇒ `ssh Mac-mini` ⇒ **「Host key verification failed.」**
+    #   （known_hosts 是**按 IP** 记的，不记主机名）
+    #   ⇒ ⇒ **整批回环端点静默变成 `ENDPOINT_UNREADABLE`**
+    #   ⇒ ⇒ **22 条落点变成「不可判」**（mini 实测）—— **而且不报错、不判红**。
+    #   ⇒ ⇒ 而在 MBP 上**碰巧是对的**（MBP 的 hostname 恰好也叫 `mbp` == 别名）
+    #   ⇒ ⇒ **同一个探针换台机器就是换读数** ⇒ **§5.15 第十六例原地复发**。
+    route_via_peer = False
     if peer_route.get('state') == 'READ':
         route, route_host = peer_route, peer_rec.get('host') if peer_rec else peer
         route = dict(route)
         route['host'] = route_host
+        route_via_peer = True
     elif local_route.get('state') == 'READ':
         route, route_host = local_route, local.get('host')
     else:
@@ -2399,10 +2712,12 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
             (loopback if host in ('127.0.0.1', 'localhost', '::1')
              else remote).append(url)
         # loopback 端点**必须在路由表所在宿主上测**，否则量的是本机
-        if loopback and route_host:
-            endpoints.extend(probe_endpoints(loopback, route_host))
-        else:
-            endpoints.extend(probe_endpoints(loopback))
+        # ⚠⚠⚠ **§5.72**：回环端点必须在**「读到路由表的那台机器」**上测 ——
+        #   对机读的 ⇒ 经对机 SSH 测；本机读的 ⇒ **本机直接测**
+        #   ⇒ **不许 SSH 到 `route_host`**（那是 hostname，不是 SSH 别名
+        #   ⇒  ⇒「Host key verification failed」⇒ **整批回环端点静默丢失**）。
+        endpoints.extend(probe_endpoints(
+            loopback, route_host if route_via_peer else None))
         endpoints.extend(probe_endpoints(remote))
         for e in endpoints:
             # ⚠⚠⚠ **§5.62 订正**：这个键此前装的是**路由表宿主的 host 名**
@@ -2572,6 +2887,18 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
             'placement_unverifiable': placements.get('unverifiable'),
             'placement_served_rate': placements.get('served_rate'),
             'placement_available_rate': placements.get('available_rate'),
+            # ⚠⚠⚠⚠ **§5.72：第四类盲区 `WRONG_TARGET`** —— 「连上了，但不是那个东西」。
+            #   ⇒ `available_rate` 是**端点层口径**（模型在不在那个端点）；
+            #   ⇒ `available_rate_strict` 是**加上「而且是对的那台机器」**的口径。
+            #   ⚠ **本机身份不可判 ⇒ 这两个数只报端点层的**（不许拿猜的当判定）。
+            'placement_wrong_target': placements.get('wrong_target'),
+            'placement_wrong_target_judged': placements.get('wrong_target_judged'),
+            'placement_available_rate_strict': placements.get(
+                'available_rate_strict'),
+            'placement_local_identity_state': (
+                (placements.get('local_identity') or {}).get('state')),
+            'placement_self_node_id': (
+                (placements.get('local_identity') or {}).get('self_node_id')),
             'unrouted_inventory_count': (placements.get('unrouted_inventory')
                                          or {}).get('count'),
         },
