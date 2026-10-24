@@ -8105,6 +8105,271 @@ REST 原生面 `max_context_length`（snake_case）vs CLI `maxContextLength`（c
 - **#43**（`loaded` 缓存陈旧 ⇒ 外部卸载后 45 秒窗内必 503）· **#44**（tailscale 快照取不到 ⇒ 跨机 11 条 stale）·
   **#45**（同一份配置在两台机器上语义不同）—— 三条都是**实测钉死的**，处置要你点头。
 
+### 5.71 一条 peer 的空 OS 让整份快照失效 —— 舰队授权失守 20 天，与「连上了 ≠ 连对了」（2026-10-24）
+
+> **一句话**：#44 的病根**不是 tailscale 侧坏了，是我们的解析器过严** ——
+> tailscale 对**认不出操作系统**的 peer 报 **`OS: ""`**，而适配器把「OS 非空」当成了**快照有效性的前提**
+> ⇒ ⇒ **一条 peer 加入，整份快照 invalid，全舰队授权失守**（实测 20 天 · 25644 次报错）；
+> ⇒ 本波治本上线（omlcx **PR 102 → `34a375a`**）⇒ **跨机 11 条落点从 stale 回到 fresh（33/33 fresh · 28/33 available）**；
+> ⇒ **但顺着查下去挖出更深的一层**：mini 上**「本机」从来不是被证明的身份** ——
+> **loopback 短路绕过全部身份校验**，而 **`Self` 条目从不参与匹配** ⇒ ⇒ **一台机器永远无法授权自己**
+> ⇒ ⇒ **7 条落点绿着、服务的是另一台机器的模型副本** ⇒ ⇒ **第四类盲区 `WRONG_TARGET`**。
+
+#### ① 病根精确锁定：不是「tailscale 坏了」，是**一条 peer 的空 OS**
+
+`[已验证]`（measured_from **2026-10-24 09:05 · MBP** · tailscale `status --json`）：
+
+| peer | OS | tailscale IP |
+|---|---|---|
+| 夏明星的Mac Studio | `macOS` | 100.74.244.58 |
+| 夏明星的MacBook Pro (2) | `macOS` | 100.65.44.118 |
+| xia-y7000p | `windows` | 100.64.43.36 |
+| macbook-pro-brew | `macOS` | 100.68.80.44 |
+| **muse** | **`""`** | 100.90.203.0 |
+
+⇒ **`muse` 创建于 2026-09-28**（tailscale 侧只读查到），
+而第一条授权失败日志是 **2026-10-04 15:37** ⇒ **相差 7 天** ⇒ **时间对得上**。
+
+⚠ **§5.70 ⑦ 我自己判错过一次**：我当时手工探 `/var/run/tailscale.brew.sock`
+⇒ 拿到 **`invalid localapi request`** ⇒ 得出「tailscale 侧坏了」的结论。
+⇒ ⇒ **那是我探法错了**（localapi 需要带 `Host: local-tailscaled.sock` 头），
+**tailscale 一直好好的**；坏的是**我们自己的解析器**。
+
+#### ② 为什么它是「全舰队失守」，不是「一个 peer 不可用」
+
+`[已验证]`（源码 `src/omlxc/adapters/tailscale.py`）：
+
+- `_parse_document()` **逐条**解析 `Peer` ⇒ **任何一条** peer 字段不合规
+  ⇒ `raise TailscaleFailure(INVALID_SNAPSHOT)` ⇒ **整份快照作废**，不是「跳过那一条」。
+- `snapshot()` 拿到快照后 ⇒ **没有任何一个节点**能拿到授权
+  ⇒ 远端后端全部 fail-closed ⇒ **跨机 11 条落点全 stale**。
+- ⇒ ⇒ **「一条 peer 加入」＝「全舰队授权失守」** —— 这是**单点否决**形态，不是**部分降级**形态。
+
+**实测代价**：`com.omlxc.daemon.err.log` 里 **`Tailscale status has an invalid shape`**
+累计 **25644 次**，首次 **2026-10-04 15:37** ⇒ **跨机算力事实上断了 20 天**。
+
+#### ③ 修法：**容忍空 OS，但类型检查留着**
+
+**已合入 omlcx `origin/main`（PR 102 → `34a375a`，CI `macos-latest` + `ubuntu-latest` 四项全绿）**：
+
+```diff
+     ):
+-        or not isinstance(os_name, str)
+-        or not os_name
++        or not isinstance(os_name, str)
+     ):
+```
+
+⇒ **删掉的是 `or not os_name`（非空要求）**，**保留 `or not isinstance(os_name, str)`（类型要求）**。
+
+⚠⚠⚠ **零授权语义变化的论证（不是「我觉得没关系」）**：
+
+- `_full_match` 只比 `peer_id` / `public_key` / `dns_name` / `tailscale_ips`；
+  `_partial_match` 只比 `peer_id` / `public_key` / `dns_name` / `allowed_ips` 的交集
+  ⇒ ⇒ **两者都不看 `OS`** ⇒ ⇒ **OS 只是一个「快照里的信息字段」**，
+  **它从来不参与「这条 peer 是不是那台机器」的判定** ⇒ ⇒ **容忍空串是零授权语义变化**。
+- ⇒ 但**类型检查必须留着**：`bool` 是 `int` 的子类 ⇒ `OS: False` 会被 `isinstance(x, str)` 判假
+  ⇒ ⇒ **`OS: False` 仍然判红**（已写成合同测试 `test_unknown_os_must_still_be_a_string`）。
+- ⇒ **身份字段一个都不许放松**：`ID` / `PublicKey` / `HostName` / `DNSName` / `TailscaleIPs`
+  ＋ **「字典键 == 该 peer 的 `PublicKey`」那道绑定** ⇒ **全部保持原样**。
+
+#### ④ 护栏（按既有纪律）
+
+- **合同测试 +5**（`tests/unit/test_tailscale_adapter.py` **25 → 30** 项；tailscale 全族 **46 → 51**）：
+  ① 一条空 OS peer 不得让整份快照失效 · ② 空 OS 的**白名单内** peer 仍要拿到授权 ·
+  ③ 空 OS 仍必须是字符串 · ④ 身份字段严格 / 空 OS 宽松（参数化）· ⑤ **字典键 == PublicKey** 仍要钉住。
+- **变异 6/6 全被抓住，6 种不同的红法**（`measured_from 2026-10-24 10:05 · mini · 本机复算`）：
+  M1 回退本波修复（空 OS 又判 invalid）· M2 去掉 OS 类型检查 · M3 顺手放宽 HostName ·
+  M4 顺手放宽 TailscaleIPs · M5 顺手放宽 peer_id · M6 去掉「字典键 == PublicKey」那道绑定
+  ⇒ **每个变异由不同的测试抓住** ⇒ **无等价变异**。
+  ⚠ **M6 是换过的**：第一版「放宽 PublicKey 正则」**打不中** ⇒
+  因为**「字典键 == PublicKey」那道绑定先挡住了** ⇒ ⇒ **等价变异不算数**（推广规则第四十七版的同族坑）
+  ⇒ 改成**去掉那道绑定**并补一条独立判据 ⇒ 立刻被抓住。
+- **omlcx 全量 `1288 passed / 1 skipped`**（53.55 秒；skip = LoRA replay buffer，需 `OMLX_TEST_REPLAY_BUFFER`）
+  · **ruff check/format 全过** · **CI 双平台绿**。
+
+⚠⚠⚠ **跑全量的位置有讲究**：omlcx 主工作区 `~/Workspace/projects/omlxc`
+**压着另一条并发会话的 dirty**（`src/omlxc/adapters/omlx_app.py` 引入了一个不存在的
+`KeychainClient`）⇒ **在它那儿跑出来是 35 个收集错误**（不是 35 个失败）
+⇒ ⇒ **必须在自己的 worktree 里、且显式 `PYTHONPATH=<worktree>/src`** 跑
+（venv 是 editable 指向主工作区的 `src/`）⇒ **本波所有读数都取自 worktree**。
+
+#### ⑤ 真机验收：跨机 11 条落点从 stale 回到 fresh
+
+`[已验证]`（measured_from **2026-10-24 10:03:52 · MBP** · `GET /api/v1/models` → `data.items[].placement_states`）：
+
+| | 修前（§5.70 ⑦，08:40） | **修后（10:03）** |
+|---|---|---|
+| 落点总数 | 33 | 33 |
+| **fresh** | **22** | **33 / 33** |
+| **available** | **19** | **28 / 33** |
+| **authorized** | — | **33 / 33** |
+| **stale** | 11 | **0** |
+
+⇒ ⇒ **跨机 11 条全部回到 fresh**（macmini 8 + y7000p 3）⇒ **「算力/集群」这个角度第一次兑现了跨机**。
+
+**逐节点**：`mbp-m5-max-128g` 22 条 / available 19 · `macmini-m4pro-24g` 8 条 / available 6 ·
+`y7000p-rtx4070-8g` 3 条 / available 3。
+
+⚠ **剩下 5 条 unavailable，**逐条查实**全部是「模型真不在盘上」**（不是新的 stale）：
+`glm-4.6v-flash`（lm_studio · **§5.68 已钉死不在盘上**）· `glm-4.7-flash-q4_k_m`（ollama）·
+`qllama-bge-reranker-v2-m3-q4_k_m`（ollama）· `qwen-3.5-9b-flash` / `qwen-3.5-9b-pro`（macmini ollama）
+⇒ ⇒ **舰队第一次「available 是在说实话」**。
+
+**错误日志归零**：`err.log` 里最后一条带时间戳的授权失败是 **2026-10-24 09:15:20**
+（**旧进程**）⇒ 守护进程 **09:15:34 重启**（PID 62454）⇒ ⇒ **重启之后 `invalid shape` 出现 0 次**。
+
+**已装包与上游逐字节相同**（`measured_from 2026-10-24 10:02`）：
+`adapters/tailscale.py` sha256 **`ad655ad0b909865218cccb250fd243a47f8ba9aa9191ec2a77c22bb8d`**
+＝ 上游 `origin/main` 同文件同 sha ⇒ ⇒ **装的就是修好的那份**。
+
+#### ⑥ ⚠⚠⚠ 顺带挖出 #45 的**完整根因**：三层，**不是「配置抄错了」那么简单**
+
+`[已验证]`（读源码 + 双机实测，measured_from **2026-10-24 10:00–10:07**）：
+
+**层 1 · loopback **短路绕过全部身份校验****
+
+```python
+# src/omlxc/daemon/composition.py:425-427
+async def _authorize(self, backend, authorization):
+    if is_loopback_url(backend.base_url):
+        return True, True          # ← 直接返回「已授权」，不做任何身份核对
+```
+
+⇒ `is_loopback_url()`（`:1748`）= **主机名必须能解析成 IP 且 `is_loopback`**
+⇒ ⇒ **触发短路的只有字面量 `127.0.0.1`**（`localhost` **不**触发 ⇒ 不是 `False`）。
+⇒ ⇒ **「这台机器上的后端」＝「配置里写着 `127.0.0.1`」** —— **一个字面量，没有别的证据**。
+
+**层 2 · `Self` 条目被解析、被唯一性校验，却**从不参与匹配****
+
+```python
+# src/omlxc/adapters/tailscale.py:266-278
+self_peer, peers = _parse_document(document)
+_validate_global_identity_uniqueness((self_peer, *peers))   # ← self_peer 只进了唯一性校验
+...
+for index, peer in enumerate(peers):                          # ← 匹配只遍历 peers
+    for policy in self._policies:
+        if _full_match(peer, policy): ...
+```
+
+⇒ ⇒ **一台机器永远无法通过 tailscale 授权「自己」**（自己的条目在 `Self` 里，不在 `Peer` 里）
+⇒ ⇒ 所以本机**只能靠 loopback 短路** ⇒ ⇒ **短路成了唯一的本机授权路径**
+⇒ ⇒ **本机的身份因此从来没有被证明过**。
+
+**层 3 · `nodes[].id` 对本机是**装饰性**的**
+
+- MBP 配置里本机节点 `mbp-m5-max-128g` 的 `addresses = ['127.0.0.1']`，**根本没有 `tailscale` 块**；
+  mini 配置里本机节点 `macmini-m4pro-24g` 的 `tailscale` 块写的**恰恰是 mini 自己的**
+  `peer_id / public_key / 100.64.110.118` ⇒ ⇒ **本机节点要么没身份，要么身份是自己**。
+- ⇒ ⇒ **唯一把「落点」和「机器」绑在一起的，是 `nodes[].memory_gb` 这个声明值**
+  （`composition.py:542`：内存守卫拿 `self._nodes[node_id].memory_gb` 当预算）
+  ⇒ ⇒ **声明错了机器，守卫就跟着错**。
+
+⇒ ⇒ ⇒ **三层合起来 = 一句话**：
+**「本机」不是一个地址，是一个必须被证明的身份 —— 而这套系统从来没有证明过它。**
+
+#### ⑦ ⇒ 第四类盲区 `WRONG_TARGET`：**连上了，但不是那个东西**
+
+`[已验证]`（measured_from **2026-10-24 10:07:00 · mini** · mini 自己的 `omlxcd` 节点视图）：
+
+| 节点 | 真实身份 | mini 报 `fresh` | mini 报 `authorized` | mini 报 `available` | mini 报 `health` |
+|---|---|---|---|---|---|
+| `macmini-m4pro-24g` | **mini 自己** | **false** | **false** | **false** | **degraded / stale** |
+| `mbp-m5-max-128g` | **另一台机器** | **true** | **true** | **true** | healthy |
+| `y7000p-rtx4070-8g` | y7000p | false | false | false | degraded / stale |
+
+⇒ ⇒⇒ **真值完全颠倒**：**自己的机器全红，别人的机器全绿。**
+
+⚠⚠⚠ **为什么会颠倒**（不是玄学，是层 1 + 层 2 的合力）：
+mini 跑的是**旧包**（`adapters/tailscale.py:524` 还有 `or not os_name` ⇒
+`muse` 的空 OS 让**整份快照**失效 ⇒ **mini 一个节点都授权不了**）
+⇒ **唯一还被授权的，恰恰是那三个走 loopback 短路的后端** ⇒ ⇒
+**错的永远是绿的，对的永远是红的**。
+
+⇒ **7 条绿着的落点**（mini 的 `mbp-m5-max-128g-lm_studio` 后端，**8 条里 7 条 available**）：
+
+| 落点（mini 上） | `backend_model_id` | 声明 `memory_gb` |
+|---|---|---|
+| `minicpm-v-4.6--mbp-m5-max-128g-lm_studio` | `minicpm-v-4.6` | 2.0 |
+| `google/gemma-4-26b-a4b-qat--mbp-m5-max-128g-lm_studio` | `google/gemma-4-26b-a4b-qat` | 14.6 |
+| `gemma-4-e2b-it-mlx-8bit--mbp-m5-max-128g-lm_studio` | `google/gemma-4-e2b` | 5.5 |
+| `ornith-1.5-35b-a3b-splash--mbp-m5-max-128g-lm_studio` | `ornith-1.5-35b-a3b-splash` | 19.5 |
+| `qwen3.8-27b-splash--mbp-m5-max-128g-lm_studio` | `qwen3.8-27b-splash` | 16.2 |
+| `qwopus3.8-27b-flash-1m--mbp-m5-max-128g-lm_studio` | `qwopus3.8-27b-flash-1m` | 17.2 |
+| `swift-1.5-qwen3.8-27b-splash--mbp-m5-max-128g-lm_studio` | `swift-1.5-qwen3.8-27b-splash` | 16.2 |
+
+⇒ **它们在 mini 上标着「MBP · 128 GB」，实际由 mini 自己的 LM Studio（:1234）服务。**
+
+⚠⚠⚠ **而且这不是「同一份模型的共享挂载」**（我本来也以为可能是共享，避免误判）：
+
+- mini 的 `~/omlx` 是**本机磁盘**（`/dev/disk3s5`）⇒ **不是网络挂载**；
+- mini 的 LM Studio **98 个模型**，MBP 的 **96 个** ⇒ **两边各自独立下载过一遍**；
+- 两边的 **ollama 清单几乎不相交**：mini = `qwen3-embedding:8b-q8` / `gpt-oss:20b` / `gemma4:31b-mlx` / `bge-m3:latest`；
+  MBP = `embeddinggemma-2:latest` / `muse-glimmer:30b-mxfp8` / `gemma4:31b-mlx` ⇒ **只有 `gemma4:31b-mlx` 是同一个**。
+
+⇒ ⇒ **同名 ≠ 同物 ≠ 同机器。**
+
+#### ⑧ ⚠⚠⚠ 顺带查实：**内存守卫在用错机器的预算**
+
+`[已验证]`（measured_from **2026-10-24 10:07 · mini**）：
+
+- mini 的节点声明：`mbp-m5-max-128g` → **128 GB** · `macmini-m4pro-24g` → **24 GB**；
+- mini 那 **7 条 available 的落点，声明 `memory_gb` 合计 = 91.2 GB**
+  （2.0 + 5.5 + 14.6 + 16.2 + 16.2 + 17.2 + 19.5）；
+- ⇒ ⇒ **mini 这台 24 GB 的机器，正在用「MBP 的 128 GB 预算」通过内存守卫**。
+- ⇒ 且这 7 条**各自单条都 ≤ 24 GB**，但**任意两条大的加起来就超**（19.5 + 16.2 = **35.7 GB**）
+  ⇒ ⇒ **mini 同时只能扛住其中一条**，而 **7 条同时报 available**。
+- ⇒ ⇒ **「available」的真实含义是「文件在盘上」，不是「现在服务得了」** ——
+  而 **`memory_gb` 守卫（`composition.py:542`）拿的是声明值** ⇒ ⇒ **守卫自己也会被骗**。
+
+⚠ **这是本波第四个新发现**：前三个是**单点否决**（空 OS 快照）、**缓存过期**（45 秒窗）、
+**真值颠倒**（授权短路）；这一个最安静 —— **它没有报错、没有变红，它只是把 24 GB 当成 128 GB 用。**
+
+#### ⑨ ⇒ ⇒⇒ **五条新推广规则**
+
+⇒ **推广规则第一百五十五版**：
+**`127.0.0.1` 是机器相对的** ——
+同一份 `config.toml` 拷到第二台机器，loopback 后端就变成**指错机器的落点**
+⇒ ⇒ **一份配置要跨机用，loopback 部分必须按机器改写**（否则就是在撒谎）。
+
+⇒ **推广规则第一百五十六版**：
+**「连上了」不等于「连对了」** ⇒ **第四类盲区 `WRONG_TARGET`**
+（比「读不到」/「不可判」更危险，因为**它是绿的**）
+⇒ ⇒ **探针必须从「可达」升级到「可达**且是那个东西**」**。
+
+⇒ **推广规则第一百五十七版**：
+**「本机」不是一个地址，是一个必须被证明的身份** ——
+`is_loopback_url()` 一命中就**直接返回「已授权」**（`composition.py:426`）⇒
+**身份校验被一个地址字面量整体绕过** ⇒ ⇒ **凡是有「谁在服务」这个问题的系统，
+都必须有一个能独立证明「这是本机」的通道，不能靠地址自证。**
+
+⇒ **推广规则第一百五十八版**：
+**授权必须能覆盖「自己」** ——
+`Self` 条目被解析、被唯一性校验，**却从不参与匹配**（`tailscale.py:266-278`）
+⇒ ⇒ **一台机器永远无法授权自己** ⇒ ⇒ **于是它只能靠短路** ⇒ ⇒ **于是身份永远没被证明**
+⇒ ⇒ **凡是把「本机」和「别人」分开处理的机制，都要问一句：「本机走的是哪条路？那条路有没有身份校验？」**
+
+⇒ **推广规则第一百五十九版**：
+**守卫的输入必须来自实物，不是声明** ——
+内存守卫读 `nodes[].memory_gb`（**声明值**）⇒ **声明错机器时守卫跟着错**
+⇒ ⇒ **91.2 GB 的需求在 24 GB 的机器上通过了守卫** ⇒
+⇒ ⇒ **守卫不能和被守卫的对象共用同一个（可能错的）声明来源。**
+
+#### ⑩ 本波**没有**做的（留给你的三件事）
+
+- **#44 的主因已治本并上真机**（跨机 11 条 stale → fresh · 33/33 fresh · 28/33 available · 错误日志归零）
+  ⇒ ⇒ **但跨机 LM Studio 仍然「加载不了」**：macmini / y7000p 两个节点实测
+  **`control_endpoint = null`** ⇒ **没有控制通道 ⇒ omlxc 无法在远端下 `lms load`**
+  ⇒ ⇒ **「available」但「加载不了」**（§5.68 规则 140 的老形态，现在只剩跨机这一处）
+  ⇒ **要么给跨机 LM Studio 配控制通道（＝ 新开访问控制面 ⇒ 红线），
+  要么把跨机可用面收缩到「跨机 Ollama」**。
+- **#45 的处置仍然是三选一**（拆两份配置 / mini 不跑 omlxcd / 配置加机器维度）
+  ⇒ 但**现在多了一层依据**：**mini 的守护进程当前对舰队是「净负贡献」** ——
+  **它贡献的 7 条 available 全是 `WRONG_TARGET`，它自己那 8 条 macmini 落点全红。**
+- **新登记两条**：
+  **#46**（`Self` 不参与匹配 ⇒ 一台机器永远无法授权自己 ⇒ **本机身份从来没被证明过** ⇒ 需上游 PR）
+  · **#47**（内存守卫读声明值 ⇒ **24 GB 的机器用了 128 GB 的预算** ⇒ 91.2 GB 需求通过守卫 ⇒ 需守卫改读实物）。
+
 ## 6. 只开 5 个 bet（蓝图的防复发条款）
 
 
@@ -8285,7 +8550,44 @@ REST 原生面 `max_context_length`（snake_case）vs CLI `maxContextLength`（c
 > ⇒ ⚠ **我自己也踩了一次「读错键名」**（REST 面是 `max_context_length`，不是 `maxContextLength`）
 > ⇒ ⇒ **新推广规则 151–154**（**承诺与实到必须同一个函数** · **分支我来定、数你来定** ·
 > **两个面的键名可能不一样** · **「偶发」错误先去找它的缓存**）。
-> 逐条细节见 `tasks/USER-ACTIONS.md`（**#14 / #17 / #18 / #19 / #20 / #21 / #22 / #23 / #24 / #25 / #26 / #27 / #28 / #29 / #30 / #31 / #32 / #33 / #34 / #35 / #36 / #37 / #38 / #39 / #40 / #41 / #42 / #43 / #44 / #45 / 9b**）。
+> ⚠⚠⚠⚠⚠ **§5.71 —— 一条 peer 的空 OS 让**整份快照**失效，跨机算力断了 20 天；顺带挖出「本机身份从没被证明过」**：
+> **#44 的病根不是 tailscale 侧坏了，是我们的解析器过严** —— tailscale 对**认不出操作系统**的 peer 报
+> **`OS: ""`**（实测那条叫 `muse`，其余 4 条都有 `macOS`/`windows`；`muse` 创建于 2026-09-28，
+> 而第一条授权失败日志是 **2026-10-04 15:37**）⇒ 适配器把「OS 非空」当成**快照有效性的前提**
+> ⇒ ⇒ **一条 peer 加入，整份快照 invalid，全舰队授权失守**（实测 **25644 次**报错）；
+> ⇒ ⚠ **§5.70 ⑦ 我自己判错过一次**（手工探 socket 拿到 `invalid localapi request`
+> ⇒ 误判「tailscale 坏了」⇒ **其实是我探法错了**）；
+> ⇒ ✅ **已治本并上真机**（omlcx **PR 102 → `34a375a`**，CI 双平台绿）：
+> 删掉 `or not os_name`、**保留 `or not isinstance(os_name, str)`**
+> ⇒ ⇒ **零授权语义变化**（`_full_match`/`_partial_match` **都不看 OS**）⇒ **身份字段一个都没放松**
+> ⇒ ⇒ 护栏：合同测试 **25 → 30 项**（tailscale 全族 46 → 51）· **变异 6/6 全被抓住、6 种不同的红法**
+> （⚠ **M6 换过一次**：「放宽 PublicKey 正则」打不中 ⇒ 那是**等价变异** ⇒ 改成去掉「字典键 == PublicKey」那道绑定）
+> ⇒ omlcx 全量 **1288 passed / 1 skipped**；
+> ⇒ ⇒ **真机验收**：**fresh 22 → 33/33** · **available 19 → 28/33** · **stale 11 → 0** · **授权 33/33**
+> ⇒ **跨机 11 条落点全部回到 fresh**（macmini 8 + y7000p 3）⇒ **「算力/集群」这个角度第一次兑现了跨机**；
+> ⇒ ⇒ **剩下 5 条 unavailable 逐条查实全是「模型真不在盘上」** ⇒ **舰队第一次「available 是在说实话」**；
+> ⇒ ⇒ **错误日志归零**（最后一条带时间戳的失败是 **09:15:20**，守护进程 **09:15:34** 重启 ⇒ **此后 0 次**）
+> ⇒ **已装包与上游逐字节相同**（sha `ad655ad0b909865218cccb250fd243a47f8ba9aa9191ec2a77c22bb8d`）；
+> ⇒ ⚠⚠⚠⚠ **顺带挖出 #45 的完整根因，是三层，**不是「配置抄错了」那么简单****：
+> ① **loopback 短路绕过全部身份校验**（`composition.py:426`：`if is_loopback_url(...): return True, True`
+> ⇒ **触发短路只有字面量 `127.0.0.1`**）· ② **`Self` 条目被解析、被唯一性校验，却从不参与匹配**
+> （`tailscale.py:266-278`）⇒ ⇒ **一台机器永远无法授权自己** ⇒ ⇒ **本机只能靠短路** ·
+> ③ **`nodes[].id` 对本机是装饰性的** ⇒ ⇒ **三层合起来：「本机」不是一个地址，
+> 是一个必须被证明的身份 —— 而这套系统从来没证明过它**；
+> ⇒ ⚠⚠⚠⚠ **第四类盲区 `WRONG_TARGET` 的实测**：mini 的节点视图**真值完全颠倒** ——
+> **自己的机器 `macmini-m4pro-24g` 全红（fresh/authorized/available 全 false）**，
+> **别人的机器 `mbp-m5-max-128g` 全绿** ⇒ ⇒ **7 条落点绿着标「MBP · 128 GB」，
+> 实际由 mini 自己的 LM Studio 服务** ⇒ ⚠ **而且不是共享挂载**（mini 的 `~/omlx` 是本机磁盘；
+> 两边 LM Studio 98 vs 96 个模型；两边 ollama 清单**几乎不相交**，只有 `gemma4:31b-mlx` 同一个）
+> ⇒ ⇒ **同名 ≠ 同物 ≠ 同机器**；
+> ⇒ ⚠⚠⚠⚠ **顺带查实「内存守卫在用错机器的预算」**：mini 那 7 条 available 的落点
+> **声明 `memory_gb` 合计 91.2 GB**，而 mini 真实 RAM = **24 GB** ⇒ **用「MBP 的 128 GB 预算」通过了守卫**
+> ⇒ 且任意两条大的加起来就超（19.5 + 16.2 = 35.7 GB）⇒ ⇒ **「available」的真实含义是「文件在盘上」，
+> 不是「现在服务得了」** ⇒ ⇒ **守卫自己也会被骗**；
+> ⇒ ⇒ **新推广规则 155–159**（**`127.0.0.1` 是机器相对的** · **「连上了」≠「连对了」** ·
+> **「本机」不是一个地址，是一个必须被证明的身份** · **授权必须能覆盖「自己」** ·
+> **守卫的输入必须来自实物，不是声明**）。
+> 逐条细节见 `tasks/USER-ACTIONS.md`（**#14 / #17 / #18 / #19 / #20 / #21 / #22 / #23 / #24 / #25 / #26 / #27 / #28 / #29 / #30 / #31 / #32 / #33 / #34 / #35 / #36 / #37 / #38 / #39 / #40 / #41 / #42 / #43 / #44 / #45 / #46 / #47 / 9b**）。
 >
 > ⚠ **这一页现在有机器检查**（`plan_coverage_probe` 的「§9 行动页一致性」段，§5.32）：
 > 凡是**方案产生且未完成**的待办，都必须能从本页到达；
@@ -8339,6 +8641,19 @@ REST 原生面 `max_context_length`（snake_case）vs CLI `maxContextLength`（c
      **33 条落点里只有 19 条现在真能服务**（**4 条模型压根没有**：Ollama 后端的
      `qwen3.5:9b-32k` / `glm-4.7-flash:q4_k_m` / `qllama/bge-reranker-v2-m3:q4_k_m`）。
      **它属于「③ 修读数链」的同一类**：路由表声明得比实物多。
+   - ⚠⚠⚠ **§5.71 新增一条舰队侧的硬缺陷**（**#44 已治本**，**#45 / #46 / #47 仍要你点头**）——
+     **「算力/集群」这个角度第一次兑现了跨机**（跨机 11 条 stale → fresh，**33/33 fresh · 28/33 available**），
+     ⇒ ⇒ **但舰队现在会说两种互相矛盾的谎**：
+     ① **mini 的守护进程对舰队是「净负贡献」** —— 它贡献的 7 条 available **全是 `WRONG_TARGET`**
+     （标着「MBP · 128 GB」，实际由 mini 自己的 LM Studio 服务），而**它自己那 8 条 macmini 落点全红**
+     ⇒ **要你定**：拆两份配置 / mini 不跑 omlxcd / 配置加机器维度（**#45**）；
+     ② **跨机 LM Studio 仍然「加载不了」**（macmini / y7000p 实测 **`control_endpoint = null`**
+     ⇒ 没有控制通道 ⇒ omlxc 无法在远端下 `lms load`）⇒ **要你定**：配 SSH（**新开访问控制面 ⇒ 红线**）
+     还是**只把跨机 Ollama 当可用面**（**#44** 的剩余）；
+     ③ **本机身份从来没被证明过**（`Self` 不参与匹配 ⇒ **一台机器永远无法授权自己**
+     ⇒ 本机只能靠 loopback 短路 ⇒ 身份永远没被验证）⇒ **#46**（需上游 PR）；
+     ④ **内存守卫读的是声明值** ⇒ **mini 用「MBP 的 128 GB 预算」让 91.2 GB 的需求通过了守卫**
+     ⇒ **#47**（守卫改读实物）。
 2. **W0-7 的真实状态：已查实（§5.41）—— 不是「不可判」，是「记的是另一台机器」** ——
    另一条会话的 `.omo/STATE.md` 记着「**已获当次授权并执行**」（swap 4.6→1.0 GB、`lms ps` 返回 `[]`、PID 12527→96432）。**§5.35 判「不可判」是因为只对了两台机器；本波把第三台（Studio）算进去之后，逐条对上了**：
    `omlx-server` PID **96432**（Studio 实测就是 96432，06:21:12 起）· swap **918.75 MB ≈ 1.0 GB**（Studio 实测）· LM Studio **PID 1166**（Studio 实测就是 1166）· 空闲约 54 GB（64 GB 机型）⇒ **记的是 Studio（`100.74.244.58`），只是写成了「mini」**。
@@ -8677,6 +8992,64 @@ ruff check/format 全过；
 ⇒ ⚠ **本波 harness 自己写错判红逻辑一次**：第一轮 6 个变异**其实全红了**，
 但我的判据把断言消息里的 `result.error` 字样当成了「收集错误」
 ⇒ ⇒ **判「红」必须区分「断言失败」与「收集错误」**（§5.68 咬过一次的坑，第二次）。
+
+**§5.71 的新增读数**（2026-10-24，**本波让跨机算力第一次兑现，并把「本机身份」从假设变成问题** · `measured_from 2026-10-24 09:05–10:07` · **MBP ＋ mini**）：
+**动的是 omlcx 源码 ＋ 已装包**（独立 worktree `/Users/xiamingxing/Project/omlcx-tailscale-20261024` ·
+分支 `fix/tailscale-unknown-os-20261024` · **PR 102 → `34a375a`（已 squash 合入 `origin/main`）** ·
+CI `macos-latest` + `ubuntu-latest` / Python 3.13 **四项全绿** ·
+MBP 已装包 `adapters/tailscale.py` 与上游 **逐字节相同**（sha256 `ad655ad0b909865218cccb250fd243a47f8ba9aa9191ec2a77c22bb8d`）·
+**没碰** 他人 dirty 与另一条并发会话的 worktree）；
+⇒ **病根不是 tailscale 侧坏了**：tailscale 对**认不出操作系统**的 peer 报 **`OS: ""`**
+（实测那条叫 **`muse`**，其余 4 条都有 `macOS`/`windows`；`muse` 创建于 **2026-09-28**，
+而第一条授权失败日志是 **2026-10-04 15:37** ⇒ **相差 7 天，时间对得上**）
+⇒ 适配器把「OS 非空」当成**快照有效性的前提** ⇒ ⇒ **一条 peer 加入，整份快照 invalid**
+⇒ **单点否决形态，不是部分降级** ⇒ 累计 **`invalid shape` 25644 次**、跨机断 **20 天**；
+⇒ ⚠⚠⚠ **§5.70 ⑦ 我自己判错过一次**：手工探 socket 拿到 `invalid localapi request`
+⇒ 误判「tailscale 坏了」⇒ **其实是我探法错了**（localapi 需要 `Host: local-tailscaled.sock` 头）；
+⇒ ✅ **治本一处**：删掉 `or not os_name`、**保留 `or not isinstance(os_name, str)`**
+⇒ ⇒ **零授权语义变化**（`_full_match` / `_partial_match` **都不看 OS**）⇒ **身份字段一个都没放松**
+⇒ **类型检查留着**（`OS: False` 仍判红）；
+⇒ **护栏**：合同测试 **25 → 30 项**（tailscale 全族 **46 → 51**）· **变异 6/6 全被抓住、6 种不同的红法**
+（⚠ **M6 换过一次**：「放宽 PublicKey 正则」被「字典键 == PublicKey」绑定先挡住 ⇒ **等价变异不算数**
+⇒ 改成**去掉那道绑定**并补独立判据）· omlcx 全量 **1288 passed / 1 skipped**（53.55 秒）· ruff 全过；
+⇒ ⚠ **跑全量的位置有讲究**：omlcx 主工作区压着**另一条并发会话的 dirty**
+（`adapters/omlx_app.py` 引入不存在的 `KeychainClient`）⇒ **在它那儿跑是 35 个收集错误**
+⇒ ⇒ **必须在自己的 worktree ＋ 显式 `PYTHONPATH=<worktree>/src`** 跑；
+⇒ **真机验收**（MBP `GET /api/v1/models` → `data.items[].placement_states`）：
+**fresh 22 → 33/33** · **available 19 → 28/33** · **authorized 33/33** · **stale 11 → 0**
+⇒ **跨机 11 条全部回到 fresh**（macmini 8 + y7000p 3）⇒ **「算力/集群」角度第一次兑现了跨机**；
+⇒ **逐节点**：mbp 22 条 / available 19 · macmini 8 / 6 · y7000p 3 / 3
+⇒ **剩下 5 条 unavailable 逐条查实全是「模型真不在盘上」**（`glm-4.6v-flash` · `glm-4.7-flash-q4_k_m` ·
+`qllama-bge-reranker-v2-m3-q4_k_m` · macmini 的 `qwen-3.5-9b-flash` / `qwen-3.5-9b-pro`）
+⇒ ⇒ **舰队第一次「available 是在说实话」**；
+⇒ **错误日志归零**：`err.log` 最后一条带时间戳的授权失败是 **2026-10-24 09:15:20**（旧进程）
+⇒ 守护进程 **09:15:34** 重启（PID 62454）⇒ ⇒ **此后 `invalid shape` 出现 0 次**；
+⇒ ⚠⚠⚠⚠ **#45 的完整根因是三层**（`measured_from 2026-10-24 10:00–10:07`）：
+① **loopback 短路绕过全部身份校验**（`composition.py:425-427`
+`if is_loopback_url(backend.base_url): return True, True`；`is_loopback_url` = `:1748`
+⇒ **触发短路只有字面量 `127.0.0.1`**，`localhost` **不**触发）·
+② **`Self` 条目被解析、被唯一性校验，却从不参与匹配**（`tailscale.py:266-278`
+⇒ 匹配只遍历 `peers`）⇒ ⇒ **一台机器永远无法授权自己** ⇒ ⇒ **本机只能靠短路** ·
+③ **`nodes[].id` 对本机是装饰性的**（MBP 的本机节点**根本没有 `tailscale` 块**；
+mini 的本机节点写的**恰恰是 mini 自己的** `peer_id` / `public_key` / `100.64.110.118`）
+⇒ ⇒ ⇒ **「本机」不是一个地址，是一个必须被证明的身份 —— 而这套系统从来没证明过它**；
+⇒ ⚠⚠⚠⚠ **第四类盲区 `WRONG_TARGET` 的实测**（mini 自己的节点视图，**真值完全颠倒**）：
+**自己的机器 `macmini-m4pro-24g` → fresh/authorized/available 全 false（health degraded / stale）**；
+**别人的机器 `mbp-m5-max-128g` → 全 true（healthy）**；`y7000p` → 全 false
+⇒ ⇒ **7 条落点绿着标「MBP · 128 GB」，实际由 mini 自己的 LM Studio（:1234）服务**；
+⇒ ⚠ **不是共享挂载**（差点误判）：mini 的 `~/omlx` 是**本机磁盘**（`/dev/disk3s5`）·
+两边 LM Studio **98 vs 96** 个模型（**各自独立下载过**）·
+两边 ollama 清单**几乎不相交**（mini `qwen3-embedding:8b-q8`/`gpt-oss:20b`/`gemma4:31b-mlx`/`bge-m3:latest`
+vs MBP `embeddinggemma-2:latest`/`muse-glimmer:30b-mxfp8`/`gemma4:31b-mlx` ⇒ **只有 `gemma4:31b-mlx` 同一个**）
+⇒ ⇒ **同名 ≠ 同物 ≠ 同机器**；
+⇒ ⚠⚠⚠⚠ **内存守卫在用错机器的预算**：mini 那 **7 条 available 的落点声明 `memory_gb` 合计 91.2 GB**
+（2.0 + 5.5 + 14.6 + 16.2 + 16.2 + 17.2 + 19.5），而 **mini 真实 RAM = 24 GB**
+⇒ **用「MBP 的 128 GB 预算」通过了守卫**（`composition.py:542` 读 `nodes[].memory_gb` = **声明值**）
+⇒ 且任意两条大的加起来就超（19.5 + 16.2 = **35.7 GB**）⇒ ⇒ **「available」＝「文件在盘上」，
+不是「现在服务得了」**；
+⇒ ⇒ **新推广规则 155–159**（**`127.0.0.1` 是机器相对的** · **「连上了」≠「连对了」** ·
+**「本机」不是一个地址，是一个必须被证明的身份** · **授权必须能覆盖「自己」** ·
+**守卫的输入必须来自实物，不是声明**）。
 
 **本方案本身是提案**：§2 四项是超时自动采纳的工作假设；§3.1 第 6 条不变量**待你点头**；§6 的 5 个 bet **尚未开**；§5 的波次**尚未排期**；W0-7 的状态**不可判**（另一条会话记为已执行，**本机复算显示效果未保持**，见 §5.35）。
 
