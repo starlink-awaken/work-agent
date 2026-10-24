@@ -1670,6 +1670,151 @@ OMLXC_ADAPTER_GLOB = '~/.local/share/uv/tools/omlxc/lib/*/site-packages/omlxc/ad
 #   **绝不打印** `auth.api_key` / `secret_key` 那一块（§5.69 的密钥纪律）。
 OMLX_APP_SETTINGS_REL = '~/.omlx/settings.json'
 
+# ══════════════════════════════════════════════════════════════════════
+# §5.80 第 13 面「部署漂移」—— **已装运行时 vs 上游**
+# ══════════════════════════════════════════════════════════════════════
+# ⚠⚠⚠⚠⚠ **为什么判据是「逐特征」而不是「拿单个文件 diff 定位整版」**（§5.80 ① 的实测教训）：
+#   PR 103/104/105/106/107 **每一版都改过 `composition.py`**
+#   ⇒ ⇒ 拿这一个文件去比，命中哪个 commit 取决于「**最后改它的是谁**」
+#   ⇒ ⇒ **拿只能量一个零件的尺子去量整车** ⇒ ⇒ **本波第一版就是这么做的 ⇒ 两个数全错**。
+#   ⇒ ⇒ ✅ **正确判据 =「逐个 PR 的特征在已装包里在不在」**（下面这张表就是）。
+#
+# ⚠ **每条特征 = 「一个文件 + 一个必须出现的字面量」**：
+#   · `file` 为空 ⇒ **文件必须存在**（PR 106 新增文件的那种）
+#   · `needle` 为空 ⇒ **文件存在即算在位**（不再查内容）
+#   · 两个都空 ⇒ **非法**（一条什么都不查的特征 = 永远「在位」的假绿）
+#
+# ⚠⚠⚠ **特征清单必须跟着上游走** —— **上游合了新 PR，这里就得加一行**
+#   ⇒ ⇒ **否则这一面会给出假绿**（「清单没更新」和「已装包没更新」长得一模一样）。
+#   ⇒ ⇒ **⚠ 这正是本面自己的「部署漂移」** ⇒ ⇒ **所以清单本身也要有「期望值」**。
+DEPLOY_FEATURES = (
+    # (特征名, 相对已装包根的路径, 必须出现的字面量, 说明)
+    ('PR104_failure_attribution',
+     'dataplane/telemetry.py', 'requested_model',
+     '失败请求要能说出「它要的是哪个模型」（§5.76）'),
+    ('PR105_credential_ref',
+     'adapters/omlx_app.py', 'credential_ref',
+     'oMLX App 探测请求要带凭据引用'),
+    ('PR106_local_reranker',
+     'daemon/local_reranker.py', '',
+     '本地 MLX reranker 接进守护进程（新增文件）'),
+    ('PR107_physical_memory_budget',
+     'daemon/composition.py', '_local_physical_memory_gb',
+     'loopback 后端用本机物理内存当预算，不再用声明值（#47 面 1）'),
+    ('PR107_kv_cache_in_budget',
+     'daemon/composition.py', 'estimate_kv_cache_mb',
+     'KV cache 进内存预算（#47 面 3）'),
+)
+
+# ⚠ **已装包根**（相对路径）—— 两台机同构（uv tool 的布局一样）
+INSTALLED_PACKAGE_ROOT = '~/.local/share/uv/tools/omlxc/lib/python3.13/site-packages/omlxc'
+
+
+def summarize_deploy_drift(data, features=DEPLOY_FEATURES):
+    """**已装运行时 vs 期望的特征集** → 判定（§5.80 第 13 面，**纯函数**）。
+
+    ⚠⚠⚠⚠⚠ **这一面存在的理由**（§5.80 实测）：
+      「上游合了 PR」与「本机跑的是那一版」之间，隔着一条**没有任何守卫**的链：
+      `上游合并 → 源码检出 → 装包 → 重启 → 库迁移`
+      ⇒ ⇒ **这五步没有一步会被任何调度核对**
+      ⇒ ⇒ **实测**：两台机的 `omlxc` 都报 `v3.4.0`（**版本号相同 ≠ 代码相同**），
+      而 **mini 已是最新、MBP 缺 3 个 PR** ⇒ ⇒ **「版本号」不是判据，「特征」才是**。
+
+    ⚠⚠⚠ **这一面的两条铁律**（都是本波踩出来的）：
+      ① **不许拿「历史存量」判「能力是否生效」** ——
+         ⚠ **本波第一版把「历史失败行 `requested_model` 全空」读成了「PR 104 没生效」**
+         ⇒ ⇒ **真相：那些失败全在部署之前，部署之后一条失败都没有**
+         ⇒ ⇒ **「修复之后没再发生」会把存量读数伪装成「功能没生效」**
+         ⇒ ⇒ **这一面只看【当前已装文件里的特征】**，不看任何历史数据；
+      ② **一条什么都不查的特征 = 永远「在位」的假绿** ⇒ ⇒ **「文件不存在 + 字面量为空」判非法**。
+
+    ⚠ **读不到 ⇒ 不可判**（不是「没漂移」也不是「漂移了」）。
+
+    :param data: 远端脚本的输出（``{'state': 'READ', 'features': {...}}``）
+    :param features: 期望的特征集（**默认本仓声明的那份** ⇒ CI hermetic）
+    :returns: ``{'state', 'verdict', 'present', 'missing', 'unreadable', 'detail'}``
+    """
+    if not isinstance(data, dict) or data.get('state') != 'READ':
+        # ⚠⚠⚠⚠⚠ **「已装包根不存在」（NO_INSTALL）⇒ 不可判** ——
+        #   ⚠ **CI runner 上压根没装 omlxc** ⇒ ⇒ **那不是「这一版没部署」**
+        #   ⇒ ⇒ **报「全缺」＝ 恒红的假红** ⇒ ⇒ **必须分开**（§5.60）
+        _st = (data or {}).get('state', 'UNKNOWN')
+        _why = ('⚠ **这台机上没有已装的 omlxc 包**（CI runner 常态）'
+                if _st == 'NO_INSTALL'
+                else (data or {}).get('detail', '读不到'))
+        return {'state': _st,
+                'detail': _why + ' ⇒ ⇒ **部署漂移不可判**'
+                if _st == 'NO_INSTALL' else _why,
+                'verdict': 'UNDECIDED', 'present': [], 'missing': [],
+                'unreadable': [], 'expected': []}
+    raw = data.get('features') or {}
+    if not isinstance(raw, dict):
+        raw = {}
+    present, missing, unreadable = [], [], []
+    for item in features:
+        # ⚠⚠⚠ **先判长度再取下标** —— ⚠ 否则一条残缺的清单会让整层 `IndexError` 崩掉
+        #   ⇒ ⇒ **崩掉 ⇒ 这一层的读数全丢** ⇒ ⇒ **比「判成不可判」糟得多**
+        if not isinstance(item, (tuple, list)) or len(item) < 3:
+            # ⚠⚠⚠ **尽量报出【名字】**（而不是整个元组）——
+            #   ⇒ ⇒ **操作员要能一眼看出是哪条清单坏了**（`"('PR_bad',)"` 看不出来）
+            unreadable.append(str(item[0]) if (isinstance(item, (tuple, list))
+                                               and item) else str(item))
+            continue
+        name = item[0]
+        rel = item[1]
+        needle = item[2]
+        # ⚠⚠⚠ **「什么都不查」的特征 = 永远在位 = 假绿** ⇒ 判非法
+        #   （裸文件名 + 空字面量 ⇒ 它查不出任何东西）
+        if not rel or (not needle and rel.split('/')[-1] == rel):
+            unreadable.append(name)
+            continue
+        rec = raw.get(name)
+        if not isinstance(rec, dict):
+            # ⚠ **远端没报这个特征** ⇒ **不可判**（不是「缺」）
+            unreadable.append(name)
+            continue
+        if rec.get('state') == 'MISSING':
+            missing.append(name)
+            continue
+        if rec.get('state') != 'READ':
+            unreadable.append(name)
+            continue
+        if needle and not rec.get('found'):
+            # ⚠ **文件在、字面量不在** ⇒ **这一版没部署**
+            missing.append(name)
+            continue
+        present.append(name)
+    out = dict(data)
+    out['present'] = sorted(present)
+    out['missing'] = sorted(missing)
+    out['unreadable'] = sorted(unreadable)
+    out['expected'] = sorted(
+        (i[0] for i in features
+         if isinstance(i, (tuple, list)) and len(i) >= 1),
+        key=str)
+    if unreadable and not (present or missing):
+        out['verdict'] = 'UNDECIDED'
+        out['detail'] = ('⚠ **一条特征都读不出来** ⇒ ⇒ **部署漂移不可判**'
+                         '（读不到 ≠ 没漂移）')
+        return out
+    if missing:
+        out['verdict'] = 'DEGRADED'
+        out['detail'] = (
+            '⚠⚠⚠ **已装运行时缺 %s 个特征**（%s）⇒ ⇒ **这一版没部署到这台机器**'
+            ' ⇒ ⇒ **「上游合了」≠「本机生效了」**（§5.80）'
+            % (len(missing), '、'.join(sorted(missing))))
+        if unreadable:
+            out['detail'] += '；⚠ **另有 %s 条不可判**（%s）' % (
+                len(unreadable), '、'.join(sorted(unreadable)))
+        return out
+    out['verdict'] = 'OK'
+    out['detail'] = ('✅ **已装运行时的 %s 条特征全部在位** ⇒ ⇒ **这一版已部署**'
+                     % len(present))
+    if unreadable:
+        out['detail'] += '；⚠ **另有 %s 条不可判**（%s）' % (
+            len(unreadable), '、'.join(sorted(unreadable)))
+    return out
+
 
 def summarize_version_compat(data):
     """**后端版本 vs 适配器兼容上界** → 判定（§5.44，**纯函数**）。
@@ -3108,12 +3253,144 @@ def probe_context(config_path=None, ssh_alias=None, timeout=120):
 #   ⇒ ⇒ **判据必须是「能不能列出那个卷」**，不是「能不能 stat 到它」
 #   ⇒ ⇒ **超时报 `UNREADABLE`（卷挂了），不是「不可判」** ——
 #       **「测不出来」与「测不动」是两件事**（§5.60）。
+#
+# ⚠⚠⚠⚠⚠⚠⚠⚠⚠⚠ **部署漂移探针的【唯一实现】**（§5.80 第 13 面）
+#
+#   ⚠ **为什么单独抽成常量**（不是把逻辑留在远端脚本里）：
+#     ① **远端脚本必须自包含**（它要能被 `ssh host python -` 整段送过去）
+#     ② **但判据必须能在本机跑真代码**（§5.79 病 ②：测试自己抄一份 ⇒ 测的不是生产那份）
+#     ⇒ ⇒ **一份字节，两个去处**：拼进远端脚本（`__DEPLOY_BLOCK__`）＋ 被测试直接 `exec`
+#     ⇒ ⇒ ⇒ **不可能再分叉**（分叉 ⇒ 一处改了另一处没改 ⇒ 假绿）
+#
+#   ⚠⚠⚠ **三条铁律**（本波踩出来的）：
+#     ① **三态不许混**（§5.60）：`READ`（读到了）/ `NO_INSTALL`（这台机上压根没装）/
+#        `UNDECIDED`（没给清单或没给根）⇒ **「没有这一版」≠「这台机没这个东西」**
+#     ② **路径里的 Python 版本不许写死** ⇒ **自己在 `lib/` 下找 `python*`**
+#     ③ **「读不到」不许报成「特征不在」** ⇒ **尺子坏了，不是东西坏了**（推广规则 208）
+DEPLOY_PROBE_BLOCK = r'''
+def _probe_deploy_features(DEPLOY_ROOT, DEPLOY_FEATURES):
+    """⚠⚠⚠ **已装运行时的特征在不在**（§5.80 第 13 面）—— **只读**。
+
+    ⚠⚠⚠ **返回三态**（§5.60）：
+      · `READ`       —— 已装包根在，特征逐条读出来了
+      · `NO_INSTALL` —— 这台机上压根没有已装的 omlxc（**CI runner 常态**）
+      · `UNDECIDED`  —— 没给清单 / 没给根 ⇒ **不可判**
+
+    :param DEPLOY_ROOT: 已装包根（**可以带 `~`** ⇒ 这里自己展开）
+    :param DEPLOY_FEATURES: 特征清单（**只解前三个**：名 / 相对路径 / 必须出现的字面量）
+    :returns: ``{'state', 'features', 'root'}``
+    """
+    import glob
+    import os
+    import re
+
+    # ⚠⚠⚠ **路径自己展开** —— `~` **不会**被远端 shell 展开（§5.79 踩过：
+    #   路径填进脚本体时，`~` 必须由**脚本自己** `os.path.expanduser` 展开
+    #   ⇒ ⇒ 否则「读不到」会被误报成「特征不在」⇒ ⇒ **尺子坏了，不是东西坏了**）
+    DEPLOY_ROOT = os.path.expanduser(DEPLOY_ROOT or "")
+    out = {"state": "UNDECIDED", "features": {}}
+    if not DEPLOY_ROOT or not DEPLOY_FEATURES:
+        return out
+
+    def _py_ver_key(path):
+        """⚠⚠⚠ **按版本号排序，不许按字典序** ——
+        ⚠ 字典序里 `python3.9` **大于** `python3.14`（`'9' > '1'`）
+        ⇒ ⇒ 挑错 ⇒ 读到旧的那份 ⇒ ⇒ **假红**。
+        """
+        _m = re.search(r"(\d+)(?:\.(\d+))?", os.path.basename(path))
+        if not _m:
+            return (0, 0, os.path.basename(path))
+        return (int(_m.group(1)), int(_m.group(2) or 0), os.path.basename(path))
+
+    # ⚠⚠⚠⚠⚠⚠ **⚠ 路径里的 python 版本【不许写死】** ——
+    #   ⚠ **宿主若把 `.../uv/tools/omlxc/lib/python3.13/site-packages/omlxc` 写死**
+    #   ⇒ ⇒ **uv 一换 Python 版本（3.13 → 3.14）⇒ 路径就不对了**
+    #   ⇒ ⇒ **探针会报「全缺」⇒ 假红** ⇒ ⇒ **而真机上其实一切正常**
+    #   ⇒ ⇒ **这是「清单会腐」的同族**（§5.80：清单没更新 ＝ 假绿）
+    #   ⇒ ⇒ ✅ **自己探测**：向上找那个**装着 `python*` 的目录** ⇒ **版本变了也不用改探针**
+    #
+    # ⚠⚠⚠⚠⚠⚠⚠⚠⚠ **「向上找」而不是「固定退两层」** ——
+    #   ⚠ 布局是 `<lib>/python3.X/site-packages/omlxc` ⇒ **`lib` 是 `python3.X` 的父目录**
+    #   ⚠ **只退两层会退到 `python3.X` 自己** ⇒ ⇒ **glob 永远找不到**
+    #   ⇒ ⇒ ⇒ **于是「动态探测」实际上一直是死代码**（真机上靠「回落原路径」蒙对）
+    #   ⇒ ⇒ ⇒ **本波踩到**：字符串判据全绿、真机上却从没生效过 ⇒ ⇒ **行为判据才抓得住**
+    _root = DEPLOY_ROOT
+    if _root and "python3." in _root:
+        _lib = os.path.dirname(_root)
+        _cands = []
+        for _hop in range(5):
+            if not _lib:
+                break
+            try:
+                _hits = [c for c in sorted(glob.glob(os.path.join(_lib, "python*")))
+                         if os.path.isdir(c)]
+            except Exception:
+                _hits = []
+            if _hits:
+                _cands = _hits
+                break
+            _lib = os.path.dirname(_lib)
+        if _cands:
+            # ⚠⚠⚠ **挑【最新】的那个，而且只挑【真的装着这个包】的那个** ——
+            #   ⚠ 挑错 ⇒ 读到旧版本的那份 ⇒ ⇒ **假红**
+            #   ⚠ 挑到一个没装这个包的目录 ⇒ 同样落到「读不到」⇒ ⇒ **尺子坏了**
+            _cands.sort(key=_py_ver_key)
+            for _c in reversed(_cands):
+                _try = os.path.join(_c, "site-packages", "omlxc")
+                if os.path.isdir(_try):
+                    _root = _try
+                    break
+    if not _root or not os.path.isdir(_root):
+        # ⚠⚠⚠⚠⚠ **「已装包根不存在」⇒ 整条【不可判】，不是「全缺」** ——
+        #   ⚠ **CI runner 上根本没有 omlxc** ⇒ ⇒ 那不是「这一版没部署」，
+        #   ⇒ ⇒ **那是「这台机上压根没这个东西」** ⇒ ⇒ **报「全缺」＝ 假红**
+        #   ⇒ ⇒ **两种「不在」必须分开**（§5.60 同源：读不到 ≠ 0 ≠ 不在）
+        out["state"] = "NO_INSTALL"
+        out["root"] = _root or DEPLOY_ROOT
+        return out
+    out["state"] = "READ"
+    out["root"] = _root
+    # ⚠⚠⚠ **只解前三个**（名 / 相对路径 / 必须出现的字面量）——
+    #   第四个是**给人看的说明**，**不进脚本**（远端脚本里没必要带）
+    for _feat in DEPLOY_FEATURES:
+        _name, _rel, _needle = _feat[0], _feat[1], _feat[2]
+        _rec = {"state": "UNDECIDED"}
+        _path = os.path.join(_root, _rel)
+        try:
+            if not os.path.exists(_path):
+                _rec["state"] = "MISSING"
+            else:
+                with open(_path, "r", errors="replace") as _fh:
+                    _txt = _fh.read(4 * 1024 * 1024)
+                _rec["state"] = "READ"
+                _rec["found"] = (not _needle) or (_needle in _txt)
+        except FileNotFoundError:
+            _rec["state"] = "MISSING"
+        except Exception as exc:
+            _rec["state"] = "UNDECIDED"
+            _rec["error"] = type(exc).__name__
+        out["features"][_name] = _rec
+    return out
+'''
+
+
+# ⚠⚠⚠⚠⚠⚠ **远端脚本的占位符名单**（§5.80 第 13 面补）
+#   ⚠⚠⚠ **名单与模板必须【同步】** —— 新加一个占位符而忘了加进这份名单
+#   ⇒ ⇒ **漏替换不会被发现** ⇒ ⇒ 远端 `NameError` ⇒ ⇒ **整层静默死掉**
+#   ⇒ ⇒ ⚠ **这正是「清单会腐」的同族**（§5.80：清单没更新 ＝ 假绿）
+#   ⇒ ⇒ ✅ **有合同测试把「模板里实际出现的占位符」与「这份名单」对账**
+#   ⇒ ⇒ ⇒ **名单腐了会被当场抓住**（而不是等到某台机静默少一层读数）
+SCRIPT_PLACEHOLDERS = (
+    '__ROOTS__', '__FARM__', '__VOLINFO__', '__FSCK_LOG__',
+    '__DEPLOY_ROOT__', '__DEPLOY_FEATURES__', '__DEPLOY_BLOCK__',
+)
 STORAGE_SCRIPT = r'''
 """§5.78 第 11 层：权重存储依赖层 —— **只读**。
 
 只读边界：App 的 `settings.json`（**只取白名单字段**）· 目录列举（**带硬超时**）·
 符号链接（**只 readlink**，不碰目标文件系统）· **不写任何文件**。
 """
+import glob
 import json
 import os
 import subprocess
@@ -3157,6 +3434,17 @@ VOLINFO = __VOLINFO__
 #   （实测：同一个 `rdisk7s1` 在 10-04 是卷 `Model`、10-06 是卷 `Lex`）
 #   ⇒ ⇒ **按编号归属 = 按「当时的编号」归属 = 随机归属**。
 FSCK_LOG = __FSCK_LOG__
+# ⚠⚠⚠ **部署漂移**（§5.80 第 13 面）：**已装包根** ＋ **特征清单**
+#   ⇒ ⇒ **由宿主填进来**（路径填脚本体 —— §5.43 那个坑：带空格会被远端 shell 拆开）
+#   ⇒ ⇒ **清单在宿主侧**（本仓声明 ⇒ CI hermetic ⇒ 上游合了新 PR 就加一行）
+# ⚠⚠⚠⚠⚠ **路径展开与「Python 版本探测」不许散在脚本层** ——
+#   ⇒ ⇒ **它们是同一件事的两半**（先把 `~` 展开，再在 `lib/` 下找 `python*`）
+#   ⇒ ⇒ **必须由下面那个函数一起做**（`DEPLOY_PROBE_BLOCK` ⇒ 唯一实现）
+#   ⇒ ⇒ ⚠ **拆开写 ⇒ 就有了「一处改了另一处没改」的缝**（§5.79 病 ① 的同族）
+#   ⇒ ⇒ ⚠ `~` **不会**被远端 shell 展开（§5.79 踩过 ⇒ 「读不到」会被误报成
+#   ⇒ ⇒   ⇒ 「特征不在」⇒ ⇒ **尺子坏了，不是东西坏了**）
+DEPLOY_ROOT = __DEPLOY_ROOT__
+DEPLOY_FEATURES = __DEPLOY_FEATURES__
 
 # ⚠ 子进程只做一件事：**列一个目录**。**超时 = 那个目录读不动** ⇒ 杀掉它。
 # ⚠⚠⚠ **子进程必须报出「为什么读不到」**（§5.78 实测，MBP）：
@@ -3389,6 +3677,18 @@ if FSCK_LOG:
     except Exception as exc:
         out["fsck"]["state"] = "UNDECIDED"
         out["fsck"]["error"] = type(exc).__name__
+
+# ④-2 **部署漂移**（§5.80 第 13 面）：**已装运行时的特征在不在**
+#   ⚠⚠⚠ **判据是「逐特征」，不是「拿单个文件 diff 定位整版」**（§5.80 ① 的教训）
+#   ⇒ ⇒ 特征清单与已装包根**由宿主填进来**（路径填脚本体，不当参数传 —— §5.43 那个坑）
+#   ⇒ ⇒ **判读在宿主侧做**（纯函数 ⇒ 可测）
+#   ⚠ **只读**：只 open + 读，不写、不改。
+#   ⚠⚠⚠⚠⚠⚠⚠ **实现只有一份** —— `DEPLOY_PROBE_BLOCK`（本仓常量）**既被拼进这个脚本**、
+#   ⇒ ⇒ **又被合同测试直接执行**（同一份字节）
+#   ⇒ ⇒ ⇒ **不存在「测试自己抄一份生产代码」**（§5.79 变异 F12/F13 逼出来的病 ②）
+#   ⇒ ⇒ ⇒ **也不存在「测试跑的是那份、远端跑的是另一份」**（病 ③：判据要打在接线上）
+__DEPLOY_BLOCK__
+out["deploy_features"] = _probe_deploy_features(DEPLOY_ROOT, DEPLOY_FEATURES)
 
 # ⑤ **仓库那份农场**（`models-active/`）——「下一次物化会把什么带上去」
 out["repo_farm"] = {"path": FARM, "state": "UNDECIDED", "links": 0,
@@ -4096,7 +4396,9 @@ def _model_farm_on(ssh_alias=None, timeout=60):
         return ''
 
 
-def _fill_storage_script(roots, farm, volinfo, fsck_log):
+def _fill_storage_script(roots, farm, volinfo, fsck_log,
+                      deploy_root=INSTALLED_PACKAGE_ROOT,
+                      deploy_features=DEPLOY_FEATURES):
     """把**四份事实**填进远端脚本（**纯函数** —— 接线必须可测）。
 
     ⚠⚠⚠⚠ **为什么必须是「唯一入口」（§5.79 变异 F12/F13 逼出来的）**：
@@ -4124,10 +4426,21 @@ def _fill_storage_script(roots, farm, volinfo, fsck_log):
     script = script.replace('__FARM__', json.dumps(farm))
     script = script.replace('__VOLINFO__', json.dumps(volinfo))
     script = script.replace('__FSCK_LOG__', json.dumps(fsck_log))
+    # ⚠⚠⚠ **部署漂移**（§5.80 第 13 面）：**已装包根** ＋ **特征清单**
+    #   ⇒ ⇒ 清单与根**由宿主填进来**（本仓声明 ⇒ CI hermetic）
+    script = script.replace('__DEPLOY_ROOT__', json.dumps(deploy_root))
+    script = script.replace('__DEPLOY_FEATURES__',
+                            json.dumps([list(f) for f in deploy_features]))
+    # ⚠⚠⚠⚠⚠ **部署探测的【唯一实现】拼进远端脚本**（§5.80 第 13 面）
+    #   ⇒ ⇒ **同一份字节**既进远端、又被合同测试直接执行
+    #   ⇒ ⇒ ⇒ **不可能分叉**（分叉 ⇒ 一处改了另一处没改 ⇒ 假绿）
+    #   ⚠⚠⚠⚠⚠ **必须在这之前拼** —— 拼进来的代码里若还有占位符，
+    #   ⇒ ⇒ **那些占位符也要被后面那几行替换掉**（否则远端 `NameError`）
+    script = script.replace('__DEPLOY_BLOCK__', DEPLOY_PROBE_BLOCK)
     # ⚠⚠⚠⚠ **漏替换一个占位符 ⇒ 远端 `NameError` ⇒ 整层静默死掉**
     #   ⇒ ⇒ 在**这里**兜住（而不是等远端报错）—— §5.79 踩过：
     #   测试内联建脚本时漏替换 ⇒ **测试自己先炸**（形态不对）。
-    for _ph in ('__ROOTS__', '__FARM__', '__VOLINFO__', '__FSCK_LOG__'):
+    for _ph in SCRIPT_PLACEHOLDERS:
         if _ph in script:
             raise RuntimeError('远端脚本占位符没替换干净：%s' % _ph)
     return script
@@ -5027,6 +5340,12 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
         storage_raw = {'state': 'UNDECIDED',
                        'detail': '没读到路由表 ⇒ 权重存储依赖**不可判**'}
     storage = summarize_storage_dependency(storage_raw, route)
+    # ⚠⚠⚠⚠⚠ **§5.80 第 13 面：部署漂移**（已装运行时 vs 上游）
+    #   ⇒ ⇒ **同一批远端读取里带回来**（不额外开一次远端调用）
+    #   ⇒ ⇒ **判据是「逐特征」，不是「拿单个文件 diff 定位整版」**（§5.80 ① 的教训）
+    deploy_drift = summarize_deploy_drift(
+        (storage_raw or {}).get('deploy_features')
+        if isinstance(storage_raw, dict) else None)
 
     # 后端探活健康（§5.45）—— **谁被判死了、因为什么**
     # ⚠ **只报、不拦**：这是**运行时**状态，不是配置漂移（同第 6 层的归属，§4.9）。
@@ -5248,6 +5567,8 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
         'backend_diagnostics': diagnostics,
         # ⚠⚠⚠ **§5.78：权重存储依赖**（卷 + 可读性 + 单点故障）
         'storage_dependency': storage,
+        # ⚠⚠⚠⚠⚠ **§5.80：部署漂移**（已装运行时 vs 上游的特征集）
+        'deploy_drift': deploy_drift,
         # ⚠⚠⚠ **§5.77：失败 → 后端归因**（爆炸半径 + 「声明 vs 执行」对账）
         'failure_backends': failure_backends,
         'anchor_index': {'state': anchors.get('state'),
@@ -5460,6 +5781,23 @@ def render(data):
     else:
         lines.append(f"  后端探活健康（§5.45）: ⚠ **{dg.get('state')}**"
                      f"（{dg.get('detail') or dg.get('error') or '读不到'}）—— **不可判**")
+    # ⚠⚠⚠⚠⚠ **§5.80：部署漂移层** —— 「上游合了 PR，本机跑的是那一版吗」
+    #   ⚠ **判据是「逐特征」** —— ⚠ **不是版本号**（两机都报 v3.4.0）
+    dd = data.get('deploy_drift') or {}
+    if dd.get('state') == 'READ':
+        lines.append(f"  部署漂移（§5.80）: 判定 **{dd.get('verdict')}** —— "
+                     f"在位 **{len(dd.get('present') or [])}** 条"
+                     f" / 缺 **{len(dd.get('missing') or [])}** 条"
+                     f" / 不可判 **{len(dd.get('unreadable') or [])}** 条")
+        for nm in (dd.get('missing') or []):
+            lines.append(f"    ✗ **缺 `{nm}`** ⇒ ⇒ **这一版没部署到这台机器**"
+                         f"（⇒ **「上游合了」≠「本机生效了」）**")
+        for nm in (dd.get('unreadable') or []):
+            lines.append(f"    ⚠ **`{nm}` 不可判**（读不到 ≠ 缺）")
+    elif dd:
+        lines.append(f"  部署漂移（§5.80）: ⚠ **{dd.get('state')}**"
+                     f" —— {dd.get('detail') or ''}")
+
     # ⚠⚠⚠ **§5.78：权重存储依赖层** —— 「权重在哪个卷上 · 那个卷现在通不通」
     st = data.get('storage_dependency') or {}
     if st.get('state') == 'READ':

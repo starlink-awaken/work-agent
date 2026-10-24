@@ -555,6 +555,64 @@ def structured_lines(body):
     return out
 
 
+def audit_retractions(text):
+    """**撤回登记 vs 当前口径区** —— §5.80 审计逼出来的一条检查。
+
+    ⚠⚠⚠⚠⚠ **为什么需要这一条**（§5.80 ② 的实测）：
+      本波第一版在 §5.80 写下了一个**错的结论**，随后**自己订正**了
+      ⇒ ⇒ **但 §9 行动页 ＋ §10 ＋ §11 仍在逐字断言那个错结论**
+      ⇒ ⇒ ⚠ **同一份文档内部自相矛盾** ⇒ ⇒ 而**没有任何机器检查发现它**
+      ⇒ ⇒ ⚠ **人眼只审一处 ⇒ 另一处照抄 ⇒ 分叉**。
+
+    ⚠ **机制（刻意做成「显式登记」，不靠启发式）**：
+      在 §5.x 里用 HTML 注释登记一条撤回：
+      ``<!-- retracted: <关键词> -->``
+      ⇒ ⇒ 本函数扫 §9 / §10 / §11（**当前口径区**）里**是否还出现那个关键词**
+      ⇒ ⇒ 出现 ⇒ **判红**（那条撤回在过程记录里改了，行动页没跟着改）。
+
+    ⚠⚠⚠ **只扫「当前口径区」，不扫 §5.x** ——
+      §5.x 是**过程记录**（§0.1 纪律）⇒ ⇒ **撤回的那句话留在 §5.x 里是对的**
+      （那是「当时这么写、后来改了」的历史）⇒ ⇒ 扫它必然误报。
+    """
+    out = {'retracted': [], 'still_present': [], 'verdict': 'CONSISTENT',
+           'detail': '没有登记过撤回'}
+    marks = re.findall(r'<!--\s*retracted:\s*(.+?)\s*-->', text)
+    if not marks:
+        return out
+    # ⚠ **当前口径区**：§9 / §10 / §11（标题行锚点）
+    #   ⚠ **§11 是最后一节** ⇒ 它的区间要**到文件末尾**（不能假设有 §12）
+    current = []
+    for start, end in (('## 9.', '## 10.'), ('## 10.', '## 11.'),
+                       ('## 11.', None)):
+        if end is None:
+            m = re.search(re.escape(start) + r'.*\Z', text, re.S)
+        else:
+            m = re.search(re.escape(start) + r'.*?(?=' + re.escape(end) + r')',
+                          text, re.S)
+        if m:
+            current.append(m.group(0))
+    if not current:
+        out['verdict'] = 'UNDECIDED'
+        out['detail'] = '找不到「当前口径区」（§9/§10/§11）⇒ 撤回检查不可判'
+        return out
+    blob = '\n'.join(current)
+    out['retracted'] = sorted(set(marks))
+    hits = []
+    for kw in out['retracted']:
+        if kw and kw in blob:
+            hits.append(kw)
+    if hits:
+        out['still_present'] = hits
+        out['verdict'] = 'DRIFTED'
+        out['detail'] = ('%d 条撤回过的断言**仍出现在 §9/§10/§11**'
+                         '（过程记录改了，行动页没跟着改 ⇒ 文档内部自相矛盾）'
+                         % len(hits))
+    else:
+        out['detail'] = ('%d 条撤回登记，当前口径区**没有残留**'
+                         % len(out['retracted']))
+    return out
+
+
 def audit_layers(text, angle_count):
     """§2 拍板层 与 §6 bet 层的两项对账。
 
@@ -1525,6 +1583,11 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
     if plan_text is not None:
         out['convergence'] = audit_convergence(plan_text)
 
+    # ── ⑫ 撤回登记 vs 当前口径区（§5.80 审计逼出来的） ──
+    #   ⚠ 同一份文档内部自相矛盾（§5.x 改了、§9/§10/§11 没跟着改）⇒ **人眼查不出来**
+    if plan_text is not None:
+        out['retractions'] = audit_retractions(plan_text)
+
     # ── 汇总 ──
     # 「当前口径」= 该探针在登记处声明的**最大**项数
     # （历史小节可能声明过更小的值 —— 那是过程记录，不是当前基线）
@@ -1562,6 +1625,8 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
     actions_bad = bool(actions_file.get('verdict') == 'DRIFTED')
     conv = out.get('convergence') or {}
     conv_bad = bool(conv.get('verdict') == 'DRIFTED')
+    retr = out.get('retractions') or {}
+    retr_bad = bool(retr.get('verdict') == 'DRIFTED')
     out['summary'] = {
         'probes_in_repo': len(out['probe_inventory']),
         'references_checked': len(out['references']),
@@ -1630,12 +1695,17 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
         'convergence_label_mismatched': bool(conv.get('label_mismatched')),
         'convergence_bet_mismatched': len(conv.get('bet_mismatched', [])),
         'convergence_sheet_ref_missing': bool(conv.get('sheet_ref_missing')),
+        # ⚠⚠⚠⚠⚠ **撤回残留**（§5.80 审计）：§5.x 里改掉的断言，
+        #   **若 §9/§10/§11 还在逐字断言 ⇒ 文档内部自相矛盾** ⇒ **判红**
+        'retractions_verdict': retr.get('verdict'),
+        'retractions_registered': len(retr.get('retracted', [])),
+        'retractions_still_present': len(retr.get('still_present', [])),
         'drifted': bool(out['missing_references'] or out['unregistered_probes']
                         or overstated or exit_mismatch
                         or out['current_claim_mismatches']
                         or probes_without_test or sheet_bad or layers_bad
                         or action_bad or metrics_bad or actions_bad
-                        or conv_bad),
+                        or conv_bad or retr_bad),
     }
     return out
 
@@ -1797,6 +1867,13 @@ def render(data):
                      f"{len(metrics.get('declared_only_rows'))} 行声明无即时锚点"
                      f"（{'、'.join(metrics.get('declared_only_rows'))}）"
                      f"—— 这些格子的数字**会腐**")
+    retr = data.get('retractions') or {}
+    lines.append(f"  撤回登记 vs 当前口径区: **{retr.get('verdict')}** —— "
+                 f"{retr.get('detail')}")
+    for kw in retr.get('still_present') or []:
+        lines.append(f"    ✗ **「{kw}」** 已登记为撤回，"
+                     f"**却仍出现在 §9/§10/§11**（过程记录改了、行动页没跟着改 "
+                     f"⇒ **文档内部自相矛盾**）")
     lines.append(f"  判定: {'**有漂移**' if s['drifted'] else '✓ 无漂移'}")
     return "\n".join(lines)
 
@@ -1830,7 +1907,8 @@ def main(argv=None):
               f"行动页漏 {s['action_page_missing']} 条 · "
               f"幽灵编号 {s['action_page_ghost']} 个 · "
               f"§7/§8 结构或出处 {s['metrics_page_verdict']} · "
-              f"USER-ACTIONS 清单自身 {s['actions_file_verdict']} —— "
+              f"USER-ACTIONS 清单自身 {s['actions_file_verdict']} · "
+              f"撤回残留 {s.get('retractions_still_present', 0)} 条 —— "
               f"文档与实物已经对不上了", file=sys.stderr)
         return 2
     return 0
