@@ -4045,3 +4045,249 @@ class TestContextPromiseLayer(ContextFixture):
         self.assertEqual(summary['ollama_server_default']['value'], 262144)
         self.assertEqual(summary['counterfactual'], 1)
         self.assertIn('反事实', summary['detail'])
+
+
+class TestFailureBackendAttribution(unittest.TestCase):
+    """**失败 → 后端归因**（§5.77）—— 爆炸半径必须自己算出来。
+
+    ⚠⚠⚠ **为什么必须有这一段（§5.77 实测，MBP）**：
+      一次「**整个后端被判死**」的事件（**版本上界** / 探活失败 / 外置卷卡死）
+      会**同时打死那个后端上的全部落点**
+      ⇒ 但请求账里**只看得到一条** —— 被请求的那个模型的落点；
+      其余落点**先被 `model_mismatch` 挡掉了** ⇒ **一个字都没留下**
+      ⇒ ⇒ 实测那次 **12 条落点全灭、账上只有 1 条** ⇒ ⇒ **爆炸半径不可见**。
+      ⇒ 这一段把「落点 → 后端」接上 ⇒ ⇒ **失败能归到后端**，
+      并把「那个后端有几条落点不可路由」一并报出来。
+    """
+
+    @staticmethod
+    def _iso(hours_ago):
+        import datetime as dt
+        base = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours_ago)
+        return base.isoformat()
+
+    # ── 远端脚本必须带上「哪个落点被拒、因为什么」 ─────────────────────
+
+    def test_remote_script_carries_the_rejected_placement(self):
+        """⚠⚠ **远端脚本必须把落点带回来** —— 只有理由集合就归不到后端。"""
+        rows = [('r1', 0, 'no_candidate', self._iso(1))]
+        audits = [('r1', None, {'p1': 'model_mismatch', 'p2': 'unavailable'})]
+        out = _run_request_script(rows, audits=audits)
+        facts = out.get('failure_facts') or []
+        self.assertEqual(len(facts), 1)
+        self.assertEqual((facts[0].get('pr') or {}).get('p2'), 'unavailable')
+
+    def test_model_mismatch_rejections_are_not_carried_back(self):
+        """⚠ **只带非 `model_mismatch` 的** —— 那一条对所有别的模型都成立
+        ⇒ 全带回来就是几百 KB（§5.76 已经踩过这个体积坑）。"""
+        rows = [('r1', 0, 'no_candidate', self._iso(1))]
+        audits = [('r1', None, {'p1': 'model_mismatch', 'p2': 'unavailable'})]
+        out = _run_request_script(rows, audits=audits)
+        pr = (out.get('failure_facts') or [{}])[0].get('pr') or {}
+        self.assertNotIn('p1', pr)
+        self.assertIn('p2', pr)
+
+    def test_selected_placement_is_carried_back(self):
+        """⚠ **「选中过落点」也要带落点名** —— 否则「选中后失败」归不到后端。"""
+        rows = [('r1', 0, 'backend_failure', self._iso(1))]
+        audits = [('r1', 'p2', {'p1': 'model_mismatch'})]
+        out = _run_request_script(rows, audits=audits)
+        self.assertEqual((out.get('failure_facts') or [{}])[0].get('spid'), 'p2')
+
+    # ── 归因层（纯函数）───────────────────────────────────────────────
+
+    def _facts(self, *entries):
+        return [{'m': None, 'e': 'no_candidate', 'a': 'AUDIT', 'sel': 0,
+                 'spid': None, 'rs': ['model_mismatch', 'unavailable'],
+                 'pr': dict(entry)} for entry in entries]
+
+    def test_failure_is_attributed_to_the_backend(self):
+        """⚠⚠ **失败必须能归到后端** —— 这是这一层存在的理由。"""
+        out = PROBE.attribute_failures_to_backends(
+            self._facts({'p2': 'unavailable'}),
+            placement_backends={'p1': 'b1', 'p2': 'b2'})
+        self.assertEqual(out.get('failure_by_backend', {}).get('b2', {}).get('failed'), 1)
+        self.assertNotIn('b1', out.get('failure_by_backend') or {})
+
+    def test_config_hole_does_not_blame_a_backend(self):
+        """⚠⚠ **配置洞不许赖到后端头上** —— 那不是任何后端的锅。"""
+        out = PROBE.attribute_failures_to_backends(
+            self._facts({}), placement_backends={'p1': 'b1'})
+        self.assertEqual(out.get('failure_by_backend'), {})
+        self.assertEqual(out.get('no_placement_cause'), 1)
+
+    def test_unmapped_placement_is_counted_not_hidden(self):
+        """⚠⚠ **归不到后端的失败必须被报出来** —— 不许悄悄消失（静默零那一族）。"""
+        out = PROBE.attribute_failures_to_backends(
+            self._facts({'ghost': 'unavailable'}), placement_backends={'p1': 'b1'})
+        self.assertEqual(out.get('unmapped_failures'), 1)
+        self.assertEqual(out.get('failure_by_backend'), {})
+
+    def test_blast_radius_reports_the_dead_placements(self):
+        """⚠⚠⚠ **爆炸半径**：那个后端有几条落点不可路由，必须报出来。
+
+        ⚠ **这正是 §5.77 那次事故里「账上看不见」的东西** ——
+        实测 **12 条落点全灭，账上只有 1 条** ⇒ ⇒ 这一格就是补那个洞的。
+        """
+        out = PROBE.attribute_failures_to_backends(
+            self._facts({'p2': 'unavailable'}),
+            placement_backends={'p1': 'b1', 'p2': 'b2', 'p3': 'b2'},
+            backend_state={'b2': {'placements': 12, 'routable': 0,
+                                 'dead_placements': 12}})
+        br = (out.get('blast_radius') or {}).get('b2') or {}
+        self.assertEqual(br.get('backend_placements'), 12)
+        self.assertEqual(br.get('backend_dead_placements'), 12)
+
+    def test_dead_backend_with_live_endpoint_is_flagged(self):
+        """⚠⚠⚠ **「所有落点都不可路由、端点却活着」必须被点名**。
+
+        ⇒ ⇒ 那说明**不是模型不在，是整个后端被判死了**（版本契约那一类，§5.44）。
+        ⇒ ⇒ **这一格是能机检的**，否则下一次又是一次 29 小时的黑箱。
+        """
+        out = PROBE.attribute_failures_to_backends(
+            self._facts({'p2': 'unavailable'}),
+            placement_backends={'p2': 'b2'},
+            backend_state={'b2': {'placements': 12, 'routable': 0,
+                                 'dead_placements': 12}},
+            endpoint_states={'b2': 'READ'})
+        self.assertEqual(out.get('dead_backends_with_live_endpoint'), ['b2'])
+        self.assertEqual(out.get('verdict'), 'DEGRADED')
+
+    def test_dead_backend_with_dead_endpoint_is_not_a_conflict(self):
+        """⚠ **端点也不通 ⇒ 那就是真的后端挂了** ⇒ 不是「声明 vs 执行」的矛盾。"""
+        out = PROBE.attribute_failures_to_backends(
+            self._facts({'p2': 'unavailable'}),
+            placement_backends={'p2': 'b2'},
+            backend_state={'b2': {'placements': 12, 'routable': 0,
+                                 'dead_placements': 12}},
+            endpoint_states={'b2': 'UNREACHABLE'})
+        self.assertEqual(out.get('dead_backends_with_live_endpoint'), [])
+
+    def test_one_failure_on_two_placements_of_one_backend_counts_once(self):
+        """⚠⚠⚠ **一次失败只算一次** —— 一条失败可能命中同一个后端上的多条落点。
+
+        ⇒ ⇒ 失败计数必须按**后端去重** ⇒ 否则「这个后端吃掉了多少次失败」会翻倍。
+        """
+        out = PROBE.attribute_failures_to_backends(
+            self._facts({'p2': 'unavailable', 'p3': 'unavailable'}),
+            placement_backends={'p2': 'b2', 'p3': 'b2'})
+        rec = (out.get('failure_by_backend') or {}).get('b2') or {}
+        self.assertEqual(rec.get('failed'), 1)
+        self.assertEqual(sorted(rec.get('placements') or []), ['p2', 'p3'])
+
+    def test_live_backend_is_not_flagged_as_dead(self):
+        """⚠ **落点还能路由的后端不许被算进爆炸半径** —— 那是假红。"""
+        out = PROBE.attribute_failures_to_backends(
+            self._facts({'p2': 'unavailable'}),
+            placement_backends={'p2': 'b2'},
+            backend_state={'b2': {'placements': 12, 'routable': 12,
+                                 'dead_placements': 0}},
+            endpoint_states={'b2': 'READ'})
+        self.assertEqual(out.get('dead_backends_with_live_endpoint'), [])
+
+
+class TestFailureAuditabilitySemantics(unittest.TestCase):
+    """**「可审计」到底看什么**（§5.77 订正）—— 探针自己算错过了一个分母。
+
+    ⚠⚠⚠ **订正的内容**：
+      §5.76 把「业务成功率可不可审计」挂在「**有没有失败点不出名字**」上
+      ⇒ ⇒ 那是**错的分母**：分类判据（`BUSINESS` vs `CONFIG_HOLE`）
+      **只需要当次 audit 的拒绝理由集合**，**不需要 `requested_model`**
+      ⇒ ⇒ 「点不出名字」只影响「**点名**」，不影响「**分类**」
+      ⇒ ⇒ 旧读法会让探针**永远**说「排除项不可审计 ⇒ 只是上界」，
+      即使排除集**可证为空**（§5.77 实测：全账 8284 次失败，配置洞 **0**）。
+    """
+
+    @staticmethod
+    def _iso(hours_ago):
+        import datetime as dt
+        base = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours_ago)
+        return base.isoformat()
+
+    def test_unnamed_but_classifiable_failure_keeps_the_rate_auditable(self):
+        """⚠⚠⚠ **点不出名字 ≠ 不可审计** —— 这是 §5.77 的核心订正。"""
+        rows = [('old', 0, 'no_candidate', self._iso(1)),
+                ('ok', 1, None, self._iso(1))]
+        audits = [('old', None, {'p1': 'model_mismatch', 'p2': 'unavailable'})]
+        out = _run_request_script(rows, audits=audits)
+        summary = PROBE.summarize_request_metrics(out)
+        self.assertEqual(summary.get('unattributed_failures'), 1)
+        self.assertEqual(summary.get('unclassifiable_failures'), 0)
+        self.assertTrue(summary.get('business_rate_auditable'))
+
+    def test_unclassifiable_failure_breaks_auditability(self):
+        """⚠⚠ **分不出来的失败**（没有拒绝理由）⇒ **可审计性必须塌**。"""
+        rows = [('blank', 0, 'no_candidate', self._iso(1)),
+                ('ok', 1, None, self._iso(1))]
+        audits = [('blank', None, {})]
+        out = _run_request_script(rows, audits=audits)
+        summary = PROBE.summarize_request_metrics(out)
+        self.assertEqual(summary.get('unclassifiable_failures'), 1)
+        self.assertFalse(summary.get('business_rate_auditable'))
+        self.assertIn('上界', summary.get('detail') or '')
+
+    def test_unclassifiable_failures_stay_in_the_denominator(self):
+        """⚠⚠⚠ **分不出来的失败不许从分母里消失** —— 那是**静默零**那一族。"""
+        rows = [('blank', 0, 'no_candidate', self._iso(1)),
+                ('ok', 1, None, self._iso(1))]
+        audits = [('blank', None, {})]
+        out = _run_request_script(rows, audits=audits)
+        summary = PROBE.summarize_request_metrics(out)
+        # 1 次成功 + 1 次分不出来的失败 ⇒ 分母是 2，不是 1
+        self.assertEqual(summary.get('business_rate_total'), 2)
+        self.assertAlmostEqual(summary.get('business_rate'), 0.5, places=6)
+
+    def test_missing_audit_row_stays_in_the_denominator(self):
+        """⚠⚠ **audit 行缺失**（`NO_AUDIT`）⇒ 同样不许从分母里消失。"""
+        rows = [('gone', 0, 'no_candidate', self._iso(1)),
+                ('ok', 1, None, self._iso(1))]
+        out = _run_request_script(rows)
+        summary = PROBE.summarize_request_metrics(out)
+        self.assertEqual((summary.get('failure_kinds') or {}).get('NO_AUDIT'), 1)
+        self.assertEqual(summary.get('business_rate_total'), 2)
+        self.assertFalse(summary.get('business_rate_auditable'))
+
+    def test_config_hole_is_still_excluded_from_the_denominator(self):
+        """⚠ **配置洞仍然要排除** —— 那不是舰队失败（这条没变）。"""
+        rows = [('hole', 0, 'no_candidate', self._iso(1)),
+                ('ok', 1, None, self._iso(1))]
+        audits = [('hole', None, {'p1': 'model_mismatch'})]
+        out = _run_request_script(rows, audits=audits)
+        summary = PROBE.summarize_request_metrics(out)
+        self.assertEqual(summary.get('business_rate_total'), 1)
+        self.assertAlmostEqual(summary.get('business_rate'), 1.0, places=6)
+
+
+class TestPlacementBackendMap(unittest.TestCase):
+    """**落点 → 后端**这张表必须存在（§5.77）—— 没有它就归不到后端。"""
+
+    def test_map_is_exposed_by_the_availability_summary(self):
+        data = {'state': 'READ', 'models': [
+            {'id': 'm1', 'available': True, 'ready': True, 'loaded': True,
+             'authorized': True, 'fresh': True,
+             'placements': [{'placement_id': 'p1', 'backend_id': 'b1',
+                             'available': True, 'ready': True,
+                             'authorized': True},
+                            {'placement_id': 'p2', 'backend_id': 'b2',
+                             'available': False, 'ready': False,
+                             'authorized': True}]}]}
+        out = PROBE.summarize_model_availability(data)
+        self.assertEqual(out.get('placement_backends'),
+                         {'p1': 'b1', 'p2': 'b2'})
+
+    def test_dead_placements_are_counted_per_backend(self):
+        """⚠ **每个后端有几条落点不可路由**必须数出来（爆炸半径的分母）。"""
+        data = {'state': 'READ', 'models': [
+            {'id': 'm1', 'available': True, 'ready': True, 'loaded': True,
+             'authorized': True, 'fresh': True,
+             'placements': [{'placement_id': 'p1', 'backend_id': 'b1',
+                             'available': True, 'ready': True,
+                             'authorized': True},
+                            {'placement_id': 'p2', 'backend_id': 'b1',
+                             'available': False, 'ready': False,
+                             'authorized': True}]}]}
+        out = PROBE.summarize_model_availability(data)
+        rec = (out.get('per_backend') or {}).get('b1') or {}
+        self.assertEqual(rec.get('placements'), 2)
+        self.assertEqual(rec.get('routable'), 1)
+        self.assertEqual(rec.get('dead_placements'), 1)

@@ -1236,7 +1236,8 @@ for _f in _failed_window:
     _a = _audit_map.get(_f.get('rid'))
     if _a is None:
         _failure_facts.append({'m': _f.get('model'), 'e': _f.get('error'),
-                               'a': 'NO_AUDIT', 'sel': 0, 'rs': []})
+                               'a': 'NO_AUDIT', 'sel': 0, 'rs': [],
+                               'spid': None, 'pr': {}})
         continue
     try:
         _rej = json.loads(_a.get('rejection_json') or '{}')
@@ -1247,7 +1248,18 @@ for _f in _failed_window:
     _failure_facts.append({
         'm': _f.get('model'), 'e': _f.get('error'), 'a': 'AUDIT',
         'sel': 1 if _a.get('selected_placement_id') else 0,
+        'spid': _a.get('selected_placement_id') or None,
         'rs': sorted(set(str(v) for v in _rej.values())),
+        # ⚠⚠⚠ **§5.77：带上「是哪个落点被拒、因为什么」** ——
+        #   一次**后端级**的判死（版本上界 / 探活失败）会**同时打死那个后端上的
+        #   全部落点** ⇒ 但账里**只看得到一条**（被请求的那个模型的落点）——
+        #   其余落点**先被 `model_mismatch` 挡掉了** ⇒ **一个字都没留下**
+        #   ⇒ ⇒ **爆炸半径在账上不可见**（§5.77 实测：12 条落点全灭，账上只有 1 条）。
+        #   ⇒ ⇒ 所以必须把「非 `model_mismatch` 的拒绝」连同**落点名**带回来。
+        #   ⚠ **只带非 `model_mismatch` 的**：那一条对**所有别的模型的落点**都成立
+        #   ⇒ 全带回来就是 33 条 × 数百行 ⇒ 几百 KB（§5.76 已经踩过这个体积坑）。
+        'pr': {str(k): str(v) for k, v in _rej.items()
+               if str(v) != 'model_mismatch'},
     })
 print(json.dumps({"state": "READ", "path": DB,
                   "total": (total or [{}])[0],
@@ -1391,23 +1403,150 @@ def summarize_request_metrics(data):
     # ⚠⚠ **业务成功率**＝把「配置洞」排除掉（那是**配置问题**，不是舰队失败）。
     #   ⇒ 排除项**必须可审计** ⇒ 有失败说不出是哪个模型时 ⇒ 这个数只是**上界**。
     business_failures = kinds.get('BUSINESS', 0)
-    rate_total = (r_ok or 0) + business_failures
+    # ⚠⚠⚠ **§5.77 订正：「可审计」的分母是「分不出来的失败」，不是「点不出名字的失败」** ——
+    #   分类判据（`BUSINESS` vs `CONFIG_HOLE`）**只需要当次 audit 的拒绝理由集合**，
+    #   **不需要 `requested_model`**（§5.75/§5.76 的设计本来就是这么定的：
+    #   「分类不依赖新列 · 新列只负责点名」）。
+    #   ⇒ ⇒ **「点不出名字」只影响「点名」，不影响「分类」** ——
+    #   ⇒ ⇒ 旧读法会把「排除项不可审计 ⇒ 只是上界」这个结论**永久地**挂在探针上，
+    #   即使排除集**可证为空**（§5.77 实测：全账 8284 次失败，配置洞 **0** ⇒
+    #   排除集是空的 ⇒ ⇒ **那个率是实测值，不是上界**）。
+    #   ⚠ **分不出来的那两类必须留在分母里** —— `UNCLASSIFIED` / `NO_AUDIT`
+    #   既不是「业务失败」也不是「配置洞」⇒ **不许从分母里悄悄消失**（静默零那一族）。
+    unclassifiable = kinds.get('UNCLASSIFIED', 0) + kinds.get('NO_AUDIT', 0)
+    rate_total = (r_ok or 0) + business_failures + unclassifiable
     out['business_failures'] = business_failures
+    out['unclassifiable_failures'] = unclassifiable
     out['business_rate_total'] = rate_total
     out['business_rate'] = ((r_ok / rate_total)
                             if (rate_total and r_ok is not None) else None)
-    out['business_rate_auditable'] = (unattributed == 0)
+    out['business_rate_auditable'] = (unclassifiable == 0)
     out['audit_read_error'] = data.get('audit_read_error')
     if not out['attributable']:
         detail_bits.append(
             '⚠ **失败不可归因**：请求账**没有**「要的是哪个模型」这一列 '
             '⇒ ⇒ **分不清「业务失败」与「仪表自检」** ⇒ **只报形状，不报业务成功率**')
+    if unclassifiable:
+        detail_bits.append(
+            '⚠ **有 %d 次失败分不出是不是业务失败**（audit 行缺失，或当次没有拒绝理由）'
+            '⇒ ⇒ 「业务成功率」只能当**上界**看（排除项不可审计）' % unclassifiable)
     if unattributed:
         detail_bits.append(
-            '⚠ **有 %d 次失败说不出是哪个模型**（老数据或未接线）⇒ ⇒ '
-            '「业务成功率」只能当**上界**看（排除项不可审计）' % unattributed)
+            '⚠ **有 %d 次失败说不出是哪个模型**（老数据或未接线）⇒ ⇒ **点不出名字**；'
+            '⚠ **这不影响「业务失败 / 配置洞」的分类** —— 那条判据不需要名字'
+            '（§5.77 订正）' % unattributed)
     if detail_bits:
         out['detail'] = '；'.join(detail_bits)
+    return out
+
+
+def attribute_failures_to_backends(facts, placement_backends=None,
+                                   backend_state=None, endpoint_states=None):
+    """把失败归到**后端**上（§5.77，**纯函数** —— 便于单测钉住）。
+
+    ⚠⚠⚠ **为什么必须有这一层（§5.77 实测，MBP）**：
+      一次「**整个后端被判死**」的事件（**版本上界** / 探活失败 / 外置卷卡死）
+      会**同时打死那个后端上的全部落点**
+      ⇒ 但请求账里**只看得到一条** —— 被请求的那个模型的落点；
+      其余落点**先被 `model_mismatch` 挡掉了** ⇒ **一个字都没留下**
+      ⇒ ⇒ **爆炸半径在账上不可见**（实测：12 条落点全灭，账上只有 1 条）。
+    ⇒ 这一层把「落点 → 后端」接上 ⇒ ⇒ **失败能归到后端**，
+      并把「那个后端上有多少条落点不可路由」一并报出来（**爆炸半径**）。
+
+    ⚠⚠⚠ **「声明 vs 执行」的对账**：
+      一个后端**所有落点都不可路由**、而**它的端点其实活着**
+      ⇒ ⇒ **不是模型不在，是整个后端被判死了**（**版本契约**那一类，§5.44）
+      ⇒ ⇒ **这一格必须能机检**，否则下一次又是一次 29 小时的黑箱。
+
+    :param facts: §5.76 的 `failure_facts`（每条带 `pr`：落点 → 拒绝理由）
+    :param placement_backends: ``{placement_id: backend_id}``（§5.43 的模型清单）
+    :param backend_state: ``{backend_id: {'placements', 'routable', 'dead_placements'}}``
+    :param endpoint_states: ``{backend_id: endpoint_state}``（端点实测）
+    :returns: ``{'failure_by_backend', 'backends_killing_failures', 'blast_radius',
+      'dead_backends_with_live_endpoint', 'unmapped_failures',
+      'no_placement_cause', 'verdict', 'detail'}``
+    """
+    out = {
+        'failure_by_backend': {},
+        'backends_killing_failures': [],
+        'blast_radius': {},
+        'dead_backends_with_live_endpoint': [],
+        'unmapped_failures': 0,
+        'no_placement_cause': 0,
+        'verdict': 'OK',
+        'detail': '',
+    }
+    pmap = placement_backends or {}
+    bstate = backend_state or {}
+    eps = endpoint_states or {}
+    for fact in facts or []:
+        cause = dict(fact.get('pr') or {})
+        spid = fact.get('spid')
+        if spid:
+            cause.setdefault(str(spid), 'selected')
+        if not cause:
+            # ⚠ **没有落点级原因** = 配置洞（模型压根没落点）或 audit 行缺失
+            #   ⇒ ⇒ **不是某个后端的锅** ⇒ 不进后端归因。
+            out['no_placement_cause'] += 1
+            continue
+        hit_backends = set()
+        for pid, reason in cause.items():
+            bid = pmap.get(str(pid))
+            if not bid:
+                out['unmapped_failures'] += 1
+                continue
+            rec = out['failure_by_backend'].setdefault(
+                bid, {'failed': 0, 'placements': [], 'reasons': {}})
+            if str(pid) not in rec['placements']:
+                rec['placements'].append(str(pid))
+            key = str(reason)
+            rec['reasons'][key] = rec['reasons'].get(key, 0) + 1
+            hit_backends.add(bid)
+        # ⚠⚠⚠ **一次失败只算一次** —— 一条失败**可能命中同一个后端上的多条落点**
+        #   ⇒ ⇒ 失败计数必须按**后端去重**，否则「这个后端吃掉了多少次失败」会翻倍。
+        #   ⚠ **只加已经在册的后端** —— 计数不许凭空造出一个不存在的条目。
+        for bid in sorted(hit_backends):
+            out['failure_by_backend'][bid]['failed'] += 1
+    # ── 爆炸半径：吃了失败的那个后端，它自己有多少条落点不可路由 ──────────
+    for bid, rec in out['failure_by_backend'].items():
+        st = bstate.get(bid) or {}
+        total = st.get('placements')
+        dead = st.get('dead_placements')
+        if dead is None and total is not None and st.get('routable') is not None:
+            dead = total - st['routable']
+        out['blast_radius'][bid] = {
+            'failures': rec['failed'],
+            'backend_placements': total,
+            'backend_dead_placements': dead,
+            'endpoint_state': eps.get(bid),
+            'placements_seen': sorted(rec['placements']),
+        }
+        if (total and dead is not None and dead >= total
+                and eps.get(bid) == 'READ'):
+            # ⚠⚠⚠ **整个后端全灭、端点却活着** ⇒ **声明说不可用、实物说可用**
+            out['dead_backends_with_live_endpoint'].append(bid)
+    out['backends_killing_failures'] = sorted(
+        out['failure_by_backend'],
+        key=lambda b: (-out['failure_by_backend'][b]['failed'], b))
+    out['dead_backends_with_live_endpoint'] = sorted(
+        out['dead_backends_with_live_endpoint'])
+    if not out['failure_by_backend']:
+        out['verdict'] = 'OK'
+        out['detail'] = '没有可归到后端的失败'
+    elif out['dead_backends_with_live_endpoint']:
+        out['verdict'] = 'DEGRADED'
+        out['detail'] = (
+            '⚠⚠⚠ **%d 个后端「所有落点都不可路由、端点却活着」**（%s）'
+            '⇒ ⇒ **不是模型不在，是整个后端被判死了**（版本契约那一类，§5.44）'
+            % (len(out['dead_backends_with_live_endpoint']),
+               '、'.join(out['dead_backends_with_live_endpoint'])))
+    else:
+        out['verdict'] = 'DEGRADED'
+        out['detail'] = (
+            '失败归到 %d 个后端：%s'
+            % (len(out['failure_by_backend']),
+               '、'.join('%s(%d 次)' % (b, out['failure_by_backend'][b]['failed'])
+                         for b in out['backends_killing_failures'][:5])))
     return out
 
 
@@ -1740,6 +1879,10 @@ def summarize_model_availability(data):
     loaded_but_unavailable = []
     unauthorized = []
     per_backend = {}
+    # ⚠⚠⚠ **§5.77：落点 → 后端的映射必须留下来** ——
+    #   请求账里记的是「哪个**落点**被拒」，而**判死是后端级的事**
+    #   ⇒ ⇒ 没有这张表，**失败就归不到后端上** ⇒ ⇒ 「爆炸半径」看不见。
+    placement_backends = {}
     for m in models:
         mid = m.get('id')
         if m.get('available') and m.get('ready'):
@@ -1750,15 +1893,20 @@ def summarize_model_availability(data):
             unauthorized.append(mid)
         for p in m.get('placements') or []:
             bid = p.get('backend_id')
+            pid = p.get('placement_id')
             if not bid:
                 continue
+            if pid:
+                placement_backends[str(pid)] = str(bid)
             rec = per_backend.setdefault(
                 bid, {'placements': 0, 'routable': 0,
-                      'loaded_but_unavailable': 0})
+                      'loaded_but_unavailable': 0, 'dead_placements': 0})
             rec['placements'] += 1
             if p.get('available') and p.get('ready'):
                 rec['routable'] += 1
-            elif m.get('loaded'):
+            else:
+                rec['dead_placements'] += 1
+            if not (p.get('available') and p.get('ready')) and m.get('loaded'):
                 rec['loaded_but_unavailable'] += 1
     out = dict(data)
     out['total'] = total
@@ -1769,6 +1917,7 @@ def summarize_model_availability(data):
         x for x in loaded_but_unavailable if x)
     out['unauthorized'] = len(unauthorized)
     out['per_backend'] = per_backend
+    out['placement_backends'] = placement_backends
     out['verdict'] = ('OK' if total and len(routable) == total
                       else 'DEGRADED')
     out['detail'] = ('%d 个模型里 **%d 个真能选出候选**' % (total, len(routable))
@@ -3729,6 +3878,29 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
                    else {'state': 'UNDECIDED',
                          'detail': '没测对机 ⇒ 后端探活健康**不可判**'})
 
+    # ── 失败 → 后端归因（§5.77）────────────────────────────────────
+    # ⚠⚠⚠ **为什么必须接上这一段**：§5.77 实测（MBP）——
+    #   一次**后端级**判死（版本上界）会**同时打死那个后端上的全部落点**，
+    #   但请求账里**只看得到一条**（被请求的那个模型的落点）⇒ ⇒ **爆炸半径不可见**。
+    #   ⇒ 这一层把「落点 → 后端」接上，并做**「声明 vs 执行」对账**：
+    #   **所有落点都不可路由、而端点其实活着** ⇒ **不是模型不在，是整个后端被判死了**。
+    # ⚠ **只报、不拦**（§4.9）：这是运行时状态，不是配置漂移。
+    backend_endpoint_states = {}
+    for b in route.get('backend_list') or []:
+        bid = b.get('id')
+        url = (b.get('base_url') or '').rstrip('/')
+        if not bid or not url:
+            continue
+        for e in endpoints or []:
+            if (e.get('url') or '').rstrip('/') == url:
+                backend_endpoint_states[bid] = e.get('state')
+                break
+    failure_backends = attribute_failures_to_backends(
+        request_metrics.get('failure_facts'),
+        placement_backends=model_availability.get('placement_backends'),
+        backend_state=model_availability.get('per_backend'),
+        endpoint_states=backend_endpoint_states)
+
     # 端口归属（§5.41）—— **离线可判**（锚点表 + 端口登记都在本仓）
     anchors = load_anchor_index(root)
     attribution = attribute_ports(registry.get('all_ports') or [],
@@ -3806,6 +3978,21 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
             'diag_state': diagnostics.get('state'),
             'diag_killed_backends': diagnostics.get('killed_backends'),
             'diag_degraded_models': diagnostics.get('degraded_models'),
+            # ⚠⚠⚠ **§5.77：失败 → 后端归因**（爆炸半径 + 声明 vs 执行对账）
+            'failure_backend_verdict': failure_backends.get('verdict'),
+            'failure_backends': len(failure_backends.get(
+                'failure_by_backend') or {}),
+            'failure_backend_top': (failure_backends.get(
+                'backends_killing_failures') or [])[:5],
+            'failure_blast_radius': failure_backends.get('blast_radius'),
+            'dead_backends_with_live_endpoint': failure_backends.get(
+                'dead_backends_with_live_endpoint'),
+            # ⚠⚠⚠ **§5.77 订正**：可审计性看的是「**分不出来的失败**」，
+            #   不是「**点不出名字的失败**」（分类判据不需要 `requested_model`）。
+            'requests_unclassifiable_failures': request_metrics.get(
+                'unclassifiable_failures'),
+            'requests_business_rate_auditable': request_metrics.get(
+                'business_rate_auditable'),
             'placement_verdict': placements.get('verdict'),
             'placement_total': placements.get('total'),
             'placement_exact': placements.get('exact'),
@@ -3889,6 +4076,8 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120):
         'model_availability': model_availability,
         'version_compat': version_compat,
         'backend_diagnostics': diagnostics,
+        # ⚠⚠⚠ **§5.77：失败 → 后端归因**（爆炸半径 + 「声明 vs 执行」对账）
+        'failure_backends': failure_backends,
         'anchor_index': {'state': anchors.get('state'),
                          'count': anchors.get('count'),
                          'source': anchors.get('source'),
@@ -4026,7 +4215,38 @@ def render(data):
             if rm.get('unattributed_failures'):
                 lines.append(
                     f"    · ⚠ **{rm.get('unattributed_failures')} 次失败说不出是哪个模型**"
-                    "（老数据 / 未接线）⇒ ⇒ 排除项**不可审计** ⇒ 上面的数只是**上界**")
+                    "（老数据 / 未接线）⇒ ⇒ **点不出名字**；"
+                    "⚠ **这不影响上面的分类** ——「业务失败 / 配置洞」那条判据不需要名字"
+                    "（§5.77 订正）")
+        # ⚠⚠⚠ **§5.77：失败 → 后端归因**（爆炸半径 + 「声明 vs 执行」对账）——
+        #   §5.77 实测：一次**后端级**判死会**同时打死那个后端的全部落点**，
+        #   而账上**只看得到一条** ⇒ ⇒ 爆炸半径必须自己算出来。
+        fb = data.get('failure_backends') or {}
+        if fb.get('failure_by_backend'):
+            lines.append(
+                f"  · **失败归到后端**（§5.77）: "
+                + "、".join(
+                    f"**{b}**({fb['failure_by_backend'][b]['failed']} 次)"
+                    for b in (fb.get('backends_killing_failures') or [])[:5]))
+            for b in (fb.get('dead_backends_with_live_endpoint') or []):
+                br = (fb.get('blast_radius') or {}).get(b) or {}
+                lines.append(
+                    f"    · ⚠⚠⚠ **{b}：所有落点都不可路由、端点却活着**"
+                    f"（{br.get('backend_dead_placements')}/{br.get('backend_placements')} "
+                    f"条落点全灭）⇒ ⇒ **不是模型不在，是整个后端被判死了**"
+                    f"（版本契约那一类，§5.44）")
+            br0 = (fb.get('blast_radius') or {}).get(
+                (fb.get('backends_killing_failures') or [None])[0]) or {}
+            if br0.get('backend_placements') is not None:
+                dead = br0.get('backend_dead_placements')
+                total = br0.get('backend_placements')
+                lines.append(
+                    f"    · **爆炸半径**（**当前**读数，不是当时那次事故的）: 最狠的那个后端有 "
+                    f"**{dead}/{total}** 条落点不可路由")
+                if dead:
+                    lines.append(
+                        f"      ⇒ ⇒ **账上只看得见其中一条**（被请求的那个模型）"
+                        f" —— 其余的先被 `model_mismatch` 挡掉了（§5.77）")
         lines.append(f"  · 最后一次成功 {rm.get('last_success')}"
                      if rm.get('last_success') else '')
     else:
