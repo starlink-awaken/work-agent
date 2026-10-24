@@ -2971,3 +2971,29 @@ follow-up 1 点名 **`BET-Y2Q4-SH-5.4`: count rows that carry `feedback_id`**。
 
 - `qwen-3.6-35b`（零落点门面，`avail=None`）与 `zai-org/glm-4.6v-flash`（真没有）**仍不可路由** —— 前者属「门面无落点」另一类问题，后者归 #39 处置（真下载或删门面）。
 - mini 后端偶发探活超时（网络抖动）未根治 —— 不判红，非持续态。
+
+## 2026-10-24 晚 · 路由表残留清理完成 —— 21/21 全绿（用户授权「不行就清理」）
+
+### 判定与动作（MBP，每步均过 `omlxc.config.load_config` 预校验）
+
+| 残留 | 判定 | 动作 |
+|---|---|---|
+| `qwen-3.6-35b` 门面（零落点） | 冗余：实物由 `qwen3.6-35b-a3b-splash` 落点覆盖（`backend_model_id="qwen-3.6-35b"`，omlx-app 实测在供，保留） | 摘门面 |
+| `zai-org/glm-4.6v-flash` 门面＋落点 | #39 判定真没有；vision 角色有 `minicpm-v-4.6`/`qwen3-vl-4b` 覆盖 | 摘门面＋落点 |
+| `gemma-4-e2b-it-mlx`（本轮新暴露） | 落点指 mini LM Studio 的 `gemma-4-e2b-it-mlx` —— mini 实有仅 `google/gemma-4-12b-qat`/`gemma-4-e4b` ⇒ 又一条死落点；摘后门面零落点 | 摘落点＋门面 |
+
+- 备份链：`config.toml.bak-orphan-facades-20261024` → `.bak-gemma-mini-20261024` → `.bak-gemma-facade-20261024`（三步各留备份）。
+
+### 验证 [已验证]
+
+| 项 | 上一轮 | 本轮 |
+|---|---|---|
+| 模型 / 可路由 | 24 / 22 | **21 / 21（全绿）** |
+| 不可路由 | 2 | **0** |
+| daemon | — | PID 90235 · loader OK ×3 |
+| 端到端 | — | chat **200** · embeddings **200** |
+
+### 未做（不声称完成）
+
+- mini 后端偶发探活超时（tailscale 抖动）仍未根治 —— 不判红。
+- 未复跑 `model_gateway_probe --mode fleet` 的完整分层读数（落点存在性层等的刷新留给并行会话下一轮）。
