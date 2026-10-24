@@ -2942,3 +2942,32 @@ follow-up 1 点名 **`BET-Y2Q4-SH-5.4`: count rows that carry `feedback_id`**。
 - **未观察 no_candidate 长期趋势**（那是滚动窗口，需后续对比 §5.42 口径读数）
 - **未动 mini 侧 config.toml**（同路径两份世界；mini 侧 `request_metrics` 为 0 行、无流量，死引用待其有流量前再裁决）
 - **未动 `qwen3.8-27b-splash` 家族登记**（presets.chat 现指向 mythos-fast，splash 系列仍只作落点存在）
+
+## 2026-10-24 傍晚 · omlxc 路由表 4 条死落点摘除（用户授权，选项 2「摘掉」）
+
+### 前提核实（修正自己上一轮的误判）
+
+- mini 两后端**健康**：8 落点 6 可用、探活失败全天仅 13 次（偶发 tailscale ConnectTimeout，下轮即恢复）—— 与 #39 的 pydantic 连续判死（76/h×19 天）不同量级。**调 probe_timeout 无效**。
+- 真不可用＝4 个模型「声明了但机器上没有」：`qwen3.5:9b-32k`（mini ollama 实有仅 `qwen3-embedding:8b-q8`/`gpt-oss:20b`/`gemma4:31b-mlx`/`bge-m3:latest`）· `glm-4.7-flash:q4_k_m` · `qllama/bge-reranker-v2-m3:q4_k_m`（MBP ollama 无）· `zai-org/glm-4.6v-flash`（#39 判定真没有）。
+
+### 动作（MBP）
+
+- 备份 `config.toml.bak-deadplacements-20261024`（原 sha256 前 16 `02d4f3fe1de8a119`）。
+- 摘 4 条 `[[placements]]` ＋ 4 个无落点门面（`qwen-3.5-9b-flash`/`-pro`/`glm-4.7-flash:q4_k_m`/`qllama/bge-reranker-v2-m3:q4_k_m`）。
+- ⚠ **第一版脚本误删了 `ornith-1.5-35b-a3b-splash` 门面**（placements 段在 models 段之前，re.split 边界把门面块带走了）⇒ daemon 起不来（E100 `placement references unknown model`）⇒ 用**官方 loader 预校验**（`omlxc.config.load_config`）抓出、补回门面后重启成功。教训：**改这张表必须过 loader 预校验，不能只验 TOML 语法**。
+
+### 验证 [已验证]
+
+| 项 | 修前 | 修后 |
+|---|---|---|
+| 模型总数 | 28 | **24**（摘 4 门面） |
+| 可路由 | 23 | **22 / 24** |
+| 不可路由 | 5 | **2**：`qwen-3.6-35b`（零落点门面，历史遗留）· `zai-org/glm-4.6v-flash`（#39 真没有） |
+| daemon | — | PID 48596 · loader 校验 OK |
+| 端到端 | — | chat mythos-fast **200** · embeddings **200** |
+| mini 落点 | 6/8 | 不变 6/8（引用实有模型的 3 条全部健康） |
+
+### 未做（不声称完成）
+
+- `qwen-3.6-35b`（零落点门面，`avail=None`）与 `zai-org/glm-4.6v-flash`（真没有）**仍不可路由** —— 前者属「门面无落点」另一类问题，后者归 #39 处置（真下载或删门面）。
+- mini 后端偶发探活超时（网络抖动）未根治 —— 不判红，非持续态。
