@@ -1254,6 +1254,248 @@ class ActionPageTests(Fixture):
         self.assertEqual(len(out['pending_plan_ids']), 2)
 
 
+class MetricsAnchorTests(Fixture):
+    """**§7 的「重跑锚点」列**（§5.83）。
+
+    ⚠⚠⚥⚠⚥ **为什么要有这一列**（§5.83 的实测）：
+      §7 的「现在」列有 **28 个格子** ⇒ ⇒ **其中 24 个说不出测量时刻**
+      ⇒ ⇒ ⚠ **这些格子会悄悄腐**（§0.1 纪律：**读数必须带 `measured_from`**）
+      ⇒ ⇒ ✅ **「哪个数字能重跑核对」必须被写出来** ——
+      **已接**（已接上〔机检〕声明）· **可接**（有探针能读、尚未接线）·
+      **不可接**（接不了，**必须写原因**）
+      ⇒ ⇒ ⚠ **「不能核对」也要写出来** ⇒ ⇒ **隐形腐格子被点名**。
+
+    ⚠ **表里没有这一列 ⇒ 不逐行判**（缺口不判红）⇒
+    ⇒ **「真方案必须有这一列」由真实仓那条测试钉住**（`RealRepoTests`）。
+    """
+
+    NEG_BLOCK = ('> **负向指标（同样要看）**：新写的文档数、新增的 ADR 数、'
+                 '新增的台账数、新增的 bet 数 —— 目标零。\n'
+                 '> **v2 追加**：**新增的「治理表格」数**。\n')
+
+    def _base(self, rows, with_anchor_column=True):
+        self.make_probe('x_probe')
+        self.make_agents('- 条目一：\n  - `python3 scripts/x_probe.py` —— 说明\n')
+        self.write('docs/DOC-LAYERS.md', '# 分层\n')
+        body = ['## 4. 十个角度\n\n']
+        for i in range(1, 11):
+            body.append('### 4.%d 角度%d\n- `scripts/x_probe.py`\n\n' % (i, i))
+        body.append('## 5. 三个波次\n\n### 5.1 甲的读数\n\n正文\n\n')
+        body.append('## 7. 度量\n\n')
+        if with_anchor_column:
+            body.append('| 指标 | 方向 | 现在 | 来源 | 说明 | 重跑锚点 |\n'
+                        '|---|---|---|---|---|---|\n')
+        else:
+            body.append('| 指标 | 方向 | 现在 | 来源 | 说明 |\n'
+                        '|---|---|---|---|---|\n')
+        body.extend(r + '\n' for r in rows)
+        body.append('\n' + self.NEG_BLOCK + '\n')
+        body.append('## 8. 不做什么\n\n| 不做 | 理由 |\n|---|---|\n')
+        body.append('| 不新增决策文档 / ADR / bet（>5） / 台账 / 治理表格 '
+                    '| 蓝图 §10 防复发条款 |\n')
+        body.append('| 不新建统一记忆网关 | `DOC-LAYERS.md` §4.3 已裁 |\n')
+        body.append('\n## 10. 证据\n\n正文\n\n')
+        self.write('docs/2026-10-22-GLOBAL-ITERATION-PLAN.md', ''.join(body))
+
+    def page(self):
+        return self.audit()['metrics_page']
+
+    OK_ROW = ('| **甲** | ↑ | 1 | `x_probe`（**§5.1**） | 说明 | '
+              '可接 · measured_from 2026-01-01 |')
+
+    # —— 基准 ——
+
+    def test_a_valid_anchor_row_is_consistent(self):
+        """✅ **每行都写了锚点 ⇒ 不判红**。"""
+        self._base([self.OK_ROW])
+        out = self.page()
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+        self.assertEqual(out['anchor_connected'], 0)
+        self.assertEqual(out['anchor_connectable'], 1)
+        self.assertEqual(out['anchor_rows'], 1)
+
+    def test_a_connected_row_must_carry_a_declaration(self):
+        """⚠⚠⚠ **写「已接」却有机检声明 ⇒ 那就是核不了 ⇒ 判红**。"""
+        self._base(['| **甲** | ↑ | 1 | `x_probe`（**§5.1**） | 说明 | '
+                    '已接 · measured_from 2026-01-01 |'])
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(len(out['anchor_claimed_but_no_decl']), 1)
+        self.assertEqual(out['anchor_connected'], 1)
+
+    def test_a_connected_row_with_a_declaration_is_connected(self):
+        """✅ **写「已接」且带〔机检〕声明 ⇒ 真的接上了**。"""
+        self._base(['| **甲** | ↑ | 1 | `x_probe`（**§5.1**） '
+                    '〔机检 `x_probe.n=1` @host〕 | 说明 | '
+                    '已接 · measured_from 2026-01-01 |'])
+        out = self.page()
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+        self.assertEqual(out['anchor_connected'], 1)
+
+    def test_a_row_without_a_timestamp_is_drifted(self):
+        """⚠⚠⚠ **说不出「哪天量的」⇒ 这个数会悄悄腐 ⇒ 判红**。"""
+        self._base(['| **甲** | ↑ | 1 | `x_probe`（**§5.1**） | 说明 | 可接 |'])
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(len(out['anchor_without_timestamp']), 1)
+
+    def test_a_connected_row_without_a_timestamp_is_drifted(self):
+        """⚠⚠⚠⚠⚠ **「已接」却说不出「哪天量的」⇒ 最危险的那一格 ⇒ 判红**。
+
+        ⚠ **为什么单列一条**：§5.83 实测 24/28 个格子说不出测量时刻
+        ⇒ ⇒ 而「已接」是**最强的声明**（说自己核得了）
+        ⇒ ⇒ **它要是连时刻都不写 ⇒ 那一格已经腐了却没人知道**。
+
+        ⚠⚠⚠ **这条同时钉住「已接分支的时间戳检查没被摘掉」**
+        （变异 A04 就是摘它 ⇒ 必须被抓住）。
+        """
+        self._base(['| **甲** | ↑ | 1 | `x_probe`（**§5.1**） '
+                    '〔机检 `x_probe.n=1` @host〕 | 说明 | 已接 |'])
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(len(out['anchor_without_timestamp']), 1)
+        self.assertEqual(out['anchor_connected'], 1)
+
+    def test_an_unconnectable_row_must_state_why(self):
+        """⚠⚠⚠ **「不可接」必须写原因**（没有理由的「不可接」＝ 藏起来）。"""
+        self._base(['| **甲** | ↑ | 1 | `x_probe`（**§5.1**） | 说明 | '
+                    '不可接 · 无 · measured_from 2026-01-01 |'])
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(len(out['anchor_without_reason']), 1)
+        self.assertEqual(out['anchor_without_timestamp'], [],
+                         '⚠ 这条只该因为「没写原因」而红（规则第二百一十六版）')
+
+    def test_an_unconnectable_row_with_only_a_timestamp_is_drifted(self):
+        """⚠⚠⚠⚠⚥⚠⚠ **把时刻抄一遍不算「理由」**（§5.83 补测）。
+
+        ⚠⚠⚠ **这是本波自己造出来的假绿** ——
+        ⚠ **「不可接」那一档要求写原因，而要求是按【长度】判的**
+        ⇒ ⇒ ⚠ **「measured_from 2026-01-01」有 24 个字符**
+        ⇒ ⇒ ⚠ **它把长度检查蒙过去了** ⇒ ⇒ **假绿**
+        ⇒ ⇒ ✅ **所以先把时刻从附注里摘掉，再看还剩多少理由**。
+
+        ⚠ **这类假绿最难发现** —— **它不是「没写」，是「写了个不顶用的」**。
+        """
+        self._base(['| **甲** | ↑ | 1 | `x_probe`（**§5.1**） | 说明 | '
+                    '不可接 · measured_from 2026-01-01 |'])
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(len(out['anchor_without_reason']), 1)
+        self.assertEqual(out['anchor_without_timestamp'], [],
+                         '⚠ 时刻是有的 ⇒ 不该落进「缺时刻」那个桶')
+
+    def test_an_unconnectable_row_with_a_reason_is_fine(self):
+        """✅ **「不可接 ＋ 写明原因」⇒ 通过**（**不许过度判红**）。"""
+        self._base(['| **甲** | ↑ | 1 | `x_probe`（**§5.1**） | 说明 | '
+                    '不可接 · 口径 `NOT_REPRODUCIBLE`（bin 对不上） · '
+                    'measured_from 2026-01-01 |'])
+        out = self.page()
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+        self.assertEqual(out['anchor_unconnectable'], 1)
+
+    def test_an_unconnectable_row_with_a_declaration_is_drifted(self):
+        """⚠⚠⚠⚠⚠ **「不可接」却有机检声明 ⇒ 自相矛盾 ⇒ 判红**。"""
+        self._base(['| **甲** | ↑ | 1 | `x_probe`（**§5.1**） '
+                    '〔机检 `x_probe.n=1` @host〕 | 说明 | '
+                    '不可接 · 口径不可复现（对不上） · measured_from 2026-01-01 |'])
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(len(out['anchor_contradicts_decl']), 1)
+
+    def test_an_unconnectable_row_without_a_timestamp_is_drifted(self):
+        """⚠⚠⚠⚠⚥⚠⚠ **「不可接」也必须带 `measured_from`**（§5.83 补测）。
+
+        ⚠⚠⚠ **为什么「不可接」也不例外** ——
+        ⚠ **「不可接」说的是「核不了」，不是「哪天量的」**
+        ⇒ ⇒ ⚠ **一个没有观测时刻的数字照样会悄悄腐**
+        ⇒ ⇒ ✅ **所以三档共用同一个时间戳判据**。
+
+        ⚠ **而这条是本波自己写出来的过度声明** —— 表头写了「每行自带 `measured_from`」
+        ⇒ ⇒ ⚠ **但当时只有 22/28 行带** ⇒ ⇒ ⚠ **表头说了假话**
+        ⇒ ⇒ ✅ **所以要么把表头改弱，要么把契约收紧** —— **本波选收紧**
+        （⇒ ⇒ **表头一旦说了，就必须机检盯着它**）。
+        """
+        self._base(['| **甲** | ↑ | 1 | `x_probe`（**§5.1**） | 说明 | '
+                    '不可接 · 口径不可复现（对不上） |'])
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(len(out['anchor_without_timestamp']), 1)
+        self.assertEqual(out['anchor_without_reason'], [],
+                         '⚠ 这条只该因为「没写时刻」而红（规则第二百一十六版）')
+
+    def test_a_row_with_a_broken_label_is_drifted(self):
+        """⚠⚠⚠ **标签不是三个之一 ⇒ 判红**（不许有第四种「忘了写」）。"""
+        self._base(['| **甲** | ↑ | 1 | `x_probe`（**§5.1**） | 说明 | 接上了 |'])
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(len(out['anchor_missing']), 1)
+
+    def test_the_coverage_is_reported(self):
+        """⚠⚠⚠⚠⚠ **覆盖率必须报出来**（多少格能重跑核对）。"""
+        self._base([self.OK_ROW,
+                    '| **乙** | ↓ | 2 | `x_probe`（**§5.1**） 〔机检 `x_probe.n=2` @host〕 '
+                    '| 说明 | 已接 · measured_from 2026-01-01 |',
+                    '| **丙** | ↓ | 3 | `x_probe`（**§5.1**） | 说明 | '
+                    '不可接 · 口径不可复现（对不上） · measured_from 2026-01-01 |'])
+        s = self.audit()['summary']
+        self.assertEqual(s['metrics_anchor_rows'], 3)
+        self.assertEqual(s['metrics_anchor_connected'], 1)
+        self.assertEqual(s['metrics_anchor_connectable'], 1)
+        self.assertEqual(s['metrics_anchor_unconnectable'], 1)
+
+    def test_the_report_shows_the_coverage(self):
+        """⚠⚠⚠⚠⚠ **报告里看得见覆盖率**（规则第二百一十四版）。"""
+        self._base([self.OK_ROW])
+        _rc, out, _e = self.run_cli([])
+        lines = [ln for ln in out.splitlines() if '重跑锚点覆盖率' in ln]
+        self.assertTrue(lines, '报告里没有「重跑锚点覆盖率」这一行')
+        self.assertIn('可接 1', lines[0])
+
+    def test_the_cli_exit_code_2_names_the_anchor_coverage(self):
+        """⚠⚠⚠⚠⚠ **退出码 2 的那一行摘要里必须看得见锚点覆盖率**（规则第二百一十四版）。
+
+        ⚠ **判红要看得见原因** —— 只写「方案漂移」等于没判。
+        """
+        self._base(['| **甲** | ↑ | 1 | `x_probe`（**§5.1**） | 说明 | 可接 |'])
+        rc, _out, err = self.run_cli(['--fail-on-plan-drift'])
+        self.assertEqual(rc, 2)
+        self.assertIn('重跑锚点', err)
+
+    def test_the_real_plan_declares_the_anchor_column_and_every_row(self):
+        """⚠⚠⚥⚠⚥⚠⚥ **真方案的 §7 必须有「重跑锚点」列，且每一行都写了**（§5.83）。
+
+        ⚠⚠⚠ **实测（§5.83）**：§7 的「现在」列有 **28 个格子**
+        ⇒ ⇒ **其中 24 个说不出测量时刻** ⇒ ⇒ **它们会悄悄腐**
+        ⇒ ⇒ ✅ **所以每一行都要写「能不能重跑核对」**
+        ⇒ ⇒ ⚠ **「不能核对」也要写出来（写原因）** ⇒ **隐形腐格子被点名**。
+
+        ⚠⚠⚠ **这条测的是【方案文档自身】** ⇒ ⇒ **不许悄悄把这一列删掉**
+        ⇒ ⇒ ⚠ **而通用判据是「表里有这一列才逐行核对」**（缺口不判红）
+        ⇒ ⇒ ⇒ **「真方案必须有」这件事由这一条钉住**。
+        """
+        page = PROBE.audit(str(ROOT))['metrics_page']
+        self.assertTrue(page.get('anchor_column_present'),
+                        '§7 的表头没有「重跑锚点」列 ⇒ 这一页没声明哪些数字能重跑核对')
+        self.assertEqual(page.get('anchor_rows'), page.get('metrics_rows'),
+                         '§7 有行没写重跑锚点')
+        self.assertEqual(page.get('anchor_missing'), [])
+        self.assertEqual(page.get('anchor_without_timestamp'), [])
+        self.assertEqual(page.get('anchor_without_reason'), [])
+        self.assertEqual(page.get('anchor_claimed_but_no_decl'), [])
+        self.assertEqual(page.get('anchor_contradicts_decl'), [])
+        self.assertGreater(page.get('anchor_connected') or 0, 0,
+                           '§7 一行都没接上〔机检〕声明 ⇒ 「现在」列还是纯手写')
+
+    def test_a_table_without_the_column_is_not_drifted(self):
+        """⚠⚠⚠ **表里没有这一列 ⇒ 不判红**（缺口不判红）⇒ 但要说一声。"""
+        self._base(['| **甲** | ↑ | 1 | `x_probe`（**§5.1**） | 说明 |'],
+                   with_anchor_column=False)
+        out = self.page()
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+        self.assertFalse(out['anchor_column_present'])
+
+
 class MetricsPageTests(Fixture):
     """§7 度量表 与 §8 负向清单 的对账（§5.35）。
 
