@@ -1,5 +1,25 @@
 # 本轮状态
 
+## 2026-10-24（17:5x CST · P1 rerank 503 本地 MLX wiring 闭环）
+
+- 根因确认：`build_production_daemon()` 从未注入 `reranker`，导致 `/api/v1/rerank` 恒定返回
+  `reranker_unset` 并被 API 层压成 E300 / 503。旧实现还依赖 SentenceTransformers 下载模型，
+  与本地离线权重不可用。修复已通过 [omlxc PR #106](https://github.com/starlink-awaken/omostation-omlxc/pull/106)
+  squash 合入 main，合并提交 `f2b8176e97f8a8e57e428f408b6078e1846f2ffb`，远端修复分支已删除。
+- 变更：daemon 默认注入 `LocalReranker(RerankEngine())`；重写 `RerankEngine` 使用本地
+  `BAAI-bge-reranker-v2-m3-mlx-fp16` 与 `mlx_lm.load()`；完整分数透传；未配置 reranker 返回
+  400 `unsupported_feature`，真实失败保留 503 E300；`mlx` / `mlx-lm` 放入 optional extra。
+- **验证**：`ruff check`、`pyright` 0 errors；contract / TUI / unit 1165 passed / 1 skipped；
+  adapter 281 passed；integration 120 tests 分片全部通过。本地 direct rerank smoke 返回
+  `mlx-local`、top-1 正确、19.71ms（预算 30ms）。隔离 daemon UDS E2E 和合并后现网 UDS E2E
+  均返回 HTTP 200，分数 `3.076 / -9.0689`。
+- **部署**：`~/Workspace/projects/omlxc` 快进到 `f2b8176`；uv tool 从源码强制重建后向 tool venv
+  补装 `mlx 0.32.4` / `mlx-lm 0.31.3`（`uv tool install` 不支持 extra）；daemon 确认重启后
+  `/api/v1/health` 200 / ready，`omlxc status --json` ready 且无 warning。
+- `doctor --direct` 仍 degraded 属既有库存声明与远端探测问题：omlx_app 8 条 placement、MBP LM Studio 1 条、
+  MBP Ollama 2 条不 served；mini Ollama、y7000p LM Studio、mini LM Studio read-only probe failed。
+  P2 D1 软链仍待创建窗口。
+
 ## 2026-10-24（15:5x CST · mini · oMLX App probe 401 源码修复与落地验证）
 
 - oMLX App 只发过管理面登录，数据面模型库存与探针请求未带 `credential_ref`，导致 omlx_app 12 个落点 stale。
