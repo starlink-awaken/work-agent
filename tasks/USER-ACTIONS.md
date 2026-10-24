@@ -1980,6 +1980,20 @@
   > **Agent 可立刻做、零授权**：**本条已落盘**（§5.70 ⑧）· **mini 的包可以先对齐到上游 main**
   > （**不动 mini 的配置**，只换包 + 重启）。
   >
+  > ⚠⚠⚥⚠⚠⚠ **2026-10-24 21:1x 补证（§5.80 ③-2）—— 「为什么必须二选一」的机制查实了**：
+  > - **两机的 `config.toml` 逐字节相同** ⇒ ⇒ ⚠ **同一行 `base_url` 在两台机上指向两台不同的机器**：
+  >   `mbp-m5-max-128g-lm_studio` = `127.0.0.1:1234` ⇒ **在 mini 上它指向 mini 自己**；
+  >   `macmini-m4pro-24g-lm_studio` = `100.64.110.118:1234` ⇒ **在 MBP 上它是跨机的**。
+  > - ⚠⚠⚠ **而且 `lms_executable` 的有无决定了 `local_control`**
+  >   （判据：`composition.py:1642` = `control_endpoint is None AND loopback AND lms_executable is not None`）
+  >   ⇒ ⇒ **同一份配置在两台机上「能不能本地控制」也不同**
+  >   （mini 那份 `lms_executable` 是 `null` ⇒ 全部 `local_control=false`）。
+  > - ⇒ ⇒ ⚠⚠⚠ **「拷一份配置到两台机」在有 loopback 落点的架构里是错的** ⇒ ⇒ **必须把机器身份显式化**
+  >   ⇒ ⇒ **这就是 ①（拆两份）②（配置加机器维度）两条路必须二选一的原因**（③「mini 不跑 omlxcd」也可行，但只解 mini 一侧）。
+  > - ⚠ **连带解释了一条并发实测到的失败**：加载 `qwen3.8-27b-splash` 报 `unsupported` ⇒
+  >   ⚠ **不是「本地控制没启用」，而是「那条落点在 MBP 上本来就跨机」** ⇒ ⇒ 要它能加载，
+  >   ⚠ **要么给它一条控制通道（访问控制红线），要么在 MBP 上不选它**。
+  >
   > ⚠⚠⚠⚠ **2026-10-24 10:07 订正（§5.71）—— 病根不是「配置抄错了」，是三层，顺序不能反**：
   > - **层 1 · loopback 短路绕过全部身份校验**：
   >   `composition.py:425-427` 是 `if is_loopback_url(backend.base_url): return True, True`
