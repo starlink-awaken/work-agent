@@ -56,3 +56,28 @@ sqlite3 'file:~/.config/omlxc/state.db?mode=ro'  # request_metrics / route_audit
 2. `presets.chat`：指向实际主力 `mythos-fast`（与默认路由一致），或等并行会话裁决。
 3. `fallbacks.embed-bge-m3`：删条目或改指 `embed-bge-m3`。
 4. 改后验证：`--fail-on-config-drift` exit 0 ＋ MBP daemon reload 后观察 no_candidate 拒因下降。
+
+## 6. 修复执行与兜底链价值定量（2026-10-24 下午，用户授权后追加）
+
+### 6.1 修复已执行（MBP）[已验证]
+
+- 备份 `config.toml.bak-deadrefs-20261024`（原 sha256 前 16 `620e3906a028069f`）；diff 恰 3 处（删两条死 fallback · `presets.chat → mythos-fast`）；daemon 重启 PID 74768。
+- 验证：死引用 0 · probe route_name_missing 0 · `/api/v1/models` 28 模型 23 可路由（mythos-fast 可路由）· 真实 chat/embeddings 请求 HTTP 200 · 请求账 success=1。台账见 `tasks/PROGRESS.md` 2026-10-24 下午条目。
+
+### 6.2 兜底链价值定量（10-22 宕机窗口复盘）[已验证]
+
+| 窗口（MBP） | 请求 | 成功 | no_candidate |
+|---|---|---|---|
+| 2026-10-22T08 → 10-23T12（~28h 宕机） | 965 | **5**（0.5%） | **958** |
+| 10-23T13 → 10-24T09:21（恢复后） | ~290 | ≈全部 | 0 |
+| 修复后 ~6h | 2 | 2 | 0 |
+
+- 958 次失败的候选拒绝明细：`mythos-fast-local` 被拒 **907×`unavailable` ＋ 51×`stale`**；其余 32 候选 **全部** `model_mismatch` ⇒ **整条链无可用候选**。
+- ⇒ **死引用修复救不了这类宕机**：旧 fallback 指向同一门面 `mythos-fast`，写对也救不了 unavailable。
+- ⇒ 本修复的真实价值＝**消除假配置**（"兜底存在"不再说谎）＋ `presets.chat` 防御性指名修复；**不是**增加韧性。
+- ⚠ 时间窗与 §5.77（commit `9d82cee`，「29 小时黑箱…硬编码常量」）吻合 ⇒ 本报告与该调查是同一次事故的两头取证。
+
+### 6.3 遗留结构性缺口（未修，供后续裁决）
+
+**匿名流量 100% 押在单一本地落点 `mythos-fast-local`**：LM Studio 上 4 个 chat 落点（qwen3.6/ornith-1.5/qwen3.8/swift-1.5 splash）对匿名请求全部 `model_mismatch`
+⇒ 主力掉线时无跨后端第二候选。这是 §5.77 硬编码常量之外的**第二个结构性问题**。
