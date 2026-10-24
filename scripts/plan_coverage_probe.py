@@ -205,6 +205,16 @@ RETRACTION_ZONES = (
     ('§11', r'^##\s+11\.', r'^##\s', True),
 )
 
+# ⚠⚠⚠⚠⚠ **§7「重跑锚点」列**（§5.83）——
+#   ⚠ **每个「现在」格子的数字，都要能回答「它能不能重跑核对」** ⇒ ⇒
+#   ⚠ **三个标签**：已接（已接上〔机检〕声明）· 可接（有探针能读、尚未接线）· 不可接（接不了）
+#   ⚠⚠⚠ **「不可接」必须写原因** ⇒ ⇒ **隐形腐格子被点名**（而不是默默腐着）
+#   ⚠ **标签后面的附注随标签而变**：已接/可接 ⇒ 必须带 `measured_from YYYY-MM-DD`
+#   （⚠ **这个数是哪天量的**）；不可接 ⇒ 写原因（⚠ **不许空着**）
+ANCHOR_LABEL_RE = re.compile(r'^(?P<label>已接|可接|不可接)(?:\s*·\s*(?P<note>.*))?$')
+ANCHOR_DECL_RE = re.compile(r'〔机检\s')
+ANCHOR_TS_RE = re.compile(r'measured_from\s+\d{4}-\d{2}-\d{2}')
+
 # ── §9「行动页」一致性 ───────────────────────────────────────────
 # §9 是**用户唯一会照着做的入口**：它把「现在要点哪些头」指向
 # `tasks/USER-ACTIONS.md` 里的条目编号。**它自己也会腐** ——
@@ -1407,6 +1417,13 @@ def audit_metrics_page(text, root):
         'prohibitions_without_source': [], 'non_prohibitions': [],
         'prohibitions_unreachable_sources': [],
         'orphan_rows': [],
+        # ⚠⚠⚠⚠⚠ **§7 ⑩ 重跑锚点**（§5.83）
+        'anchor_column_present': False,
+        'anchor_rows': 0, 'anchor_connected': 0, 'anchor_connectable': 0,
+        'anchor_unconnectable': 0,
+        'anchor_missing': [], 'anchor_claimed_but_no_decl': [],
+        'anchor_without_timestamp': [], 'anchor_without_reason': [],
+        'anchor_contradicts_decl': [],
         'verdict': 'UNKNOWN', 'detail': '',
     }
 
@@ -1449,6 +1466,68 @@ def audit_metrics_page(text, root):
         if name and name in seen:
             out['duplicate_metrics'].append(name)
         seen.add(name)
+
+    # ── §7 ⑩ **重跑锚点**（§5.83）──────────────────────────────
+    #   ⚠ **每一行都要说清「这个数字能不能重跑核对」** ⇒ ⇒
+    #   ⚠ **「不能」也要说出来（写原因）** ⇒ ⇒ **隐形腐格子被点名**
+    #   ⚠ **判据全部打在【那一列】上**（不许拿整行做包含判断 —— 会被旁路）
+    anchor_idx = None
+    for i, h in enumerate(header_cells):
+        if _plain(h) == '重跑锚点':
+            anchor_idx = i
+            break
+    #   ⚠⚠⚠ **表里没有这一列 ⇒ 不逐行判**（**缺口不判红**）⇒
+    #   ⇒ **报告里说一声**（「这一页没声明要核」本身就是读数）
+    #   ⇒ ⇒ **而「真方案必须有这一列」由那条真实仓测试钉住**
+    out['anchor_column_present'] = anchor_idx is not None
+    for idx, row in enumerate(data7):
+        cells = _split_cells(row)
+        if not cells:
+            continue
+        name = _plain(cells[0])
+        if anchor_idx is None:
+            continue
+        if len(cells) <= anchor_idx:
+            out['anchor_missing'].append({'row': idx + 1, 'name': name,
+                                          'why': '这一行的列数不够（没有「重跑锚点」格）'})
+            continue
+        out['anchor_rows'] += 1
+        cell = _plain(cells[anchor_idx])
+        m = ANCHOR_LABEL_RE.match(cell)
+        if not m:
+            out['anchor_missing'].append({'row': idx + 1, 'name': name,
+                                          'why': '标签不是「已接 / 可接 / 不可接」'})
+            continue
+        label = m.group('label')
+        note = m.group('note') or ''
+        row_has_decl = bool(ANCHOR_DECL_RE.search(row))
+        # ⚠⚠⚠⚠⚥⚠⚠ **§5.83 补测：`measured_from` 是【读数】的属性，不是【锚点】的属性**
+        #   ⇒ ⇒ **三档标签都要带** —— ⚠ **「不可接」只说「核不了」，
+        #   不说「哪天量的」** ⇒ ⇒ **一个没有观测时刻的数字照样会悄悄腐**
+        #   ⇒ ⇒ ⚠ **所以三档共用同一个时间戳判据**（一个桶，不分档）
+        if not ANCHOR_TS_RE.search(cell):
+            out['anchor_without_timestamp'].append(
+                {'row': idx + 1, 'name': name})
+        if label == '已接':
+            out['anchor_connected'] += 1
+            if not row_has_decl:
+                out['anchor_claimed_but_no_decl'].append(
+                    {'row': idx + 1, 'name': name})
+        elif label == '可接':
+            out['anchor_connectable'] += 1
+        else:
+            out['anchor_unconnectable'] += 1
+            # ⚠⚠⚠⚠⚥⚠⚠ **§5.83 补测：理由必须【除了时刻之外】还有内容** ——
+            #   ⚠ **「不可接 · measured_from 2026-01-01」不是理由** ——
+            #   ⚠ **它只是把时刻抄了一遍** ⇒ ⇒ ⚠ **长度检查会被它蒙过去**（假绿）
+            #   ⇒ ⇒ ✅ **先把时刻从附注里摘掉，再看还剩多少理由**
+            note_wo_ts = ANCHOR_TS_RE.sub('', note).strip(' ··')
+            if len(note_wo_ts) < 6:
+                out['anchor_without_reason'].append(
+                    {'row': idx + 1, 'name': name})
+            if row_has_decl:
+                out['anchor_contradicts_decl'].append(
+                    {'row': idx + 1, 'name': name})
 
     for idx, row in enumerate(data7):
         cells = _split_cells(row)
@@ -1528,7 +1607,12 @@ def audit_metrics_page(text, root):
                or out['prohibitions_without_source'] or out['non_prohibitions']
                or out['prohibitions_unreachable_sources']
                or out['orphan_rows']
-               or out['negative_terms_uncovered'])
+               or out['negative_terms_uncovered']
+               # ⚠⚠⚠⚠⚠ **§7 ⑩ 重跑锚点**（§5.83）：契约不合约 ⇒ 判红
+               or out['anchor_missing'] or out['anchor_claimed_but_no_decl']
+               or out['anchor_without_timestamp']
+               or out['anchor_without_reason']
+               or out['anchor_contradicts_decl'])
     if bad:
         out['verdict'] = 'DRIFTED'
         parts = []
@@ -1564,12 +1648,29 @@ def audit_metrics_page(text, root):
                          % '、'.join(out['negative_terms_uncovered']))
         if out['orphan_rows']:
             parts.append('%d 行掉出表格' % len(out['orphan_rows']))
+        if out['anchor_missing']:
+            parts.append('§7 %d 行没写重跑锚点' % len(out['anchor_missing']))
+        if out['anchor_claimed_but_no_decl']:
+            parts.append('§7 %d 行写「已接」却没有机检声明'
+                         % len(out['anchor_claimed_but_no_decl']))
+        if out['anchor_without_timestamp']:
+            parts.append('§7 %d 行没有 measured_from'
+                         % len(out['anchor_without_timestamp']))
+        if out['anchor_without_reason']:
+            parts.append('§7 %d 行「不可接」却没写原因'
+                         % len(out['anchor_without_reason']))
+        if out['anchor_contradicts_decl']:
+            parts.append('§7 %d 行写「不可接」却有机检声明'
+                         % len(out['anchor_contradicts_decl']))
         out['detail'] = '；'.join(parts)
     else:
         out['verdict'] = 'CONSISTENT'
         out['detail'] = ('§7 %d 行结构齐 · 出处全可达 · %d 行声明无即时锚点 · '
+                         '⚠ **重跑锚点：已接 %d / 可接 %d / 不可接 %d** · '
                          '§8 %d 行都有出处 · 负向指标五词都有对应禁止条款'
                          % (out['metrics_rows'], len(out['declared_only_rows']),
+                            out['anchor_connected'], out['anchor_connectable'],
+                            out['anchor_unconnectable'],
                             out['prohibitions_rows']))
     return out
 
@@ -1804,6 +1905,20 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
         'metrics_page_verdict': metrics.get('verdict'),
         'metrics_rows': metrics.get('metrics_rows'),
         'metrics_structure_broken': len(metrics.get('structure_broken', [])),
+        # ⚠⚠⚠⚠⚠ **§7 重跑锚点覆盖率**（§5.83）
+        'metrics_anchor_rows': metrics.get('anchor_rows'),
+        'metrics_anchor_connected': metrics.get('anchor_connected'),
+        'metrics_anchor_connectable': metrics.get('anchor_connectable'),
+        'metrics_anchor_unconnectable': metrics.get('anchor_unconnectable'),
+        'metrics_anchor_missing': len(metrics.get('anchor_missing', [])),
+        'metrics_anchor_claimed_but_no_decl': len(
+            metrics.get('anchor_claimed_but_no_decl', [])),
+        'metrics_anchor_without_timestamp': len(
+            metrics.get('anchor_without_timestamp', [])),
+        'metrics_anchor_without_reason': len(
+            metrics.get('anchor_without_reason', [])),
+        'metrics_anchor_contradicts_decl': len(
+            metrics.get('anchor_contradicts_decl', [])),
         'metrics_rows_without_source': len(
             metrics.get('rows_without_source', [])),
         'metrics_unreachable_sources': len(
@@ -1979,6 +2094,30 @@ def render(data):
     for b in metrics.get('prohibitions_structure_broken') or []:
         lines.append(f"    ✗ §8 第 {b['row']} 行有 **{b['cols']} 列**"
                      f"（表头 {b['expected']} 列）")
+    # ⚠⚠⚠⚠⚠ **§7 重跑锚点**（§5.83）—— 覆盖率 + 违规点名
+    if metrics.get('anchor_column_present'):
+        lines.append(f"    · §7 重跑锚点覆盖率: **已接 {metrics.get('anchor_connected')}**"
+                     f" / 可接 {metrics.get('anchor_connectable')}"
+                     f" / 不可接 {metrics.get('anchor_unconnectable')}"
+                     f"（共 {metrics.get('anchor_rows')} 行）")
+    else:
+        lines.append("    · §7 **没有「重跑锚点」列** ⇒ ⇒ **这一页没声明哪些数字"
+                     "能重跑核对** ⇒ **覆盖率不可判**（不判红）")
+    for a in metrics.get('anchor_missing') or []:
+        lines.append(f"    ✗ §7 第 {a['row']} 行**没有重跑锚点**"
+                     f"（{a['why']}）—— {a['name']}")
+    for a in metrics.get('anchor_claimed_but_no_decl') or []:
+        lines.append(f"    ✗ §7 第 {a['row']} 行写「**已接**」却**没有机检声明**"
+                     f"（接上了却核不了）—— {a['name']}")
+    for a in metrics.get('anchor_without_timestamp') or []:
+        lines.append(f"    ✗ §7 第 {a['row']} 行**没有 `measured_from`**"
+                     f"（这个数是哪天量的？）—— {a['name']}")
+    for a in metrics.get('anchor_without_reason') or []:
+        lines.append(f"    ✗ §7 第 {a['row']} 行写「**不可接**」却**没写原因**"
+                     f"（没有理由的「不可接」＝ 藏起来）—— {a['name']}")
+    for a in metrics.get('anchor_contradicts_decl') or []:
+        lines.append(f"    ✗ §7 第 {a['row']} 行写「**不可接**」却**有机检声明**"
+                     f"（自相矛盾）—— {a['name']}")
     af = data.get('actions_file') or {}
     lines.append(f"  USER-ACTIONS 清单自身: **{af.get('verdict')}** —— "
                  f"{af.get('detail')}")
@@ -2065,7 +2204,9 @@ def main(argv=None):
               f"说多了 {s['count_claims_overstated']} 条 / "
               f"行动页漏 {s['action_page_missing']} 条 · "
               f"幽灵编号 {s['action_page_ghost']} 个 · "
-              f"§7/§8 结构或出处 {s['metrics_page_verdict']} · "
+              f"§7/§8 结构或出处 {s['metrics_page_verdict']}"
+              f"（重跑锚点 已接 {s.get('metrics_anchor_connected')} / "
+              f"不可接 {s.get('metrics_anchor_unconnectable')}）· "
               f"§0.1 底片 {s['sheet_verdict']}"
               f"（太长 {s.get('sheet_rows_too_long', 0)} 行）· "
               f"USER-ACTIONS 清单自身 {s['actions_file_verdict']} · "

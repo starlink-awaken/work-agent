@@ -5985,6 +5985,35 @@ class TestDeclaredVsMeasuredLayer(unittest.TestCase):
         self.assertEqual(out.get('verdict'), 'UNVERIFIABLE')
         self.assertEqual(out.get('state'), 'UNDECIDED')
 
+    def test_the_count_fields_are_counts_of_the_real_lists(self):
+        """⚠⚠⚠⚠⚠ **计数版必须真的是「列表的长度」**（§5.83）。
+
+        ⚠ **声明机制比的是【数】** ⇒ ⇒ **清单型判据必须折成计数**
+        ⇒ ⇒ ⚠ **折错了 ⇒ 声明就是假的**（而且会「恰好」抓到一个真问题 ⇒ 更难发现）。
+        """
+        data = {'state': 'READ', 'volumes': {'/Volumes/Model': {'readable': 'OK'}},
+                'models': [{'name': 'a', 'volume': '/Volumes/Model'},
+                           {'name': 'b', 'volume': 'host'},
+                           {'name': 'c', 'volume': '/Volumes/Model'}],
+                'model_root': '/tmp/x', 'model_root_state': 'READ',
+                'fsck_records': {}, 'volume_identity': {}, 'repo_farm_links': {}}
+        out = PROBE.summarize_storage_dependency(data, {'placements_detail': []})
+        self.assertEqual(out.get('models_count'), 3)
+        self.assertEqual(out.get('models_on_external_volume_count'), 2)
+        self.assertEqual(out.get('volumes_dirty_count'), 0)
+
+    def test_the_deploy_counts_are_counts_of_the_feature_lists(self):
+        """⚠⚠⚠⚠⚠ **部署漂移的计数版同理**（§5.83）。
+
+        ⚠ **§7 的「部署漂移」行要写「5/5 在位」⇒ ⇒ 就得能比这个 5**。
+        """
+        out = PROBE.summarize_deploy_drift(
+            {'state': 'READ', 'features': {}},
+            features=[('f1', 'a', 'x'), ('f2', 'b', 'y')])
+        self.assertEqual(out.get('expected_count'), 2)
+        self.assertIn('present_count', out)
+        self.assertIn('missing_count', out)
+
     def test_the_declaration_zone_is_reported(self):
         """⚠⚠⚠⚠⚠ **声明是从哪一区读的 ⇒ 必须报出来**（规则第二百一十四版）。
 

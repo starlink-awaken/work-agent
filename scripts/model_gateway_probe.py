@@ -1792,6 +1792,13 @@ def summarize_deploy_drift(data, features=DEPLOY_FEATURES):
         (i[0] for i in features
          if isinstance(i, (tuple, list)) and len(i) >= 1),
         key=str)
+    # ⚠⚠⚠⚠⚠ **§5.83：计数版**（声明机制比的是【数】，不是列表）
+    #   ⚠ **「逐特征在位」这个判据是列表型的** ⇒ ⇒ **折成计数** ⇒ ⇒ **才可机检**
+    #   ⇒ ⇒ 于是 §7 的「部署漂移」行可以写 〔机检 `deploy_drift.expected_count=5` …〕
+    out['expected_count'] = len(out['expected'])
+    out['present_count'] = len(out['present'])
+    out['missing_count'] = len(out['missing'])
+    out['unreadable_count'] = len(out['unreadable'])
     if unreadable and not (present or missing):
         out['verdict'] = 'UNDECIDED'
         out['detail'] = ('⚠ **一条特征都读不出来** ⇒ ⇒ **部署漂移不可判**'
@@ -1842,6 +1849,17 @@ DECLARED_METRICS = {
     'route_table.models': ('route_table', 'models'),
     'route_table.placements': ('route_table', 'placements'),
     'route_table.backends': ('route_table', 'backends'),
+    # ⚠⚠⚠⚠⚠ **§5.83：把 §7 的另两行也接上**（模型侧，同一个探针 ⇒ 不用跨探针取数）
+    #   ⚠ **清单型判据没法写进 `路径=值`** ⇒ ⇒ **只能接【计数版】**
+    #   ⇒ ⇒ 于是「部署漂移」与「权重可用性/取证痕迹」三行有了可重跑锚点
+    'deploy_drift.expected_count': ('deploy_drift', 'expected_count'),
+    'deploy_drift.present_count': ('deploy_drift', 'present_count'),
+    'deploy_drift.missing_count': ('deploy_drift', 'missing_count'),
+    'storage_dependency.models_count': ('storage_dependency', 'models_count'),
+    'storage_dependency.models_on_external_volume_count': (
+        'storage_dependency', 'models_on_external_volume_count'),
+    'storage_dependency.volumes_dirty_count': (
+        'storage_dependency', 'volumes_dirty_count'),
 }
 # ⚠ **声明的写法**：〔机检 `route_table.models=28` `route_table.placements=33` @Mac-mini〕
 #   ⇒ ⇒ **一个标签 = 一台机的一组声明**（`@` 后面是机器区分位 = hostname）
@@ -1981,7 +1999,7 @@ PLAN_DOC_REL = os.path.join('docs', '2026-10-22-GLOBAL-ITERATION-PLAN.md')
 
 
 def _declared_vs_measured(route, plan_path=None, node=None,
-                           route_is_local=True):
+                           route_is_local=True, sections=None):
     """第 14 面的现场装配（§5.82）—— **只读**。
 
     ⚠⚠⚠ **两个前提，少一个都判不了**：
@@ -1999,12 +2017,21 @@ def _declared_vs_measured(route, plan_path=None, node=None,
                          '⇒ ⇒ **不可判**（不是「一致」）')
         out['state'] = 'UNVERIFIABLE'
         return out
+    # ⚠⚠⚠⚠⚠ **§5.83：读数可以来自多个段**（`sections`）——
+    #   ⚠ **同一个探针的多个段**（`route_table` / `deploy_drift` /
+    #   `storage_dependency`）⇒ ⇒ **不用跨探针取数**
+    #   （⚠ 跨探针就要引入「读别的探针的输出」那条管道了）
     readings = {}
-    if isinstance(route, dict):
-        for path, (section, key) in DECLARED_METRICS.items():
-            val = route.get(key)
-            if isinstance(val, int):
-                readings[path] = val
+    sources = {'route_table': route}
+    if isinstance(sections, dict):
+        sources.update(sections)
+    for path, (section, key) in DECLARED_METRICS.items():
+        sec = sources.get(section)
+        if not isinstance(sec, dict):
+            continue
+        val = sec.get(key)
+        if isinstance(val, int):
+            readings[path] = val
     text = ''
     try:
         with open(plan_path, 'r', encoding='utf-8') as fh:
@@ -4167,6 +4194,14 @@ def summarize_storage_dependency(data, route=None):
     out['volume_identity'] = volume_identity
     out['volume_fsck'] = volume_fsck
     out['volumes_dirty'] = sorted(dirty)
+    # ⚠⚠⚠⚠⚠ **§5.83：计数版**（声明机制比的是【数】，不是列表）
+    #   ⚠ **列表型判据写不进 `路径=值`** ⇒ ⇒ **折成计数** ⇒ ⇒ **才可机检**
+    #   ⚠⚠⚠ **只在 READ 路径上给** —— 不可判时**不许**出现 0
+    #   （⚠ **0 会被读成「一个都没有」** ⇒ 那是「读不到」被说成了「不存在」）
+    out['models_count'] = len(models)
+    out['models_on_external_volume_count'] = len(on_external)
+    out['volumes_dirty_count'] = len(dirty)
+    out['unreadable_volumes_count'] = len(unreadable)
     out['verdict'] = 'OK'
     bits = []
     # ⚠⚠⚠ **模型根不存在** ⇒ **可判定的事实** ⇒ 判红（不是「不可判」）
@@ -5579,7 +5614,11 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120, plan_path=None):
         _node = None
     declared = _declared_vs_measured(
         route, plan_path=plan_path, node=_node,
-        route_is_local=(route_host == local.get('host')))
+        route_is_local=(route_host == local.get('host')),
+        # ⚠⚠⚠⚠⚠ **§5.83：把同一个探针的另外两个段也接上**
+        #   ⇒ ⇒ 「部署漂移」与「权重可用性/取证痕迹」两行有了可重跑锚点
+        sections={'deploy_drift': deploy_drift,
+                  'storage_dependency': storage})
 
     # 后端探活健康（§5.45）—— **谁被判死了、因为什么**
     # ⚠ **只报、不拦**：这是**运行时**状态，不是配置漂移（同第 6 层的归属，§4.9）。
