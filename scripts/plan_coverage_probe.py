@@ -164,6 +164,47 @@ CURRENT_ZONES = (
     ('§10', r'^##\s+10\.', r'^##\s+11\.'),
 )
 
+# ⚠⚠⚠⚠⚠⚠ **登记必须【独占一行】**（§5.82）
+#
+# ⚠⚠⚠⚠⚠ **为什么加这条约束**（§5.82 的实测 —— 一个假红）：
+#   登记语法是 `<!-- retracted: 关键词 -->`。
+#   ⚠ **而方案文档里讲解这个机制时，必然要写出这个语法本身**
+#   ⇒ ⇒ ⚠⚠⚠ **那一行就成了一条「登记」** ⇒ ⇒ ⚠⚠⚠ **关键词被当成了「文档里的一句散文」**
+#   ⇒ ⇒ ⚠⚠⚠ **本波实测**：§5.81 表格里那句示例 ⇒ 关键词 = `关键词`
+#   ⇒ ⇒ **同理，行内写 `<!-- retracted: -->`（空关键词）⇒ 关键词 = 一个空格**
+#   ⇒ ⇒ ⚠⚠⚠ **而一个空格匹配整个文档 ⇒ 「有残留」⇒ 假红**
+#   ⇒ ⇒ ⇒ **所以：登记必须是【独占一行的注释】**（行内出现的一律是散文/示例，不算登记）
+#
+# ⚠⚠⚠ **而【独占一行、关键词却是空的】⇒ 那是写错了** ⇒ ⇒ **报出来**
+#   ⇒ ⇒ **不知道该核什么 ⇒ 不可判**（不是「一致」—— 规则第二百零八版同族）
+RETRACTION_MARK_LINE_RE = re.compile(
+    r'^[ \t]*<!--[ \t]*retracted:[ \t]*(?P<kw>.+?)[ \t]*-->[ \t]*$', re.M)
+
+# ⚠⚠⚠ **撤回检查扫哪几个区**（§5.82：把 §0.1 也纳入）
+#
+# ⚠⚠⚠⚠⚠ **为什么每条都要写「起点正则 + 终点正则」** ——
+#   这是本波**自己引入的**一个假绿缺口（§5.82 审计时当场发现）：
+#   ⚠ **原来用 `re.search(start + '.*?(?=' + end + ')')`** ——
+#   ⚠ **终点锚点找不到时，整段匹配失败 ⇒ 那一区被【静默跳过】**
+#   ⚠ ⇒ ⇒ 而 detail 仍然写「当前口径区（§0.1/§9/§10/§11）没有残留」
+#   ⚠ ⇒ ⇒ **它没扫过，却说它扫过了** ⇒ ⇒ **假绿**（规则第二百零七版同族）
+#   ⚠ ⇒ ⇒ ✅ **现在分成三种情况，不许混**：
+#   ① **起点找不到** ⇒ **这一节不存在**（文档里压根没这一节）
+#      ⇒ ⇒ **不是矛盾**（没什么可矛盾的）⇒ ⇒ **不判红**；
+#   ② **起点找得到、终点找不到** ⇒ **这一节【切不干净】**
+#      ⇒ ⇒ **切出来的是别的内容**（可能把 §5.x 过程记录也扫进去 ⇒ 假红）
+#      ⇒ ⇒ **不可判**（§5.60：读不到 ≠ 一致）；
+#   ③ **起终点都找得到** ⇒ **这一节被完整扫过**。
+#
+# ⚠ **§11 的终点允许到文件末尾**（`eof_ok`）—— 它是最后一节。
+#   ⚠ 但终点用「下一个 `## ` 标题」而不是写死 §12 ⇒ **多一节也不会被扫进来**。
+RETRACTION_ZONES = (
+    ('§0.1', r'^###\s+0\.1\b', r'^##\s', False),
+    ('§9', r'^##\s+9\.', r'^##\s+10\.', False),
+    ('§10', r'^##\s+10\.', r'^##\s+11\.', False),
+    ('§11', r'^##\s+11\.', r'^##\s', True),
+)
+
 # ── §9「行动页」一致性 ───────────────────────────────────────────
 # §9 是**用户唯一会照着做的入口**：它把「现在要点哪些头」指向
 # `tasks/USER-ACTIONS.md` 里的条目编号。**它自己也会腐** ——
@@ -587,6 +628,30 @@ def structured_lines(body):
     return out
 
 
+def slice_zone(text, start_pat, end_pat, eof_ok=False):
+    """切出「当前口径区」的正文 ⇒ **(body, status)**（§5.82）。
+
+    :param status:
+      · ``'ok'``        ⇒ **切干净了**（body 就是这一节的正文）
+      · ``'absent'``    ⇒ **这一节不存在**（连起点都找不到）
+      · ``'unbounded'`` ⇒ **这一节切不干净**（起点在、终点不在 ⇒ 切出来的是别的内容）
+
+    ⚠⚠⚠ **终点必须在【起点之后】找** —— 不许拿起点那一行自己当终点
+    ⇒ ⇒ 否则 `§11` 的终点 `^##\\s` 会匹配到它自己的标题行 ⇒ ⇒ **切出空串**
+    ⇒ ⇒ 而「切出空串」看起来跟「这一节不存在」一模一样 ⇒ ⇒ **静默漏扫**。
+    """
+    m = re.search(start_pat, text, re.M)
+    if not m:
+        return None, 'absent'
+    head_end = m.end()
+    m2 = re.search(end_pat, text[head_end:], re.M)
+    if not m2:
+        if eof_ok:
+            return text[m.start():], 'ok'
+        return None, 'unbounded'
+    return text[m.start():head_end + m2.start()], 'ok'
+
+
 def audit_retractions(text):
     """**撤回登记 vs 当前口径区** —— §5.80 审计逼出来的一条检查。
 
@@ -599,33 +664,55 @@ def audit_retractions(text):
     ⚠ **机制（刻意做成「显式登记」，不靠启发式）**：
       在 §5.x 里用 HTML 注释登记一条撤回：
       ``<!-- retracted: <关键词> -->``
-      ⇒ ⇒ 本函数扫 §9 / §10 / §11（**当前口径区**）里**是否还出现那个关键词**
+      ⇒ ⇒ 本函数扫 **§0.1 / §9 / §10 / §11**（**当前口径区**）里
+      **是否还出现那个关键词**
       ⇒ ⇒ 出现 ⇒ **判红**（那条撤回在过程记录里改了，行动页没跟着改）。
 
-    ⚠⚠⚠ **只扫「当前口径区」，不扫 §5.x** ——
+    ⚠⚠⚠⚠⚠⚠ **§5.82：§0.1 也纳入** ——
+      **§0.1 是最该被盯住的一页**（给「还没完全想清楚」的读者整页读的那一页）
+      ⇒ ⇒ **撤回过的断言若还留在 §0.1 ⇒ 一样是「文档内部自相矛盾」**
+      ⇒ ⇒ ⚠ **而它恰恰是最容易被照抄的地方**（§9/§10/§11 抄它的）。
+
+    ⚠⚠⚠⚠⚠ **只扫「当前口径区」，不扫 §5.x** ——
       §5.x 是**过程记录**（§0.1 纪律）⇒ ⇒ **撤回的那句话留在 §5.x 里是对的**
       （那是「当时这么写、后来改了」的历史）⇒ ⇒ 扫它必然误报。
     """
     out = {'retracted': [], 'still_present': [], 'verdict': 'CONSISTENT',
-           'detail': '没有登记过撤回'}
-    marks = re.findall(r'<!--\s*retracted:\s*(.+?)\s*-->', text)
-    if not marks:
-        return out
-    # ⚠ **当前口径区**：§9 / §10 / §11（标题行锚点）
-    #   ⚠ **§11 是最后一节** ⇒ 它的区间要**到文件末尾**（不能假设有 §12）
-    current = []
-    for start, end in (('## 9.', '## 10.'), ('## 10.', '## 11.'),
-                       ('## 11.', None)):
-        if end is None:
-            m = re.search(re.escape(start) + r'.*\Z', text, re.S)
+           'detail': '没有登记过撤回',
+           'invalid_marks': [],
+           'zones_scanned': [], 'zones_absent': [], 'zones_unbounded': []}
+    # ⚠⚠⚠ **登记必须【独占一行】**（§5.82）—— 行内的那一律是散文/示例，不算登记
+    marks = []
+    for m in RETRACTION_MARK_LINE_RE.finditer(text):
+        kw = m.group('kw').strip()
+        if kw:
+            marks.append(kw)
         else:
-            m = re.search(re.escape(start) + r'.*?(?=' + re.escape(end) + r')',
-                          text, re.S)
-        if m:
-            current.append(m.group(0))
+            out['invalid_marks'].append(m.group(0).strip())
+    if not marks:
+        if out['invalid_marks']:
+            out['verdict'] = 'UNDECIDED'
+            out['detail'] = ('有 %d 条撤回登记是空的（关键词没写）⇒ ⇒ 不知道该核什么'
+                             '⇒ ⇒ 撤回检查不可判' % len(out['invalid_marks']))
+        else:
+            out['detail'] = '没有登记过撤回'
+        return out
+    # ⚠ **当前口径区**：§0.1（底片）＋ §9 / §10 / §11（标题行锚点）
+    current = []
+    for label, sp, ep, eof_ok in RETRACTION_ZONES:
+        body, status = slice_zone(text, sp, ep, eof_ok)
+        if status == 'absent':
+            out['zones_absent'].append(label)
+        elif status == 'unbounded':
+            out['zones_unbounded'].append(label)
+        else:
+            current.append(body)
+            out['zones_scanned'].append(label)
+    scanned = '、'.join(out['zones_scanned'])
     if not current:
         out['verdict'] = 'UNDECIDED'
-        out['detail'] = '找不到「当前口径区」（§9/§10/§11）⇒ 撤回检查不可判'
+        out['detail'] = ('找不到「当前口径区」（§0.1/§9/§10/§11）'
+                         '⇒ 撤回检查不可判')
         return out
     blob = '\n'.join(current)
     out['retracted'] = sorted(set(marks))
@@ -636,12 +723,28 @@ def audit_retractions(text):
     if hits:
         out['still_present'] = hits
         out['verdict'] = 'DRIFTED'
-        out['detail'] = ('%d 条撤回过的断言**仍出现在 §9/§10/§11**'
-                         '（过程记录改了，行动页没跟着改 ⇒ 文档内部自相矛盾）'
-                         % len(hits))
+        out['detail'] = ('%d 条撤回过的断言**仍出现在 %s**'
+                         '（过程记录改了，当前口径没跟着改 ⇒ 文档内部自相矛盾）'
+                         % (len(hits), scanned))
+    elif out['zones_unbounded']:
+        # ⚠⚠⚠⚠⚠ **切不干净 ⇒ 不可判**（不是「一致」）
+        #   ⚠ **切出来的是别的内容**（可能把 §5.x 过程记录也扫进去 ⇒ 假红）
+        #   ⇒ ⇒ **不许报「没有残留」** —— 那等于宣称扫过了一个没切干净的区
+        out['verdict'] = 'UNDECIDED'
+        out['detail'] = ('⚠ **%s 切不干净**（起点在、终点不在 ⇒ 切出来的是别的内容）'
+                         '⇒ ⇒ 撤回检查不可判'
+                         '（已扫的区：%s）'
+                         % ('、'.join(out['zones_unbounded']), scanned))
     else:
-        out['detail'] = ('%d 条撤回登记，当前口径区**没有残留**'
-                         % len(out['retracted']))
+        out['detail'] = ('%d 条撤回登记，已扫当前口径区（%s）**没有残留**'
+                         % (len(out['retracted']), scanned))
+        if out['invalid_marks']:
+            out['detail'] += ('；⚠ **另有 %d 条登记是空的（关键词没写）** ⇒ 不知道该核什么'
+                              % len(out['invalid_marks']))
+        if out['zones_absent']:
+            out['detail'] += ('；⚠ 文档里没有 %s 这一节'
+                              '（**不存在 ≠ 读不到** ⇒ 不算矛盾）'
+                              % '、'.join(out['zones_absent']))
     return out
 
 
@@ -1239,7 +1342,7 @@ def audit_actions_file(ua_text, root):
         if not rest.strip('：: 。.，,（(「“"'):
             out['empty_items'].append(num)
         # ③ `#N` 交叉引用必须存在
-        # ⚠ 「引用自己」不必特判 —— 它**本来就��� `known` 里**
+        # ⚠ 「引用自己」不必特判 —— 它**本来就在 `known` 里**
         for ref in sorted(set(ACTION_REF_RE.findall(body))):
             if ref not in known:
                 out['dangling_refs'].append({'item': num, 'ref': ref})
@@ -1289,7 +1392,7 @@ def audit_metrics_page(text, root):
       §7 ⑤ **行数对账** —— §7 自己声明的行数必须等于实际行数
       §7 ⑥ **负向指标五词齐备** —— 且每个词都要在 §8 有对应禁止条款
       §8 ⑦ **每行有出处** —— 负向约束必须能追到权威（AGENTS.md / 边界文档 / 章节）
-      §8 ⑧ **是否定句** —— 「不做」列写成肯定句 = 一条要做的���
+      §8 ⑧ **是否定句** —— 「不做」列写成肯定句 = 一条要做的事
       §8 ⑨ **表格结构** —— 同 §7 ①
     """
     out = {
@@ -1729,10 +1832,18 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
         'convergence_bet_mismatched': len(conv.get('bet_mismatched', [])),
         'convergence_sheet_ref_missing': bool(conv.get('sheet_ref_missing')),
         # ⚠⚠⚠⚠⚠ **撤回残留**（§5.80 审计）：§5.x 里改掉的断言，
-        #   **若 §9/§10/§11 还在逐字断言 ⇒ 文档内部自相矛盾** ⇒ **判红**
+        #   **若 §0.1/§9/§10/§11 还在逐字断言 ⇒ 文档内部自相矛盾** ⇒ **判红**
         'retractions_verdict': retr.get('verdict'),
         'retractions_registered': len(retr.get('retracted', [])),
         'retractions_still_present': len(retr.get('still_present', [])),
+        # ⚠⚠⚠⚠⚠⚠ **§5.82：扫了几区 / 有几区切不干净** ——
+        #   ⚠ **「切不干净」= 那一区根本没被扫**（起点在、终点不在）
+        #   ⇒ ⇒ **不许报「没有残留」** ⇒ ⇒ 判**不可判**（不是「一致」）
+        'retractions_zones_scanned': len(retr.get('zones_scanned', [])),
+        'retractions_zones_absent': len(retr.get('zones_absent', [])),
+        'retractions_zones_unbounded': len(retr.get('zones_unbounded', [])),
+        # ⚠⚠⚠⚠⚠⚠ **空关键词的登记**（§5.82）：写错了 ⇒ 静默的 ⇒ 必须报出来
+        'retractions_invalid_marks': len(retr.get('invalid_marks', [])),
         'drifted': bool(out['missing_references'] or out['unregistered_probes']
                         or overstated or exit_mismatch
                         or out['current_claim_mismatches']
@@ -1909,8 +2020,19 @@ def render(data):
                  f"{retr.get('detail')}")
     for kw in retr.get('still_present') or []:
         lines.append(f"    ✗ **「{kw}」** 已登记为撤回，"
-                     f"**却仍出现在 §9/§10/§11**（过程记录改了、行动页没跟着改 "
+                     f"**却仍出现在 §0.1/§9/§10/§11**（过程记录改了、当前口径没跟着改 "
                      f"⇒ **文档内部自相矛盾**）")
+    # ⚠⚠⚠⚠⚠⚠ **§5.82：区切不干净 ⇒ 「没扫过」必须看得见**（规则第二百一十四版）
+    for label in retr.get('zones_unbounded') or []:
+        lines.append(f"    ⚠ **{label} 切不干净**（起点在、终点不在 ⇒ 切出来的是别的内容）"
+                     f"⇒ ⇒ **这一区根本没被扫** ⇒ ⇒ **撤回检查不可判**"
+                     f"（⚠ 不许读成「没有残留」）")
+    for label in retr.get('zones_absent') or []:
+        lines.append(f"    · **{label} 这一节不存在**（文档里没有 ⇒ 没什么可矛盾的）")
+    # ⚠⚠⚠⚠⚠⚠ **空关键词的登记 ⇒ 写错了 ⇒ 必须看得见**（否则它是静默的）
+    for raw in retr.get('invalid_marks') or []:
+        lines.append(f"    ⚠ **这条撤回登记是空的**（`{raw}`）⇒ ⇒ 关键词没写 "
+                     f"⇒ ⇒ **不知道该核什么** ⇒ ⇒ **撤回检查不可判**")
     lines.append(f"  判定: {'**有漂移**' if s['drifted'] else '✓ 无漂移'}")
     return "\n".join(lines)
 

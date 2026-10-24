@@ -2067,7 +2067,10 @@ class RetractionTests(Fixture):
       ⇒ ⇒ ⚠ **人眼只审一处 ⇒ 另一处照抄 ⇒ 分叉**。
 
     ⚠ **机制**：§5.x 里用 `<!-- retracted: 关键词 -->` 登记撤回
-      ⇒ ⇒ 扫 §9 / §10 / §11 是否**还出现那个关键词** ⇒ ⇒ 出现 ⇒ 判红。
+      ⇒ ⇒ 扫 **§0.1 / §9 / §10 / §11** 是否**还出现那个关键词** ⇒ ⇒ 出现 ⇒ 判红。
+
+    ⚠ **§0.1 是什么时候加进来的**（§5.82）—— 那一节自己带了一组
+      「扫得到几个区」的边界测试（`RetractionZoneBoundaryTests`）。
     """
 
     def _doc(self, body9='', body10='', body11=''):
@@ -2190,6 +2193,225 @@ class RetractionTests(Fixture):
         rc, _out, err = self.run_cli(['--fail-on-plan-drift'])
         self.assertEqual(rc, 2)
         self.assertIn('撤回残留', err)
+
+
+class RetractionZoneBoundaryTests(Fixture):
+    """**撤回检查的「扫到哪几个区」**（§5.82 把它扩到 §0.1 时逼出来的）。
+
+    ⚠⚠⚠⚠⚠ **为什么要有这一类**（**本波自己引入的**假绿）：
+      §5.82 把撤回检查从 §9/§10/§11 扩到 **§0.1** ——
+      而扩进去的那个写法是 ``re.search(start + '.*?(?=' + end + ')')``
+      ⇒ ⇒ ⚠⚠⚠ **终点锚点找不到时整段匹配失败 ⇒ 那一区被【静默跳过】**
+      ⇒ ⇒ ⚠ **而 detail 仍然写「当前口径区（§0.1/§9/§10/§11）没有残留」**
+      ⇒ ⇒ ⚠⚠⚠ **它没扫过，却说它扫过了** ⇒ ⇒ **假绿**
+      ⇒ ⇒ ⇒ **现在分成三种情况，不许混**：
+      ① **起点找不到** ⇒ 这一节**不存在** ⇒ **不是矛盾**（不判红）；
+      ② **起点找得到、终点找不到** ⇒ 这一节**切不干净** ⇒ ⇒ **不可判**；
+      ③ **起终点都找得到** ⇒ 这一节**被完整扫过**。
+
+    ⚠ **「不可判」≠「一致」**（§5.60）—— 这是本类全部断言的共同主题。
+    """
+
+    def _doc(self, sheet='', tail=''):
+        """一份带 §0.1 底片 ＋ §9/§10/§11 的最小文档。"""
+        return ('### 5.1 x\n<!-- retracted: 从未生效 -->\n\n'
+                '%s'
+                '## 1. 诊断\n正文\n'
+                '## 9. 需要你现在就做的四件事\n%s\n'
+                '## 10. 证据\n正文\n'
+                '## 11. 索引\n%s\n' % (sheet, '正文', tail))
+
+    def _write(self, doc):
+        self.make_probe('x_probe')
+        self.make_agents('- 条目：\n  - `python3 scripts/x_probe.py` —— 说明\n')
+        self.write('docs/2026-10-22-GLOBAL-ITERATION-PLAN.md', doc)
+        return PROBE.audit(str(self.repo))
+
+    def test_a_retracted_claim_left_in_section_0_1_is_drifted(self):
+        """⚠⚠⚠⚠⚠ **§0.1 里还有撤回过的断言 ⇒ 判红**（扩到 §0.1 的理由）。"""
+        data = self._write(self._doc(sheet='### 0.1 一页底片\n从未生效。\n\n'))
+        self.assertEqual(data['retractions']['verdict'], 'DRIFTED')
+        self.assertIn('从未生效', data['retractions']['still_present'])
+        self.assertTrue(data['summary']['drifted'])
+
+    def test_section_0_1_is_really_scanned_not_just_declared(self):
+        """⚠⚠⚠⚠⚠⚠ **「扫过了」必须是真的** —— 断言 zones_scanned 里真有 §0.1。
+
+        ⚠⚠⚠ **这一条挡的是「静默漏扫」** —— 区名写在 detail 里，
+        实际却没被扫（**断言一句好听的谎**）⇒ ⇒ **假绿**。
+        """
+        data = self._write(self._doc(sheet='### 0.1 一页底片\n正文\n\n'))
+        self.assertIn('§0.1', data['retractions']['zones_scanned'])
+        self.assertEqual(data['retractions']['zones_unbounded'], [])
+
+    def test_a_zone_that_cannot_be_bounded_is_undecidable(self):
+        """⚠⚠⚠⚠⚠⚠⚠ **切不干净 ⇒ 不可判**（不许报「没有残留」）。
+
+        ⚠ **构造**：`## 9.` 在、`## 10.` 不在 ⇒ §9 的终点锚点找不到
+        ⇒ ⇒ **§9 切不干净**（切出来的是 §9 之后的所有内容，包括 §5.x）
+        ⇒ ⇒ ⚠ **报「没有残留」＝宣称扫过一个没扫干净的区**
+        """
+        doc = ('### 5.1 x\n<!-- retracted: 从未生效 -->\n\n'
+               '## 9. 需要你现在就做的四件事\n正文\n'
+               '## 11. 索引\n正文\n')
+        data = self._write(doc)
+        self.assertEqual(data['retractions']['verdict'], 'UNDECIDED')
+        self.assertIn('§9', data['retractions']['zones_unbounded'])
+        # ⚠⚠⚠ **不可判 ⇒ 不许判红**（缺口不判红），但也**不许报「一致」**
+        self.assertNotEqual(data['retractions']['verdict'], 'CONSISTENT')
+        self.assertFalse(data['summary']['drifted'])
+
+    def test_an_absent_zone_is_not_a_contradiction(self):
+        """⚠⚠⚠ **区不存在 ≠ 读不到 ≠ 矛盾** ⇒ 不判红、也不判不可判。
+
+        ⚠ **这一条挡的是「过度判红」** —— 一份没有 §0.1 的文档
+        （本测试的最小文档就是这样）⇒ ⇒ **§0.1 缺席是正常状态**
+        ⇒ ⇒ **不许因为「没这一节」就判红或判不可判**。
+        """
+        data = self._write(self._doc())
+        self.assertEqual(data['retractions']['verdict'], 'CONSISTENT')
+        self.assertIn('§0.1', data['retractions']['zones_absent'])
+        self.assertNotIn('§0.1', data['retractions']['zones_scanned'])
+
+    def test_the_summary_reports_the_zone_coverage(self):
+        """⚠⚠⚠⚠⚠ **汇总里必须看得见「扫了几区 / 有几区切不干净」**。
+
+        ⚠ **只报「残留条数」是不够的** —— **残留 0 条**有两种：
+        「扫干净了没残留」与「根本没扫成」⇒ ⇒ **必须能分开**。
+        """
+        doc = ('### 5.1 x\n<!-- retracted: 从未生效 -->\n\n'
+               '## 9. 需要你现在就做的四件事\n正文\n'
+               '## 11. 索引\n正文\n')
+        data = self._write(doc)
+        s = data['summary']
+        self.assertEqual(s['retractions_zones_unbounded'], 1)
+        self.assertEqual(s['retractions_zones_scanned'], 1)
+        self.assertEqual(s['retractions_still_present'], 0)
+
+    def test_the_report_shows_which_zones_were_scanned(self):
+        """⚠⚠⚠⚠⚠ **报告必须看得见「扫了哪几区」**（规则第二百一十四版）。
+
+        ⚠⚠⚠ **只看【那一行】** —— 报告里「撤回登记」只出现一次，
+        但整份输出做包含判断会被别的行旁路。
+        """
+        self.make_probe('x_probe')
+        self.make_agents('- 条目：\n  - `python3 scripts/x_probe.py` —— 说明\n')
+        self.write('docs/2026-10-22-GLOBAL-ITERATION-PLAN.md', self._doc())
+        _rc, out, _e = self.run_cli([])
+        lines = [ln for ln in out.splitlines() if '撤回登记' in ln]
+        self.assertTrue(lines, '报告里没有「撤回登记」这一行')
+        self.assertIn('§9', lines[0])
+
+    def test_the_report_shows_that_a_zone_could_not_be_bounded(self):
+        """⚠⚠⚠⚠⚠⚠⚠ **「没扫过」必须在报告里看得见**（规则第二百一十四版）。
+
+        ⚠⚠⚠⚠ **本波变异验证的第一轮教训**（§5.82）：
+        突变「报告里少写『切不干净』那一行」⇒ ⇒ **判据集合全绿**
+        ⇒ ⇒ ⚠ **判「不可判」而不说清「为什么不可判」＝等于没判**
+        ⇒ ⇒ ⇒ **可见性也要有测试盯住**（新增的这两条就是这么来的）。
+
+        ⚠⚠⚠⚠⚠ **第二轮又漏了一次（23 → 22/23）—— 因为断言指错了行**：
+        ⚠ **`detail` 那一句里也含「切不干净」四个字** ⇒ ⇒
+        ⚠ ⇒ ⇒ **按「切不干净」找行，找到的是 detail 行** ⇒ ⇒ **那条专属行没了也照样过**
+        ⇒ ⇒ ⇒ **断言必须指到【只有那一条行才有的字】**（推广规则第二百一十一版）
+        ⇒ ⇒ ⚠ **本波第二次踩同一族**（上一处是 §5.80 的「报告里有 CONSISTENT」被旁路）。
+        """
+        doc = ('### 5.1 x\n<!-- retracted: 从未生效 -->\n\n'
+               '## 9. 需要你现在就做的四件事\n正文\n'
+               '## 11. 索引\n正文\n')
+        self.make_probe('x_probe')
+        self.make_agents('- 条目：\n  - `python3 scripts/x_probe.py` —— 说明\n')
+        self.write('docs/2026-10-22-GLOBAL-ITERATION-PLAN.md', doc)
+        _rc, out, _e = self.run_cli([])
+        # ⚠⚠⚠ **只认「这一区根本没被扫」这一句** —— 它只出现在那条专属行里
+        lines = [ln for ln in out.splitlines() if '这一区根本没被扫' in ln]
+        self.assertTrue(lines, '报告里没有「这一区根本没被扫」这一行')
+        self.assertIn('§9', lines[0])
+        self.assertIn('切不干净', lines[0])
+
+    def test_the_report_shows_that_a_zone_is_absent(self):
+        """⚠⚠⚠⚠⚠ **「这一节不存在」也必须说**（否则读者以为它扫过了）。"""
+        self.make_probe('x_probe')
+        self.make_agents('- 条目：\n  - `python3 scripts/x_probe.py` —— 说明\n')
+        self.write('docs/2026-10-22-GLOBAL-ITERATION-PLAN.md', self._doc())
+        _rc, out, _e = self.run_cli([])
+        lines = [ln for ln in out.splitlines() if '这一节不存在' in ln]
+        self.assertTrue(lines, '报告里没有「这一节不存在」这一行')
+        self.assertIn('§0.1', lines[0])
+
+
+class RetractionMarkerSyntaxTests(Fixture):
+    """**撤回登记的语法本身**（§5.82 —— 一个假红逼出来的）。
+
+    ⚠⚠⚠⚠⚠ **本波实测的那个假红**：
+      登记语法是 `<!-- retracted: 关键词 -->`。
+      ⚠ **而方案文档里讲解这个机制时，必然要写出这个语法本身**
+      ⇒ ⇒ ⚠⚠⚠ **那一行就成了一条「登记」**
+      ⇒ ⇒ ⚠⚠⚠⚠⚠ **而 `<!-- retracted: -->`（空关键词）⇒ 关键词 = 一个空格**
+      ⇒ ⇒ ⚠⚠⚠ **一个空格匹配整个文档 ⇒ 「有残留」⇒ 假红**
+      ⇒ ⇒ ⇒ **所以：登记必须【独占一行】**（行内的 ⇒ 散文/示例 ⇒ 不算登记）
+      ⇒ ⇒ ⚠ **而【独占一行、关键词却是空的】⇒ 写错了 ⇒ 报出来 ⇒ 不可判**
+    """
+
+    def _doc(self, marker_line, body9='正文\n'):
+        return ('### 5.1 x\n%s\n\n'
+                '## 9. 需要你现在就做的四件事\n%s'
+                '## 10. 证据\n正文\n'
+                '## 11. 索引\n正文\n' % (marker_line, body9))
+
+    def _write(self, doc):
+        self.make_probe('x_probe')
+        self.make_agents('- 条目：\n  - `python3 scripts/x_probe.py` —— 说明\n')
+        self.write('docs/2026-10-22-GLOBAL-ITERATION-PLAN.md', doc)
+        return PROBE.audit(str(self.repo))
+
+    def test_an_inline_marker_is_not_a_registration(self):
+        """⚠⚠⚠⚠⚠ **行内的标记不算登记**（那是散文/示例）。
+
+        ⚠ **本波的真假红**：文档里写一句 `<!-- retracted: 关键词 -->`
+        ⇒ ⇒ **它被当成真登记** ⇒ ⇒ **关键词在 §9 里一出现 ⇒ 判红**。
+        """
+        doc = self._doc('## 9. 需要你现在就做的四件事\n'
+                        '> 机制说明：`<!-- retracted: 从未生效 -->`（行内示例）\n'
+                        '从未生效。\n')
+        data = self._write(doc)
+        self.assertEqual(data['retractions']['retracted'], [])
+        self.assertEqual(data['retractions']['verdict'], 'CONSISTENT')
+
+    def test_a_standalone_marker_with_an_empty_keyword_is_undecidable(self):
+        """⚠⚠⚠⚠⚠⚠ **独占一行但关键词是空的 ⇒ 不可判**（不是「一致」）。
+
+        ⚠ **空关键词 ⇒ 不知道该核什么** ⇒ ⇒ **报出来**（不许静默）。
+        """
+        doc = self._doc('<!-- retracted: -->')
+        data = self._write(doc)
+        self.assertEqual(data['retractions']['verdict'], 'UNDECIDED')
+        self.assertEqual(len(data['retractions']['invalid_marks']), 1)
+        self.assertFalse(data['summary']['drifted'])
+
+    def test_the_summary_counts_the_invalid_registrations(self):
+        """⚠⚠⚠⚠⚠ **汇总里必须数得出来**（否则它是静默的）。"""
+        doc = self._doc('<!-- retracted: -->')
+        data = self._write(doc)
+        self.assertEqual(data['summary']['retractions_invalid_marks'], 1)
+
+    def test_the_report_shows_the_invalid_registration(self):
+        """⚠⚠⚠⚠⚠⚠ **报告里必须看得见**（规则第二百一十四版）。"""
+        doc = self._doc('<!-- retracted: -->')
+        self.make_probe('x_probe')
+        self.make_agents('- 条目：\n  - `python3 scripts/x_probe.py` —— 说明\n')
+        self.write('docs/2026-10-22-GLOBAL-ITERATION-PLAN.md', doc)
+        _rc, out, _e = self.run_cli([])
+        lines = [ln for ln in out.splitlines() if '这条撤回登记是空的' in ln]
+        self.assertTrue(lines, '报告里没有「这条撤回登记是空的」这一行')
+
+    def test_a_real_standalone_registration_still_works(self):
+        """✅ **独占一行的真登记照旧生效**（别把机制改坏了）。"""
+        doc = self._doc('<!-- retracted: 从未生效 -->',
+                        body9='> 从未生效。\n')
+        data = self._write(doc)
+        self.assertEqual(data['retractions']['verdict'], 'DRIFTED')
+        self.assertIn('从未生效', data['retractions']['still_present'])
 
 
 if __name__ == '__main__':
