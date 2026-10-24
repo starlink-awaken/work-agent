@@ -98,6 +98,9 @@ DECLARED_METRICS = {
     #   ⚠ **「协议客户端 = 0」是清单型判据** ⇒ ⇒ ✅ **折成计数**（§5.83）
     'dispatch.protocol_client_hits': ('protocol_client', 'hit_count'),
     'dispatch.fleet_token_gap': ('summary', 'fleet_token_gap'),
+    # ⚠⚠⚥⚠▣⚠▣ **§5.86：「闲置算力」那行** ——
+    #   ⚠ **口径 = 池里声明了、但没有任何派工目标点名的 bot 数**（纯本地、可复现）
+    'bot_pool.idle_declared_bots': ('summary', 'idle_declared_bots'),
 }
 
 
@@ -952,6 +955,15 @@ def audit(root, mode='offline', ssh_alias=None, workspace=DEFAULT_WORKSPACE,
     bot_target_names = sorted(t['name'] for t in targets['targets']
                               if t['ip'] in set(bot_ips))
     unwired = bool(targets.get('target_count')) and not bot_target_names
+    # ⚠⚠⚥⚠▣⚠▣ **§5.86：「闲置算力」那行的可复现口径** ——
+    #   ⚠ **「闲置」必须能被机器重算**，而散文里的「load 0.00–0.16」是时变的
+    #   ⇒ ⇒ ⚠ **所以口径收窄成【池里声明了、但没有任何派工目标点名的 bot 数】**
+    #   ⇒ ⇒ ⚠ **那是纯本地事实**（`ops_config.json` ＋ `daily_jobs.sh`）
+    #   ⇒ ⇒ ⚠ **不依赖任何远端读数** ⇒ ⇒ **离线也能算** ✓
+    #   ⚠⚠⚥ **必须按【去重后的 IP 集合】算** ——
+    #   ⚠ **同一个 bot 被两个目标点名时，按目标数算会多减**
+    targeted_bot_ips = {ip for ip in bot_ips if ip in target_ips}
+    idle_declared_bots = len(pool['bots']) - len(targeted_bot_ips)
 
     measured = {'measured': False,
                 'error': '离线模式：不发任何网络请求',
@@ -1096,6 +1108,9 @@ def audit(root, mode='offline', ssh_alias=None, workspace=DEFAULT_WORKSPACE,
             'machine_id_conflict': len(mid_conflicts),
             'dispatch_targets': targets.get('target_count'),
             'bot_dispatch_targets': len(bot_target_names),
+            # ⚠⚠⚥ **§5.86：「闲置算力」的可复现折计数**（§5.83「清单型判据要先折成计数」）
+            'idle_declared_bots': idle_declared_bots,
+            'targeted_declared_bots': len(targeted_bot_ips),
             'jobs_bots_observed': len(observed),
             'jobs_bots_unobserved': len(bots) - len(observed),
             'jobs_total_known': jobs_total,
@@ -1135,6 +1150,11 @@ def render(data):
     lines.append(f"  派工目标: {s['dispatch_targets']} 个"
                  f"（其中 **bot {s['bot_dispatch_targets']} 个**）"
                  f"  来源 {data['dispatch_targets'].get('source')}")
+    # ⚠⚠⚥⚠▣⚠▣ **§5.86：「闲置算力」的可复现折计数** ——
+    #   ⚠ **口径只算「没被任何派工目标点名」**（⚠ **负载是时变的，不进这个数**）
+    lines.append(f"  闲置（声明了但没被派工目标点名）: **{s['idle_declared_bots']}** 台"
+                 f"（声明 {s['bots_declared']} 台 · 被点名 {s['targeted_declared_bots']} 台）"
+                 f" ⇒ ⚠ **这 {s['idle_declared_bots']} 台的算力当前没有出口**")
     if data['bot_target_names']:
         lines.append('    目标名: ' + ', '.join(data['bot_target_names']))
     lines.append(f"  派工器代码: {data['dispatcher_code'] or '**没找到**'}")

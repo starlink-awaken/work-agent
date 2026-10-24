@@ -468,3 +468,154 @@ class TestReadOnlyContract(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+# ══════════════════════════════════════════════════════════════════════
+# ⚠⚠⚥⚠▣⚠▣ **§5.86：本探针接上第 14 面**（§5.85 的规矩：不新建探针 ⇒ 扩展它）
+# ══════════════════════════════════════════════════════════════════════
+
+# ⚠⚠⚥ **合成方案文档** —— ⚠ **声明区必须真的切得出来**：
+# ⚠ **§0.1 区要 `### 0.1` 开头、§7 区要 `## 7.` 开头且有 `## 8.` 收尾**
+# ⚠ **切不出来的区【不扫】⇒ ⇒ 声明解析不到 ⇒ ⇒ 判定会变成「不可判」而不是「漂移」**。
+PLAN_WITH_CLAIM = """# 方案
+
+### 0.1 一页底片
+
+| 角度 | 一句话读数 | 判定 |
+|---|---|---|
+
+## 7. 度量
+
+| 指标 | 方向 | 现在 | 来源 | 说明 | 重跑锚点 |
+|---|---|---|---|---|---|
+| **通道数** | ↓ | 声明 〔机检 `channel.statically_dead_entries=%d` @%s〕 | `channel_probe` | 环 II | 已接 |
+
+## 8. 不做什么
+"""
+
+
+def _plan_with_declared(value):
+    """⚠⚠⚥ **声明里的机器身份必须用【本机节点】**（推广规则第二百四十四版）——
+    ⚠ **写死 `@Mac-mini` ⇒ mini 绿、CI 红** ⇒ ⇒ **本地全绿对机器相对无效**。"""
+    import _declared_vs_measured  # noqa: F401  —— 保证 scripts/ 在 sys.path 上
+    from scripts import _provenance
+    return PLAN_WITH_CLAIM % (value, _provenance.machine_node())
+
+
+class TestDeclaredLayer(unittest.TestCase):
+    """⚠⚠⚥⚠▣⚠▣ **§5.86：本探针接第 14 面**。
+
+    ⚠⚠⚥ **为什么这一层在「治理层探针」上** —— §7「通道数」那行原先写的是
+    **趋势读数**（launchd / bin / 调度器各多少）⇒ ⇒ **那是天变的** ⇒ ⇒ **接不上机检**。
+    ⇒ ⇒ ✅ **口径定死成一条【本该恒为 0】的不变量**：
+    **排程里不许有静态不可达的条目**（⚠ **一条每 5 分钟崩一次的 cron，
+    在「通道数」里算一个，却一次都没成功过**）。
+    """
+
+    def test_the_whitelist_claims_exactly_one_contract(self):
+        """⚠⚠⚥ **白名单是安全边界**（推广规则第二百一十九版）⇒ ⇒
+        ⚠ **它只许有一条**，⚠ **且必须指向真的那个字段**。"""
+        wm = getattr(PROBE, 'DECLARED_METRICS', None)
+        self.assertIsInstance(wm, dict, '⚠ **本探针没有白名单** ⇒ ⇒ '
+                                        '**§7 的声明没人认领**')
+        self.assertEqual(list(wm.keys()), ['channel.statically_dead_entries'],
+                         '⚠ **白名单里有多余的路径** ⇒ ⇒ '
+                         '**文档可以指挥探针去读任意东西**')
+        self.assertEqual(wm['channel.statically_dead_entries'],
+                         ('reachability', 'statically_dead_count'),
+                         '⚠ **白名单指向的键路径不对** ⇒ ⇒ **声明核的是另一格**')
+
+    def test_the_reading_is_taken_from_the_reachability_section(self):
+        """⚠⚠⚥ **读数必须真的从【自己那一段】里取**（规则第二百三十四版）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = _write(os.path.join(tmp, 'plan.md'), _plan_with_declared(0))
+            out = PROBE.declared_section(
+                {'reachability': {'statically_dead_count': 0}}, plan)
+        readings = out.get('readings') or {}
+        self.assertEqual(readings.get('channel.statically_dead_entries'), 0,
+                         '⚠ **读数段没递下去** ⇒ ⇒ **声明核不到东西**')
+
+    def test_the_probe_calls_the_shared_implementation(self):
+        """⚠⚠⚥ **判定必须走【共享实现】**（推广规则第二百一十版）⇒ ⇒
+        ⚠ **本探针不许自己留一份**。
+
+        ⚠⚠⚥ **注意模块身份**：探针是 `import _declared_vs_measured as _dvm`
+        （顶层名）⇒ ⇒ ⚠ **测试也必须 import 同一个顶层名**，
+        ⚠ **否则 monkeypatch 的是另一个模块对象 ⇒ 判据变成假的**。
+        """
+        import _declared_vs_measured as DVM
+        sentinel = {'verdict': 'MUTATED_BY_SHARED_IMPL', 'checks': [],
+                    'other_machine': [], 'not_mine': [],
+                    'machine_relative': [], 'detail': 'MUTATED', 'state': 'READ'}
+        original = DVM.declared_vs_measured
+        try:
+            DVM.declared_vs_measured = lambda *a, **kw: sentinel
+            out = PROBE.declared_section({}, None)
+        finally:
+            DVM.declared_vs_measured = original
+        self.assertIs(out, sentinel,
+                      '⚠ **本探针的判定没走共享实现** ⇒ ⇒ **它自己留了一份**')
+
+    def test_the_report_carries_the_declared_section(self):
+        """⚠⚠⚥ **接线点**（推广规则第二百零三版：判据打在「调用方 → 被调方」接线上）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = _write(os.path.join(tmp, 'plan.md'), _plan_with_declared(0))
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = PROBE.main(['--mode', 'reachability', '--plan', plan,
+                                 '--json'])
+            self.assertEqual(rc, 0)
+            out = json.loads(buf.getvalue())
+        self.assertIn('declared_vs_measured', out,
+                      '⚠ **报告里没有第 14 面** ⇒ ⇒ **§7 的声明没人核**')
+        self.assertIn('channel.statically_dead_entries',
+                      (out.get('declared_vs_measured') or {}).get('readings') or {},
+                      '⚠ **第 14 面里没有本探针的读数**')
+
+    def test_the_probe_reuses_the_existing_plan_argument(self):
+        """⚠⚠⚥ **不另开 `--plan-doc`** —— ⚠ **两个参数指向两份文档就是一处分叉**。
+
+        ⚠ **本探针本来就在读方案文档**（§4.9 的「声明的通道数」）⇒ ⇒
+        ⚠ **复用同一个 `--plan` 才是零新增读取**。
+        """
+        with open(SCRIPT, encoding='utf-8') as handle:
+            source = handle.read()
+        self.assertNotIn("add_argument('--plan-doc'", source,
+                         '⚠ **本探针另开了一个 `--plan-doc`** ⇒ ⇒ '
+                         '**两个参数可以指向两份文档 ⇒ 口径会分叉**')
+        self.assertIn("add_argument('--plan'", source,
+                      '⚠ **本探针不再读 `--plan`** ⇒ ⇒ **复用没了**')
+
+    def test_the_declared_drift_never_changes_the_exit_code(self):
+        """⚠⚠⚥ **声明漂移只进报告层，不进退出码**（§5.85 决定 ③）———
+        ⚠ **CI 上的读数必然与本机不同 ⇒ 进退出码就是恒红**。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = _write(os.path.join(tmp, 'plan.md'), _plan_with_declared(7))
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = PROBE.main(['--mode', 'reachability', '--plan', plan,
+                                 '--json'])
+            out = json.loads(buf.getvalue())
+        self.assertEqual(rc, 0, '⚠ **声明漂移改了退出码** ⇒ ⇒ **CI 会恒红**')
+        dm = out.get('declared_vs_measured') or {}
+        self.assertEqual(dm.get('verdict'), 'DRIFTED',
+                         '⚠ **声明漂移连报告层都没说** ⇒ ⇒ **没人知道它腐了**')
+
+    def test_the_report_uses_the_shared_renderer(self):
+        """⚠⚠⚥⚠⚥ **「渲染」也必须是一份字节**（推广规则第二百三十八版）⇒ ⇒
+        ⚠ **本探针不许自己写一份渲染**。"""
+        import _declared_vs_measured as DVM
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = _write(os.path.join(tmp, 'plan.md'), _plan_with_declared(0))
+            data = {'reachability': {'statically_dead_count': 0}}
+            report = dict(data)
+            report['declared_vs_measured'] = PROBE.declared_section(data, plan)
+            text = PROBE.render(report)
+        self.assertIn('方案声明 vs 本机读数', text,
+                      '⚠ **报告里没有第 14 面的那一段**')
+        shared = DVM.render_declared_section(
+            report['declared_vs_measured'])
+        for line in shared:
+            if line.strip():
+                self.assertIn(line.strip(), text,
+                              '⚠ **共享渲染的那一行不在报告里** ⇒ ⇒ '
+                              '**本探针自己写了一份渲染**')

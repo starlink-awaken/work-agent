@@ -1394,6 +1394,130 @@ class MetricsAnchorTests(Fixture):
         self.assertEqual(out['verdict'], 'CONSISTENT')
         self.assertEqual(out['anchor_unconnectable'], 1)
 
+    # ⚠⚠⚥⚠▣⚠▣ **§5.86：「不可接」的理由不许【只是那一个含糊词】**
+
+    def test_a_vague_reason_is_drifted(self):
+        """⚠⚠⚥⚠▣⚠▣ **推广规则第二百四十五版** —— ⚠ **「时变」两个字把四种
+        完全不同的缺口混成了一个** ⇒ ⇒ ⚠ **读者无法判断该做什么** ⇒ ⇒
+        ⚠ **那行就白写了** ⇒ ⇒ ✅ **判红**。
+
+        ⚠⚠⚥ **实测（§5.86）**：§7「重算成本」那行原先写的是
+        「不可接 · 时变（计时 ⇒ 每轮都不同）」⇒ ⇒ ⚠ **它没有说缺的是「聚合角色」**
+        ⇒ ⇒ ⚠ **而 §4.9 明令禁造读数总线 ⇒ 那个缺口是【要你点头才能解的】**
+        ⇒ ⇒ ⚠ **写成「时变」⇒ 读者以为那只是等一等就会好**。
+        """
+        self._base(['| **甲** | ↑ | 1 | `x_probe`（**§5.1**） | 说明 | '
+                    '不可接 · 时变（计时 ⇒ 每轮都不同） · '
+                    'measured_from 2026-01-01 |'])
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(len(out['anchor_vague_reason']), 1,
+                         '⚠ **「不可接 · 时变（…）」没被点出来** ⇒ ⇒ '
+                         '**推广规则第二百四十五版没有判据**')
+        self.assertEqual(out['anchor_without_reason'], [],
+                         '⚠ **它有字 ⇒ 不该落进「没写原因」那个桶**')
+
+    def test_a_reason_that_names_the_gap_is_not_vague(self):
+        """⚠⚠⚥⚠▣⚠▣ **不许过度判红** —— ⚠ **判据是【整段等值】，不是包含**。
+
+        ⚠ **「不只因为『时变』—— 是【没有聚合角色】」这种行必须放过**
+        ⇒ ⇒ ⚠ **它已经点名了缺的是什么**。
+        """
+        self._base(['| **甲** | ↑ | 1 | `x_probe`（**§5.1**） | 说明 | '
+                    '不可接 · 不只因为「时变」—— 是【没有聚合角色】 · '
+                    'measured_from 2026-01-01 |'])
+        out = self.page()
+        self.assertEqual(out['anchor_vague_reason'], [],
+                         '⚠ **这一行已经点名了缺口 ⇒ 不该被点成含糊**')
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+
+    def test_the_report_names_the_vague_reason(self):
+        """⚠⚠⚥⚠⚥ **判红必须看得见【原因】**（推广规则第二百一十四版）。"""
+        self._base(['| **甲** | ↑ | 1 | `x_probe`（**§5.1**） | 说明 | '
+                    '不可接 · 时变（计时 ⇒ 每轮都不同） · '
+                    'measured_from 2026-01-01 |'])
+        _rc, out, _e = self.run_cli([])
+        self.assertIn('含糊词', out,
+                      '⚠ **报告里没有说「理由只是个含糊词」** ⇒ ⇒ '
+                      '**判红看不见原因**（推广规则第二百一十四版）')
+        self.assertIn('甲', out,
+                      '⚠ **报告没有点名是哪一行** ⇒ ⇒ **读者得自己找**')
+
+    def test_the_real_plan_has_no_vague_reason(self):
+        """⚠⚠⚥⚠▣⚠▣ **真实仓：§7 的四行「不可接」必须各自点名它缺的是什么**。"""
+        page = PROBE.audit(str(ROOT))['metrics_page']
+        self.assertEqual(page.get('anchor_vague_reason'), [],
+                         '⚠ **§7 有一行的理由只是个含糊词** ⇒ ⇒ '
+                         '**读者没法判断该做什么**（推广规则第二百四十五版）')
+
+
+    # ── §5.86：真实仓的 §7 那两行「已接」＋四行「不可接」 ────────────────
+
+    def _real_metrics_rows(self):
+        """⚠ **真实仓 §7 的表格行** ⇒ ⚠ **用探针自己的切分器**（⚠ **不抄一份**）。"""
+        text = (ROOT / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md').read_text(
+            encoding='utf-8')
+        body = PROBE.slice_between(text, r'^##\s+7\.', r'^##\s+8\.')
+        self.assertIsNotNone(body, '⚠ **§7 那一节切不出来**')
+        rows = []
+        for line in body.split('\n'):
+            s = line.strip()
+            if not s.startswith('|') or set(s) <= set('|-: '):
+                continue
+            cells = PROBE._split_cells(s)
+            if len(cells) >= 6 and cells[0] not in ('指标',):
+                rows.append(cells)
+        return rows
+
+    def _row_by_name(self, name):
+        for cells in self._real_metrics_rows():
+            if PROBE._plain(cells[0]) == name:
+                return cells
+        self.fail('⚠ **§7 里没有「%s」那一行**' % name)
+
+    def test_the_two_new_rows_are_marked_as_connected(self):
+        """⚠⚠⚥⚠▣⚠▣ **§5.86：「通道数」与「闲置算力」两行必须真的接上了** ——
+        ⚠ **标「已接」却没有〔机检〕声明 ⇒ 那是假绿**（§5.83 的判据，这里再钉一次）。"""
+        for name, path in (('通道数', 'channel.statically_dead_entries'),
+                           ('闲置算力', 'bot_pool.idle_declared_bots')):
+            cells = self._row_by_name(name)
+            anchor_cell = PROBE._plain(cells[5])
+            self.assertTrue(anchor_cell.startswith('已接'),
+                            '⚠ **「%s」那行没标「已接」** ⇒ ⇒ '
+                            '**§5.86 定的口径没落到这一行**（实测：%s）'
+                            % (name, anchor_cell[:40]))
+            # ⚠ **声明写在「来源」列**（⚠ **§7 全表都这么写** ⇒ ⚠ **不是本波的新花样**）
+            self.assertIn('〔机检', cells[3],
+                          '⚠ **「%s」那行的「来源」列没有〔机检〕声明**' % name)
+            self.assertIn(path + '=', cells[3],
+                          '⚠ **「%s」那行声明的不是 %s**' % (name, path))
+
+    def test_the_four_unconnectable_rows_have_no_declaration(self):
+        """⚠⚠⚥⚠▣⚠▣ **四行「不可接」不许有机检声明**（⚠ **那是自相矛盾**）——
+        ⚠ **而「不可接」与「有机检声明」同时出现 ⇒ 它其实接上了**。"""
+        names = ('统一召回入口数', '每日闭环红任务数', '重算成本', '决策通道数')
+        for name in names:
+            cells = self._row_by_name(name)
+            anchor_cell = PROBE._plain(cells[5])
+            self.assertTrue(anchor_cell.startswith('不可接'),
+                            '⚠ **「%s」那行不是「不可接」**（实测：%s）'
+                            % (name, anchor_cell[:40]))
+            self.assertNotIn('〔机检', cells[3],
+                             '⚠ **「%s」那行写着「不可接」却有机检声明** ⇒ ⇒ '
+                             '**自相矛盾**' % name)
+
+    def test_the_four_unconnectable_rows_each_name_their_gap(self):
+        """⚠⚠⚥⚠▣⚠▣ **四行「不可接」的理由必须【各不相同】** ——
+        ⚠ **四行都写同一句 ⇒ 那四行其实缺的是同一样东西** ⇒ ⇒
+        ⚠ **而读者会以为是四种不同的缺口**（⇒ ⇒ **不许含糊**）。"""
+        reasons = {}
+        for name in ('统一召回入口数', '每日闭环红任务数', '重算成本',
+                     '决策通道数'):
+            cells = self._row_by_name(name)
+            reasons[name] = PROBE._plain(cells[5])
+        self.assertEqual(len(set(reasons.values())), len(reasons),
+                         '⚠ **四行的「不可接」理由有重复** ⇒ ⇒ '
+                         '**读者会以为是四种不同的缺口**：%s' % reasons)
     def test_an_unconnectable_row_with_a_declaration_is_drifted(self):
         """⚠⚠⚠⚠⚠ **「不可接」却有机检声明 ⇒ 自相矛盾 ⇒ 判红**。"""
         self._base(['| **甲** | ↑ | 1 | `x_probe`（**§5.1**） '

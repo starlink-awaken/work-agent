@@ -260,6 +260,15 @@ RETRACTION_ZONES = (
 #   ⚠ **标签后面的附注随标签而变**：已接/可接 ⇒ 必须带 `measured_from YYYY-MM-DD`
 #   （⚠ **这个数是哪天量的**）；不可接 ⇒ 写原因（⚠ **不许空着**）
 ANCHOR_LABEL_RE = re.compile(r'^(?P<label>已接|可接|不可接)(?:\s*·\s*(?P<note>.*))?$')
+# ⚠⚠⚥⚠▣⚠▣ **§5.86：「不可接」的理由不许【只是那一个含糊词】** ——
+#   ⚠ **推广规则第二百四十五版**：「时变」两个字把四种完全不同的缺口混成了一个
+#   ⚠ ⇒ ⇒ **读者无法判断该做什么** ⇒ ⇒ ⚠ **那行就白写了**
+#   ⚠⚠⚥ **判据是【整段等值】，不是包含** ⇒ ⇒
+#   ⚠ **「不只因为『时变』—— 是【没有聚合角色】」这种行必须放过**
+#   ⚠ **括注可以跟着含糊词一起出现**（「时变（计时 ⇒ 每轮都不同）」一样不合格）
+VAGUE_ONLY_REASON_RE = re.compile(
+    r'^(?:时变|未测|未知|暂无|待定|不可测|每天变|会变|不固定)'
+    r'(?:\s*[（(][^）)]*[）)])?$')
 ANCHOR_DECL_RE = re.compile(r'〔机检\s')
 ANCHOR_TS_RE = re.compile(r'measured_from\s+\d{4}-\d{2}-\d{2}')
 
@@ -1472,6 +1481,9 @@ def audit_metrics_page(text, root):
         'anchor_missing': [], 'anchor_claimed_but_no_decl': [],
         'anchor_without_timestamp': [], 'anchor_without_reason': [],
         'anchor_contradicts_decl': [],
+        # ⚠⚠⚥⚠▣⚠▣ **§5.86：「不可接」的理由不许【只是那一个含糊词】**
+        #   （推广规则第二百四十五版；⚠ **规则第二百四十二版：每条规则都得被工具盯住**）
+        'anchor_vague_reason': [],
         # ⚠⚠⚥⚠⚥⚠⚥ **§7 ⑪ 声明路径的认领关系**（§5.84）
         'declared_paths_total': 0, 'declared_paths_claimed': 0,
         'declared_path_unclaimed': [], 'declared_probe_errors': [],
@@ -1582,6 +1594,15 @@ def audit_metrics_page(text, root):
             if len(note_wo_ts) < 6:
                 out['anchor_without_reason'].append(
                     {'row': idx + 1, 'name': name})
+            # ⚠⚠⚥⚠▣⚠▣ **§5.86：理由不许【只是那一个含糊词】** ——
+            #   ⚠ **推广规则第二百四十五版**：「时变」两个字把四种完全不同的缺口
+            #   ⚠ **混成了一个**（口径未统一 / 依赖未恢复外网 / 没有聚合角色 / 散文加总）
+            #   ⚠ ⇒ ⇒ **读者无法判断该做什么** ⇒ ⇒ ⚠ **那行就白写了**
+            #   ⚠⚠⚥ **判据是【整段等值】，不是包含** ⇒ ⇒
+            #   ⚠ **「不只因为『时变』—— 是【没有聚合角色】」这种行必须放过**
+            if VAGUE_ONLY_REASON_RE.match(note_wo_ts):
+                out['anchor_vague_reason'].append(
+                    {'row': idx + 1, 'name': name, 'reason': note_wo_ts})
             if row_has_decl:
                 out['anchor_contradicts_decl'].append(
                     {'row': idx + 1, 'name': name})
@@ -1717,6 +1738,8 @@ def audit_metrics_page(text, root):
                or out['anchor_without_timestamp']
                or out['anchor_without_reason']
                or out['anchor_contradicts_decl']
+               # ⚠⚠⚥⚠▣⚠▣ **§5.86：「不可接」的理由不许只是含糊词**
+               or out['anchor_vague_reason']
                # ⚠⚠⚥⚠⚥⚠⚥ **§7 ⑪ 声明路径的认领关系**（§5.84）
                or out['declared_path_unclaimed']
                # ⚠⚠⚥⚠⚥⚠⚥ **§7 ⑫ 同一路径不许被两个探针认领**（§5.85）
@@ -1770,6 +1793,9 @@ def audit_metrics_page(text, root):
         if out['anchor_without_reason']:
             parts.append('§7 %d 行「不可接」却没写原因'
                          % len(out['anchor_without_reason']))
+        if out['anchor_vague_reason']:
+            parts.append('§7 %d 行「不可接」的理由只是个含糊词'
+                         % len(out['anchor_vague_reason']))
         if out['anchor_contradicts_decl']:
             parts.append('§7 %d 行写「不可接」却有机检声明'
                          % len(out['anchor_contradicts_decl']))
@@ -2043,6 +2069,8 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
             metrics.get('anchor_without_timestamp', [])),
         'metrics_anchor_without_reason': len(
             metrics.get('anchor_without_reason', [])),
+        'metrics_anchor_vague_reason': len(
+            metrics.get('anchor_vague_reason', [])),
         'metrics_anchor_contradicts_decl': len(
             metrics.get('anchor_contradicts_decl', [])),
         # ⚠⚠⚥⚠⚥⚠⚥ **§7 ⑪ 声明路径的认领关系**（§5.84）
@@ -2281,6 +2309,11 @@ def render(data):
     for a in metrics.get('anchor_without_timestamp') or []:
         lines.append(f"    ✗ §7 第 {a['row']} 行**没有 `measured_from`**"
                      f"（这个数是哪天量的？）—— {a['name']}")
+    for a in metrics.get('anchor_vague_reason') or []:
+        lines.append(f"    ✗ §7 的 **{a.get('name')}** 写「不可接」，"
+                     f"但理由只是「{a.get('reason')}」"
+                     f" ⇒ ⇒ **它没说是哪一种缺口** ⇒ ⇒ "
+                     f"**读者没法判断该做什么**（推广规则第二百四十五版）")
     for a in metrics.get('anchor_without_reason') or []:
         lines.append(f"    ✗ §7 第 {a['row']} 行写「**不可接**」却**没写原因**"
                      f"（没有理由的「不可接」＝ 藏起来）—— {a['name']}")
