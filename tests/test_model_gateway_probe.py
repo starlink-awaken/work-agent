@@ -2416,28 +2416,13 @@ class TestRollingWindowScript(unittest.TestCase):
         return base.isoformat()
 
     def _run(self, rows):
-        """在临时 SQLite 库上真跑远端脚本，返回它打印的 JSON。"""
-        import sqlite3
-        with tempfile.TemporaryDirectory() as tmp:
-            db = os.path.join(tmp, 'state.db')
-            con = sqlite3.connect(db)
-            try:
-                con.execute('CREATE TABLE request_metrics (id INTEGER PRIMARY KEY, '
-                            'success INTEGER, error_code TEXT, observed_at TEXT)')
-                for success, error_code, ts in rows:
-                    con.execute('INSERT INTO request_metrics '
-                                '(success, error_code, observed_at) '
-                                'VALUES (?,?,?)', (success, error_code, ts))
-                con.commit()
-            finally:
-                con.close()
-            script = PROBE.REQUEST_SCRIPT.replace('__PATH__', repr(db))
-            proc = subprocess.run([PROBE.pick_local_python(), '-'], input=script,
-                                  capture_output=True, text=True, timeout=60)
-        self.assertEqual(proc.returncode, 0, proc.stderr[:400])
-        lines = [ln for ln in (proc.stdout or '').splitlines() if ln.strip()]
-        self.assertTrue(lines, '远端脚本没有任何输出')
-        return json.loads(lines[-1])
+        """在临时 SQLite 库上真跑远端脚本，返回它打印的 JSON。
+
+        ⚠⚠⚠ **§5.76：表形状必须与实物一致** ——
+          `request_metrics` 少了 `request_id` ⇒ 新查询失败 ⇒ **整窗读数变成 0**
+          ⇒ ⇒ **静默零**（§5.52）⇒ 那一格会变成**恒红的假红**。
+        """
+        return _run_request_script(rows)
 
     def test_only_rows_inside_the_window_are_counted(self):
         """⚠ **24 小时外的不许算进来** —— 算进来就是「近 24h 成功率」在撒谎。"""
@@ -2509,6 +2494,62 @@ class TestRollingWindowScript(unittest.TestCase):
         self.assertIsNotNone(parsed.tzinfo, '窗口起点必须带时区')
 
 
+def _run_request_script(rows, *, columns=(), audits=(), models=None):
+    """在临时 SQLite 库上真跑**远端脚本**（**hermetic**：不连网、不连真机）。
+
+    ⚠⚠⚠ **§5.76：表形状必须与实物一致** ——
+      `request_metrics` 要有 `request_id`（§5.75 那个版本没有 ⇒ 新查询会失败
+      ⇒ **整窗读数变成 0** ⇒ **静默零**），
+      `route_audits` 要有 `selected_placement_id` ＋ `rejection_json`
+      （**归因判据就在这两列里**）。
+
+    :param rows: ``(success, error_code, ts)`` 或 ``(request_id, success, error_code, ts)``
+    :param audits: ``(request_id, selected_placement_id, rejections_dict)``
+    :param models: ``{request_id: requested_model}`` —— **「要的是哪个模型」**
+    """
+    import sqlite3
+    with tempfile.TemporaryDirectory() as tmp:
+        db = os.path.join(tmp, 'state.db')
+        con = sqlite3.connect(db)
+        try:
+            extra_def = ''.join(', %s TEXT' % c for c in columns)
+            extra_cols = ''.join(', %s' % c for c in columns)
+            extra_ph = ''.join(', ?' for _ in columns)
+            con.execute('CREATE TABLE request_metrics (request_id TEXT, '
+                        'success INTEGER, error_code TEXT, observed_at TEXT%s)'
+                        % extra_def)
+            con.execute('CREATE TABLE route_audits (request_id TEXT, '
+                        'selected_placement_id TEXT, rejection_json TEXT)')
+            for idx, row in enumerate(rows):
+                if len(row) == 4:
+                    rid, success, error_code, ts = row
+                else:
+                    rid, success, error_code, ts = ('req-%d' % idx,) + tuple(row)
+                extra_vals = tuple(
+                    (models or {}).get(rid) if name == 'requested_model' else None
+                    for name in columns
+                )
+                con.execute('INSERT INTO request_metrics '
+                            '(request_id, success, error_code, observed_at%s) '
+                            'VALUES (?,?,?,?%s)' % (extra_cols, extra_ph),
+                            (rid, success, error_code, ts) + extra_vals)
+            for rid, selected, rejections in audits:
+                con.execute('INSERT INTO route_audits '
+                            '(request_id, selected_placement_id, rejection_json) '
+                            'VALUES (?,?,?)',
+                            (rid, selected, json.dumps(rejections)))
+            con.commit()
+        finally:
+            con.close()
+        script = PROBE.REQUEST_SCRIPT.replace('__PATH__', repr(db))
+        proc = subprocess.run([PROBE.pick_local_python(), '-'], input=script,
+                              capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 0, proc.stderr[:400]
+    lines = [ln for ln in (proc.stdout or '').splitlines() if ln.strip()]
+    assert lines, '远端脚本没有任何输出'
+    return json.loads(lines[-1])
+
+
 class TestRequestWindowShape(unittest.TestCase):
     """**窗口形状 + 归因能力**（§5.75）—— 「这个数能不能当现状看」的前置条件。
 
@@ -2525,35 +2566,9 @@ class TestRequestWindowShape(unittest.TestCase):
         base = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours_ago)
         return base.isoformat()
 
-    def _run(self, rows, *, columns=()):
+    def _run(self, rows, *, columns=(), audits=()):
         """在临时 SQLite 库上真跑远端脚本（**hermetic**：不连网、不连真机）。"""
-        import sqlite3
-        with tempfile.TemporaryDirectory() as tmp:
-            db = os.path.join(tmp, 'state.db')
-            con = sqlite3.connect(db)
-            try:
-                extra_def = ''.join(', %s TEXT' % c for c in columns)
-                extra_cols = ''.join(', %s' % c for c in columns)
-                extra_ph = ''.join(', ?' for _ in columns)
-                con.execute('CREATE TABLE request_metrics (id INTEGER PRIMARY KEY, '
-                            'success INTEGER, error_code TEXT, observed_at TEXT%s)'
-                            % extra_def)
-                con.execute('CREATE TABLE route_audits (request_id TEXT, observed_at TEXT)')
-                for success, error_code, ts in rows:
-                    con.execute('INSERT INTO request_metrics '
-                                '(success, error_code, observed_at%s) '
-                                'VALUES (?,?,?%s)' % (extra_cols, extra_ph),
-                                (success, error_code, ts) + tuple(None for _ in columns))
-                con.commit()
-            finally:
-                con.close()
-            script = PROBE.REQUEST_SCRIPT.replace('__PATH__', repr(db))
-            proc = subprocess.run([PROBE.pick_local_python(), '-'], input=script,
-                                  capture_output=True, text=True, timeout=60)
-        self.assertEqual(proc.returncode, 0, proc.stderr[:400])
-        lines = [ln for ln in (proc.stdout or '').splitlines() if ln.strip()]
-        self.assertTrue(lines, '远端脚本没有任何输出')
-        return json.loads(lines[-1])
+        return _run_request_script(rows, columns=columns, audits=audits)
 
     def test_hourly_histogram_is_reported(self):
         """⚠ **逐小时直方图必须报出来** —— 只有两个窗 = 只报一个被污染的数。"""
@@ -2672,6 +2687,128 @@ class TestRequestWindowShape(unittest.TestCase):
         self.assertTrue(out.get('window_contaminated'))
         self.assertEqual(out.get('recent_6h_rate'), 0.9)
         self.assertNotIn('不可归因', out.get('detail') or '')
+
+
+class TestFailureAttribution(unittest.TestCase):
+    """**失败归因**（§5.76）—— 「业务失败」与「配置洞」必须分开。
+
+    ⚠⚠⚠ **为什么这是治本**：§5.75 实测（MBP，2026-10-24）——
+      滚动 24h 窗内 **265 次失败全部**发生在上游加列之前 ⇒ `requested_model` 为 NULL
+      ⇒ ⇒ **光有「新列」并不能立刻归因**。
+    ⇒ ⇒ 但**分类判据根本不需要那一列** —— 它在 `route_audits` 里：
+      「当次拒绝理由里有没有**非** `model_mismatch` 的项」＝「要的模型当时有没有落点」。
+    ⇒ ⇒ 而新列的作用是**说出是哪个模型**，好让「排除配置洞」这个判断**可被审计**。
+    """
+
+    @staticmethod
+    def _iso(hours_ago):
+        import datetime as dt
+        base = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours_ago)
+        return base.isoformat()
+
+    # ── 判据本身（纯函数）──────────────────────────────────────────
+
+    def test_all_model_mismatch_means_the_model_had_no_placement(self):
+        """⚠ **全部落点都是 `model_mismatch`** ⇒ 要的模型**一个落点都没有**。"""
+        self.assertEqual(
+            PROBE.classify_route_failure(0, ['model_mismatch', 'model_mismatch']),
+            'CONFIG_HOLE')
+
+    def test_a_non_model_mismatch_reason_means_the_model_had_a_placement(self):
+        """⚠ **出现非 `model_mismatch` 的理由** ⇒ 要的模型**有**落点（只是当时不可用）。"""
+        self.assertEqual(
+            PROBE.classify_route_failure(0, ['model_mismatch', 'unavailable']),
+            'BUSINESS')
+
+    def test_a_selected_placement_is_always_a_business_failure(self):
+        """⚠⚠⚠ **§5.76 实测踩到的洞**：
+
+        选中过落点的失败，它的 audit 里**其它落点**全是 `model_mismatch`
+        ⇒ ⇒ 若只看「拒绝理由全是 model_mismatch」就会**误判成配置洞**
+        ⇒ ⇒ 实测（MBP，2026-10-24）：近 24h 的失败全是
+        「32 条 model_mismatch ＋ 1 条 `unavailable`」⇒ **是业务失败，不是配置洞**。
+        """
+        self.assertEqual(
+            PROBE.classify_route_failure(1, ['model_mismatch', 'model_mismatch']),
+            'BUSINESS')
+
+    def test_no_rejection_reason_is_unclassified(self):
+        """⚠ **没有拒绝理由** ⇒ **不可判**（不许猜）。"""
+        self.assertEqual(PROBE.classify_route_failure(0, []), 'UNCLASSIFIED')
+
+    # ── 端到端（真跑远端脚本）───────────────────────────────────────
+
+    def test_failure_kinds_are_split_by_the_audit(self):
+        rows = [('hole', 0, 'no_candidate', self._iso(1)),
+                ('biz', 0, 'no_candidate', self._iso(1)),
+                ('ok', 1, None, self._iso(1))]
+        audits = [('hole', None, {'p1': 'model_mismatch', 'p2': 'model_mismatch'}),
+                  ('biz', None, {'p1': 'model_mismatch', 'p2': 'unavailable'})]
+        out = _run_request_script(rows, columns=('requested_model',), audits=audits)
+        summary = PROBE.summarize_request_metrics(out)
+        kinds = summary.get('failure_kinds') or {}
+        self.assertEqual(kinds.get('CONFIG_HOLE'), 1)
+        self.assertEqual(kinds.get('BUSINESS'), 1)
+
+    def test_business_rate_excludes_config_holes(self):
+        """⚠⚠ **业务成功率必须把「配置洞」排除** —— 那不是舰队失败。"""
+        rows = [('hole', 0, 'no_candidate', self._iso(1)),
+                ('biz', 0, 'no_candidate', self._iso(1)),
+                ('ok1', 1, None, self._iso(1)),
+                ('ok2', 1, None, self._iso(1))]
+        audits = [('hole', None, {'p1': 'model_mismatch'}),
+                  ('biz', None, {'p1': 'model_mismatch', 'p2': 'unavailable'})]
+        out = _run_request_script(rows, columns=('requested_model',), audits=audits,
+                                  models={'hole': 'ghost/model', 'biz': 'real/model',
+                                          'ok1': 'real/model', 'ok2': 'real/model'})
+        summary = PROBE.summarize_request_metrics(out)
+        self.assertEqual(summary.get('rolling_24h_total'), 4)
+        self.assertEqual(summary.get('rolling_24h_success'), 2)
+        self.assertEqual(summary.get('business_failures'), 1)
+        self.assertAlmostEqual(summary.get('business_rate'), 2 / 3, places=6)
+
+    def test_config_hole_models_are_named(self):
+        """⚠⚠ **「一个落点都没有的模型」必须被点名** —— 否则排除项不可审计。"""
+        rows = [('hole', 0, 'no_candidate', self._iso(1)),
+                ('ok', 1, None, self._iso(1))]
+        audits = [('hole', None, {'p1': 'model_mismatch'})]
+        out = _run_request_script(rows, columns=('requested_model',), audits=audits,
+                                  models={'hole': 'ghost/model', 'ok': 'real/model'})
+        summary = PROBE.summarize_request_metrics(out)
+        self.assertEqual(summary.get('models_without_placement'), ['ghost/model'])
+
+    def test_unattributed_failures_make_the_rate_an_upper_bound(self):
+        """⚠⚠⚠ **老数据永远缺列** ⇒ 排除项**不可审计** ⇒ 这个数只是**上界**。"""
+        rows = [('hole', 0, 'no_candidate', self._iso(1)),
+                ('old', 0, 'no_candidate', self._iso(1)),
+                ('ok', 1, None, self._iso(1))]
+        audits = [('hole', None, {'p1': 'model_mismatch'})]
+        out = _run_request_script(rows, columns=('requested_model',), audits=audits,
+                                  models={'hole': 'ghost/model', 'ok': 'real/model'})
+        summary = PROBE.summarize_request_metrics(out)
+        self.assertEqual(summary.get('unattributed_failures'), 1)
+        self.assertFalse(summary.get('business_rate_auditable'))
+        self.assertIn('上界', summary.get('detail') or '')
+
+    def test_classification_does_not_need_the_new_column(self):
+        """⚠⚠ **判据在 `route_audits` 里** ⇒ 上游加列之前就能分。"""
+        rows = [('hole', 0, 'no_candidate', self._iso(1)),
+                ('biz', 0, 'no_candidate', self._iso(1))]
+        audits = [('hole', None, {'p1': 'model_mismatch'}),
+                  ('biz', None, {'p1': 'model_mismatch', 'p2': 'unavailable'})]
+        out = _run_request_script(rows, audits=audits)
+        summary = PROBE.summarize_request_metrics(out)
+        kinds = summary.get('failure_kinds') or {}
+        self.assertEqual(kinds.get('CONFIG_HOLE'), 1)
+        self.assertEqual(kinds.get('BUSINESS'), 1)
+        self.assertEqual(summary.get('unattributed_failures'), 2)
+
+    def test_missing_column_does_not_zero_the_window(self):
+        """⚠⚠⚠ **没有新列时，窗口不许变成 0** —— 那是**静默零**（§5.52）。"""
+        out = _run_request_script([(1, None, self._iso(1)),
+                                    (0, 'no_candidate', self._iso(1))])
+        self.assertEqual((out.get('rolling_24h') or {}).get('n'), 2)
+        self.assertEqual((out.get('rolling_24h') or {}).get('ok'), 1)
 
 
 class TestRollingWindowSummary(unittest.TestCase):
