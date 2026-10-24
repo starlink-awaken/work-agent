@@ -1,5 +1,20 @@
 # 本轮状态
 
+## 2026-10-24（19:1x CST · omlxc 内存守卫物理容量 + KV cache 闭环）
+
+- 修复已通过 [omlxc PR #107](https://github.com/starlink-awaken/omostation-omlxc/pull/107)
+  squash 合入 main，合并提交 `dff3abfe8fddab7ebed55c98543f9cd5e41f2f9d`。守卫改为读取本机
+  物理内存（macOS / Linux），远端使用 `nodes[].memory_gb`，并按后端聚合已加载/未加载模型的
+  权重与 KV cache 预算。
+- 过程中定位到 CI 失败的真实根因：`OMLXC_MEMORY_GUARD_CAPACITY_GB` 会被配置加载器按
+  `OMLXC_` 业务环境配置校验，导致 5 条 CLI/config 测试失败。已迁移为测试专用
+  `OMLX_TEST_MEMORY_GUARD_CAPACITY_GB`，CI 继续通过 pytest option 注入 `128`。
+- **验证**：修复分支本地全量 `pytest` **1325 passed / 1 skipped / 1 deselected**，
+  `ruff check` clean，`pyright` **0 errors**；PR CI **4/4 pass**。
+- **部署边界**：`~/Workspace/projects/omlxc` 已快进至 `dff3abf`，仅表示生产源码同步；
+  本轮未重建 uv tool、未重启 daemon、未执行现网运行时验收。远端修复分支已删除，本地分支与
+  `~/Project/omlxc-memory-guard-20261024` worktree 已清理。
+
 ## 2026-10-24（17:5x CST · P1 rerank 503 本地 MLX wiring 闭环）
 
 - 根因确认：`build_production_daemon()` 从未注入 `reranker`，导致 `/api/v1/rerank` 恒定返回
