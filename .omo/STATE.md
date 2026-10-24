@@ -1,5 +1,24 @@
 # 本轮状态
 
+## 2026-10-24（21:1x CST · omlxc PR #107 运行时部署与加载验收）
+
+- 部署完成：mini 上 `~/Workspace/projects/omlxc` 位于合并提交 `dff3abf`；`uv tool install --force .`
+  重建 `omlxc` tool，安装包内 `composition.py` 与生产源码 SHA 均为
+  `35012818ae250ad09a5de647ba4062a018ce14a483399a49a0437e464dafc8a0`。daemon 从旧 PID 115
+  确认重启为新 PID 94839，进程解释器指向新 tool venv；daemon 日志调用栈也命中新版行号。
+- **健康**：重启后 `omlxc status` / `doctor` 均 `ready`，`degraded=false`，无 warning。
+  `models list` 实测 28 模型：21 fresh、21 authorized、7 available/ready、0 loaded。
+  `doctor --direct` 仍 degraded，属于既有库存漂移与 macmini / y7000p 只读探测失败；
+  omlx_app 后端本身健康。
+- **守卫运行验收**：显式加载 `google/gemma-4-e2b` 成功，10 秒内从 `available=true, loaded=false,
+  ready=true` 变为 `available=true, loaded=true, ready=true`；job `d8b6592267bf412c885ceb9f3c528377`
+  `succeeded`。随后显式卸载恢复 `loaded=false`；job `c5bd79a933294b65b8369bb8b6c1ca23`
+  `succeeded`。oMLX App health 显示卸载后 `loaded_count=0`。
+- **非本轮缺陷留痕**：尝试加载 `qwen3.8-27b-splash` 落在 `mbp-m5-max-128g-lm_studio`，
+  job 在 0.2 进度处失败，错误码 `unsupported`；源码显示该路径依赖 LM Studio `lms` 控制面，
+  当前配置未启用本地控制。此为该后端加载通道配置/能力问题，不是 PR #107 内存守卫拒绝；
+  相关 job `7b95743b89344ff7b74fbd0c06865132` 保留作证据，后续单独处置。
+
 ## 2026-10-24（19:1x CST · omlxc 内存守卫物理容量 + KV cache 闭环）
 
 - 修复已通过 [omlxc PR #107](https://github.com/starlink-awaken/omostation-omlxc/pull/107)
