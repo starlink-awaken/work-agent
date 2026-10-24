@@ -29,6 +29,10 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'scripts' / 'model_gateway_probe.py'
+# ⚠⚠⚥ **§5.84：认领表住在共享实现里** ⇒ ⇒ **本测试也用它**
+#   ⚠ **不许在这里抄一份路径清单**（那必然与探针侧分叉）
+sys.path.insert(0, str(ROOT / 'scripts'))
+import _declared_vs_measured as _dvm  # noqa: E402  —— §5.84 的唯一真源
 
 
 def load_module():
@@ -5945,12 +5949,20 @@ class TestDeclaredVsMeasuredLayer(unittest.TestCase):
         self.assertEqual(bad, [], '方案里的声明与本机实测矛盾：%r' % (bad,))
 
     def test_every_declared_metric_in_the_plan_is_whitelisted(self):
-        """⚠⚠⚥⚠⚥ **方案里出现的声明只能指向白名单里的指标**（结构守卫）。"""
+        """⚠⚠⚥⚠⚥ **方案里出现的声明只能指向白名单里的指标**（结构守卫）。
+
+        ⚠⚠⚥⚠⚥⚠⚥ **§5.84：白名单不再只有【模型侧】这一份** ——
+        ⚠ **§7 里现在还有目标侧探针的声明** ⇒ ⇒ ⚠ **本探针不认它们（那是正常的）**
+        ⇒ ⇒ ✅ **但「每条声明都必须被【某个】探针认领」** ⇒ ⇒ **那是全局的**
+        ⇒ ⇒ 📌 **所以这条守卫改成查全局认领表**（`plan_coverage_probe` 的 §7 ⑪ 判据）
+        ⚠ **而认领表是【自动发现】的** ⇒ ⇒ **不许在这里抄一份路径清单**
+        """
         text = (ROOT / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md').read_text(
             encoding='utf-8')
+        claimed, _errors, _claimers = _dvm.declared_metric_paths(str(ROOT))
         for d in PROBE.parse_declared_claims(text):
-            self.assertIn(d['path'], PROBE.DECLARED_METRICS,
-                          '方案里声明了不在白名单的指标：%s' % d['path'])
+            self.assertIn(d['path'], claimed,
+                          '方案里声明了没有探针认领的指标：%s' % d['path'])
 
     # ── ⑦ 声明只从「当前口径区」读（§5.82 补测）──
 

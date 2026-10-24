@@ -1496,16 +1496,14 @@ class MetricsAnchorTests(Fixture):
         self.assertFalse(out['anchor_column_present'])
 
 
-class MetricsPageTests(Fixture):
-    """§7 度量表 与 §8 负向清单 的对账（§5.35）。
+class MetricsPageFixture(Fixture):
+    """**§7 / §8 两页的夹具**（不含任何测试）—— §5.35 与 §5.84 共用。
 
-    ⚠ 这两页是**当前口径区**里最后两块没接机检的 ——
-    §0.1（§5.29）· §2/§6（§5.31）· §9（§5.32）都接了。
-    实测抓到：§7 有**一行挤了三个指标**（列数 17 ≠ 5）·
-    §8 有 **13/17 行追不到出处** · §7 的负向指标有两个词**在 §8 没有对应条款**。
-
-    ⚠ 本段**刻意不查数字对不对** —— CI 上的探针读数必然与本机不同，
-    拿它当判据是**恒红**（第三十四版）⇒ 只查**结构与出处**。
+    ⚠⚠⚥ **为什么要有这个基类**（§5.84）——
+    ⚠ **§7 ⑪ 那组测试要复用同一套「自洽的 §7/§8 页」**
+    ⇒ ⇒ ⚠ **若直接继承 `MetricsPageTests` ⇒ 父类的测试会被【跑两遍】**
+    ⇒ ⇒ ⚠ **而那会让「合同测试项数」虚高** ⇒ ⇒ ⚠ **登记数对不上**
+    ⇒ ⇒ ✅ **所以夹具与测试分开**：**基类只管造页面**，**测试类各自管自己的断言**。
     """
 
     NEG_BLOCK = ('> **负向指标（同样要看）**：新写的文档数、新增的 ADR 数、'
@@ -1545,6 +1543,24 @@ class MetricsPageTests(Fixture):
         body.append('## 10. 证据\n\n正文\n\n')
         self.write('docs/2026-10-22-GLOBAL-ITERATION-PLAN.md', ''.join(body))
 
+    def page(self):
+        return self.audit()['metrics_page']
+
+
+class MetricsPageTests(MetricsPageFixture):
+    """§7 度量表 与 §8 负向清单 的对账（§5.35）。
+
+    ⚠ 这两页是**当前口径区**里最后两块没接机检的 ——
+    §0.1（§5.29）· §2/§6（§5.31）· §9（§5.32）都接了。
+    实测抓到：§7 有**一行挤了三个指标**（列数 17 ≠ 5）·
+    §8 有 **13/17 行追不到出处** · §7 的负向指标有两个词**在 §8 没有对应条款**。
+
+    ⚠ **本段**刻意不查「数字对不对」** —— 那要拿探针实测值来比，
+    而 CI runner 上那些读数**必然不同**（路径 / 主机 / 环境都不一样）
+    ⇒ 那是**恒红**，不是检查 ⇒ 只查**结构与出处**（推广规则第三十四版）。
+    ⚠ **「上轮实测」这类诚实声明只报告不判红**；⚠ **「锚点坏了」≠「没有出处」**（两桶分开）。
+    """
+
     def _base(self, **kw):
         """一套**自洽**的仓：探针都登记、文档锚点都在、§7/§8 结构齐。"""
         self.make_probe('x_probe')
@@ -1553,9 +1569,6 @@ class MetricsPageTests(Fixture):
                          '- 条目二：\n  - `python3 scripts/y_probe.py` —— 说明\n')
         self.write('docs/DOC-LAYERS.md', '# 分层\n')
         self._plan(**kw)
-
-    def page(self):
-        return self.audit()['metrics_page']
 
     # —— 基准 ——
 
@@ -1848,6 +1861,105 @@ class MetricsPageTests(Fixture):
                             '| **乙** | ↓ | 2 | `y_probe`（**§5.2**） | 说明 |'])
         _rc, out, _e = self.run_cli([])
         self.assertIn('列数', out)
+
+
+class DeclaredPathClaimTests(MetricsPageFixture):
+    """**§7 ⑪ 声明路径的认领关系**（§5.84）。
+
+    ⚠⚠⚥⚠⚥⚠⚥ **为什么这条判据住在这一侧** ——
+    ⚠ **每个探针只认领自己那几条路径**（白名单是安全边界，推广规则第二百一十九版）
+    ⇒ ⇒ ⚠ **那么「§7 里写了一条谁都不认的路径」⇒ 没有探针会核它**
+    ⇒ ⇒ ⚠⚠⚥ **那是一条「永远不会被核对的声明」** —— 正是 §5.83 要治的病
+    ⇒ ⇒ ✅ **所以「认领关系」由方案自审这一侧管**
+    ⇒ ⇒ ⚠ **而认领表是【自动发现】的**（扫各探针的 `DECLARED_METRICS`）
+    ⇒ ⇒ ✅ **零维护 ⇒ 不可能与探针侧分叉**。
+    """
+
+    CLAIMED = 'claimed.metric'
+    UNCLAIMED = 'nobody.claims'
+
+    def _with_probe(self, claimed, name='decl_probe'):
+        """造一个**认领了** `claimed` 这条路径的探针。"""
+        self.write('scripts/%s.py' % name,
+                   'DECLARED_METRICS = {\n'
+                   "    %r: ('sec', 'key'),\n"
+                   '}\n' % claimed)
+
+    def _row(self, path):
+        return ('| **甲** | ↑ | 1 | `x_probe`（**§5.1**） 〔机检 `%s=7` '
+                '@Mac-mini〕 | 说明 |' % path)
+
+    def _base_claimed(self, path):
+        self.make_probe('x_probe')
+        self.make_probe('y_probe')
+        self.make_agents('- 条目一：\n  - `python3 scripts/x_probe.py` —— 说明\n'
+                         '- 条目二：\n  - `python3 scripts/y_probe.py` —— 说明\n')
+        self.write('docs/DOC-LAYERS.md', '# 分层\n')
+        self._with_probe(self.CLAIMED)
+        self._plan(rowcount=2, metrics=[self._row(path),
+                                         '| **乙** | ↓ | 2 | `y_probe`（**§5.2**） | 说明 |'])
+
+    def test_a_claimed_path_is_consistent(self):
+        """✅ **有探针认领 ⇒ 没人会漏核它 ⇒ 通过**。"""
+        self._base_claimed(self.CLAIMED)
+        out = self.page()
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+        self.assertEqual(out['declared_path_unclaimed'], [])
+        self.assertEqual(out['declared_paths_claimed'], 1)
+        self.assertEqual(out['declared_paths_total'], 1)
+
+    def test_an_unclaimed_path_is_drifted(self):
+        """⚠⚠⚥⚠⚥ **没有探针认领的声明路径 ⇒ 判红** ——
+        ⚠ **它永远不会被核对**（§5.83 要治的正是这种病）。
+        """
+        self._base_claimed(self.UNCLAIMED)
+        out = self.page()
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(len(out['declared_path_unclaimed']), 1)
+        self.assertEqual(out['declared_path_unclaimed'][0]['path'],
+                         self.UNCLAIMED)
+        s = self.audit()['summary']
+        self.assertEqual(s['metrics_declared_path_unclaimed'], 1,
+                         '⚠ **未认领的条数必须进 summary**（否则看不出漏了几条）')
+
+    def test_the_claim_table_is_discovered_automatically(self):
+        """⚠⚠⚥ **认领表是【自动发现】的** ⇒ ⇒ **加一个探针就多一批路径**。
+
+        ⚠ **不许在本文件里抄一份路径清单**（那必然与探针侧分叉）。
+        """
+        self._base_claimed(self.CLAIMED)
+        self._with_probe(self.UNCLAIMED, name='decl_probe2')
+        out = self.page()
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+        self.assertEqual(out['declared_path_unclaimed'], [])
+
+    def test_the_claim_count_is_reported(self):
+        """⚠ **认领数必须报出来**（否则看不出漏了几条）。"""
+        self._base_claimed(self.CLAIMED)
+        s = self.audit()['summary']
+        self.assertEqual(s['metrics_declared_paths_total'], 1)
+        self.assertEqual(s['metrics_declared_paths_claimed'], 1)
+        self.assertEqual(s['metrics_declared_path_unclaimed'], 0)
+        self.assertEqual(s['metrics_declared_claimers'], 1,
+                         '⚠ **认领者探针数必须报出来**（它决定这条判据判不判红）')
+
+    def test_the_exit_code_2_names_the_claim_count(self):
+        """⚠⚠⚥⚠⚥ **退出码 2 的那一行摘要里必须看得见认领数**（规则第二百一十四版）。
+
+        ⚠ **判红要看得见原因** —— 只写「方案漂移」等于没判。
+        """
+        self._base_claimed(self.UNCLAIMED)
+        rc, _out, err = self.run_cli(['--fail-on-plan-drift'])
+        self.assertEqual(rc, 2)
+        self.assertIn('声明路径认领', err)
+
+    def test_the_report_shows_the_claim_count(self):
+        """⚠ **报告里看得见认领数**（规则第二百一十四版）。"""
+        self._base_claimed(self.CLAIMED)
+        _rc, out, _e = self.run_cli([])
+        lines = [ln for ln in out.splitlines() if '声明路径认领' in ln]
+        self.assertTrue(lines, '报告里没有「声明路径认领」这一行')
+        self.assertIn('1 / 1', lines[0])
 
 
 class ActionsFileTests(Fixture):

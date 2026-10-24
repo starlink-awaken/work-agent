@@ -56,6 +56,12 @@ import sys
 #      只用 OS 三字段的话，mini 与 MBP 上**逐字相同** ⇒ 跨机配对会把两机认成一机。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _provenance import provenance  # noqa: E402  —— 读数出处的唯一真源
+# ⚠⚠⚥⚠⚥⚠⚥ **§5.84：声明的解析走【共享实现】** ——
+#   ⚠ **不许在这里再写一份正则** —— 那就是 §5.78 那个病（两份实现必然分叉）
+#   ⇒ ⇒ ✅ **与探针侧用的是同一份字节**（推广规则第二百一十版）
+from _declared_vs_measured import (  # noqa: E402  —— §5.84 的唯一真源
+    parse_declared_claims, plan_declaration_zone, declared_metric_paths,
+)
 
 DEFAULT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLAN_DOC = 'docs/2026-10-22-GLOBAL-ITERATION-PLAN.md'
@@ -1424,6 +1430,10 @@ def audit_metrics_page(text, root):
         'anchor_missing': [], 'anchor_claimed_but_no_decl': [],
         'anchor_without_timestamp': [], 'anchor_without_reason': [],
         'anchor_contradicts_decl': [],
+        # ⚠⚠⚥⚠⚥⚠⚥ **§7 ⑪ 声明路径的认领关系**（§5.84）
+        'declared_paths_total': 0, 'declared_paths_claimed': 0,
+        'declared_path_unclaimed': [], 'declared_probe_errors': [],
+        'declared_claimers': 0,
         'verdict': 'UNKNOWN', 'detail': '',
     }
 
@@ -1554,6 +1564,35 @@ def audit_metrics_page(text, root):
         out['rowcount_claimed'] = int(m.group(1))
         out['rowcount_mismatched'] = out['rowcount_claimed'] != out['metrics_rows']
 
+    # ── §7 ⑪ **声明路径必须被某个探针认领**（§5.84）────────────────────
+    # ⚠⚠⚥⚠⚥⚠⚥ **为什么这条判据住在「方案自审」这一侧，而不是探针侧** ——
+    #   ⚠ **每个探针只认领自己那几条路径**（白名单是安全边界，规则 219）
+    #   ⇒ ⇒ ⚠ **那么「§7 里写了一条谁都不认的路径」⇒ 没有探针会核它**
+    #   ⇒ ⇒ ⚠ **那就是一条【永远不会被核对的声明】** —— 正是 §5.83 要治的病
+    #   ⇒ ⇒ ✅ **所以「认领关系」由本探针管**（它管的是「方案自身」）
+    #   ⚠⚠⚥ **而认领表是【自动发现】的**（扫各探针的 `DECLARED_METRICS`）
+    #   ⇒ ⇒ **零维护 ⇒ 不可能与探针侧分叉**
+    claimed, probe_errors, claimers = declared_metric_paths(root)
+    out['declared_probe_errors'] = probe_errors
+    out['declared_claimers'] = claimers
+    zone_text, _zones = plan_declaration_zone(text)
+    decls = parse_declared_claims(zone_text)
+    seen_paths = set()
+    for d in decls:
+        p = d.get('path')
+        if p in seen_paths:
+            continue
+        seen_paths.add(p)
+        out['declared_paths_total'] += 1
+        if p in claimed:
+            out['declared_paths_claimed'] += 1
+        elif claimed:
+            # ⚠⚠⚥⚠⚥⚠⚥ **只有【有探针在认领】时才判红** ——
+            #   ⚠ **否则「一个探针都没有」会变成「每条声明都无人认领」的假红**
+            #   ⇒ ⇒ ⚠ **而那些声明本来就没人核**（没有探针会去看它们）
+            #   ⇒ ⇒ ⚠ **所以：一个探针都没有 ⇒ 不可判（不判红），但要报出来**
+            out['declared_path_unclaimed'].append({'path': p})
+
     # §7 末尾的负向指标段
     neg_block = ''
     for blk in _blockquote_blocks(body7):
@@ -1612,7 +1651,9 @@ def audit_metrics_page(text, root):
                or out['anchor_missing'] or out['anchor_claimed_but_no_decl']
                or out['anchor_without_timestamp']
                or out['anchor_without_reason']
-               or out['anchor_contradicts_decl'])
+               or out['anchor_contradicts_decl']
+               # ⚠⚠⚥⚠⚥⚠⚥ **§7 ⑪ 声明路径的认领关系**（§5.84）
+               or out['declared_path_unclaimed'])
     if bad:
         out['verdict'] = 'DRIFTED'
         parts = []
@@ -1662,15 +1703,21 @@ def audit_metrics_page(text, root):
         if out['anchor_contradicts_decl']:
             parts.append('§7 %d 行写「不可接」却有机检声明'
                          % len(out['anchor_contradicts_decl']))
+        if out['declared_path_unclaimed']:
+            parts.append('§7 %d 条声明路径没有探针认领'
+                         % len(out['declared_path_unclaimed']))
         out['detail'] = '；'.join(parts)
     else:
         out['verdict'] = 'CONSISTENT'
         out['detail'] = ('§7 %d 行结构齐 · 出处全可达 · %d 行声明无即时锚点 · '
                          '⚠ **重跑锚点：已接 %d / 可接 %d / 不可接 %d** · '
+                         '· 声明路径 %d/%d 被认领 · '
                          '§8 %d 行都有出处 · 负向指标五词都有对应禁止条款'
                          % (out['metrics_rows'], len(out['declared_only_rows']),
                             out['anchor_connected'], out['anchor_connectable'],
                             out['anchor_unconnectable'],
+                            out['declared_paths_claimed'],
+                            out['declared_paths_total'],
                             out['prohibitions_rows']))
     return out
 
@@ -1919,6 +1966,12 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
             metrics.get('anchor_without_reason', [])),
         'metrics_anchor_contradicts_decl': len(
             metrics.get('anchor_contradicts_decl', [])),
+        # ⚠⚠⚥⚠⚥⚠⚥ **§7 ⑪ 声明路径的认领关系**（§5.84）
+        'metrics_declared_paths_total': metrics.get('declared_paths_total'),
+        'metrics_declared_paths_claimed': metrics.get('declared_paths_claimed'),
+        'metrics_declared_path_unclaimed': len(
+            metrics.get('declared_path_unclaimed', [])),
+        'metrics_declared_claimers': metrics.get('declared_claimers'),
         'metrics_rows_without_source': len(
             metrics.get('rows_without_source', [])),
         'metrics_unreachable_sources': len(
@@ -2100,6 +2153,17 @@ def render(data):
                      f" / 可接 {metrics.get('anchor_connectable')}"
                      f" / 不可接 {metrics.get('anchor_unconnectable')}"
                      f"（共 {metrics.get('anchor_rows')} 行）")
+    # ⚠⚠⚥⚠⚥⚠⚥ **§5.84：声明路径的认领关系也要看得见**（规则第二百一十四版）
+    #   ⚠⚠⚥ **这一段【不依赖「有没有锚点列」】** ——
+    #   ⚠ **它管的是【声明】⇒ ⇒ **§7 里有没有锚点列，与它无关**
+    lines.append(f"    · §7 声明路径认领: **{metrics.get('declared_paths_claimed')} / "
+                 f"{metrics.get('declared_paths_total')}** 被某个探针认领"
+                 f"（认领者探针 {metrics.get('declared_claimers')} 个）")
+    if metrics.get('declared_path_unclaimed'):
+        lines.append("      ⚠ **没有探针认领的路径**: "
+                     + ', '.join(sorted(
+                         u.get('path') or ''
+                         for u in metrics['declared_path_unclaimed'])))
     else:
         lines.append("    · §7 **没有「重跑锚点」列** ⇒ ⇒ **这一页没声明哪些数字"
                      "能重跑核对** ⇒ **覆盖率不可判**（不判红）")
@@ -2207,6 +2271,9 @@ def main(argv=None):
               f"§7/§8 结构或出处 {s['metrics_page_verdict']}"
               f"（重跑锚点 已接 {s.get('metrics_anchor_connected')} / "
               f"不可接 {s.get('metrics_anchor_unconnectable')}）· "
+              f"§7 声明路径认领 {s.get('metrics_declared_paths_claimed')}/"
+              f"{s.get('metrics_declared_paths_total')}"
+              f"（未认领 {s.get('metrics_declared_path_unclaimed')}）· "
               f"§0.1 底片 {s['sheet_verdict']}"
               f"（太长 {s.get('sheet_rows_too_long', 0)} 行）· "
               f"USER-ACTIONS 清单自身 {s['actions_file_verdict']} · "
