@@ -79,6 +79,50 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _provenance import provenance  # noqa: E402  —— 读数出处的唯一真源
 
+# ⚠⚠⚥⚠⚥⚠⚥ **§5.85：声明 vs 读数的比较逻辑【不在本文件里】** ——
+#   ⚠ **它在 `scripts/_declared_vs_measured.py`（共享实现，唯一一份字节）**
+#   ⇒ ⇒ ✅ **既被各探针调用、又被合同测试直接执行** ⇒ ⇒ **不可能再分叉**
+#   ⚠ **本探针只提供两样东西**：① **自己的白名单** ② **自己的读数段**
+#   ⇒ ⇒ ⚠ **不读别的探针的输出** ⇒ ⇒ **没有读数总线**（§4.9 守住）
+import _declared_vs_measured as _dvm  # noqa: E402  —— §5.85 的唯一真源
+
+# ⚠⚠⚥⚠⚥⚠⚥ **§5.85：本探针的声明白名单** ——
+#   ⚠ **只有下面这张表里的路径可被核对**（⚠ **不许让文档指定任意 JSON 路径**）
+DECLARED_METRICS = {
+    # ⚠⚠⚥ **§7「周回顾裁决可达率」那行** ——
+    #   ⚠ **权威口径＝周回顾批次卡 id ∩ 裁决写方能看见的卡 id**（§5.23）
+    'card_records.adjudication_reachable': (
+        'adjudication_fuel', 'reachable_count'),
+    # ⚠⚠⚥⚠⚥ **§7「卡片回执行数（拆开数）」那行** ——
+    #   ⚠ **「回执」不是一个数，是四个**（§5.46 的纪律）⇒ ⇒ **四个必须分开声明**
+    'card_records.history_rows': ('receipt_chain', 'history_rows'),
+    'card_records.history_rows_imported': (
+        'receipt_chain', 'history_rows_imported'),
+    'card_records.history_rows_adjudication': (
+        'receipt_chain', 'history_rows_adjudication'),
+    'card_records.history_rows_signed': (
+        'receipt_chain', 'history_rows_signed'),
+}
+
+
+def declared_section(data, plan_path=None):
+    """**第 14 面**（「方案声明 vs 本机读数」）—— **只读** —— **薄封装**。
+
+    ⚠⚠⚥⚠⚥⚠⚥ **§5.85：比较逻辑在共享实现里**
+    （`scripts/_declared_vs_measured.py`）—— ⚠ **本探针只提供两样东西**：
+    ① **自己的白名单**（`DECLARED_METRICS`）② **自己的读数段**
+    ⇒ ⇒ ⚠ **不读别的探针的输出** ⇒ ⇒ **没有读数总线**（§4.9 守住）。
+
+    ⚠⚠⚥⚠⚥⚠⚥ **为什么单独抽成一个函数** —— ⚠ **判据要打在
+    「调用方 → 被调方」的那条接线上**（推广规则第二百零三版）
+    ⇒ ⇒ ✅ **这样合同测试能直接调用它**（⚠ **不许只测文本**）。
+    """
+    return _dvm.declared_vs_measured(
+        {'adjudication_fuel': data.get('adjudication_fuel') or {},
+         'receipt_chain': data.get('receipt_chain') or {}},
+        plan_path=plan_path, whitelist=DECLARED_METRICS)
+
+
 DEFAULT_CARDS_DIR = os.path.expanduser('~/Documents/@驾驶舱/CARDS')
 DEFAULT_SSOT_DB = os.path.expanduser('~/Workspace/data/cards/cards.db')
 DEFAULT_STALE_DAYS = 30
@@ -1281,6 +1325,8 @@ def render(data):
         if af.get('verdict') == VERDICT_UNREACHABLE:
             lines.append('    ⚠ **周回顾选出来的卡，裁决写方一张也看不到** —— '
                          '裁决这一步现在**必然失败**（`Card not found` ⇒ 返回 1）')
+    lines.extend(_dvm.render_declared_section(data.get('declared_vs_measured'),
+        '方案声明 vs 本机读数（§5.85）'))
     return "\n".join(lines)
 
 
@@ -1315,6 +1361,11 @@ def main(argv=None):
                     help='周回顾首批读不到 / 真的是 0 件事时退出码 5')
     ap.add_argument('--fail-on-broken-receipt', action='store_true',
                     help='回执链断（有写方绕过回执 / changed_by 从未写入）时退出码 6')
+    # ⚠⚠⚥⚠⚥⚠⚥ **§5.85：方案文档路径【可注入】** ——
+    #   ⚠ **默认指向本仓的方案文档**（§5.84 的唯一真源）
+    #   ⇒ ⇒ ✅ **可注入 ⇒ CI hermetic**（合成夹具不用碰真文档）
+    ap.add_argument('--plan-doc', default=None,
+                    help='方案文档路径（默认本仓 docs/2026-10-22-GLOBAL-ITERATION-PLAN.md）')
     args = ap.parse_args(argv)
 
     cards_dir = os.path.abspath(os.path.expanduser(args.cards_dir))
@@ -1341,7 +1392,17 @@ def main(argv=None):
                    review_types, args.dedup_min_chars, args.dedup_min_coverage,
                    args.migrate_src)
     # ⚠⚠⚠ **读数必须自带出处**（§5.62）：测量时刻 + 机器身份。
+    plan_doc = os.path.abspath(os.path.expanduser(
+        args.plan_doc or _dvm.default_plan_path()))
     data['provenance'] = provenance()
+    # ⚠⚠⚥⚠⚥⚠⚥ **§5.85：第 14 面（「方案声明 vs 本机读数」）接上本探针** ——
+    #   ⚠ **比较逻辑在共享实现里**（`scripts/_declared_vs_measured.py`）
+    #   ⇒ ⇒ ⚠ **本探针只提供两样东西**：① **自己的白名单** ② **自己的读数段**
+    #   ⇒ ⇒ ⚠ **不读别的探针的输出** ⇒ ⇒ **没有读数总线**（§4.9 守住）
+    #   ⚠⚠⚥⚠⚥ **判定只进报告层，不进退出码** —— ⚠ **CI 上的读数必然与本机不同**
+    #   ⇒ ⇒ ⚠ **拿它当门禁就是恒红**（§7 表头明写）
+    data['declared_vs_measured'] = declared_section(data, plan_doc)
+
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))
     else:

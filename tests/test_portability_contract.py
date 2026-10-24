@@ -270,5 +270,56 @@ class ProbeIdentityMustBeInterpreterStable(unittest.TestCase):
                          % sorted(set(offenders)))
 
 
+class TheDeclaredLayerTestsMustBeMachineIndependent(unittest.TestCase):
+    """⚠⚠⚥⚠⚥ **「声明 vs 读数」那一层的测试不许机器相对**（§5.85 收尾 · **CI 抓到的**）。
+
+    ⚠ **实测（本波）**：新增的一条测试把合成文档里的声明**写死成 `@Mac-mini`**
+    ⇒ ⇒ ⚠ **在 mini 上全绿**（本地基线 1847 项 OK）
+    ⇒ ⇒ ⚠ **在 CI 上（机器身份不是 `Mac-mini`）⇒ 那条声明变成「别台的」**
+    ⇒ ⇒ ⚠ **⇒ 不可判 ⇒ 报告里没有 `DRIFTED` ⇒ CI 红**
+    ⇒ ⇒ ⚠⚠⚥ **而本地【发现不了】** ⇒ ⇒ ⚠ **只能等 CI 撞**
+    ⇒ ⇒ ⚠⚠⚥⚠⚥ **这就是本文件存在的理由**（开头那句话：
+    「不然下一个人写测试时又会顺手写出一个『只在 mini 上成立』的断言」）
+    ⇒ ⇒ ✅ **所以这里把那一层的测试【换一台机器】再跑一遍** ⇒ ⇒ **本地就能抓**。
+
+    ⚠ **换机器的办法**：⚠ **把 `_provenance._uname` 换成一个别的身份**
+    ⇒ ⇒ ⚠ **那正是机器区分位的唯一来源**（`uname().node`）
+    ⇒ ⇒ ⚠ **凡是走 `machine_node()` 的探针与测试 ⇒ 都会以为自己在 CI 上**
+    ⇒ ⇒ ⚠ **而 CI 上跑的正是 `uname().node` = 别的身份** ⇒ ⇒ **等价**。
+    """
+
+    BOOTSTRAP = """
+import sys, unittest
+sys.path.insert(0, %(root)r)
+sys.path.insert(0, %(tests)r)
+sys.path.append(%(scripts)r)   # ⚠ 放最后 —— 放前面会遮蔽 `scripts` 包
+import _provenance
+_provenance._uname = lambda: ('Linux', '6.11.0', 'x86_64', 'CI-RUNNER-XYZ')
+suite = unittest.TestLoader().loadTestsFromName('tests.test_declared_vs_measured')
+res = unittest.TextTestRunner(verbosity=0).run(suite)
+sys.exit(0 if res.wasSuccessful() else 1)
+"""
+
+    def test_the_declared_layer_tests_also_pass_on_another_machine(self):
+        """⚠⚠⚥⚠⚥ **在别的机器身份下，那一层的测试必须照样全绿**。
+
+        ⚠ **为什么这条不能省**：⚠ **本机全绿 ≠ CI 会绿** ——
+        ⚠ **机器相对的测试，本机【根本发现不了】**。
+        """
+        bootstrap = self.BOOTSTRAP % {
+            'root': str(ROOT),
+            'tests': str(ROOT / 'tests'),
+            'scripts': str(ROOT / 'scripts'),
+        }
+        proc = subprocess.run(
+            [sys.executable, '-B', '-c', bootstrap],
+            cwd=str(ROOT), capture_output=True, text=True, timeout=900)
+        self.assertEqual(
+            proc.returncode, 0,
+            '⚠⚠⚥⚠⚥ **「声明 vs 读数」那一层的测试在别的机器身份下红了**\n'
+            '⚠ **⇒ 那说明有测试是【机器相对】的** —— ⚠ **本机全绿也发现不了**\n'
+            '⚠ **修法：合成文档里的声明要用【本机节点】（`machine_node()`）**\n'
+            '%s\n%s' % ((proc.stdout or '')[-2000:], (proc.stderr or '')[-2000:]))
+
 if __name__ == '__main__':
     unittest.main()

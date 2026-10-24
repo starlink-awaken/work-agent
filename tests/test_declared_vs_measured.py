@@ -380,14 +380,22 @@ class ClaimedPathTests(unittest.TestCase):
     """**§7 ⑪：声明路径的认领关系**（§5.84）。"""
 
     def test_it_collects_both_probes_whitelists(self):
-        """⚠ **认领表是【自动发现】的** ⇒ ⇒ **两个探针的路径都在里面**。"""
+        """⚠ **认领表是【自动发现】的** ⇒ ⇒ **每个探针的路径都在里面**。
+
+        ⚠⚠⚥⚠⚥ **§5.85：认领者从 2 个涨到 10 个** ——
+        ⚠ **不是「多算了」** ⇒ ⇒ ⚠ **而是 8 个探针真的接上了**（§5.85 的活）
+        ⇒ ⇒ ⚠ **所以这条判据的数字必须跟着走**（⚠ **写死数字 ⇒ 下一波必假红**）。
+        """
         paths, errors, claimers = DVM.declared_metric_paths(str(ROOT))
         self.assertEqual(errors, [])
-        self.assertEqual(claimers, 2, '⚠ 认领者探针数不对（应当是模型侧 ＋ 目标侧两个）')
-        for p in MGP.DECLARED_METRICS:
-            self.assertIn(p, paths)
-        for p in GVP.DECLARED_METRICS:
-            self.assertIn(p, paths)
+        expected = len([1 for _n, _m in ALL_PROBES
+                        if getattr(_m, 'DECLARED_METRICS', None)])
+        self.assertEqual(claimers, expected,
+                         '⚠ 认领者探针数不对（应当是 %d 个）' % expected)
+        for name, module in ALL_PROBES:
+            for p in (getattr(module, 'DECLARED_METRICS', None) or {}):
+                self.assertIn(p, paths,
+                              '⚠ **%s 的路径 %r 不在认领表里**' % (name, p))
 
     def test_the_static_fallback_claims_paths_when_a_probe_cannot_import(self):
         """⚠⚠⚥⚠⚥ **某个探针 import 失败 ⇒ 它的路径不许变成「谁都不认」** ——
@@ -426,6 +434,572 @@ class ClaimedPathTests(unittest.TestCase):
         page = PCP.audit(str(ROOT))['metrics_page']
         self.assertIn('declared_path_unclaimed', page)
         self.assertIn('declared_paths_total', page)
+
+
+# ══════════════════════════════════════════════════════════════════════
+# ⚠⚠⚥⚠⚥⚠⚥ **§5.85：跨探针接线（8 个探针接上 + 统一渲染 + 认领冲突）**
+# ══════════════════════════════════════════════════════════════════════
+
+AGP = load('agp_585', 'agent_cell_probe.py')
+CRP = load('crp_585', 'card_records_probe.py')
+KPP = load('kpp_585', 'kems_pipeline_probe.py')
+MLP = load('mlp_585', 'memory_layer_probe.py')
+PLP = load('plp_585', 'planning_probe.py')
+BDP = load('bdp_585', 'bot_dispatch_probe.py')
+HDP = load('hdp_585', 'home_domain_probe.py')
+
+# ⚠⚠⚥⚠⚥⚠⚥ **十个探针的「接线入口」** ——
+#   ⚠ **判据要打在「调用方 → 被调方」的那条接线上**（推广规则第二百零三版）
+#   ⚠ ⇒ ⇒ **每个探针都有一个可直调的入口**（§5.85 抽成了 `declared_section`）
+ALL_PROBES = [
+    ('model_gateway_probe', MGP),
+    ('goal_vision_probe', GVP),
+    ('agent_cell_probe', AGP),
+    ('card_records_probe', CRP),
+    ('kems_pipeline_probe', KPP),
+    ('memory_layer_probe', MLP),
+    ('planning_probe', PLP),
+    ('bot_dispatch_probe', BDP),
+    ('home_domain_probe', HDP),
+    ('plan_coverage_probe', PCP),
+]
+
+
+class CrossProbeWiringTests(unittest.TestCase):
+    """⚠⚠⚥⚠⚥ **§5.85：8 个探针接上第 14 面 ＋ 统一渲染 ＋ 认领冲突**。"""
+
+    def test_all_ten_probes_call_the_shared_implementation(self):
+        """⚠⚠⚥⚠⚥ **十个探针的判定必须走【共享实现】** ——
+        ⚠ **把共享实现改坏 ⇒ 每一个探针的判定都必须跟着变**。
+
+        ⚠⚠⚥⚠⚥ **为什么这条最重要**：§5.84 把比较逻辑抽成了一份，
+        ⚠ **但 8 个新探针各写各的调用 ⇒ 8 处接线就可能漏一处**
+        ⇒ ⇒ ⚠ **而「漏一处」的后果是「那个探针的声明永远没人核」**（§5.83 的病）。
+        """
+        sentinel = {'verdict': 'MUTATED_BY_SHARED_IMPL', 'checks': [],
+                    'other_machine': [], 'not_mine': [],
+                    'machine_relative': [], 'detail': 'MUTATED', 'state': 'READ'}
+        original = DVM.declared_vs_measured
+        try:
+            DVM.declared_vs_measured = lambda *a, **kw: sentinel
+            for name, module in ALL_PROBES:
+                if hasattr(module, 'declared_section'):
+                    out = module.declared_section({}, None)
+                else:
+                    out = module._declared_vs_measured({}, plan_path=None,
+                                                       node='Mac-mini')
+                self.assertIs(out, sentinel,
+                              '⚠ **%s 的判定没走共享实现** ⇒ ⇒ **它自己留了一份**'
+                              % name)
+        finally:
+            DVM.declared_vs_measured = original
+
+    def test_each_probe_passes_its_own_whitelist_and_readings(self):
+        """⚠⚠⚥⚠⚣⚠▣ **每个探针都必须把自己的白名单和读数段【真的递下去】**（§5.85）。
+
+        ⚠⚠⚥⚠⚣⚠▣ **实测（§5.85 变异轮）**：接线层 16 个点里，
+        ⚠ **「白名单没递下去」与「读数段没递下去」这两类【一条判据都抓不住】**
+        ⇒ ⇒ ⚠ **因为「10 个探针都调共享实现」那条把共享实现 monkeypatch 掉了**
+        ⇒ ⇒ ⚠ **它只证明「调用发生」，证不了「参数递对了」**。
+
+        ⚠⚠⚥ **所以要一条独立的判据** —— ⚠ **用探针自己的白名单合成一份读数**，
+        ⚠ **然后看它到底读到几条**：
+        ⚠ **白名单没递 ⇒ 读到 0 条；读数段没递 ⇒ 也读到 0 条**。
+        """
+        plan = str(ROOT / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md')
+        probes = [('agent_cell_probe', AGP), ('card_records_probe', CRP),
+                  ('kems_pipeline_probe', KPP), ('memory_layer_probe', MLP),
+                  ('planning_probe', PLP), ('bot_dispatch_probe', BDP),
+                  ('home_domain_probe', HDP), ('plan_coverage_probe', PCP)]
+        for name, module in probes:
+            wm = module.DECLARED_METRICS
+            synthetic = {}
+            for path, keypath in wm.items():
+                cur = synthetic
+                for k in keypath[:-1]:
+                    cur = cur.setdefault(k, {})
+                cur[keypath[-1]] = 7
+            out = module.declared_section(synthetic, plan)
+            readings = out.get('readings') or {}
+            self.assertEqual(
+                len(readings), len(wm),
+                '⚠ **%s 读到 %d 条，白名单有 %d 条** ⇒ ⇒ **要么白名单没递下去，'
+                '要么读数段没递下去**（§5.85 接线层）'
+                % (name, len(readings), len(wm)))
+
+    def test_every_probe_owns_a_non_empty_whitelist(self):
+        """⚠⚠⚥ **每个探针都必须有自己的白名单**（推广规则第二百一十九版）。"""
+        for name, module in ALL_PROBES:
+            wm = getattr(module, 'DECLARED_METRICS', None)
+            self.assertTrue(isinstance(wm, dict) and wm,
+                            '⚠ **%s 没有自己的白名单** ⇒ ⇒ **它的声明没人认领**'
+                            % name)
+            for path, keypath in wm.items():
+                self.assertRegex(path, r'^[a-z_][a-z_0-9]*\.[a-z_][a-z_0-9]*$',
+                                 '⚠ **%s 的路径 %r 不是一个点** ⇒ ⇒ '
+                                 '**声明解析会静默跳过它**（规则第二百三十四版）'
+                                 % (name, path))
+                self.assertTrue(isinstance(keypath, (list, tuple)) and keypath,
+                                '⚠ **%s 的 %s 的键路径不对**' % (name, path))
+
+    def test_no_two_probes_claim_the_same_path(self):
+        """⚠⚠⚥⚠⚥⚠⚥ **§7 ⑫：同一路径不许被两个探针认领**（§5.85）。
+
+        ⚠⚠⚥ **实测（§5.85）**：「认领关系」原先只算了**并集**
+        ⇒ ⇒ ⚠ **两个探针认领同一个路径名 ⇒ 并集里就一个 ⇒ 查不出来**
+        ⇒ ⇒ ⚠⚠⚥ **而那会造成「静默的错配」**：同一行 §7 声明，
+        ⚠ **在两台机上会被两个探针用【不同的读数】去核**。
+
+        ⚠ **而「24/24 被认领」看上去是好的** ⇒ ⇒ ⚠ **必须有一层把这件事点出来**。
+        """
+        owner = {}
+        for name, module in ALL_PROBES:
+            for path in (getattr(module, 'DECLARED_METRICS', None) or {}):
+                owner.setdefault(path, []).append(name)
+        dup = {p: v for p, v in owner.items() if len(v) > 1}
+        self.assertEqual(dup, {},
+                         '⚠ **这些路径被多个探针认领** ⇒ ⇒ **声明会被两个探针'
+                         '用不同的读数去核**（§7 ⑫）：%s' % sorted(dup.items()))
+
+    def test_the_claim_map_reports_a_duplicate_claim(self):
+        """⚠⚠⚥ **§7 ⑫ 判据本身要真的能判红**（合成夹具）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            scripts = Path(tmp) / 'scripts'
+            scripts.mkdir()
+            for tag in ('a', 'b'):
+                (scripts / ('probe_%s.py' % tag)).write_text(
+                    "DECLARED_METRICS = {'same.path': ('x', 'y')}\n",
+                    encoding='utf-8')
+            claim_map, _errors, claimers = DVM.declared_metric_claim_map(tmp)
+            self.assertEqual(sorted(claim_map.get('same.path') or []),
+                             ['probe_a.py', 'probe_b.py'],
+                             '⚠ **归属图没认出重复认领** ⇒ ⇒ **§7 ⑫ 判不出红**')
+            self.assertEqual(claimers, 2)
+
+    def test_no_probe_keeps_its_own_renderer(self):
+        """⚠⚠⚥⚠⚥⚠⚥ **渲染也必须是【一份字节】**（§5.85）。
+
+        ⚠⚠⚥ **实测**：§5.84 把【比较逻辑】抽成了一份，
+        ⚠ **但【渲染】还是各探针各写一份** ⇒ ⇒ ⚠ **当场就已经分叉了**
+        （⚠ **model 侧只显示 MISMATCH，goal 侧显示全部** ⇒ **同一份事实两种长相**）。
+
+        ⚠ **判据必须指到【具体那几行】**（规则第二百一十一版）——
+        ⚠ **共享实现返回的那三个键，就是「自己的渲染」的指纹**。
+        """
+        for name in ('model_gateway_probe', 'goal_vision_probe',
+                     'agent_cell_probe', 'card_records_probe',
+                     'kems_pipeline_probe', 'memory_layer_probe',
+                     'planning_probe', 'bot_dispatch_probe',
+                     'home_domain_probe', 'plan_coverage_probe'):
+            src = (SCRIPTS / (name + '.py')).read_text(encoding='utf-8')
+            for key in ("'other_machine'", "'not_mine'", "'machine_relative'"):
+                self.assertNotIn(
+                    key, src,
+                    '⚠ **%s 里出现了 %s** ⇒ ⇒ **它自己留了一份渲染**'
+                    ' ⇒ ⇒ **§5.85：渲染必须是共享实现那份**' % (name, key))
+
+    def test_the_shared_renderer_names_the_mismatch(self):
+        """⚠⚠⚥ **判红必须看得见【原因】**（推广规则第二百一十四版）。"""
+        dm = {'verdict': 'DRIFTED', 'detail': '⚠ 本机上 1 条声明与实测不一致',
+              'checks': [{'path': 'a.b', 'state': 'MISMATCH',
+                          'declared': 3, 'measured': 5}],
+              'other_machine': [], 'not_mine': [], 'machine_relative': []}
+        text = '\n'.join(DVM.render_declared_section(dm))
+        self.assertIn('a.b', text)
+        self.assertIn('3', text)
+        self.assertIn('5', text)
+        self.assertIn('DRIFTED', text)
+
+    def _repo_with_a_colliding_probe(self, tmp):
+        """⚠ **造一个「有重复认领」的仓** ⇒ 返回 (root, 方案文档文本)。
+
+        ⚠⚠⚥⚠▣⚠▣ **为什么要造【整个仓的副本】而不是一个最小夹具** ——
+        ⚠ **因为判据必须是【唯一的】判红理由**（推广规则第二百一十六版）
+        ⇒ ⇒ ⚠ **合成文档里别的理由也会红** ⇒ ⇒ **「冲突判红」就测不出来了**
+        （⚠ **本波第一版就是这么写的 ⇒ 变异 Q02 抓不住** ⇒ ⚠ **自己造的假判据**）。
+
+        ⚠⚠⚥ **做法**：复制真仓 ⇒ ⇒ **只改一个探针的白名单**（让它多认领一条
+        ⚠ **别人已经认领的路径**）⇒ ⇒ ⚠ **探针数不变、路径不漏认领**
+        ⇒ ⇒ ⚠ **于是唯一的红就是那一条冲突**。
+        """
+        import shutil
+        shutil.copytree(ROOT, tmp, dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns(
+                            '.git', '__pycache__', 'node_modules',
+                            '.superpowers', '.venv', '.omo'))
+        hp = Path(tmp) / 'scripts' / 'home_domain_probe.py'
+        src = hp.read_text(encoding='utf-8')
+        src = src.replace(
+            "DECLARED_METRICS = {",
+            "DECLARED_METRICS = {\n"
+            "    'bot_pool.bots_declared': ('summary', 'bots_declared'),", 1)
+        hp.write_text(src, encoding='utf-8')
+        doc = (Path(tmp) / 'docs'
+               / '2026-10-22-GLOBAL-ITERATION-PLAN.md').read_text(encoding='utf-8')
+        return doc
+
+    def test_a_duplicate_claim_makes_the_page_drifted(self):
+        """⚠⚠⚥⚠▣⚠▣ **§7 ⑫：同一路径被两个探针认领 ⇒ 判红**（§5.85）。
+
+        ⚠⚠⚥ **实测（§5.85 变异轮）**：这一层 **0 / 4** 全漏
+        ⇒ ⇒ ⚠ **「加了判据」不等于「有人盯」** ⇒ ⇒ ✅ **所以要补测试**。
+        ⚠⚠⚥ **而这是本仓反复吃的亏**（§5.78：「测的是测试自己那份」）。
+
+        ⚠⚠⚥⚠⚣⚠▣ **断言必须是【唯一的】判红理由**（推广规则第二百一十六版）
+        ⇒ ⇒ ⚠ **「detail 里只有这一条」才算数**。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            doc = self._repo_with_a_colliding_probe(tmp)
+            page = PCP.audit_metrics_page(doc, tmp)
+            conflicts = page.get('declared_path_conflicts') or []
+            self.assertTrue(conflicts,
+                            '⚠ **§7 ⑫：两个探针认领同一路径却没被算成冲突**')
+            self.assertEqual(conflicts[0].get('path'), 'bot_pool.bots_declared')
+            self.assertEqual(len(conflicts[0].get('claimers') or []), 2)
+            self.assertEqual(page.get('verdict'), 'DRIFTED',
+                             '⚠ **§7 ⑫：重复认领必须判红**')
+            detail = page.get('detail') or ''
+            self.assertIn('被多个探针认领', detail)
+            # ⚠⚠⚥⚠⚣⚠▣ **必须是【唯一】的判红理由** ⇒ ⇒ **detail 里不许有第二条**
+            self.assertNotIn('；', detail,
+                             '⚠ **detail 里有别的判红理由** ⇒ ⇒ **这条判据测的不是'
+                             '「冲突判红」**（推广规则第二百一十六版）：%s' % detail)
+
+    def test_the_conflict_count_is_in_the_summary_and_the_report(self):
+        """⚠⚠⚥ **§7 ⑫ 的冲突数要进 summary ＋ 要在报告里看得见**。
+
+        ⚠⚠⚥ **实测（§5.85 变异轮）**：这两个点也漏了
+        ⇒ ⇒ ⚠ **「算出来」「判红」「报出来」是三件独立的事** ⇒ ⇒ **三件都要有判据**。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            doc = self._repo_with_a_colliding_probe(tmp)
+            data = PCP.audit(tmp, 'docs/2026-10-22-GLOBAL-ITERATION-PLAN.md',
+                              'AGENTS.md', 'tasks/USER-ACTIONS.md')
+            self.assertIn('metrics_declared_path_conflicts', data['summary'])
+            self.assertEqual(data['summary']['metrics_declared_path_conflicts'],
+                             len((data['metrics_page']
+                                  .get('declared_path_conflicts') or [])))
+            self.assertGreater(data['summary']['metrics_declared_path_conflicts'], 0,
+                               '⚠ **合成夹具里必须真的有冲突** ⇒ ⇒ '
+                               '**否则这条断言恒真**（测不出东西）')
+            text = PCP.render(data)
+            self.assertIn('被多个探针认领', text)
+            self.assertIn('bot_pool.bots_declared', text)
+
+    def test_the_real_repo_has_no_conflicting_claim(self):
+        """⚠⚠⚥ **真实仓：没有路径被两个探针认领**（§7 ⑫ 的正向判据）。"""
+        data = PCP.audit(str(ROOT))
+        self.assertEqual(data['metrics_page'].get('declared_path_conflicts'), [],
+                         '⚠ **真实仓里有路径被两个探针认领** ⇒ ⇒ **声明会被两个探针'
+                         '用不同的读数去核**')
+
+    def test_the_render_reports_the_matched_count(self):
+        """⚠⚠⚥ **一致了几条要报出来**（⚠ **不报 ⇒ 读的人不知道核了几条**）。
+
+        ⚠⚠⚥ **实测（§5.85 变异轮）**：R03 漏网 ⇒ **没人盯这条**。
+
+        ⚠⚠⚥⚠⚣⚠▣ **第一版的断言是【假判据】** —— ⚠ **它断言 `detail` 里也有
+        「2」「一致」** ⇒ ⇒ ⚠ **而 detail 本来就写着「本机上 2 条声明与实测一致」**
+        ⇒ ⇒ ⚠ **那一行被删掉，断言照样过** ⇒ ⇒ ✅ **所以 `detail` 必须是空的**，
+        ⚠ **断言只指到【只有那一条行才有的字】**（推广规则第二百一十一版的同族：
+        ⚠ **分支被跳过时，另一条分支可能仍含同样的关键词**）。
+        """
+        dm = {'verdict': 'CONSISTENT', 'detail': '',
+              'checks': [{'path': 'a.b', 'state': 'MATCH', 'declared': 1,
+                          'measured': 1},
+                         {'path': 'c.d', 'state': 'MATCH', 'declared': 2,
+                          'measured': 2}],
+              'other_machine': [], 'not_mine': [], 'machine_relative': []}
+        text = '\n'.join(DVM.render_declared_section(dm))
+        self.assertIn('本机核到的', text,
+                      '⚠ **一致条数那一行不见了** ⇒ ⇒ **读的人不知道核了几条**')
+        self.assertIn('**2** 条声明与实测一致', text)
+
+    def test_the_render_names_an_unreadable_path(self):
+        """⚠⚠⚥ **读不到的路径要点名**（⚠ **「读不到 ≠ 0 ≠ 不在」**）。
+
+        ⚠⚠⚥ **实测（§5.85 变异轮）**：R04 漏网 ⇒ **没人盯这条**。
+
+        ⚠⚠⚥⚠⚣⚠▣ **第一版的断言也是【假判据】** —— ⚠ **它断言 `x.y` 在文本里**
+        ⇒ ⇒ ⚠ **而那条分支被跳过时，`else` 分支照样会打出 `x.y`**
+        ⇒ ⇒ ✅ **断言要指到【只有 UNREADABLE 这一条分支才有的措辞】**。
+        """
+        dm = {'verdict': 'UNVERIFIABLE', 'detail': '',
+              'checks': [{'path': 'x.y', 'state': 'UNREADABLE',
+                          'declared': 7, 'measured': None}],
+              'other_machine': [], 'not_mine': [], 'machine_relative': []}
+        text = '\n'.join(DVM.render_declared_section(dm))
+        self.assertIn('读不到 ≠ 0 ≠ 不在', text,
+                      '⚠ **「读不到」那一支没渲染** ⇒ ⇒ **读者看不出是读不到'
+                      '还是真的是 0**')
+        self.assertIn('`x.y`', text)
+
+    def test_the_declared_drift_never_changes_the_exit_code(self):
+        """⚠⚠⚥⚠⚥⚠⚥ **声明漂移【不许】影响退出码**（§5.85）。
+
+        ⚠⚠⚥⚠⚥ **为什么这条是硬约束**：§7 表头明写着
+        ⚠ **「CI 上的探针读数必然与本机不同 ⇒ 拿它当判据是恒红，不是检查」**
+        ⇒ ⇒ ⚠ **所以声明漂移只能进报告层** ⇒ ⇒ ⚠ **一进退出码，CI 就会恒红**。
+
+        ⚠ **测法**：给探针一份【声明了错值】的方案文档 ⇒
+        ⚠ **报告里必须说「腐了」，而退出码必须还是 0**。
+
+        ⚠⚠⚥⚠⚥⚠⚥ **这条测试自己差点就栽在同一个坑上（CI 抓到的）** ——
+        ⚠⚠⚥ **第一版把合成文档里的声明写死成 `@Mac-mini`** ⇒ ⇒ ⚠ **在 mini 上绿**
+        ⇒ ⇒ ⚠⚠⚥ **在 CI 上（机器身份不是 `Mac-mini`）⇒ 那条声明变成「别台的」**
+        ⇒ ⇒ ⚠ **⇒ 不可判 ⇒ 报告里没有 DRIFTED ⇒ CI 红**
+        ⇒ ⇒ ⚠⚠⚥⚠⚥ **而这条测试【在本地全绿、在 CI 才红】⇒ ⇒ 本地根本发现不了**
+        ⇒ ⇒ ✅ **所以合成文档里的声明必须用【本机节点】**（`machine_node()`）
+        ⇒ ⇒ 📌 **测试也不许机器相对**（推广规则第二百四十四版）。
+        """
+        import contextlib
+        import io
+        from _provenance import machine_node
+        node = machine_node()
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = Path(tmp) / 'plan.md'
+            # ⚠⚠⚥ **「当前口径区」要切得干净** ⇒ ⇒ **必须同时有 §7 与 §8 的标题**
+            #   （⚠ **切不干净的一区不扫** —— 与撤回检查同族，规则 208）
+            # ⚠⚠⚥⚠⚥ **声明的机器必须是【本机节点】** —— ⚠ **写死 `Mac-mini` ⇒ CI 恒红**
+            plan.write_text(
+                '## 7. 度量\n\n'
+                '| 指标 | 方向 | 现在 | 来源 | 说明 | 重跑锚点 |\n'
+                '|---|---|---|---|---|---|\n'
+                '| **某格** | ↑ | **999** | `bot_dispatch_probe` 〔机检 '
+                '`bot_pool.bots_declared=999` @%s〕 | 说明 '
+                '| 已接 · measured_from 2026-10-25 |\n'
+                '\n## 8. 不做什么\n\n（结束标记）\n' % node,
+                encoding='utf-8')
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = BDP.main(['--mode', 'offline', '--root', str(ROOT),
+                                '--plan-doc', str(plan)])
+            text = buf.getvalue()
+            self.assertEqual(rc, 0,
+                             '⚠ **声明漂移不许改退出码** ⇒ ⇒ **CI 上会恒红**'
+                             '\n%s' % text[-1500:])
+            # ⚠⚠⚥ **而且必须真的判出「腐了」** —— ⚠ **否则这条测的是「没生效」**
+            self.assertIn('DRIFTED', text,
+                          '⚠ **声明了错值却没判红** ⇒ ⇒ **这条测的不是漂移**'
+                          '\n%s' % text[-1500:])
+
+
+class DedupeAndCountingTests(unittest.TestCase):
+    """⚠⚠⚥⚠⚥ **§5.85：同一份声明只算一次**（计数口径自洽）。
+
+    ⚠ **这一组测的是 §5.85 收尾时抓到的一处「口径不自洽」**：
+    ⚠ **§7 的表格里，一个指标可以出现在不止一行**
+    （实测：「修订率」那行要引用「署名产出数」那行的分母）
+    ⇒ ⇒ ⚠ **同一个指标被声明了两遍** ⇒ ⇒ ⚠ **十个探针 own 计数之和 = 50**
+    ⇒ ⇒ ⚠ **而归属图的路径总数 = 49** ⇒ ⇒ ⚠ **两个数对不上，
+    而【没有任何判据会发现】** —— 因为那 1 条重复**两遍都是 MATCH**
+    ⇒ ⇒ ⚠ **既不是假绿也不是假红，只是一处「口径不自洽」**。
+    """
+
+    NODE = 'Mac-mini'
+
+    def _decl(self, path, value, machine=NODE):
+        return {'path': path, 'value': value, 'machine': machine}
+
+    def test_the_same_declaration_written_twice_is_counted_once(self):
+        """⚠⚠⚥⚠⚥ **同一份声明只算一次** ——
+        ⚠ **否则「本机上 N 条声明」会虚报**（实测：16 vs 15）。
+        """
+        out = DVM.summarize_declared_vs_measured(
+            [self._decl('a.b', 28), self._decl('a.b', 28)],
+            {'a.b': 28}, self.NODE, {'a.b': ('s', 'k')})
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+        self.assertEqual(len(out['checks']), 1)
+        self.assertIn('1 条声明与实测一致', out['detail'])
+
+    def test_a_duplicate_declaration_is_reported_but_never_red(self):
+        """⚠⚠⚥ **重复不是缺陷** ⇒ ⇒ **只报，不判红**。
+        ⚠ **而「没报」也是错** ⇒ ⇒ **必须看得见**（规则 214）。
+        """
+        out = DVM.summarize_declared_vs_measured(
+            [self._decl('a.b', 28), self._decl('a.b', 28)],
+            {'a.b': 28}, self.NODE, {'a.b': ('s', 'k')})
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+        self.assertEqual(len(out['duplicate_declarations']), 1)
+        self.assertEqual(out['duplicate_declarations'][0].get('count'), 2)
+        lines = DVM.render_declared_section(out)
+        self.assertTrue(any('被写了两遍' in ln for ln in lines),
+                        '⚠ **重复必须被看见**\n%s' % '\n'.join(lines))
+
+    def test_the_same_path_declared_with_two_values_is_drifted(self):
+        """⚠⚠⚥⚠⚥ **同一路径写了两个不同的值 ⇒ 方案自相矛盾 ⇒ 判红**。
+
+        ⚠ **而这不是「读数腐了」** ⇒ ⇒ **原因必须单独点名**（规则 214）。
+        """
+        out = DVM.summarize_declared_vs_measured(
+            [self._decl('a.b', 28), self._decl('a.b', 29)],
+            {'a.b': 28}, self.NODE, {'a.b': ('s', 'k')})
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(len(out['self_conflict']), 1)
+        self.assertEqual(sorted(out['self_conflict'][0].get('values') or []), [28, 29])
+        self.assertIn('自相矛盾', out['detail'])
+        self.assertIn('a.b', out['detail'])
+        lines = DVM.render_declared_section(out)
+        self.assertTrue(any('自相矛盾' in ln for ln in lines),
+                        '⚠ **矛盾必须在报告里被点名**\n%s' % '\n'.join(lines))
+
+    def test_a_conflict_on_another_probes_path_does_not_block_this_probe(self):
+        """⚠⚠⚥⚠⚥ **一个探针的声明不许拖垮另一个探针的判定**（规则 232）。"""
+        out = DVM.summarize_declared_vs_measured(
+            [self._decl('mine.ok', 28),
+             self._decl('other.probe', 1), self._decl('other.probe', 2)],
+            {'mine.ok': 28}, self.NODE, {'mine.ok': ('s', 'k')})
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+        self.assertEqual(out['self_conflict'], [])
+        self.assertEqual(len(out['self_conflict_not_mine']), 1)
+
+    def test_the_own_path_counts_of_all_probes_add_up_to_the_claim_map(self):
+        """⚠⚠⚥⚠⚥⚠⚥ **全局不变量：各探针 own 计数之和 == 归属图的路径总数**。
+
+        ⚠ **这条就是抓到「50 ≠ 49」的那条** ——
+        ⚠⚠⚥ **喂进去的必须是【未去重的原始声明】**
+        ⇒ ⇒ ⚠ **否则这条测的是「已经去重过的东西」，回归也抓不住**。
+        """
+        claim_map, errors, _claimers = DVM.declared_metric_claim_map(str(ROOT))
+        self.assertEqual(errors, [])
+        plan = ROOT / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md'
+        zone, _zones = DVM.plan_declaration_zone(plan.read_text(encoding='utf-8'))
+        decls = DVM.parse_declared_claims(zone)
+        _uniq, dups, conflicts = DVM.dedupe_declarations(decls)
+        self.assertEqual(conflicts, [],
+                         '⚠ **方案里没有自相矛盾的声明**')
+        declared_paths = {d['path'] for d in decls if d['machine'] == self.NODE}
+        total = 0
+        for path in claim_map:
+            out = DVM.summarize_declared_vs_measured(
+                decls, {}, self.NODE, {path: ('sec', 'key')})
+            total += len([c for c in out['checks']
+                          if c['state'] != 'UNKNOWN_METRIC'])
+        self.assertEqual(
+            total, len(declared_paths),
+            '⚠⚠⚥ **各探针 own 计数之和必须等于去重后的声明路径数**'
+            '（⚠ **实测这一条抓到过「50 vs 49」**）'
+            '\n重复声明 %d 条' % len(dups))
+        self.assertEqual(total, len(claim_map),
+                         '⚠ **归属图里的每条路径都必须被数到，且只被数一次**')
+
+    def test_the_counting_units_are_both_reported(self):
+        """⚠⚠⚥ **「实例」与「去重路径」是两个数** ⇒ ⇒ **两个都要报出来**。
+
+        ⚠ **只报一个 ⇒ ⇒ 读者没法判断它是什么口径** ⇒ ⇒ **那就是「没说清楚」**。
+        ⚠⚠⚥ **而这条不许钉死「当前文档有几条重复」** ——
+        ⚠ **哪天有人把 §7 里那两行合并了，它就该变成 0** ⇒ ⇒ ⚠ **钉死就是假红**。
+        """
+        plan = ROOT / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md'
+        zone, _zones = DVM.plan_declaration_zone(plan.read_text(encoding='utf-8'))
+        decls = DVM.parse_declared_claims(zone)
+        uniq, dups, _conflicts = DVM.dedupe_declarations(decls)
+        claim_map = DVM.declared_metric_claim_map(str(ROOT))[0]
+        triples = {(d['path'], d['machine'], d['value']) for d in decls}
+        paths = {d['path'] for d in uniq}
+        self.assertEqual(len(uniq), len(triples),
+                         '⚠ **去重后的条数 == 不重复的 (path, machine, value) 数**')
+        self.assertEqual(len(paths), len(claim_map),
+                         '⚠ **去重路径数必须等于归属图规模**')
+        # ⚠ **实例数 = 去重条数 + 多出来的重复份数** ⇒ ⇒ **两个数必须能互相推出来**
+        self.assertEqual(len(decls),
+                         len(uniq) + sum(d.get('count', 1) - 1 for d in dups),
+                         '⚠ **「实例」与「去重」两个数必须自洽**')
+
+
+    def test_the_counting_units_are_visible_in_the_probe_report(self):
+        """⚠⚠⚥ **口径必须在【机器报告】里看得见** ⇒ ⇒ **不许只在代码里对**。
+
+        ⚠ **判据要打在「调用方 → 被调方」的那条接线上**（规则 203）
+        ⇒ ⇒ ⚠ **只测纯函数 ⇒ 「报告层忘了报」抓不住**。
+        """
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            PCP.main(['--root', str(ROOT), '--plan-doc',
+                      str(ROOT / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md')])
+        text = buf.getvalue()
+        self.assertIn('声明计数口径', text,
+                      '⚠ **「实例 / 去重路径」两个数必须在报告里报出来**')
+        self.assertIn('去重路径', text)
+        self.assertIn('同一份声明只算一次', text)
+
+    def _real_plan_text(self):
+        return (ROOT / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md').read_text(
+            encoding='utf-8')
+
+    def test_a_self_conflicting_declaration_is_drifted_at_the_document_side(self):
+        """⚠⚠⚥⚠⚥ **§7 ⑬：文档自相矛盾 ⇒ 判红**（机器无关 ⇒ 可以进退出码）。
+
+        ⚠ **而「同一个指标在两行里写两遍（值相同）」不是矛盾** ⇒ 不判红。
+        ⚠⚠⚥⚠⚥⚠⚥ **夹具必须是「复制真仓、只改一处」** ——
+        ⚠ **合成文档会顺手触发一堆别的漂移理由** ⇒ ⇒ ⚠ **那判红就不是唯一理由**
+        ⇒ ⇒ ⚠ **测的就不是这条判据**（推广规则第二百一十六版）
+        ⇒ ⇒ ✅ **所以：真仓本来是 CONSISTENT ⇒ 改一处 ⇒ 唯一的红就是那一条冲突**。
+        """
+        text = self._real_plan_text()
+        base = PCP.audit_metrics_page(text, str(ROOT))
+        self.assertEqual(base.get('verdict'), 'CONSISTENT',
+                         '⚠ **真仓必须是干净的** ⇒ 否则夹具不隔离')
+        marker = '`adjudication.human_verified_count=0` @Mac-mini'
+        self.assertEqual(text.count(marker), 1,
+                         '⚠ **标记必须唯一**（否则改动不精确）')
+        mutated = text.replace(
+            marker,
+            '`adjudication.human_verified_count=0` '
+            '`adjudication.human_verified_count=1` @Mac-mini', 1)
+        out = PCP.audit_metrics_page(mutated, str(ROOT))
+        self.assertEqual(len(out.get('declared_claim_conflicts') or []), 1,
+                         '⚠ **同一路径写了两个不同的值 ⇒ 必须被认出来**')
+        self.assertEqual(out.get('verdict'), 'DRIFTED',
+                         '⚠ **方案自相矛盾 ⇒ 必须判红**（机器无关 ⇒ 可以进退出码）')
+        # ⚠⚠⚥ **唯一的红就是那一条冲突** ⇒ ⇒ **别的理由一条都不许有**
+        self.assertEqual(out.get('detail'), '§7 1 处同一条声明写了两个不同的值',
+                         '⚠ **判红必须只有这一个理由**（否则测的不是这条判据）')
+
+    def test_the_same_metric_written_twice_with_the_same_value_is_not_red(self):
+        """⚠⚠⚥ **重复不是矛盾** ⇒ ⇒ **不许判红**（否则会误伤正常表格写法）。
+
+        ⚠⚠⚥ **但重复要被数出来** ⇒ ⇒ **口径必须可见**（否则「50 vs 49」又看不出来）。
+        """
+        text = self._real_plan_text()
+        marker = '`adjudication.human_verified_count=0` @Mac-mini'
+        mutated = text.replace(
+            marker,
+            '`adjudication.human_verified_count=0` '
+            '`adjudication.human_verified_count=0` @Mac-mini', 1)
+        base = PCP.audit_metrics_page(text, str(ROOT))
+        out = PCP.audit_metrics_page(mutated, str(ROOT))
+        self.assertEqual(out.get('declared_claim_conflicts') or [], [],
+                         '⚠ **同一个值写两遍不是矛盾**')
+        self.assertEqual(out.get('verdict'), 'CONSISTENT',
+                         '⚠ **重复不是缺陷 ⇒ 不许判红**')
+        # ⚠⚠⚥ **不许钉死「当前文档有几条重复」** ⇒ ⇒ **只钉「多了一条」**
+        self.assertEqual(out.get('declared_claim_duplicates'),
+                         base.get('declared_claim_duplicates') + 1,
+                         '⚠ **但重复要被数出来**（口径必须可见）')
+
+    def test_the_claim_instance_count_is_in_the_summary(self):
+        """⚠⚠⚥ **口径的两个数都要进汇总** ⇒ ⇒ **只进报告不够**。
+
+        ⚠ **判据要打在「调用方 → 被调方」的那条接线上**（规则 203）
+        ⇒ ⇒ ⚠ **只测报告文本 ⇒ 「汇总里没这个数」抓不住**。
+        """
+        import contextlib
+        import io
+        import json as _json
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            PCP.main(['--root', str(ROOT), '--json'])
+        data = _json.loads(buf.getvalue())
+        summary = data.get('summary') or {}
+        zone, _zones = DVM.plan_declaration_zone(self._real_plan_text())
+        instances = len(DVM.parse_declared_claims(zone))
+        self.assertEqual(summary.get('metrics_declared_claim_instances'), instances,
+                         '⚠ **汇总里必须有「声明实例数」**')
+        self.assertGreater(instances, 0,
+                           '⚠ **实例数必须是一个真实存在的数**')
 
 
 if __name__ == '__main__':

@@ -56,11 +56,53 @@ import sys
 #      只用 OS 三字段的话，mini 与 MBP 上**逐字相同** ⇒ 跨机配对会把两机认成一机。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _provenance import provenance  # noqa: E402  —— 读数出处的唯一真源
+
+# ⚠⚠⚥⚠⚥⚠⚥ **§5.85：声明 vs 读数的比较逻辑【不在本文件里】** ——
+#   ⚠ **它在 `scripts/_declared_vs_measured.py`（共享实现，唯一一份字节）**
+#   ⇒ ⇒ ✅ **既被各探针调用、又被合同测试直接执行** ⇒ ⇒ **不可能再分叉**
+#   ⚠ **本探针只提供两样东西**：① **自己的白名单** ② **自己的读数段**
+#   ⇒ ⇒ ⚠ **不读别的探针的输出** ⇒ ⇒ **没有读数总线**（§4.9 守住）
+import _declared_vs_measured as _dvm  # noqa: E402  —— §5.85 的唯一真源
+
+# ⚠⚠⚥⚠▣⚠⚥ **§5.85：本探针的声明白名单** ——
+#   ⚠ **只有下面这张表里的路径可被核对**（⚠ **不许让文档指定任意 JSON 路径**）
+#   ⚠⚠⚥⚠▣⚠▣ **而本探针是【方案自审】那一侧** ⇒ ⇒ ⚠ **它核的是「总览页与明细的同步度」**
+DECLARED_METRICS = {
+    # ⚠⚠⚥ **§7「总览页与明细的同步度」那行** ——
+    #   ⚠ **「每行追得到自己的 §5.x」** ⇒ ⇒ **行数是清单型 ⇒ 折成计数**（§5.83）
+    'sheet.rows_without_trace': ('summary', 'sheet_rows_without_trace'),
+    'sheet.missing_angles': ('summary', 'sheet_missing_angles'),
+    'sheet.probe_count_mismatched': ('summary', 'sheet_probe_count_mismatched'),
+}
+
+
+def declared_section(data, plan_path=None):
+    """**第 14 面**（「方案声明 vs 本机读数」）—— **只读** —— **薄封装**。
+
+    ⚠⚠⚥⚠⚥⚠⚥ **§5.85：比较逻辑在共享实现里**
+    （`scripts/_declared_vs_measured.py`）—— ⚠ **本探针只提供两样东西**：
+    ① **自己的白名单**（`DECLARED_METRICS`）② **自己的读数段**
+    ⇒ ⇒ ⚠ **不读别的探针的输出** ⇒ ⇒ **没有读数总线**（§4.9 守住）。
+
+    ⚠⚠⚥⚠⚥⚠⚥ **为什么单独抽成一个函数** —— ⚠ **判据要打在
+    「调用方 → 被调方」的那条接线上**（推广规则第二百零三版）
+    ⇒ ⇒ ✅ **这样合同测试能直接调用它**（⚠ **不许只测文本**）。
+    """
+    return _dvm.declared_vs_measured(
+        {'summary': data.get('summary') or {}},
+        plan_path=plan_path, whitelist=DECLARED_METRICS)
+
 # ⚠⚠⚥⚠⚥⚠⚥ **§5.84：声明的解析走【共享实现】** ——
 #   ⚠ **不许在这里再写一份正则** —— 那就是 §5.78 那个病（两份实现必然分叉）
 #   ⇒ ⇒ ✅ **与探针侧用的是同一份字节**（推广规则第二百一十版）
 from _declared_vs_measured import (  # noqa: E402  —— §5.84 的唯一真源
     parse_declared_claims, plan_declaration_zone, declared_metric_paths,
+    # ⚠⚠⚥ **§5.85：声明去重**（同一份声明只算一次 ⇒ 计数口径自洽）
+    dedupe_declarations,
+    # ⚠⚠⚥⚠⚥⚠⚥ **§5.85：认领归属图**（路径 → 认领它的探针）——
+    #   ⚠ **§5.84 的「认领关系」只算了并集** ⇒ ⇒ ⚠ **两个探针认领同一个路径名查不出来**
+    #   ⇒ ⇒ ⚠⚠⚥ **而那会造成「静默的错配」** ⇒ ⇒ ✅ **所以要一张归属图**（§7 ⑫）
+    declared_metric_claim_map,
 )
 
 DEFAULT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1434,6 +1476,11 @@ def audit_metrics_page(text, root):
         'declared_paths_total': 0, 'declared_paths_claimed': 0,
         'declared_path_unclaimed': [], 'declared_probe_errors': [],
         'declared_claimers': 0,
+        # ⚠⚠⚥⚠⚥⚠⚥ **§7 ⑫ 同一路径不许被两个探针认领**（§5.85）
+        'declared_path_conflicts': [],
+        # ⚠⚠⚥⚠⚥ **§5.85：声明计数口径 + §7 ⑬ 同一路径不许写两个值**
+        'declared_claim_instances': 0, 'declared_claim_duplicates': 0,
+        'declared_claim_conflicts': [],
         'verdict': 'UNKNOWN', 'detail': '',
     }
 
@@ -1572,11 +1619,29 @@ def audit_metrics_page(text, root):
     #   ⇒ ⇒ ✅ **所以「认领关系」由本探针管**（它管的是「方案自身」）
     #   ⚠⚠⚥ **而认领表是【自动发现】的**（扫各探针的 `DECLARED_METRICS`）
     #   ⇒ ⇒ **零维护 ⇒ 不可能与探针侧分叉**
-    claimed, probe_errors, claimers = declared_metric_paths(root)
+    # ⚠⚠⚥⚠⚥⚠⚥ **§5.85：用【归属图】而不是【并集】** ——
+    #   ⚠ **并集看不出「谁认领的」** ⇒ ⇒ ⚠ **同一路径被两个探针认领时，
+    #   ⚠   「24/24 被认领」照样通过，而两个探针读的是【不同的东西】**
+    #   ⇒ ⇒ ✅ **所以这里取归属图** ⇒ ⇒ **重复认领要判红**（§7 ⑫）
+    claim_map, probe_errors, claimers = declared_metric_claim_map(root)
+    claimed = set(claim_map)
     out['declared_probe_errors'] = probe_errors
     out['declared_claimers'] = claimers
+    # ⚠ **重复认领 = 同一个声明路径，两个探针各接各的读数** ⇒ ⇒ **静默错配**
+    for _p, _v in sorted(claim_map.items()):
+        if len(_v) > 1:
+            out['declared_path_conflicts'].append(
+                {'path': _p, 'claimers': sorted(_v)})
     zone_text, _zones = plan_declaration_zone(text)
     decls = parse_declared_claims(zone_text)
+    # ⚠⚠⚥⚠⚥ **§5.85：实例数 vs 去重路径数** ⇒ **口径必须显式，不许只报一个数**
+    #   ⚠ **§7 的表格里，一个指标可以出现在不止一行**（实测：「修订率」那行
+    #   ⚠ **要引用「署名产出数」那行的分母**）⇒ ⇒ ⚠ **同一个指标被声明了两遍**
+    #   ⇒ ⇒ ⚠ **重复不是缺陷**（不判红）⇒ ⇒ ⚠ **但「路径数」必须按去重算**
+    _uniq, _dups, _conflicts = dedupe_declarations(decls)
+    out['declared_claim_instances'] = len(decls)
+    out['declared_claim_duplicates'] = len(_dups)
+    out['declared_claim_conflicts'] = _conflicts
     seen_paths = set()
     for d in decls:
         p = d.get('path')
@@ -1653,7 +1718,12 @@ def audit_metrics_page(text, root):
                or out['anchor_without_reason']
                or out['anchor_contradicts_decl']
                # ⚠⚠⚥⚠⚥⚠⚥ **§7 ⑪ 声明路径的认领关系**（§5.84）
-               or out['declared_path_unclaimed'])
+               or out['declared_path_unclaimed']
+               # ⚠⚠⚥⚠⚥⚠⚥ **§7 ⑫ 同一路径不许被两个探针认领**（§5.85）
+               or out['declared_path_conflicts']
+               # ⚠⚠⚥⚠⚥⚠⚥ **§7 ⑬ 同一条声明不许写两个不同的值**（§5.85）
+               #   ⚠ **文档自相矛盾 ⇒ 机器无关 ⇒ 可以判红**
+               or out['declared_claim_conflicts'])
     if bad:
         out['verdict'] = 'DRIFTED'
         parts = []
@@ -1706,6 +1776,15 @@ def audit_metrics_page(text, root):
         if out['declared_path_unclaimed']:
             parts.append('§7 %d 条声明路径没有探针认领'
                          % len(out['declared_path_unclaimed']))
+        if out['declared_path_conflicts']:
+            parts.append('§7 %d 条声明路径被多个探针认领'
+                         % len(out['declared_path_conflicts']))
+        if out['declared_claim_conflicts']:
+            # ⚠⚠⚥⚠⚥ **§7 ⑬ 同一条声明不许写两个不同的值**（§5.85）
+            #   ⚠ **这是【文档自相矛盾】** ⇒ ⇒ **机器无关** ⇒ ⇒ **可以判红**
+            #   ⚠ **而「同一个指标在两行里各写一遍（值相同）」不是矛盾** ⇒ 不判红
+            parts.append('§7 %d 处同一条声明写了两个不同的值'
+                         % len(out['declared_claim_conflicts']))
         out['detail'] = '；'.join(parts)
     else:
         out['verdict'] = 'CONSISTENT'
@@ -1971,6 +2050,14 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
         'metrics_declared_paths_claimed': metrics.get('declared_paths_claimed'),
         'metrics_declared_path_unclaimed': len(
             metrics.get('declared_path_unclaimed', [])),
+        # ⚠⚠⚥⚠⚥⚠⚥ **§7 ⑫ 同一路径不许被两个探针认领**（§5.85）
+        'metrics_declared_path_conflicts': len(
+            metrics.get('declared_path_conflicts', [])),
+        # ⚠⚠⚥⚠⚥ **§5.85：声明计数口径**（实例 vs 去重路径）
+        'metrics_declared_claim_instances': metrics.get('declared_claim_instances'),
+        'metrics_declared_claim_duplicates': metrics.get('declared_claim_duplicates'),
+        'metrics_declared_claim_conflicts': len(
+            metrics.get('declared_claim_conflicts', [])),
         'metrics_declared_claimers': metrics.get('declared_claimers'),
         'metrics_rows_without_source': len(
             metrics.get('rows_without_source', [])),
@@ -2159,6 +2246,24 @@ def render(data):
     lines.append(f"    · §7 声明路径认领: **{metrics.get('declared_paths_claimed')} / "
                  f"{metrics.get('declared_paths_total')}** 被某个探针认领"
                  f"（认领者探针 {metrics.get('declared_claimers')} 个）")
+    # ⚠⚠⚥⚠⚥ **§5.85：口径必须显式** —— 「实例」与「去重路径」不是一回事
+    lines.append(f"    · §7 声明计数口径: **实例 {metrics.get('declared_claim_instances')}**"
+                 f" / **去重路径 {metrics.get('declared_paths_total')}**"
+                 f"（同一个指标在表格里被写了两遍的：**"
+                 f"{metrics.get('declared_claim_duplicates')}** 条 ⇒ "
+                 f"**同一份声明只算一次**；⚠ **重复不是缺陷**）")
+    if metrics.get('declared_claim_conflicts'):
+        lines.append("    · ⚠⚠⚠⚠⚥ **同一条声明写了两个不同的值**（§7 ⑬）: "
+                     + ', '.join(
+                         '%s@%s=%s' % (c.get('path'), c.get('machine'),
+                                       '/'.join(str(v) for v in c.get('values') or []))
+                         for c in metrics['declared_claim_conflicts']))
+    if metrics.get('declared_path_conflicts'):
+        lines.append("    · ⚠⚠ **被多个探针认领的路径**（§7 ⑫）: "
+                     + ', '.join(
+                         '%s ← %s' % (c.get('path'),
+                                      ', '.join(c.get('claimers') or []))
+                         for c in metrics['declared_path_conflicts']))
     if metrics.get('declared_path_unclaimed'):
         lines.append("      ⚠ **没有探针认领的路径**: "
                      + ', '.join(sorted(
@@ -2237,6 +2342,8 @@ def render(data):
         lines.append(f"    ⚠ **这条撤回登记是空的**（`{raw}`）⇒ ⇒ 关键词没写 "
                      f"⇒ ⇒ **不知道该核什么** ⇒ ⇒ **撤回检查不可判**")
     lines.append(f"  判定: {'**有漂移**' if s['drifted'] else '✓ 无漂移'}")
+    lines.extend(_dvm.render_declared_section(data.get('declared_vs_measured'),
+        '方案声明 vs 本机读数（§5.85）'))
     return "\n".join(lines)
 
 
@@ -2250,10 +2357,28 @@ def main(argv=None):
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--fail-on-plan-drift', action='store_true',
                     help='方案/契约与实物有漂移时退出码 2')
+    # ⚠⚠⚥⚠⚥⚠⚥ **§5.85：方案文档路径【可注入】** ——
+    #   ⚠ **默认指向本仓的方案文档**（§5.84 的唯一真源）
+    #   ⇒ ⇒ ✅ **可注入 ⇒ CI hermetic**（合成夹具不用碰真文档）
+    ap.add_argument('--plan-doc', default=None,
+                    help='方案文档路径（默认本仓 docs/2026-10-22-GLOBAL-ITERATION-PLAN.md）')
     args = ap.parse_args(argv)
     data = audit(args.root, args.plan, args.agents, args.actions)
     # ⚠⚠⚠ **读数必须自带出处**（§5.62）：测量时刻 + 机器身份。
+    # ⚠⚠⚥⚠▣⚠▣ **「§7 ⑪ 的扫区」与「第 14 面读的文档」必须是【同一份】** ——
+    #   ⚠ **本探针本来就有 `--plan`**（§5.84 之前就有的）⇒ ⇒ ⚠ **不许两个默认值**
+    #   ⇒ ⇒ ✅ **`--plan-doc` 只是覆盖项，缺省回落 `--plan`**
+    plan_doc = os.path.abspath(os.path.expanduser(
+        args.plan_doc or args.plan))
     data['provenance'] = provenance()
+    # ⚠⚠⚥⚠▣⚠▣ **§5.85：第 14 面（「方案声明 vs 本机读数」）接上本探针** ——
+    #   ⚠ **比较逻辑在共享实现里**（`scripts/_declared_vs_measured.py`）
+    #   ⇒ ⇒ ⚠ **本探针只提供两样东西**：① **自己的白名单** ② **自己的读数段**
+    #   ⇒ ⇒ ⚠ **不读别的探针的输出** ⇒ ⇒ **没有读数总线**（§4.9 守住）
+    #   ⚠⚠⚥⚠▣⚠▣ **判定只进报告层，不进退出码** —— ⚠ **CI 上的读数必然与本机不同**
+    #   ⇒ ⇒ ⚠ **拿它当门禁就是恒红**（§7 表头明写）
+    data['declared_vs_measured'] = declared_section(data, plan_doc)
+
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))
     else:

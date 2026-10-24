@@ -481,9 +481,19 @@ class ReadOnlyTests(Fixture):
             self.assertNotIn('SENTINEL', p)
             self.assertNotIn('_knowledge', p)
             # 只允许读：注册表 / 管道状态 JSON / 各域 instances.yaml
+            # ⚠⚠⚥⚠⚥ **§5.85：加一条【本仓的方案文档】** ——
+            #   ⚠ **它是「第 14 面（方案声明 vs 本机读数）」的唯一输入**
+            #   ⇒ ⇒ **每个探针都读它**（⚠ **只读**）
+            #   ⚠⚠⚥⚠⚥ **而这条契约真正守的边界一个字都没动** ——
+            #   ⚠ **它守的是「不许碰域里的控制面与原始资料内容」**
+            #   ⇒ ⇒ **上面那两条断言（`SENTINEL` / `_knowledge`）才是真契约**
+            #   ⇒ ⇒ ⚠ **方案文档不是「域内容」** ⇒ ⇒ **不在本契约的管辖范围内**
+            #   ⚠⚠⚥ **⇒ ⇒ 「新能力撞既有边界」⇒ 【显式放宽并写明理由】**
+            #   ⇒ ⇒ **而不是默默放松**（推广规则第二百三十七版）
             self.assertTrue(p.endswith(('registry.yaml',
                                        'domains-pipeline-status.json',
-                                       'instances.yaml')),
+                                       'instances.yaml',
+                                       '2026-10-22-GLOBAL-ITERATION-PLAN.md')),
                             f'探针打开了不该打开的文件: {p}')
 
     def test_probe_does_not_run_kems_scripts(self):

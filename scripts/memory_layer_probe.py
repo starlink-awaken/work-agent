@@ -63,6 +63,47 @@ from datetime import datetime, timezone
 #      只用 OS 三字段的话，mini 与 MBP 上**逐字相同** ⇒ 跨机配对会把两机认成一机。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _provenance import provenance  # noqa: E402  —— 读数出处的唯一真源
+
+# ⚠⚠⚥⚠⚥⚠⚥ **§5.85：声明 vs 读数的比较逻辑【不在本文件里】** ——
+#   ⚠ **它在 `scripts/_declared_vs_measured.py`（共享实现，唯一一份字节）**
+#   ⇒ ⇒ ✅ **既被各探针调用、又被合同测试直接执行** ⇒ ⇒ **不可能再分叉**
+#   ⚠ **本探针只提供两样东西**：① **自己的白名单** ② **自己的读数段**
+#   ⇒ ⇒ ⚠ **不读别的探针的输出** ⇒ ⇒ **没有读数总线**（§4.9 守住）
+import _declared_vs_measured as _dvm  # noqa: E402  —— §5.85 的唯一真源
+
+# ⚠⚠⚥⚠⚥⚠⚥ **§5.85：本探针的声明白名单** ——
+#   ⚠ **只有下面这张表里的路径可被核对**（⚠ **不许让文档指定任意 JSON 路径**）
+DECLARED_METRICS = {
+    # ⚠⚠⚥ **§7「记忆链两端交集」那行** ——
+    #   ⚠ **「已索引文档数」是那行的核心**（⚠ **机器相对**：mini 0 / MBP 43,270）
+    'memory.fuel_documents': ('fuel', 'documents'),
+    # ⚠⚠⚥ **§7「单位域条目进个人索引数」那行** ——
+    #   ⚠ **键可以有多级** ⇒ ⇒ ✅ **清单型判据在探针侧先折成计数**
+    'memory.unit_restricted_files': (
+        'ingest', 'exposure', 'unit_restricted_files'),
+    # ⚠⚠⚥ **摄入根「本机存在」条数**（台账 70 条里本机存在几条）
+    'memory.inventory_paths_present': ('inventory', 'summary', 'present'),
+}
+
+
+def declared_section(payload, plan_path=None):
+    """**第 14 面**（「方案声明 vs 本机读数」）—— **只读** —— **薄封装**。
+
+    ⚠⚠⚥⚠⚥⚠⚥ **§5.85：比较逻辑在共享实现里**
+    （`scripts/_declared_vs_measured.py`）—— ⚠ **本探针只提供两样东西**：
+    ① **自己的白名单**（`DECLARED_METRICS`）② **自己的读数段**
+    ⇒ ⇒ ⚠ **不读别的探针的输出** ⇒ ⇒ **没有读数总线**（§4.9 守住）。
+
+    ⚠⚠⚥⚠⚥⚠⚥ **为什么单独抽成一个函数** —— ⚠ **判据要打在
+    「调用方 → 被调方」的那条接线上**（推广规则第二百零三版）
+    ⇒ ⇒ ✅ **这样合同测试能直接调用它**（⚠ **不许只测文本**）。
+    """
+    return _dvm.declared_vs_measured(
+        {'fuel': payload.get('fuel') or {},
+         'ingest': payload.get('ingest') or {},
+         'inventory': payload.get('inventory') or {}},
+        plan_path=plan_path, whitelist=DECLARED_METRICS)
+
 from _provenance import machine_id, machine_node  # noqa: E402  —— §5.62 机器身份
 from _provenance import measured_from  # noqa: E402  —— §5.62：键名只许是时间戳
 
@@ -1453,6 +1494,11 @@ def main(argv=None):
                         help='新鲜度窗口（天）—— 超过就判「过期读数不算现状」')
     parser.add_argument('--fail-on-unit-exposure', action='store_true',
                         help='检出单位域暴露时以退出码 2 结束（CI 用）')
+    # ⚠⚠⚥⚠⚥⚠⚥ **§5.85：方案文档路径【可注入】** ——
+    #   ⚠ **默认指向本仓的方案文档**（§5.84 的唯一真源）
+    #   ⇒ ⇒ ✅ **可注入 ⇒ CI hermetic**（合成夹具不用碰真文档）
+    parser.add_argument('--plan-doc', default=None,
+                        help='方案文档路径（默认本仓 docs/2026-10-22-GLOBAL-ITERATION-PLAN.md）')
     args = parser.parse_args(argv)
 
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1487,7 +1533,17 @@ def main(argv=None):
             control_path=os.path.abspath(os.path.expanduser(control)), home=home)
 
     # ⚠⚠⚠ **读数必须自带出处**（§5.62）：测量时刻 + 机器身份。
+    plan_doc = os.path.abspath(os.path.expanduser(
+        args.plan_doc or _dvm.default_plan_path()))
     payload['provenance'] = provenance()
+    # ⚠⚠⚥⚠⚥⚠⚥ **§5.85：第 14 面（「方案声明 vs 本机读数」）接上本探针** ——
+    #   ⚠ **比较逻辑在共享实现里**（`scripts/_declared_vs_measured.py`）
+    #   ⇒ ⇒ ⚠ **本探针只提供两样东西**：① **自己的白名单** ② **自己的读数段**
+    #   ⇒ ⇒ ⚠ **不读别的探针的输出** ⇒ ⇒ **没有读数总线**（§4.9 守住）
+    #   ⚠⚠⚥⚠⚥ **判定只进报告层，不进退出码** —— ⚠ **CI 上的读数必然与本机不同**
+    #   ⇒ ⇒ ⚠ **拿它当门禁就是恒红**（§7 表头明写）
+    payload['declared_vs_measured'] = declared_section(payload, plan_doc)
+
     if args.json:
         print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True))
     else:
@@ -1502,6 +1558,12 @@ def main(argv=None):
             print()
         if 'fuel' in payload:
             print_fuel(payload['fuel'])
+        # ⚠⚠⚥⚠▣⚠▣ **§5.85：第 14 面进报告层**（规则第二百一十四版：判红要看得见原因）
+        #   ⚠ **本探针没有 render()**（它是一组 print_*）⇒ ⇒ **这里单独打一段**
+        for _line in _dvm.render_declared_section(
+                payload.get('declared_vs_measured'),
+                '方案声明 vs 本机读数（§5.85）'):
+            print(_line)
 
     if args.fail_on_unit_exposure and payload.get('ingest', {}).get('unit_exposed'):
         print('\n! 检出单位域资料落在个人检索层覆盖范围内（退出码 2）')

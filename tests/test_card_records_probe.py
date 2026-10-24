@@ -1389,9 +1389,16 @@ class ReadOnlyTests(Fixture):
             def __getattr__(self, name):
                 return getattr(self._fh, name)
 
+        # ⚠⚠⚥⚠⚥ **§5.85：统计范围必须限定到【卡片目录】** ——
+        #   ⚠ **本判据要守的是「不许把卡片正文整篇读进来」**
+        #   ⚠ ⇒ ⇒ **它只该数卡片** ⇒ ⇒ ⚠ **不数方案文档**
+        #   （⚠ **方案文档是第 14 面的唯一输入** —— §5.85 起每个探针都读它；
+        #   ⚠⚠⚥ **而它是本仓自己的文档，不是「卡片正文」** ⇒ ⇒ **不是这条判据的对象**）
+        cards_root = str(self.cards)
+
         def tracking_open(file, *a, **kw):
             fh = real_open(file, *a, **kw)
-            if str(file).endswith('.md'):
+            if str(file).endswith('.md') and str(file).startswith(cards_root):
                 return CountingFile(fh)
             return fh
 

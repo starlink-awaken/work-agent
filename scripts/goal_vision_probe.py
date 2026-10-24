@@ -158,6 +158,27 @@ DECLARED_METRICS = {
     'meter_census.schema_ok_count': ('meter_census', 'schema_ok_count'),
 }
 
+
+def declared_section(report, plan_path=None):
+    """**第 14 面**（「方案声明 vs 本机读数」）—— **只读** —— **薄封装**。
+
+    ⚠⚠⚥⚠⚥⚠⚥ **§5.85：比较逻辑在共享实现里**
+    （`scripts/_declared_vs_measured.py`）—— ⚠ **本探针只提供两样东西**：
+    ① **自己的白名单**（`DECLARED_METRICS`）② **自己的读数段**
+    ⇒ ⇒ ⚠ **不读别的探针的输出** ⇒ ⇒ **没有读数总线**（§4.9 守住）。
+
+    ⚠⚠⚥⚠⚥⚠⚥ **为什么单独抽成一个函数** —— ⚠ **判据要打在
+    「调用方 → 被调方」的那条接线上**（推广规则第二百零三版）
+    ⇒ ⇒ ✅ **这样合同测试能直接调用它**（⚠ **不许只测文本**）。
+    """
+    return _dvm.declared_vs_measured(
+        {'vision': report.get('vision') or {},
+         'episodes': report.get('episodes') or {},
+         'closure': report.get('closure') or {},
+         'ledger': report.get('ledger') or {},
+         'meter_census': report.get('meter_census') or {}},
+        plan_path=plan_path, whitelist=DECLARED_METRICS)
+
 DEFAULT_WORKSPACE = os.path.expanduser('~/Workspace')
 DEFAULT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -1770,10 +1791,10 @@ def audit(root, workspace, blueprint_rel, site_rels, ledger_path,
     #   ⚠ **比较逻辑在共享实现里**（`scripts/_declared_vs_measured.py`）
     #   ⇒ ⇒ ⚠ **本探针只提供两样东西**：① **自己的白名单** ② **自己的读数段**
     #   ⇒ ⇒ ⚠⚠⚠ **不读别的探针的输出** ⇒ ⇒ **没有读数总线**（§4.9 守住）
-    declared = _dvm.declared_vs_measured(
+    declared = declared_section(
         {'vision': vision, 'episodes': episodes, 'closure': closure,
          'ledger': ledger, 'meter_census': census},
-        plan_path=plan_path, whitelist=DECLARED_METRICS)
+        plan_path=plan_path)
 
     return {
         'generated_at': _now().isoformat(timespec='seconds'),
@@ -2028,23 +2049,12 @@ def render(data):
         lines.append('  已知缺口（**不判红**）: %d 处' % len(data['gaps']))
         for g in data['gaps']:
             lines.append('    ○ %s: %s' % (g['kind'], g['detail']))
-    # ⚠⚠⚠⚠⚥⚠⚥ **§5.84：第 14 面进报告层**（规则第二百一十四版：判红要看得见原因）
-    dm = data.get('declared_vs_measured') or {}
-    lines.append('  方案声明 vs 本机读数（§5.84）: 判定 **%s**' % dm.get('verdict'))
-    if dm.get('detail'):
-        lines.append('    %s' % dm['detail'])
-    for c in dm.get('checks') or []:
-        lines.append('    · %s: %s（声明 %s / 实测 %s）' % (
-            c.get('path'), c.get('state'), c.get('declared'), c.get('measured')))
-    if dm.get('other_machine'):
-        lines.append('    ⚠ 别台的声明 %d 条 ⇒ 本机不可判（不判红）' % len(
-            dm['other_machine']))
-    if dm.get('not_mine'):
-        lines.append('    ⚠ **不是本探针的**声明 %d 条 ⇒ 归别的探针核'
-                     '（⚠ **「谁都不认」由 plan_coverage_probe 判红**）' % len(
-                         dm['not_mine']))
-    if dm.get('machine_relative'):
-        lines.append('    ⚠ 同指标两台机声明不同 ⇒ **配置是机器相对的**（只报，不判红）')
+    # ⚠⚠⚥⚠⚥⚠⚥ **§5.85：渲染也走【共享实现】** ——
+    #   ⚠⚠⚥⚠⚥ **实测：这一段原先是各探针各写一份** ⇒ ⇒ ⚠ **已经分叉了**
+    #   ⇒ ⇒ ✅ **所以连渲染也抽成一份**（推广规则第二百一十版的同族）
+    #   ⇒ ⇒ ⚠ **判红必须看得见【原因】**（规则第二百一十四版）⇒ ⇒ **在共享实现里**
+    lines.extend(_dvm.render_declared_section(
+        data.get('declared_vs_measured'), '方案声明 vs 本机读数（§5.85）'))
     return '\n'.join(lines)
 
 

@@ -61,6 +61,40 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _provenance import provenance  # noqa: E402  —— 读数出处的唯一真源
 
+# ⚠⚠⚥⚠⚥⚠⚥ **§5.85：声明 vs 读数的比较逻辑【不在本文件里】** ——
+#   ⚠ **它在 `scripts/_declared_vs_measured.py`（共享实现，唯一一份字节）**
+#   ⇒ ⇒ ✅ **既被各探针调用、又被合同测试直接执行** ⇒ ⇒ **不可能再分叉**
+#   ⚠ **本探针只提供两样东西**：① **自己的白名单** ② **自己的读数段**
+#   ⇒ ⇒ ⚠ **不读别的探针的输出** ⇒ ⇒ **没有读数总线**（§4.9 守住）
+import _declared_vs_measured as _dvm  # noqa: E402  —— §5.85 的唯一真源
+
+# ⚠⚠⚥⚠⚥⚠⚥ **§5.85：本探针的声明白名单** ——
+#   ⚠ **只有下面这张表里的路径可被核对**（⚠ **不许让文档指定任意 JSON 路径**）
+#   ⚠ **键可以有多级** ⇒ ⇒ ✅ **清单型判据在探针侧先折成计数**（§5.83）
+DECLARED_METRICS = {
+    # ⚠⚠⚥ **§7「真在跑的 agent cell」那行** ——
+    #   ⚠ **权威口径＝写方 `cell_states.json` 剔掉冒烟**（不是「采集器读到的数」）
+    'agent_cell.non_smoke_cells': ('liveness', 'runtime_cells_non_smoke'),
+}
+
+
+def declared_section(data, plan_path=None):
+    """**第 14 面**（「方案声明 vs 本机读数」）—— **只读** —— **薄封装**。
+
+    ⚠⚠⚥⚠⚥⚠⚥ **§5.85：比较逻辑在共享实现里**
+    （`scripts/_declared_vs_measured.py`）—— ⚠ **本探针只提供两样东西**：
+    ① **自己的白名单**（`DECLARED_METRICS`）② **自己的读数段**
+    ⇒ ⇒ ⚠ **不读别的探针的输出** ⇒ ⇒ **没有读数总线**（§4.9 守住）。
+
+    ⚠⚠⚥⚠⚥⚠⚥ **为什么单独抽成一个函数** —— ⚠ **判据要打在
+    「调用方 → 被调方」的那条接线上**（推广规则第二百零三版）
+    ⇒ ⇒ ✅ **这样合同测试能直接调用它**（⚠ **不许只测文本**）。
+    """
+    return _dvm.declared_vs_measured(
+        {'liveness': data.get('liveness') or {}},
+        plan_path=plan_path, whitelist=DECLARED_METRICS)
+
+
 # 读数产物（panorama 的输出，gitignored）
 BRIEF_RELPATH = os.path.join("runtime", "dashboard", "agent-brief.json")
 # 采集器声明的读方路径
@@ -706,6 +740,8 @@ def render(data):
                 "UNRESOLVABLE": "**不可判**"}.get(verdict, verdict)
         lines.append(f"    ⇒ 判定 {verdict}（{mark}）")
         lines.append(f"      {lv.get('detail')}")
+    lines.extend(_dvm.render_declared_section(data.get('declared_vs_measured'),
+        '方案声明 vs 本机读数（§5.85）'))
     return "\n".join(lines)
 
 
@@ -721,6 +757,11 @@ def main(argv=None):
                     help="存在「被当成 0 的读不到」时退出码 3")
     ap.add_argument("--fail-on-path-divergence", action="store_true",
                     help="运行时写方目录 ≠ 采集器读方目录时退出码 5")
+    # ⚠⚠⚥⚠⚥⚠⚥ **§5.85：方案文档路径【可注入】** ——
+    #   ⚠ **默认指向本仓的方案文档**（§5.84 的唯一真源）
+    #   ⇒ ⇒ ✅ **可注入 ⇒ CI hermetic**（合成夹具不用碰真文档）
+    ap.add_argument('--plan-doc', default=None,
+                    help='方案文档路径（默认本仓 docs/2026-10-22-GLOBAL-ITERATION-PLAN.md）')
     args = ap.parse_args(argv)
 
     workspace = os.path.abspath(os.path.expanduser(args.workspace_root))
@@ -738,7 +779,17 @@ def main(argv=None):
         data["liveness"] = collect_liveness(workspace)
 
     # ⚠⚠⚠ **读数必须自带出处**（§5.62）：测量时刻 + 机器身份。
+    plan_doc = os.path.abspath(os.path.expanduser(
+        args.plan_doc or _dvm.default_plan_path()))
     data['provenance'] = provenance()
+    # ⚠⚠⚥⚠⚥⚠⚥ **§5.85：第 14 面（「方案声明 vs 本机读数」）接上本探针** ——
+    #   ⚠ **比较逻辑在共享实现里**（`scripts/_declared_vs_measured.py`）
+    #   ⇒ ⇒ ⚠ **本探针只提供两样东西**：① **自己的白名单** ② **自己的读数段**
+    #   ⇒ ⇒ ⚠ **不读别的探针的输出** ⇒ ⇒ **没有读数总线**（§4.9 守住）
+    #   ⚠⚠⚥⚠⚥ **判定只进报告层，不进退出码** —— ⚠ **CI 上的读数必然与本机不同**
+    #   ⇒ ⇒ ⚠ **拿它当门禁就是恒红**（§7 表头明写）
+    data['declared_vs_measured'] = declared_section(data, plan_doc)
+
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))
     else:

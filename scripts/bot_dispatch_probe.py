@@ -80,6 +80,45 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _provenance import provenance  # noqa: E402  —— 读数出处的唯一真源
 
+# ⚠⚠⚥⚠⚥⚠⚥ **§5.85：声明 vs 读数的比较逻辑【不在本文件里】** ——
+#   ⚠ **它在 `scripts/_declared_vs_measured.py`（共享实现，唯一一份字节）**
+#   ⇒ ⇒ ✅ **既被各探针调用、又被合同测试直接执行** ⇒ ⇒ **不可能再分叉**
+#   ⚠ **本探针只提供两样东西**：① **自己的白名单** ② **自己的读数段**
+#   ⇒ ⇒ ⚠ **不读别的探针的输出** ⇒ ⇒ **没有读数总线**（§4.9 守住）
+import _declared_vs_measured as _dvm  # noqa: E402  —— §5.85 的唯一真源
+
+# ⚠⚠⚥⚠▣⚠⚥ **§5.85：本探针的声明白名单** ——
+#   ⚠ **只有下面这张表里的路径可被核对**（⚠ **不许让文档指定任意 JSON 路径**）
+DECLARED_METRICS = {
+    # ⚠⚠⚥ **§7「bot 池工单数 / 回执率」那行** ——
+    'bot_pool.jobs_bots_observed': ('summary', 'jobs_bots_observed'),
+    'bot_pool.bots_declared': ('summary', 'bots_declared'),
+    'bot_pool.dispatch_targets': ('summary', 'bot_dispatch_targets'),
+    # ⚠⚠⚥ **§7「派工链：协议客户端 / 身份覆盖」那行** ——
+    #   ⚠ **「协议客户端 = 0」是清单型判据** ⇒ ⇒ ✅ **折成计数**（§5.83）
+    'dispatch.protocol_client_hits': ('protocol_client', 'hit_count'),
+    'dispatch.fleet_token_gap': ('summary', 'fleet_token_gap'),
+}
+
+
+def declared_section(data, plan_path=None):
+    """**第 14 面**（「方案声明 vs 本机读数」）—— **只读** —— **薄封装**。
+
+    ⚠⚠⚥⚠⚥⚠⚥ **§5.85：比较逻辑在共享实现里**
+    （`scripts/_declared_vs_measured.py`）—— ⚠ **本探针只提供两样东西**：
+    ① **自己的白名单**（`DECLARED_METRICS`）② **自己的读数段**
+    ⇒ ⇒ ⚠ **不读别的探针的输出** ⇒ ⇒ **没有读数总线**（§4.9 守住）。
+
+    ⚠⚠⚥⚠⚥⚠⚥ **为什么单独抽成一个函数** —— ⚠ **判据要打在
+    「调用方 → 被调方」的那条接线上**（推广规则第二百零三版）
+    ⇒ ⇒ ✅ **这样合同测试能直接调用它**（⚠ **不许只测文本**）。
+    """
+    return _dvm.declared_vs_measured(
+        {'summary': data.get('summary') or {},
+         'protocol_client': data.get('protocol_client') or {}},
+        plan_path=plan_path, whitelist=DECLARED_METRICS)
+
+
 DEFAULT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OPS_CONFIG = 'scripts/ops_engine/config/ops_config.json'
 ASSET_CONFIG = 'config/assets.json'
@@ -256,9 +295,9 @@ def load_anchors(root, rel=ANCHOR_CONFIG):
                 'error': '不认识的 schema_version: %r' % data.get('schema_version')}
     anchors = [a for a in (data.get('anchors') or []) if isinstance(a, dict)]
     return {'state': 'READ', 'source': rel, 'anchors': anchors,
-            'not_anchored': data.get('not_anchored') or [],
+         'not_anchored': data.get('not_anchored') or [],
             'count': len(anchors), 'error': None,
-            'measured_at': data.get('measured_at')}
+         'measured_at': data.get('measured_at')}
 
 
 def load_fleet_nodes(root, rel=OPS_CONFIG):
@@ -486,7 +525,11 @@ def find_protocol_client(workspace, protocol='lb-task'):
         verdict = 'NO_CLIENT'
         detail = ('扫了 %s 个代码文件，**零个**讲 `%s`'
                   % (scanned, protocol))
-    return {'hits': sorted(hits), 'scanned_files': scanned,
+    # ⚠⚠⚥⚠▣⚠▣ **§5.85：清单型判据【折成计数】**（§5.83 的纪律）——
+    #   ⚠ **「协议客户端 = 0」要能当声明** ⇒ ⇒ **声明比的是【数】**
+    #   ⇒ ⇒ ✅ **所以这里给 `hit_count`**（⚠ **清单仍保留**，不丢信息）
+    return {'hits': sorted(hits), 'hit_count': len(hits),
+            'scanned_files': scanned,
             'protocol': protocol,
             'roots_read': roots_read,
             'detail': detail,
@@ -1214,6 +1257,8 @@ def render(data):
                'NO_RESPONSE': '**一支都没应答**'}.get(s['verdict'],
                                                       s['verdict'])
     lines.append(f"  判定: {verdict}")
+    lines.extend(_dvm.render_declared_section(data.get('declared_vs_measured'),
+        '方案声明 vs 本机读数（§5.85）'))
     return "\n".join(lines)
 
 
@@ -1241,12 +1286,27 @@ def main(argv=None):
                     help='worker 身份/协议与注册表对不上时退出码 8')
     ap.add_argument('--fail-on-unwired-dispatch', action='store_true',
                     help='bot 池未接入派工目标时退出码 9')
+    # ⚠⚠⚥⚠⚥⚠⚥ **§5.85：方案文档路径【可注入】** ——
+    #   ⚠ **默认指向本仓的方案文档**（§5.84 的唯一真源）
+    #   ⇒ ⇒ ✅ **可注入 ⇒ CI hermetic**（合成夹具不用碰真文档）
+    ap.add_argument('--plan-doc', default=None,
+                    help='方案文档路径（默认本仓 docs/2026-10-22-GLOBAL-ITERATION-PLAN.md）')
     args = ap.parse_args(argv)
 
     data = audit(args.root, args.mode, args.ssh, args.workspace, args.port,
                  args.expected_protocol, args.probe_ssh, args.identity)
     # ⚠⚠⚠ **读数必须自带出处**（§5.62）：测量时刻 + 机器身份。
+    plan_doc = os.path.abspath(os.path.expanduser(
+        args.plan_doc or _dvm.default_plan_path()))
     data['provenance'] = provenance()
+    # ⚠⚠⚥⚠▣⚠▣ **§5.85：第 14 面（「方案声明 vs 本机读数」）接上本探针** ——
+    #   ⚠ **比较逻辑在共享实现里**（`scripts/_declared_vs_measured.py`）
+    #   ⇒ ⇒ ⚠ **本探针只提供两样东西**：① **自己的白名单** ② **自己的读数段**
+    #   ⇒ ⇒ ⚠ **不读别的探针的输出** ⇒ ⇒ **没有读数总线**（§4.9 守住）
+    #   ⚠⚠⚥⚠▣⚠▣ **判定只进报告层，不进退出码** —— ⚠ **CI 上的读数必然与本机不同**
+    #   ⇒ ⇒ ⚠ **拿它当门禁就是恒红**（§7 表头明写）
+    data['declared_vs_measured'] = declared_section(data, plan_doc)
+
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))
     else:
