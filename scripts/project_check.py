@@ -589,6 +589,7 @@ def check(root: Path, local_materials: bool = False) -> list[str]:
             'reports/REPO-SURVEY-20261020-1921.md',
             'reports/PROJECT-STATUS-20261021-1600.md',
             'reports/OMLXC-DEAD-REFS-20261024.md',
+            'reports/FLEET-DEEP-CHECK-20261025.md',
         }:
             errors.append(f'unreviewed raw report is tracked: {name}')
     for path in sorted((root / 'scripts').rglob('*.sh')) + sorted((root / 'ops').rglob('*.sh')):

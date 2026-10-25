@@ -14,6 +14,7 @@ from pathlib import Path
 
 GENERATED = {"README.md", "CATALOG.md", "source-catalog.json"}
 REVIEWED = {
+    'a42ae80fbfeb726c76e5fb8f9a12398fd839ab2de0c011b4ff5251207128e49c': '2026-10-25 CST全舰队只读深度检查快照（仓库/本机/探针/对机）；仅只读取证，未授予任何变更',
     'da07238defec15081c764129dce19e1461afd8530b6b0e5c4ae9851dda9cc736': '2026-10-24 CST只读证据：mini omlxc config.toml 三处死引用与 MBP state.db 请求账失血点（1090 次 no_candidate）；仅离线探针与 SSH 只读取数，未动任何配置，当前生产状态UNKNOWN',
     '9b36f5a4abb66497d99ddce44939e4dacfeacb47571fa7b881ac7df7c500673a': '2026-10-20 21:20 CST家庭侧点时盘点；仅审阅历史文档来源和范围，当前在线/隔离/业务状态UNKNOWN，未重新连接现场',
     '80a27d182885d099b7fdaf474939c3a0faf869ed66ebcbd666683d37770076f7': '2026-10-20 19:21 CST仓库点时审计及19:56处置补记；仅历史缺陷与整改来源，当前运行状态UNKNOWN，不授予历史改写或现场操作权限',
