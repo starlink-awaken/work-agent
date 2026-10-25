@@ -2100,6 +2100,8 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
     out['summary']['duplicate_sections'] = len(_st.get('duplicate_sections') or [])
     out['summary']['duplicate_rules'] = len(_st.get('duplicate_rules') or [])
     out['summary']['sections_out_of_order'] = len(_st.get('out_of_order') or [])
+    out['summary']['unregistered_duplicate_rules'] = len(
+        _st.get('unregistered_duplicate_rules') or [])
 
     if agents_text is not None:
         refs = set(SCRIPT_REF_RE.findall(agents_text)) | \
@@ -2416,7 +2418,8 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
                         or action_bad or metrics_bad or actions_bad
                         or conv_bad or retr_bad
                         or bool(section5_duplicates.get(
-                            'unregistered_duplicates'))),
+                            'unregistered_duplicates'))
+                        or bool(_st.get('unregistered_duplicate_rules'))),
     }
     return out
 
@@ -2437,6 +2440,9 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
 RULE_DEF_RE = re.compile(
     r'^\s*(?:>\s*)?(?:[⇒⚠\s]*)?\*\*推广规则第([一二三四五六七八九十百零〇]{1,8})版\*\*'
     r'(?:（[^）]*）)?\s*[：:]')
+STRUCTURE_NUMBER_EXEMPTIONS = frozenset({
+    '三十一',
+})
 
 
 def _sec_num(number):
@@ -2497,6 +2503,9 @@ def audit_structure(text):
                 'count': len(lines),
                 'lines': lines,
             })
+    unregistered_rules = [
+        item for item in dup_rules
+        if item['number'] not in STRUCTURE_NUMBER_EXEMPTIONS]
     # ⚠⚠⚥⚠▣ **§5.103：相邻节号不许倒退** —— ⚠ **「唯一」还不够：「唯一却乱序」同样让读者找错**
     order_pairs = []
     for i in range(len(sections) - 1):
@@ -2508,7 +2517,8 @@ def audit_structure(text):
                 'after': sections[i + 1]['number'],
                 'titles': [sections[i]['title'][:60], sections[i + 1]['title'][:60]],
             })
-    verdict = 'UNIQUE' if not dup_sections and not dup_rules else 'DUPLICATE'
+    verdict = ('UNIQUE' if not dup_sections and not unregistered_rules
+               else 'DUPLICATE')
     return {
         'readable': True,
         'section_count': len(sections),
@@ -2517,6 +2527,7 @@ def audit_structure(text):
         'rule_definition_count': sum(len(v) for v in rule_buckets.values()),
         'unique_rule_count': len(rule_buckets),
         'duplicate_rules': dup_rules,
+        'unregistered_duplicate_rules': unregistered_rules,
         'out_of_order': order_pairs,
         'verdict': verdict,
         'detail': ('⚠ **§5.x 章节号 %s 个（唯一 %s）· 推广规则定义点 %s 个（唯一 %s）**'
@@ -2540,8 +2551,14 @@ def render(data):
                          % (d['number'], d['count'],
                             ' · '.join(t[:60] for t in d['titles'])))
         for d in st.get('duplicate_rules') or []:
-            lines.append('    ⚠ **推广规则第 %s 版被定义 %s 次** ⇒ 行 %s'
-                         % (d['number'], d['count'], d['lines']))
+            marker = '✗' if d in (st.get(
+                'unregistered_duplicate_rules') or []) else '⚠'
+            lines.append('    %s **推广规则第 %s 版被定义 %s 次** ⇒ 行 %s'
+                         % (marker, d['number'], d['count'], d['lines']))
+    unregistered_rules = st.get('unregistered_duplicate_rules') or []
+    if unregistered_rules:
+        lines.append('  方案漂移: 结构体检发现 %d 组未登记推广规则重定义'
+                     % len(unregistered_rules))
         for d in st.get('out_of_order') or []:
             lines.append('    ⚠ **相邻章节号倒退**：§%s 在 §%s 前面 ⇒ **读者按号找节会找错**'
                          % (d['before'], d['after']))

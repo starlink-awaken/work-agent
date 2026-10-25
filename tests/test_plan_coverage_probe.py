@@ -3115,6 +3115,22 @@ class TestStructureAudit(unittest.TestCase):
         self.assertEqual(report['duplicate_rules'][0]['number'], '二百五十一')
         self.assertEqual(report['duplicate_rules'][0]['count'], 2)
 
+    def test_registered_historical_rule_definition_is_reported_not_drift(self):
+        text = ('⇒ **推广规则第三十一版**：历史第一义。\n\n'
+                '⇒ **推广规则第三十一版**：历史第二义。\n')
+        report = PROBE.audit_structure(text)
+        self.assertEqual(len(report['duplicate_rules']), 1)
+        self.assertEqual(report['unregistered_duplicate_rules'], [])
+        self.assertEqual(report['verdict'], 'UNIQUE')
+
+    def test_unregistered_rule_definition_conflict_is_drift(self):
+        text = ('⇒ **推广规则第九百零一版**：第一义。\n\n'
+                '⇒ **推广规则第九百零一版**：第二义。\n')
+        report = PROBE.audit_structure(text)
+        self.assertEqual(len(report['duplicate_rules']), 1)
+        self.assertEqual(len(report['unregistered_duplicate_rules']), 1)
+        self.assertEqual(report['verdict'], 'DUPLICATE')
+
     def test_inline_reference_is_not_a_definition(self):
         """⚠⚠⚥⚠ **行内引用不算定义** —— ⚠ **§5.101 自己就有一处这种引用**。
 
