@@ -160,6 +160,18 @@ SHEET_ROW_RE = re.compile(r'^\|\s*\*\*§\s*4\.(\d+)[^|]*\*\*\s*\|(.*)$', re.M)
 #   **角度名列**是导航。**只有「读数列」会变成过程记录的堆放处** ⇒ ⇒ 只量它。
 SHEET_ROW_MAX_CHARS = 420
 
+# ⚠⚠⚥⚠▣⚠▣ **§5.88：§0.1 的「机检」列** ——
+#   ⚠ **为什么要有这一列**：§0.1 是**唯一会被人整页读**的一页
+#   ⇒ ⇒ ⚠ **而它的读数列是【散文】** ⇒ ⇒ ⚠ **散文里的数字没有任何判据会核对**
+#   ⇒ ⇒ ⚠⚠⚥ **实测（§5.88 底片逐行复核）：两处已腐** ——
+#   ⚠ **§4.4 的「MBP 19 台」**（§5.60 在 10-24 就测出订正、**从没回填**）
+#   ⚠ **§4.8 的「363 未证 / 7.4%」**（§5.84 在 10-24 就测出订正、**从没回填**）
+#   ⇒ ⇒ ⚠ **根因不是「人忘了改」，是「改了也没人知道要改」**
+#   ⇒ ⇒ ✅ **所以这一列把每个角度的关键数写成【可核对的声明】**
+#   ⇒ ⇒ 📌 **与 §7 的写法一致**（§7 的〔机检〕也在自己的列里，不塞进「现在」列）
+#   ⇒ ⇒ ⚠ **声明只认整数**（§5.84）⇒ ⇒ **百分比与分数留在散文里**
+SHEET_MACHINE_HEADER = '机检'
+
 ANGLE_REF_RE = re.compile(r'§\s*4\.(\d+)')
 SECTION5_REF_RE = re.compile(r'§\s*(5\.\d+)')
 # 「N 个探针」「N 个只读探针」—— 数字可以是阿拉伯或中文
@@ -600,6 +612,65 @@ def collect_section5_angles(text):
     return out
 
 
+def _numbers_in(text):
+    """一段文字里的**整数 token**（逗号当分隔符）⇒ **集合**。
+
+    ⚠⚠⚥ **为什么要按 token 而不是按子串**：⚠ 「1」是「16」的子串
+    ⇒ ⇒ **子串匹配会把「16」当成「1」也出现过** ⇒ ⇒ ⚠ **那是假绿**
+    ⇒ ⇒ ✅ **按数字边界切**（`\\d[\\d,]*`）⇒ ⇒ **「43,270」切成一个 token 43270**
+    ⇒ ⇒ ⚠ **「1/6」切成两个 token**（⚠ **比例不是整数** ⇒ **声明比不了 ⇒ 不声明**）
+    """
+    out = set()
+    for m in re.finditer(r'\d[\d,]*', text or ''):
+        raw = m.group(0).replace(',', '')
+        try:
+            out.add(int(raw))
+        except ValueError:
+            continue
+    return out
+
+
+def _sheet_rows_with_continuations(sheet):
+    """§0.1 的角度行 ⇒ **把续行也算进去**（§5.88）。
+
+    ⚠⚠⚥⚠▣⚠▣ **实测（§5.88）：420 字符的上限有个洞** ——
+    ⚠ **§4.1 那一行的「读数」被拆成了【两个物理行】**，
+    ⚠ **第二行不是表格行**（不以 `|` 开头 ⇒ markdown 把它算进【最后一格】）
+    ⇒ ⇒ ⚠ **而量读数列的判据只认表格行** ⇒ ⇒ ⚠ **那 700 多字符量不到**
+    ⇒ ⇒ ⚠ **上限被绕过了 ⇒ §5.81 立的规矩在这一行上没成立**
+    ⇒ ⇒ ✅ **所以这里把续行收进来**（⚠ **收进读数列** ⇒ **更保守** ⇒ **上限真的成立**）
+
+    :returns: ``[{'angle', 'rest', 'continuations'}, ...]``
+    """
+    out = []
+    cur = None
+    for raw in (sheet or '').split('\n'):
+        s = raw.rstrip()
+        m = SHEET_ROW_RE.match(s)
+        if m:
+            cur = {'angle': '4.' + m.group(1), 'rest': m.group(2),
+                   'continuations': []}
+            out.append(cur)
+            continue
+        if cur is None:
+            continue
+        st = s.strip()
+        if not st or st.startswith('|') or st.startswith('#') \
+                or st.startswith('>'):
+            cur = None          # ⚠ 表格行/标题/引用 ⇒ 这一行不属于任何角度
+            continue
+        cur['continuations'].append(s)
+    return out
+
+
+def _sheet_continuations_of(sheet, angle):
+    """某个角度行的【续行】文本（§5.88）。"""
+    for raw_row in _sheet_rows_with_continuations(sheet):
+        if raw_row['angle'] == angle:
+            return list(raw_row['continuations'])
+    return []
+
+
 def audit_sheet(text, probe_count):
     """§0.1「一页底片」的三项对账。
 
@@ -639,13 +710,18 @@ def audit_sheet(text, probe_count):
 
     sec5 = collect_section5_angles(text)
     rows = []
-    for m in SHEET_ROW_RE.finditer(sheet):
-        angle = '4.' + m.group(1)
-        line = m.group(2)
+    for raw_row in _sheet_rows_with_continuations(sheet):
+        angle = raw_row['angle']
+        line = raw_row['rest']
+        cont = '\n'.join(raw_row['continuations'])
         # ⚠⚠⚠ **「读数列」单独量**（不是整行）——
         #   ⚠ 整行还含判定列（结论，本就该短）与角度名（导航）
         #   ⇒ ⇒ **只有读数列会变成过程记录的堆放处** ⇒ ⇒ **只量它**
         reading = line.split('|')[0]
+        # ⚠⚠⚥⚠▣⚠▣ **§5.88：【续行必须算进读数列长度】** ——
+        #   ⚠ **实测：§4.1 的读数被拆成了两个物理行**
+        #   ⇒ ⇒ ⚠ **第二行量不到 ⇒ 420 字符的上限被绕过** ⇒ ⇒ ✅ **收进来**
+        reading_chars = len(reading) + len(cont)
         refs = sorted(set(SECTION5_REF_RE.findall(line)))
         traced, mismatched = [], []
         for ref in refs:
@@ -657,8 +733,49 @@ def audit_sheet(text, probe_count):
                 mismatched.append({'ref': ref, 'owner': owner})
         rows.append({'angle': angle, 'refs': refs, 'traced': traced,
                      'mismatched': mismatched, 'line': line,
-                     'reading_chars': len(reading)})
+                     'reading_chars': reading_chars,
+                     'continuation_chars': len(cont)})
     out['rows'] = rows
+
+    # ── §0.1「机检」列的对账（§5.88）────────────────────────────────
+    #   ⚠⚠⚥⚠▣⚠▣ **为什么这一段存在** ——
+    #   ⚠ **实测（§5.88 底片逐行复核）：§0.1 有两处数字已腐** ——
+    #   ⚠ **§4.4 的「MBP 19 台」**（§5.60 在 10-24 测出订正、**从没回填**）
+    #   ⚠ **§4.8 的「363 未证 / 7.4%」**（§5.84 在 10-24 测出订正、**从没回填**）
+    #   ⇒ ⇒ ⚠ **根因不是「忘了改」，是「改了也没人知道要改」** ——
+    #   ⚠ **§0.1 的读数列是【散文】⇒ 没有任何判据会核对它**
+    #   ⇒ ⇒ ✅ **所以每个角度行的关键数写成〔机检〕声明**（与 §7 同一种写法）
+    #   ⇒ ⇒ ✅ **而这里判两件事**：
+    #   ① **声明的值必须能在同一行的读数列里找到** ⇒ ⇒ **矛盾判红**
+    #   ⚠ **为什么这条能抓住「散文与声明各写各的」** ——
+    #   ⚠ **人改了散文却忘了改声明 ⇒ 声明的旧值在散文里消失了 ⇒ 判红**
+    #   ② **每一行至少一条声明** ⇒ ⇒ ⚠ **缺口不判红**（§5.83 的同一条纪律）
+    #   ⇒ ⇒ ⚠ **「真方案十行每行都有」由那条真实仓测试钉住**
+    out['machine_column_rows'] = 0
+    out['rows_without_declaration'] = []
+    out['decl_value_not_in_reading'] = []
+    out['row_declarations'] = {}
+    for r in rows:
+        parts = r['line'].split('|')
+        # ⚠ **第 3 格是「机检」列**（角度列已被 SHEET_ROW_RE 吃掉 ⇒ 余下 0=读数 1=判定 2=机检）
+        machine_cell = parts[2] if len(parts) > 2 else ''
+        decls = parse_declared_claims(machine_cell)
+        r['declarations'] = decls
+        if not decls:
+            out['rows_without_declaration'].append(r['angle'])
+            continue
+        out['machine_column_rows'] += 1
+        out['row_declarations'][r['angle']] = [
+            {'path': d['path'], 'value': d['value'], 'machine': d['machine']}
+            for d in decls]
+        nums = _numbers_in(r['line'].split('|')[0]
+                           + '\n' + '\n'.join(
+                               _sheet_continuations_of(sheet, r['angle'])))
+        for d in decls:
+            if d['value'] not in nums:
+                out['decl_value_not_in_reading'].append(
+                    {'angle': r['angle'], 'path': d['path'],
+                     'declared': d['value'], 'machine': d['machine']})
     sheet_angles = {r['angle'] for r in rows}
     out['missing_angles'] = [a for a in SHEET_ANGLES if a not in sheet_angles]
     out['trace_mismatches'] = [
@@ -704,7 +821,8 @@ def audit_sheet(text, probe_count):
             or out['rows_without_measured_from'] \
             or out['rows_with_undefined_window'] \
             or out['rows_with_unclassified_undecidable'] \
-            or out['rows_too_long']:
+            or out['rows_too_long'] \
+            or out['decl_value_not_in_reading']:
         out['verdict'] = 'DRIFTED'
         parts = []
         if bad_counts:
@@ -727,6 +845,14 @@ def audit_sheet(text, probe_count):
         if out['rows_too_long']:
             parts.append('%d 行太长（读数列 > %d 字符 ⇒ 「一页」名不副实）'
                          % (len(out['rows_too_long']), SHEET_ROW_MAX_CHARS))
+        if out['decl_value_not_in_reading']:
+            parts.append(
+                '%d 处「机检声明的值在同行读数列里找不到」'
+                '（⚠ **散文改了、声明没改** ⇒ ⇒ %s）'
+                % (len(out['decl_value_not_in_reading']),
+                   '、'.join('%s %s=%s'
+                             % (d['angle'], d['path'], d['declared'])
+                             for d in out['decl_value_not_in_reading'][:3])))
         out['detail'] = '；'.join(parts)
     else:
         out['verdict'] = 'CONSISTENT'
@@ -2138,6 +2264,14 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
         'sheet_rows_with_unclassified_undecidable': len(
             sheet.get('rows_with_unclassified_undecidable', [])),
         'sheet_rows_too_long': len(sheet.get('rows_too_long', [])),
+        # ⚠⚠⚥⚠▣⚠▣ **§5.88：§0.1「机检」列的三个数也要进 summary** ——
+        #   ⚠ **「缺口不判红」不等于「缺口不报」**（§5.83 的同一条纪律）
+        #   ⇒ ⇒ **缺口 / 矛盾 都必须有人看得见**
+        'sheet_machine_column_rows': sheet.get('machine_column_rows', 0),
+        'sheet_rows_without_declaration': len(
+            sheet.get('rows_without_declaration', [])),
+        'sheet_decl_value_not_in_reading': len(
+            sheet.get('decl_value_not_in_reading', [])),
         'layers_verdict': layers.get('verdict'),
         'layers_rows_without_source': len(layers.get('rows_without_source', [])),
         'layers_angle_count_mismatched': len(
@@ -2273,6 +2407,19 @@ def render(data):
     sheet = data.get('sheet') or {}
     lines.append(f"  §0.1 一页底片: **{sheet.get('verdict')}** —— "
                  f"{sheet.get('detail')}")
+    # ⚠⚠⚥⚠▣⚠▣ **§5.88：§0.1「机检」列也要看得见** ——
+    #   ⚠ **§5.83 的「缺口不判红但要报出来」是进 summary + render 的**
+    #   ⇒ ⇒ ⚠ **判据不许只活在没人看的那个出口里**（§5.88 的题眼就是这个）
+    lines.append(f"    · §0.1 机检列覆盖率: **{sheet.get('machine_column_rows')} / "
+                 f"{len(sheet.get('rows') or [])}** 行挂了〔机检〕声明"
+                 f"（⚠ **缺口不判红** —— 没有声明的行，它的数就没人核）")
+    for a in sheet.get('rows_without_declaration') or []:
+        lines.append(f"    ⚠ §{a} 这一行**没有〔机检〕声明**"
+                     f"⇒ ⇒ **这一行的数没人核**（⚠ 缺口不判红）")
+    for d in sheet.get('decl_value_not_in_reading') or []:
+        lines.append(f"    ✗ §{d['angle']} 声明 `{d['path']}={d['declared']}`"
+                     f"（@{d['machine']}）**在同行读数列里找不到**"
+                     f"⇒ ⇒ **散文改了、声明没改**")
     lines.append(f"    探针数声明: {len(sheet.get('probe_count_claims') or [])} 条"
                  f"（扫 {'、'.join(sheet.get('sections_scanned') or [])}）"
                  f" → 对不上 {s['sheet_probe_count_mismatched']} 条")
