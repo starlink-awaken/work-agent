@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""§5.88 变异验证 harness（收编自 /tmp/mut_wave2.py；§5.102 新增 `s5101` 层；§5.103 新增 `s5103` 层 ⇒ 十五层）。
+"""§5.88 变异验证 harness（收编自 /tmp/mut_wave2.py；§5.101 新增 `s5101` 层；§5.103 新增 `s5103` 层 ⇒ 十五层）。
 
 用法： python3 scripts/mutation_harness.py <repo> <target> [base_sha]
       [--only point-prefix,...] [--guards guard-key]
@@ -102,7 +102,7 @@ GUARDS = {
     's588': ['tests.test_plan_coverage_probe',
              'tests.test_declared_vs_measured',
              'tests.test_compute_capability_probe'],
-    # ⚠⚠⚥⚠▣⚠▣ **§5.102 的层**：§4.7 三读数【并列】的可比性机检
+    # ⚠⚠⚥⚠▣⚠▣ **§5.101 的层**：§4.7 三读数【并列】的可比性机检
     #   ⚠ **判据只取 planning 自己的合同测试**（⚠ **它是 hermetic 的 ⇒ 快**）
     's5101': ['tests.test_planning_probe'],
     # ⚠⚠⚥⚠▣⚠▣ **§5.103 的层**：编号唯一性（章节号 ＋ 推广规则号）
@@ -892,7 +892,7 @@ S588_MUTS = {
 
 
 
-# ⚠⚠⚥⚠▣⚠▣ **§5.102 的层：§4.7 三读数【并列】的可比性机检**
+# ⚠⚠⚥⚠▣⚠▣ **§5.101 的层：§4.7 三读数【并列】的可比性机检**
 #   ⚠ **题眼**：⚠ **§4.7 把三个读数并列写 ⇒ 读者只看到三个数，看不出【哪一个是活的】**
 #   ⇒ ⇒ ⚠ **「不同义、不混用」是对的，但「都是读数」是错的**
 #   ⇒ ⇒ ✅ **并列必须把【成色 / 出处 / 截至时刻 / 可比性】一起列出来**
@@ -930,7 +930,7 @@ S5101_MUTS = {
         'scripts/planning_probe.py'),
     'S07_comparison_not_attached': (
         "    out['comparison'] = build_reading_comparison(out['readings'])",
-        "    pass  # ⚠ §5.102 变异：并列层没挂上去",
+        "    pass  # ⚠ §5.101 变异：并列层没挂上去",
         'scripts/planning_probe.py'),
     'S08_render_block_removed': (
         "        if cmp_.get('readable'):",
