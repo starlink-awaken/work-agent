@@ -126,6 +126,15 @@
       "materials_matches": [],
       "review_status": "REVIEWED",
       "scope": "2026-10-24 CST 只读证据：mini omlxc config.toml 三处死引用 + MBP state.db 请求账失血点（1090 次 no_candidate）；仅离线只读探针与 SSH 只读取数，未动任何配置，当前生产状态 UNKNOWN"
+    },
+    {
+      "relative_path": "FLEET-DEEP-CHECK-20261025.md",
+      "classification": "document",
+      "bytes": 3877,
+      "sha256": "a42ae80fbfeb726c76e5fb8f9a12398fd839ab2de0c011b4ff5251207128e49c",
+      "materials_matches": [],
+      "review_status": "REVIEWED",
+      "scope": "2026-10-25 CST 全舰队只读快照：仓库/mini运行态/13探针/3对机；未动任何配置；两个P1分别归用户轮换与并行会话"
     }
   ],
   "local_evidence_summary": {
