@@ -12462,7 +12462,7 @@ NameError: name 'PROBE' is not defined
 | `plan_coverage_probe --fail-on-plan-drift` | ✅ 退出码 **0** |
 | `project_check` ＋ `test_agents_md_contracts` ＋ `test_ci_contract` | ✅ **0** ＋ **18 项** |
 | 锚点体检 | ✅ **15 层 × 191 点全部命中**（⚠ **§5.103 新增 `s5103` 层 5 点**） |
-| **全量基线** | ⚠ **见本波复跑记录**（⚠ **§5.102 是 1987 ⇒ 本波 +9 = 1996**） |
+| **全量基线** | ✅ **1996 项 OK (skipped=7)**（⚠ **253 s** · ⚠ **= §5.102 的 1987 ＋ 本波新增的 9 项**） |
 | **十五层变异** | ✅ **191 / 191 全被抓住** · ⚠ **每层 exit 0** · ⚠ **MISSED = 0 · INVALID = 0 · POINT_COUNT = 0** |
 
 #### ⑤ 推广规则
