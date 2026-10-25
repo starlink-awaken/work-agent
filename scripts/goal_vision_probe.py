@@ -159,6 +159,11 @@ DECLARED_METRICS = {
 }
 
 
+def _load_yaml():
+    import yaml
+    return yaml
+
+
 def declared_section(report, plan_path=None):
     """**第 14 面**（「方案声明 vs 本机读数」）—— **只读** —— **薄封装**。
 
@@ -1513,7 +1518,7 @@ def audit_ledger(ledger_path, target_bet, target_scene, measured_scene_samples):
         'sample_drift': None, 'note': '',
     }
     try:
-        import yaml
+        yaml = _load_yaml()
     except ImportError:
         out['note'] = 'PyYAML 不可用（不算矛盾，只算缺口）'
         return out

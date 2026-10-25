@@ -27,6 +27,7 @@ def load(name, file):
 
 agent = load('agent_support', 'agent_support.py')
 monitor = load('studio_monitor', 'install-monitor.py')
+release_builder = load('studio_release_builder', 'build-release.py')
 workstation = load('studio_workstation', 'configure-workstation.py')
 backend = load('studio_backend', 'install-backend.py')
 omlx = load('studio_omlx', 'configure-omlx.py')
@@ -278,3 +279,122 @@ class Maintenance(unittest.TestCase):
             fn('health',home=self.home,script_root=bogus,reviewed_hashes={})
 
 if __name__=='__main__':unittest.main()
+
+class ReleaseBuilder(unittest.TestCase):
+    FILES = list(release_builder.RELEASE_FILES)
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
+        self.home = Path(self.temp.name).resolve()
+        self.source = self.home / 'checkout'
+        self.source.mkdir()
+        for relative in self.FILES:
+            path = self.source / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('# ' + relative + '\n')
+        def git(*arguments):
+            subprocess.run(['git', '-C', str(self.source), *arguments],
+                           check=True, capture_output=True, text=True)
+        git('init', '-q')
+        git('config', 'user.name', 'Test')
+        git('config', 'user.email', 'test.invalid')
+        git('add', '.')
+        git('commit', '-m', 'fixture release', '-q')
+        self.release_id = subprocess.check_output(
+            ['git', '-C', str(self.source), 'rev-parse', 'HEAD'], text=True).strip()
+
+    def hashes(self):
+        return {
+            relative: hashlib.sha256((self.source / relative).read_bytes()).hexdigest()
+            for relative in self.FILES
+        }
+
+    def test_dry_run_reports_release_without_writes(self):
+        before = set(self.home.rglob('*'))
+        result = release_builder.build_release(source_root=self.source, home=self.home)
+        self.assertEqual(result['release_id'], self.release_id)
+        self.assertEqual(result['manifest'], self.hashes())
+        self.assertEqual(result['outcome'], 'PLANNED_NO_WRITE')
+        self.assertEqual(before, set(self.home.rglob('*')))
+
+    def test_apply_creates_exact_files_and_reviewed_manifest(self):
+        result = release_builder.build_release(source_root=self.source, home=self.home, apply=True)
+        self.assertEqual(result['outcome'], 'STAGED_FOR_REVIEW')
+        manifest_path = Path(result['staged_manifest'])
+        target = Path(result['target_root'])
+        self.assertEqual(json.loads(manifest_path.read_text()), self.hashes())
+        self.assertEqual(manifest_path.stat().st_mode & 0o777, 0o600)
+        for relative, expected in self.hashes().items():
+            path = target / relative
+            self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), expected)
+
+    def test_dirty_apply_refuses_but_plan_reports_dirty(self):
+        (self.source / 'config/studio.json').write_text('dirty\n')
+        before = set(self.home.rglob('*'))
+        with self.assertRaises(ValueError):
+            release_builder.build_release(source_root=self.source, home=self.home, apply=True)
+        result = release_builder.build_release(source_root=self.source, home=self.home)
+        self.assertTrue(result['source_dirty'])
+        self.assertEqual(result['outcome'], 'PLANNED_NO_WRITE')
+        self.assertEqual(before, set(self.home.rglob('*')))
+
+    def test_existing_release_refused_without_overwrite(self):
+        result = release_builder.build_release(source_root=self.source, home=self.home, apply=True)
+        target = Path(result['target_root'])
+        sentinel = target / 'ops/studio/snapshot.py'
+        raw = sentinel.read_bytes()
+        before = set(self.home.rglob('*'))
+        with self.assertRaises(ValueError):
+            release_builder.build_release(source_root=self.source, home=self.home, apply=True)
+        self.assertEqual(sentinel.read_bytes(), raw)
+        self.assertEqual(before, set(self.home.rglob('*')))
+
+    def test_source_inside_installed_release_refused(self):
+        release = self.home / '.local/share/work-agent/releases' / ('a' * 12)
+        release.mkdir(parents=True)
+        before = set(self.home.rglob('*'))
+        with self.assertRaises(ValueError):
+            release_builder.build_release(source_root=release, home=self.home)
+        self.assertEqual(before, set(self.home.rglob('*')))
+
+    def test_symlinked_source_refused_without_writes(self):
+        real = self.source / 'config/real-studio.json'
+        real.write_text('{}\n')
+        link = self.source / 'config/studio.json'
+        link.unlink(); link.symlink_to(real)
+        before = set(self.home.rglob('*'))
+        with self.assertRaises(ValueError):
+            release_builder.build_release(source_root=self.source, home=self.home, apply=True)
+        self.assertEqual(before, set(self.home.rglob('*')))
+
+    def test_source_drift_during_apply_refuses_release(self):
+        original_reader = release_builder._read_source
+        seen = []
+        def drift_once(root, relative):
+            data = original_reader(root, relative)
+            if relative == self.FILES[-1]:
+                seen.append(relative)
+                if len(seen) == 2:
+                    return data + b'drift\n'
+            return data
+        before = set(self.home.rglob('*'))
+        with patch.object(release_builder, '_read_source', side_effect=drift_once):
+            with self.assertRaises(RuntimeError):
+                release_builder.build_release(source_root=self.source, home=self.home, apply=True)
+        self.assertFalse((self.home / '.local/share/work-agent/releases' / self.release_id).exists())
+        self.assertEqual(before, set(self.home.rglob('*')))
+
+    def test_created_file_drift_reports_failure(self):
+        real_digest = release_builder.digest_bytes
+        calls = []
+        def wrong_final_digest(data):
+            value = real_digest(data)
+            calls.append(value)
+            if len(calls) == len(self.FILES) * 2:
+                return '0' * 64
+            return value
+        with patch.object(release_builder, 'digest_bytes', side_effect=wrong_final_digest):
+            with self.assertRaises(RuntimeError):
+                release_builder.build_release(source_root=self.source, home=self.home, apply=True)
+        target = self.home / '.local/share/work-agent/releases' / self.release_id / self.FILES[-1]
+        self.assertTrue(target.is_file())

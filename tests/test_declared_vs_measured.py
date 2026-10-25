@@ -25,12 +25,14 @@
 """
 from __future__ import annotations
 
+import builtins
 import importlib.util
 import tempfile
 import os
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / 'scripts'
@@ -321,29 +323,25 @@ class GoalVisionDeclaredLayerTests(unittest.TestCase):
         ⚠ **折错了 ⇒ 声明是假的** —— ⚠ **而且它会「恰好」抓到一个真问题
         ⇒ ⇒ 更难被发现**。
         """
-        ledger = """bets:
-  - id: B1
-    completion_evidence:
-      axes:
-        value: {status: ACCEPTED}
-  - id: B2
-    completion_evidence:
-      axes:
-        value: {status: ACCEPTED}
-  - id: B3
-    completion_evidence:
-      axes:
-        value: {status: NOT_PROVEN}
-  - id: B4
-    completion_evidence:
-      axes:
-        engineering: {status: VERIFIED}
-"""
+        ledger = {
+            'bets': [
+                {'id': 'B1',
+                 'completion_evidence': {'axes': {'value': {'status': 'ACCEPTED'}}}},
+                {'id': 'B2',
+                 'completion_evidence': {'axes': {'value': {'status': 'ACCEPTED'}}}},
+                {'id': 'B3',
+                 'completion_evidence': {'axes': {'value': {'status': 'NOT_PROVEN'}}}},
+                {'id': 'B4',
+                 'completion_evidence': {'axes': {'engineering': {'status': 'VERIFIED'}}}},
+            ],
+        }
+        yaml_mock = MagicMock()
         with tempfile.TemporaryDirectory() as td:
             path = os.path.join(td, 'ledger.yaml')
-            with open(path, 'w', encoding='utf-8') as fh:
-                fh.write(ledger)
-            out = GVP.audit_ledger(path, 'BET-X', 'scene', 0)
+            Path(path).write_text('ledger: test', encoding='utf-8')
+            with patch.object(GVP, '_load_yaml', return_value=yaml_mock) as yaml_factory:
+                yaml_mock.safe_load.return_value = ledger
+                out = GVP.audit_ledger(path, 'BET-X', 'scene', 0)
         self.assertTrue(out.get('readable'))
         self.assertEqual(out['value_axis_accepted_count'],
                          out['value_axis'].get('ACCEPTED'))
@@ -362,6 +360,24 @@ class GoalVisionDeclaredLayerTests(unittest.TestCase):
         self.assertNotIn('value_axis_accepted_count', out,
                          '⚠ **读不到时不许给出计数**（0 会被读成「一个都没有」）')
         self.assertNotIn('value_axis_total_count', out)
+
+    def test_missing_yaml_is_a_reporting_gap_not_a_counted_zero(self):
+        """⚠ **依赖缺失是「这层读不到」，不是「台账读到了且是零」。"""
+        original_import = builtins.__import__
+        def block_yaml(name, *args, **kwargs):
+            if name == 'yaml':
+                raise ImportError('fixture: PyYAML unavailable')
+            return original_import(name, *args, **kwargs)
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, 'ledger.yaml')
+            with open(path, 'w', encoding='utf-8') as fh:
+                fh.write('bets: []\n')
+            with patch('builtins.__import__', side_effect=block_yaml):
+                out = GVP.audit_ledger(path, 'BET-X', 'scene', 0)
+        self.assertFalse(out.get('readable'))
+        self.assertNotIn('value_axis_accepted_count', out)
+        self.assertNotIn('value_axis_total_count', out)
+        self.assertIn('PyYAML', out.get('note', ''))
 
     def test_the_census_count_is_the_length_of_the_ok_list(self):
         """⚠ **仪表普查的计数必须是 `schema_ok` 的长度**。"""
