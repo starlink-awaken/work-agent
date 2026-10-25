@@ -1,5 +1,14 @@
 # 本轮状态
 
+## 2026-10-25（14:2x CST · §5.91 release路径symlink前置守卫）
+
+- 复核 §5.90 时发现 release builder 的既有 symlink 祖先检查只覆盖 apply 写入前，
+  已存在的目标 release symlink 或 staging 根 symlink 在 dry-run 中会表现为普通计划路径。
+- 将两项检查提前到 dirty 判定和读源前：release 目标或 staging 根本身是 symlink 即拒绝；
+  dry-run 与 apply 共用同一条 fail-closed 路径。
+- 新增 4 项 builder 合同（apply 与 dry-run 各覆盖 release/staging symlink），
+  并通过移除守卫的 2/2 变异验证确认测试能抓住旧缺陷；未部署、未重载、未触碰运行态。
+
 ## 2026-10-25（13:4x CST · §5.90 builder 生成精确审阅子集）
 
 - 补齐 §5.89 后的使用断点：release builder 现支持 `--review-for health|snapshot`，

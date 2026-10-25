@@ -445,6 +445,54 @@ class ReleaseBuilder(unittest.TestCase):
         self.assertEqual(sentinel.read_bytes(), raw)
         self.assertEqual(before, set(self.home.rglob('*')))
 
+    def test_existing_release_symlink_is_refused_before_file_reads(self):
+        release = self.home / '.local/share/work-agent/releases' / self.release_id
+        releases = release.parent
+        releases.mkdir(parents=True)
+        real_release = releases / ('b' * 12)
+        real_release.mkdir()
+        release.symlink_to(real_release)
+        before = set(self.home.rglob('*'))
+        with self.assertRaises(ValueError):
+            release_builder.build_release(source_root=self.source, home=self.home, apply=True)
+        self.assertEqual(before, set(self.home.rglob('*')))
+
+    def test_dry_run_reports_existing_release_symlink_without_writes(self):
+        release = self.home / '.local/share/work-agent/releases' / self.release_id
+        releases = release.parent
+        releases.mkdir(parents=True)
+        real_release = releases / ('b' * 12)
+        real_release.mkdir()
+        release.symlink_to(real_release)
+        before = set(self.home.rglob('*'))
+        with self.assertRaises(ValueError):
+            release_builder.build_release(source_root=self.source, home=self.home)
+        self.assertEqual(before, set(self.home.rglob('*')))
+
+    def test_existing_staging_directory_symlink_is_refused_before_manifest_write(self):
+        staging = self.home / '.local/share/work-agent/evil-staging'
+        real_directory = self.home / '.local/share/work-agent/real-staging'
+        real_directory.parent.mkdir(parents=True)
+        real_directory.mkdir()
+        staging.symlink_to(real_directory)
+        before = set(self.home.rglob('*'))
+        with self.assertRaises(ValueError):
+            release_builder.build_release(source_root=self.source, home=self.home,
+                                          staging_root=staging, apply=True)
+        self.assertEqual(before, set(self.home.rglob('*')))
+
+    def test_dry_run_reports_staging_symlink_without_writes(self):
+        staging = self.home / '.local/share/work-agent/evil-staging'
+        real_directory = self.home / '.local/share/work-agent/real-staging'
+        real_directory.parent.mkdir(parents=True)
+        real_directory.mkdir()
+        staging.symlink_to(real_directory)
+        before = set(self.home.rglob('*'))
+        with self.assertRaises(ValueError):
+            release_builder.build_release(source_root=self.source, home=self.home,
+                                          staging_root=staging)
+        self.assertEqual(before, set(self.home.rglob('*')))
+
     def test_source_inside_installed_release_refused(self):
         release = self.home / '.local/share/work-agent/releases' / ('a' * 12)
         release.mkdir(parents=True)

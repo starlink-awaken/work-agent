@@ -32,7 +32,7 @@ python3 -B ops/studio/install-monitor.py --only health
 
 ### release构建器（候选 · 不部署）
 
-`ops/studio/build-release.py`补上“从哪个字节集合构建release”的工具缺口，但**不部署、不重载、不创建/修改LaunchAgent、不触碰已有release**。默认dry-run只读Git HEAD下6份源文件并输出SHA256；`--apply`要求checkout干净、按HEAD目录名新建release并逐文件写600权限字节，同时在`release-staging/<HEAD>/`生成caller审阅manifest。不带`--review-for`时写6文件全集；`--review-for health`写精确的3文件health子集，`--review-for snapshot`写精确的snapshot子集。若release已存在或同名manifest已存在则拒绝；生成后仍需人工审阅manifest、独立分发并显式调用`install-monitor.py` fresh流程。
+`ops/studio/build-release.py`补上“从哪个字节集合构建release”的工具缺口，但**不部署、不重载、不创建/修改LaunchAgent、不触碰已有release**。默认dry-run只读Git HEAD下6份源文件并输出SHA256；`--apply`要求checkout干净、按HEAD目录名新建release并逐文件写600权限字节，同时在`release-staging/<HEAD>/`生成caller审阅manifest。不带`--review-for`时写6文件全集；`--review-for health`写精确的3文件health子集，`--review-for snapshot`写精确的snapshot子集。若release已存在或同名manifest已存在则拒绝；目标release或staging根是symlink时dry-run和apply都会fail-closed；生成后仍需人工审阅manifest、独立分发并显式调用`install-monitor.py` fresh流程。
 
 ```sh
 python3 -B ops/studio/build-release.py --source-root "$PWD"
