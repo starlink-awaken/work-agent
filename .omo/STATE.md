@@ -1,5 +1,22 @@
 # 本轮状态
 
+## 2026-10-25（后续 · §5.101 B1 口径归一的第一刀：并列必须自带可比性）
+
+- 触发：§6 的 bet 台账里 **B1 = 口径归一**排第一，而 B1 门槛写「只读复核即可起草」⇒ 起草零批准。
+- 只读复核（今天实测）：三个读数只有台账是活的（`ONE_LIVE_TWO_STATIC`）——
+  台账 563 条 / done 554（`LIVE_YAML`）· 目标覆盖 441 / 438（`SNAPSHOT_JSON` · 停更 33.94 天）·
+  七域 7 个（`HANDWRITTEN_MARKDOWN`）；**目标覆盖与台账同源**（不是独立读数）⇒ **可比的读数对 = 0**；
+  台账机读出口 `BROKEN`（`json.dumps` 无 `default=` · 383 条 `done_at` 是 YAML date/datetime）；
+  入口层 `NO_SCHEDULER`；日历层 `MARKDOWN_TABLE_IN_BLUEPRINT` · `DESYNCED` · `NOT_RESYNCED`（355 条 bet 记成 done）。
+- 做法（不新建探针，扩展 `scripts/planning_probe.py`）：新增「并列」层 `readings.comparison` ——
+  口径字典 `READING_MEANINGS` ＋ 三条机检判据（同源 ⇒ `NOT_COMPARABLE` / 不同义 ⇒ `ORTHOGONAL` / 同义且独立 ⇒ `COMPARABLE`）
+  ＋ 每行带成色/出处/年龄/分子分母 ＋ `brief_block` 可直抄块（一份实现，两个去处）＋ 口径字典可注入。
+- 合同测试 **57 → 78 项**（全部注入式）；变异 harness 新增 **`s5101` 层（11 点）⇒ 11/11 全被抓住**
+  （⚠ **S03 第一轮漏网**：判据用真形状 ⇒ 真形状恰好也是 0 ⇒ 等价变异 ⇒ 补了注入形状下的断言）。
+- 发现（未代改）：各探针登记的**历史变异数**（如 27/27）今天跑不出来 —— 仓史里只有 3 个与变异有关的文件 ⇒
+  那批变异集在 §5.96 收编前只活在 `/tmp` ⇒ 本波只登记今天能重跑的数。
+- 只改仓内源码/测试/文档/台账；**omostation 侧一行没动**（并发会话在改 `~/Workspace`）⇒ 三件事待点头 ⇒ USER-ACTIONS `#56`。
+
 ## 2026-10-25（后续 · §5.100 降级读数长成了声明）
 
 - 触发：§5.99 合入后的两机复验里，mini 上 `compute_capability_probe` 报 DRIFTED、

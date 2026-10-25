@@ -17,6 +17,7 @@ import os
 import stat
 import tempfile
 import unittest
+from datetime import datetime
 
 from scripts import planning_probe as PROBE
 
@@ -663,6 +664,235 @@ class TestReadOnlyContract(unittest.TestCase):
         self.assertIn('日历层', text)
         self.assertIn('读数层', text)
         self.assertIn('入口层', text)
+
+
+class TestReadingComparison(unittest.TestCase):
+    """⚠⚠⚥⚠▣ **§5.101：三读数【并列】** —— ⚠ **每个数必须带成色，且两两可比性机检**。
+
+    ⚠ **B1 的题眼（§5.26 实测）**：⚠ **§4.7 把三个读数并列写 ⇒ 读者只看到三个数**，
+    ⚠ **看不出【哪一个是活的、哪个是快照、哪个是手写】**
+    ⇒ ⇒ ⚠ **「不同义、不混用」是对的，但「都是读数」是错的**
+    ⇒ ⇒ ✅ **并列必须把【成色 / 出处 / 截至时刻 / 可比性】一起列出来**
+    ⇒ ⇒ ✅ **并且【两两之间能不能比】必须机检**（⚠ **同源 ⇒ 不是两个读数**；
+    ⚠ **不同义 ⇒ 不许互相校验**）。
+
+    ⚠ **判据形状**：⚠ **注入读数**（⚠ **不读本机真实台账 ⇒ CI hermetic**）
+    ⇒ ⇒ ✅ **不抄生产代码**（推广规则第二百零二版）
+    ⇒ ⇒ ✅ **口径字典可注入**（⚠ **否则「同义 ⇒ 可比」那条分支永远走不到 ⇒ 测不了**）。
+    """
+
+    def _readings(self):
+        """⚠ **注入三个读数** —— ⚠ **形状照 §5.101 实测到的那个**（活 1 / 静态 2）。"""
+        return [
+            {'key': 'ledger', 'label': '台账 = 工程产出量',
+             'source_kind': 'LIVE_YAML', 'live': True,
+             'source_path': 'docs/plans/3y-bet-ledger.yaml',
+             'generated_at': '2026-10-25T00:00:00+00:00', 'age_days': 0.0,
+             'done': 554, 'total': 563},
+            {'key': 'objective_coverage', 'label': '目标覆盖 = 能力达成度',
+             'source_kind': 'SNAPSHOT_JSON', 'live': False,
+             'source_path': '/x/agent-brief.json',
+             'generated_at': '2026-09-21T12:26:20+00:00', 'age_days': 33.9,
+             'stale_counts': {'done': 438, 'total': 441},
+             'same_source_as_ledger': True},
+            {'key': 'seven_domains', 'label': '七域完成度 = 基建成熟度',
+             'source_kind': 'HANDWRITTEN_MARKDOWN', 'live': False,
+             'source_path': 'docs/ROADMAP.md',
+             'generated_at': None, 'age_days': None, 'domain_count': 7},
+        ]
+
+    def _comparison(self, readings=None, meanings=None):
+        return PROBE.build_reading_comparison(
+            readings if readings is not None else self._readings(),
+            meanings=meanings)
+
+    def _pair(self, cmp_, a, b):
+        found = [p for p in cmp_['pairs'] if {p['a'], p['b']} == {a, b}]
+        self.assertEqual(len(found), 1,
+                         '⚠ **这一对读数的判定必须恰好一条**（⚠ **漏了 ⇒ 判据失效**）')
+        return found[0]
+
+    # ── ① 三条判据 ────────────────────────────────────────────────
+
+    def test_same_source_pair_is_not_comparable(self):
+        """⚠ **同源 ⇒ 不是两个独立读数**（⚠ **一个是另一个的另一时刻**）。"""
+        pair = self._pair(self._comparison(), 'ledger', 'objective_coverage')
+        self.assertEqual(pair['verdict'], 'NOT_COMPARABLE')
+        self.assertEqual(pair['reason'], 'SAME_SOURCE_SNAPSHOT')
+
+    def test_different_meaning_pair_is_orthogonal(self):
+        """⚠ **不同义 ⇒ 不许互相校验、不许相减**。"""
+        pair = self._pair(self._comparison(), 'ledger', 'seven_domains')
+        self.assertEqual(pair['verdict'], 'ORTHOGONAL')
+        self.assertEqual(pair['reason'], 'DIFFERENT_MEANING')
+
+    def test_independent_same_meaning_pair_is_comparable(self):
+        """⚠ **同义且独立 ⇒ 可比**（⚠ **这条分支必须可达，否则探针只会说「不许比」**）。"""
+        readings = self._readings()
+        for r in readings:
+            r.pop('same_source_as_ledger', None)
+        cmp_ = self._comparison(readings, meanings={
+            'ledger': '能力达成度', 'objective_coverage': '能力达成度',
+            'seven_domains': '基建成熟度'})
+        pair = self._pair(cmp_, 'ledger', 'objective_coverage')
+        self.assertEqual(pair['verdict'], 'COMPARABLE')
+        self.assertEqual(pair['reason'], 'INDEPENDENT_SAME_MEANING')
+        # ⚠⚠⚥ **计数必须跟着变** —— ⚠ **写死 0 ⇒ 这条判据在【真形状】下是等价变异**
+        #   （⚠ **真形状恰好也是 0 ⇒ 测不出来**）⇒ ⇒ ⚠ **必须在【注入形状】下断言 1**
+        self.assertEqual(cmp_['comparable_pair_count'], 1)
+
+    def test_same_reading_listed_twice_is_not_comparable(self):
+        """⚠ **同一个读数被列两次 ⇒ 不算一对**（⚠ **否则「可比的对」会凭空 +1**）。"""
+        readings = self._readings()
+        readings.append(dict(readings[0]))
+        cmp_ = self._comparison(readings)
+        same = [p for p in cmp_['pairs'] if p['a'] == p['b']]
+        self.assertEqual(len(same), 1)
+        self.assertEqual(same[0]['verdict'], 'NOT_COMPARABLE')
+        self.assertEqual(same[0]['reason'], 'SAME_READING')
+
+    # ── ② 计数 ────────────────────────────────────────────────────
+
+    def test_comparable_pair_count_is_zero_for_the_real_shape(self):
+        """⚠ **实测形状：三个读数之间【可比的读数对 = 0】**。"""
+        self.assertEqual(self._comparison()['comparable_pair_count'], 0)
+
+    def test_comparable_pair_count_is_derived_not_hardcoded(self):
+        """⚠ **计数必须【算出来】** —— ⚠ **写死 0 ⇒ 将来真有可比的对也会报 0**。"""
+        cmp_ = self._comparison()
+        self.assertEqual(
+            cmp_['comparable_pair_count'],
+            sum(1 for p in cmp_['pairs'] if p['verdict'] == 'COMPARABLE'))
+
+    def test_live_and_static_counts(self):
+        cmp_ = self._comparison()
+        self.assertEqual(cmp_['live_count'], 1)
+        self.assertEqual(cmp_['static_count'], 2)
+        self.assertEqual(cmp_['verdict'], 'ONE_LIVE_TWO_STATIC')
+
+    def test_empty_readings_is_not_readable(self):
+        """⚠ **读不到 ≠ 0** —— ⚠ **空 ⇒ 「不可读」，不是「零个读数」**。"""
+        cmp_ = self._comparison([])
+        self.assertFalse(cmp_['readable'])
+        self.assertEqual(cmp_['rows'], [])
+        self.assertEqual(cmp_['comparable_pair_count'], 0)
+        self.assertEqual(cmp_['brief_block'], [])
+
+    # ── ③ 每行必须带成色 ──────────────────────────────────────────
+
+    def test_rows_carry_kind_source_and_age(self):
+        """⚠ **每个数必须带【成色 / 出处 / 年龄】** —— ⚠ **否则读者只看到三个数**。"""
+        rows = {r['key']: r for r in self._comparison()['rows']}
+        self.assertEqual(rows['ledger']['kind'], 'LIVE_YAML')
+        self.assertEqual(rows['ledger']['source'],
+                         'docs/plans/3y-bet-ledger.yaml')
+        self.assertEqual(rows['objective_coverage']['kind'], 'SNAPSHOT_JSON')
+        self.assertEqual(rows['objective_coverage']['age_days'], 33.9)
+        self.assertEqual(rows['seven_domains']['kind'],
+                         'HANDWRITTEN_MARKDOWN')
+
+    def test_row_records_its_meaning(self):
+        """⚠ **每个读数必须说清【量的到底是什么】**。"""
+        meanings = {r['key']: r['meaning'] for r in self._comparison()['rows']}
+        self.assertEqual(meanings['ledger'], '工程产出量')
+        self.assertEqual(meanings['objective_coverage'], '能力达成度')
+        self.assertEqual(meanings['seven_domains'], '基建成熟度')
+
+    def test_row_shows_numerator_over_denominator(self):
+        """⚠ **一个数离开分母就没有意义**（推广规则第一百零八版）。"""
+        rows = {r['key']: r for r in self._comparison()['rows']}
+        self.assertEqual(rows['ledger']['numerator'], 554)
+        self.assertEqual(rows['ledger']['denominator'], 563)
+        self.assertEqual(rows['objective_coverage']['numerator'], 438)
+        self.assertEqual(rows['objective_coverage']['denominator'], 441)
+        self.assertIn('554 / 563', rows['ledger']['value_text'])
+        self.assertIn('438 / 441', rows['objective_coverage']['value_text'])
+
+    def test_only_live_readings_are_usable_as_of_now(self):
+        """⚠ **快照不许被当成「现在还能用的数」**。"""
+        rows = {r['key']: r for r in self._comparison()['rows']}
+        self.assertTrue(rows['ledger']['usable_as_of_now'])
+        self.assertFalse(rows['objective_coverage']['usable_as_of_now'])
+        self.assertFalse(rows['seven_domains']['usable_as_of_now'])
+
+    def test_every_row_carries_pair_notes(self):
+        """⚠ **不标可比性 ⇒ 读者就会拿去相减**（⚠ **每一行都要说清与谁不能比**）。"""
+        cmp_ = self._comparison()
+        for row in cmp_['rows']:
+            self.assertTrue(row['pair_notes'],
+                            '⚠ **「%s」这一行没有可比性标注' % row['key'])
+
+    # ── ④ 可直抄块（给 brief 的生产者） ────────────────────────────
+
+    def test_brief_block_has_one_line_per_reading(self):
+        cmp_ = self._comparison()
+        lines = [l for l in cmp_['brief_block'] if l.startswith('【')]
+        self.assertEqual(len(lines), 3, '⚠ **并列块必须每个读数一行**')
+
+    def test_brief_block_line_carries_meaning_and_provenance(self):
+        line = [l for l in self._comparison()['brief_block']
+                if l.startswith('【工程产出量】')][0]
+        self.assertIn('docs/plans/3y-bet-ledger.yaml', line)
+        self.assertIn('LIVE_YAML', line)
+        self.assertIn('554 / 563', line)
+
+    def test_brief_block_marks_static_readings_as_stale(self):
+        line = [l for l in self._comparison()['brief_block']
+                if l.startswith('【能力达成度】')][0]
+        self.assertIn('停更', line)
+        self.assertIn('33.9', line)
+
+    def test_brief_block_does_not_repeat_the_meaning_in_the_label(self):
+        """⚠ **同一句话里出现两次同一个词 ⇒ 读者要自己消歧**（⚠ **标签已含口径名**）。"""
+        line = [l for l in self._comparison()['brief_block']
+                if l.startswith('【工程产出量】')][0]
+        self.assertNotIn('台账 = 工程产出量', line)
+        self.assertIn('台账:', line)
+
+    def test_brief_block_warns_when_no_comparable_pair(self):
+        warn = [l for l in self._comparison()['brief_block']
+                if '可比的读数对 = 0' in l]
+        self.assertEqual(len(warn), 1,
+                         '⚠ **可比的读数对 = 0 ⇒ 必须明写「不许相减」**')
+
+    def test_brief_block_has_no_warning_when_a_comparable_pair_exists(self):
+        readings = self._readings()
+        for r in readings:
+            r.pop('same_source_as_ledger', None)
+        cmp_ = self._comparison(readings, meanings={
+            'ledger': '能力达成度', 'objective_coverage': '能力达成度',
+            'seven_domains': '基建成熟度'})
+        warn = [l for l in cmp_['brief_block'] if '可比的读数对 = 0' in l]
+        self.assertEqual(warn, [],
+                         '⚠ **真有可比的对 ⇒ 不许再喊「一律不许相减」**')
+
+    # ── ⑤ 接线：探针真的把它挂上、真的渲染出来 ────────────────────
+
+    def _report(self):
+        bets = PROBE.parse_ledger_bets(LEDGER_YAML)
+        stats = PROBE.ledger_window_stats(bets)
+        return {
+            'calendar': PROBE.audit_calendar(BLUEPRINT, {}, datetime(2026, 10, 25)),
+            'readings': PROBE.audit_readings(
+                bets, stats, AGENT_BRIEF, ROADMAP,
+                'docs/plans/3y-bet-ledger.yaml', '/tmp/agent-brief.json', None),
+            'entry': PROBE.audit_entry(
+                AGENT_BRIEF, '/tmp/agent-brief.json', PRODUCER_SOURCE,
+                '/x/panorama-collect.py', '', None, '/usr/bin:/bin', None),
+        }
+
+    def test_comparison_is_attached_to_audit_readings(self):
+        report = self._report()
+        self.assertIn('comparison', report['readings'])
+        cmp_ = report['readings']['comparison']
+        self.assertTrue(cmp_['readable'])
+        self.assertEqual(cmp_['comparable_pair_count'], 0)
+
+    def test_render_shows_the_parallel_block(self):
+        text = PROBE.render(self._report())
+        self.assertIn('▦ **并列**', text)
+        self.assertIn('可比的读数对 = 0', text)
+        self.assertIn('不可比', text)
 
 
 if __name__ == '__main__':

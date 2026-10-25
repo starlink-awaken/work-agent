@@ -485,6 +485,192 @@ def _pct_number(text):
     return int(match.group(1)) if match else None
 
 
+# ⚠⚠⚥ **§5.101：每个读数【量的到底是什么】** —— ⚠ **不同义的数不许互相校验**
+READING_MEANINGS = {
+    'ledger': '工程产出量',
+    'objective_coverage': '能力达成度',
+    'seven_domains': '基建成熟度',
+}
+
+
+def _short(label):
+    """⚠ **§5.101：标签里已经带了「= 口径名」** ⇒ ⚠ **别在别处再抄一遍**。
+
+    ⚠ **原口径**（「台账 = 工程产出量」）是给读者看的；
+    ⚠ **短标签**（「台账」）是给【并列块】用的 —— ⚠ **同一句话里出现两次同一个词 ⇒ 读者要自己消歧**。
+    """
+    if not label:
+        return label
+    return str(label).split(' = ')[0]
+
+
+def _pair_verdict(a, b, meanings=None):
+    """⚠⚠⚥⚠▣ **§5.101：两个读数【能不能比】** —— ⚠ **这是「不混用」那条纪律的机器形态**。
+
+    ⚠ **三种判据**：
+    ① **同源** ⇒ ⚠ **不是两个独立读数**（⚠ **一个是另一个的另一时刻**）⇒ **NOT_COMPARABLE**
+    ② **不同义** ⇒ ⚠ **不许互相校验**（⚠ **工程产出量 ≠ 基建成熟度**）⇒ **ORTHOGONAL**
+    ③ 其余 ⇒ **COMPARABLE**
+    """
+    meanings = meanings or READING_MEANINGS
+    if a.get('key') == b.get('key'):
+        # ⚠⚠⚥ **§5.101：同一个读数跟自己比** ⇒ ⚠ **不是两个读数** ⇒ **NOT_COMPARABLE**
+        return {
+            'a': a.get('key'), 'b': b.get('key'),
+            'verdict': 'NOT_COMPARABLE',
+            'reason': 'SAME_READING',
+            'detail': '⚠ **同一个读数被列了两次** ⇒ 不算一对',
+        }
+    if b.get('same_source_as_ledger') is True and a.get('key') == 'ledger':
+        return {
+            'a': a.get('key'), 'b': b.get('key'),
+            'verdict': 'NOT_COMPARABLE',
+            'reason': 'SAME_SOURCE_SNAPSHOT',
+            'detail': ('「%s」与「%s」**同源**（同一份 SSOT 的另一个时刻）'
+                       '⇒ 不是两个独立读数 ⇒ 并列时必须标出来'
+                       % (_short(a.get('label')), _short(b.get('label')))),
+        }
+    if a.get('same_source_as_ledger') is True and b.get('key') == 'ledger':
+        return {
+            'a': a.get('key'), 'b': b.get('key'),
+            'verdict': 'NOT_COMPARABLE',
+            'reason': 'SAME_SOURCE_SNAPSHOT',
+            'detail': ('「%s」与「%s」**同源**（同一份 SSOT 的另一个时刻）'
+                       '⇒ 不是两个独立读数 ⇒ 并列时必须标出来'
+                       % (_short(a.get('label')), _short(b.get('label')))),
+        }
+    ma = meanings.get(a.get('key'))
+    mb = meanings.get(b.get('key'))
+    if ma and mb and ma != mb:
+        return {
+            'a': a.get('key'), 'b': b.get('key'),
+            'verdict': 'ORTHOGONAL',
+            'reason': 'DIFFERENT_MEANING',
+            'detail': ('「%s」（%s）与「%s」（%s）**不同义**'
+                       '⇒ 不许互相校验、不许相减 ⇒ 只能并列'
+                       % (_short(a.get('label')), ma,
+                          _short(b.get('label')), mb)),
+        }
+    return {
+        'a': a.get('key'), 'b': b.get('key'),
+        'verdict': 'COMPARABLE',
+        'reason': 'INDEPENDENT_SAME_MEANING',
+        'detail': '两者独立且同义 ⇒ 可比',
+    }
+
+
+def build_reading_comparison(readings, meanings=None):
+    """⚠⚠⚥⚠▣⚠▣ **§5.101：三读数【并列】** —— ⚠ **每个数必须带【成色】并排出现**。
+
+    ⚠ **为什么要有这一段**（B1 的题眼，§5.26）：
+    ⚠ **§4.7 把三个读数并列写 ⇒ 读者只看到三个数，看不出【只有一个是活的】**
+    ⇒ ⇒ ⚠ **「不同义、不混用」是对的，但「都是读数」是错的**
+    ⇒ ⇒ ✅ **并列必须把【成色 / 出处 / 截至时刻 / 可比性】一起列出来**
+    ⇒ ⇒ ✅ **读者自己就能判断这个数能不能用**（⚠ **而不是靠一句散文提醒**）
+    ⇒ ⇒ ✅ **并且机检两两之间的可比性**（⚠ **同源 ⇒ 不是两个读数**；⚠ **不同义 ⇒ 不许互相校验**）
+
+    ⚠ **`brief_block` 是给 Agent Brief 的【可直抄块】** —— ⚠ **一份实现，两个去处**
+    （⚠ **推广规则第二百一十版**）⇒ ⇒ ⚠ **brief 的生产者不必自己再拼一遍**。
+    """
+    meanings = meanings or READING_MEANINGS
+    rows = []
+    for r in readings:
+        key = r.get('key')
+        row = {
+            'key': key,
+            'label': r.get('label'),
+            'short_label': _short(r.get('label')),
+            'meaning': meanings.get(key),
+            'kind': r.get('source_kind'),
+            'live': bool(r.get('live')),
+            'source': r.get('source_path'),
+            'as_of': r.get('generated_at'),
+            'age_days': r.get('age_days'),
+            'numerator': None,
+            'denominator': None,
+            'value_text': None,
+            'usable_as_of_now': bool(r.get('live')),
+        }
+        if key == 'ledger':
+            row['numerator'] = r.get('done')
+            row['denominator'] = r.get('total')
+            row['value_text'] = '%s / %s 条 done' % (r.get('done'), r.get('total'))
+        elif key == 'objective_coverage':
+            stale = r.get('stale_counts') or {}
+            row['numerator'] = stale.get('done')
+            row['denominator'] = stale.get('total')
+            row['value_text'] = '%s / %s 条 done（快照）' % (stale.get('done'),
+                                                          stale.get('total'))
+            row['same_source_as_ledger'] = r.get('same_source_as_ledger')
+        elif key == 'seven_domains':
+            row['numerator'] = r.get('domain_count')
+            row['denominator'] = r.get('domain_count')
+            row['value_text'] = '%s 个域（markdown 里的字面百分比）' % (
+                r.get('domain_count'))
+        rows.append(row)
+
+    pairs = []
+    keys = [r.get('key') for r in readings]
+    for i in range(len(keys)):
+        for j in range(i + 1, len(keys)):
+            a = next((r for r in readings if r.get('key') == keys[i]), None)
+            b = next((r for r in readings if r.get('key') == keys[j]), None)
+            if a is None or b is None:
+                continue
+            pairs.append(_pair_verdict(a, b, meanings))
+
+    # ⚠⚠⚥ **§5.101：每行带上【它与谁可比】** —— ⚠ **不标 ⇒ 读者就会拿去相减**
+    pair_by_key = {}
+    for pair in pairs:
+        pair_by_key.setdefault(pair['a'], []).append(pair)
+        pair_by_key.setdefault(pair['b'], []).append(pair)
+    labels = {r.get('key'): _short(r.get('label')) for r in readings}
+    for row in rows:
+        notes = []
+        for pair in pair_by_key.get(row['key'], []):
+            other = pair['b'] if pair['a'] == row['key'] else pair['a']
+            if pair['verdict'] == 'NOT_COMPARABLE':
+                notes.append('与「%s」**不可比**（%s）'
+                             % (labels.get(other), pair['reason']))
+            elif pair['verdict'] == 'ORTHOGONAL':
+                notes.append('与「%s」**不可相减**（不同义）' % labels.get(other))
+        row['pair_notes'] = notes
+
+    brief_block = []
+    for row in rows:
+        marks = []
+        marks.append('活' if row['live'] else '静态')
+        if row.get('age_days') is not None:
+            marks.append('停更 %s 天' % row['age_days'])
+        brief_block.append(
+            '【%s】%s: %s · 出处 %s · 成色 %s（%s）%s'
+            % (row['meaning'], row['short_label'], row['value_text'], row['source'],
+               row['kind'], ' · '.join(marks),
+               (' · ' + ' · '.join(row['pair_notes'])) if row['pair_notes'] else ''))
+    comparable = [p for p in pairs if p['verdict'] == 'COMPARABLE']
+    if rows and not comparable:
+        brief_block.append(
+            '⚠ **三者之间「可比的读数对 = 0」** ⇒ 不许把任何一个数与另一个相减或互相校验'
+            '（⚠ **三个数量的不是同一件事**）')
+
+    live = [r for r in rows if r['live']]
+    static = [r for r in rows if not r['live']]
+    return {
+        'readable': bool(rows),
+        'rows': rows,
+        'pairs': pairs,
+        'comparable_pair_count': sum(1 for p in pairs
+                                     if p['verdict'] == 'COMPARABLE'),
+        'live_count': len(live),
+        'static_count': len(static),
+        'verdict': ('ONE_LIVE_TWO_STATIC' if len(live) == 1 and len(static) == 2
+                    else ('ALL_LIVE' if len(live) == len(rows) and rows else 'MIXED')),
+        'detail': ('并列时**每个数都要带成色** —— ⚠ **三个数里只有 %s 个是活的**'
+                   % len(live)),
+        'brief_block': brief_block,
+    }
+
+
 def audit_readings(bets, ledger_stats, agent_brief, roadmap_text,
                    ledger_rel_path, agent_brief_path, now):
     """三个读数的成色 + 互相矛盾。"""
@@ -597,6 +783,8 @@ def audit_readings(bets, ledger_stats, agent_brief, roadmap_text,
         out['verdict'] = 'ALL_LIVE'
     else:
         out['verdict'] = 'MIXED'
+    # ⚠⚠⚥⚠▣ **§5.101：并列层** —— ⚠ **每个数带成色并排 ＋ 两两可比性机检**
+    out['comparison'] = build_reading_comparison(out['readings'])
     return out
 
 
@@ -967,6 +1155,14 @@ def render(data):
                     reading.get('domain_count')))
         for conflict in rd.get('contradictions') or []:
             lines.append('    ⚠ **矛盾**: %s' % conflict.get('detail'))
+        # ⚠⚠⚥⚠▣ **§5.101：并列块** —— ⚠ **每个数带成色并排 ＋ 可比性标注**
+        cmp_ = rd.get('comparison') or {}
+        if cmp_.get('readable'):
+            lines.append('    ▦ **并列**（⚠ **B1 的题眼：三个数不是同一件事**）'
+                         ' · 判定 **%s** · 可比的对 **%s**'
+                         % (cmp_.get('verdict'), cmp_.get('comparable_pair_count')))
+            for line in cmp_.get('brief_block') or []:
+                lines.append('      · %s' % line)
     entry = data.get('entry') or {}
     if entry:
         lines.append('  入口层: 判定 **%s**' % entry.get('verdict'))

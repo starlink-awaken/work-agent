@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""§5.88 十三层变异验证 harness（收编自 /tmp/mut_wave2.py）。
+"""§5.88 变异验证 harness（收编自 /tmp/mut_wave2.py；§5.101 新增 `s5101` 层 ⇒ 十四层）。
 
 用法： python3 scripts/mutation_harness.py <repo> <target> [base_sha]
       [--only point-prefix,...] [--guards guard-key]
@@ -102,6 +102,9 @@ GUARDS = {
     's588': ['tests.test_plan_coverage_probe',
              'tests.test_declared_vs_measured',
              'tests.test_compute_capability_probe'],
+    # ⚠⚠⚥⚠▣⚠▣ **§5.101 的层**：§4.7 三读数【并列】的可比性机检
+    #   ⚠ **判据只取 planning 自己的合同测试**（⚠ **它是 hermetic 的 ⇒ 快**）
+    's5101': ['tests.test_planning_probe'],
 }
 
 PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
@@ -117,7 +120,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              'render': 'scripts/_declared_vs_measured.py',
              's586': 'scripts/channel_probe.py',
              's587': 'scripts/memory_layer_probe.py',
-             's588': 'scripts/plan_coverage_probe.py'}
+             's588': 'scripts/plan_coverage_probe.py',
+             's5101': 'scripts/planning_probe.py'}
 
 DEPLOY_MUTS = {
     # ── 汇总层（宿主侧纯函数）────────────────────────────────────────
@@ -884,13 +888,80 @@ S588_MUTS = {
 }
 
 
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.101 的层：§4.7 三读数【并列】的可比性机检**
+#   ⚠ **题眼**：⚠ **§4.7 把三个读数并列写 ⇒ 读者只看到三个数，看不出【哪一个是活的】**
+#   ⇒ ⇒ ⚠ **「不同义、不混用」是对的，但「都是读数」是错的**
+#   ⇒ ⇒ ✅ **并列必须把【成色 / 出处 / 截至时刻 / 可比性】一起列出来**
+#   ⇒ ⇒ ✅ **两两之间能不能比，必须机检**
+S5101_MUTS = {
+    # ⚠⚠⚥ **删除型变异必须一次删全**（推广规则第二百五十三版）——
+    #   ⚠ **同源判据有【对称的两条分支】** ⇒ ⇒ ⚠ **只删一条 ⇒ 另一条照样抓住**
+    #   ⇒ ⇒ ⚠ **那是【等价变异】**（推广规则第二百三十五版）⇒ ⇒ ✅ **两条一起撤**
+    'S01_same_source_check_removed': (
+        [("    if b.get('same_source_as_ledger') is True and a.get('key') == 'ledger':",
+          "    if False:"),
+         ("    if a.get('same_source_as_ledger') is True and b.get('key') == 'ledger':",
+          "    if False:")],
+        None),
+    'S02_different_meaning_check_removed': (
+        "    if ma and mb and ma != mb:",
+        "    if ma and mb:",
+        'scripts/planning_probe.py'),
+    'S03_comparable_count_hardcoded': (
+        "        'comparable_pair_count': sum(1 for p in pairs\n"
+        "                                     if p['verdict'] == 'COMPARABLE'),",
+        "        'comparable_pair_count': 0,",
+        'scripts/planning_probe.py'),
+    'S04_brief_block_not_built': (
+        "    brief_block = []\n    for row in rows:",
+        "    brief_block = []\n    for row in []:",
+        'scripts/planning_probe.py'),
+    'S05_no_comparable_warning_dropped': (
+        "    if rows and not comparable:",
+        "    if False:",
+        'scripts/planning_probe.py'),
+    'S06_row_kind_dropped': (
+        "            'kind': r.get('source_kind'),",
+        "            'kind': None,",
+        'scripts/planning_probe.py'),
+    'S07_comparison_not_attached': (
+        "    out['comparison'] = build_reading_comparison(out['readings'])",
+        "    pass  # ⚠ §5.101 变异：并列层没挂上去",
+        'scripts/planning_probe.py'),
+    'S08_render_block_removed': (
+        "        if cmp_.get('readable'):",
+        "        if False:",
+        'scripts/planning_probe.py'),
+    'S09_short_label_not_stripped': (
+        "    return str(label).split(' = ')[0]",
+        "    return label",
+        'scripts/planning_probe.py'),
+    'S10_same_reading_guard_removed': (
+        "    if a.get('key') == b.get('key'):",
+        "    if False:",
+        'scripts/planning_probe.py'),
+    # ⚠⚠⚥ **口径字典【可注入】本身也要有判据** ——
+    #   ⚠ **注入口径是为了让「同义 ⇒ 可比」那条分支可达**（⚠ **否则测不了**）
+    #   ⇒ ⇒ ⚠ **一旦注入被忽略 ⇒ 那条分支永远走不到 ⇒ 判据形同虚设**
+    'S11_injected_meanings_ignored': (
+        [("    meanings = meanings or READING_MEANINGS\n"
+          "    if a.get('key') == b.get('key'):",
+          "    meanings = READING_MEANINGS\n"
+          "    if a.get('key') == b.get('key'):"),
+         ("    meanings = meanings or READING_MEANINGS\n    rows = []",
+          "    meanings = READING_MEANINGS\n    rows = []")],
+        None),
+}
+
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
             'anchor': ANCHOR_MUTS, 'shared': SHARED_MUTS,
             'claim': CLAIM_MUTS,
             'wiring': WIRING_MUTS, 'conflict': CONFLICT_MUTS,
             'render': RENDER_MUTS, 's586': S586_MUTS,
-            's587': S587_MUTS, 's588': S588_MUTS}
+            's587': S587_MUTS, 's588': S588_MUTS,
+            's5101': S5101_MUTS}
 
 
 def run_guards(root, modules):
