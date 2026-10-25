@@ -1,5 +1,15 @@
 # 本轮状态
 
+## 2026-10-25（15:4x CST · §5.93 exact release 补写审阅 manifest）
+
+- 复核 §5.90 断点：同一 exact release 只在首次构建时生成 caller 审阅 manifest；若该 manifest
+  被消费后消失，重新触发同一 builder 仍会要求审阅却没有任何可审阅落盘物。
+- `build-release.py` 现允许既有 exact release 补写缺失的 requested review manifest：
+  不覆盖 release 文件，不覆盖已有 manifest；补写前复验源读取一致，失败删除半写 manifest。
+- 新 release 分支改为 fail-closed：审阅 manifest 写失败无 target；copy 校验失败整体回滚 target。
+- 新增 8 项 builder/行动页合同，并把旧“copy 失败留盘”断言订正为整体回滚契约。
+  `tests.test_studio_maintenance` 50 → 53 项全绿。未部署、未重载、未触碰运行态。
+
 ## 2026-10-25（15:1x CST · §5.92 行动页过期条目判红）
 
 - 将 `plan_coverage_probe` 的 `done_listed` 从“只报告”升级为行动页门禁判红：

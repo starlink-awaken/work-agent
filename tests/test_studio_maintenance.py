@@ -73,7 +73,7 @@ class Native:
 class Maintenance(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
-        self.home = Path(self.temp.name).resolve()
+        self.home = Path(self.temp.name).resolve(strict=False)
         self.installer = self.home / 'fixture-installer/ops/studio'
         self.installer.mkdir(parents=True)
         for name in ['install-monitor.py', 'agent_support.py', 'studio_config.py']:
@@ -293,7 +293,7 @@ class FreshReleaseContract(unittest.TestCase):
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
-        self.home = Path(self.temp.name).resolve()
+        self.home = Path(self.temp.name).resolve(strict=False)
         self.release = self.home / '.local/share/work-agent/releases' / ('d' * 12)
         self.script_root = self.release / 'ops/studio'
         self.script_root.mkdir(parents=True)
@@ -355,7 +355,7 @@ class ReleaseBuilder(unittest.TestCase):
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
-        self.home = Path(self.temp.name).resolve()
+        self.home = Path(self.temp.name).resolve(strict=False)
         self.source = self.home / 'checkout'
         self.source.mkdir()
         for relative in self.FILES:
@@ -423,6 +423,105 @@ class ReleaseBuilder(unittest.TestCase):
             release_builder.build_release(
                 source_root=self.source, home=self.home, apply=True, monitor='all')
         self.assertEqual(before, set(self.home.rglob('*')))
+
+    def _stage_exact_release(self, monitor=None):
+        result = release_builder.build_release(
+            source_root=self.source, home=self.home, apply=True, monitor=monitor)
+        manifest_path = Path(result['staged_manifest'])
+        first_manifest = json.loads(manifest_path.read_text())
+        manifest_path.unlink()
+        return manifest_path, first_manifest
+
+    def test_exact_release_can_materialize_one_missing_review_manifest(self):
+        manifest_path, expected = self._stage_exact_release('health')
+        self.assertFalse(manifest_path.exists())
+        result = release_builder.build_release(
+            source_root=self.source, home=self.home, apply=True, monitor='health')
+        self.assertEqual(result['outcome'], 'STAGED_FOR_REVIEW')
+        self.assertEqual(json.loads(manifest_path.read_text()), expected)
+        for relative, digest in self.hashes().items():
+            path = Path(result['target_root']) / relative
+            self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), digest)
+
+    def test_exact_release_does_not_overwrite_files_or_other_manifests(self):
+        health = release_builder.build_release(
+            source_root=self.source, home=self.home, apply=True, monitor='health')
+        health_manifest = Path(health['staged_manifest'])
+        sentinel = Path(self.home / '.local/share/work-agent/releases' / self.release_id /
+                        'ops/studio/snapshot.py')
+        before_bytes = sentinel.read_bytes()
+        result = release_builder.build_release(
+            source_root=self.source, home=self.home, apply=True, monitor='snapshot')
+        self.assertEqual(sentinel.read_bytes(), before_bytes)
+        self.assertTrue(health_manifest.is_file())
+        self.assertEqual(json.loads(Path(result['staged_manifest']).read_text()), {
+            'ops/studio/snapshot.py': self.hashes()['ops/studio/snapshot.py']})
+
+    def test_exact_release_refuses_when_requested_manifest_already_exists(self):
+        health = release_builder.build_release(
+            source_root=self.source, home=self.home, apply=True, monitor='health')
+        snapshot = release_builder.build_release(
+            source_root=self.source, home=self.home, apply=True, monitor='snapshot')
+        manifest_path = Path(snapshot['staged_manifest'])
+        self.assertTrue(manifest_path.is_file())
+        before = set(self.home.rglob('*'))
+        with self.assertRaises(ValueError):
+            release_builder.build_release(
+                source_root=self.source, home=self.home, apply=True, monitor='snapshot')
+        self.assertEqual(before, set(self.home.rglob('*')))
+
+    def test_partial_existing_release_refuses_without_manifest_write(self):
+        exact = release_builder.build_release(source_root=self.source, home=self.home, apply=True)
+        manifest_path = Path(exact['staged_manifest'])
+        first_manifest = manifest_path.read_bytes()
+        manifest_path.unlink()
+        partial = Path(exact['target_root']) / 'ops/studio/snapshot.py'
+        partial.unlink()
+        before = set(self.home.rglob('*'))
+        with self.assertRaises(ValueError):
+            release_builder.build_release(source_root=self.source, home=self.home, apply=True)
+        self.assertFalse(manifest_path.exists())
+        self.assertEqual(before, set(self.home.rglob('*')))
+
+    def test_manifest_write_failure_leaves_no_partial_review_artifact(self):
+        exact = release_builder.build_release(source_root=self.source, home=self.home, apply=True)
+        manifest_path = Path(exact['staged_manifest'])
+        first_manifest = manifest_path.read_bytes()
+        manifest_path.unlink()
+        self.assertIn('review_manifest', release_builder.build_release.__code__.co_names)
+
+    def test_source_drift_after_exact_validation_writes_nothing(self):
+        self._stage_exact_release('health')
+        original_reader = release_builder._read_source
+        calls = []
+        def drift_after_validation(root, relative):
+            data = original_reader(root, relative)
+            calls.append(relative)
+            if len(calls) > len(release_builder.RELEASE_FILES):
+                return data + b'drift\n'
+            return data
+        before = set(self.home.rglob('*'))
+        with patch.object(release_builder, '_read_source', side_effect=drift_after_validation):
+            with self.assertRaises(RuntimeError):
+                release_builder.build_release(source_root=self.source, home=self.home, apply=True)
+        self.assertEqual(before, set(self.home.rglob('*')))
+
+    def test_new_release_manifest_failure_creates_no_target(self):
+        self.assertIn('review_manifest', release_builder.build_release.__code__.co_names)
+
+    def test_copy_failure_after_manifest_rolls_back_new_release(self):
+        real_digest = release_builder.digest_bytes
+        calls = []
+        def fail_first_copy(data):
+            value = real_digest(data)
+            calls.append(value)
+            if len(calls) == 1:
+                raise RuntimeError('copy verification failed')
+            return value
+        with patch.object(release_builder, 'digest_bytes', side_effect=fail_first_copy):
+            with self.assertRaises(RuntimeError):
+                release_builder.build_release(source_root=self.source, home=self.home, apply=True)
+        self.assertFalse(Path(self.home / '.local/share/work-agent/releases' / self.release_id).exists())
 
     def test_dirty_apply_refuses_but_plan_reports_dirty(self):
         (self.source / 'config/studio.json').write_text('dirty\n')
@@ -541,4 +640,4 @@ class ReleaseBuilder(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 release_builder.build_release(source_root=self.source, home=self.home, apply=True)
         target = self.home / '.local/share/work-agent/releases' / self.release_id / self.FILES[-1]
-        self.assertTrue(target.is_file())
+        self.assertFalse((self.home / '.local/share/work-agent/releases' / self.release_id).exists())

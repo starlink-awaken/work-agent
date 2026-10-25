@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -134,6 +135,7 @@ def build_release(*, source_root: Path, home: Path, staging_root: Path | None = 
     _require_no_symlink_ancestor(staging_root, home)
     _require_no_symlink_ancestor(target.parent, home)
     target_is_new = not (target.exists() or target.is_symlink())
+    target_is_exact_release = False
     if not target_is_new:
         for relative in RELEASE_FILES:
             path = target / relative
@@ -141,34 +143,57 @@ def build_release(*, source_root: Path, home: Path, staging_root: Path | None = 
                 raise ValueError('Existing release is incomplete or invalid')
             if digest_bytes(path.read_bytes()) != manifest[relative]:
                 raise ValueError('Existing release bytes differ from current source')
+        target_is_exact_release = True
     if staged_manifest.exists() or staged_manifest.is_symlink():
         raise ValueError('Staged manifest already exists; this builder never overwrites')
+    reviewed_manifest = manifest if monitor is None else review_manifest(manifest, monitor)
 
     for relative in RELEASE_FILES:
         if hashlib.sha256(_read_source(source_root, relative)).hexdigest() != manifest[relative]:
             raise RuntimeError('Release source changed during build')
 
     _create_directories(staged_manifest.parent)
-    manifest_fd = os.open(staged_manifest, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(manifest_fd, 'w', encoding='utf-8') as stream:
-        json.dump(manifest if monitor is None else review_manifest(manifest, monitor),
-                  stream, indent=2, sort_keys=True)
-        stream.write('\n')
-
     if target_is_new:
+        try:
+            manifest_fd = os.open(
+                staged_manifest, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(manifest_fd, 'w', encoding='utf-8') as stream:
+                json.dump(reviewed_manifest, stream, indent=2, sort_keys=True)
+                stream.write('\n')
+        except BaseException:
+            staged_manifest.unlink(missing_ok=True)
+            raise
         _create_directories(target)
-    for relative, data in blobs.items():
-        destination = target / relative
-        _require_no_symlink_ancestor(destination.parent, target.parent)
-        if target_is_new:
-            _create_directories(destination.parent)
-            fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-            with os.fdopen(fd, 'wb') as stream:
-                stream.write(data)
-                stream.flush()
-                os.fsync(stream.fileno())
-        if digest_bytes(destination.read_bytes()) != manifest[relative]:
-            raise RuntimeError('Release copy verification failed')
+        try:
+            for relative, data in blobs.items():
+                destination = target / relative
+                _require_no_symlink_ancestor(destination.parent, target.parent)
+                _create_directories(destination.parent)
+                fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+                with os.fdopen(fd, 'wb') as stream:
+                    stream.write(data)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                if digest_bytes(destination.read_bytes()) != manifest[relative]:
+                    raise RuntimeError('Release copy verification failed')
+        except BaseException:
+            if target.exists():
+                shutil.rmtree(target)
+            raise
+    else:
+        try:
+            manifest_fd = os.open(
+                staged_manifest, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(manifest_fd, 'w', encoding='utf-8') as stream:
+                json.dump(reviewed_manifest, stream, indent=2, sort_keys=True)
+                stream.write('\n')
+        except BaseException:
+            staged_manifest.unlink(missing_ok=True)
+            raise
+        for relative in RELEASE_FILES:
+            if hashlib.sha256(_read_source(source_root, relative)).hexdigest() != manifest[relative]:
+                staged_manifest.unlink(missing_ok=True)
+                raise RuntimeError('Release source changed after exact-release validation')
     result['outcome'] = 'STAGED_FOR_REVIEW'
     return result
 
