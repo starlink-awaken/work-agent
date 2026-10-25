@@ -12121,6 +12121,39 @@ NameError: name 'PROBE' is not defined
 ⇒ ⇒ ✅ **答案分别是**：⚠ **点名到具体那一处**（⚠ **第二百一十一版 / 第二百五十四版**）＋ ⚠ **先验基线全绿**。
 
 
+### 5.99 #48版本漂移守卫进入 pin→install 链（2026-10-25）
+
+> §5.80 已证明 `model_gateway_probe` 的部署漂移判据有效，但它不在任何调度里；
+> 本波只把它接进既有 Studio release/install 合同，不安装、不加载、不改运行态。
+
+#### ① 实现
+
+- 新增 `com.local.work-agent.studio-gateway` 的 fresh 安装计划：GUI 域、
+  每天 03:30，执行 `scripts/model_gateway_probe.py --mode offline --json`。
+- release 集合从 6 文件扩到 12 文件，新增探针、两个共享脚本、两个配置文件与方案文档；
+  `--review-for gateway` 输出精确 6 文件子集。
+- `--only all` 现要求 health/snapshot/gateway 三份精确 manifest；既有
+  health/snapshot 行为一字不变，且任何错误组合在安装写入前拒绝。
+- 既有 6 文件 exact release 只有在 6 个 gateway 文件全部缺失时允许补建；
+  只要存在部分 gateway 文件就拒绝，避免把混合版本误判成可升级 pin。
+
+#### ② 边界
+
+- 本波不改 `AGENTS.md` 的 mini 已装 LaunchAgent 清单；那仍记录当前现场。
+- 不在任何主机执行 installer、不调用 `launchctl`、不创建 release 或 manifest。
+- 目录名与 caller manifest 不构成治理批准；后续仍需人工审阅、独立分发并显式部署。
+
+#### ③ 护栏
+
+| 判据 | 结果 |
+|---|---|
+| `tests.test_studio_maintenance` | **62 项通过**（57 → 62；`FreshReleaseContract` 7 → 10，`ReleaseBuilder` 22 → 24） |
+| 精确 gateway manifest | 成功生成 GUI / 03:30 计划 |
+| snapshot 键混入 gateway manifest | 任何写入前拒绝 |
+| `--only all` 缺任一专用 manifest | `SystemExit`，零写入 |
+| 既有 6 文件 exact release | 6 个 gateway 文件全部缺失时补建并逐文件 SHA 校验 |
+| partial gateway 升级 | 拒绝且不写 manifest |
+
 ## 6. 只开 5 个 bet（蓝图的防复发条款）
 
 

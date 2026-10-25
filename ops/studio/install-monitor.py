@@ -9,6 +9,21 @@ import re
 from agent_support import agent_present, install_agent, read_input
 from studio_config import base_url, declared_port, loopback_url
 
+GATEWAY_RELEASE_FILES = (
+    'scripts/model_gateway_probe.py',
+    'scripts/_provenance.py',
+    'scripts/_declared_vs_measured.py',
+    'config/ports.json',
+    'config/machine-anchors.json',
+    'docs/2026-10-22-GLOBAL-ITERATION-PLAN.md',
+)
+
+MONITOR_SCRIPTS = {
+    'health': 'ops/studio/health.py',
+    'snapshot': 'ops/studio/snapshot.py',
+    'gateway': 'scripts/model_gateway_probe.py',
+}
+
 
 def release_root(home: Path, script_root: Path) -> Path:
     root = Path(script_root)
@@ -24,7 +39,7 @@ def release_root(home: Path, script_root: Path) -> Path:
 def plan_agent(suffix: str, *, home: Path, script_root: Path | None = None,
                reviewed_hashes: dict | None = None, health_url: str | None = None,
                config_path: Path | None = None) -> dict:
-    if suffix not in {'health', 'snapshot'}:
+    if suffix not in {'health', 'snapshot', 'gateway'}:
         raise ValueError('Unknown monitor')
     label = 'com.local.work-agent.studio-' + suffix
     path = home / 'Library/LaunchAgents' / (label + '.plist')
@@ -64,9 +79,12 @@ def plan_agent(suffix: str, *, home: Path, script_root: Path | None = None,
         release = release_root(home, script_root)
         if suffix == 'health' and config_path is not None and Path(config_path) != release / 'config/studio.json':
             raise ValueError('Fresh health config must be the reviewed release declaration')
-        required = [f'ops/studio/{suffix}.py']
-        if suffix == 'health':
-            required += ['ops/studio/studio_config.py', 'config/studio.json']
+        if suffix == 'gateway':
+            required = list(GATEWAY_RELEASE_FILES)
+        else:
+            required = [f'ops/studio/{suffix}.py']
+            if suffix == 'health':
+                required += ['ops/studio/studio_config.py', 'config/studio.json']
         missing = sorted(set(required) - set(reviewed_hashes))
         unexpected = sorted(set(reviewed_hashes) - set(required))
         if missing or unexpected:
@@ -83,13 +101,16 @@ def plan_agent(suffix: str, *, home: Path, script_root: Path | None = None,
             observed[source] = value
         domain = 'user' if suffix == 'health' else 'gui'
         logs = home / 'Library/Logs/WorkAgent'
-        data = {'Label': label, 'ProgramArguments': [str(python), str(script_root / (suffix + '.py'))],
+        script_relative = MONITOR_SCRIPTS[suffix]
+        data = {'Label': label, 'ProgramArguments': [str(python), str(release / script_relative)],
                 'RunAtLoad': True, 'ProcessType': 'Background',
                 'StandardOutPath': str(logs / f'{suffix}.log'),
                 'StandardErrorPath': str(logs / f'{suffix}.error.log')}
         if suffix == 'health':
             data.update(StartInterval=900, LimitLoadToSessionType='Background')
             config_path = config_path or release / 'config/studio.json'
+        elif suffix == 'gateway':
+            data['StartCalendarInterval'] = {'Hour': 3, 'Minute': 30}
         else:
             data['StartCalendarInterval'] = {'Hour': 3, 'Minute': 15}
         mode = 'fresh'
@@ -119,12 +140,14 @@ def plan_agent(suffix: str, *, home: Path, script_root: Path | None = None,
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--replace', action='store_true')
-    parser.add_argument('--only', choices=['health', 'snapshot', 'all'], default='all')
+    parser.add_argument('--only', choices=['health', 'snapshot', 'gateway', 'all'], default='all')
     parser.add_argument('--script-root', type=Path)
     parser.add_argument('--reviewed-source-manifest', type=Path,
                         help='Caller-reviewed JSON map of release-relative paths to SHA256')
     parser.add_argument('--reviewed-snapshot-source-manifest', type=Path,
                         help='Caller-reviewed snapshot manifest required by --only all')
+    parser.add_argument('--reviewed-gateway-source-manifest', type=Path,
+                        help='Caller-reviewed gateway manifest required by --only all')
     parser.add_argument('--health-url')
     parser.add_argument('--config', type=Path)
     args = parser.parse_args()
@@ -134,6 +157,7 @@ def main() -> None:
     for argument, option in (
         (args.reviewed_source_manifest, '--reviewed-source-manifest'),
         (args.reviewed_snapshot_source_manifest, '--reviewed-snapshot-source-manifest'),
+        (args.reviewed_gateway_source_manifest, '--reviewed-gateway-source-manifest'),
     ):
         if argument is None:
             continue
@@ -147,14 +171,20 @@ def main() -> None:
     if args.only == 'all':
         if args.reviewed_snapshot_source_manifest is None:
             parser.error('--only all with a fresh manifest requires --reviewed-snapshot-source-manifest')
+        if args.reviewed_gateway_source_manifest is None:
+            parser.error('--only all with a fresh manifest requires --reviewed-gateway-source-manifest')
     elif args.reviewed_snapshot_source_manifest is not None:
         parser.error('--reviewed-snapshot-source-manifest requires --only all')
-    selected = ['health', 'snapshot'] if args.only == 'all' else [args.only]
+    elif args.reviewed_gateway_source_manifest is not None:
+        parser.error('--reviewed-gateway-source-manifest requires --only all')
+    selected = ['health', 'snapshot', 'gateway'] if args.only == 'all' else [args.only]
     # Preflight only the selected jobs; no filesystem mutation before every selected plan is valid.
     plans = []
     for suffix in selected:
         if suffix == 'snapshot' and args.reviewed_source_manifest is not None:
             reviewed_hashes = manifests['--reviewed-snapshot-source-manifest']
+        elif suffix == 'gateway' and args.reviewed_source_manifest is not None:
+            reviewed_hashes = manifests['--reviewed-gateway-source-manifest']
         else:
             reviewed_hashes = manifests.get('--reviewed-source-manifest')
         plans.append(plan_agent(

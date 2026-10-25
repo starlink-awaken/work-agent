@@ -18,6 +18,23 @@ RELEASE_FILES = (
     'ops/studio/install-monitor.py',
     'ops/studio/agent_support.py',
     'config/studio.json',
+    'scripts/model_gateway_probe.py',
+    'scripts/_provenance.py',
+    'scripts/_declared_vs_measured.py',
+    'config/ports.json',
+    'config/machine-anchors.json',
+    'docs/2026-10-22-GLOBAL-ITERATION-PLAN.md',
+)
+
+LEGACY_RELEASE_FILES = RELEASE_FILES[:6]
+
+GATEWAY_RELEASE_FILES = (
+    'scripts/model_gateway_probe.py',
+    'scripts/_provenance.py',
+    'scripts/_declared_vs_measured.py',
+    'config/ports.json',
+    'config/machine-anchors.json',
+    'docs/2026-10-22-GLOBAL-ITERATION-PLAN.md',
 )
 
 REVIEW_SETS = {
@@ -29,6 +46,7 @@ REVIEW_SETS = {
     'snapshot': (
         'ops/studio/snapshot.py',
     ),
+    'gateway': GATEWAY_RELEASE_FILES,
 }
 
 
@@ -135,15 +153,24 @@ def build_release(*, source_root: Path, home: Path, staging_root: Path | None = 
     _require_no_symlink_ancestor(staging_root, home)
     _require_no_symlink_ancestor(target.parent, home)
     target_is_new = not (target.exists() or target.is_symlink())
-    target_is_exact_release = False
     if not target_is_new:
-        for relative in RELEASE_FILES:
-            path = target / relative
-            if path.is_symlink() or not path.is_file():
-                raise ValueError('Existing release is incomplete or invalid')
-            if digest_bytes(path.read_bytes()) != manifest[relative]:
-                raise ValueError('Existing release bytes differ from current source')
-        target_is_exact_release = True
+        gateway_missing = all(
+            not (target / relative).exists() and not (target / relative).is_symlink()
+            for relative in GATEWAY_RELEASE_FILES)
+        if gateway_missing:
+            for relative in LEGACY_RELEASE_FILES:
+                path = target / relative
+                if path.is_symlink() or not path.is_file():
+                    raise ValueError('Existing release is incomplete or invalid')
+                if digest_bytes((target / relative).read_bytes()) != manifest[relative]:
+                    raise ValueError('Existing release bytes differ from current source')
+        else:
+            for relative in RELEASE_FILES:
+                path = target / relative
+                if path.is_symlink() or not path.is_file():
+                    raise ValueError('Existing release is incomplete or invalid')
+                if digest_bytes(path.read_bytes()) != manifest[relative]:
+                    raise ValueError('Existing release bytes differ from current source')
     if staged_manifest.exists() or staged_manifest.is_symlink():
         raise ValueError('Staged manifest already exists; this builder never overwrites')
     reviewed_manifest = manifest if monitor is None else review_manifest(manifest, monitor)
@@ -168,6 +195,8 @@ def build_release(*, source_root: Path, home: Path, staging_root: Path | None = 
             for relative, data in blobs.items():
                 destination = target / relative
                 _require_no_symlink_ancestor(destination.parent, target.parent)
+                if destination.exists() or destination.is_symlink():
+                    continue
                 _create_directories(destination.parent)
                 fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
                 with os.fdopen(fd, 'wb') as stream:
@@ -190,10 +219,32 @@ def build_release(*, source_root: Path, home: Path, staging_root: Path | None = 
         except BaseException:
             staged_manifest.unlink(missing_ok=True)
             raise
-        for relative in RELEASE_FILES:
-            if hashlib.sha256(_read_source(source_root, relative)).hexdigest() != manifest[relative]:
-                staged_manifest.unlink(missing_ok=True)
-                raise RuntimeError('Release source changed after exact-release validation')
+        try:
+            for relative in RELEASE_FILES:
+                if hashlib.sha256(_read_source(source_root, relative)).hexdigest() != manifest[relative]:
+                    raise RuntimeError('Release source changed after exact-release validation')
+            if gateway_missing:
+                materialized = []
+                try:
+                    for relative in GATEWAY_RELEASE_FILES:
+                        destination = target / relative
+                        _require_no_symlink_ancestor(destination.parent, target.parent)
+                        _create_directories(destination.parent)
+                        fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+                        with os.fdopen(fd, 'wb') as stream:
+                            stream.write(blobs[relative])
+                            stream.flush()
+                            os.fsync(stream.fileno())
+                        materialized.append(destination)
+                        if digest_bytes(destination.read_bytes()) != manifest[relative]:
+                            raise RuntimeError('Release copy verification failed')
+                except BaseException:
+                    for destination in reversed(materialized):
+                        destination.unlink(missing_ok=True)
+                    raise
+        except BaseException:
+            staged_manifest.unlink(missing_ok=True)
+            raise
     result['outcome'] = 'STAGED_FOR_REVIEW'
     return result
 
