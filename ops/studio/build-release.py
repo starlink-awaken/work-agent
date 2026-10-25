@@ -19,6 +19,17 @@ RELEASE_FILES = (
     'config/studio.json',
 )
 
+REVIEW_SETS = {
+    'health': (
+        'ops/studio/health.py',
+        'ops/studio/studio_config.py',
+        'config/studio.json',
+    ),
+    'snapshot': (
+        'ops/studio/snapshot.py',
+    ),
+}
+
 
 def _run_git(source_root: Path, *arguments: str) -> str:
     result = subprocess.run(['git', '-C', str(source_root), *arguments],
@@ -69,8 +80,20 @@ def _create_directories(path: Path) -> None:
         os.mkdir(directory, 0o700)
 
 
+def review_manifest(manifest: dict, monitor: str) -> dict:
+    if monitor not in REVIEW_SETS:
+        raise ValueError('Unknown reviewed manifest monitor: ' + monitor)
+    required = REVIEW_SETS[monitor]
+    missing = [relative for relative in required if relative not in manifest]
+    if missing:
+        raise RuntimeError('Release manifest missing reviewed files: ' + ', '.join(missing))
+    return {relative: manifest[relative] for relative in required}
+
+
 def build_release(*, source_root: Path, home: Path, staging_root: Path | None = None,
-                  apply: bool = False) -> dict:
+                  apply: bool = False, monitor: str | None = None) -> dict:
+    if monitor is not None and monitor not in REVIEW_SETS:
+        raise ValueError('Unknown reviewed manifest monitor: ' + monitor)
     source_root = source_root.resolve(strict=True)
     if not source_root.is_dir() or source_root.is_symlink():
         raise ValueError('Source root must be a real directory')
@@ -91,7 +114,8 @@ def build_release(*, source_root: Path, home: Path, staging_root: Path | None = 
 
     target = home / '.local/share/work-agent/releases' / release_id
     staging_root = staging_root or home / '.local/share/work-agent/release-staging'
-    staged_manifest = staging_root / release_id / 'reviewed-source-manifest.json'
+    manifest_stem = 'reviewed-source-manifest.json' if monitor is None else f'reviewed-{monitor}-source-manifest.json'
+    staged_manifest = staging_root / release_id / manifest_stem
     result = {
         'release_id': release_id,
         'source_root': str(source_root),
@@ -107,8 +131,14 @@ def build_release(*, source_root: Path, home: Path, staging_root: Path | None = 
 
     _require_no_symlink_ancestor(staging_root, home)
     _require_no_symlink_ancestor(target.parent, home)
-    if target.exists() or target.is_symlink():
-        raise ValueError('Release already exists; this builder never overwrites')
+    target_is_new = not (target.exists() or target.is_symlink())
+    if not target_is_new:
+        for relative in RELEASE_FILES:
+            path = target / relative
+            if path.is_symlink() or not path.is_file():
+                raise ValueError('Existing release is incomplete or invalid')
+            if digest_bytes(path.read_bytes()) != manifest[relative]:
+                raise ValueError('Existing release bytes differ from current source')
     if staged_manifest.exists() or staged_manifest.is_symlink():
         raise ValueError('Staged manifest already exists; this builder never overwrites')
 
@@ -119,19 +149,22 @@ def build_release(*, source_root: Path, home: Path, staging_root: Path | None = 
     _create_directories(staged_manifest.parent)
     manifest_fd = os.open(staged_manifest, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(manifest_fd, 'w', encoding='utf-8') as stream:
-        json.dump(manifest, stream, indent=2, sort_keys=True)
+        json.dump(manifest if monitor is None else review_manifest(manifest, monitor),
+                  stream, indent=2, sort_keys=True)
         stream.write('\n')
 
-    _create_directories(target)
+    if target_is_new:
+        _create_directories(target)
     for relative, data in blobs.items():
         destination = target / relative
         _require_no_symlink_ancestor(destination.parent, target.parent)
-        _create_directories(destination.parent)
-        fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(fd, 'wb') as stream:
-            stream.write(data)
-            stream.flush()
-            os.fsync(stream.fileno())
+        if target_is_new:
+            _create_directories(destination.parent)
+            fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, 'wb') as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
         if digest_bytes(destination.read_bytes()) != manifest[relative]:
             raise RuntimeError('Release copy verification failed')
     result['outcome'] = 'STAGED_FOR_REVIEW'
@@ -143,10 +176,12 @@ def main() -> None:
     parser.add_argument('--source-root', type=Path, required=True)
     parser.add_argument('--home', type=Path, default=Path.home())
     parser.add_argument('--staging-root', type=Path)
+    parser.add_argument('--review-for', choices=sorted(REVIEW_SETS))
     parser.add_argument('--apply', action='store_true')
     args = parser.parse_args()
     result = build_release(source_root=args.source_root, home=args.home,
-                           staging_root=args.staging_root, apply=args.apply)
+                           staging_root=args.staging_root, apply=args.apply,
+                           monitor=args.review_for)
     print(json.dumps(result, indent=2, sort_keys=True))
 
 
