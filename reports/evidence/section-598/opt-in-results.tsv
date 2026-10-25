@@ -1,0 +1,11 @@
+probe	exit_code	verdict
+agent_cell	0	PASS
+bot_dispatch	0	PASS
+card_records	0	PASS
+compute_capability	5	LOCAL_DECLARATION_DRIFT
+goal_vision	0	PASS
+home_domain	0	PASS
+kems_pipeline	0	PASS
+memory_layer	0	PASS
+model_gateway	0	PASS
+plan_coverage	0	PASS
