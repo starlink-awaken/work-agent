@@ -1,5 +1,19 @@
 # 本轮状态
 
+## 2026-10-25（09:13 CST · §5.88 release builder 候选 + 测试夹具可移植性修复）
+
+- 新增 `ops/studio/build-release.py` 候选工具：默认 dry-run 只读 Git HEAD 下 6 份源文件并输出
+  SHA256；`--apply` 只新建暂存目录与 caller 审阅 manifest，拒绝 dirty checkout、既有 release、
+  symlink source、安装区内 source，不部署、不重载、不创建或修改 LaunchAgent。
+- 修复既有测试夹具的 PyYAML 环境耦合：`goal_vision_probe.audit_ledger` 改经 `_load_yaml()`，
+  相关测试改用 dict fixture，并新增“PyYAML 缺失 ⇒ `readable=False` 且不出现计数键”合同。
+  台账解析前显式读取真实普通文件，避免只靠 mock 隐藏读取路径。
+- 订正方案 §4.9 与 §7 的不可接计数：4 行不可接 → 3 行不可接，§4.9 补引 §5.87。
+  3 行仍需用户拍板：每日闭环红任务数 / 重算成本 / 决策通道数。
+- 验证边界：MBP 本机 `python3.13` 全量 1897 tests / 47 skipped 全绿（本机缺 PyYAML 的 47 项
+  为按设计跳过，CI 会覆盖部分）；`project_check` 与 `plan_coverage_probe --fail-on-plan-drift`
+  均通过。当前 release builder 只是源码候选，未构建机器 release，未安装或切换任何运行态。
+
 ## 2026-10-25（08:4x CST · §5.87 统一召回入口闭环）
 
 - [PR #144](https://github.com/starlink-awaken/work-agent/pull/144) 已 squash 合入 `main`，
