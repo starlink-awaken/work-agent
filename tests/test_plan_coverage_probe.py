@@ -2369,6 +2369,56 @@ class ActionsFileTests(Fixture):
         self.assertIn('出现了不止一次', out)
 
 
+class SectionNumberUniquenessTests(Fixture):
+    """§5.x 章节号必须唯一；历史重复只能显式豁免，不许静默放行。"""
+
+    def test_new_duplicate_is_drift(self):
+        self.make_probe('x_probe')
+        self.make_agents('- 条目：\n  - `python3 scripts/x_probe.py` —— 说明\n')
+        self.make_plan()
+        plan = self.repo / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md'
+        plan.write_text(plan.read_text(encoding='utf-8') +
+                        '\n### 5.2 新的一波\n\n正文\n\n'
+                        '### 5.2 又撞号了\n\n正文\n',
+                        encoding='utf-8')
+        data = self.audit()
+        self.assertEqual(data['section5_duplicates']['duplicates'], ['5.2'])
+        self.assertEqual(
+            data['section5_duplicates']['unregistered_duplicates'], ['5.2'])
+        self.assertEqual(
+            data['summary']['unregistered_duplicate_section_numbers'], 1)
+        self.assertTrue(data['summary']['drifted'])
+
+    def test_registered_historical_duplicate_is_reported_not_drift(self):
+        self.make_probe('x_probe')
+        self.make_agents('- 条目：\n  - `python3 scripts/x_probe.py` —— 说明\n')
+        self.make_plan()
+        plan = self.repo / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md'
+        plan.write_text(plan.read_text(encoding='utf-8') +
+                        '\n### 5.100 历史第一份\n\n正文\n\n'
+                        '### 5.100 历史第二份\n\n正文\n',
+                        encoding='utf-8')
+        data = self.audit()
+        self.assertEqual(data['section5_duplicates']['duplicates'], ['5.100'])
+        self.assertEqual(
+            data['section5_duplicates']['unregistered_duplicates'], [])
+        self.assertEqual(
+            data['summary']['duplicate_section_numbers'], 1)
+        self.assertFalse(data['summary']['drifted'])
+        _rc, out, _e = self.run_cli(['--fail-on-plan-drift'])
+        self.assertEqual(_rc, 0)
+        self.assertIn('历史重复 §5.100 已登记豁免', out)
+
+    def test_unique_sections_are_green(self):
+        self.make_probe('x_probe')
+        self.make_agents('- 条目：\n  - `python3 scripts/x_probe.py` —— 说明\n')
+        self.make_plan()
+        data = self.audit()
+        self.assertEqual(data['section5_duplicates']['duplicates'], [])
+        self.assertEqual(data['summary']['duplicate_section_numbers'], 0)
+        self.assertFalse(data['summary']['drifted'])
+
+
 class ConvergenceTests(Fixture):
     """§0.1 ↔ §9「三件事」收敛数对账（§5.38）。
 
