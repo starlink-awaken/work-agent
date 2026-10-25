@@ -22,6 +22,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import inspect
 import tempfile
 import unittest
 from pathlib import Path
@@ -115,7 +116,54 @@ def collected(host='mini', key=None, key_state='READ', keychain_state='READ',
 
 
 class Fixture(unittest.TestCase):
+    #: `read_route_table` 是从本夹具显式恢复的底层读表入口；
+    #: `read_model_ownership` 不被 `audit()` 直接调用，只有测试真身时才需要恢复。
+    UNMOCKED_SSH_ENTRY_POINTS = frozenset({
+        'read_route_table',
+        'read_model_ownership',
+    })
+
+    #: 底层远端读取器与拼装器不直接进 `audit()`；
+    #: 它们的真实行为由存储层专项测试覆盖，无需默认 mock。
+    UNDER_TEST_DIRECTLY = frozenset({
+        '_build_storage_script',
+        '_fsck_log_on',
+        '_model_farm_on',
+        '_storage_cmd',
+        '_volume_identity_on',
+        '_volume_roots_on',
+    })
+
+    #: 这些入口由专用 `mock_*` 方法默认注入；元测试核对它们不是真实实现。
+    EXPLICITLY_MOCKED_SSH_ENTRY_POINTS = frozenset({
+        'probe_context',
+        'probe_endpoints',
+        'probe_storage',
+        'read_backend_diagnostics',
+        'read_model_availability',
+        'read_request_metrics',
+        'read_route_table',
+        'read_version_compat',
+        'collect_host',
+    })
+
+    def _mock_ssh_entry_points(self):
+        for name in sorted(dir(PROBE)):
+            if name in self.UNMOCKED_SSH_ENTRY_POINTS:
+                continue
+            value = getattr(PROBE, name)
+            if not inspect.isfunction(value) or \
+                    'ssh_alias' not in inspect.signature(value).parameters:
+                continue
+            original = getattr(PROBE, name)
+            replaced = mock.MagicMock(name=name, return_value={
+                'state': 'UNDECIDED',
+                'detail': 'hermetic guard did not inject a reading'})
+            setattr(PROBE, name, replaced)
+            self.addCleanup(setattr, PROBE, name, original)
+
     def setUp(self):
+        self._ssh_entry_points_before_test = self.ssh_entry_points()
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.repo = Path(self._tmp.name) / 'repo'
@@ -126,6 +174,7 @@ class Fixture(unittest.TestCase):
         # 19 个变异各跑一遍 ⇒ 十几分钟，而且**测试会碰真机器**。
         self._real_read_route_table = PROBE.read_route_table
         self._real_pick_remote_python = PROBE.pick_remote_python
+        self._mock_ssh_entry_points()
         self.mock_collect(local=collected())
         self.mock_route(default={'state': 'ABSENT'})
         self.mock_endpoints([])
@@ -140,6 +189,30 @@ class Fixture(unittest.TestCase):
         PROBE.pick_remote_python = lambda alias: 'python3'
         self.addCleanup(lambda: setattr(PROBE, 'pick_remote_python',
                                         original_pick))
+
+    def ssh_entry_points(self):
+        ssh_functions = {
+            name: value for name, value in vars(PROBE).items()
+            if inspect.isfunction(value) and
+            'ssh_alias' in inspect.signature(value).parameters
+        }
+        self.assertTrue(
+            ssh_functions, '探针丢失了全部 ssh_alias 外联入口，元测试失效')
+        return ssh_functions
+
+    def assert_ssh_entry_points_are_hermetic(self):
+        self.assertTrue(
+            self._ssh_entry_points_before_test,
+            '探针丢失了全部 ssh_alias 外联入口，元测试失效')
+        for name, original in self._ssh_entry_points_before_test.items():
+            if name in self.UNMOCKED_SSH_ENTRY_POINTS or \
+                    name in self.UNDER_TEST_DIRECTLY:
+                continue
+            if name not in self.EXPLICITLY_MOCKED_SSH_ENTRY_POINTS:
+                self.fail(f'新增外联入口未隔离也未登记: {name}')
+            self.assertIsNot(
+                getattr(PROBE, name), original,
+                f'Fixture.setUp 未隔离外联入口: {name}')
 
     def write(self, rel, text):
         p = self.repo / rel
@@ -385,6 +458,10 @@ class TestReadOnly(Fixture):
         after = {p: p.read_bytes() for p in self.repo.rglob('*')
                  if p.is_file()}
         self.assertEqual(before, after)
+
+    def test_fixture_isolates_every_ssh_entry_point(self):
+        """外联入口的默认隔离必须跟着函数清单长，不许靠人记。"""
+        self.assert_ssh_entry_points_are_hermetic()
 
     def test_collect_script_never_prints_key_value(self):
         """采集脚本里 key 只经过 `fp()`，不裸出。"""
@@ -1153,6 +1230,7 @@ class TestEndpointScriptReal(Fixture):
         srv = HTTPServer(('127.0.0.1', 0), Handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.shutdown)
+        self.addCleanup(srv.server_close)
         url = 'http://127.0.0.1:%d' % srv.server_address[1]
         rec = self._run([url])[0]
         self.assertEqual(rec['state'], 'READ')
@@ -1184,6 +1262,7 @@ class TestEndpointScriptReal(Fixture):
         srv = HTTPServer(('127.0.0.1', 0), Handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.shutdown)
+        self.addCleanup(srv.server_close)
         url = 'http://127.0.0.1:%d' % srv.server_address[1]
         rec = self._run([url])[0]
         self.assertEqual(rec['state'], 'READ')
@@ -1216,6 +1295,7 @@ class TestEndpointScriptReal(Fixture):
         srv = HTTPServer(('127.0.0.1', 0), Handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.shutdown)
+        self.addCleanup(srv.server_close)
         url = 'http://127.0.0.1:%d' % srv.server_address[1]
         rec = self._run([url])[0]
         self.assertEqual(rec['state'], 'READ')
@@ -3520,7 +3600,8 @@ class TestLocalInterpreterSelection(unittest.TestCase):
 
         ⇒ `sys.executable` **只允许出现在 `pick_local_python` 内部**。
         """
-        src = open(PROBE.__file__, encoding='utf-8').read()
+        with open(PROBE.__file__, encoding='utf-8') as fh:
+            src = fh.read()
         head, sep, tail = src.partition('def pick_local_python(')
         self.assertTrue(sep, '找不到 pick_local_python')
         self.assertNotIn('sys.executable', head)

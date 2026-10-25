@@ -144,6 +144,10 @@ EVIDENCE_TAGS = ('[已验证]', '[设计]', '[待核]', '[用户陈述]')
 # §5.1–§5.28 有逐项留痕，§0.1 却可能停在三波之前（本轮实测：就是）。
 SHEET_HEADING_RE = re.compile(r'^###\s+0\.1\b', re.M)
 SECTION5_RE = re.compile(r'^###\s+(5\.\d+)\s+(.+?)\s*$', re.M)
+# ⚠⚠⚥⚠▣ **§5.103：历史豁免清零** —— ⚠ **上游 PR #169 的决定**：
+# ⚠ **「章节号唯一性」不再留后门** ⇒ ⇒ ⚠ **真实历史重号已在本波复位**
+# ⚠ ⇒ ⇒ ✅ **表还在（兼容上游 API ＋ 允许测试注入）· 但默认是空的**。
+SECTION5_DUPLICATE_EXEMPTIONS = frozenset()
 # §0.1 的角度行：`| **§4.5 集群 bot** | 一句话读数 | 判定 |`
 SHEET_ROW_RE = re.compile(r'^\|\s*\*\*§\s*4\.(\d+)[^|]*\*\*\s*\|(.*)$', re.M)
 # ⚠⚠⚠⚠⚠⚠ **§0.1「一页底片」的体量上限**（§5.81 新增）
@@ -611,6 +615,35 @@ def collect_section5_angles(text):
         refs = ANGLE_REF_RE.findall(title)
         out[number] = ('4.' + refs[0]) if refs else None
     return out
+
+
+def audit_section5_duplicates(text):
+    """⚠⚠▣⚠▣ **兼容出口（§5.103）** —— ⚠ **一份实现、两个去处**（推广规则第二百一十版）。
+
+    ⚠⚠⚥⚠ **唯一的实现是 `audit_structure()`** —— ⚠ **上游 PR #167 也写了一套
+    「章节号重号」检查（⚠ **与本波撞题**）⇒ ⇒ ⚠ **两套并存 ⇒ 判定口径必然分叉**
+    ⇒ ⇒ ✅ **这里只做「委托 + 换名」**，⚠ **一条判据都不重复实现**。
+
+    ⚠ **返回结构保持上游 API 不变**（`duplicates` / `unregistered_duplicates`）
+    ⇒ ⇒ ✅ **上游那三条合同测试不必改**。
+
+    ⚠ **豁免语义保持不变**：⚠ **豁免号只报数、不判漂移**；⚠ **未豁免的重号 ⇒ 判漂移**
+    （⚠ **`drifted` 含 `unregistered_duplicates`** ⇒ 退出码 2）。
+    """
+    st = audit_structure(text)
+    if not st.get('readable'):
+        return {'readable': False, 'duplicates': [],
+                'unregistered_duplicates': []}
+    duplicates = sorted(
+        str(item.get('number')) for item in (st.get('duplicate_sections') or []))
+    unregistered = sorted(
+        number for number in duplicates
+        if number not in SECTION5_DUPLICATE_EXEMPTIONS)
+    return {
+        'readable': True,
+        'duplicates': duplicates,
+        'unregistered_duplicates': unregistered,
+    }
 
 
 def _numbers_in(text):
@@ -2050,6 +2083,8 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
     # ── ① 引用存在性（只查 AGENTS.md：本仓运行契约登记表） ──
     agents_text = _read(os.path.join(root, agents_doc))
     plan_text = _read(os.path.join(root, plan_doc))
+    section5_duplicates = audit_section5_duplicates(plan_text or '')
+    out['section5_duplicates'] = section5_duplicates
     out['documents'] = [
         {'path': plan_doc, 'exists': plan_text is not None},
         {'path': agents_doc, 'exists': agents_text is not None},
@@ -2370,12 +2405,18 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
         'retractions_zones_unbounded': len(retr.get('zones_unbounded', [])),
         # ⚠⚠⚠⚠⚠⚠ **空关键词的登记**（§5.82）：写错了 ⇒ 静默的 ⇒ 必须报出来
         'retractions_invalid_marks': len(retr.get('invalid_marks', [])),
+        'duplicate_section_numbers': len(
+            section5_duplicates.get('duplicates', [])),
+        'unregistered_duplicate_section_numbers': len(
+            section5_duplicates.get('unregistered_duplicates', [])),
         'drifted': bool(out['missing_references'] or out['unregistered_probes']
                         or overstated or exit_mismatch
                         or out['current_claim_mismatches']
                         or probes_without_test or sheet_bad or layers_bad
                         or action_bad or metrics_bad or actions_bad
-                        or conv_bad or retr_bad),
+                        or conv_bad or retr_bad
+                        or bool(section5_duplicates.get(
+                            'unregistered_duplicates'))),
     }
     return out
 
@@ -2752,6 +2793,15 @@ def render(data):
     for raw in retr.get('invalid_marks') or []:
         lines.append(f"    ⚠ **这条撤回登记是空的**（`{raw}`）⇒ ⇒ 关键词没写 "
                      f"⇒ ⇒ **不知道该核什么** ⇒ ⇒ **撤回检查不可判**")
+    section5 = data.get('section5_duplicates') or {}
+    for number in section5.get('unregistered_duplicates') or []:
+        lines.append(f"    ✗ **§{number} 出现了不止一次** ⇒ 章节号不再唯一，"
+                     f"引用会指错段落")
+    exempted = sorted(set(section5.get('duplicates') or []) -
+                      set(section5.get('unregistered_duplicates') or []))
+    if exempted:
+        lines.append(f"    · 历史重复 §{'、§'.join(exempted)} 已登记豁免"
+                     f"（只报数，不判红）")
     lines.append(f"  判定: {'**有漂移**' if s['drifted'] else '✓ 无漂移'}")
     lines.extend(_dvm.render_declared_section(data.get('declared_vs_measured'),
         '方案声明 vs 本机读数（§5.85）'))
