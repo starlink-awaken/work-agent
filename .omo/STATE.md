@@ -1,5 +1,14 @@
 # 本轮状态
 
+## 2026-10-25（13:4x CST · §5.90 builder 生成精确审阅子集）
+
+- 补齐 §5.89 后的使用断点：release builder 现支持 `--review-for health|snapshot`，
+  分别生成 fresh installer 要求的精确 manifest——health 3 文件、snapshot 1 文件；
+  不带参数仍生成 6 文件全集，旧流程不变。
+- 同一 release 允许追加生成不同审阅子集：已有 release 必须逐字节等于当前 Git HEAD；
+  同名 manifest 仍拒绝覆盖。未知 `--review-for` 在读源和写路径前拒绝。
+- 新增 2 项 builder 合同，维护套件 41/41；未部署、未重载、未触碰运行态。
+
 ## 2026-10-25（13:09 CST · §5.89 fresh release manifest 精确集合守卫）
 
 - 复核 §5.80/#51 时发现 release builder 与 fresh installer 的合同断点：builder 产出

@@ -398,6 +398,32 @@ class ReleaseBuilder(unittest.TestCase):
             path = target / relative
             self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), expected)
 
+    def test_review_manifests_are_exact_operation_sets(self):
+        full = self.hashes()
+        health = release_builder.build_release(
+            source_root=self.source, home=self.home, apply=True, monitor='health')
+        snapshot = release_builder.build_release(
+            source_root=self.source, home=self.home, apply=True, monitor='snapshot')
+        health_path = Path(health['staged_manifest'])
+        snapshot_path = Path(snapshot['staged_manifest'])
+        self.assertEqual(health_path.name, 'reviewed-health-source-manifest.json')
+        self.assertEqual(snapshot_path.name, 'reviewed-snapshot-source-manifest.json')
+        self.assertEqual(json.loads(health_path.read_text()), {
+            'ops/studio/health.py': full['ops/studio/health.py'],
+            'ops/studio/studio_config.py': full['ops/studio/studio_config.py'],
+            'config/studio.json': full['config/studio.json'],
+        })
+        self.assertEqual(json.loads(snapshot_path.read_text()), {
+            'ops/studio/snapshot.py': full['ops/studio/snapshot.py'],
+        })
+
+    def test_unknown_review_monitor_is_refused(self):
+        before = set(self.home.rglob('*'))
+        with self.assertRaises(ValueError):
+            release_builder.build_release(
+                source_root=self.source, home=self.home, apply=True, monitor='all')
+        self.assertEqual(before, set(self.home.rglob('*')))
+
     def test_dirty_apply_refuses_but_plan_reports_dirty(self):
         (self.source / 'config/studio.json').write_text('dirty\n')
         before = set(self.home.rglob('*'))
