@@ -144,10 +144,7 @@ EVIDENCE_TAGS = ('[已验证]', '[设计]', '[待核]', '[用户陈述]')
 # §5.1–§5.28 有逐项留痕，§0.1 却可能停在三波之前（本轮实测：就是）。
 SHEET_HEADING_RE = re.compile(r'^###\s+0\.1\b', re.M)
 SECTION5_RE = re.compile(r'^###\s+(5\.\d+)\s+(.+?)\s*$', re.M)
-SECTION5_DUPLICATE_EXEMPTIONS = frozenset({
-    '5.99',
-    '5.100',
-})
+SECTION5_DUPLICATE_EXEMPTIONS = frozenset()
 # §0.1 的角度行：`| **§4.5 集群 bot** | 一句话读数 | 判定 |`
 SHEET_ROW_RE = re.compile(r'^\|\s*\*\*§\s*4\.(\d+)[^|]*\*\*\s*\|(.*)$', re.M)
 # ⚠⚠⚠⚠⚠⚠ **§0.1「一页底片」的体量上限**（§5.81 新增）

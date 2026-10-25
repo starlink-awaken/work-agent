@@ -62,6 +62,8 @@ _STDLIB |= {
     'multiprocessing', 'venv', 'curses', 'doctest', 'pdb', 'distutils',
     'idlelib', 'tkinter', 'turtle', 'wsgiref', 'xmlrpc', 'ensurepip',
     'encodings', 'site', 'site-packages', 'lib2to3',
+    # macOS/BSD 标准库；Linux CI 不安装它，但依赖扫描不许把它误报为 pip 依赖。
+    'fcntl',
 }
 
 
