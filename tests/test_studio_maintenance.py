@@ -53,7 +53,8 @@ class Native:
             if target in self.fail_print:
                 code, err = self.fail_print[target]
             elif target not in self.loaded:
-                code, err = 113, f'Could not find service "{self.label}" in domain for uid: {self.uid}\n'
+                requested = target.rsplit('/', 1)[-1]
+                code, err = 113, f'Could not find service "{requested}" in domain for uid: {self.uid}\n'
         elif argv[1] == 'bootout':
             self.loaded.discard(argv[2])
             if self.on_bootout: self.on_bootout()
@@ -348,6 +349,77 @@ class FreshReleaseContract(unittest.TestCase):
                 reviewed_hashes=self.hashes)
         self.assertEqual(before, set(self.home.rglob('*')))
         self.assertEqual([call[1] for call in native.calls], ['print', 'print'])
+
+    def _fresh_all_hashes(self):
+        health_manifest = self.home / 'reviewed-health-source-manifest.json'
+        snapshot_manifest = self.home / 'reviewed-snapshot-source-manifest.json'
+        health_manifest.write_text(json.dumps(self.hashes))
+        snapshot_manifest.write_text(json.dumps({
+            'ops/studio/snapshot.py': hashlib.sha256(
+                (self.release / 'ops/studio/snapshot.py').read_bytes()).hexdigest()}))
+        return health_manifest, snapshot_manifest
+
+    def test_fresh_all_requires_exact_manifest_for_each_selected_operation(self):
+        health_manifest, snapshot_manifest = self._fresh_all_hashes()
+        native = Native(self.label, None)
+        with self.native(native), patch.object(
+                sys, 'argv', ['install-monitor.py', '--only', 'all',
+                              '--script-root', str(self.script_root),
+                              '--reviewed-source-manifest', str(health_manifest),
+                              '--reviewed-snapshot-source-manifest', str(snapshot_manifest)]):
+            monitor.main()
+        health_plist = self.home / 'Library/LaunchAgents' / (self.label + '.plist')
+        snapshot_label = 'com.local.work-agent.studio-snapshot'
+        snapshot_plist = self.home / 'Library/LaunchAgents' / (snapshot_label + '.plist')
+        self.assertTrue(health_plist.is_file())
+        self.assertTrue(snapshot_plist.is_file())
+        self.assertEqual(
+            plistlib.loads(health_plist.read_bytes())['ProgramArguments'][1],
+            str(self.release / 'ops/studio/health.py'))
+        self.assertEqual(
+            plistlib.loads(snapshot_plist.read_bytes())['ProgramArguments'][1],
+            str(self.release / 'ops/studio/snapshot.py'))
+
+    def test_fresh_all_rejects_reused_health_manifest_before_writes(self):
+        health_manifest, _ = self._fresh_all_hashes()
+        before = set(self.home.rglob('*'))
+        native = Native(self.label, None)
+        with self.native(native), patch.object(
+                sys, 'argv', ['install-monitor.py', '--only', 'all',
+                              '--script-root', str(self.script_root),
+                              '--reviewed-source-manifest', str(health_manifest)]):
+            with self.assertRaises(SystemExit):
+                monitor.main()
+        self.assertEqual(before, set(self.home.rglob('*')))
+
+    def test_fresh_all_rejects_snapshot_keys_in_health_manifest_before_writes(self):
+        health_manifest, snapshot_manifest = self._fresh_all_hashes()
+        health_manifest.write_text(json.dumps(dict(self.hashes, **{
+            'ops/studio/snapshot.py': next(iter(json.loads(
+                snapshot_manifest.read_text()).values()))})))
+        before = set(self.home.rglob('*'))
+        native = Native(self.label, None)
+        with self.native(native), patch.object(
+                sys, 'argv', ['install-monitor.py', '--only', 'all',
+                              '--script-root', str(self.script_root),
+                              '--reviewed-source-manifest', str(health_manifest),
+                              '--reviewed-snapshot-source-manifest', str(snapshot_manifest)]):
+            with self.assertRaises(ValueError):
+                monitor.main()
+        self.assertEqual(before, set(self.home.rglob('*')))
+
+    def test_snapshot_manifest_option_requires_all_selection(self):
+        health_manifest, snapshot_manifest = self._fresh_all_hashes()
+        before = set(self.home.rglob('*'))
+        native = Native(self.label, None)
+        with self.native(native), patch.object(
+                sys, 'argv', ['install-monitor.py', '--only', 'health',
+                              '--script-root', str(self.script_root),
+                              '--reviewed-source-manifest', str(health_manifest),
+                              '--reviewed-snapshot-source-manifest', str(snapshot_manifest)]):
+            with self.assertRaises(SystemExit):
+                monitor.main()
+        self.assertEqual(before, set(self.home.rglob('*')))
 
 
 class ReleaseBuilder(unittest.TestCase):

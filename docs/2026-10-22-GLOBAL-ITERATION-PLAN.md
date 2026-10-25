@@ -11678,6 +11678,45 @@ kos 必须判成「不可判」**（⚠ **「自己重算一遍」的写法会�
   ⇒ ⇒ ⚠ **判据不许只活在没人看的那个出口里**（⚠ **§5.88 的题眼就是这个**）
   ⇒ ⇒ ✅ **三个数都进 `summary`**（`sheet_machine_column_rows` · `sheet_rows_without_declaration`
   · `sheet_decl_value_not_in_reading`）＋ **报告里逐行点名**。
+### 5.94 Studio fresh消费链收口 —— 「`--only all`不能把两个互斥审阅集合挤进一个manifest」（2026-10-25）
+
+> ⚠ **这一波的起因**：§5.89–§5.93 已把 health 与 snapshot 的审阅集合收紧成互斥精确集，
+> 但复核实物合同发现入口层还有一个断点 —— `install-monitor.py --only all` 仍只接收一个
+> `--reviewed-source-manifest`，随后把同一个 dict 同时交给两个操作。
+> ⚠ 两个集合不相等：health 需要 3 个文件，snapshot 只允许 `ops/studio/snapshot.py`。
+> ⇒ ⇒ **真实工作流无论怎么传都进死路**：带健康 manifest ⇒ snapshot 报多余键；
+> 带快照 manifest ⇒ health 报缺键。
+
+#### ① 实物合同（先钉死，再留痕）
+
+| 输入组合 | 判定 |
+|---|---|
+| `--only all` 只有健康 manifest | CLI 拒绝，要求 snapshot 专用 manifest；**零写入** |
+| `--only all` + 健康 manifest ＋ snapshot 专用 manifest | 两个 plan 都成立后才安装；health/snapshot 各自精确校验 |
+| 健康 manifest 里混入 snapshot 键 | health 精确集合判红；发生在所有安装写入前 |
+| `--only health|snapshot` 却带 snapshot manifest 选项 | CLI 拒绝；防止参数语义漂移 |
+
+#### ② 实现
+
+- `install-monitor.py` 新增 `--reviewed-snapshot-source-manifest`；
+  `--only all` 与 fresh manifest 一起使用时必须提供它。
+- manifest JSON 解析失败、顶层不是对象、参数组合非法，都在 plan/install 前由 CLI 拒绝。
+- 两个 plan 仍先全部预检；全部有效后才开始安装，维持既有“no filesystem mutation before every selected plan is valid”。
+
+#### ③ 顺带补齐的权威留痕
+
+§5.88–§5.93 的源码与测试已经落在 `main`，但本方案此前没有对应过程节；
+这里一并登记，避免后续读者只看到入口行为、看不到这七波的演进链：
+
+| 波 | 已合并结论 |
+|---|---|
+| §5.88 | 新增 release builder 候选：Git HEAD 定 identity，dry-run/apply、干净 checkout、只读 6 源、写 `600` 字节、caller manifest；不部署。 |
+| §5.89 | fresh manifest 从“包含所需键”收紧为“精确等于操作集合”；builder 全集不能伪装成 health/snapshot 已审上下文。 |
+| §5.90 | builder 支持 `--review-for health|snapshot`，生成精确审阅子集；未知 monitor 在读源/写路径前拒绝。 |
+| §5.91 | release target 与 staging root 的 symlink 检查提前到 dirty 判定/读源前；dry-run 与 apply 同一 fail-closed 路径。 |
+| §5.92 | 行动页过期条目判红；历史关闭引用不再被当成 §9 现役入口。 |
+| §5.93 | 既有 exact release 可补写缺失 requested manifest，但不覆盖 release 文件/已有 manifest；新 release manifest 或 copy 校验失败 fail-closed 回滚。 |
+| §5.94 | 本波：`--only all` 强制 health/snapshot 各自 manifest，错误组合在任何安装写入前拒绝。 |
 
 #### ④ 护栏
 
@@ -11792,6 +11831,17 @@ kos 必须判成「不可判」**（⚠ **「自己重算一遍」的写法会�
 ⇒ ⇒ ✅ **变异后必须先确认文件仍然语法有效**（`py_compile`）⇒ ⇒ **语法无效一律报 `INVALID`（不算抓住）**
 ⇒ ⇒ 📌 **推论**：⚠ **「变异被抓住了」这句话，必须能回答「是被哪条断言抓住的」** ——
 ⚠ **否则它就只是「文件坏掉了」的另一种说法**（⚠ **推广规则第二百一十六版的同族**）。
+| **合同测试** | `test_studio_maintenance` **53 → 57**（fresh all 新增 4 项）· 其中 `FreshReleaseContract` **3 → 7** |
+| **零写入判据** | 三个错误组合测试都对比前后 `rglob('*')` 集合：缺 snapshot manifest、health manifest 混入 snapshot 键、snapshot manifest 用于非 all —— 全部零文件变化 |
+| **运行态** | 本波只改源码/文档/测试；未构建机器 release，未安装/重载 LaunchAgent，未触碰任何现有部署 |
+
+#### ⑤ 推广规则
+
+⇒ **推广规则第二百五十一版**：
+**CLI参数必须表达操作 × 审阅物的真实关系；“一个输入复制给多个操作”会把互斥合同变成必然死路。**
+
+⇒ **推广规则第二百五十二版**：
+**错误参数组合必须在预检前拒绝；一旦下游报“文件集合不匹配”，已经不是使用者该承担的诊断负担。**
 
 ## 6. 只开 5 个 bet（蓝图的防复发条款）
 

@@ -726,7 +726,7 @@
 本仓已配置 `.github/workflows/project-check.yml`，在 PR 与指定分支 push 时运行离线检查；不以离线检查替代现场验收：
 
 - 先运行 `python3 scripts/project_check.py`（计划、资料、候选代码与 shell 语法检查）；新增运行能力按任务的负向、超时与恢复验收执行，记录未跑项。
-- **Studio 维护与 release builder 合同**（§5.93）：`python3.13 -B -m unittest tests.test_studio_maintenance` 当前 **53 项**；其中 builder 合同 **22 项**，钉住 exact release 可补写缺失 review manifest、不覆盖既有文件/manifest、partial release 拒写、manifest 写失败无残留、源漂移零写入、新 release manifest 失败无 target、copy 校验失败整体回滚。构建器仍不部署、不切换 release、不触碰运行态。
+- **Studio 维护与 release builder 合同**（§5.94）：`python3.13 -B -m unittest tests.test_studio_maintenance` 当前 **57 项**；其中 builder 合同 **22 项**，钉住 exact release 可补写缺失 review manifest、不覆盖既有文件/manifest、partial release 拒写、manifest 写失败无残留、源漂移零写入、新 release manifest 失败无 target、copy 校验失败整体回滚；fresh `--only all` 合同 **7 项**，钉住 health/snapshot 必须分别使用精确 manifest，错误组合在任何安装写入前拒绝。构建器仍不部署、不切换 release、不触碰运行态。
 - **本地镜像 CI 的完整命令**（CI 跑的就是这两条，交 PR 前本地跑一遍可省一轮往返）：
   `python3 scripts/project_check.py` ＋ `python3 -B -m unittest discover -s tests -p "test_*.py"`
   （`-B` 必带；`discover -s tests -t .` 在本仓会报 `Start directory is not importable`）
