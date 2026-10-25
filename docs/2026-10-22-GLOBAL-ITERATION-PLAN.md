@@ -12501,6 +12501,7 @@ NameError: name 'PROBE' is not defined
 | `project_check` ＋ `test_agents_md_contracts` ＋ `test_ci_contract` | ✅ **0** ＋ **18 项** |
 | 锚点体检 | ✅ **15 层 × 191 点全部命中**（⚠ **§5.103 新增 `s5103` 层 5 点**） |
 | **结构体检读数**（§5.103 实测） | ✅ **章节号 99 个（唯一 99）· 推广规则定义点 181 个（唯一 181）· 顺序倒退 0 · 判定 UNIQUE** |
+| **复位跟进**（§5.103 补丁） | ✅ **历史第 31 版显式豁免；未登记规则重定义接入 `drifted` ⇒ 门禁退出码 2**（合同测试 **257 → 259**） |
 | **全量基线** | ✅ **2000 项 OK (skipped=7)**（⚠ **184 s** · ⚠ **= 本波合并前的 1996 ＋ 上游 PR #167 的 4 项**（⚠ **3 项 plan_coverage ＋ 1 项 model_gateway hermeticity**）） |
 | **十五层变异** | ✅ **191 / 191 全被抓住** · ⚠ **每层 exit 0** · ⚠ **MISSED = 0 · INVALID = 0 · POINT_COUNT = 0** |
 
