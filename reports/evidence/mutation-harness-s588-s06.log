@@ -1,0 +1,7 @@
+冻结 sha (scripts/plan_coverage_probe.py) = (未指定)
+判据集合 [s588]: tests.test_plan_coverage_probe tests.test_declared_vs_measured tests.test_compute_capability_probe
+BASELINE GREEN（判据集合全绿）
+
+S06_continuation_not_counted               CAUGHT ['test_the_reading_cap_counts_the_continuation_lines']
+
+== caught 1 / 1 ==

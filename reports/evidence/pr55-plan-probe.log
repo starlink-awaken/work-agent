@@ -1,0 +1,106 @@
+方案自审（只读 · 实测）—— 方案文档自己有没有说谎
+  文档: docs/2026-10-22-GLOBAL-ITERATION-PLAN.md, AGENTS.md, tasks/USER-ACTIONS.md
+  本仓探针: 13 个
+  引用核对（AGENTS.md）: 25 处 → **0 处指向不存在的文件**
+  登记完整性: **0 个探针没在 AGENTS.md 登记**（存在但没人知道怎么用 = 幽灵能力）
+  探针自带合同测试: **0 个探针没有测试**（没有测试的探针是**静默的洞**）
+  测试项数声明: 15 条 → 当前口径对不上 0 条（其中**说多了** 0 条）
+  退出码声明: 67 条 → **0 条在源码里找不到**
+  §4 角度覆盖: 10 个角度 → **0 个角度本节没有引用任何探针**
+    ✓ §4.1 模型：把三路收敛成一路，再把双网关收敛成单网关  探针=['model_gateway_probe']
+    ✓ §4.2 Agent：把 19 个 profile 收成   探针=['agent_cell_probe']
+    ✓ §4.3 记忆：三层（不是八面），而且加工链必须先修  探针=['kems_pipeline_probe', 'memory_layer_probe']
+    ✓ §4.4 算力：把「谁有什么能力」收成一张表，把「能不能用  探针=['compute_capability_probe']
+    ✓ §4.5 集群（bot 池）：**协议已部署，派工端也在跑  探针=['bot_dispatch_probe']  [已验证]×1
+    ✓ §4.6 任务：两本账合流  探针=['card_records_probe', 'curation_candidates_probe']
+    ✓ §4.7 规划：一套日历 + 三个读数  探针=['agent_cell_probe', 'curation_candidates_probe', 'planning_probe']
+    ✓ §4.8 目标与愿景：一个北极星 + 一条闭合标志  探针=['goal_vision_probe']
+    ✓ §4.9 治理：把「增加规则」换成「减少通道」  探针=['channel_probe', 'plan_coverage_probe']
+    ✓ §4.10 家庭域（`home-agent`）：**方案的适  探针=['home_domain_probe', 'kems_pipeline_probe']  [已验证]×1
+  §0.1 一页底片: **CONSISTENT** —— 10 个角度齐备 · 每行都追得到自己的 §5.x · 每行都写了测量时刻 · 每行都写清了窗口口径 · 「不可判」都分清了尺子/数据问题 · 探针数 13 对得上 · 读数列合计 3664 字符（每行 ≤ 420）
+    · §0.1 机检列覆盖率: **10 / 10** 行挂了〔机检〕声明（⚠ **缺口不判红** —— 没有声明的行，它的数就没人核）
+    探针数声明: 8 条（扫 §0.1、§7、§10） → 对不上 0 条
+  §2/§6 假设层与 bet 层: **CONSISTENT** —— 4 项拍板 ＋ 5 个 bet 都追得到出处 · 角度个数 10 一致
+  §9 行动页: **CONSISTENT** —— 37 条方案待办全部可达 · 引用 37 个编号全是未完成真条目 · 角度 10 一致 · 标题说 4 件、实际 4 件
+  §7 度量表 / §8 负向清单: **CONSISTENT** —— §7 28 行结构齐 · 出处全可达 · 3 行声明无即时锚点 · ⚠ **重跑锚点：已接 25 / 可接 0 / 不可接 3** · · 声明路径 58/58 被认领 · §8 17 行都有出处 · 负向指标五词都有对应禁止条款
+    · §7 重跑锚点覆盖率: **已接 25** / 可接 0 / 不可接 3（共 28 行）
+    · §7 声明路径认领: **58 / 58** 被某个探针认领（认领者探针 12 个）
+    · §7 声明计数口径: **实例 167** / **去重路径 58**（同一个指标在表格里被写了两遍的：**52** 条 ⇒ **同一份声明只算一次**；⚠ **重复不是缺陷**）
+    · §7 **没有「重跑锚点」列** ⇒ ⇒ **这一页没声明哪些数字能重跑核对** ⇒ **覆盖率不可判**（不判红）
+  USER-ACTIONS 清单自身: **CONSISTENT** —— 60 个条目编号唯一 · 每条都有内容 · 交叉引用全存在 · 34 处本仓路径全在
+  §0.1 ↔ §9 三件事收敛: **CONSISTENT** —— 收敛成 3 件 · 3 处声明全对得上 · §0.1 表 3 行 · §9 第 1 项 3 条 · 编号序列一致 · bet 逐行对得上
+    · 报告（**不判红**）：§7 有 3 行声明无即时锚点（每日闭环红任务数、重算成本、决策通道数）—— 这些格子的数字**会腐**
+  撤回登记 vs 当前口径区: **CONSISTENT** —— 4 条撤回登记，已扫当前口径区（§0.1、§9、§10、§11）**没有残留**
+  判定: ✓ 无漂移
+  方案声明 vs 本机读数（§5.85）: 判定 **CONSISTENT**
+    ✅ **本机上 3 条声明与实测一致**；⚠ **另有 55 条别的机器的声明 ⇒ 本机不可判**；⚠ **同指标在两台机上声明不同 ⇒ 配置是机器相对的**；⚠ **有 6 条声明在表格里被写了两遍⇒ 已按「同一份声明只算一次」折叠**（⚠ 重复不是缺陷）
+    · `route_table.models`: **UNKNOWN_METRIC**（声明 28）⇒ ⇒ **不是本探针认领的**
+    · `route_table.placements`: **UNKNOWN_METRIC**（声明 33）⇒ ⇒ **不是本探针认领的**
+    · `route_table.backends`: **UNKNOWN_METRIC**（声明 6）⇒ ⇒ **不是本探针认领的**
+    · `storage_dependency.models_count`: **UNKNOWN_METRIC**（声明 7）⇒ ⇒ **不是本探针认领的**
+    · `agent_cell.non_smoke_cells`: **UNKNOWN_METRIC**（声明 0）⇒ ⇒ **不是本探针认领的**
+    · `memory.inventory_paths_present`: **UNKNOWN_METRIC**（声明 38）⇒ ⇒ **不是本探针认领的**
+    · `memory.fuel_documents`: **UNKNOWN_METRIC**（声明 0）⇒ ⇒ **不是本探针认领的**
+    · `memory.recall_registered_entries`: **UNKNOWN_METRIC**（声明 4）⇒ ⇒ **不是本探针认领的**
+    · `memory.recall_fueled_entries`: **UNKNOWN_METRIC**（声明 1）⇒ ⇒ **不是本探针认领的**
+    · `compute_capability.declared_assets`: **UNKNOWN_METRIC**（声明 23）⇒ ⇒ **不是本探针认领的**
+    · `compute_capability.authorised_assets`: **UNKNOWN_METRIC**（声明 12）⇒ ⇒ **不是本探针认领的**
+    · `compute_capability.unauthorised_assets`: **UNKNOWN_METRIC**（声明 11）⇒ ⇒ **不是本探针认领的**
+    · `compute_capability.one_place_assets`: **UNKNOWN_METRIC**（声明 16）⇒ ⇒ **不是本探针认领的**
+    · `compute_capability.coverage_gap_total`: **UNKNOWN_METRIC**（声明 22）⇒ ⇒ **不是本探针认领的**
+    · `card_records.adjudication_reachable`: **UNKNOWN_METRIC**（声明 0）⇒ ⇒ **不是本探针认领的**
+    · `planning.premature_done_bets`: **UNKNOWN_METRIC**（声明 355）⇒ ⇒ **不是本探针认领的**
+    · `planning.live_readings`: **UNKNOWN_METRIC**（声明 1）⇒ ⇒ **不是本探针认领的**
+    · `planning.static_readings`: **UNKNOWN_METRIC**（声明 2）⇒ ⇒ **不是本探针认领的**
+    · `closure.curation_output_count`: **UNKNOWN_METRIC**（声明 8）⇒ ⇒ **不是本探针认领的**
+    · `ledger.value_axis_total_count`: **UNKNOWN_METRIC**（声明 412）⇒ ⇒ **不是本探针认领的**
+    · `ledger.value_axis_accepted_count`: **UNKNOWN_METRIC**（声明 29）⇒ ⇒ **不是本探针认领的**
+    · `episodes.target_count`: **UNKNOWN_METRIC**（声明 30）⇒ ⇒ **不是本探针认领的**
+    · `meter_census.schema_ok_count`: **UNKNOWN_METRIC**（声明 1）⇒ ⇒ **不是本探针认领的**
+    · `channel.statically_dead_entries`: **UNKNOWN_METRIC**（声明 0）⇒ ⇒ **不是本探针认领的**
+    · `home.wired_lines`: **UNKNOWN_METRIC**（声明 0）⇒ ⇒ **不是本探针认领的**
+    · `home.wired_total`: **UNKNOWN_METRIC**（声明 3）⇒ ⇒ **不是本探针认领的**
+    · `storage_dependency.volumes_dirty_count`: **UNKNOWN_METRIC**（声明 0）⇒ ⇒ **不是本探针认领的**
+    · `deploy_drift.expected_count`: **UNKNOWN_METRIC**（声明 5）⇒ ⇒ **不是本探针认领的**
+    · `deploy_drift.present_count`: **UNKNOWN_METRIC**（声明 5）⇒ ⇒ **不是本探针认领的**
+    · `deploy_drift.missing_count`: **UNKNOWN_METRIC**（声明 0）⇒ ⇒ **不是本探针认领的**
+    · `storage_dependency.models_on_external_volume_count`: **UNKNOWN_METRIC**（声明 7）⇒ ⇒ **不是本探针认领的**
+    · `adjudication.human_verified_count`: **UNKNOWN_METRIC**（声明 0）⇒ ⇒ **不是本探针认领的**
+    · `episodes.qualifying_count`: **UNKNOWN_METRIC**（声明 0）⇒ ⇒ **不是本探针认领的**
+    · `episodes.canonical_qualifying_count`: **UNKNOWN_METRIC**（声明 0）⇒ ⇒ **不是本探针认领的**
+    · `episodes.canonical_total_count`: **UNKNOWN_METRIC**（声明 3）⇒ ⇒ **不是本探针认领的**
+    · `closure.revised_by_adjudication_count`: **UNKNOWN_METRIC**（声明 0）⇒ ⇒ **不是本探针认领的**
+    · `kems.domains_with_instances`: **UNKNOWN_METRIC**（声明 12）⇒ ⇒ **不是本探针认领的**
+    · `kems.instances_total`: **UNKNOWN_METRIC**（声明 133）⇒ ⇒ **不是本探针认领的**
+    · `kems.evidence_count`: **UNKNOWN_METRIC**（声明 88）⇒ ⇒ **不是本探针认领的**
+    · `memory.unit_restricted_files`: **UNKNOWN_METRIC**（声明 19682）⇒ ⇒ **不是本探针认领的**
+    · `bot_pool.jobs_bots_observed`: **UNKNOWN_METRIC**（声明 0）⇒ ⇒ **不是本探针认领的**
+    · `bot_pool.bots_declared`: **UNKNOWN_METRIC**（声明 4）⇒ ⇒ **不是本探针认领的**
+    · `bot_pool.dispatch_targets`: **UNKNOWN_METRIC**（声明 0）⇒ ⇒ **不是本探针认领的**
+    · `dispatch.protocol_client_hits`: **UNKNOWN_METRIC**（声明 0）⇒ ⇒ **不是本探针认领的**
+    · `dispatch.fleet_token_gap`: **UNKNOWN_METRIC**（声明 2）⇒ ⇒ **不是本探针认领的**
+    · `card_records.history_rows`: **UNKNOWN_METRIC**（声明 0）⇒ ⇒ **不是本探针认领的**
+    · `card_records.history_rows_imported`: **UNKNOWN_METRIC**（声明 0）⇒ ⇒ **不是本探针认领的**
+    · `card_records.history_rows_adjudication`: **UNKNOWN_METRIC**（声明 0）⇒ ⇒ **不是本探针认领的**
+    · `card_records.history_rows_signed`: **UNKNOWN_METRIC**（声明 0）⇒ ⇒ **不是本探针认领的**
+    · `bot_pool.idle_declared_bots`: **UNKNOWN_METRIC**（声明 4）⇒ ⇒ **不是本探针认领的**
+    · `vision.site_count`: **UNKNOWN_METRIC**（声明 6）⇒ ⇒ **不是本探针认领的**
+    · `vision.drift_count`: **UNKNOWN_METRIC**（声明 0）⇒ ⇒ **不是本探针认领的**
+    · `ledger.engineering_axis_verified_count`: **UNKNOWN_METRIC**（声明 403）⇒ ⇒ **不是本探针认领的**
+    · `ledger.operational_axis_proven_count`: **UNKNOWN_METRIC**（声明 403）⇒ ⇒ **不是本探针认领的**
+    · `meter_census.meter_count`: **UNKNOWN_METRIC**（声明 4）⇒ ⇒ **不是本探针认领的**
+    ✅ 本机核到的 **3** 条声明与实测一致
+    ⚠ 别台的声明 **55** 条 ⇒ 本机不可判（不判红）
+    ⚠ **不是本探针的**声明 **55** 条 ⇒ 归别的探针核（⚠ **「谁都不认」由 `plan_coverage_probe` 判红**）
+    ⚠ **`closure.curation_output_count`** 在两台机上声明不同 ⇒ ⇒ **两台机的配置不同**（⚠ **不是「同一份配置指向不同机器」** —— §5.82 实测**两份配置本来就不一样**）⇒ ⇒ **配置是机器相对的**（⚠ **只报，不判红**）
+    ⚠ **`closure.revised_by_adjudication_count`** 在两台机上声明不同 ⇒ ⇒ **两台机的配置不同**（⚠ **不是「同一份配置指向不同机器」** —— §5.82 实测**两份配置本来就不一样**）⇒ ⇒ **配置是机器相对的**（⚠ **只报，不判红**）
+    ⚠ **`episodes.canonical_total_count`** 在两台机上声明不同 ⇒ ⇒ **两台机的配置不同**（⚠ **不是「同一份配置指向不同机器」** —— §5.82 实测**两份配置本来就不一样**）⇒ ⇒ **配置是机器相对的**（⚠ **只报，不判红**）
+    ⚠ **`memory.fuel_documents`** 在两台机上声明不同 ⇒ ⇒ **两台机的配置不同**（⚠ **不是「同一份配置指向不同机器」** —— §5.82 实测**两份配置本来就不一样**）⇒ ⇒ **配置是机器相对的**（⚠ **只报，不判红**）
+    ⚠ **`memory.inventory_paths_present`** 在两台机上声明不同 ⇒ ⇒ **两台机的配置不同**（⚠ **不是「同一份配置指向不同机器」** —— §5.82 实测**两份配置本来就不一样**）⇒ ⇒ **配置是机器相对的**（⚠ **只报，不判红**）
+    ⚠ **`memory.recall_fueled_entries`** 在两台机上声明不同 ⇒ ⇒ **两台机的配置不同**（⚠ **不是「同一份配置指向不同机器」** —— §5.82 实测**两份配置本来就不一样**）⇒ ⇒ **配置是机器相对的**（⚠ **只报，不判红**）
+    ⚠ **`memory.unit_restricted_files`** 在两台机上声明不同 ⇒ ⇒ **两台机的配置不同**（⚠ **不是「同一份配置指向不同机器」** —— §5.82 实测**两份配置本来就不一样**）⇒ ⇒ **配置是机器相对的**（⚠ **只报，不判红**）
+    ⚠ **`route_table.models`** 在两台机上声明不同 ⇒ ⇒ **两台机的配置不同**（⚠ **不是「同一份配置指向不同机器」** —— §5.82 实测**两份配置本来就不一样**）⇒ ⇒ **配置是机器相对的**（⚠ **只报，不判红**）
+    ⚠ **`route_table.placements`** 在两台机上声明不同 ⇒ ⇒ **两台机的配置不同**（⚠ **不是「同一份配置指向不同机器」** —— §5.82 实测**两份配置本来就不一样**）⇒ ⇒ **配置是机器相对的**（⚠ **只报，不判红**）
+    ⚠ **`storage_dependency.models_count`** 在两台机上声明不同 ⇒ ⇒ **两台机的配置不同**（⚠ **不是「同一份配置指向不同机器」** —— §5.82 实测**两份配置本来就不一样**）⇒ ⇒ **配置是机器相对的**（⚠ **只报，不判红**）
+    ⚠ **`storage_dependency.models_on_external_volume_count`** 在两台机上声明不同 ⇒ ⇒ **两台机的配置不同**（⚠ **不是「同一份配置指向不同机器」** —— §5.82 实测**两份配置本来就不一样**）⇒ ⇒ **配置是机器相对的**（⚠ **只报，不判红**）
+    · ⚠ **同一个指标在表格里被写了两遍**（**6** 条）⇒ ⇒ **已按「同一份声明只算一次」折叠**（⚠ **重复不是缺陷**）

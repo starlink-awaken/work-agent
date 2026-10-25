@@ -149,6 +149,7 @@
 | `~/.config/omlxc/omlxcd.sock` | MBP | 否 | omlxcd 的 **Unix socket API**（§5.43 第 6 层读数源：只 `GET` `/api/v1/models`）—— ⚠ **绝不调** `/models/{id}/load`、**绝不调** `routes/plan`（后者可能触发按需加载 ⇒ **有副作用**）⇒ 有合同测试钉住；**只在 MBP 上** |
 | `~/.local/share/uv/tools/omlxc/lib/python3.13/site-packages/omlxc/adapters/omlx_app.py` | 双机 | 是 | **版本兼容上界就在这个文件里**（§5.44）：`DEFAULT_MINIMUM_VERSION` / `DEFAULT_MAXIMUM_VERSION` —— ⚠ **改了必须重启 `com.omlxc.daemon` 才生效**；⚠⚠⚠ **2026-10-24 07:22 起 mini 上也有了**（另一条并发会话在 mini 上重装了 uv 工具）⇒ **原「只在 MBP 上」的声明已过期**；⚠ **实测两台上界都已是 `(0, 8, 0)`**（MBP 是手改的，mini 是重装带来的）⇒ **「手改已装包」的补丁不再只在一台** |
 | `~/Workspace/projects/omlxc/src/omlxc/adapters/omlx_app.py` | 双机 | 是 | **同一个文件的源码仓副本**（两台各一份）—— ⚠⚠⚠ **2026-10-24 实测：两台上界都已是 `(0, 8, 0)`** ⇒ **「§5.44 只改了 MBP 那份、mini 那份仍是 `(0, 7, 0)`」这句话已过期**（mini 那份随那次第重装一并更新） |
+| `scripts/mutation_harness.py` | 双机 | 是 | **十三层变异验证 harness**（§5.96，收编自 `/tmp/mut_wave2.py`）：手动运行，**不接 CI**（部署层会做活体 SSH 读数）；用法 `python3 scripts/mutation_harness.py <repo> <target> [base_sha]`，支持 `--only` / `--guards` / `MUT_WORKERS` |
 | `scripts/_provenance.py` | 双机 | 是 | **读数出处的唯一真源**（§5.62）：`measured_from`（**只许是时间戳**）＋ `machine_id`（**必须含机器区分位 `uname().node`**）＋ `machine_node` ＋ OS 三字段；**13 个探针的 JSON 顶层都带这一块**（`_provenance` 的 import 必须是**真模块级 import** —— 探针内嵌着发到远端执行的采集脚本，注进字符串会让远端 `ImportError`） |
 | `~/Project/fleet-ops/` | mini | 是 | 多机运维单一事实源仓（2026-10-23 装）：`inventory/hosts.toml` 唯一清单 ＋ Ansible/SwiftBar/看板全部生成；**独立于本仓**，本仓只登记不维护 |
 | `~/.local/state/fleet-ops/state.json` | mini | 是 | fleet-ops 5 分钟周期采集产物（`com.fleetops.cycle`）：22 台主机 up/down/水位/告警；**只读引用**，写者唯一属 fleet-ops |
@@ -199,6 +200,7 @@
   - **每个探针的 JSON 顶层都带 `provenance`** —— `measured_from`（**ISO 8601 UTC 时间戳**）＋ `machine_id`（node ＋ OS 三字段）＋ `machine_node` ＋ `os_system`/`os_release`/`os_machine` ＋ `python_version_raw`（⚠ 刻意的 `_raw`：只许审计，不许当身份）
   - ⚠⚠⚠ **`measured_from` 这个键名在本仓一度装着主机名**（4 处：channel / planning 用 `os.uname().nodename`、memory_layer 用 `gethostname()`、model_gateway 用 `route_host`）⇒ 而**文档机检**把同一个键名当**日期**用 ⇒ **同名不同义**、**且不报错** ⇒ 现在**一律是时间戳**，「哪台机器」归 `machine_id` / `measured_on_host`
   - **登记**（可机检）：`tests/test_probe_provenance_contract.py` **15 项** ＋ `test_portability_contract` **12 项**（⚠ **+1：「把声明层的测试换一台机器身份再跑一遍」** —— ⚠ **CI 抓到过一条机器相对的测试，mini 上全绿、CI 上红**）· **变异 V97–V104 = 8/8 全被抓住**
+- **变异 harness**（§5.96，`scripts/mutation_harness.py`）：十三层、约 175 个变异点的**手动尺子**。基线判据集合必须先全绿；锚点必须精确命中（多锚点全替换）；变异后先确认语法有效；`CAUGHT` / `POINT_COUNT` / `INVALID` / `MISSED` 分开报。**不接 CI**；目标源码演进时必须同步更新对应层锚点。
 - Agent Cell / W1 验收线读数只读探针（**不写文件、不调用 verifier**）：
   - `python3 scripts/agent_cell_probe.py --mode all` —— 那几条读数到底是「**真的是 0**」还是「**读不到**」，＋ 读数产物新鲜度（`generated_at`），＋ 写方/读方路径与 verifier 的接线状态
   - `python3 scripts/agent_cell_probe.py --mode liveness` —— **「真在跑的 agent cell」到底是几个**：判据只看**写方**（由 `projects/omo/src/omo/resident/cell_state.py` 的 `ROOT=parents[N]` 推导，即 `projects/omo/.omo/state/agent-cell`）的 `cell_states.json` 并**剔掉冒烟**；**读方那个 cell 是 `agent-cell-smoke-*` 冒烟产物 —— 看着有东西、实际是 0**；**写方文件不存在 ⇒ 不可判，空对象 ⇒ 真 0**（两者严格分开）；另对账写方旁证（`memory-network/published.jsonl`）与主账是否一致

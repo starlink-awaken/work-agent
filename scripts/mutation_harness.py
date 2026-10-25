@@ -1,0 +1,1055 @@
+#!/usr/bin/env python3
+"""§5.88 十三层变异验证 harness（收编自 /tmp/mut_wave2.py）。
+
+用法： python3 scripts/mutation_harness.py <repo> <target> [base_sha]
+      [--only point-prefix,...] [--guards guard-key]
+
+⚠⚠⚠ **纪律**（§5.79 踩出来的）：
+  ① **基线必须先全绿**，否则整轮拒绝出结果
+  ② **变异点字符串必须与源码逐字匹配且恰好 1 次**
+  ③ **判据 = 守��被测文件的那些测试模块必须抓住**（⇒ 全被抓住才算数）
+  ④ **等价变异 = 无效变异**（⇒ 「改完行为一样」不算）
+"""
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+
+WORKERS = int(os.environ.get('MUT_WORKERS', '4'))
+ACTIVE_GUARDS = None
+SRC = None
+TARGET = None
+BASE_SHA = None
+
+# ── 判据模块集合：引用被测文件的**全部**测试模块 ──────────────────
+# ⚠⚠⚠ **deploy 的判据全部在 `TestDeployDriftLayer` 里**（实测：含 deploy 关键词的行
+#   **25 行全在这个类**）⇒ ⇒ **那 197 秒的机器探活测试与本层无关**
+#   ⇒ ⇒ **判据集合用它 ⇒ 快且 hermetic**（另加其余 4 个快模块）
+# ⚠⚠⚠ **代表点会再用【整模块】复核一次**（证明整套测试也抓得住）
+GUARDS = {
+    'deploy': ['tests.test_model_gateway_probe.TestDeployDriftLayer',
+               'tests.test_plan_coverage_probe',
+               'tests.test_compute_capability_probe',
+               'tests.test_probe_provenance_contract',
+               'tests.test_portability_contract'],
+    'deploy_full': ['tests.test_model_gateway_probe',
+                    'tests.test_plan_coverage_probe',
+                    'tests.test_compute_capability_probe',
+                    'tests.test_probe_provenance_contract',
+                    'tests.test_portability_contract'],
+    'ALL': ['ALL'],
+    'retract': ['tests.test_plan_coverage_probe',
+                'tests.test_agents_md_contracts',
+                'tests.test_probe_provenance_contract'],
+    'sheet': ['tests.test_plan_coverage_probe',
+              'tests.test_agents_md_contracts',
+              'tests.test_probe_provenance_contract'],
+    # ⚠⚠⚠⚠⚠ **§5.82 第 14 面** —— 判据取「第 14 面那两个类」＋ 方案侧两个
+    'declared': ['tests.test_model_gateway_probe.TestDeclaredVsMeasuredLayer',
+                 'tests.test_model_gateway_probe.TestDeclaredVsMeasuredRender',
+                 # ⚠⚠⚠⚠⚥ **§5.84 收尾实测**：这条是【漏了判据模块】的现场 ——
+                 #   ⚠ `tests/test_declared_vs_measured.py` 里那条
+                 #   ⚠ `test_the_model_probe_reads_all_three_sections` **引用了被测文件**
+                 #   ⚠ ⇒ ⇒ **它属于判据集合**（判据 = 引用被测文件的全部测试模块）
+                 #   ⚠ ⇒ ⇒ **原先没列进来 ⇒ ⇒ 补的那条测试在变异轮里【根本没跑】**
+                 #   ⚠ ⇒ ⇒ **⇒ 「补了测试」不等于「变异被抓住」**
+                 'tests.test_declared_vs_measured',
+                 'tests.test_plan_coverage_probe',
+                 'tests.test_agents_md_contracts'],
+    'anchor': ['tests.test_plan_coverage_probe',
+               'tests.test_agents_md_contracts'],
+    # ⚠⚠⚥ **§5.84：共享实现层**（一份字节 ⇒ 探针与测试共用）
+    'shared': ['tests.test_declared_vs_measured',
+               'tests.test_plan_coverage_probe',
+               'tests.test_model_gateway_probe.TestDeclaredVsMeasuredLayer'],
+    # ⚠⚠⚥ **§5.84：§7 ⑪ 认领判据层**
+    'claim': ['tests.test_plan_coverage_probe',
+              'tests.test_declared_vs_measured',
+              'tests.test_agents_md_contracts'],
+    # ⚠⚠⚥⚠▣⚠▣ **§5.85 的三层**
+    #   ⚠ **接线层**：8 个探针的 `declared_section` ⇒ ⇒ **判据必须包含
+    #   「10 个探针都调共享实现」那条**（它才是接线的守卫）
+    'wiring': ['tests.test_declared_vs_measured',
+               'tests.test_plan_coverage_probe',
+               'tests.test_agents_md_contracts'],
+    'conflict': ['tests.test_declared_vs_measured',
+                 'tests.test_plan_coverage_probe',
+                 'tests.test_agents_md_contracts'],
+    'render': ['tests.test_declared_vs_measured',
+               'tests.test_model_gateway_probe.TestDeclaredVsMeasuredRender',
+               'tests.test_goal_vision_probe'],
+    # ⚠⚠⚥⚠▣⚠▣ **§5.86 的层**：两行新契约 ＋ 含糊理由判据
+    's586': ['tests.test_channel_probe',
+             'tests.test_bot_dispatch_probe',
+             'tests.test_declared_vs_measured',
+             'tests.test_plan_coverage_probe'],
+    # ⚠⚠⚥⚠▣⚠▣ **§5.87 的层**：统一召回入口的「有燃料」判据
+    's587': ['tests.test_memory_layer_probe',
+             'tests.test_declared_vs_measured'],
+    # ⚠⚠⚥⚠▣⚠▣ **§5.88 的层**：§0.1 底片的「机检」列 ＋ 算力层探针接第 14 面
+    's588': ['tests.test_plan_coverage_probe',
+             'tests.test_declared_vs_measured',
+             'tests.test_compute_capability_probe'],
+}
+
+PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
+             'retract': 'scripts/plan_coverage_probe.py',
+             'sheet': 'scripts/plan_coverage_probe.py',
+             'declared': 'scripts/model_gateway_probe.py',
+             'anchor': 'scripts/plan_coverage_probe.py',
+             'shared': 'scripts/_declared_vs_measured.py',
+             'claim': 'scripts/plan_coverage_probe.py',
+             # ⚠⚠⚥⚠▣⚠▣ **§5.85 的三层**（⚠ **接线层跨 8 个文件**）
+             'wiring': 'scripts/plan_coverage_probe.py',
+             'conflict': 'scripts/plan_coverage_probe.py',
+             'render': 'scripts/_declared_vs_measured.py',
+             's586': 'scripts/channel_probe.py',
+             's587': 'scripts/memory_layer_probe.py',
+             's588': 'scripts/plan_coverage_probe.py'}
+
+DEPLOY_MUTS = {
+    # ── 汇总层（宿主侧纯函数）────────────────────────────────────────
+    'D01_missing_to_present': (
+        "        if rec.get('state') == 'MISSING':\n            missing.append(name)\n            continue",
+        "        if rec.get('state') == 'MISSING':\n            present.append(name)\n            continue"),
+    'D02_missing_to_unreadable': (
+        "        if rec.get('state') == 'MISSING':\n            missing.append(name)\n            continue",
+        "        if rec.get('state') == 'MISSING':\n            unreadable.append(name)\n            continue"),
+    'D03_needle_absent_ok': (
+        "        if needle and not rec.get('found'):",
+        "        if False:"),
+    'D04_unreported_is_missing': (
+        "        rec = raw.get(name)\n        if not isinstance(rec, dict):",
+        "        rec = raw.get(name)\n        if not isinstance(rec, dict):\n            missing.append(name)\n            continue"),
+    'D05_illegal_is_present': (
+        "        if not rel or (not needle and rel.split('/')[-1] == rel):",
+        "        if False:"),
+    'D06_len_check_removed': (
+        "        if not isinstance(item, (tuple, list)) or len(item) < 3:",
+        "        if False:"),
+    'D21_features_not_dict_crashes': (
+        "    if not isinstance(raw, dict):\n        raw = {}",
+        "    if False:\n        raw = {}"),
+    'D22_non_read_state_counts_as_read': (
+        "        if rec.get('state') != 'READ':\n            unreadable.append(name)\n            continue",
+        "        if False:\n            unreadable.append(name)\n            continue"),
+    'D23_expected_list_dropped': (
+        "    out['expected'] = sorted(\n        (i[0] for i in features\n         if isinstance(i, (tuple, list)) and len(i) >= 1),\n        key=str)",
+        "    out['expected'] = []"),
+    'D24_unreadable_all_is_ok': (
+        "    if unreadable and not (present or missing):",
+        "    if False:"),
+    'D25_missing_is_ok': (
+        "        return out\n    if missing:\n        out['verdict'] = 'DEGRADED'",
+        "        return out\n    if False:\n        out['verdict'] = 'DEGRADED'"),
+    'D26_ok_is_degraded': (
+        "    out['verdict'] = 'OK'\n    out['detail'] = ('✅ **已装运行时的 %s 条特征全部在位**",
+        "    out['verdict'] = 'DEGRADED'\n    out['detail'] = ('✅ **已装运行时的 %s 条特征全部在位**"),
+    # ── 远端脚本层（唯一实现 DEPLOY_PROBE_BLOCK）────────────────────
+    'D07_expanduser_removed': (
+        '    DEPLOY_ROOT = os.path.expanduser(DEPLOY_ROOT or "")',
+        '    DEPLOY_ROOT = DEPLOY_ROOT'),
+    'D08_unpack_four': (
+        '        _name, _rel, _needle = _feat[0], _feat[1], _feat[2]',
+        '        _name, _rel, _needle = _feat[0], _feat[1], _feat[2], _feat[3]'),
+    'D09_placeholder_guard_dropped': (
+        "    '__DEPLOY_ROOT__', '__DEPLOY_FEATURES__', '__DEPLOY_BLOCK__',\n)",
+        "    '__DEPLOY_ROOT__', '__DEPLOY_FEATURES__',\n)"),
+    'D10_features_placeholder_dropped': (
+        "    script = script.replace('__DEPLOY_FEATURES__',\n                            json.dumps([list(f) for f in deploy_features]))",
+        "    script = script.replace('__DEPLOY_FEATURES__', '[]')"),
+    'D11_features_loop_removed': (
+        '    for _feat in DEPLOY_FEATURES:',
+        '    for _feat in []:'),
+    'D12_root_placeholder_dropped': (
+        "    script = script.replace('__DEPLOY_ROOT__', json.dumps(deploy_root))",
+        "    script = script.replace('__DEPLOY_ROOT__', '\"\"')"),
+    'D13_no_install_branch_removed': (
+        '    if not _root or not os.path.isdir(_root):',
+        '    if False:'),
+    'D16_glob_probe_disabled': (
+        '        _lib = os.path.dirname(_root)',
+        '        _lib = None'),
+    'D17_version_pick_lexicographic': (
+        '            _cands.sort(key=_py_ver_key)',
+        '            _cands.sort()'),
+    'D20_candidate_without_package_accepted': (
+        '                if os.path.isdir(_try):',
+        '                if True:'),
+    # ── 接线层（宿主 → 填充器 → 远端脚本）──────────────────────────
+    'D18_block_splice_dropped': (
+        "    script = script.replace('__DEPLOY_BLOCK__', DEPLOY_PROBE_BLOCK)",
+        "    script = script.replace('__DEPLOY_BLOCK__', '')"),
+    'D19_callsite_replaced': (
+        'out["deploy_features"] = _probe_deploy_features(DEPLOY_ROOT, DEPLOY_FEATURES)',
+        'out["deploy_features"] = {"state": "UNDECIDED", "features": {}}'),
+    # ── 宿主侧 NO_INSTALL 的两种「不在」─────────────────────────────
+    'D14_no_install_counts_as_missing': (
+        "                if _st == 'NO_INSTALL'\n                else (data or {}).get('detail', '读不到')",
+        "                if False\n                else (data or {}).get('detail', '读不到')"),
+    'D15_no_install_is_ok': (
+        "        return {'state': _st,",
+        "        return {'state': 'READ', 'verdict': 'OK', 'present': [], 'missing': [], 'unreadable': [], 'expected': [], 'detail': 'x'} if True else {'state': _st,"),
+}
+
+RETRACT_MUTS = {
+    'R01_marker_regex': (
+        "r'^[ \\t]*<!--[ \\t]*retracted:[ \\t]*(?P<kw>.+?)[ \\t]*-->[ \\t]*$', re.M)",
+        "r'^[ \\t]*<!--[ \\t]*RETRACTED:[ \\t]*(?P<kw>.+?)[ \\t]*-->[ \\t]*$', re.M)"),
+    'R02_zone_never_collected': (
+        "            current.append(body)",
+        "            pass"),
+    'R03_never_scan': (
+        'if kw and kw in blob:',
+        'if False:'),
+    'R04_always_drifted': (
+        "    if hits:\n        out['still_present'] = hits",
+        "    if True:\n        out['still_present'] = hits"),
+    'R05_verdict_always_consistent': (
+        "        out['verdict'] = 'DRIFTED'\n        out['detail'] = (",
+        "        out['verdict'] = 'CONSISTENT'\n        out['detail'] = ("),
+    'R06_never_drifted': (
+        "out['still_present'] = hits",
+        "out['still_present'] = []"),
+    'R07_drop_registered': (
+        "out['retracted'] = sorted(set(marks))",
+        "out['retracted'] = []"),
+    'R08_no_marks_returns_empty': (
+        "        else:\n            out['detail'] = '没有登记过撤回'",
+        "        else:\n            out['verdict'] = 'DRIFTED'\n"
+        "            out['detail'] = '没有登记过撤回'"),
+    'R09_scan_only_section9': (
+        "for label, sp, ep, eof_ok in RETRACTION_ZONES:",
+        "for label, sp, ep, eof_ok in RETRACTION_ZONES[1:2]:"),
+    'R10_section10_end_anchor_wrong': (
+        "    ('§10', r'^##\\s+10\\.', r'^##\\s+11\\.', False),",
+        "    ('§10', r'^##\\s+10\\.', r'^##\\s+12\\.', False),"),
+    'R11_summary_never_counts': (
+        "'retractions_still_present': len(retr.get('still_present', [])),",
+        "'retractions_still_present': 0,"),
+    'R12_drifted_ignores_retr': (
+        'or conv_bad or retr_bad),',
+        'or conv_bad),'),
+    'R13_render_hides_line': (
+        'lines.append(f"  撤回登记 vs 当前口径区: **{retr.get(\'verdict\')}** —— "',
+        'lines.append(f"  撤回登记 vs 当前口径区: **OK** —— "'),
+    'R14_no_section_found_consistent': (
+        "    if not current:\n        out['verdict'] = 'UNDECIDED'",
+        "    if not current:\n        out['verdict'] = 'CONSISTENT'"),
+    # ── §5.82 新增：扫区边界（「不存在」vs「切不干净」vs「扫过了」）──
+    'R15_section_0_1_never_scanned': (
+        "    ('§0.1', r'^###\\s+0\\.1\\b', r'^##\\s', False),",
+        "    ('§0.1', r'^###\\s+9\\.999\\b', r'^##\\s', False),"),
+    'R16_unbounded_treated_as_ok': (
+        "        return None, 'unbounded'",
+        "        return text[m.start():], 'ok'"),
+    'R17_absent_treated_as_unbounded': (
+        "        return None, 'absent'",
+        "        return None, 'unbounded'"),
+    'R18_unbounded_not_undecidable': (
+        "    elif out['zones_unbounded']:",
+        "    elif False:"),
+    'R19_absent_also_reported_as_scanned': (
+        "        if status == 'absent':\n            out['zones_absent'].append(label)",
+        "        if status == 'absent':\n            out['zones_absent'].append(label)\n"
+        "            out['zones_scanned'].append(label)"),
+    'R20_end_searched_from_the_start': (
+        "    m2 = re.search(end_pat, text[head_end:], re.M)",
+        "    m2 = re.search(end_pat, text[m.start():], re.M)"),
+    'R21_summary_hides_unbounded': (
+        "'retractions_zones_unbounded': len(retr.get('zones_unbounded', [])),",
+        "'retractions_zones_unbounded': 0,"),
+    'R22_render_hides_unbounded': (
+        "    for label in retr.get('zones_unbounded') or []:",
+        "    for label in []:"),
+    'R23_render_hides_absent': (
+        "    for label in retr.get('zones_absent') or []:",
+        "    for label in []:"),
+    # ── §5.82 补测：登记语法本身（行内 ≠ 登记 · 空关键词 ⇒ 不可判）──
+    'R24_standalone_requirement_dropped': (
+        "r'^[ \\t]*<!--[ \\t]*retracted:[ \\t]*(?P<kw>.+?)[ \\t]*-->[ \\t]*$', re.M)",
+        "r'<!--[ \\t]*retracted:[ \\t]*(?P<kw>.+?)[ \\t]*-->', re.M)"),
+    'R25_empty_keyword_accepted': (
+        "        if kw:\n            marks.append(kw)",
+        "        if True:\n            marks.append(kw)"),
+    'R26_invalid_mark_not_recorded': (
+        "            out['invalid_marks'].append(m.group(0).strip())",
+        "            pass"),
+    'R27_summary_hides_invalid_marks': (
+        "'retractions_invalid_marks': len(retr.get('invalid_marks', [])),",
+        "'retractions_invalid_marks': 0,"),
+    'R28_render_hides_invalid_marks': (
+        "    for raw in retr.get('invalid_marks') or []:",
+        "    for raw in []:"),
+}
+
+# ⚠⚠⚠⚠⚠ **§5.82 第 14 面（本机读数 vs 方案声明）** —— 变异点
+DECLARED_MUTS = {
+    # ⚠⚠⚥⚠⚥⚠⚥ **§5.84：这一层现在只管【模型侧特有的那部分】** ——
+    #   ⚠⚠⚠ **原来 17 个变异点随着实现搬家而失效**（`POINT_COUNT=0`）
+    #   ⇒ ⇒ ⚠ **它们不是「漏网」，是「搬家了」**（规则 227 的第二类）
+    #   ⇒ ⇒ ✅ **它们的语义已由【共享层 Y01–Y17】覆盖**（一份字节 ⇒ 只能有一处）
+    #   ⇒ ⇒ ✅ **而模型侧【自己的】接线仍要有判据**（它现在只剩一个薄封装）
+    'X09_peer_route_still_compared': (
+        "if not route_is_local:",
+        "if False:"),
+    # ⚠⚠⚥⚠▣⚠▣ **§5.85：X15 / X16 的语义已【搬家】到共享渲染** ——
+    #   ⚠ **原先它们打在 `model_gateway_probe.py` 的旧渲染块上**
+    #   ⇒ ⇒ ⚠ **而那个块在 §5.85 被共享渲染替换了** ⇒ ⇒ ⚠ **点失效了**
+    #   ⇒ ⇒ ✅ **重新指向共享模块**（⚠ **编号保留不重排** ⇒ ⇒ **历史可追**）
+    'X15_render_hides_drift': (
+        "        if state == 'MISMATCH':",
+        "        if state == 'NEVER_MISMATCH':",
+        'scripts/_declared_vs_measured.py'),
+    'X16_render_hides_machine_relative': (
+        "    for c in dm.get('machine_relative') or []:",
+        "    for c in []:",
+        'scripts/_declared_vs_measured.py'),
+    'X17_whitelist_entry_dropped': (
+        "    'route_table.backends': ('route_table', 'backends'),",
+        "    'route_table.backends': ('route_table', 'backend'),"),
+    'X22_storage_models_count_pinned_to_zero': (
+        "out['models_count'] = len(models)",
+        "out['models_count'] = 0"),
+    'X23_deploy_expected_count_pinned_to_zero': (
+        "out['expected_count'] = len(out['expected'])",
+        "out['expected_count'] = 0"),
+    # ── §5.84 新增：薄封装那几层接线（规则 203：判据打在调用方 → 被调方）──
+    'X24_whitelist_not_passed_to_the_shared_impl': (
+        "whitelist=DECLARED_METRICS,",
+        "whitelist={},"),
+    'X25_not_local_reason_not_passed': (
+        "not_local_reason=not_local)",
+        "not_local_reason=None)"),
+    'X26_sections_dropped': (
+        "        sources.update(sections)",
+        "        pass"),
+    'X27_route_table_source_dropped': (
+        "    sources = {'route_table': route}",
+        "    sources = {}"),
+}
+
+# ⚠⚠⚥⚠⚥⚠⚥ **§5.84：共享实现层** —— 变异点
+SHEET_MUTS = {
+    # ⚠⚠⚥ **§5.81：底片体量层**
+    'S01_sheet_cap_raised': (
+        "SHEET_ROW_MAX_CHARS = 420",
+        "SHEET_ROW_MAX_CHARS = 4200"),
+    # ⚠⚠⚥ **点必须与源码逐字匹配**（§5.84 实测踩到）——
+    #   ⚠ 旧点写的是 `if r['reading_chars'] > SHEET_ROW_MAX_CHARS:`（带冒号）
+    #   ⇒ ⇒ ⚠ **当前源码是列表推导式**（`for r in rows if ...]`）⇒ ⇒ **点失效**
+    #   ⇒ ⇒ ⚠ **而点失效是【静默的】**（`POINT_COUNT=0` 既不算 MISSED 也不算 CAUGHT）
+    'S02_never_too_long': (
+        "        for r in rows if r['reading_chars'] > SHEET_ROW_MAX_CHARS]",
+        "        for r in rows if False]"),
+    'S03_measures_verdict_column': (
+        "        reading = line.split('|')[0]",
+        "        reading = line.split('|')[-1]"),
+    'S04_rows_too_long_always_empty': (
+        "    out['rows_too_long'] = [\n"
+        "        {'angle': r['angle'], 'chars': r['reading_chars']}\n"
+        "        for r in rows if r['reading_chars'] > SHEET_ROW_MAX_CHARS]",
+        "    out['rows_too_long'] = []"),
+    # ⚠⚠⚥ **§5.88：锚点漂移** —— §5.88 给 DRIFTED 条件加了一行
+    #   ⇒ ⇒ 上一行从 `or out['rows_too_long']:` 变成 `or out['rows_too_long'] \`
+    #   ⇒ ⇒ **旧锚点点选 0 处**（⇒ POINT_COUNT=0 ⇒ 变异没生效 ⇒ 该层 6/7）
+    #   ⇒ ⇒ ✅ **锚点必须跟着源码走**（只改指针，不改判据）
+    'S05_verdict_ignores_too_long': (
+        "            or out['rows_too_long'] \\",
+        "            or False \\"),
+    'S06_detail_hides_reason': (
+        "            parts.append('%d 行太长（读数列 > %d 字符 ⇒ 「一页」名不副实）'\n"
+        "                         % (len(out['rows_too_long']), SHEET_ROW_MAX_CHARS))",
+        "            pass"),
+    'S07_summary_count_renamed': (
+        "        'sheet_rows_too_long': len(sheet.get('rows_too_long', [])),",
+        "        'sheet_rows_too_long_x': len(sheet.get('rows_too_long', [])),"),
+}
+
+ANCHOR_MUTS = {
+    # ⚠⚠⚥ **§5.83：§7 重跑锚点判据** —— 变异点
+    'A01_label_regex_never_matches': (
+        "r'^(?P<label>已接|可接|不可接)(?:\\s*·\\s*(?P<note>.*))?$'",
+        "r'^(?P<label>已接|可接|不可接)ZZZ(?:\\s*·\\s*(?P<note>.*))?$'"),
+    'A02_label_regex_matches_anything': (
+        "r'^(?P<label>已接|可接|不可接)(?:\\s*·\\s*(?P<note>.*))?$'",
+        "r'^(?P<label>.+?)(?:\\s*·\\s*(?P<note>.*))?$'"),
+    'A03_decl_check_always_true': (
+        "row_has_decl = bool(ANCHOR_DECL_RE.search(row))",
+        "row_has_decl = True"),
+    'A04_timestamp_check_disabled': (
+        "        if not ANCHOR_TS_RE.search(cell):",
+        "        if False:"),
+    'A05_reason_check_disabled': (
+        "            if len(note_wo_ts) < 6:",
+        "            if False:"),
+    'A06_contradiction_check_disabled': (
+        "            if row_has_decl:\n                out['anchor_contradicts_decl'].append(",
+        "            if False:\n                out['anchor_contradicts_decl'].append("),
+    'A07_missing_column_ignored': (
+        "        if anchor_idx is None:\n            continue",
+        "        if anchor_idx is None:\n            anchor_idx = len(header_cells)"),
+    'A08_violations_not_red': (
+        "               or out['anchor_missing'] or out['anchor_claimed_but_no_decl']",
+        "               or False"),
+    'A09_summary_connected_zeroed': (
+        "'metrics_anchor_connected': metrics.get('anchor_connected'),",
+        "'metrics_anchor_connected': 0,"),
+    'A10_connected_counted_as_connectable': (
+        "            out['anchor_connected'] += 1",
+        "            out['anchor_connectable'] += 1"),
+    'A11_render_hides_the_coverage': (
+        "    if metrics.get('anchor_column_present'):",
+        "    if False:"),
+    'A12_exit_summary_drops_the_anchor': (
+        "f\"（重跑锚点 已接 {s.get('metrics_anchor_connected')} / \"",
+        "f\"（\""),
+    # ⚠⚠⚥ **§5.83 补测的两个点**（契约收紧后新增）
+    'A13_reason_keeps_the_timestamp': (
+        "            note_wo_ts = ANCHOR_TS_RE.sub('', note).strip(' ··')",
+        "            note_wo_ts = note"),
+    'A14_timestamp_only_for_connected_and_connectable': (
+        "        if not ANCHOR_TS_RE.search(cell):",
+        "        if label != '不可接' and not ANCHOR_TS_RE.search(cell):"),
+}
+
+SHARED_MUTS = {
+    'Y01_claims_never_parsed': (
+        "    for m in DECLARED_CLAIM_RE.finditer(text or ''):",
+        "    for m in []:"),
+    'Y02_zone_filter_removed': (
+        "    for label, start_pat, end_pat in DECLARATION_ZONES:",
+        "    for label, start_pat, end_pat in (('ALL', r'^#', r'\\Z'),):"),
+    'Y03_whitelist_not_enforced': (
+        "        if path not in known:",
+        "        if False:"),
+    'Y04_missing_reads_as_zero': (
+        "        if isinstance(cur, int):\n            out[path] = cur",
+        "        out[path] = cur if isinstance(cur, int) else 0"),
+    'Y05_bool_reads_as_int': (
+        "        if isinstance(cur, bool):\n            # ⚠⚠⚠ **bool 是 int 的子类** ⇒ 不加这句，`True` 会被读成 1\n            continue",
+        "        if False:\n            pass"),
+    'Y06_mismatch_never_red': (
+        "            'state': 'MATCH' if measured == d.get('value') else 'MISMATCH',",
+        "            'state': 'MATCH',"),
+    'Y07_match_always_red': (
+        "            'state': 'MATCH' if measured == d.get('value') else 'MISMATCH',",
+        "            'state': 'MISMATCH',"),
+    'Y08_other_machine_is_compared': (
+        "        if d.get('machine') != node:",
+        "        if False:"),
+    'Y09_unknown_metric_blocks_the_verdict': (
+        "    mine = [c for c in out['checks'] if c['state'] != 'UNKNOWN_METRIC']",
+        "    mine = [c for c in out['checks']]"),
+    'Y10_unreadable_does_not_block': (
+        "    elif mine and all(c['state'] == 'MATCH' for c in mine):",
+        "    elif mine and all(c['state'] in ('MATCH', 'UNREADABLE') for c in mine):"),
+    'Y11_machine_relative_not_reported': (
+        "            out['machine_relative'].append({'path': path, 'by_machine': vals})",
+        "            pass"),
+    'Y12_multi_level_key_path_not_walked': (
+        "        for key in keypath[1:]:",
+        "        for key in keypath[1:1]:"),
+    'Y13_not_local_reason_ignored': (
+        "    if not_local_reason:",
+        "    if False:"),
+    'Y14_unreadable_plan_becomes_consistent': (
+        "        out['state'] = 'UNREADABLE'\n        return out",
+        "        out['state'] = 'READ'\n        out['verdict'] = 'CONSISTENT'\n        return out"),
+    'Y15_no_zone_becomes_consistent': (
+        "        out['state'] = 'UNDECIDED'\n        return out\n    decls = parse_declared_claims(zone_text)",
+        "        out['state'] = 'READ'\n        out['verdict'] = 'CONSISTENT'\n        return out\n    decls = parse_declared_claims(zone_text)"),
+    'Y17_static_fallback_removed': (
+        "        static = set(_DECLARED_PATH_KEY_RE.findall(text))",
+        "        static = set()"),
+    'Y16_float_readings_are_accepted': (
+        "        if isinstance(cur, int):\n            out[path] = cur",
+        "        if isinstance(cur, (int, float)):\n            out[path] = cur"),
+    # ⚠⚠⚥⚠▣⚠▣ **§5.85 收尾：同一份声明只算一次（去重）**
+    #   ⚠ **实测抓到过「十个探针 own 计数之和 = 50，而归属图路径总数 = 49」**
+    'Y18_dedupe_not_applied': (
+        "    decls, duplicates, conflicts = dedupe_declarations(decls)",
+        "    decls, duplicates, conflicts = decls, [], []"),
+    'Y19_self_conflict_not_named': (
+        "    if out['self_conflict']:",
+        "    if False:"),
+    'Y20_dedupe_key_drops_value': (
+        "        key = (d.get('path'), d.get('machine'), d.get('value'))",
+        "        key = (d.get('path'), d.get('machine'))"),
+}
+
+# ⚠⚠⚥⚠⚥⚠⚥ **§5.84：§7 ⑪ 认领判据层** —— 变异点
+CLAIM_MUTS = {
+    # ⚠⚠⚥⚠▣⚠▣ **§5.85：P01 / P02 的点位已随 §7 ⑫ 的实现改动而移动** ——
+    #   ⚠ **原先 P01 打的是「认领表算出来那一句」** ⇒ ⇒ ⚠ **而 §5.85 改成用
+    #   【归属图】算的** ⇒ ⇒ ⚠ **那一行没了 ⇒ POINT_COUNT=0（点失效，不是漏网）**
+    #   ⇒ ⇒ ✅ **重新指向当前实现的那一行**（⚠ **编号保留不重排**）
+    'P01_claim_table_empty': (
+        "    claimed = set(claim_map)",
+        "    claimed = set()"),
+    # ⚠⚠⚥⚠▣⚠▣ **P02 的点位也随 §7 ⑫ 的实现改动而移动** ——
+    #   ⚠ **原先那一行末尾带右括号** ⇒ ⇒ ⚠ **而 §5.85 在它后面又加了一条**
+    #   ⇒ ⇒ ⚠ **老点位失效** ⇒ ⇒ ✅ **重新指向当前那一行**
+    #   ⚠ **（改成 `or False` 仍���合法 Python —— `False or 下一项`）**
+    'P02_unclaimed_not_red': (
+        "               or out['declared_path_unclaimed']",
+        "               or False"),
+    'P03_unclaimed_not_counted': (
+        "        'metrics_declared_path_unclaimed': len(\n            metrics.get('declared_path_unclaimed', [])),",
+        "        'metrics_declared_path_unclaimed': 0,"),
+    'P04_summary_counts_renamed': (
+        "        'metrics_declared_paths_claimed': metrics.get('declared_paths_claimed'),",
+        "        'metrics_declared_paths_claimed_x': metrics.get('declared_paths_claimed'),"),
+    'P05_render_hides_the_claim_count': (
+        "    lines.append(f\"    · §7 声明路径认领: **{metrics.get('declared_paths_claimed')} / \"",
+        "    if False:\n        lines.append(f\"    · §7 声明路径认领: **{metrics.get('declared_paths_claimed')} / \""),
+    'P06_exit_summary_drops_the_claim': (
+        "              f\"§7 声明路径认领 {s.get('metrics_declared_paths_claimed')}/\"",
+        "              f\"\""),
+    'P07_claimers_not_counted': (
+        "    out['declared_claimers'] = claimers",
+        "    out['declared_claimers'] = 0"),
+}
+
+
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.85：接线层** —— **8 个探针各接一次第 14 面**
+#   ⚠ **每个点都打在「调用方 → 被调方」的那条接线上**（推广规则第二百零三版）
+#   ⚠ **两个点各坏一种**：
+#     ① **白名单没递下去** ⇒ ⇒ **那个探针一条声明都认领不到** ⇒ ⇒ **永远判不出 CONSISTENT**
+#     ② **读数段没递下去** ⇒ ⇒ **声明在、读数不在** ⇒ ⇒ **UNREADABLE** ⇒ ⇒ **不可判**
+WIRING_MUTS = {
+    'W01_agent_cell_whitelist_not_passed': (
+        'plan_path=plan_path, whitelist=DECLARED_METRICS)',
+        'plan_path=plan_path, whitelist={})',
+        'scripts/agent_cell_probe.py'),
+    'W01_agent_cell_readings_dropped': (
+        "        {'liveness': data.get('liveness') or {}},",
+        '        {},',
+        'scripts/agent_cell_probe.py'),
+    'W02_bot_dispatch_whitelist_not_passed': (
+        'plan_path=plan_path, whitelist=DECLARED_METRICS)',
+        'plan_path=plan_path, whitelist={})',
+        'scripts/bot_dispatch_probe.py'),
+    'W02_bot_dispatch_readings_dropped': (
+        "        {'summary': data.get('summary') or {},\n         'protocol_client': data.get('protocol_client') or {}},",
+        '        {},',
+        'scripts/bot_dispatch_probe.py'),
+    'W03_card_records_whitelist_not_passed': (
+        'plan_path=plan_path, whitelist=DECLARED_METRICS)',
+        'plan_path=plan_path, whitelist={})',
+        'scripts/card_records_probe.py'),
+    'W03_card_records_readings_dropped': (
+        "        {'adjudication_fuel': data.get('adjudication_fuel') or {},\n         'receipt_chain': data.get('receipt_chain') or {}},",
+        '        {},',
+        'scripts/card_records_probe.py'),
+    'W04_home_domain_whitelist_not_passed': (
+        'plan_path=plan_path, whitelist=DECLARED_METRICS)',
+        'plan_path=plan_path, whitelist={})',
+        'scripts/home_domain_probe.py'),
+    'W04_home_domain_readings_dropped': (
+        "        {'summary': data.get('summary') or {}},",
+        '        {},',
+        'scripts/home_domain_probe.py'),
+    'W05_kems_pipeline_whitelist_not_passed': (
+        'plan_path=plan_path, whitelist=DECLARED_METRICS)',
+        'plan_path=plan_path, whitelist={})',
+        'scripts/kems_pipeline_probe.py'),
+    'W05_kems_pipeline_readings_dropped': (
+        "        {'summary': data.get('summary') or {},\n         'evidence': data.get('evidence') or {}},",
+        '        {},',
+        'scripts/kems_pipeline_probe.py'),
+    'W06_memory_layer_whitelist_not_passed': (
+        'plan_path=plan_path, whitelist=DECLARED_METRICS)',
+        'plan_path=plan_path, whitelist={})',
+        'scripts/memory_layer_probe.py'),
+    # ⚠⚠⚥⚠▣⚠▣ **锚点漂移修记（§5.87 收尾轮）** —— ⚠ **§5.87 给 memory_layer_probe
+    #   加了第四个读数段 `entries`** ⇒ ⇒ ⚠ **旧锚点少了一行 ⇒ POINT_COUNT=0**
+    #   ⇒ ⇒ ⚠ **「变异没生效」不是「判据抓不住」**（推广规则第二百三十五版三类分开报）
+    #   ⇒ ⇒ ✅ **这里只重新校准尺子的指针** ⇒ ⚠ **设计一个字节都没动**
+    'W06_memory_layer_readings_dropped': (
+        "        {'fuel': payload.get('fuel') or {},\n         'ingest': payload.get('ingest') or {},\n         'inventory': payload.get('inventory') or {},\n         'entries': payload.get('entries') or {}},",
+        '        {},',
+        'scripts/memory_layer_probe.py'),
+    'W07_plan_coverage_whitelist_not_passed': (
+        'plan_path=plan_path, whitelist=DECLARED_METRICS)',
+        'plan_path=plan_path, whitelist={})',
+        'scripts/plan_coverage_probe.py'),
+    'W07_plan_coverage_readings_dropped': (
+        "        {'summary': data.get('summary') or {}},",
+        '        {},',
+        'scripts/plan_coverage_probe.py'),
+    'W08_planning_whitelist_not_passed': (
+        'plan_path=plan_path, whitelist=DECLARED_METRICS)',
+        'plan_path=plan_path, whitelist={})',
+        'scripts/planning_probe.py'),
+    'W08_planning_readings_dropped': (
+        "        {'calendar': report.get('calendar') or {},\n         'readings': report.get('readings') or {}},",
+        '        {},',
+        'scripts/planning_probe.py'),
+}
+
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.85：认领冲突层（§7 ⑫「同一路径不许被两个探针认领」）**
+CONFLICT_MUTS = {
+    'Q01_conflicts_not_computed': (
+        "        if len(_v) > 1:",
+        "        if False:",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠⚠⚥⚠▣⚠▣ **Q02 的点位随 §7 ⑬ 的红线而移动** ——
+    #   ⚠ **原先那一行末尾带右括号** ⇒ ⇒ ⚠ **而 §5.85 收尾时在它后面又加了一条**
+    #   ⇒ ⇒ ⚠ **老点位失效**（`POINT_COUNT=0` ⇒ 点失效，不是漏网）
+    #   ⇒ ⇒ ✅ **重新指向当前那一行**（⚠ **编号保留不重排**）
+    'Q02_conflicts_not_drifted': (
+        "               or out['declared_path_conflicts']",
+        "               or False",
+        'scripts/plan_coverage_probe.py'),
+    'Q03_conflict_count_not_in_summary': (
+        "        'metrics_declared_path_conflicts': len(\n"
+        "            metrics.get('declared_path_conflicts', [])),",
+        "        'metrics_declared_path_conflicts': 0,",
+        'scripts/plan_coverage_probe.py'),
+    'Q04_conflicts_not_in_report': (
+        "    if metrics.get('declared_path_conflicts'):",
+        "    if False:",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠⚠⚥⚠▣⚠▣ **§5.85 收尾：§7 ⑬「同一条声明不许写两个不同的值」**
+    'Q05_self_conflict_not_drifted': (
+        "               or out['declared_claim_conflicts'])",
+        "               or False)",
+        'scripts/plan_coverage_probe.py'),
+    'Q06_self_conflict_not_computed': (
+        "    out['declared_claim_conflicts'] = _conflicts",
+        "    out['declared_claim_conflicts'] = []",
+        'scripts/plan_coverage_probe.py'),
+    'Q07_claim_instances_not_in_summary': (
+        "        'metrics_declared_claim_instances': metrics.get('declared_claim_instances'),",
+        "        'metrics_declared_claim_instances': 0,",
+        'scripts/plan_coverage_probe.py'),
+}
+
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.85：渲染层（共享渲染 —— 一份字节）**
+#   ⚠ **判红必须看得见【原因】**（推广规则第二百一十四版）
+RENDER_MUTS = {
+    'R01_mismatch_not_named': (
+        "        if state == 'MISMATCH':",
+        "        if state == 'NEVER_MATCH':",
+        'scripts/_declared_vs_measured.py'),
+    'R02_machine_relative_not_reported': (
+        "    for c in dm.get('machine_relative') or []:",
+        "    for c in []:",
+        'scripts/_declared_vs_measured.py'),
+    'R03_matched_count_not_reported': (
+        "    if matched:",
+        "    if False:",
+        'scripts/_declared_vs_measured.py'),
+    'R04_unreadable_not_named': (
+        "        elif state == 'UNREADABLE':",
+        "        elif state == 'NEVER_UNREADABLE':",
+        'scripts/_declared_vs_measured.py'),
+}
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.86 的层**：两行新契约 ＋「不可接」理由不许含糊
+S586_MUTS = {
+    # ── 治理层探针接第 14 面 ───────────────────────────────────────────
+    'S01_channel_wiring_dropped': (
+        "    report['declared_vs_measured'] = declared_section(report, plan)",
+        "    report['declared_vs_measured'] = {}",
+        'scripts/channel_probe.py'),
+    'S02_channel_whitelist_points_nowhere': (
+        "    'channel.statically_dead_entries': ('reachability', 'statically_dead_count'),",
+        "    'channel.statically_dead_entries': ('reachability', 'no_such_count'),",
+        'scripts/channel_probe.py'),
+    'S03_channel_not_using_shared_impl': (
+        "    return _dvm.declared_vs_measured(\n"
+        "        {'reachability': data.get('reachability') or {}},\n"
+        "        plan_path=plan_path, whitelist=DECLARED_METRICS)",
+        "    return {'verdict': 'CONSISTENT', 'checks': [], 'readings': {},\n"
+        "            'detail': '自己留的一份'}",
+        'scripts/channel_probe.py'),
+    'S04_channel_render_not_shared': (
+        "        lines.extend(_dvm.render_declared_section(dm))",
+        "        lines.append('  方案声明 vs 本机读数（自己写的一份）')",
+        'scripts/channel_probe.py'),
+    'S05_channel_gains_a_second_plan_argument': (
+        "    parser.add_argument('--plan', default=None,",
+        "    parser.add_argument('--plan-doc', default=None,\n"
+        "                        help='另一份文档（不许有）')\n"
+        "    parser.add_argument('--plan', default=None,",
+        'scripts/channel_probe.py'),
+    # ── bot 闲置折计数 ─────────────────────────────────────────────────
+    'S06_bot_idle_counted_by_target_count': (
+        "    idle_declared_bots = len(pool['bots']) - len(targeted_bot_ips)",
+        "    idle_declared_bots = len(pool['bots']) - len(\n"
+        "        [t for t in targets['targets'] if t['ip'] in set(bot_ips)])",
+        'scripts/bot_dispatch_probe.py'),
+    'S07_bot_idle_key_renamed_in_summary': (
+        "            'idle_declared_bots': idle_declared_bots,",
+        "            'idle_declared_bots_renamed': idle_declared_bots,",
+        'scripts/bot_dispatch_probe.py'),
+    'S08_bot_whitelist_points_at_wrong_field': (
+        "    'bot_pool.idle_declared_bots': ('summary', 'idle_declared_bots'),",
+        "    'bot_pool.idle_declared_bots': ('summary', 'targeted_declared_bots'),",
+        'scripts/bot_dispatch_probe.py'),
+    # ──「不可接」的理由不许只是含糊词 ─────────────────────────────────
+    'S09_vague_reason_check_disabled': (
+        "            if VAGUE_ONLY_REASON_RE.match(note_wo_ts):",
+        "            if False:",
+        'scripts/plan_coverage_probe.py'),
+    'S10_vague_reason_not_in_verdict': (
+        "               or out['anchor_vague_reason']",
+        "               or False",
+        'scripts/plan_coverage_probe.py'),
+    'S11_vague_reason_not_in_report': (
+        "    for a in metrics.get('anchor_vague_reason') or []:",
+        "    for a in []:",
+        'scripts/plan_coverage_probe.py'),
+    # ── 方案文档里的两行声明 ───────────────────────────────────────────
+    # ⚠⚠⚥ **§5.88：这一条现在必须撤【两处】** ——
+    #   §5.88 给 §0.1 底片加了「机检」列 ⇒ ⇒ **同一路径在文档里有两处声明**
+    #   ⇒ ⇒ 只撤 §7 那一处 ⇒ §0.1 那一处还在 ⇒ ⇒ **等价变异**（规则 235）
+    #   ⇒ ⇒ ✅ **撤掉全部出现** ⇒ ⇒ 「路径完全没声明」⇒ ⇒ 判红
+    'S12_plan_channel_contract_removed': (
+        [("〔机检 `channel.statically_dead_entries=0` "
+          "`sheet.rows_without_trace=0` `sheet.missing_angles=0` "
+          "`sheet.probe_count_mismatched=0` @Mac-mini〕",
+          "〔机检 `sheet.rows_without_trace=0` `sheet.missing_angles=0` "
+          "`sheet.probe_count_mismatched=0` @Mac-mini〕"),
+         ("〔机检 `channel.statically_dead_entries=0` @Mac-mini〕",
+          "（本波接上的声明已撤）")],
+        None,
+        'docs/2026-10-22-GLOBAL-ITERATION-PLAN.md'),
+    'S13_plan_bot_contract_removed': (
+        "〔机检 `bot_pool.idle_declared_bots=4` @Mac-mini〕",
+        "（本波接上的声明已撤）",
+        'docs/2026-10-22-GLOBAL-ITERATION-PLAN.md'),
+}
+
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.87 的层**：统一召回入口的四态与折计数
+S587_MUTS = {
+    'S01_registered_count_removed_from_whitelist': (
+        "    'memory.recall_registered_entries': ('entries', 'summary', 'registered'),",
+        "    # (撤掉这一条)",
+        'scripts/memory_layer_probe.py'),
+    'S02_fueled_count_removed_from_whitelist': (
+        "    'memory.recall_fueled_entries': ('entries', 'summary', 'fueled'),",
+        "    # (撤掉这一条)",
+        'scripts/memory_layer_probe.py'),
+    'S03_entries_section_dropped_from_the_report': (
+        "        payload['entries'] = build_recall_entries_report(",
+        "        payload['entries'] = {}  # (撤掉这一段)\n"
+        "        _unused = build_recall_entries_report(",
+        'scripts/memory_layer_probe.py'),
+    'S04_missing_store_reported_as_empty': (
+        "        entry['detail'] = '落点都不在（⚠ **不是「没内容」，是「连东西都没有」**）'",
+        "        entry['fuel'] = 'NO_FUEL'\n"
+        "        entry['detail'] = '落点都不在（被报成了「空」）'",
+        'scripts/memory_layer_probe.py'),
+    'S05_unreadable_store_reported_as_empty': (
+        "    if not found_any:\n"
+        "        entry['state'] = 'UNREADABLE'\n"
+        "        entry['fuel'] = 'UNRESOLVABLE'",
+        "    if not found_any:\n"
+        "        entry['state'] = 'READ'\n"
+        "        entry['fuel'] = 'NO_FUEL'",
+        'scripts/memory_layer_probe.py'),
+    'S06_registered_read_from_the_env_dict_instead': (
+        "    servers = data.get('mcpServers') or {}\n"
+        "    return {name for name, spec in servers.items() if isinstance(spec, dict)}",
+        "    servers = data.get('mcpServers') or {}\n"
+        "    return {name for name, spec in servers.items()\n"
+        "            if isinstance(spec, dict) and isinstance(spec.get('env'), dict)}",
+        'scripts/memory_layer_probe.py'),
+    'S07_kos_fuel_no_longer_uses_the_shared_verdict': (
+        "        verdict = (fuel_report or {}).get('verdict') or FUEL_VERDICT_UNRESOLVABLE",
+        "        verdict = FUEL_VERDICT_SOME if (fuel_report or {}).get('documents') else FUEL_VERDICT_NONE",
+        'scripts/memory_layer_probe.py'),
+    'S08_summary_counts_registered_instead_of_fueled': (
+        "        'fueled': sum(1 for e in entries if e['fuel'] == 'HAS_FUEL'),",
+        "        'fueled': sum(1 for e in entries if e['registered']),",
+        'scripts/memory_layer_probe.py'),
+    'S09_empty_dataset_reported_as_unresolvable': (
+        "        entry['fuel'] = 'NO_FUEL'\n"
+        "        entry['detail'] += ' ⇒ **读到了，但是空的**'",
+        "        entry['fuel'] = 'UNRESOLVABLE'\n"
+        "        entry['detail'] += ' ⇒ **读到了，但是空的（被报成了不可判）**'",
+        'scripts/memory_layer_probe.py'),
+    # ⚠⚠⚥ **§5.88：同 S12 —— 一条路径现在有两处声明** ⇒ ⇒ 撤一处＝等价变异
+    'S10_plan_declaration_removed': (
+        [("〔机检 `memory.inventory_paths_present=38` `memory.fuel_documents=0` "
+          "`memory.recall_registered_entries=4` "
+          "`memory.recall_fueled_entries=1` @Mac-mini〕",
+          "〔机检 `memory.inventory_paths_present=38` `memory.fuel_documents=0` "
+          "`memory.recall_registered_entries=4` @Mac-mini〕"),
+         ("〔机检 `memory.recall_fueled_entries=1` @Mac-mini〕",
+          "（本波接上的声明已撤）")],
+        None,
+        'docs/2026-10-22-GLOBAL-ITERATION-PLAN.md'),
+}
+
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.88 的层** —— §0.1 底片的「机检」列 ＋ 算力层探针接第 14 面
+#   ⚠ **每个点都打在【判据真正在的那一处】** ⇒ ⇒ **断言必须指到那一处**
+#   ⚠ **测一条判据，就得让它是【唯一的】判红理由**（推广规则第二百一十六版）
+S588_MUTS = {
+    # ── 底片的「机检」列（plan_coverage_probe）────────────────────────
+    'S01_machine_column_not_parsed': (
+        "        machine_cell = parts[2] if len(parts) > 2 else ''",
+        "        machine_cell = ''",
+        'scripts/plan_coverage_probe.py'),
+    'S02_decl_value_check_removed': (
+        "            or out['decl_value_not_in_reading']:",
+        "            or out.get('decl_value_not_in_reading_XXX'):",
+        'scripts/plan_coverage_probe.py'),
+    'S03_decl_value_list_never_filled': (
+        "                out['decl_value_not_in_reading'].append(\n"
+        "                    {'angle': r['angle'], 'path': d['path'],\n"
+        "                     'declared': d['value'], 'machine': d['machine']})",
+        "                pass",
+        'scripts/plan_coverage_probe.py'),
+    'S04_row_declarations_not_reported': (
+        "        out['row_declarations'][r['angle']] = [\n"
+        "            {'path': d['path'], 'value': d['value'], 'machine': d['machine']}\n"
+        "            for d in decls]",
+        "        out['row_declarations'][r['angle']] = []",
+        'scripts/plan_coverage_probe.py'),
+    'S05_rows_without_declaration_not_reported': (
+        "            out['rows_without_declaration'].append(r['angle'])",
+        "            pass",
+        'scripts/plan_coverage_probe.py'),
+    'S06_continuation_not_counted': (
+        "        reading_chars = len(reading) + len(cont)",
+        "        reading_chars = len(reading)",
+        'scripts/plan_coverage_probe.py'),
+    'S07_continuation_chars_not_reported': (
+        "                     'continuation_chars': len(cont)})",
+        "                     'continuation_chars': 0})",
+        'scripts/plan_coverage_probe.py'),
+    # ── 算力层探针接第 14 面（compute_capability_probe）──────────────
+    'S08_compute_capability_whitelist_path_dropped': (
+        "    'compute_capability.coverage_gap_total': ('summary', 'coverage_gap_total'),\n",
+        "",
+        'scripts/compute_capability_probe.py'),
+    # ⚠⚠⚥⚠▣⚠▣ **第一版这个变异只替换了 `return _dvm.declared_vs_measured(` 一行**
+    #   ⇒ ⇒ ⚠ **后面的参数行变成孤儿 ⇒ SyntaxError ⇒ 模块导入不了**
+    #   ⇒ ⇒ ⚠ **判据集合整体「收集错误」⇒ harness 报「CAUGHT []」**
+    #   ⇒ ⇒ ⚠ **那是【假抓住】** —— ⚠ **它证明的是「语法坏了」，
+    #   不是「那条判据真的在盯」**（⚠ 推广规则：判「红」必须区分
+    #   **断言失败**与**收集错误**）⇒ ⇒ ✅ **所以这里替换【整个调用】**
+    'S09_compute_capability_not_using_shared_impl': (
+        "    return _dvm.declared_vs_measured(\n"
+        "        {'assets': data.get('assets') or {},\n"
+        "         'authorisation': data.get('authorisation') or {},\n"
+        "         'coverage_gaps': data.get('coverage_gaps') or {},\n"
+        "         'summary': data.get('summary') or {}},\n"
+        "        plan_path=plan_path, whitelist=DECLARED_METRICS)",
+        "    return {'verdict': 'UNVERIFIABLE', 'checks': [],\n"
+        "            'detail': '⚠ **自己的一份实现**'}",
+        'scripts/compute_capability_probe.py'),
+    'S10_compute_capability_readings_from_the_wrong_section': (
+        "         'coverage_gaps': data.get('coverage_gaps') or {},",
+        "         'coverage_gaps': data.get('summary') or {},",
+        'scripts/compute_capability_probe.py'),
+
+    # ⚠⚠⚥⚠▣⚠▣ **§5.88 补测：§0.1「机检」列的【报告层】也要看得见** ——
+    #   ⚠ **§5.83 的锚点层有独立的「render 藏了它」那一个点（A11）**
+    #   ⇒ ⇒ ✅ **§5.88 的 render 也要有自己的点**
+    #   ⇒ ⇒ 📌 **「表头写什么就得有判据盯着」**（推广规则第二百二十八版）
+    'S11_machine_column_coverage_not_rendered': (
+        '    lines.append(f"    · §0.1 机检列覆盖率: **{sheet.get(\'machine_column_rows\')} / "\n                 f"{len(sheet.get(\'rows\') or [])}** 行挂了〔机检〕声明"\n                 f"（⚠ **缺口不判红** —— 没有声明的行，它的数就没人核）")',
+        '    pass',
+        'scripts/plan_coverage_probe.py'),
+    'S12_row_gap_not_rendered': (
+        '    for a in sheet.get(\'rows_without_declaration\') or []:\n        lines.append(f"    ⚠ §{a} 这一行**没有〔机检〕声明**"\n                     f"⇒ ⇒ **这一行的数没人核**（⚠ 缺口不判红）")',
+        '    pass',
+        'scripts/plan_coverage_probe.py'),
+    'S13_contradiction_not_rendered': (
+        '    for d in sheet.get(\'decl_value_not_in_reading\') or []:\n        lines.append(f"    ✗ §{d[\'angle\']} 声明 `{d[\'path\']}={d[\'declared\']}`"\n                     f"（@{d[\'machine\']}）**在同行读数列里找不到**"\n                     f"⇒ ⇒ **散文改了、声明没改**")',
+        '    pass',
+        'scripts/plan_coverage_probe.py'),
+}
+
+
+MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
+            'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
+            'anchor': ANCHOR_MUTS, 'shared': SHARED_MUTS,
+            'claim': CLAIM_MUTS,
+            'wiring': WIRING_MUTS, 'conflict': CONFLICT_MUTS,
+            'render': RENDER_MUTS, 's586': S586_MUTS,
+            's587': S587_MUTS, 's588': S588_MUTS}
+
+
+def run_guards(root, modules):
+    if modules == ['ALL']:
+        cmd = [sys.executable, '-B', '-m', 'unittest', 'discover',
+               '-s', 'tests', '-p', 'test_*.py']
+    else:
+        cmd = [sys.executable, '-B', '-m', 'unittest'] + list(modules)
+    pr = subprocess.run(cmd, cwd=root, capture_output=True, text=True, timeout=3600)
+    return pr.returncode, (pr.stdout or '') + (pr.stderr or '')
+
+
+def sha_of(root, rel):
+    return hashlib.sha256(open(os.path.join(root, rel), 'rb').read()).hexdigest()
+
+
+def clone(prefix):
+    work = tempfile.mkdtemp(prefix=prefix)
+    shutil.rmtree(work)
+    shutil.copytree(SRC, work, symlinks=True,
+                    ignore=shutil.ignore_patterns('.git', '__pycache__'))
+    return work
+
+
+def one_mutation(name, old, new, rel=None):
+    """⚠⚠⚥⚠▣⚠▣ **§5.85：点可以自带目标文件**（接线层跨 8 个探针）。
+
+    ⚠⚠⚥⚠⚥ **§5.88 修尺子（两处）** —— ⚠ **只改指针与判定口径，不改设计**：
+
+    ① **多锚点形态**：⚠ **§5.88 让同一路径在方案文档里有【两处声明】**
+       （§0.1 底片的「机检」列 ＋ §7 的行）⇒ ⇒ 「撤掉其中一处」成了
+       ⚠⚠⚥ **等价变异**（推广规则第二百三十五版：等价变异是第三类 MISSED）
+       ⇒ ⇒ **变异点必须能同时撤掉全部出现**
+       ⇒ ⇒ 新形态：``old`` 是一个 ``[(old1, new1), (old2, new2)]`` 列表。
+
+    ② **语法有效性检查**：⚠⚠⚥⚠⚥ **变异把文件改成语法无效时，unittest 报的是
+       【收集错误】不是【断言失败】** ⇒ ⇒ harness 原先把它算成「抓住了」
+       ⇒ ⇒ **假抓住**（§5.88 实测踩到：S09 只替换一行 ⇒ SyntaxError
+       ⇒ ⇒ harness 报「CAUGHT []」）
+       ⇒ ⇒ **现在先 py_compile：语法无效一律报 INVALID，不算抓住**
+       （⇒ 尺子只收紧，不放松）。
+    """
+    work = clone('%s-%s-' % (TARGET[:3], name))
+    try:
+        p = os.path.join(work, rel or PROBE)
+        src = open(p, encoding='utf-8').read()
+        if isinstance(old, (list, tuple)):
+            # ⚠ **多锚点**：每个 old 都必须命中 ≥1 处；命中处**全部替换**
+            pairs = [(o, n) for o, n in old]
+            for o, _n in pairs:
+                c = src.count(o)
+                if c < 1:
+                    return (name, 'POINT_COUNT=%d' % c, [])
+            for o, n in pairs:
+                src = src.replace(o, n)
+        else:
+            n = src.count(old)
+            if n != 1:
+                return (name, 'POINT_COUNT=%d' % n, [])
+            src = src.replace(old, new, 1)
+        open(p, 'w', encoding='utf-8').write(src)
+        # ⚠⚠⚥ **假抓住的闸门**：变异后的文件必须仍然语法有效
+        if p.endswith('.py'):
+            prc = subprocess.call(
+                [sys.executable, '-m', 'py_compile', p],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if prc != 0:
+                return (name, 'INVALID (变异使文件语法无效 ⇒ 假抓住)', [])
+        rc, out = run_guards(work, ACTIVE_GUARDS)
+        if rc == 0:
+            return (name, 'MISSED (判据集合全绿)', [])
+        failed = re.findall(r'^(?:FAIL|ERROR): (\w+)', out, re.M)
+        return (name, 'CAUGHT', failed[:2])
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def main():
+    args = sys.argv[1:]
+    global SRC
+    global TARGET
+    global BASE_SHA
+    positional = []
+    only = None
+    target = None
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a == '--only':
+            only = set(args[i + 1].split(','))
+            i += 2
+        elif a == '--guards':
+            guard_key = args[i + 1]
+            i += 2
+        else:
+            positional.append(a)
+            i += 1
+    repo = positional[0]
+    target = positional[1]
+    base_sha = positional[2] if len(positional) > 2 else None
+    SRC = repo
+    TARGET = target
+    BASE_SHA = base_sha
+    guard_key = target
+    PROBE = PROBE_MAP[target]
+    MUTS = MUTS_MAP[target]
+    global ACTIVE_GUARDS
+    mods = GUARDS[guard_key]
+    ACTIVE_GUARDS = mods
+    muts = {k: v for k, v in MUTS.items()
+            if only is None or any(k.startswith(t) for t in only)}
+    base = clone('%sbase-' % target[:3])
+    if BASE_SHA:
+        got = sha_of(base, PROBE)
+        if got != BASE_SHA:
+            print('BASELINE_SHA_MISMATCH', got, '!=', BASE_SHA)
+            shutil.rmtree(base, ignore_errors=True)
+            return 3
+    print('冻结 sha (%s) = %s' % (PROBE, BASE_SHA or '(未指定)'))
+    print('判据集合 [%s]: %s' % (guard_key, ' '.join(mods)))
+    rc, out = run_guards(base, mods)
+    if rc != 0:
+        print('BASELINE_NOT_GREEN —— 整轮拒绝出结果')
+        print(out[-3000:])
+        shutil.rmtree(base, ignore_errors=True)
+        return 4
+    print('BASELINE GREEN（判据集合全绿）\n')
+    shutil.rmtree(base, ignore_errors=True)
+
+    results = []
+    with ThreadPoolExecutor(max_workers=WORKERS) as ex:
+        futs = [ex.submit(one_mutation, k, v[0], v[1],
+                       (v[2] if len(v) > 2 else None))
+            for k, v in muts.items()]
+        for f in futs:
+            results.append(f.result())
+
+    caught = 0
+    missed = []
+    # ⚠⚠⚥⚠▣⚠▣ **§5.85：三类结果必须分开**（推广规则第二百三十五版：
+    #   ⚠ **「MISSED」有三种** —— ① 判据没接住 ② **变异没生效** ③ 等价变异）
+    #   ⚠⚠⚥ **而这个 harness 原先只分了两类** ⇒ ⇒ ⚠ **「POINT_COUNT=0」（点选错了
+    #   位置 ⇒ 变异压根没生效）被当成了「漏网」** ⇒ ⇒ ⚠ **假漏网**
+    #   ⇒ ⇒ ✅ **现在三类分开报**（⚠ **这本身是本波的一个发现**）
+    ineffective = []
+    invalid = []
+    for name, verdict, failed in sorted(results):
+        print('%-42s %s %s' % (name, verdict, failed))
+        if verdict == 'CAUGHT':
+            caught += 1
+        elif verdict.startswith('INVALID'):
+            invalid.append((name, verdict))
+        elif verdict.startswith('POINT_COUNT'):
+            ineffective.append((name, verdict))
+        else:
+            missed.append(name)
+    print('\n== caught %d / %d ==' % (caught, len(muts)))
+    if ineffective:
+        print('⚠⚠⚥ **变异没生效（点选错了位置 —— 不算漏网，但要查）**:',
+              ', '.join('%s(%s)' % (n, v) for n, v in ineffective))
+    if invalid:
+        print('⚠⚠⚥⚠⚥ **变异使文件语法无效（假抓住 —— 不算抓住）**:',
+              ', '.join('%s(%s)' % (n, v) for n, v in invalid))
+    if missed:
+        print('MISSED:', ', '.join(missed))
+    return 0 if not (missed or ineffective or invalid) else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
