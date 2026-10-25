@@ -3072,6 +3072,122 @@ class RetractionMarkerSyntaxTests(Fixture):
         self.assertIn('从未生效', data['retractions']['still_present'])
 
 
+class TestStructureAudit(unittest.TestCase):
+    """⚠⚠⚥⚠▣ **§5.103：编号唯一性** —— ⚠ **重号是并发合入的常态，而它一直是静默的**。
+
+    ⚠⚠⚥⚠ **为什么要有这条** —— ⚠ **实测（§5.103）：同一份方案文档里同时有两个 §5.100
+    ＋ 9 组推广规则号重号** ⇒ ⇒ ⚠ **而 `collect_section5_angles()` 是「号 ⇒ 内容」的字典
+    ⇒ ⇒ ⚠ **重号必然被静默吞掉** ⇒ ⇒ ⚠ **没有任何一层会报它**。
+
+    ⚠ **判据形状**：⚠ **注入合成文本**（⚠ **不读真文档 ⇒ CI hermetic**）
+    ＋ ⚠ **一条真仓断言**（⚠ **那才是 CI 上的真闸**）。
+    """
+
+    def _doc(self, sections=('5.1', '5.2')):
+        out = []
+        for s in sections:
+            out.append('### %s 某节标题' % s)
+            out.append('')
+            out.append('正文。')
+            out.append('')
+        return '\n'.join(out)
+
+    def test_unique_sections_pass(self):
+        report = PROBE.audit_structure(self._doc())
+        self.assertTrue(report['readable'])
+        self.assertEqual(report['verdict'], 'UNIQUE')
+        self.assertEqual(report['duplicate_sections'], [])
+        self.assertEqual(report['duplicate_rules'], [])
+
+    def test_duplicate_section_is_detected(self):
+        report = PROBE.audit_structure(self._doc(('5.1', '5.1')))
+        self.assertEqual(report['verdict'], 'DUPLICATE')
+        self.assertEqual(len(report['duplicate_sections']), 1)
+        self.assertEqual(report['duplicate_sections'][0]['number'], '5.1')
+        self.assertEqual(report['duplicate_sections'][0]['count'], 2)
+
+    def test_duplicate_rule_definition_is_detected(self):
+        text = ('⇒ **推广规则第二百五十一版**：\n正文甲。\n\n'
+                '⇒ **推广规则第二百五十一版**：\n正文乙。\n')
+        report = PROBE.audit_structure(text)
+        self.assertEqual(report['verdict'], 'DUPLICATE')
+        self.assertEqual(len(report['duplicate_rules']), 1)
+        self.assertEqual(report['duplicate_rules'][0]['number'], '二百五十一')
+        self.assertEqual(report['duplicate_rules'][0]['count'], 2)
+
+    def test_inline_reference_is_not_a_definition(self):
+        """⚠⚠⚥⚠ **行内引用不算定义** —— ⚠ **§5.101 自己就有一处这种引用**。
+
+        ⚠ **若把它当定义 ⇒ 机检会把自己的引用误判成重号**。
+        """
+        text = ('⚠⚠⚥ **两个数不一样**（⚠ **推广规则第二百五十二版**：⚠ **两类**）\n')
+        report = PROBE.audit_structure(text)
+        self.assertEqual(report['rule_definition_count'], 0)
+        self.assertEqual(report['verdict'], 'UNIQUE')
+
+    def test_definition_with_trailing_note_is_recognized(self):
+        """⚠⚠⚥⚠ **规则号后面允许带一句说明** —— ⚠ **§5.103 改号时留的就是这种痕迹**。"""
+        text = ('⇒ **推广规则第二百六十一版**（⚠ **原与第 251 版撞号，此处改号**）：\n正文。\n')
+        report = PROBE.audit_structure(text)
+        self.assertEqual(report['rule_definition_count'], 1)
+        self.assertEqual(report['verdict'], 'UNIQUE')
+
+    def test_out_of_order_sections_are_detected(self):
+        """⚠⚠⚥⚠ **「唯一」还不够** —— ⚠ **「唯一却乱序」同样让读者找错**。"""
+        text = ('### 5.101 靠后那节\n正文。\n\n'
+                '### 5.100 靠前那节\n正文。\n')
+        report = PROBE.audit_structure(text)
+        self.assertEqual(report['duplicate_sections'], [])
+        self.assertEqual(len(report['out_of_order']), 1)
+        self.assertEqual(report['out_of_order'][0]['before'], '5.101')
+        self.assertEqual(report['out_of_order'][0]['after'], '5.100')
+
+    def test_numeric_order_not_string_order(self):
+        """⚠ **按数值比，不按字符串比** —— ⚠ **'5.9' > '5.100' 字符串上成立、数值上不成立**。"""
+        text = ('### 5.9 前\n正文。\n\n'
+                '### 5.100 后\n正文。\n')
+        report = PROBE.audit_structure(text)
+        self.assertEqual(report['out_of_order'], [])
+
+    def test_unreadable_is_not_zero_duplicates(self):
+        """⚠ **读不到 ≠ 零重复**（推广规则第二百零八版）。"""
+        report = PROBE.audit_structure(None)
+        self.assertFalse(report['readable'])
+        self.assertEqual(report['verdict'], 'UNREADABLE')
+        self.assertEqual(report['duplicate_sections'], [])
+
+    def test_real_plan_document_has_no_duplicate_numbers(self):
+        """⚠⚠⚥⚠▣⚠▣ **真仓断言** —— ⚠ **那才是 CI 上的真闸**。
+
+        ⚠⚠⚥ **为什么这条必须存在**：⚠ **实测（§5.103）—— 同一份文档里两个 §5.100
+        ＋ 9 组规则号重号，而当时没有任何一层会报** ⇒ ⇒ ⚠ **CI 红了就是有人合进来了一个重号**。
+        """
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        path = os.path.join(root, 'docs', '2026-10-22-GLOBAL-ITERATION-PLAN.md')
+        with open(path, 'r', encoding='utf-8') as handle:
+            text = handle.read()
+        # ⚠⚠⚥⚠ **必须走【生产那一条路】** —— ⚠ **推广规则第二百零九版**：
+        # ⚠ **判据要【执行】生产那一份** ⇒ ⇒ ⚠ **若直接调 `audit_structure()`，
+        # ⚠ **就测不到「结构体检有没有真的挂进 `audit()`」** ⇒ ⇒ ⚠ **那样这条判据
+        # ⚠ **会漏掉一整类回归**（⚠ **体检算了但没接上**）
+        report = PROBE.audit(root, 'docs/2026-10-22-GLOBAL-ITERATION-PLAN.md')
+        report = report['structure']
+        self.assertTrue(report.get('readable'),
+                        '⚠⚠⚥ **真仓的结构体检没算出来** ⇒ 编号唯一性无人核')
+        self.assertEqual(report['verdict'], 'UNIQUE',
+                         '⚠⚠⚥ **真仓的编号体检判定不是 UNIQUE**')
+        self.assertEqual(
+            report['duplicate_sections'], [],
+            '⚠⚠⚥ **方案文档里有重号的章节号** ⇒ 读者按号找节会找错'
+            '⇒ ⇒ **发 PR 前必须重查 `origin/main` 的最新章节号**')
+        self.assertEqual(
+            report['duplicate_rules'], [],
+            '⚠⚠⚥ **推广规则号被定义了两次** ⇒ 「第 N 版」指向不明')
+        self.assertEqual(
+            report['out_of_order'], [],
+            '⚠⚠⚥ **相邻章节号倒退了** ⇒ 读者按号找节会找错'
+            '⇒ ⇒ **新节必须排在同号段的末尾**')
+
 if __name__ == '__main__':
     unittest.main()
 

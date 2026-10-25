@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""§5.88 变异验证 harness（收编自 /tmp/mut_wave2.py；§5.101 新增 `s5101` 层 ⇒ 十四层）。
+"""§5.88 变异验证 harness（收编自 /tmp/mut_wave2.py；§5.101 新增 `s5101` 层；§5.103 新增 `s5103` 层 ⇒ 十五层）。
 
 用法： python3 scripts/mutation_harness.py <repo> <target> [base_sha]
       [--only point-prefix,...] [--guards guard-key]
@@ -105,6 +105,8 @@ GUARDS = {
     # ⚠⚠⚥⚠▣⚠▣ **§5.101 的层**：§4.7 三读数【并列】的可比性机检
     #   ⚠ **判据只取 planning 自己的合同测试**（⚠ **它是 hermetic 的 ⇒ 快**）
     's5101': ['tests.test_planning_probe'],
+    # ⚠⚠⚥⚠▣⚠▣ **§5.103 的层**：编号唯一性（章节号 ＋ 推广规则号）
+    's5103': ['tests.test_plan_coverage_probe'],
 }
 
 PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
@@ -121,7 +123,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's586': 'scripts/channel_probe.py',
              's587': 'scripts/memory_layer_probe.py',
              's588': 'scripts/plan_coverage_probe.py',
-             's5101': 'scripts/planning_probe.py'}
+             's5101': 'scripts/planning_probe.py',
+             's5103': 'scripts/plan_coverage_probe.py'}
 
 DEPLOY_MUTS = {
     # ── 汇总层（宿主侧纯函数）────────────────────────────────────────
@@ -954,6 +957,31 @@ S5101_MUTS = {
         None),
 }
 
+# ⚠⚠⚥⚠▣⚠▣ **§5.103 的变异点：编号唯一性体检**（⚠ **§5.103 新增的判据**）
+#   ⚠ **三条**：① 结构体检没算 ② 重复的章节号不被报 ③ 规则号的「带说明」形状不被认
+S5103_MUTS = {
+    'S14_structure_not_computed': (
+        "    out['structure'] = audit_structure(plan_text)",
+        "    out['structure'] = {'readable': False}  # ⚠ §5.103 变异：体检没算",
+        'scripts/plan_coverage_probe.py'),
+    'S15_duplicate_sections_not_reported': (
+        "            dup_sections.append({",
+        "            _ignored_sections.append({",
+        'scripts/plan_coverage_probe.py'),
+    'S18_out_of_order_not_detected': (
+        "        if a is not None and b is not None and a > b:",
+        "        if False:",
+        'scripts/plan_coverage_probe.py'),
+    'S17_duplicate_rules_not_reported': (
+        "            dup_rules.append({",
+        "            _ignored_rules.append({",
+        'scripts/plan_coverage_probe.py'),
+    'S16_rule_definition_with_note_not_recognized': (
+        r"    r'(?:（[^）]*）)?\s*[：:]')",
+        r"    r'\s*[：:]')",
+        'scripts/plan_coverage_probe.py'),
+}
+
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
             'anchor': ANCHOR_MUTS, 'shared': SHARED_MUTS,
@@ -961,7 +989,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'wiring': WIRING_MUTS, 'conflict': CONFLICT_MUTS,
             'render': RENDER_MUTS, 's586': S586_MUTS,
             's587': S587_MUTS, 's588': S588_MUTS,
-            's5101': S5101_MUTS}
+            's5101': S5101_MUTS,
+            's5103': S5103_MUTS}
 
 
 def run_guards(root, modules):

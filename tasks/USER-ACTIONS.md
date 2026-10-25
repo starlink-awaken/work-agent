@@ -2205,7 +2205,7 @@
   >
   > ⚠ **本波没有做** —— 加调度 = **动调度入口** ⇒ 按规矩**需要你点头**。
   >
-  > ✅ **2026-10-25 源码链已闭合（§5.100）**：发布器、精确 gateway manifest、
+  > ✅ **2026-10-25 源码链已闭合（§5.102）**：发布器、精确 gateway manifest、
   > `install-monitor.py` fresh 计划、GUI / 03:30 / `--mode offline --json` argv、
   > 既有 6 文件 exact release 整体补齐与 partial 拒绝均有合同测试。
   > ⚠ **仍不等于已安装**：未执行 installer、未创建 release / manifest / LaunchAgent，

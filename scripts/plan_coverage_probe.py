@@ -144,6 +144,9 @@ EVIDENCE_TAGS = ('[已验证]', '[设计]', '[待核]', '[用户陈述]')
 # §5.1–§5.28 有逐项留痕，§0.1 却可能停在三波之前（本轮实测：就是）。
 SHEET_HEADING_RE = re.compile(r'^###\s+0\.1\b', re.M)
 SECTION5_RE = re.compile(r'^###\s+(5\.\d+)\s+(.+?)\s*$', re.M)
+# ⚠⚠⚥⚠▣ **§5.103：历史豁免清零** —— ⚠ **上游 PR #169 的决定**：
+# ⚠ **「章节号唯一性」不再留后门** ⇒ ⇒ ⚠ **真实历史重号已在本波复位**
+# ⚠ ⇒ ⇒ ✅ **表还在（兼容上游 API ＋ 允许测试注入）· 但默认是空的**。
 SECTION5_DUPLICATE_EXEMPTIONS = frozenset()
 # §0.1 的角度行：`| **§4.5 集群 bot** | 一句话读数 | 判定 |`
 SHEET_ROW_RE = re.compile(r'^\|\s*\*\*§\s*4\.(\d+)[^|]*\*\*\s*\|(.*)$', re.M)
@@ -615,18 +618,29 @@ def collect_section5_angles(text):
 
 
 def audit_section5_duplicates(text):
-    """找重复 §5.x 标题；历史豁免只报数，新增重复判漂移。"""
-    seen = {}
-    for m in SECTION5_RE.finditer(text):
-        number = m.group(1)
-        seen.setdefault(number, 0)
-        seen[number] += 1
+    """⚠⚠▣⚠▣ **兼容出口（§5.103）** —— ⚠ **一份实现、两个去处**（推广规则第二百一十版）。
+
+    ⚠⚠⚥⚠ **唯一的实现是 `audit_structure()`** —— ⚠ **上游 PR #167 也写了一套
+    「章节号重号」检查（⚠ **与本波撞题**）⇒ ⇒ ⚠ **两套并存 ⇒ 判定口径必然分叉**
+    ⇒ ⇒ ✅ **这里只做「委托 + 换名」**，⚠ **一条判据都不重复实现**。
+
+    ⚠ **返回结构保持上游 API 不变**（`duplicates` / `unregistered_duplicates`）
+    ⇒ ⇒ ✅ **上游那三条合同测试不必改**。
+
+    ⚠ **豁免语义保持不变**：⚠ **豁免号只报数、不判漂移**；⚠ **未豁免的重号 ⇒ 判漂移**
+    （⚠ **`drifted` 含 `unregistered_duplicates`** ⇒ 退出码 2）。
+    """
+    st = audit_structure(text)
+    if not st.get('readable'):
+        return {'readable': False, 'duplicates': [],
+                'unregistered_duplicates': []}
     duplicates = sorted(
-        number for number, count in seen.items() if count > 1)
+        str(item.get('number')) for item in (st.get('duplicate_sections') or []))
     unregistered = sorted(
         number for number in duplicates
         if number not in SECTION5_DUPLICATE_EXEMPTIONS)
     return {
+        'readable': True,
         'duplicates': duplicates,
         'unregistered_duplicates': unregistered,
     }
@@ -2075,6 +2089,18 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
         {'path': plan_doc, 'exists': plan_text is not None},
         {'path': agents_doc, 'exists': agents_text is not None},
     ]
+    # ⚠⚠⚥⚠▣ **§5.103：结构体检** —— ⚠ **章节号 / 推广规则号唯一性**
+    out['structure'] = audit_structure(plan_text)
+    # ⚠⚠⚥⚠ **读不到 ≠ 崩** —— ⚠ **用 `.get()` 而不是 `[]`**：
+    # ⚠ **否则「体检那一段被换掉」会让整个 audit() 抛 KeyError**
+    # ⚠ ⇒ ⇒ ⚠ **判据变成【崩溃】而不是【断言失败】⇒ ⇒ ⚠ **那是「假抓住」**
+    # ⚠ （推广规则第二百五十四版：语法坏了不算「判据在盯」；⚠ **崩了也一样不算**）
+    _st = out['structure'] or {}
+    out['summary']['structure_verdict'] = _st.get('verdict')
+    out['summary']['duplicate_sections'] = len(_st.get('duplicate_sections') or [])
+    out['summary']['duplicate_rules'] = len(_st.get('duplicate_rules') or [])
+    out['summary']['sections_out_of_order'] = len(_st.get('out_of_order') or [])
+
     if agents_text is not None:
         refs = set(SCRIPT_REF_RE.findall(agents_text)) | \
             set(TEST_REF_RE.findall(agents_text))
@@ -2395,9 +2421,130 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
     return out
 
 
+# ⚠⚠⚥⚠▣⚠▣ **§5.103：编号唯一性体检** —— ⚠ **重号是并发合入的常态，而它一直是静默的**
+#
+# ⚠⚠⚥⚠▣ **为什么它一直静默** —— ⚠ **`collect_section5_angles()` 是「号 ⇒ 内容」的字典**
+#   ⇒ ⇒ ⚠ **重号必然被后者静默覆盖** ⇒ ⇒ ⚠ **没有任何一层会报它**
+#   ⇒ ⇒ ⚠ **这就是「静默零比红更危险」的又一个实例**（推广规则第七版）
+#
+# ⚠⚠⚥⚠▣ **两条判据的口径（都是本波踩出来的）** ——
+#   ① **章节号**：`### 5.x` 标题的编号不得重复 ⇒ ⇒ ⚠ **重复时逐个点名**
+#   ② **推广规则号**：⚠ **「定义点」= 规则号独占一行** ——
+#      ⚠ **行内引用不算定义**（⚠ **§5.101 自己就有一处行内引用** ⇒ ⚠ **按「出现过」算会把
+#      自己的引用误判成重号**）⇒ ⇒ ✅ **判据要求规则号是【该行的开头】**
+#      ⚠⚠⚥⚠ **规则号后面允许带一句说明**（⚠ **§5.103 改号时留的痕迹就是这种形状**：
+#      `**推广规则第 261 版**（⚠ **原与第 251 版撞号**）：`）
+RULE_DEF_RE = re.compile(
+    r'^\s*(?:>\s*)?(?:[⇒⚠\s]*)?\*\*推广规则第([一二三四五六七八九十百零〇]{1,8})版\*\*'
+    r'(?:（[^）]*）)?\s*[：:]')
+
+
+def _sec_num(number):
+    """⚠ **'5.101' → (5, 101)** —— ⚠ **按数值比，不按字符串比**（⚠ **'5.9' > '5.100' 字符串上成立、数值上不成立**）。"""
+    try:
+        parts = number.split('.')
+        return tuple(int(p) for p in parts)
+    except (ValueError, AttributeError):
+        return None
+
+
+def audit_structure(text):
+    """⚠⚠⚥⚠▣ **§5.103：章节号与推广规则号必须唯一** —— ⚠ **否则「按号找节」必然找错**。
+
+    ⚠⚠⚥⚠▣ **只产读数、不判红**（⚠ **遵守「不再加门禁」）** ⇒ ⇒ ✅ **「零重复」由合同测试钉住**
+    （⚠ **那才是 CI 上的真闸** —— ⚠ **CI 红了就是有人合进来了一个重号**）。
+
+    ⚠ **⚠ 读不到 ≠ 零重复** —— ⚠ **文本读不到 ⇒ `readable=False` ⇒ **不判红**。
+    """
+    if not text:
+        return {
+            'readable': False,
+            'section_count': 0,
+            'unique_section_count': 0,
+            'duplicate_sections': [],
+            'rule_definition_count': 0,
+            'unique_rule_count': 0,
+            'duplicate_rules': [],
+            'verdict': 'UNREADABLE',
+            'detail': '⚠ **方案文档读不到** ⇒ **不可判 ≠ 没有重复**',
+        }
+    sections = []
+    for m in SECTION5_RE.finditer(text):
+        sections.append({'number': m.group(1), 'title': m.group(2)})
+    sec_buckets = {}
+    for item in sections:
+        sec_buckets.setdefault(item['number'], []).append(item)
+    dup_sections = []
+    _ignored_sections = []
+    for number, items in sorted(sec_buckets.items()):
+        if len(items) > 1:
+            dup_sections.append({
+                'number': number,
+                'count': len(items),
+                'titles': [i['title'] for i in items],
+            })
+    rule_buckets = {}
+    for lineno, line in enumerate(text.split('\n'), 1):
+        m = RULE_DEF_RE.match(line)
+        if m:
+            rule_buckets.setdefault(m.group(1), []).append(lineno)
+    dup_rules = []
+    _ignored_rules = []
+    for number, lines in sorted(rule_buckets.items()):
+        if len(lines) > 1:
+            dup_rules.append({
+                'number': number,
+                'count': len(lines),
+                'lines': lines,
+            })
+    # ⚠⚠⚥⚠▣ **§5.103：相邻节号不许倒退** —— ⚠ **「唯一」还不够：「唯一却乱序」同样让读者找错**
+    order_pairs = []
+    for i in range(len(sections) - 1):
+        a = _sec_num(sections[i]['number'])
+        b = _sec_num(sections[i + 1]['number'])
+        if a is not None and b is not None and a > b:
+            order_pairs.append({
+                'before': sections[i]['number'],
+                'after': sections[i + 1]['number'],
+                'titles': [sections[i]['title'][:60], sections[i + 1]['title'][:60]],
+            })
+    verdict = 'UNIQUE' if not dup_sections and not dup_rules else 'DUPLICATE'
+    return {
+        'readable': True,
+        'section_count': len(sections),
+        'unique_section_count': len(sec_buckets),
+        'duplicate_sections': dup_sections,
+        'rule_definition_count': sum(len(v) for v in rule_buckets.values()),
+        'unique_rule_count': len(rule_buckets),
+        'duplicate_rules': dup_rules,
+        'out_of_order': order_pairs,
+        'verdict': verdict,
+        'detail': ('⚠ **§5.x 章节号 %s 个（唯一 %s）· 推广规则定义点 %s 个（唯一 %s）**'
+                   % (len(sections), len(sec_buckets),
+                      sum(len(v) for v in rule_buckets.values()),
+                      len(rule_buckets))),
+    }
+
+
 def render(data):
     s = data['summary']
     lines = []
+    st = data.get('structure') or {}
+    if st.get('readable'):
+        lines.append('  结构体检（§5.103）: 判定 **%s**' % st.get('verdict'))
+        lines.append('    · §5.x 章节号 **%s** 个（唯一 **%s**）· 推广规则定义点 **%s** 个（唯一 **%s**）'
+                     % (st.get('section_count'), st.get('unique_section_count'),
+                        st.get('rule_definition_count'), st.get('unique_rule_count')))
+        for d in st.get('duplicate_sections') or []:
+            lines.append('    ⚠ **章节号 §%s 重复 %s 次** ⇒ %s'
+                         % (d['number'], d['count'],
+                            ' · '.join(t[:60] for t in d['titles'])))
+        for d in st.get('duplicate_rules') or []:
+            lines.append('    ⚠ **推广规则第 %s 版被定义 %s 次** ⇒ 行 %s'
+                         % (d['number'], d['count'], d['lines']))
+        for d in st.get('out_of_order') or []:
+            lines.append('    ⚠ **相邻章节号倒退**：§%s 在 §%s 前面 ⇒ **读者按号找节会找错**'
+                         % (d['before'], d['after']))
     lines.append('方案自审（只读 · 实测）—— 方案文档自己有没有说谎')
     lines.append(f"  文档: {', '.join(d['path'] for d in data['documents'])}")
     lines.append(f"  本仓探针: {s['probes_in_repo']} 个")
