@@ -144,6 +144,12 @@ EVIDENCE_TAGS = ('[已验证]', '[设计]', '[待核]', '[用户陈述]')
 # §5.1–§5.28 有逐项留痕，§0.1 却可能停在三波之前（本轮实测：就是）。
 SHEET_HEADING_RE = re.compile(r'^###\s+0\.1\b', re.M)
 SECTION5_RE = re.compile(r'^###\s+(5\.\d+)\s+(.+?)\s*$', re.M)
+SUBSECTION_RE = re.compile(
+    r'^(#{4,5})\s+([①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮])'
+    r'(?:[.](\d+)|-(\d+)|′|之二)?[^\n]*', re.M)
+NESTED_LABEL_RE = re.compile(
+    r'^#{4,5}\s+[①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮][①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮]\s')
+STRUCTURE_HEADING_RE = re.compile(r'^(#{3,5})\s+(.+?)\s*$', re.M)
 # ⚠⚠⚥⚠▣ **§5.103：历史豁免清零** —— ⚠ **上游 PR #169 的决定**：
 # ⚠ **「章节号唯一性」不再留后门** ⇒ ⇒ ⚠ **真实历史重号已在本波复位**
 # ⚠ ⇒ ⇒ ✅ **表还在（兼容上游 API ＋ 允许测试注入）· 但默认是空的**。
@@ -2100,6 +2106,8 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
     out['summary']['duplicate_sections'] = len(_st.get('duplicate_sections') or [])
     out['summary']['duplicate_rules'] = len(_st.get('duplicate_rules') or [])
     out['summary']['sections_out_of_order'] = len(_st.get('out_of_order') or [])
+    out['summary']['duplicate_subsections'] = len(
+        _st.get('duplicate_subsections') or [])
     out['summary']['unregistered_duplicate_rules'] = len(
         _st.get('unregistered_duplicate_rules') or [])
 
@@ -2517,7 +2525,63 @@ def audit_structure(text):
                 'after': sections[i + 1]['number'],
                 'titles': [sections[i]['title'][:60], sections[i + 1]['title'][:60]],
             })
+    subsections = []
+    heading_scopes = []
+    for heading in STRUCTURE_HEADING_RE.finditer(text):
+        level = len(heading.group(1))
+        title = heading.group(2).strip()
+        while heading_scopes and heading_scopes[-1]['level'] >= level:
+            heading_scopes.pop()
+        section_match = SECTION5_RE.match(heading.group(0))
+        subsection_match = SUBSECTION_RE.match(heading.group(0))
+        scope_title = ('§' + section_match.group(1) + ' ' + section_match.group(2)
+                       if section_match else title)
+        heading_scopes.append({'level': level, 'title': scope_title})
+        if not subsection_match or NESTED_LABEL_RE.match(heading.group(0)):
+            continue
+        m = subsection_match
+        prefix_len = len(m.group(1)) + 1 + len(m.group(2))
+        suffix = m.group(0)[prefix_len:]
+        if m.group(3):
+            kind, ordinal = 'dot', int(m.group(3))
+        elif m.group(4):
+            kind, ordinal = 'hyphen', int(m.group(4))
+        elif suffix.startswith('′'):
+            kind, ordinal = 'prime', 1
+        elif suffix.startswith('之二'):
+            kind, ordinal = 'word', 1
+        elif len(suffix) >= 2 and suffix[1] in '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮':
+            kind = 'nested'
+            ordinal = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮'.index(suffix[1]) + 1
+        else:
+            kind, ordinal = 'circle', 1
+        subsections.append({
+            'label': m.group(2),
+            'kind': kind,
+            'ordinal': ordinal,
+            'heading_level': level,
+            'title': m.group(0).strip(),
+            'scope': heading_scopes[-2]['title'] if len(heading_scopes) >= 2 else None,
+        })
+    subsection_buckets = {}
+    for item in subsections:
+        key = (item['scope'], item['label'], item['kind'], item['ordinal'])
+        subsection_buckets.setdefault(key, []).append(item)
+    duplicate_subsections = []
+    for (parent, label, kind, ordinal), items in subsection_buckets.items():
+        if len(items) <= 1:
+            continue
+        duplicate_subsections.append({
+            'label': label,
+            'ordinal': ordinal,
+            'scope': parent,
+            'count': len(items),
+            'titles': [item['title'] for item in items],
+        })
+    duplicate_subsections.sort(
+        key=lambda item: (item['scope'] or '', item['label'], item['ordinal']))
     verdict = ('UNIQUE' if not dup_sections and not unregistered_rules
+               and not duplicate_subsections
                else 'DUPLICATE')
     return {
         'readable': True,
@@ -2529,6 +2593,7 @@ def audit_structure(text):
         'duplicate_rules': dup_rules,
         'unregistered_duplicate_rules': unregistered_rules,
         'out_of_order': order_pairs,
+        'duplicate_subsections': duplicate_subsections,
         'verdict': verdict,
         'detail': ('⚠ **§5.x 章节号 %s 个（唯一 %s）· 推广规则定义点 %s 个（唯一 %s）**'
                    % (len(sections), len(sec_buckets),
@@ -2546,6 +2611,14 @@ def render(data):
         lines.append('    · §5.x 章节号 **%s** 个（唯一 **%s**）· 推广规则定义点 **%s** 个（唯一 **%s**）'
                      % (st.get('section_count'), st.get('unique_section_count'),
                         st.get('rule_definition_count'), st.get('unique_rule_count')))
+    duplicate_subsections = st.get('duplicate_subsections') or []
+    if duplicate_subsections:
+        lines.append('    ⚠ **同一父级小节号重复 %s 组** ⇒ %s'
+                     % (len(duplicate_subsections),
+                        ' · '.join(
+                            '§%s %s×%s' % (item['scope'] or '?',
+                                           item['label'], item['count'])
+                            for item in duplicate_subsections)))
         for d in st.get('duplicate_sections') or []:
             lines.append('    ⚠ **章节号 §%s 重复 %s 次** ⇒ %s'
                          % (d['number'], d['count'],
