@@ -1814,6 +1814,8 @@ def main(argv=None):
                         help='新鲜度窗口（天）—— 超过就判「过期读数不算现状」')
     parser.add_argument('--fail-on-unit-exposure', action='store_true',
                         help='检出单位域暴露时以退出码 2 结束（CI 用）')
+    parser.add_argument('--fail-on-declaration-drift', action='store_true',
+                        help='本机专属声明漂移时退出码 3')
     # ⚠⚠⚥⚠⚥⚠⚥ **§5.85：方案文档路径【可注入】** ——
     #   ⚠ **默认指向本仓的方案文档**（§5.84 的唯一真源）
     #   ⇒ ⇒ ✅ **可注入 ⇒ CI hermetic**（合成夹具不用碰真文档）
@@ -1902,6 +1904,11 @@ def main(argv=None):
     if args.fail_on_unit_exposure and payload.get('ingest', {}).get('unit_exposed'):
         print('\n! 检出单位域资料落在个人检索层覆盖范围内（退出码 2）')
         return 2
+    if args.fail_on_declaration_drift and _dvm.has_local_declaration_drift(
+            payload.get('declared_vs_measured')):
+        print('本机声明漂移: %s' %
+              payload['declared_vs_measured'].get('detail'), file=sys.stderr)
+        return 3
     return 0
 
 

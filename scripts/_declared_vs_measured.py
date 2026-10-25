@@ -325,6 +325,14 @@ def summarize_declared_vs_measured(decls, readings, node, whitelist):
     return out
 
 
+def has_local_declaration_drift(dm):
+    """Return whether a report marks local machine-relative drift."""
+    if not isinstance(dm, dict) or dm.get('verdict') != 'DRIFTED':
+        return False
+    return bool(dm.get('self_conflict')) or any(
+        check.get('state') == 'MISMATCH' for check in dm.get('checks') or [])
+
+
 def declared_vs_measured(sources, plan_path=None, node=None, whitelist=None,
                          not_local_reason=None):
     """第 14 面的**现场装配**（§5.82 ＋ §5.84）—— **只读**。

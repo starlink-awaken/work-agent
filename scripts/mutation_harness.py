@@ -987,7 +987,7 @@ def main():
     TARGET = target
     BASE_SHA = base_sha
     guard_key = target
-    PROBE = PROBE_MAP[target]
+    target_probe = PROBE_MAP[target]
     MUTS = MUTS_MAP[target]
     global ACTIVE_GUARDS
     mods = GUARDS[guard_key]
@@ -996,12 +996,12 @@ def main():
             if only is None or any(k.startswith(t) for t in only)}
     base = clone('%sbase-' % target[:3])
     if BASE_SHA:
-        got = sha_of(base, PROBE)
+        got = sha_of(base, target_probe)
         if got != BASE_SHA:
             print('BASELINE_SHA_MISMATCH', got, '!=', BASE_SHA)
             shutil.rmtree(base, ignore_errors=True)
             return 3
-    print('冻结 sha (%s) = %s' % (PROBE, BASE_SHA or '(未指定)'))
+    print('冻结 sha (%s) = %s' % (target_probe, BASE_SHA or '(未指定)'))
     print('判据集合 [%s]: %s' % (guard_key, ' '.join(mods)))
     rc, out = run_guards(base, mods)
     if rc != 0:
@@ -1015,7 +1015,7 @@ def main():
     results = []
     with ThreadPoolExecutor(max_workers=WORKERS) as ex:
         futs = [ex.submit(one_mutation, k, v[0], v[1],
-                       (v[2] if len(v) > 2 else None))
+                       (v[2] if len(v) > 2 else target_probe))
             for k, v in muts.items()]
         for f in futs:
             results.append(f.result())

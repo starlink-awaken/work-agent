@@ -58,6 +58,7 @@ changed_at ＋ changed_by ＋ note）。这条链**四处必须同时通**：
 4 = `--fail-on-no-scheduler` 且产出链两侧都没有调度；
 5 = `--fail-on-empty-review` 且周回顾首批**读不到**或**真的是 0 件事**；
 6 = `--fail-on-broken-receipt` 且回执链断（有写方绕过回执 / `changed_by` 从未写入）。
+7 = `--fail-on-declaration-drift` 且本机专属的方案声明与读数不一致。
 """
 from __future__ import annotations
 
@@ -1361,6 +1362,8 @@ def main(argv=None):
                     help='周回顾首批读不到 / 真的是 0 件事时退出码 5')
     ap.add_argument('--fail-on-broken-receipt', action='store_true',
                     help='回执链断（有写方绕过回执 / changed_by 从未写入）时退出码 6')
+    ap.add_argument('--fail-on-declaration-drift', action='store_true',
+                    help='本机专属声明漂移时退出码 7')
     # ⚠⚠⚥⚠⚥⚠⚥ **§5.85：方案文档路径【可注入】** ——
     #   ⚠ **默认指向本仓的方案文档**（§5.84 的唯一真源）
     #   ⇒ ⇒ ✅ **可注入 ⇒ CI hermetic**（合成夹具不用碰真文档）
@@ -1449,6 +1452,11 @@ def main(argv=None):
                 if not w['records_receipt']:
                     print(f"    绕过回执: {w['file']}", file=sys.stderr)
             return 6
+    if args.fail_on_declaration_drift and _dvm.has_local_declaration_drift(
+            data.get('declared_vs_measured')):
+        print('本机声明漂移: %s' % data['declared_vs_measured'].get('detail'),
+              file=sys.stderr)
+        return 7
     return 0
 
 

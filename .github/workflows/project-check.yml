@@ -50,6 +50,8 @@ jobs:
       # （既被两个探针调用、又被本测试直接执行 ⇒ 不可能分叉）
       - name: Validate declared-vs-measured shared implementation contracts
         run: python3 -B -m unittest discover -s tests -p test_declared_vs_measured.py -v
+      - name: Validate local declaration drift red exits (opt-in contracts)
+        run: python3 -B -m unittest discover -s tests -p test_declaration_drift_exit.py -v
       - name: Validate card migration rehearsal contracts (hermetic sandbox; no production DB)
         run: python3 -B -m unittest discover -s tests -p test_rehearse_card_migration.py -v
       - name: Validate bot dispatch probe contracts (offline, no host access)

@@ -40,6 +40,7 @@
 
 退出码：0 = 正常；1 = 用法或输入错误；
 2 = `--fail-on-plan-drift` 且方案/契约与实物有漂移。
+3 = `--fail-on-declaration-drift` 且本机专属的方案声明与读数不一致。
 """
 from __future__ import annotations
 
@@ -2634,6 +2635,8 @@ def main(argv=None):
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--fail-on-plan-drift', action='store_true',
                     help='方案/契约与实物有漂移时退出码 2')
+    ap.add_argument('--fail-on-declaration-drift', action='store_true',
+                    help='本机专属声明漂移时退出码 3')
     # ⚠⚠⚥⚠⚥⚠⚥ **§5.85：方案文档路径【可注入】** ——
     #   ⚠ **默认指向本仓的方案文档**（§5.84 的唯一真源）
     #   ⇒ ⇒ ✅ **可注入 ⇒ CI hermetic**（合成夹具不用碰真文档）
@@ -2683,6 +2686,11 @@ def main(argv=None):
               f"撤回残留 {s.get('retractions_still_present', 0)} 条 —— "
               f"文档与实物已经对不上了", file=sys.stderr)
         return 2
+    if args.fail_on_declaration_drift and _dvm.has_local_declaration_drift(
+            data.get('declared_vs_measured')):
+        print('本机声明漂移: %s' % data['declared_vs_measured'].get('detail'),
+              file=sys.stderr)
+        return 3
     return 0
 
 
