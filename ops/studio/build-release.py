@@ -101,6 +101,10 @@ def build_release(*, source_root: Path, home: Path, staging_root: Path | None = 
     if source_root == releases or releases in source_root.parents:
         raise ValueError('Source root must be a checkout, not an installed release')
     release_id = source_release_id(source_root)
+    target = home / '.local/share/work-agent/releases' / release_id
+    staging_root = staging_root or home / '.local/share/work-agent/release-staging'
+    if target.is_symlink() or staging_root.is_symlink():
+        raise ValueError('Release path must not be a symlink')
     dirty = bool(_run_git(source_root, 'status', '--porcelain'))
     if dirty and apply:
         raise ValueError('Refusing to create a release from a dirty checkout')
@@ -112,8 +116,6 @@ def build_release(*, source_root: Path, home: Path, staging_root: Path | None = 
         blobs[relative] = data
         manifest[relative] = digest_bytes(data)
 
-    target = home / '.local/share/work-agent/releases' / release_id
-    staging_root = staging_root or home / '.local/share/work-agent/release-staging'
     manifest_stem = 'reviewed-source-manifest.json' if monitor is None else f'reviewed-{monitor}-source-manifest.json'
     staged_manifest = staging_root / release_id / manifest_stem
     result = {
