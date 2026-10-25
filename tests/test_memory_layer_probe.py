@@ -1008,3 +1008,287 @@ class TestHostIdentityIsInterpreterStable(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+# ══════════════════════════════════════════════════════════════════════
+# ⚠⚠⚥⚠▣⚠▣ **§5.87：统一召回入口的「有燃料」判据**
+# ══════════════════════════════════════════════════════════════════════
+
+
+class RecallEntryContract(unittest.TestCase):
+    """⚠⚠⚥⚠▣⚠▣ **§5.87：四个召回入口用【同一把尺子】量。**
+
+    ⚠⚠⚥ **这一层的来历**：§7「统一召回入口数」那行原先写的是
+    ⚠ **四个入口各自的判据**（kos = 文档表行数 · funes = lance 条目 ·
+    ⚠ gbrain = PGlite 规模 · cockpit = 卡片数）⇒ ⇒ **四个单位没法加**
+    ⇒ ⇒ ⚠⚠⚥ **「统一」不是「同一个单位」，是【同一把尺子】** ——
+    ⇒ ⇒ ✅ **尺子 = 这个入口自己的存储里【有没有可召回的内容】**
+    ⇒ ⇒ ⚠ **结果只折成「有 / 没有」这一个布尔量再计数**。
+
+    ⚠⚠⚥⚠⚥ **四种状态不许互相顶替**（推广规则第二百零八版）：
+    **落点不在 ≠ 空壳 ≠ 不可判 ≠ 0**。
+    """
+
+    def make_claude_json(self, path, servers):
+        """写一份合成 `~/.claude.json`（⚠ **不许碰真家目录**）。"""
+        with open(path, 'w', encoding='utf-8') as handle:
+            json.dump({'mcpServers': servers}, handle)
+        return path
+
+    def make_db(self, path, tables):
+        """造一个 sqlite 库（⚠ `tables` = {表名: 行数}）。"""
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        con = sqlite3.connect(path)
+        try:
+            for table, rows in tables.items():
+                con.execute('CREATE TABLE "%s" (id INTEGER PRIMARY KEY, '
+                            'body TEXT)' % table)
+                for i in range(rows):
+                    con.execute('INSERT INTO "%s" (body) VALUES (?)' % table,
+                                ('x%d' % i,))
+            con.commit()
+        finally:
+            con.close()
+        return path
+
+    # ── ① 注册：读 `mcpServers` 的键，不是 env 字典 ───────────────────────
+
+    def test_the_registered_count_reads_the_server_names_not_the_env(self):
+        """⚠⚠⚥ **注册 = `mcpServers` 里有关键字** —— ⚠ **不是「有没有 env」**。
+
+        ⚠ **gbrain 与 funes 的 MCP 配置里没有 env** ⇒ ⇒ ⚠ **从 env 字典里
+        根本看不出它们注册过** ⇒ ⇒ ⚠⚠⚥ **那会把「注册」错报成「没注册」**
+        ⇒ ⇒ ⚠ **这是 §5.86 那句「4 个入口全部注册」的机检版本**。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = self.make_claude_json(os.path.join(tmp, 'claude.json'), {
+                'kos': {'command': 'uv', 'env': {'KOS_HOME': '/x'}},
+                'gbrain': {'command': 'bun', 'args': ['run', '/x/mcp-entry.ts']},
+                'funes': {'command': 'funes', 'args': ['mcp']},
+            })
+            names = PROBE.read_mcp_server_names(cfg)
+            self.assertEqual(names, {'kos', 'gbrain', 'funes'},
+                             '⚠ **没 env 的服务器也得算「注册了」**')
+            self.assertNotIn('gbrain', PROBE.read_claude_mcp_env(cfg),
+                             '⚠ **（对照）env 字典里确实没有 gbrain** ⇒ ⇒ '
+                             '**用 env 判注册一定会漏**')
+
+    def test_an_unreadable_config_is_not_registered(self):
+        """⚠ **读不到 `~/.claude.json` ⇒ 注册数是 0**（⚠ **不是「不可判」** ——
+        ⚠ **这份清单的「注册」是逐项布尔 ⇒ 读不到就是不知道**）。
+        ⚠ **不许拿空当「一个都没注册」** ⇒ ⇒ ⚠ **这里明确把两种情况分开**。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(
+                PROBE.read_mcp_server_names(os.path.join(tmp, 'nope.json')),
+                set(), '⚠ **读不到 ⇒ 空集合**')
+
+    # ── ② 四态：落点不在 ≠ 空壳 ≠ 不可判 ─────────────────────────────────
+
+    def test_a_missing_store_is_no_storage_not_empty(self):
+        """⚠⚠⚥⚠⚥ **「落点不在」不是「里面是空的」** —— ⚠ **更不是「没有内容」**。
+
+        ⚠ **§5.86 实测：mini 上 `~/.funes/` 与 `~/.gbrain/` 根本不存在**
+        ⇒ ⇒ ⚠⚠⚥ **如果把它报成「0 篇」⇒ 那就是「读不到 ≠ 0」的病复发**
+        ⇒ ⇒ ✅ **必须单独一个态 `NO_STORAGE`**。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = {'id': 'x', 'label': 'x', 'kind': 'sqlite',
+                    'unit': '条', 'paths': ('~/.nowhere/data.db',),
+                    'tables': ('research',), 'source': 'test'}
+            entry = PROBE.measure_recall_entry(spec, home=tmp)
+            self.assertEqual(entry['fuel'], 'NO_STORAGE',
+                             '⚠ **落点不在被报成了「空」** ⇒ ⇒ '
+                             '**「读不到 ≠ 0」的病复发**')
+            self.assertNotEqual(entry['fuel'], 'NO_FUEL')
+
+    def test_a_readable_but_empty_store_is_no_fuel(self):
+        """⚠ **读到了、里面是空的 ⇒ `NO_FUEL`**（⚠ **「空壳」**）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            self.make_db(os.path.join(tmp, '.workspace', 'data.db'),
+                         {'research': 0})
+            spec = {'id': 'cockpit', 'label': 'cockpit', 'kind': 'sqlite',
+                    'unit': '条', 'paths': ('~/.workspace/data.db',),
+                    'tables': ('research',), 'source': 'test'}
+            entry = PROBE.measure_recall_entry(spec, home=tmp)
+            self.assertEqual(entry['fuel'], 'NO_FUEL')
+            self.assertEqual(entry['state'], 'READ')
+            self.assertEqual(entry['count'], 0)
+
+    def test_a_store_with_content_has_fuel(self):
+        """✅ **有内容 ⇒ `HAS_FUEL`**（⚠ **计数也要准**）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            self.make_db(os.path.join(tmp, '.workspace', 'data.db'),
+                         {'research': 7, 'other': 3})
+            spec = {'id': 'cockpit', 'label': 'cockpit', 'kind': 'sqlite',
+                    'unit': '条', 'paths': ('~/.workspace/data.db',),
+                    'tables': ('research',), 'source': 'test'}
+            entry = PROBE.measure_recall_entry(spec, home=tmp)
+            self.assertEqual(entry['fuel'], 'HAS_FUEL')
+            self.assertEqual(entry['count'], 7,
+                             '⚠ **计数只算【内容表】** ⇒ ⇒ '
+                             '**别的表不许混进来**')
+
+    def test_a_store_without_the_content_table_is_unresolvable(self):
+        """⚠⚠⚥ **有库、但没有那张内容表 ⇒ 不可判**（⚠ **不是「空」**）。
+
+        ⚠⚠⚥ **这正是 mini 的 kos 索引的形态**（⚠ **73 KB / 3 张表，
+        连 `documents` 都没有**）—— ⚠ **若把它报成「0 篇」⇒ 就是在说
+        「这个入口没有内容」** ⇒ ⇒ ⚠ **而真相是「我们读不懂它」**。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            self.make_db(os.path.join(tmp, 'db.sqlite'), {'other': 5})
+            spec = {'id': 'x', 'label': 'x', 'kind': 'sqlite', 'unit': '条',
+                    'paths': ('~/db.sqlite',), 'tables': ('research',),
+                    'source': 'test'}
+            entry = PROBE.measure_recall_entry(spec, home=tmp)
+            self.assertEqual(entry['fuel'], 'UNRESOLVABLE',
+                             '⚠ **没有那张表 ⇒ 不可判** ⇒ ⇒ '
+                             '**不许报成「空」**')
+
+    def test_a_dataset_directory_with_files_has_fuel(self):
+        """✅ **数据集目录有文件 ⇒ 有燃料**（⚠ **单位是「数据文件数」**）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            d = os.path.join(tmp, '.funes', 'memory', 'chunks.lance')
+            os.makedirs(os.path.join(d, 'data'))
+            for i in range(3):
+                with open(os.path.join(d, 'data', 'f%d.lance' % i), 'wb') as fh:
+                    fh.write(b'x' * 16)
+            spec = {'id': 'funes', 'label': 'funes', 'kind': 'dataset',
+                    'unit': '个', 'paths': ('~/.funes/memory/chunks.lance',),
+                    'source': 'test'}
+            entry = PROBE.measure_recall_entry(spec, home=tmp)
+            self.assertEqual(entry['fuel'], 'HAS_FUEL')
+            self.assertEqual(entry['count'], 3)
+
+    def test_an_empty_dataset_directory_has_no_fuel(self):
+        """⚠ **目录在、但一个文件都没有 ⇒ 空**（⚠ **不是不可判**）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, '.funes', 'memory', 'chunks.lance'))
+            spec = {'id': 'funes', 'label': 'funes', 'kind': 'dataset',
+                    'unit': '个', 'paths': ('~/.funes/memory/chunks.lance',),
+                    'source': 'test'}
+            entry = PROBE.measure_recall_entry(spec, home=tmp)
+            self.assertEqual(entry['fuel'], 'NO_FUEL')
+
+    # ── ③ kos：一份实现，两个去处 ────────────────────────────────────────
+
+    def test_kos_fuel_comes_from_the_shared_fuel_verdict(self):
+        """⚠⚠⚥⚠⚥ **kos 的燃料判定不许重写一遍** —— ⚠ **它必须来自
+        【已有的 fuel 段】** ⇒ ⇒ ✅ **一份实现，两个去处**（规则第二百一十版）。
+
+        ⚠⚠⚥ **为什么这条重要**：⚠ **两个数各自算 ⇒ 各自漂** ⇒ ⇒
+        ⚠ **而 §5.85 的「口径不自洽」就是这一族**（规则第二百四十三版）。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fuel = {'verdict': PROBE.FUEL_VERDICT_NONE, 'documents': 0,
+                    'detail': '空', 'indexes': [
+                        {'path': '/x/kos-index.sqlite', 'exists': True,
+                         'declared_by': 'test',
+                         'reading': {'state': 'READ', 'documents': 0}}]}
+            spec = {'id': 'kos', 'label': 'KOS', 'kind': 'kos_index',
+                    'unit': '篇', 'paths': (), 'source': 'test'}
+            entry = PROBE.measure_recall_entry(spec, home=tmp,
+                                               fuel_report=fuel)
+            self.assertEqual(entry['fuel'], 'NO_FUEL')
+            self.assertEqual(entry['count'], 0)
+            fuel = dict(fuel, verdict=PROBE.FUEL_VERDICT_SOME, documents=42)
+            entry = PROBE.measure_recall_entry(spec, home=tmp,
+                                               fuel_report=fuel)
+            self.assertEqual(entry['fuel'], 'HAS_FUEL')
+            self.assertEqual(entry['count'], 42)
+            # ⚠⚠⚥⚠⚥ **这一条必须由【这一条断言】抓住** ——
+            # ⚠ **共享 verdict 说「不可判」、而 documents 恰好非零** ⇒
+            # ⚠ **「自己重算一遍」的写法会判成「有内容」**
+            # ⇒ ⇒ ⚠ **那等于在 kos 旁边长出第二套判据** ⇒ ⇒
+            # ⚠ **两个数会各自漂**（推广规则第二百一十版）
+            # ⇒ ⇒ ✅ **所以：判定必须【逐字来自】共享的 verdict**
+            fuel = dict(fuel, verdict=PROBE.FUEL_VERDICT_UNRESOLVABLE,
+                        documents=42)
+            entry = PROBE.measure_recall_entry(spec, home=tmp,
+                                               fuel_report=fuel)
+            self.assertNotEqual(
+                entry['fuel'], 'HAS_FUEL',
+                '⚠ **共享 verdict 说「不可判」，这一条却判成「有内容」** ⇒ ⇒ '
+                '**kos 旁边长出了第二套判据** ⇒ ⇒ **两个数会各自漂**')
+
+    def test_kos_with_no_readable_index_is_not_counted_as_empty(self):
+        """⚠ **一个索引都读不到 ⇒ 不可判**（⚠ **沿用 fuel 段的判决**）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            fuel = {'verdict': PROBE.FUEL_VERDICT_UNRESOLVABLE,
+                    'documents': None, 'detail': '读不到', 'indexes': [
+                        {'path': '/x/kos-index.sqlite', 'exists': False,
+                         'declared_by': 'test',
+                         'reading': {'state': 'ABSENT', 'documents': None}}]}
+            spec = {'id': 'kos', 'label': 'KOS', 'kind': 'kos_index',
+                    'unit': '篇', 'paths': (), 'source': 'test'}
+            entry = PROBE.measure_recall_entry(spec, home=tmp,
+                                               fuel_report=fuel)
+            self.assertEqual(entry['fuel'], 'NO_STORAGE',
+                             '⚠ **落点全不在 ⇒ 不是「空」，是「连东西都没有」**')
+
+    # ── ④ 汇总与接线 ───────────────────────────────────────────────────
+
+    def test_the_summary_folds_the_entries_into_counts(self):
+        """⚠⚠⚥ **清单型判据要先折成计数**（§5.83）⇒ ⇒ **汇总里必须有那几个数**。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            report = PROBE.build_recall_entries_report(
+                mcp_servers={'kos', 'cockpit', 'funes', 'gbrain'},
+                mcp_envs={}, home=tmp)
+            summary = report['summary']
+            self.assertEqual(summary['entries_total'], 4)
+            self.assertEqual(summary['registered'], 4)
+            for key in ('fueled', 'no_fuel', 'no_storage', 'unresolved',
+                        'present', 'registered_without_fuel'):
+                self.assertIn(key, summary,
+                              '⚠ **汇总里没有「%s」** ⇒ ⇒ **没人能引用它**'
+                              % key)
+            # ⚠⚠⚥ **汇总里的每个数都必须等于【逐项数出来的那个数】** ——
+            # ⚠ **否则「折计数」就是自己抄自己** ⇒ ⇒ ⚠ **改了逐项判定而汇总不变
+            # ⇒ ⇒ 汇总会一直说旧话**（⚠ **这正是规则第二百四十三版的病**）
+            items = report['entries']
+            for key, state in (('fueled', 'HAS_FUEL'), ('no_fuel', 'NO_FUEL'),
+                               ('no_storage', 'NO_STORAGE'),
+                               ('unresolved', 'UNRESOLVABLE')):
+                self.assertEqual(
+                    summary[key],
+                    sum(1 for e in items if e['fuel'] == state),
+                    '⚠ **汇总的「%s」与逐项数出来的不一致** ⇒ ⇒ '
+                    '**汇总在自说自话**' % key)
+            self.assertEqual(
+                summary['registered'],
+                sum(1 for e in items if e['registered']),
+                '⚠ **汇总的「注册数」与逐项数出来的不一致**')
+
+    def test_every_entry_gets_one_of_the_four_states(self):
+        """⚠⚠⚥ **同一把尺子** ⇒ ⇒ **每个入口都必须落在四个态之一**。"""
+        allowed = {'HAS_FUEL', 'NO_FUEL', 'NO_STORAGE', 'UNRESOLVABLE'}
+        with tempfile.TemporaryDirectory() as tmp:
+            report = PROBE.build_recall_entries_report(
+                mcp_servers={'kos', 'cockpit', 'funes', 'gbrain'},
+                mcp_envs={}, home=tmp)
+            for entry in report['entries']:
+                self.assertIn(entry['fuel'], allowed,
+                              '⚠ **「%s」的状态是「%s」** ⇒ ⇒ '
+                              '**它不在四个态里 ⇒ 这把尺子没统一**'
+                              % (entry['id'], entry['fuel']))
+
+    def test_the_probe_exposes_the_entries_section(self):
+        """⚠⚠⚥ **接线点**（规则第二百零三版：判据打在「调用方 → 被调方」接线上）。"""
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            PROBE.main(['--mode', 'entries', '--json'])
+        data = json.loads(buf.getvalue())
+        self.assertIn('entries', data,
+                      '⚠ **报告里没有 `entries` 段** ⇒ ⇒ '
+                      '**§7 那行的声明没人核**')
+        self.assertIn('summary', data['entries'])
+
+    def test_the_whitelist_claims_the_two_entry_counts(self):
+        """⚠⚠⚥ **白名单是安全边界**（规则第二百一十九版）⇒ ⇒
+        ⚠ **新指标必须进白名单**（⚠ **否则声明永远核不到**）。"""
+        wm = PROBE.DECLARED_METRICS
+        self.assertEqual(wm.get('memory.recall_registered_entries'),
+                         ('entries', 'summary', 'registered'))
+        self.assertEqual(wm.get('memory.recall_fueled_entries'),
+                         ('entries', 'summary', 'fueled'))

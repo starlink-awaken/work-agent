@@ -1052,6 +1052,27 @@ class Section586ClaimTests(unittest.TestCase):
         self.assertIn('bot_pool.idle_declared_bots', paths,
                       '⚠ **§7 里没有「闲置算力」这条声明**')
 
+    def test_the_recall_entry_contracts_are_declared_for_both_machines(self):
+        """⚠⚠⚥⚠▣⚠▣ **§5.87：统一召回入口的两个数必须真的被声明** ——
+        ⚠ **没有声明 ⇒ 探针认领了也没东西可核**。
+
+        ⚠⚠⚥ **「有燃料数」是机器相对的**（⚠ **mini 1 / MBP 4**）
+        ⇒ ⇒ ⚠ **声明必须带机器身份**（推广规则第二百零七版）
+        ⇒ ⇒ ⚠ **两台机各一条**（⚠ **否则其中一台永远不可判**）。
+        """
+        text = (ROOT / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md').read_text(
+            encoding='utf-8')
+        zone, _zones = DVM.plan_declaration_zone(text)
+        decls = DVM.parse_declared_claims(zone)
+        for path in ('memory.recall_registered_entries',
+                     'memory.recall_fueled_entries'):
+            machines = {d.get('machine') for d in decls
+                        if d.get('path') == path}
+            self.assertEqual(len(machines), 2,
+                             '⚠ **%s 只在一台机上声明** ⇒ ⇒ '
+                             '**另一台永远不可判**（实测过：%s）'
+                             % (path, sorted(m for m in machines if m)))
+
     def test_the_two_new_contracts_are_declared_for_both_machines(self):
         """⚠⚠⚥ **声明必须带机器身份**（推广规则第二百零七版）⇒ ⇒
         ⚠ **两台机各有一条**（⚠ **否则其中一台永远不可判**）。"""
