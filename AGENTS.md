@@ -13,7 +13,7 @@
 > | `~/.localbrain-bot-expected-offline` / `~/.localbrain-last-restore` | ❌ 没有 | ✅ 有 |
 > | `~/Results/localbrain/`（逐任务 JSON 回执） | ❌ 没有 | ✅ 有 |
 > | `/tmp/localbrain-*.log`（LaunchAgent 日志） | ❌ 没有 | ✅ 有 |
-> | 已安装 LaunchAgent 总数 | **38**（9 个 `com.local.*`） | 87 |
+> | 已安装 LaunchAgent 总数 | **41**（9 个 `com.local.*`；另有 `com.fleetops.*` 2 个属 fleet-ops 仓，见「常用命令」） | 87 |
 > | crontab 条目 | **35**（25 条指向 omostation Workspace，5 条指向 local-ops） | — |
 >
 > **不要把 mini 当成 MBP 操作。** 逐条登记见下方 `## 运行契约登记`；**查本机运行态用命令，不要读本文的快照**（快照必腐，命令不会）：
@@ -95,6 +95,7 @@
 - 已安装的 9 个 `com.local.*` LaunchAgent：`decision-svc` / `disk-keepalive` / `dotfiles-drift` / `hot-tier-resilience` / `hot-tier-resilience-daily` / `magpie-backup-prune` / `magpie-webdav` / `tc-doctor` / `work-agent.studio-pull-backup`
 - 本机调度是 **crontab 5 条 local-ops 任务**（`observer-daily` / `todo-sync` / `magpie-key-watch` / `test-all` / `magpie-quota-patrol`），**由 omostation `scheduler-compile.py` 生成**；另有 25 条指向 `~/Workspace`
 - 可连 SSH 别名：`mbp` / `studio` / `y7000p`；`embp2014` 当前不可达
+- **fleet-ops 仓**（`~/Project/fleet-ops`，2026-10-23 装）：多机运维单一事实源（`inventory/hosts.toml` ＋ 生成物），**跨 mini/MBP/单位网/云 VPS 共 22 台主机**；本机装 2 个 LaunchAgent（`com.fleetops.cycle` 每 5 分钟采集 → `~/.local/state/fleet-ops/state.json` · `com.fleetops.logrotate`）—— 2026-10-25 实测 11 up / 1 down（`embp2014`，fails 137）/ 10 skipped；**mini `control-01` 与 MBP `infer-01` 磁盘 82–83% 已到 warn**。监控细节以该仓 README 为准，本仓不重复建
 - **查实时状态用 `bash scripts/mini_inventory.sh`**，别用本文的快照
 
 ## 运行契约登记（本文提到的每个路径都有主机归属）
@@ -149,6 +150,8 @@
 | `~/.local/share/uv/tools/omlxc/lib/python3.13/site-packages/omlxc/adapters/omlx_app.py` | 双机 | 是 | **版本兼容上界就在这个文件里**（§5.44）：`DEFAULT_MINIMUM_VERSION` / `DEFAULT_MAXIMUM_VERSION` —— ⚠ **改了必须重启 `com.omlxc.daemon` 才生效**；⚠⚠⚠ **2026-10-24 07:22 起 mini 上也有了**（另一条并发会话在 mini 上重装了 uv 工具）⇒ **原「只在 MBP 上」的声明已过期**；⚠ **实测两台上界都已是 `(0, 8, 0)`**（MBP 是手改的，mini 是重装带来的）⇒ **「手改已装包」的补丁不再只在一台** |
 | `~/Workspace/projects/omlxc/src/omlxc/adapters/omlx_app.py` | 双机 | 是 | **同一个文件的源码仓副本**（两台各一份）—— ⚠⚠⚠ **2026-10-24 实测：两台上界都已是 `(0, 8, 0)`** ⇒ **「§5.44 只改了 MBP 那份、mini 那份仍是 `(0, 7, 0)`」这句话已过期**（mini 那份随那次第重装一并更新） |
 | `scripts/_provenance.py` | 双机 | 是 | **读数出处的唯一真源**（§5.62）：`measured_from`（**只许是时间戳**）＋ `machine_id`（**必须含机器区分位 `uname().node`**）＋ `machine_node` ＋ OS 三字段；**13 个探针的 JSON 顶层都带这一块**（`_provenance` 的 import 必须是**真模块级 import** —— 探针内嵌着发到远端执行的采集脚本，注进字符串会让远端 `ImportError`） |
+| `~/Project/fleet-ops/` | mini | 是 | 多机运维单一事实源仓（2026-10-23 装）：`inventory/hosts.toml` 唯一清单 ＋ Ansible/SwiftBar/看板全部生成；**独立于本仓**，本仓只登记不维护 |
+| `~/.local/state/fleet-ops/state.json` | mini | 是 | fleet-ops 5 分钟周期采集产物（`com.fleetops.cycle`）：22 台主机 up/down/水位/告警；**只读引用**，写者唯一属 fleet-ops |
 <!-- contract-table:end -->
 
 ## 常用命令
