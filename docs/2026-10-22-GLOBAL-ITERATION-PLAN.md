@@ -12121,7 +12121,7 @@ NameError: name 'PROBE' is not defined
 ⇒ ⇒ ✅ **答案分别是**：⚠ **点名到具体那一处**（⚠ **第二百一十一版 / 第二百五十四版**）＋ ⚠ **先验基线全绿**。
 
 
-### 5.99 #48版本漂移守卫进入 pin→install 链（2026-10-25）
+### 5.100 #48版本漂移守卫进入 pin→install 链（2026-10-25）
 
 > §5.80 已证明 `model_gateway_probe` 的部署漂移判据有效，但它不在任何调度里；
 > 本波只把它接进既有 Studio release/install 合同，不安装、不加载、不改运行态。
@@ -12142,12 +12142,14 @@ NameError: name 'PROBE' is not defined
 - 本波不改 `AGENTS.md` 的 mini 已装 LaunchAgent 清单；那仍记录当前现场。
 - 不在任何主机执行 installer、不调用 `launchctl`、不创建 release 或 manifest。
 - 目录名与 caller manifest 不构成治理批准；后续仍需人工审阅、独立分发并显式部署。
+- 修订：fresh gateway argv 钉为 `python + model_gateway_probe.py --mode offline --json`；
+  既有 health/snapshot 继续要求双元素 argv，不受新 gateway 形状影响。
 
 #### ③ 护栏
 
 | 判据 | 结果 |
 |---|---|
-| `tests.test_studio_maintenance` | **62 项通过**（57 → 62；`FreshReleaseContract` 7 → 10，`ReleaseBuilder` 22 → 24） |
+| `tests.test_studio_maintenance` | **64 项通过**（合并主线 62 → 64；新增 gateway argv 与既有维护合同各 1 项） |
 | 精确 gateway manifest | 成功生成 GUI / 03:30 计划 |
 | snapshot 键混入 gateway manifest | 任何写入前拒绝 |
 | `--only all` 缺任一专用 manifest | `SystemExit`，零写入 |

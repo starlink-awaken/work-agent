@@ -350,6 +350,27 @@ class FreshReleaseContract(unittest.TestCase):
         self.assertEqual(before, set(self.home.rglob('*')))
         self.assertEqual([call[1] for call in native.calls], ['print', 'print'])
 
+    def test_gateway_argv_contract_uses_offline_json(self):
+        gateway_files = dict.fromkeys(release_builder.GATEWAY_RELEASE_FILES, b'gateway fixture\n')
+        gateway_files['docs/2026-10-22-GLOBAL-ITERATION-PLAN.md'] = b'plan fixture\n'
+        for relative, data in gateway_files.items():
+            path = self.release / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        gateway_hashes = {
+            relative: hashlib.sha256(data).hexdigest()
+            for relative, data in gateway_files.items()}
+        native = Native('com.local.work-agent.studio-gateway', None)
+        with self.native(native):
+            plan = monitor.plan_agent(
+                'gateway', home=self.home, script_root=self.script_root,
+                reviewed_hashes=gateway_hashes)
+        self.assertEqual(plan['data']['ProgramArguments'], [
+            str(self.home / '.local/share/work-agent/venv/bin/python'),
+            str(self.release / 'scripts/model_gateway_probe.py'),
+            '--mode', 'offline', '--json',
+        ])
+
     def _fresh_all_hashes(self):
         health_manifest = self.home / 'reviewed-health-source-manifest.json'
         snapshot_manifest = self.home / 'reviewed-snapshot-source-manifest.json'
@@ -444,9 +465,54 @@ class FreshReleaseContract(unittest.TestCase):
                 reviewed_hashes=gateway_hashes)
         self.assertEqual(plan['mode'], 'fresh')
         self.assertEqual(plan['domain'], 'gui')
+        self.assertEqual(plan['data']['ProgramArguments'], [
+            str(self.home / '.local/share/work-agent/venv/bin/python'),
+            str(self.release / 'scripts/model_gateway_probe.py'),
+            '--mode', 'offline', '--json',
+        ])
         self.assertEqual(plan['data']['ProgramArguments'][1], str(self.release / 'scripts/model_gateway_probe.py'))
         self.assertEqual(plan['data']['StartCalendarInterval'], {'Hour': 3, 'Minute': 30})
         self.assertEqual([call[1] for call in native.calls], ['print', 'print'])
+
+    def test_existing_gateway_argv_contract_requires_offline_json(self):
+        self._fresh_all_hashes()
+        gateway_label = 'com.local.work-agent.studio-gateway'
+        gateway_path = self.home / 'Library/LaunchAgents' / (gateway_label + '.plist')
+        gateway_path.parent.mkdir(parents=True, exist_ok=True)
+        expected_data = {
+            'Label': gateway_label,
+            'ProgramArguments': [
+                str(self.home / '.local/share/work-agent/venv/bin/python'),
+                str(self.release / 'scripts/model_gateway_probe.py'),
+                '--mode', 'offline', '--json',
+            ],
+            'RunAtLoad': True,
+            'ProcessType': 'Background',
+            'StartCalendarInterval': {'Hour': 3, 'Minute': 30},
+            'StandardOutPath': str(self.home / 'Library/Logs/WorkAgent/gateway.log'),
+            'StandardErrorPath': str(
+                self.home / 'Library/Logs/WorkAgent/gateway.error.log'),
+        }
+        gateway_path.write_bytes(plistlib.dumps(expected_data))
+        gateway_path.chmod(0o600)
+        native = Native(gateway_label, 'gui')
+        with self.native(native):
+            plan = monitor.plan_agent(
+                'gateway', home=self.home,
+                script_root=self.release / 'scripts')
+        self.assertEqual(plan['mode'], 'existing')
+        self.assertEqual(plan['domain'], 'gui')
+        self.assertEqual(plan['data'], expected_data)
+
+        legacy_data = dict(expected_data, ProgramArguments=expected_data[
+            'ProgramArguments'][:2])
+        before = gateway_path.read_bytes()
+        gateway_path.write_bytes(plistlib.dumps(legacy_data))
+        with self.native(native), self.assertRaises(ValueError):
+            monitor.plan_agent(
+                'gateway', home=self.home,
+                script_root=self.release / 'scripts')
+        self.assertEqual(gateway_path.read_bytes(), plistlib.dumps(legacy_data))
 
     def test_gateway_manifest_may_not_reuse_snapshot_key(self):
         gateway_hashes = {'ops/studio/snapshot.py': 'a' * 64}

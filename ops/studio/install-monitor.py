@@ -24,15 +24,19 @@ MONITOR_SCRIPTS = {
     'gateway': 'scripts/model_gateway_probe.py',
 }
 
+GATEWAY_ARGUMENTS = ('--mode', 'offline', '--json')
 
-def release_root(home: Path, script_root: Path) -> Path:
+
+def release_root(home: Path, script_root: Path, expected_tail: tuple[str, ...]) -> Path:
     root = Path(script_root)
     releases = home / '.local/share/work-agent/releases'
     if root.resolve(strict=True) != root:
         raise ValueError('Script root must not use symlinks')
     parts = root.relative_to(releases).parts
-    if len(parts) != 3 or not re.fullmatch('[0-9a-f]{12,40}', parts[0]) or parts[1:] != ('ops', 'studio'):
-        raise ValueError('Explicit fixed-release ops/studio root required; checkout is not deployment')
+    prefix_length = len(parts) - len(expected_tail)
+    if (prefix_length != 1 or not re.fullmatch('[0-9a-f]{12,40}', parts[0])
+            or tuple(parts[prefix_length:]) != expected_tail):
+        raise ValueError('Explicit fixed-release monitor script required; checkout is not deployment')
     return releases / parts[0]
 
 
@@ -54,11 +58,27 @@ def plan_agent(suffix: str, *, home: Path, script_root: Path | None = None,
         original = read_input(path)
         data = plistlib.loads(original['raw'])
         argv = data.get('ProgramArguments', [])
-        if (data.get('Label') != label or len(argv) != 2 or argv[0] != str(python)
-                or Path(argv[1]).name != suffix + '.py'):
+        script_relative = MONITOR_SCRIPTS[suffix]
+        expected_length = 5 if suffix == 'gateway' else 2
+        if (not isinstance(argv, list) or len(argv) != expected_length
+                or any(not isinstance(argument, str) for argument in argv)):
             raise ValueError('Installed monitor arguments require review')
-        installed_root = Path(argv[1]).parent
-        release_root(home, installed_root)
+        installed_script = Path(argv[1])
+        if installed_script.resolve(strict=True) != installed_script:
+            raise ValueError('Installed monitor arguments require review')
+        if suffix == 'gateway':
+            release = release_root(
+                home, installed_script.parent, ('scripts',))
+        else:
+            release = release_root(
+                home, installed_script.parent, ('ops', 'studio'))
+        installed_root = release.joinpath(*(
+            ('scripts',) if suffix == 'gateway' else ('ops', 'studio')))
+        expected_argv = [str(python), str(release / script_relative)]
+        if suffix == 'gateway':
+            expected_argv.extend(GATEWAY_ARGUMENTS)
+        if (data.get('Label') != label or argv != expected_argv):
+            raise ValueError('Installed monitor arguments require review')
         if script_root is not None and Path(script_root) != installed_root:
             raise ValueError('Maintenance does not replace the installed script root')
         domains = [domain for domain, present in presence.items() if present]
@@ -76,7 +96,7 @@ def plan_agent(suffix: str, *, home: Path, script_root: Path | None = None,
         if script_root is None or reviewed_hashes is None:
             raise ValueError('Fresh installation requires --script-root and caller-reviewed source manifest')
         script_root = Path(script_root)
-        release = release_root(home, script_root)
+        release = release_root(home, script_root, ('ops', 'studio'))
         if suffix == 'health' and config_path is not None and Path(config_path) != release / 'config/studio.json':
             raise ValueError('Fresh health config must be the reviewed release declaration')
         if suffix == 'gateway':
@@ -102,7 +122,10 @@ def plan_agent(suffix: str, *, home: Path, script_root: Path | None = None,
         domain = 'user' if suffix == 'health' else 'gui'
         logs = home / 'Library/Logs/WorkAgent'
         script_relative = MONITOR_SCRIPTS[suffix]
-        data = {'Label': label, 'ProgramArguments': [str(python), str(release / script_relative)],
+        argv = [str(python), str(release / script_relative)]
+        if suffix == 'gateway':
+            argv.extend(GATEWAY_ARGUMENTS)
+        data = {'Label': label, 'ProgramArguments': argv,
                 'RunAtLoad': True, 'ProcessType': 'Background',
                 'StandardOutPath': str(logs / f'{suffix}.log'),
                 'StandardErrorPath': str(logs / f'{suffix}.error.log')}

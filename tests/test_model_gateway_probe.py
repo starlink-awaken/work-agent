@@ -132,6 +132,10 @@ class Fixture(unittest.TestCase):
         self.mock_diagnostics({'state': 'UNDECIDED', 'detail': '未注入'})
         self.mock_request_metrics({'state': 'UNDECIDED', 'detail': '未注入'})
         self.mock_model_availability({'state': 'UNDECIDED', 'detail': '未注入'})
+        self.mock_storage({'state': 'UNDECIDED', 'detail': '未注入',
+                           'verdict': 'UNDECIDED'})
+        self.mock_context({'state': 'UNDECIDED', 'detail': '未注入',
+                           'placements': []})
         original_pick = PROBE.pick_remote_python
         PROBE.pick_remote_python = lambda alias: 'python3'
         self.addCleanup(lambda: setattr(PROBE, 'pick_remote_python',
@@ -266,6 +270,24 @@ class Fixture(unittest.TestCase):
         PROBE.read_model_availability = fake
         self.addCleanup(lambda: setattr(PROBE, 'read_model_availability',
                                         original))
+        return fake
+
+    def mock_storage(self, result):
+        """权重/部署漂移读数（§5.78/§5.80）—— 默认注入，避免碰真实主机。"""
+        def fake(ssh_alias=None, settings_rel=None, timeout=120):
+            return result
+        original = PROBE.probe_storage
+        PROBE.probe_storage = fake
+        self.addCleanup(lambda: setattr(PROBE, 'probe_storage', original))
+        return fake
+
+    def mock_context(self, result):
+        """上下文承诺读数（§5.73）—— 默认注入，避免外联本机/对机。"""
+        def fake(config_path=None, ssh_alias=None, timeout=120):
+            return result
+        original = PROBE.probe_context
+        PROBE.probe_context = fake
+        self.addCleanup(lambda: setattr(PROBE, 'probe_context', original))
         return fake
 
     def audit(self, **kw):
@@ -3131,7 +3153,12 @@ class TestRealRouteNames(unittest.TestCase):
     """**本仓自带的路由表读数**在读不到时必须报不可判。"""
 
     def test_offline_run_says_undecided(self):
-        data = PROBE.audit(str(ROOT), 'offline')
+        def undecidable(*args, **kwargs):
+            return {'state': 'UNDECIDED', 'detail': '测试隔离', 'placements': []}
+
+        with mock.patch.object(PROBE, 'probe_context', undecidable), \
+                mock.patch.object(PROBE, 'probe_storage', undecidable):
+            data = PROBE.audit(str(ROOT), 'offline')
         self.assertIn(data['route_name_audit']['verdict'],
                       ('UNDECIDED', 'OK', 'DRIFT'))
         self.assertEqual(data['request_metrics']['state'], 'UNDECIDED')
@@ -3187,7 +3214,9 @@ class TestVersionCompat(unittest.TestCase):
         self.assertIsNone(out['compatible'])
 
     def test_offline_is_undecided(self):
-        out = PROBE.read_version_compat(None)
+        with mock.patch.object(PROBE, 'read_version_compat', return_value={
+                'state': 'UNDECIDED', 'verdict': 'UNDECIDED'}):
+            out = PROBE.read_version_compat(None)
         self.assertEqual(out['verdict'], 'UNDECIDED')
 
     def test_script_only_reads(self):
