@@ -12244,7 +12244,10 @@ NameError: name 'PROBE' is not defined
 
 ⚠⚠⚥ **三个读数并列写在 §4.7，但读者只看到三个数 —— 看不见【哪一个是活的】**：
 
-| 读数 | 量的到底是什么（口径） | 成色 | 今天的数 |
+⚠ **下面这张表是【mini】的读数**（`measured_from 2026-10-25` · ⚠ **推广规则第一百零五版：读数必须带机器 ＋ 测量时刻**）
+⇒ ⇒ ⚠ **MBP 上有两个数不一样**（见本段末的「机器相关」小表）⇒ ⇒ ⚠ **抄这张表去 MBP 用就会抄错**
+
+| 读数 | 量的到底是什么（口径） | 成色 | mini 的数（2026-10-25） |
 |---|---|---|---|
 | 台账 `docs/plans/3y-bet-ledger.yaml` | **工程产出量** | `LIVE_YAML`（**活**） | **563 条 / done 554** |
 | 目标覆盖 `~/Workspace/runtime/dashboard/agent-brief.json` | **能力达成度** | `SNAPSHOT_JSON`（**静态** · 停更 **33.94 天**） | **441 条 / done 438** |
@@ -12263,8 +12266,25 @@ NameError: name 'PROBE' is not defined
   蓝图自标 **`DESYNCED`** · 今天在 **Y1Q1** · A1 重同步 **`NOT_RESYNCED`**
   —— ⚠ **台账把日历还没到的 Y1Q2/Y1Q3/Y1Q4（355 条 bet）记成了 done**；
   ⚠ **台账另有 6 个窗口（Y2Q1–Y3H2）在日历里没有对应行**
-- ⚠ **入口层** 判定 **`NO_SCHEDULER`**（**0 条** crontab / launchd 条目在产出 `agent-brief.json`）·
+- ⚠ **入口层（mini）** 判定 **`NO_SCHEDULER`**（**0 条** crontab / launchd 条目在产出 `agent-brief.json`）·
   `generated_at = 2026-09-21T12:26:20.666736+00:00`
+
+**两机复验（2026-10-25，两台都跑 `--mode all`）**：
+
+| 判据 | mini | MBP |
+|---|---|---|
+| 读数层判定 | `ONE_LIVE_TWO_STATIC` | `ONE_LIVE_TWO_STATIC`（⚠ **一致**） |
+| **可比的读数对** | **0** | **0**（⚠ **一致**） |
+| 日历层 / A1 重同步 | `MARKDOWN_TABLE_IN_BLUEPRINT` · `NOT_RESYNCED` · 355 条 bet 记成 done | **同左** |
+| 目标覆盖快照 | **438 / 441** · 停更 **33.94 天** | ⚠ **476 / 482** · 停更 **0.0 天**（⚠ **MBP 上有人在产出它**） |
+| 入口层判定 | **`NO_SCHEDULER`** | ⚠ **`SCHEDULED_BUT_WRONG_ARTIFACT`**（⚠ **有调度，但它写的不是目标产物**） |
+| 声明 vs 读数 | `CONSISTENT` | `CONSISTENT` |
+| 规划层合同测试 | ✅ **78 项 OK** | ✅ **78 项 OK** |
+| `plan_coverage_probe --fail-on-plan-drift` | ✅ 退出码 **0** | ✅ 退出码 **0** |
+
+⚠⚠⚥ **两个数在两台机上不一样 —— 而判定一模一样**（⚠ **推广规则第二百五十二版**：⚠ **「机器专属的读数」与「别的机器的读数」是两类**）
+⇒ ⇒ ⚠ **根因是运行时不同（MBP 上有人产出 `agent-brief.json`，mini 上没人产出）**
+⇒ ⇒ ✅ **但「三个数不是同一件事」这个结论在两台机上都成立** —— ⇒ ⇒ 📌 **这就是 B1 真正要归一的东西**：⚠ **不是让两台机的数相等**（⚠ **那不是同一个数**），⚠ **是让每个数自带【口径 ＋ 成色 ＋ 可比性】** ⇒ ⇒ ✅ **数不一样没关系，口径一样就行**
 
 ⚠⚠⚥ **B1 的题眼就在这张表里**：
 ⚠ **「不同义、不混用」是对的**（§5.26 两天的结论今天仍然成立），
@@ -12299,7 +12319,7 @@ NameError: name 'PROBE' is not defined
 | `plan_coverage_probe --fail-on-plan-drift` | ✅ 退出码 **0** |
 | `project_check` ＋ `test_agents_md_contracts` ＋ `test_ci_contract` | ✅ **0** ＋ **18 项** |
 | 锚点体检 | ✅ **14 层 × 186 点全部命中**（⚠ **探针源码改了 ⇒ 锚点必须体检**） |
-| **全量基线** | ✅ **1985 项 OK (skipped=7)**（⚠ **658 s** · ⚠ **§5.100 是 1964 ⇒ 正好 +21 = 本波新增的 21 项**） |
+| **全量基线** | ✅ **1987 项 OK (skipped=7)**（⚠ **242 s** · ⚠ **= §5.100 的 1964 ＋ 本波新增的 21 项 ＋ 上游 PR #165 新增的 2 项**） |
 | **十四层变异**（⚠ **用修好的仓内 harness**） | ✅ **186 / 186 全被抓住** · ⚠ **每层 exit 0** · ⚠ **MISSED = 0 · INVALID = 0 · POINT_COUNT = 0** |
 
 #### ④ 本波留在你那里的三件事（USER-ACTIONS `#56`）
