@@ -150,6 +150,7 @@
 | `~/.local/share/uv/tools/omlxc/lib/python3.13/site-packages/omlxc/adapters/omlx_app.py` | 双机 | 是 | **版本兼容上界就在这个文件里**（§5.44）：`DEFAULT_MINIMUM_VERSION` / `DEFAULT_MAXIMUM_VERSION` —— ⚠ **改了必须重启 `com.omlxc.daemon` 才生效**；⚠⚠⚠ **2026-10-24 07:22 起 mini 上也有了**（另一条并发会话在 mini 上重装了 uv 工具）⇒ **原「只在 MBP 上」的声明已过期**；⚠ **实测两台上界都已是 `(0, 8, 0)`**（MBP 是手改的，mini 是重装带来的）⇒ **「手改已装包」的补丁不再只在一台** |
 | `~/Workspace/projects/omlxc/src/omlxc/adapters/omlx_app.py` | 双机 | 是 | **同一个文件的源码仓副本**（两台各一份）—— ⚠⚠⚠ **2026-10-24 实测：两台上界都已是 `(0, 8, 0)`** ⇒ **「§5.44 只改了 MBP 那份、mini 那份仍是 `(0, 7, 0)`」这句话已过期**（mini 那份随那次第重装一并更新） |
 | `scripts/mutation_harness.py` | 双机 | 是 | **十三层变异验证 harness**（§5.96，收编自 `/tmp/mut_wave2.py`）：手动运行，**不接 CI**（部署层会做活体 SSH 读数）；用法 `python3 scripts/mutation_harness.py <repo> <target> [base_sha]`，支持 `--only` / `--guards` / `MUT_WORKERS` |
+| `tests/test_mutation_harness.py` | 双机 | 是 | **变异 harness 自身的合同测试**（§5.99）：⚠ **尺子必须有尺子量** ⇒ ① **作用域静态体检**（⚠ **模块级函数不许引用未在模块级定义的名字**）② **尺子能跑**（⚠ **最小夹具真跑 `one_mutation()`**）③ **锚点体检**（13 层 × 每个点）④ **登记自洽** ⇒ ⚠ **它进 CI**（⚠ **harness 本体仍不接 CI** —— ⚠ **部署层含活体 SSH**） |
 | `scripts/_provenance.py` | 双机 | 是 | **读数出处的唯一真源**（§5.62）：`measured_from`（**只许是时间戳**）＋ `machine_id`（**必须含机器区分位 `uname().node`**）＋ `machine_node` ＋ OS 三字段；**13 个探针的 JSON 顶层都带这一块**（`_provenance` 的 import 必须是**真模块级 import** —— 探针内嵌着发到远端执行的采集脚本，注进字符串会让远端 `ImportError`） |
 | `~/Project/fleet-ops/` | mini | 是 | 多机运维单一事实源仓（2026-10-23 装）：`inventory/hosts.toml` 唯一清单 ＋ Ansible/SwiftBar/看板全部生成；**独立于本仓**，本仓只登记不维护 |
 | `~/.local/state/fleet-ops/state.json` | mini | 是 | fleet-ops 5 分钟周期采集产物（`com.fleetops.cycle`）：22 台主机 up/down/水位/告警；**只读引用**，写者唯一属 fleet-ops |
@@ -730,6 +731,7 @@
 本仓已配置 `.github/workflows/project-check.yml`，在 PR 与指定分支 push 时运行离线检查；不以离线检查替代现场验收：
 
 - 先运行 `python3 scripts/project_check.py`（计划、资料、候选代码与 shell 语法检查）；新增运行能力按任务的负向、超时与恢复验收执行，记录未跑项。
+- **变异 harness 合同**（§5.99）：`python3 -B -m unittest tests.test_mutation_harness` 当前 **5 项**；⚠ **尺子必须有尺子量** —— ① **作用域静态体检**：⚠ **模块级函数不许引用未在模块级定义的名字**（⚠ **§5.99 的现场：收编时把 `PROBE` 挪进 `main()` ⇒ 成了局部变量 ⇒ `one_mutation()` 每层都 NameError**）② **尺子能跑**：最小夹具真跑一遍 `one_mutation()` ③ **锚点体检**：13 层 × 每个变异点的锚点都必须命中当前源码（⚠ **「点失效」是静默的**）④ **登记自洽**：每层都要有探针路径 ＋ 判据集合；⚠ **两道防假绿**：⚠ **不许给模块赋 `PROBE`（那会凭空创建全局 ⇒ 把 bug 抹掉）** ＋ ⚠ **基线必须先全绿（红基线 ⇒ 是夹具坏了，不是尺子抓到了）**；⚠ **它进 CI**（⚠ **目标源码演进而锚点没跟上 ⇒ CI 红**）
 - **Studio 维护与 release builder 合同**（§5.94–§5.95）：`python3.13 -B -m unittest tests.test_studio_maintenance` 当前 **57 项**；其中 `ReleaseBuilder` 合同 **22 项**，钉住 exact release 可补写缺失 review manifest、不覆盖既有文件/manifest、partial release 拒写、manifest 写失败无残留、源漂移零写入、新 release manifest 失败无 target、copy 校验失败整体回滚；`FreshReleaseContract` 合同 **7 项**，钉住 health/snapshot 必须分别使用精确 manifest，错误组合在任何安装写入前拒绝。构建器仍不部署、不切换 release、不触碰运行态。
 - **本地镜像 CI 的完整命令**（CI 跑的就是这两条，交 PR 前本地跑一遍可省一轮往返）：
   `python3 scripts/project_check.py` ＋ `python3 -B -m unittest discover -s tests -p "test_*.py"`
