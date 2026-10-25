@@ -2316,7 +2316,7 @@
   > ② **不进仓，但把「175/175」的原始日志归档进仓**（⚠ **轻量** ⇒ ⇒ ⚠ **但「尺子」还是没了**）
   > ③ **什么都不做**（⚠ **那就承认：这一波的验证结果不可复现 ⇒ ⇒ 下一波从零开始**）
   > **裁决（2026-10-25，§5.96）**：已选 ①。`/tmp/mut_wave2.py` 收编为 `scripts/mutation_harness.py`，路径契约已登记；**手动运行、不接 CI**。
-- [ ] **56. B1「口径归一」的三件事**（2026-10-25，**§5.101 ④**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.101）
+- [x] **56. B1「口径归一」的三件事**（2026-10-25，**§5.101 ④**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.101）
   > **问题**：⚠⚠⚥ **§6 里排第一的 bet（B1 = 口径归一）今天只读复核完了** ——
   > **三个读数里只有一个是活的**（判定 `ONE_LIVE_TWO_STATIC`）·
   > **台账**（工程产出量 · `LIVE_YAML` · **563 条 / done 554**）·
@@ -2337,6 +2337,16 @@
   >   ⚠ **我这次一行没动那边** —— ⚠ **并发会话正在改 `~/Workspace`**）
   > ③ **授权给 `agent-brief.json` 排一个调度**
   >   （⚠ **不然「目标覆盖」那个读数会永远停在 33.94 天** ⇒ ⇒ **B1 归一的第一刀永远合不拢**）
+  >
+  > **✅ 2026-10-26 完成（bet 链路已合并）：** omostation PR [#4890](https://github.com/starlink-awaken/omostation/pull/4890)
+  > 全部 CI 通过后 squash 合入 `main`（`2b424ae9`）。① bet B1（BET-Y2Q4-T10-268）已开并完成
+  > closeout（workflow verify ok / retro 五问 / completion evidence 落台账）。
+  > ② `bet-ledger list --json` 的 date/datetime 序列化已修复并补专项测试。
+  > ③ Agent Brief 新增 ledger / objective_coverage / value_proof 三读数并列层
+  > （`comparable_pair_count=0` 诚实声明）；调度面实测 `zhixing-projection-republisher`
+  > 每 300s 正常运行（runs=2281, exit 0）。
+  > **遗留边界：** fullrefresh 因 `projects/omlxc` dirty 以 `checkout_or_child_dirty` 拒绝（exit 1），
+  > 以及 publisher 检出推进到含 readings 合同的版本，均属机器级部署面，不在本轮授权内。
 - [ ] **47. 内存守卫读的是声明值 ⇒ 24 GB 的机器用了 128 GB 的预算**（2026-10-24，**§5.71 ⑧**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.71 ⑧)
   > **实测结论 `[已验证]`**（mini，measured_from 2026-10-24 10:07）：
   > - mini 节点声明：`mbp-m5-max-128g` → **128 GB** · `macmini-m4pro-24g` → **24 GB**。

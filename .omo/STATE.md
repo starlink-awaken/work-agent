@@ -1,5 +1,21 @@
 # 本轮状态
 
+## 2026-10-26（#56 B1 bet 链路合并完成：机读出口修复 + 三读数并列）
+
+- 触发：BET-Y2Q4-T10-268 执行并收口，omostation PR [#4890](https://github.com/starlink-awaken/omostation/pull/4890)
+  全部 CI 通过后 squash 合入 `main`（`2b424ae9`）。
+- 做法：修复 `bet-ledger list --json` 的 YAML date/datetime 序列化；Agent Brief 新增
+  ledger / objective_coverage / value_proof 三读数并列层，逐行携带含义、出处、live、时效与可比性；
+  Panorama 文档把退役 `panorama-dashboard-refresh` 订正为现行 republisher/fullrefresh 调度面。
+- 实测：焦点测试 25 passed；ledger lint 564 bets / no errors；`py_compile` exit 0；workflow
+  `20261025T233146Z-bet-execution-c8819b41` verify ok。`zhixing-projection-republisher`
+  runs=2281、last exit code=0、interval=300s。
+- 边界：三读数 `comparable_pair_count=0` 是诚实口径；value 轴 `NOT_PROVEN`。
+  fullrefresh 因 `projects/omlxc` dirty 被 `checkout_or_child_dirty` 拒绝（exit 1），publisher
+  推进到含 readings 合同的检出也属机器级部署面，本轮均不处理。
+- 回写：`tasks/USER-ACTIONS.md` #56 已标完成并记录证据边界；本轮未变更 work-agent 业务源码、
+  调度、LaunchAgent、服务或运行态。
+
 ## 2026-10-26（§5.103 复位跟进 2：同父级小节号唯一）
 
 - 触发：§5.103 只机检章节号与推广规则号，「同一节内小节序号重复」仍停留在登记层。
