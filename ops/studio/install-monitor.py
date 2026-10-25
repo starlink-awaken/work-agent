@@ -67,6 +67,12 @@ def plan_agent(suffix: str, *, home: Path, script_root: Path | None = None,
         required = [f'ops/studio/{suffix}.py']
         if suffix == 'health':
             required += ['ops/studio/studio_config.py', 'config/studio.json']
+        missing = sorted(set(required) - set(reviewed_hashes))
+        unexpected = sorted(set(reviewed_hashes) - set(required))
+        if missing or unexpected:
+            raise ValueError(
+                'Reviewed source manifest must exactly match the required release files; '
+                f'missing={missing}; unexpected={unexpected}')
         for relative in required:
             source = release / relative
             value = read_input(source)

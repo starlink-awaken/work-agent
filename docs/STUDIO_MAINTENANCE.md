@@ -55,7 +55,7 @@ python3 -B ops/studio/install-monitor.py --only health \
 - `ops/studio/studio_config.py`
 - `config/studio.json`
 
-工具核对这些字节并输出实际source digests，不能从目录名、manifest文件名或摘要推导治理批准。manifest获取/审阅、release分发及部署另行完成；不会自动创建release。fresh health用user/当前UID、Background与900秒；fresh snapshot仍GUI，必须被选择且有snapshot源码pin。health的fresh声明必须来自同一受审release。已有维护不会借`--script-root`换release。
+工具核对这些字节并输出实际source digests，不能从目录名、manifest文件名或摘要推导治理批准。fresh manifest必须**精确等于**当前操作所需文件集合：health只接受上面3项；snapshot只接受`ops/studio/snapshot.py`。builder产出的6文件全集需要按目标操作裁剪成caller审阅子集；不允许多余键或缺键。manifest获取/审阅、release分发及部署另行完成；不会自动创建release。fresh health用user/当前UID、Background与900秒；fresh snapshot仍GUI，必须被选择且有snapshot源码pin。health的fresh声明必须来自同一受审release。已有维护不会借`--script-root`换release。
 
 ## 仅维护工作台入口
 

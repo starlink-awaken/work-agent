@@ -1,5 +1,16 @@
 # 本轮状态
 
+## 2026-10-25（13:09 CST · §5.89 fresh release manifest 精确集合守卫）
+
+- 复核 §5.80/#51 时发现 release builder 与 fresh installer 的合同断点：builder 产出
+  6 文件全集，而 fresh health 只消费 3 个文件。旧合同只按“包含所需键”校验，调用者若直接传
+  全集虽能通过，但会把未审阅的 snapshot/installer/agent_support 键伪装成已审阅上下文。
+- `install-monitor.py` 的 fresh 路径收紧为 manifest 必须精确等于当前操作所需集合：
+  health 只接受 `health.py` / `studio_config.py` / `config/studio.json`；snapshot 只接受
+  `snapshot.py`。校验在读取 release 文件前 fail-closed；existing 维护路径不受影响。
+- 新增 3 项合同：精确子集可规划；builder 全集拒绝且零文件写入；snapshot 不许复用 health
+  manifest。维护套件 39/39，全量 `python3.13` 1900 tests / 47 skipped 全绿；无运行态变更。
+
 ## 2026-10-25（09:13 CST · §5.88 release builder 候选 + 测试夹具可移植性修复）
 
 - 新增 `ops/studio/build-release.py` 候选工具：默认 dry-run 只读 Git HEAD 下 6 份源文件并输出

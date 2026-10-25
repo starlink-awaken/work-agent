@@ -280,6 +280,76 @@ class Maintenance(unittest.TestCase):
 
 if __name__=='__main__':unittest.main()
 
+class FreshReleaseContract(unittest.TestCase):
+    label = 'com.local.work-agent.studio-health'
+
+    def native(self, native):
+        stack = contextlib.ExitStack()
+        stack.enter_context(patch.object(Path, 'home', return_value=self.home))
+        stack.enter_context(patch.object(agent.subprocess, 'run', side_effect=native))
+        stack.enter_context(patch.object(monitor, '__file__', str(OPS / 'install-monitor.py')))
+        stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+        return stack
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
+        self.home = Path(self.temp.name).resolve()
+        self.release = self.home / '.local/share/work-agent/releases' / ('d' * 12)
+        self.script_root = self.release / 'ops/studio'
+        self.script_root.mkdir(parents=True)
+        self.files = {
+            'ops/studio/health.py': b'health fixture\n',
+            'ops/studio/studio_config.py': b'config helper fixture\n',
+            'ops/studio/snapshot.py': b'snapshot fixture\n',
+            'config/studio.json': b'{"backend_bind":"127.0.0.1","backend_port":8000}\n',
+        }
+        for relative, data in self.files.items():
+            path = self.release / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        self.hashes = {
+            relative: hashlib.sha256(data).hexdigest()
+            for relative, data in self.files.items()
+            if relative != 'ops/studio/snapshot.py'
+        }
+
+    def test_exact_reviewed_manifest_plans_without_native_calls(self):
+        native = Native(self.label, None)
+        with self.native(native):
+            plan = monitor.plan_agent(
+                'health', home=self.home, script_root=self.script_root,
+                reviewed_hashes=self.hashes)
+        self.assertEqual(plan['mode'], 'fresh')
+        self.assertEqual(plan['domain'], 'user')
+        self.assertEqual([call[1] for call in native.calls], ['print', 'print'])
+
+    def test_full_builder_manifest_is_rejected_for_health(self):
+        full_manifest = dict(self.hashes)
+        full_manifest.update({
+            'ops/studio/install-monitor.py': 'a' * 64,
+            'ops/studio/agent_support.py': 'b' * 64,
+            'ops/studio/snapshot.py': 'c' * 64,
+        })
+        native = Native(self.label, None)
+        before = set(self.home.rglob('*'))
+        with self.native(native), self.assertRaises(ValueError):
+            monitor.plan_agent(
+                'health', home=self.home, script_root=self.script_root,
+                reviewed_hashes=full_manifest)
+        self.assertEqual(before, set(self.home.rglob('*')))
+        self.assertEqual([call[1] for call in native.calls], ['print', 'print'])
+
+    def test_snapshot_manifest_may_not_reuse_health_keys(self):
+        native = Native('com.local.work-agent.studio-snapshot', None)
+        before = set(self.home.rglob('*'))
+        with self.native(native), self.assertRaises(ValueError):
+            monitor.plan_agent(
+                'snapshot', home=self.home, script_root=self.script_root,
+                reviewed_hashes=self.hashes)
+        self.assertEqual(before, set(self.home.rglob('*')))
+        self.assertEqual([call[1] for call in native.calls], ['print', 'print'])
+
+
 class ReleaseBuilder(unittest.TestCase):
     FILES = list(release_builder.RELEASE_FILES)
 
