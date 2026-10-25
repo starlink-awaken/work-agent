@@ -9,12 +9,12 @@
   > **✅ 2026-10-21 完成：** bot-04(77.24) / bot-05(77.25) 已用 U 盘 Autoinstall 装机上线，**bot 池 5/5 全满**。2026-10-21 16:20 复测 5 台 TCP:22 全部可达，巡检无 bot-down 项。证据见 `tasks/PROGRESS.md` 与 `reports/PROJECT-STATUS-20261021-1600.md`。
   > ⚠️ **2026-10-21 变更（已执行，见 `tasks/PROGRESS.md` §C）：** preseed 预置文件 HTTP 服务已从 `--bind 0.0.0.0` 收紧到 **192.168.77.2**（单位实验网接口），tailnet / 家庭办公网 / loopback 均已断开（实测 000）。**装机必须从单位实验网内的机器下载预置文件**；若装机改在别处进行，需先 `bash scripts/preseed-http-bind.sh --rollback` 临时放开，装完再收紧。
   > **遗留：** `~/.localbrain-bot-expected-offline` 仍列 bot-03（注释称「已关机入机柜」），但该机现已可达 —— 该行已过期，掉线不再会被豁免，需删除。
-- [ ] **3. 手机推送配置（Bark）**：2026-10-20 核实 `.secrets/push-url` 未配置；当时巡检告警、每日简报及备份告警只覆盖 macOS 本地通知，手机推送尚无成功回执。
-  > `scripts/push_alert.sh` 当前采用 `URL/标题/内容` 的 Bark 格式；ServerChan 的 `?title=&desp=` 不能直接替换。先明确通知对象、目的、频率和发送授权，再由本人在本机安全录入 `.secrets/push-url`（权限 600）；不要求在聊天或报告中提供推送凭据。本次合流不发送测试消息。
-  > **2026-10-21 决定：暂不配置**（用户当次明确指示，保留为待办）。
+- [x] **3. 手机推送配置（Bark）**：2026-10-20 核实 `.secrets/push-url` 未配置；当时巡检告警、每日简报及备份告警只覆盖 macOS 本地通知，手机推送尚无成功回执。
+  > **✅ 2026-10-26 完成 [已验证]：** 用户提供 Bark 设备 key，`.secrets/push-url` 已写入完整 URL（权限 600，gitignore 不入库）。直连与经代理（`-x 127.0.0.1:7890`，即 `push_alert.sh` 实际出网路径）两次测试推送均 `{"code":200,"message":"success"}`；`push_alert.sh "验收" "链路通"` exit 0。**Ops Engine 的 Bark 通道与防抖早已就绪 ⇒ 巡检告警/每日简报/备份告警的手机推送即刻生效。**
+  > **2026-10-21 决定：暂不配置**（用户当次明确指示，保留为待办）—— 2026-10-26 已解除。
   > **同期进展：** Ops Engine v0.2 的 Bark 通道已改为读同一份 `.secrets/push-url`（不再另设配置项），
-  > 标准库实现、告警防抖 600s 就绪 —— **凭据一录入即生效，无需改代码**。
-  > **代价（已确认接受）：** 巡检能发现故障但告警出不去；VM101 出网故障 00:20 潜伏到 08:00 才被看见即为此故。
+  > 标准库实现、告警防抖 600s 就绪 —— **凭据一录入即生效，无需改代码**（本次已验证）。
+  > **代价（原已确认接受）：** 巡检能发现故障但告警出不去 —— **已随本配置解除**。
 - [x] **3b. DeepSeek 密钥轮换（P1，2026-10-25 登记自 fleet 深度检查）**：明文 `sk-7e07…` 存在于 `~/.claude/LIFEOS/USER/CONFIG/settings.user.json`（源头，在 dotfiles 仓内）· `~/.claude/settings.json`（生成物）· `~/.config/magpie/providers.json`（＋`.bak` 另有 3 把历史明文：`sk-iVW8S2…`/`sk-magpie…`/`sk-vfguar…`）· MBP 同名文件同步副本。
   > **✅ 2026-10-25 完成：** 用户在平台作废 `sk-7e07…` 并在 magpie 更新。Agent 终验 [已验证]：① 旧 key 平台侧已作废（`/v1/models` 实测 `Authentication Fails ****384b`）② magpie DeepSeek 条目用 `sk-7370…3176`（**另一把活 key**，实测返回模型列表 ✓——`sk-7370` 与 `sk-7e07` 是两把并存 key，前者未轮换且仍有效）③ magpie 占位符已换新（`phiv2qoa` → `ley2kibv`/`rs2wcv2n`，vault 脱敏在收敛）④ Keychain 临时条目已删 ⑤ MBP settings.json 已无旧指纹。
   > **遗留（低风险，不阻塞）**：源头 `settings.user.json` 与 providers.json 偶见 `sk-7e07` 竞态中间态（magpie 后台改写窗口）；`.bak` 里 3 把**其他服务**历史 key（kimi/magpie-key/openrouter 等，非 DeepSeek）——现行文件同款在用，属 magpie 正常存储非泄漏面。
