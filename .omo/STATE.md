@@ -11,6 +11,20 @@
   未访问未授权的 11 项资产，未变更调度、LaunchAgent、服务或运行态。
 - 只读实测与回填复验已登记到 `reports/evidence/section-598/`。
 
+## 2026-10-25（后续 · §5.99 尺子自己也要有尺子量）
+
+- 实测：上游 §5.96 收编进仓的 `scripts/mutation_harness.py` **每一层都崩**
+  （`NameError: name 'PROBE' is not defined`）⇒ ⇒ 「175 / 175」从来没人能复现过。
+- 修法（设计一行未改）：模块级 `PROBE = None` ＋ `main()` 顶部 `global PROBE` ＋
+  `one_mutation()` 三级解析（`rel` → `PROBE` → `PROBE_MAP[TARGET]` 结构兜底）；
+  顺手清掉两处 `open()` 的 ResourceWarning。
+- 新增 `tests/test_mutation_harness.py`（当前 **5 项**，**进 CI**）：作用域静态体检 ＋
+  尺子能跑（最小夹具真跑 `one_mutation()`）＋ 锚点体检 ＋ 登记自洽。
+- 堵了两处**假绿**：测试里赋 `PROBE` 会凭空创建那个全局（假绿 A）、
+  夹具 import 不到会让 ImportError 冒充断言失败（假绿 B，§5.88「假抓住」同族）。
+- 与并发那条工作线（#54 / PR #160）解成**单一真源**；本波章节号顺延为 **§5.99**。
+- 只改仓内源码/测试/文档/台账；未变更调度、LaunchAgent、服务或运行态。
+
 ## 2026-10-25（后续 · §5.97 本机声明漂移红出口）
 
 - 按 #54 裁决实现 `--fail-on-declaration-drift`：共享层只判本机 MISMATCH /

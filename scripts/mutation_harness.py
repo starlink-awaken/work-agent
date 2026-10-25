@@ -24,6 +24,14 @@ ACTIVE_GUARDS = None
 SRC = None
 TARGET = None
 BASE_SHA = None
+# ⚠⚠⚥⚠▣⚠▣ **§5.99：`PROBE` 必须是【模块级全局】** ——
+#   ⚠ **收编时（§5.96）它被挪进了 `main()` ⇒ 成了局部变量**
+#   ⇒ ⇒ ⚠ **`one_mutation()`（模块级函数）里的 `rel or PROBE` 直接 NameError**
+#   ⇒ ⇒ ⚠ **每一层都崩 ⇒ 「175/175」没人能复现**
+#   ⚠ **教训一**：⚠ **模块级函数用到的名字，必须是模块级的**
+#   ⚠ **教训二**：⚠ **别让模块级函数依赖「谁记得在 `main()` 里赋 `global`」** ——
+#   ⇒ ⇒ ✅ **`one_mutation()` 另有结构兜底 `PROBE_MAP[TARGET]`**（⚠ **同一个值**）
+PROBE = None
 
 # ── 判据模块集合：引用被测文件的**全部**测试模块 ──────────────────
 # ⚠⚠⚠ **deploy 的判据全部在 `TestDeployDriftLayer` 里**（实测：含 deploy 关键词的行
@@ -927,8 +935,13 @@ def one_mutation(name, old, new, rel=None):
     """
     work = clone('%s-%s-' % (TARGET[:3], name))
     try:
-        p = os.path.join(work, rel or PROBE)
-        src = open(p, encoding='utf-8').read()
+        # ⚠⚠⚥ **§5.99：三级解析** —— ⚠ **别只靠那个「必须有人记得赋 global」的变量**
+        #   ① `rel`（变异点自带的其它文件）② `PROBE`（本轮运行的探针路径）
+        #   ③ `PROBE_MAP[TARGET]`（结构兜底：⚠ **同一个值** —— ⚠ **探针路径本来就是
+        #      「当前层 ⇒ 哪个探针文件」这张表的查表结果**）
+        p = os.path.join(work, rel or PROBE or PROBE_MAP[TARGET])
+        with open(p, encoding='utf-8') as fh:
+            src = fh.read()
         if isinstance(old, (list, tuple)):
             # ⚠ **多锚点**：每个 old 都必须命中 ≥1 处；命中处**全部替换**
             pairs = [(o, n) for o, n in old]
@@ -943,7 +956,8 @@ def one_mutation(name, old, new, rel=None):
             if n != 1:
                 return (name, 'POINT_COUNT=%d' % n, [])
             src = src.replace(old, new, 1)
-        open(p, 'w', encoding='utf-8').write(src)
+        with open(p, 'w', encoding='utf-8') as fh:
+            fh.write(src)
         # ⚠⚠⚥ **假抓住的闸门**：变异后的文件必须仍然语法有效
         if p.endswith('.py'):
             prc = subprocess.call(
@@ -965,6 +979,7 @@ def main():
     global SRC
     global TARGET
     global BASE_SHA
+    global PROBE
     positional = []
     only = None
     target = None
@@ -987,7 +1002,10 @@ def main():
     TARGET = target
     BASE_SHA = base_sha
     guard_key = target
-    target_probe = PROBE_MAP[target]
+    # ⚠⚠⚥ **§5.99：这里赋的是【模块级全局】** ——
+    #   ⚠ **局部赋值会让 `one_mutation()` 里的 `rel or PROBE` NameError**
+    #   ⇒ ⇒ ⚠ **实测：收编版 harness 每一层都崩（`global` 在函数顶部）**
+    PROBE = PROBE_MAP[target]
     MUTS = MUTS_MAP[target]
     global ACTIVE_GUARDS
     mods = GUARDS[guard_key]
@@ -996,12 +1014,12 @@ def main():
             if only is None or any(k.startswith(t) for t in only)}
     base = clone('%sbase-' % target[:3])
     if BASE_SHA:
-        got = sha_of(base, target_probe)
+        got = sha_of(base, PROBE)
         if got != BASE_SHA:
             print('BASELINE_SHA_MISMATCH', got, '!=', BASE_SHA)
             shutil.rmtree(base, ignore_errors=True)
             return 3
-    print('冻结 sha (%s) = %s' % (target_probe, BASE_SHA or '(未指定)'))
+    print('冻结 sha (%s) = %s' % (PROBE, BASE_SHA or '(未指定)'))
     print('判据集合 [%s]: %s' % (guard_key, ' '.join(mods)))
     rc, out = run_guards(base, mods)
     if rc != 0:
@@ -1015,7 +1033,7 @@ def main():
     results = []
     with ThreadPoolExecutor(max_workers=WORKERS) as ex:
         futs = [ex.submit(one_mutation, k, v[0], v[1],
-                       (v[2] if len(v) > 2 else target_probe))
+                       (v[2] if len(v) > 2 else None))
             for k, v in muts.items()]
         for f in futs:
             results.append(f.result())
