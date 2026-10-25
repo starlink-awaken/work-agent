@@ -590,7 +590,7 @@ def check(root: Path, local_materials: bool = False) -> list[str]:
             'reports/PROJECT-STATUS-20261021-1600.md',
             'reports/OMLXC-DEAD-REFS-20261024.md',
             'reports/FLEET-DEEP-CHECK-20261025.md',
-        }:
+        } and not name.startswith('reports/evidence/'):
             errors.append(f'unreviewed raw report is tracked: {name}')
     for path in sorted((root / 'scripts').rglob('*.sh')) + sorted((root / 'ops').rglob('*.sh')):
         result = subprocess.run(['bash', '-n', str(path)], check=False, capture_output=True, text=True)

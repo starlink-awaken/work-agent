@@ -1,0 +1,106 @@
+/Users/xiamingxing/Project/work-agent-pr55/tests/test_probe_provenance_contract.py:126: SyntaxWarning: invalid escape sequence '\d'
+  `measured_from` 后头跟 `\d{4}-\d{2}-\d{2}`）⇒
+..............................................................................................................................................................................................................................................................................................................................................................................................................................................s..............................................sss..s.s...........................................................................................................................................................................s..ssss.................ssss...s.ssssss........................................................................................算力层现状（只读 · 声明对账）—— §4.4 的第一个读数
+  声明处规模:
+    work-agent_assets                READ         23
+    omostation_nodes                 NO_PYYAML    读不到
+    omostation_engines               NO_PYYAML    读不到
+    local-ops_services               NO_PYYAML    读不到
+    local-ops_services_macmini       NO_PYYAML    读不到
+    omlxcd_backends                  READ         6
+    ops_config_bots                  READ         4
+  资产声明健康: 23 条 —— specs 空 2 · observed_at null 1 · control/billing/backup UNKNOWN 23/23/23
+    ⚠ **可达却没给任何动作**: ['y7000p', 'nas']
+  授权面: 可测 12 项 · 不测 11 项（**登记 ≠ 采集授权**，不测的那些一个都不碰）
+  机器标识: 共 34 个不同写法 · 同族 5 组 · 逐字跨处共有 0 个
+    · 同族 bot-01: ['bot-01', 'intel-mini-01']
+    · 同族 bot-02: ['bot-02', 'intel-mini-02']
+    · 同族 bot-03: ['bot-03', 'intel-mini-03']
+    · 同族 bot-04: ['bot-04', 'intel-mini-04']
+    · 同族 bot-05: ['bot-05', 'intel-mini-05']
+  客观锚点（config/machine-anchors.json）: **11 台** 已归一 · 未锚定的多写法族 **0**（那些只有编号对应，**不判定是同一台**）
+  差集（**只在一处出现** ＝ 别处没人知道它）:
+    · omlxcd_backends: ['macmini-m4pro-24g', 'mbp-m5-max-128g', 'y7000p-rtx4070-8g']
+    · ops_config: ['exec-host-01', 'vm-browser-01', 'vm-code-01']
+    · work-agent_assets: ['aly', 'bd-bj', 'bj-aly', 'bwg2', 'bwg3', 'embp2014', 'gcp', 'hk-vm', 'mbp', 'mini', 'nas', 'studio', 'tencent-sh', 'tencent-sv', 'um870', 'um870-vm101', 'um870-vm102', 'y7000p']
+  ⚠ 未测连通性（`--probe-usability` 才测，且**只测已授权的**）
+  声明矛盾: **0 处**
+  已知缺口（**不判红**）: 9 处
+    ○ ttl_expiry: updated_at=2026-10-23，TTL=24h ⇒ 观测已过期
+    ○ observed_at_stale: 22 条资产的逐条观测已超过 TTL=24h：aly, bd-bj, bj-aly, bwg2, bwg3, gcp, hk-vm, intel-mini-01, intel-mini-02, intel-mini-03, intel-mini-04, intel-mini-05, mbp, mini, nas, studio, tencent-sh, tencent-sv, um870, um870-vm101, um870-vm102, y7000p
+    ○ reachable_but_no_actions: 可达已核实，但 allowed_actions 为空 ⇒ 采集仍被挡住
+    ○ reachable_but_no_actions: 可达已核实，但 allowed_actions 为空 ⇒ 采集仍被挡住
+    ○ specs_empty: observed_specs 为空：2 条
+    ○ observed_at_null: observed_at 为 null：1 条
+    ○ control_unknown: control 为 UNKNOWN：23 条
+    ○ billing_unknown: billing 为 UNKNOWN：23 条
+    ○ backup_unknown: backup 为 UNKNOWN：23 条
+  判定: **有差集（能力表没合一）** · ✓ 无矛盾
+[DB] Initialized database at /var/folders/rx/_2d6pdcn6cqbyr_77xm583m80000gp/T/tmpdzi4mop8/ops.db
+[DB] Migration: nodes.type CHECK now includes infra
+[DB] Initialized database at /var/folders/rx/_2d6pdcn6cqbyr_77xm583m80000gp/T/tmpths8uoip/ops.db
+[DB] Initialized database at /var/folders/rx/_2d6pdcn6cqbyr_77xm583m80000gp/T/tmpths8uoip/ops.db
+[DB] Migration: nodes.type CHECK now includes infra
+[DB] Initialized database at /var/folders/rx/_2d6pdcn6cqbyr_77xm583m80000gp/T/tmpmt9jc5q2/ops.db
+[DB] Migration: nodes.type CHECK now includes infra
+[DB] Initialized database at /var/folders/rx/_2d6pdcn6cqbyr_77xm583m80000gp/T/tmpwpndnl_n/ops.db
+
+--- [Cycle Start] Full Ops Check ---
+[DB] persist failed 192.168.77.25: CHECK constraint failed
+--- [Cycle Complete] ---
+.
+--- [Cycle Start] Full Ops Check ---
+[DB] persist failed 192.168.77.25: CHECK constraint failed: type IN ('host', 'vm', 'bot')
+--- [Cycle Complete] ---
+.................................................................................................................................................s............................................................................................................................/opt/homebrew/Cellar/python@3.13/3.13.16/Frameworks/Python.framework/Versions/3.13/lib/python3.13/unittest/case.py:686: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 51737)>
+  function, args, kwargs = self._cleanups.pop()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+./opt/homebrew/Cellar/python@3.13/3.13.16/Frameworks/Python.framework/Versions/3.13/lib/python3.13/unittest/case.py:686: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 51750)>
+  function, args, kwargs = self._cleanups.pop()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+./opt/homebrew/Cellar/python@3.13/3.13.16/Frameworks/Python.framework/Versions/3.13/lib/python3.13/unittest/case.py:686: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 51759)>
+  function, args, kwargs = self._cleanups.pop()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+......................................................../Users/xiamingxing/Project/work-agent-pr55/tests/test_model_gateway_probe.py:3494: ResourceWarning: unclosed file <_io.TextIOWrapper name='/Users/xiamingxing/Project/work-agent-pr55/scripts/model_gateway_probe.py' mode='r' encoding='utf-8'>
+  src = open(PROBE.__file__, encoding='utf-8').read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.................................................................................................................................................................................................................................................
+--- [Cycle Start] Full Ops Check ---
+--- [Cycle Complete] ---
+.
+--- [Cycle Start] Full Ops Check ---
+--- [Cycle Complete] ---
+.
+--- [Cycle Start] Full Ops Check ---
+--- [Cycle Complete] ---
+.
+--- [Cycle Start] Full Ops Check ---
+--- [Cycle Complete] ---
+...............................................s....[DB] Initialized database at /var/folders/rx/_2d6pdcn6cqbyr_77xm583m80000gp/T/tmpzr3p_a5a/ops.db
+[Engine] Initialized. state_dir=/var/folders/rx/_2d6pdcn6cqbyr_77xm583m80000gp/T/tmpzr3p_a5a
+.[DB] Initialized database at /var/folders/rx/_2d6pdcn6cqbyr_77xm583m80000gp/T/tmpna0u_exq/ops.db
+[Engine] Initialized. state_dir=/var/folders/rx/_2d6pdcn6cqbyr_77xm583m80000gp/T/tmpna0u_exq
+.[DB] Initialized database at /var/folders/rx/_2d6pdcn6cqbyr_77xm583m80000gp/T/tmp4f4euqt0/ops.db
+[Engine] Initialized. state_dir=/var/folders/rx/_2d6pdcn6cqbyr_77xm583m80000gp/T/tmp4f4euqt0
+.....................................................................................................................................................................................................................................................................................................................................................................sssssssssssssssss...........usage: install-monitor.py [-h] [--replace] [--only {health,snapshot,all}]
+                          [--script-root SCRIPT_ROOT]
+                          [--reviewed-source-manifest REVIEWED_SOURCE_MANIFEST]
+                          [--reviewed-snapshot-source-manifest REVIEWED_SNAPSHOT_SOURCE_MANIFEST]
+                          [--health-url HEALTH_URL] [--config CONFIG]
+install-monitor.py: error: --only all with a fresh manifest requires --reviewed-snapshot-source-manifest
+.....usage: install-monitor.py [-h] [--replace] [--only {health,snapshot,all}]
+                          [--script-root SCRIPT_ROOT]
+                          [--reviewed-source-manifest REVIEWED_SOURCE_MANIFEST]
+                          [--reviewed-snapshot-source-manifest REVIEWED_SNAPSHOT_SOURCE_MANIFEST]
+                          [--health-url HEALTH_URL] [--config CONFIG]
+install-monitor.py: error: --reviewed-snapshot-source-manifest requires --only all
+....................................................ssssss................[ThermalGuard] 192.168.77.21 复测已回落到 93.0°C 以下，取消关机
+.[ThermalGuard] poweroff -> 192.168.77.21
+.[ThermalGuard][DRY_RUN] would run: ssh -o ConnectTimeout=5 -i /Users/xiamingxing/.ssh/id_ed25519_um870 root@192.168.77.21 systemctl poweroff -i
+.[ThermalGuard] poweroff -> 192.168.77.11
+.[ThermalGuard] poweroff -> 192.168.77.11
+..............................................................
+----------------------------------------------------------------------
+Ran 1940 tests in 444.990s
+
+OK (skipped=47)
