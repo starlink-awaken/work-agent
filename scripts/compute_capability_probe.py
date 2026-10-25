@@ -74,6 +74,27 @@ import sys
 #      只用 OS 三字段的话，mini 与 MBP 上**逐字相同** ⇒ 跨机配对会把两机认成一机。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _provenance import provenance  # noqa: E402  —— 读数出处的唯一真源
+import _declared_vs_measured as _dvm  # noqa: E402  —— §5.88：比较逻辑的唯一真源
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.88：本探针的声明白名单** ——
+#   ⚠ **只有下面这张表里的路径可被核对**（⚠ **不许让文档指定任意 JSON 路径**）
+#   ⚠⚠⚥ **为什么 §4.4 这一行的数现在能被核了** ——
+#   ⚠ **实测（§5.88 底片逐行复核）**：§0.1 §4.4 那行的「MBP 19 台」
+#   ⚠ **是 §5.60 的订正【已经测出来、但从来没回填到 §0.1】** ⇒ ⇒ ⚠ **那一格在漂**
+#   ⚠ ⇒ ⇒ **而 §4.4 当时一个声明都没有 ⇒ 没有探针认领 ⇒ 谁都看不见它腐**
+#   ⇒ ⇒ ✅ **所以本探针接上第 14 面**（§5.55：**不新建探针** ⇒ 扩展它）
+#   ⚠⚠⚥ **注意这五条是【读数】不是【契约】** —— ⚠ **它们会随台账变**
+#   ⇒ ⇒ ⚠ **漂了会报 MISMATCH（在报告层）⇒ 那正是「这一行该刷新了」的信号**
+#   ⇒ ⇒ 📌 **与 §5.86 的教训不冲突**：那条讲的是【探针自己的契约要挑恒为 0 的
+#   不变量】；而这里是【方案文档要陈述的读数】—— ⇒ ⇒ ⚠ **两者是两种东西**
+DECLARED_METRICS = {
+    'compute_capability.declared_assets': ('assets', 'count'),
+    'compute_capability.authorised_assets': ('authorisation', 'allowed_count'),
+    'compute_capability.unauthorised_assets': ('authorisation', 'denied_count'),
+    'compute_capability.one_place_assets': (
+        'coverage_gaps', 'work-agent_assets', 'count'),
+    'compute_capability.coverage_gap_total': ('summary', 'coverage_gap_total'),
+}
 
 DEFAULT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS_CONFIG = 'config/assets.json'
@@ -974,6 +995,26 @@ def _needs_tomllib_reexec(argv=None):
     return True                          # 理论上到不了这里（execve 不返回）
 
 
+def declared_section(data, plan_path=None):
+    """**第 14 面**（「方案声明 vs 本机读数」）—— **只读** —— **薄封装**。
+
+    ⚠⚠⚥⚠▣⚠▣ **§5.88：比较逻辑在共享实现里**
+    （`scripts/_declared_vs_measured.py`）—— ⚠ **本探针只提供两样东西**：
+    ① **自己的白名单**（`DECLARED_METRICS`）② **自己的读数段**
+    ⇒ ⇒ ⚠ **不读别的探针的输出** ⇒ ⇒ **没有读数总线**（§4.9 守住）。
+
+    ⚠⚠⚥ **只给【本机读到的】那几段** —— ⚠ **读不到就是读不到**
+    （⚠ **`coverage_gaps` 读不到 ⇒ `one_place_assets` 就没有读数**
+    ⇒ ⇒ ⚠ **不可判 ≠ 0**，§5.60）。
+    """
+    return _dvm.declared_vs_measured(
+        {'assets': data.get('assets') or {},
+         'authorisation': data.get('authorisation') or {},
+         'coverage_gaps': data.get('coverage_gaps') or {},
+         'summary': data.get('summary') or {}},
+        plan_path=plan_path, whitelist=DECLARED_METRICS)
+
+
 def main(argv=None):
     # ⚠ **先解决解释器下限**（§5.60）—— 尺子先定，再量。
     _needs_tomllib_reexec(argv)
@@ -989,6 +1030,8 @@ def main(argv=None):
     ap.add_argument('--omlxcd-config', default=OMLXC_CONFIG_REL,
                     help='omlxcd 路由表路径（可注入，便于复跑）')
     ap.add_argument('--timeout', type=int, default=8)
+    ap.add_argument('--plan', default=None,
+                    help='方案文档路径（§5.88：第 14 面读声明用）')
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--fail-on-registry-drift', action='store_true',
                     help='声明之间自相矛盾时退出码 2（CI 用）')
@@ -999,6 +1042,11 @@ def main(argv=None):
     data = audit(args.root, args.probe_usability, args.timeout,
                  args.omostation_dir, args.local_ops_dir, args.omlxcd_config)
     # ⚠⚠⚠ **读数必须自带出处**（§5.62）：测量时刻 + 机器身份。
+    # ⚠⚠⚥⚠▣⚠▣ **§5.88：第 14 面接上** ——
+    #   ⚠ **声明漂移【只进报告层、不进退出码】**（§5.85 决定 ③）
+    #   ⇒ ⇒ ⚠ **CI 上的读数必然与本机不同 ⇒ 拿它当判据就是恒红**
+    plan = args.plan or _dvm.default_plan_path()
+    data['declared_vs_measured'] = declared_section(data, plan)
     data['provenance'] = provenance()
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))

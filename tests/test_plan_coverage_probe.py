@@ -359,16 +359,13 @@ class GateTests(Fixture):
         self.assertIn('angles', data)
 
 
-class SheetConsistencyTests(Fixture):
-    """§0.1「一页底片」的一致性（§5.29）。
+class _SheetFixture(Fixture):
+    """§0.1 底片夹具的共用零件（§5.88 抽成 mixin）。
 
-    ⚠ **这一页是人唯一会整页读的** —— 它落后了没人会发现。
-    三条判据：① 探针数声明 == 实物 ② 九角度齐备
-    ③ 每行都能追到**属于它自己**的 §5.x（角度串味检查）。
+    ⚠⚠⚥ **为什么抽**：⚠ **新测试类若继承 `SheetConsistencyTests`**
+    ⇒ ⇒ ⚠ **父类的测试会被【再跑一遍】** ⇒ ⇒ ⚠ **登记的测试项数会翻倍**
+    ⇒ ⇒ ✅ **所以只抽这两个小方法**。
     """
-
-    # —— 夹具：造一份带 §0.1 底片的方案文档 ——
-
 
     def _sheet_rows(self, overrides=None):
         rows = {}
@@ -377,7 +374,7 @@ class SheetConsistencyTests(Fixture):
             #   「这个数是什么时候、在哪台机器上测的」是 §0.1 最容易漏、
             #   又最要命的东西（实测：同一行「入口层停更 31 天」在 mini 上成立、
             #   在 MBP 上是活的）⇒ 夹具里**默认就带** `measured_from`。
-            rows[ang] = '**§%s** —— 读数（`measured_from 2026-10-24`）' % sec
+            rows[ang] = '**§%s** —— 读数 **7**（`measured_from 2026-10-24`）' % sec
         if overrides:
             for k, v in overrides.items():
                 if v is None:
@@ -394,6 +391,20 @@ class SheetConsistencyTests(Fixture):
             else:
                 titles[key] = '§%s 的读数：标题' % owner
         return titles
+
+    def sheet(self):
+        return self.audit()['sheet']
+
+
+class SheetConsistencyTests(_SheetFixture):
+    """§0.1「一页底片」的一致性（§5.29）。
+
+    ⚠ **这一页是人唯一会整页读的** —— 它落后了没人会发现。
+    三条判据：① 探针数声明 == 实物 ② 九角度齐备
+    ③ 每行都能追到**属于它自己**的 §5.x（角度串味检查）。
+    """
+
+    # —— 夹具：造一份带 §0.1 底片的方案文档 ——
 
     def make_sheet_plan(self, rows=None, sec5_titles=None, current_extra='',
                         probe_claims=None, verdict='判定'):
@@ -428,9 +439,6 @@ class SheetConsistencyTests(Fixture):
         out.append('\n## 8. 不做什么\n\n| 不做 | 理由 |\n|---|---|\n')
         out.append('| 不新增决策文档 / ADR / bet（>5） / 台账 / 治理表格 | §4.1 |\n')
         self.write('docs/2026-10-22-GLOBAL-ITERATION-PLAN.md', ''.join(out))
-
-    def sheet(self):
-        return self.audit()['sheet']
 
     # —— ① 判据本身 ——
 
@@ -3012,3 +3020,215 @@ class RetractionMarkerSyntaxTests(Fixture):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SheetMachineColumnTests(_SheetFixture):
+    """⚠⚠⚥⚠▣⚠▣ **§5.88：§0.1「一页底片」的「机检」列** —— 底片的数从此有人核。
+
+    ⚠⚠⚥⚠▣⚠▣ **为什么要有这一列** ——
+    ⚠ **实测（§5.88 底片逐行复核）：§0.1 的读数列是【散文】**
+    ⇒ ⇒ ⚠ **散文里的数字没有任何判据会核对**
+    ⇒ ⇒ ⚠⚠⚥ **实测两处已腐** ——
+    ⚠ **§4.4 的「MBP 19 台」**（§5.60 在 10-24 就测出订正、**从没回填**）
+    ⚠ **§4.8 的「363 未证 / 7.4%」**（§5.84 在 10-24 就测出订正、**从没回填**）
+    ⇒ ⇒ ⚠ **根因不是「忘了改」，是「改了也没人知道要改」**
+    ⇒ ⇒ ✅ **所以每个角度行的关键数写成〔机检〕声明**
+    ⇒ ⇒ ⚠ **而 §7 早就在用同一种写法** ⇒ ⇒ ✅ **不是新机制，是把 §7 搬到 §0.1**
+    """
+
+    # —— 夹具：造一份【带「机检」列】的底片 ——
+
+    def make_sheet4(self, machine_cell=None, reading_overrides=None,
+                    continuation=None, angle='4.1'):
+        """造一份四列表（角度 | 读数 | 判定 | 机检）的 §0.1。
+
+        ⚠ **机检列是第 4 列** ⇒ ⇒ **判据取的是「角度列之后的第 3 格」**
+        （⚠ 与 §7 的惯例一致：声明在自己的列里，不塞进「现在」列）。
+        """
+        machine_cell = (u'〔机检 `x_probe.count=7` @Mac-mini〕'
+                        if machine_cell is None else machine_cell)
+        rows = self._sheet_rows(reading_overrides)
+        titles = self._sec5_titles()
+        out = ['### 0.1 一页底片：九个角度\n\n',
+               '> 数字全部来自**1 个只读探针**。\n\n',
+               '| 角度 | 读数 | 判定 | 机检 |\n|---|---|---|---|\n']
+        for ang in sorted(rows):
+            tail = ''
+            if continuation is not None and ang == angle:
+                tail = '\n' + continuation
+            out.append('| **§%s** | %s | 判定 | %s |%s\n'
+                       % (ang, rows[ang], machine_cell, tail))
+        out.append('\n## 1. 诊断\n\n正文\n\n')
+        out.append('## 4. 九个角度\n\n')
+        for i in range(1, 10):
+            out.append('### 4.%d 角度%d\n- `scripts/x_probe.py`\n\n' % (i, i))
+        out.append('## 5. 三个波次\n\n### 5.1 不归属任何角度的读数\n'
+                   '这里提过 **10 个探针**，但它是**过程记录**，不该被当成现状核对。\n\n')
+        for key in sorted(titles, key=lambda s: float(s.split('.')[1])):
+            out.append('### %s %s\n正文\n\n' % (key, titles[key]))
+        out.append('## 7. 度量\n\n| 指标 | 现在 |\n|---|---|\n')
+        out.append('| 探针数 | 1 个探针 |\n')
+        out.append('\n> **负向指标（同样要看）**：新写的文档数、新增的 ADR 数、'
+                   '新增的台账数、新增的 bet 数。\n'
+                   '> **v2 追加**：**新增的「治理表格」数**。\n')
+        out.append('\n## 8. 不做什么\n\n| 不做 | 理由 |\n|---|---|\n')
+        out.append('| 不新增决策文档 / ADR / bet（>5） / 台账 / 治理表格 | §4.1 |\n')
+        self.write('docs/2026-10-22-GLOBAL-ITERATION-PLAN.md', ''.join(out))
+
+    # ── ① 真仓：十行每行都有声明 ──────────────────────────────────────
+    def test_the_real_sheet_declares_every_row(self):
+        """⚠⚠⚥⚠▣⚠▣ **真方案的每一行都必须有〔机检〕声明**（§5.88）。
+
+        ⚠ **通用判据是「有列才逐行核对」（缺口不判红）**
+        ⇒ ⇒ ✅ **「真方案必须有这一列」由这条真实仓测试钉住**
+        ⇒ ⇒ 📌 **这正是 §5.83 的同一条纪律**（通用判据 + 真实仓测试）。
+        """
+        sheet = PROBE.audit(str(ROOT))['sheet']
+        self.assertEqual(sheet.get('rows_without_declaration'), [],
+                         '⚠ **§0.1 有行没有〔机检〕声明** ⇒ ⇒ '
+                         '**那一行的数字没有任何判据会核对**')
+        self.assertEqual(sheet.get('machine_column_rows'), 10,
+                         '⚠ **§0.1 的十行每行都应当带声明**')
+
+    # ── ② 矛盾判红：声明的值在同行散文中找不到 ────────────────────────
+    def test_a_declared_value_absent_from_its_row_is_drifted(self):
+        """⚠⚠⚥⚠▣⚠▣ **声明的值必须在同一行的读数列里出现**（§5.88）。
+
+        ⚠ **为什么这条能抓住「散文改了、声明没改」** ——
+        ⚠ **人把散文的数改了、忘了改声明 ⇒ 声明的旧值在散文里消失 ⇒ 判红**
+        ⇒ ⇒ ⚠ **这是 §0.1 从「散文」变成「可核对」的必要条件**。
+
+        ⚠⚠⚥ **测一条判据，就得让它是【唯一的】判红理由**（推广规则第二百一十六版）
+        ⇒ ⇒ **只动声明的值，不动别处**。
+        """
+        self.make_probe('x_probe')
+        self.make_sheet4(machine_cell=u'〔机检 `x_probe.count=9` @Mac-mini〕')
+        sheet = self.sheet()
+        self.assertEqual(sheet.get('verdict'), 'DRIFTED')
+        bad = sheet.get('decl_value_not_in_reading') or []
+        self.assertTrue(bad, '⚠ **声明值与散文对不上，却没被判红**')
+        self.assertEqual(bad[0]['declared'], 9)
+        self.assertEqual(bad[0]['path'], 'x_probe.count')
+        # ⚠⚠⚥ **判红必须看得见【原因】**（推广规则第二百一十四版）
+        self.assertIn('机检声明', sheet.get('detail') or '')
+
+    def test_a_declared_value_present_in_its_row_passes(self):
+        """⚠ **声明的值在散文里 ⇒ 不判红**（对照组：不是「有机检就红」）。"""
+        self.make_probe('x_probe')
+        self.make_sheet4(machine_cell=u'〔机检 `x_probe.count=7` @Mac-mini〕')
+        sheet = self.sheet()
+        self.assertEqual(sheet.get('decl_value_not_in_reading'), [])
+        self.assertEqual(sheet.get('verdict'), 'CONSISTENT')
+
+    # ── ③ 缺口不判红 ────────────────────────────────────────────────
+    def test_a_row_without_a_declaration_is_only_reported(self):
+        """⚠ **缺口不判红**（推广规则：矛盾判红、缺口不判红）。
+
+        ⚠ **没有「机检」列的那一行** ⇒ ⇒ **不判红**（表里没有这一列 ⇒ 不逐行判）
+        ⇒ ⇒ ✅ **但必须被报出来**（「这一行没人核」本身就是读数）。
+        """
+        self.make_probe('x_probe')
+        self.make_sheet4(machine_cell=u'')
+        sheet = self.sheet()
+        self.assertEqual(sheet.get('verdict'), 'CONSISTENT')
+        self.assertEqual(len(sheet.get('rows_without_declaration') or []), 10,
+                         '⚠ **没有声明的行必须被点名**')
+
+    # ── ③-bis 缺口与矛盾必须【看得见】（§5.83 的同一条纪律）─────────
+    def test_the_summary_reports_the_machine_column_coverage(self):
+        """⚠⚠⚥⚠▣⚠▣ **§5.88 的三个数必须进 `summary`**（§5.88）。
+
+        ⚠ **「缺口不判红」不等于「缺口不报」** —— ⚠ **§5.83 的同一条纪律**
+        （⚠ **实测：§5.83 的 `anchor_claimed_but_no_decl` 就是进 summary 的**）
+        ⇒ ⇒ ⚠ **判据不许只活在没人看的那个出口里**（§5.88 的题眼就是这个）。
+
+        ⚠⚠⚥ **测一条判据，就得让它是【唯一的】判红理由**（推广规则第二百一十六版）
+        ⇒ ⇒ **只让那一行没有声明，别处不动**。
+        """
+        self.make_probe('x_probe')
+        self.make_sheet4(machine_cell=u'')
+        _rc, out, _e = self.run_cli(['--json'])
+        data = json.loads(out)
+        summary = data.get('summary') or {}
+        for key in ('sheet_machine_column_rows', 'sheet_rows_without_declaration',
+                    'sheet_decl_value_not_in_reading'):
+            self.assertIn(key, summary,
+                          '⚠ **summary 里没有 `%s`** ⇒ ⇒ **这个数没人看得见**'
+                          % key)
+        self.assertEqual(summary.get('sheet_rows_without_declaration'), 10,
+                         '⚠ **缺口数必须是 10**（⚠ **夹具里十行全没声明**）')
+        self.assertEqual(summary.get('sheet_machine_column_rows'), 0)
+
+    def test_the_render_shows_the_rows_without_declaration(self):
+        """⚠⚠⚥⚠▣⚠▣ **缺口必须让人在报告里看得见**（§5.88）。
+
+        ⚠ **断言必须指到【只有那一行才有的措辞】**（推广规则第二百四十一版）
+        ⇒ ⇒ ⚠ **不许只断言「报告里有机检两个字」**（⚠ **那会被旁路**）。
+        """
+        self.make_probe('x_probe')
+        self.make_sheet4(machine_cell=u'')
+        _rc, out, _e = self.run_cli([])
+        self.assertIn('§0.1 机检列覆盖率', out,
+                      '⚠ **报告里看不见「机检」列的覆盖率**')
+        self.assertIn('没有〔机检〕声明', out,
+                      '⚠ **报告里看不见「哪一行没有声明」**')
+
+    def test_the_render_shows_the_contradicting_declaration(self):
+        """⚠⚠⚥⚠▣⚠▣ **矛盾必须让人在报告里看得见**（§5.88）。
+
+        ⚠ **判红必须看得见【原因】**（推广规则第二百一十四版）
+        ⇒ ⇒ ⚠ **断言要指到【具体那一条声明】**（⚠ **不许只断言「有 DRIFTED」**）。
+        """
+        self.make_probe('x_probe')
+        self.make_sheet4(machine_cell=u'〔机检 `x_probe.count=9` @Mac-mini〕')
+        _rc, out, _e = self.run_cli([])
+        # ⚠⚠⚥⚠▣⚠▣ **断言必须指到【只有 render 那一行才有的措辞】**
+        #   （推广规则第二百四十一版）——
+        #   ⚠⚠⚥ **第一版这里断言的是「在同行读数列里找不到」**
+        #   ⇒ ⇒ ⚠ **而那句措辞也出现在 `detail` 里** ⇒ ⇒ **detail 一渲染就过**
+        #   ⇒ ⇒ ⚠ **被旁路了** ⇒ ⇒ ✅ **改成带反引号的完整声明**
+        #   （⚠ **detail 里的那份是 `4.1 x_probe.count=9` —— 没有反引号、没有「声明」前缀**）
+        self.assertIn('声明 `x_probe.count=9`', out,
+                      '⚠ **报告里看不见是哪一条声明矛盾了**')
+
+    # ── ④ 续行必须算进上限 ──────────────────────────────────────────
+    def test_the_reading_cap_counts_the_continuation_lines(self):
+        """⚠⚠⚥⚠▣⚠▣ **420 字符的上限必须把【续行】算进去**（§5.88）。
+
+        ⚠⚠⚥ **实测（§5.88）：§4.1 那一行的读数被拆成了两个物理行**
+        ⇒ ⇒ ⚠ **第二行不是表格行** ⇒ ⇒ ⚠ **量读数列的判据量不到它**
+        ⇒ ⇒ ⚠ **上限被绕过了** ⇒ ⇒ ✅ **所以续行必须收进来**。
+        """
+        self.make_probe('x_probe')
+        self.make_sheet4(continuation='· 逐波订正追加' * 60)
+        sheet = self.sheet()
+        self.assertEqual(sheet.get('verdict'), 'DRIFTED')
+        too_long = sheet.get('rows_too_long') or []
+        self.assertTrue(any(r['angle'] == '4.1' for r in too_long),
+                        '⚠ **续行没被算进上限**：%r' % too_long)
+        self.assertGreater(too_long[0]['chars'], PROBE.SHEET_ROW_MAX_CHARS)
+
+    def test_the_continuation_length_is_reported(self):
+        """⚠ **续行有多长必须报出来**（否则「量到了」也看不见）。"""
+        self.make_probe('x_probe')
+        self.make_sheet4(continuation='· 续行内容')
+        sheet = self.sheet()
+        row = [r for r in (sheet.get('rows') or []) if r['angle'] == '4.1'][0]
+        self.assertGreater(row.get('continuation_chars') or 0, 0,
+                           '⚠ **续行长度没有被报出来**')
+
+    # ── ⑤ 报告里看得见 ──────────────────────────────────────────────
+    def test_the_report_shows_the_row_declarations(self):
+        """⚠ **报告要看得见每一行的声明**（推广规则第二百三十九条的同族：
+        ⚠ **「认领关系」要的是【归属图】不是【并集】**）。
+
+        ⚠ **读者要能看见「这一行的数归谁核」** ⇒ ⇒ **必须逐行列出来**。
+        """
+        self.make_probe('x_probe')
+        self.make_sheet4(machine_cell=u'〔机检 `x_probe.count=7` @Mac-mini〕')
+        sheet = self.sheet()
+        decls = sheet.get('row_declarations') or {}
+        self.assertTrue(decls, '⚠ **报告里没有逐行的声明**')
+        self.assertIn('4.1', decls)
+        self.assertEqual(decls['4.1'][0]['path'], 'x_probe.count')
+        self.assertEqual(decls['4.1'][0]['value'], 7)

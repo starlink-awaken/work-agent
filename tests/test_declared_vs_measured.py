@@ -465,6 +465,10 @@ BDP = load('bdp_585', 'bot_dispatch_probe.py')
 HDP = load('hdp_585', 'home_domain_probe.py')
 # ⚠⚠⚥⚠▣⚠▣ **§5.86：治理层探针也接上第 14 面**（§5.55：**不新建探针** ⇒ 扩展它）
 CHP = load('chp_586', 'channel_probe.py')
+# ⚠⚠⚥⚠▣⚠▣ **§5.88：算力层探针也接上第 14 面**（§5.55：**不新建探针** ⇒ 扩展它）
+#   ⚠ **实测（§5.88 底片逐行复核）**：§0.1 §4.4 那一行是**十行里唯一一行
+#   ⚠ **一个声明都没有**的 ⇒ ⇒ ⚠ **而它恰好是腐了的那一行**（「MBP 19 台」）
+CCP = load('ccp_588', 'compute_capability_probe.py')
 
 # ⚠⚠⚥⚠⚥⚠⚥ **十一个探针的「接线入口」** ——
 #   ⚠ **判据要打在「调用方 → 被调方」的那条接线上**（推广规则第二百零三版）
@@ -481,20 +485,24 @@ ALL_PROBES = [
     ('home_domain_probe', HDP),
     ('plan_coverage_probe', PCP),
     ('channel_probe', CHP),
+    ('compute_capability_probe', CCP),
 ]
 
 
 class CrossProbeWiringTests(unittest.TestCase):
     """⚠⚠⚥⚠⚥ **§5.85：8 个探针接上第 14 面 ＋ 统一渲染 ＋ 认领冲突**。"""
 
-    def test_all_eleven_probes_call_the_shared_implementation(self):
-        """⚠⚠⚥⚠⚥ **十一个探针的判定必须走【共享实现】** ——
+    def test_all_twelve_probes_call_the_shared_implementation(self):
+        """⚠⚠⚥⚠⚥ **十二个探针的判定必须走【共享实现】** ——
         ⚠ **把共享实现改坏 ⇒ 每一个探针的判定都必须跟着变**。
 
         ⚠⚠⚥⚠⚥ **为什么这条最重要**：§5.84 把比较逻辑抽成了一份，
         ⚠ **但每个新探针各写各的调用 ⇒ 每处接线就可能漏一处**
         ⇒ ⇒ ⚠ **而「漏一处」的后果是「那个探针的声明永远没人核」**（§5.83 的病）。
         ⚠⚠⚥ **§5.86：认领者从 10 个涨到 11 个** ⇒ ⇒ ⚠ **这条判据的数字必须跟着走**。
+        ⚠⚠⚥⚠▣⚠▣ **§5.88：算力层探针也接上 ⇒ 11 → 12**
+        ⇒ ⇒ ⚠ **（实测：§0.1 §4.4 那一行是十行里唯一一行没有声明的，
+        ⚠ 而它恰好就是腐了的那一行）**。
         """
         sentinel = {'verdict': 'MUTATED_BY_SHARED_IMPL', 'checks': [],
                     'other_machine': [], 'not_mine': [],

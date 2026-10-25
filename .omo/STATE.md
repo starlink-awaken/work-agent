@@ -1,12 +1,21 @@
 # 本轮状态
 
+## 2026-10-25（17:3x CST · PR #156 与 §5.95 合并重演）
+
+- 将 §5.88 底片机检分支重新合入当前 `main`：保留 §0.1 机检列、续行体量对账、
+  算力第 14 面和 `@mbp` 声明订正。
+- 解决语义冲突：§5.88 的四条推广规则顺延为 255–258；PR #156 订正的
+  `test_declared_vs_measured` 基线按当前实物改为 59 项。
+- `plan_coverage_probe` 合同 235 → 245 项，`AGENTS.md` 登记同步为 245 项；
+  集成分支定向与 `project_check` 全绿。未触碰运行态。
+
 ## 2026-10-25（17:1x CST · §5.95 非探针套件登记机检）
 
 - 复核 §5.94 登记发现：`AGENTS.md` 写有 `tests.test_studio_maintenance` 当前 57 项，
   但 `plan_coverage_probe` 的声明解析只认识探针套件格式，该行实际无机检兜底。
 - 新增 `tests.<module>` 独立声明通道：当前总数、类级子集、缺失模块/类与数值漂移都
   对照静态测试实物；`actual=null` 不许静默通过，正确总数不许遮住错误子集。
-- `plan_coverage_probe` 合同 231 → 235 项；`AGENTS.md` 登记同步为 235 项，
+- `plan_coverage_probe` 合同 231 → 235 项；`AGENTS.md` 后续随 PR #156 重演同步为 245 项，
   权威方案新增 §5.95。本波只改源码/文档/测试，未触碰运行态。
 
 ## 2026-10-25（16:2x CST · §5.94 fresh all双manifest收口）

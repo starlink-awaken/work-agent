@@ -1072,5 +1072,87 @@ class TestPerAssetFreshness(unittest.TestCase):
         self.assertGreater(h['observed_at_stale'], 0)
 
 
+class TestDeclaredSection588(Fixture):
+    """⚠⚠⚥⚠▣⚠▣ **§5.88：本探针接上第 14 面**（§5.55：**不新建探针** ⇒ 扩展它）。
+
+    ⚠⚠⚥⚠▣⚠▣ **为什么接** ——
+    ⚠ **实测（§5.88 底片逐行复核）：§0.1 的十行里，§4.4 那一行是【唯一一行
+    ⚠ 一个声明都没有】的** ⇒ ⇒ ⚠ **而它恰好是腐了的那一行**（「MBP 19 台」）
+    ⇒ ⇒ ⚠ **§5.60 早在 10-24 就测出了订正、但 §0.1 从没回填**
+    ⇒ ⇒ ⚠ **根因不是「忘了改」，是「改了也没人知道要改」**
+    ⇒ ⇒ ✅ **所以它得有自己的白名单** ⇒ ⇒ **§0.1 那一行的数才有人核**
+    """
+
+    def test_it_declares_the_capability_metrics(self):
+        """⚠ **白名单里必须有 §4.4 那一行的五个数**（且都是可核的路径）。"""
+        wm = PROBE.DECLARED_METRICS
+        for path in ('compute_capability.declared_assets',
+                     'compute_capability.authorised_assets',
+                     'compute_capability.unauthorised_assets',
+                     'compute_capability.one_place_assets',
+                     'compute_capability.coverage_gap_total'):
+            self.assertIn(path, wm,
+                          '⚠ **§4.4 那一行的数没有进白名单** ⇒ ⇒ '
+                          '**§0.1 那一行还是没人核**')
+            self.assertTrue(isinstance(wm[path], (tuple, list)) and wm[path],
+                            '⚠ **键路径必须是非空元组**（§5.84）')
+
+    def test_the_declaration_uses_the_shared_implementation(self):
+        """⚠⚠⚥ **判定必须走共享实现**（推广规则第二百一十版：一份实现，两个去处）。"""
+        import _declared_vs_measured as DVM
+        sentinel = object()
+        original = DVM.declared_vs_measured
+        try:
+            DVM.declared_vs_measured = lambda *a, **k: sentinel
+            self.assertIs(PROBE.declared_section({}, None), sentinel,
+                          '⚠ **本探针没有走共享实现** ⇒ ⇒ **两边会分叉**')
+        finally:
+            DVM.declared_vs_measured = original
+
+    def test_the_readings_are_collected_from_its_own_sections(self):
+        """⚠ **只拿【自己】的读数段** ⇒ ⇒ **不读别的探针的输出**（§4.9 守住）。"""
+        import _declared_vs_measured as DVM
+        payload = {'assets': {'count': 23},
+                   'authorisation': {'allowed_count': 12,
+                                     'denied_count': 11},
+                   'coverage_gaps': {'work-agent_assets': {'count': 16}},
+                   'summary': {'coverage_gap_total': 22}}
+        # ⚠⚠⚥ **必须走 `declared_section`（真的那条接线）** ——
+        #   ⚠ **直接调 `collect_readings` 测的是【共享实现】**，
+        #   ⚠ **而本探针可能把【自己的读数段】接错了** ⇒ ⇒ **测不到**
+        #   ⇒ ⇒ ✅ **所以这里走真入口**（⚠ **判据要打在接线上**，规则第二百零三版）
+        out = PROBE.declared_section(
+            payload, str(ROOT / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md'))
+        readings = out.get('readings') or {}
+        self.assertEqual(readings.get('compute_capability.declared_assets'), 23)
+        self.assertEqual(readings.get('compute_capability.authorised_assets'), 12)
+        self.assertEqual(readings.get('compute_capability.unauthorised_assets'), 11)
+        self.assertEqual(readings.get('compute_capability.one_place_assets'), 16)
+        self.assertEqual(readings.get('compute_capability.coverage_gap_total'), 22)
+
+    def test_an_unreadable_store_is_not_zero(self):
+        """⚠⚠⚥ **读不到 ≠ 0**（§5.60）—— ⚠ `coverage_gaps` 整段读不到时，
+        ⚠ **`one_place_assets` 就【没有读数】** ⇒ ⇒ ⚠ **不许顶替成 0**。"""
+        import _declared_vs_measured as DVM
+        readings = DVM.collect_readings(
+            {'coverage_gaps': {}, 'summary': {'coverage_gap_total': 22}},
+            PROBE.DECLARED_METRICS)
+        self.assertNotIn('compute_capability.one_place_assets', readings)
+        self.assertIn('compute_capability.coverage_gap_total', readings)
+
+    def test_the_real_registry_matches_the_declared_numbers(self):
+        """⚠⚠⚥ **真实仓的读数必须与 §0.1 声明的数一致**（§5.88 的钉子）。
+
+        ⚠ **用仓里的真实 `config/assets.json`** ⇒ ⇒ **不是合成夹具**
+        ⇒ ⇒ ⚠ **这一条要是红的 ⇒ §0.1 §4.4 那一行的数又腐了**。
+        """
+        assets = PROBE.load_assets(str(ROOT))
+        allowed, denied = PROBE.authorised_assets(
+            assets.get('assets') or [], assets.get('in_scope_domains'))
+        self.assertEqual(assets.get('count'), 23)
+        self.assertEqual(len(allowed), 12)
+        self.assertEqual(len(denied), 11)
+
+
 if __name__ == '__main__':
     unittest.main()
