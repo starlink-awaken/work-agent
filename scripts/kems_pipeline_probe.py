@@ -34,6 +34,7 @@
 2 = `--fail-on-stale` 且管道状态快照过期；
 3 = `--fail-on-gate-alert` 且有域门禁告警；
 4 = `--fail-on-stale-control` 且有域控制面停更超阈值。
+5 = `--fail-on-declaration-drift` 且本机专属的方案声明与读数不一致。
 """
 from __future__ import annotations
 
@@ -459,6 +460,8 @@ def main(argv=None):
     ap.add_argument('--fail-on-stale', action='store_true')
     ap.add_argument('--fail-on-gate-alert', action='store_true')
     ap.add_argument('--fail-on-stale-control', action='store_true')
+    ap.add_argument('--fail-on-declaration-drift', action='store_true',
+                    help='本机专属声明漂移时退出码 5')
     # ⚠⚠⚥⚠⚥⚠⚥ **§5.85：方案文档路径【可注入】** ——
     #   ⚠ **默认指向本仓的方案文档**（§5.84 的唯一真源）
     #   ⇒ ⇒ ✅ **可注入 ⇒ CI hermetic**（合成夹具不用碰真文档）
@@ -505,6 +508,11 @@ def main(argv=None):
         print(f"控制面停更域: {', '.join(data['summary']['stale_control_domains'])}",
               file=sys.stderr)
         return 4
+    if args.fail_on_declaration_drift and _dvm.has_local_declaration_drift(
+            data.get('declared_vs_measured')):
+        print('本机声明漂移: %s' % data['declared_vs_measured'].get('detail'),
+              file=sys.stderr)
+        return 5
     return 0
 
 

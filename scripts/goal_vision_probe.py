@@ -88,6 +88,7 @@ status = green（accepted>=3 且连续周数>=12） / amber / red / unmeasured
 3 = `--fail-on-ledger-drift` 且 bet 台账声明的样本数与实测不符；
 4 = `--fail-on-meter-drift` 且闭合标志仪表与事件台账的 schema 对不上（**测不出来**）；
 5 = `--fail-on-claim-drift` 且目标 bet 引用的文件在实物里不存在。
+6 = `--fail-on-declaration-drift` 且本机专属的方案声明与读数不一致。
 
 ⚠ **矛盾判红、缺口不判红**：读不到（文件不存在 / 台账缺失）**不是**矛盾，
 一律**只报不判红**，退出码仍是 0（CI 在没有这些文件的 runner 上必须绿）。
@@ -2103,6 +2104,8 @@ def main(argv=None):
                     help='闭合标志仪表与事件台账 schema 对不上时退出码 4')
     ap.add_argument('--fail-on-claim-drift', action='store_true',
                     help='目标 bet 引用的路径在实物里不存在时退出码 5')
+    ap.add_argument('--fail-on-declaration-drift', action='store_true',
+                    help='本机专属声明漂移时退出码 6')
     args = ap.parse_args(argv)
 
     ws = args.workspace
@@ -2152,6 +2155,11 @@ def main(argv=None):
         d = next(d for d in data['drift'] if d['kind'] == 'claim_path_missing')
         print('登记处对账失败: %s' % d['detail'], file=sys.stderr)
         return 5
+    if args.fail_on_declaration_drift and _dvm.has_local_declaration_drift(
+            data.get('declared_vs_measured')):
+        print('本机声明漂移: %s' % data['declared_vs_measured'].get('detail'),
+              file=sys.stderr)
+        return 6
     return 0
 
 

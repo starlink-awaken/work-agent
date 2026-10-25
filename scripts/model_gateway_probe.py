@@ -50,6 +50,7 @@
 2 = `--fail-on-config-drift` 且声明与实测自相矛盾；
 3 = `--fail-on-shared-key` 且两台网关**共用同一把 key**（安全项）；
 4 = `--fail-on-route-ambiguity` 且有模型存在**多个落点**。
+5 = `--fail-on-declaration-drift` 且本机专属的方案声明与读数不一致。
 """
 from __future__ import annotations
 
@@ -6145,6 +6146,8 @@ def main(argv=None):
                     help='两台网关共用同一把 key 时退出码 3（安全项）')
     ap.add_argument('--fail-on-route-ambiguity', action='store_true',
                     help='有模型存在多个落点时退出码 4')
+    ap.add_argument('--fail-on-declaration-drift', action='store_true',
+                    help='本机专属声明漂移时退出码 5')
     args = ap.parse_args(argv)
 
     data = audit(args.root, args.mode, args.peer, args.timeout)
@@ -6169,6 +6172,11 @@ def main(argv=None):
         print(f"路由歧义: {s['multi_placement_models']} 个模型有多个落点"
               f" —— 同一个模型名会落到不同物理机", file=sys.stderr)
         return 4
+    if args.fail_on_declaration_drift and _dvm.has_local_declaration_drift(
+            data.get('declared_vs_measured')):
+        print('本机声明漂移: %s' % data['declared_vs_measured'].get('detail'),
+              file=sys.stderr)
+        return 5
     return 0
 
 

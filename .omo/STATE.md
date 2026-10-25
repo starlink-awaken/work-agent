@@ -1,5 +1,16 @@
 # 本轮状态
 
+## 2026-10-25（后续 · §5.97 本机声明漂移红出口）
+
+- 按 #54 裁决实现 `--fail-on-declaration-drift`：共享层只判本机 MISMATCH /
+  本探针认领的方案自相矛盾；`other_machine` 与不可判不判红。
+- 10 个已接第 14 面的探针接入 opt-in 红出口，退出码沿用各自现有编号；
+  CI 不传开关，默认行为不变。未接第 14 面或明确禁门禁的探针不接。
+- `AGENTS.md`、权威方案 §5.97 与 `tasks/USER-ACTIONS.md` #54 已同步。
+- 全量基线 `1947 tests OK (skipped=47)`；`mutation_harness declared` 因局部
+  `PROBE` 接线缺陷崩溃后已修复，复查 `10 / 10`。新增契约模块已接入 CI。
+- 只改仓内源码/测试/文档/台账；未变更调度、LaunchAgent、服务或运行态。
+
 ## 2026-10-25（后续 · §5.96 变异 harness 收编）
 
 - 按已授权 #55 方案，把仍存活的 `/tmp/mut_wave2.py` 收编为 `scripts/mutation_harness.py`，

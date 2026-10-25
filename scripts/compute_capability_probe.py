@@ -57,6 +57,7 @@
 2 = `--fail-on-registry-drift` 且声明之间自相矛盾；
 3 = **探针碰了未授权资产**（安全门禁，正常不该发生）；
 4 = `--fail-on-coverage-gap` 且声明处之间存在差集（能力表没合一）。
+5 = `--fail-on-declaration-drift` 且本机专属的方案声明与读数不一致。
 """
 from __future__ import annotations
 
@@ -1037,6 +1038,8 @@ def main(argv=None):
                     help='声明之间自相矛盾时退出码 2（CI 用）')
     ap.add_argument('--fail-on-coverage-gap', action='store_true',
                     help='声明处之间存在差集时退出码 4')
+    ap.add_argument('--fail-on-declaration-drift', action='store_true',
+                    help='本机专属声明漂移时退出码 5')
     args = ap.parse_args(argv)
 
     data = audit(args.root, args.probe_usability, args.timeout,
@@ -1066,6 +1069,11 @@ def main(argv=None):
         print(f"覆盖差集: {s['coverage_gap_total']} 处 —— "
               f"能力表还没合一", file=sys.stderr)
         return 4
+    if args.fail_on_declaration_drift and _dvm.has_local_declaration_drift(
+            data.get('declared_vs_measured')):
+        print('本机声明漂移: %s' % data['declared_vs_measured'].get('detail'),
+              file=sys.stderr)
+        return 5
     return 0
 
 
