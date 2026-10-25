@@ -1,5 +1,20 @@
 # 本轮状态
 
+## 2026-10-25（08:4x CST · §5.87 统一召回入口闭环）
+
+- [PR #144](https://github.com/starlink-awaken/work-agent/pull/144) 已 squash 合入 `main`，
+  合并提交 `a87dabe1378480641648a9d8f5b5e66b1322fbe4`；合并前 CI 2/2 `project-check` 通过，
+  GitHub 合并状态 `CLEAN`。
+- `memory_layer_probe` 新增 `entries` 段与 `--mode entries`，把 kos / gbrain / cockpit / funes
+  四个召回入口的「有燃料」判定统一为同一路布尔尺子，并区分 `HAS_FUEL` / `NO_FUEL` /
+  `NO_STORAGE` / `UNRESOLVABLE`；新增 `memory.recall_registered_entries` 与
+  `memory.recall_fueled_entries` 两条机检指标。
+- 复验边界：mini 注册 4、有燃料 1（kos 空壳，funes / gbrain 落点不在）；
+  MBP 注册 4、有燃料 4。方案 §7 中「统一召回入口数」从不可接转为已接，
+  §7 覆盖率记录为已接 25 / 不可接 3。
+- 护栏：`test_memory_layer_probe` 82 → 96，`test_declared_vs_measured` 57 → 58，
+  `test_plan_coverage_probe` 227 → 228；方案记录的全量基线为 1888 项通过（skipped=7）。
+
 ## 2026-10-25（00:3x CST · 第 14 面：本机读数 vs 方案声明 ＋ 三个自造的假绿/假红当场堵掉）
 
 - ⚠⚠⚥ **§7 度量表的「现在」列一直是手写的** —— 一个数都机检不到 ⇒ ⇒ ✅ **探针第 14 面**
