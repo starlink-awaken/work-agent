@@ -190,25 +190,11 @@
   >
   > **不影响**：实验网出网链路（bot 池不承载出口）与明日 WISP 切换。
 
-- [ ] **17. kems 蒸馏链：补调度 ＋ 定义产物回流**（2026-10-22 实测发现，属方案 W1 ② 的真缺口，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.6）
-  > **实测结论 `[已验证]`**：蒸馏链**不是「空的」** —— 它跑通过，12 个域合计 **133 条实例**
-  > ＋ **88 份 evidence**，全部在 **mini 的 `~/.kems-pilot/`**（MBP 上无此目录）。
-  > 但它**没有调度**：`crontab` 35 条里 **0 条**跑它，唯一带 kems 的 `04:30` 条目是
-  > `mof-kems-bridge.py --freshness`（**新鲜度检查，不是蒸馏**）→ 手工跑、跑完就停，
-  > 管道快照停在 `asof 2026-10-09`（停更 13 天）。
-  > 且**产物从不回流**：`kems-follow.py:163` 显式排除 `_knowledge` 不扫，
-  > `kems-fusion.py:208,225` 只读它当输入源 —— `~/.kems-pilot/` 的实例
-  > **永远不会**变成 `~/Documents/<域>/_knowledge/` 里的知识条目。
-  >
-  > **需要你拍板两件事**：
-  > 1. **要不要给蒸馏链加调度？** 加在 mini 的 crontab（与现有 35 条同处），
-  >    指向 `~/Workspace/projects/runtime/scripts/kems-v3/` —— **脚本在 omostation 仓，不在本仓**，
-  >    改动要落到那边（且那边当前 43 条 dirty、落后 origin/main 114 commit → 需先协调）。
-  > 2. **回流怎么定义？** 谁写、写进 `域/_knowledge/<NN-主题>/` 的哪一层、
-  >    以什么为裁决依据（人工签字还是自动规则）。**不定义回流，蒸馏跑起来也只是多一份机器台账。**
-  >
-  > **Agent 可立刻做、零授权**：只读盘点已做完（`scripts/kems_pipeline_probe.py`，
-  > 40 项合同测试、变异 12/12 抓住、已接 CI）。**在你回答前不会动 crontab，也不会写 `_knowledge/`。**
+- [x] **17. kems 蒸馏链：补调度 ＋ 定义产物回流**（2026-10-22 实测发现，属方案 W1 ② 的真缺口，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.6）
+  > **✅ 2026-10-25 调度已补（用户授权「依次推进」）：** mini crontab 新增 **3 条**（04:35 `kems-pipe-accept.py` 全链验收重算 · 04:45 `kems-follow.py --domains all` R1-R8 校验 · 04:50 `kems-frontmatter.py --domain work-weijian` 治理），日志 `~/.local/log/kems-daily.log`，改前 crontab 已备份 `/tmp/cron_backup.txt`。三条命令全部 `/usr/bin/python3`(3.9) 实测可跑（accept 冒烟 `total=12, pipe_fails=0` 落日志）。
+  > ⚠ **原 crontab「35 条」读数已过期**：2026-10-24 起被换成「hub-only 4 条」（drift-check/clash-speed×2/anchor 巡检）—— AGENTS.md 快照滞后，加调度的动作没有覆盖任何条目（备份核对 4+3=7 条）。
+  > **回流仍未定义（保持未做）**：`kems-follow.py:163` 显式排除 `_knowledge` 不扫的结构问题归 omostation 侧；且 `kems-pipe-accept.py:26` 的 `ASOF` 是**硬编码常量** `"2026-10-09"`（每次重跑不滚动）⇒ `kems_pipeline_probe` 的 `asof` 读数仍显示过期 —— 这是**上游脚本缺陷**，已登记此条不修（改动落 omostation 仓）。
+  > gate=ALERT 为「真实逾期信号」（控制面停更 14-16 天），非管道失败 —— 调度跑起来后 ALERT 是否消除取决于**控制面有没有人更新**，蒸馏链只能报告不能代替写作。
 
 - [ ] **18. 卡片系统恢复成「活的燃料」：回灌 SSOT ＋ 补两侧调度 ＋ 修不清陈旧**（2026-10-23 实测发现，是 A3 主环「周回顾」的**第 4 个前置**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.10）
   > **实测结论 `[已验证]`**：`~/Documents/@驾驶舱/CARDS/` 有 **408** 张卡片 md，
