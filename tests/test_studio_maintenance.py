@@ -353,20 +353,31 @@ class FreshReleaseContract(unittest.TestCase):
     def _fresh_all_hashes(self):
         health_manifest = self.home / 'reviewed-health-source-manifest.json'
         snapshot_manifest = self.home / 'reviewed-snapshot-source-manifest.json'
+        gateway_manifest = self.home / 'reviewed-gateway-source-manifest.json'
         health_manifest.write_text(json.dumps(self.hashes))
         snapshot_manifest.write_text(json.dumps({
             'ops/studio/snapshot.py': hashlib.sha256(
                 (self.release / 'ops/studio/snapshot.py').read_bytes()).hexdigest()}))
-        return health_manifest, snapshot_manifest
+        gateway_files = dict.fromkeys(release_builder.GATEWAY_RELEASE_FILES, b'gateway fixture\n')
+        gateway_files['docs/2026-10-22-GLOBAL-ITERATION-PLAN.md'] = b'plan fixture\n'
+        for relative, data in gateway_files.items():
+            path = self.release / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        gateway_manifest.write_text(json.dumps({
+            relative: hashlib.sha256(data).hexdigest()
+            for relative, data in gateway_files.items()}))
+        return health_manifest, snapshot_manifest, gateway_manifest
 
     def test_fresh_all_requires_exact_manifest_for_each_selected_operation(self):
-        health_manifest, snapshot_manifest = self._fresh_all_hashes()
+        health_manifest, snapshot_manifest, gateway_manifest = self._fresh_all_hashes()
         native = Native(self.label, None)
         with self.native(native), patch.object(
                 sys, 'argv', ['install-monitor.py', '--only', 'all',
                               '--script-root', str(self.script_root),
                               '--reviewed-source-manifest', str(health_manifest),
-                              '--reviewed-snapshot-source-manifest', str(snapshot_manifest)]):
+                              '--reviewed-snapshot-source-manifest', str(snapshot_manifest),
+                              '--reviewed-gateway-source-manifest', str(gateway_manifest)]):
             monitor.main()
         health_plist = self.home / 'Library/LaunchAgents' / (self.label + '.plist')
         snapshot_label = 'com.local.work-agent.studio-snapshot'
@@ -379,9 +390,16 @@ class FreshReleaseContract(unittest.TestCase):
         self.assertEqual(
             plistlib.loads(snapshot_plist.read_bytes())['ProgramArguments'][1],
             str(self.release / 'ops/studio/snapshot.py'))
+        gateway_label = 'com.local.work-agent.studio-gateway'
+        gateway_plist = self.home / 'Library/LaunchAgents' / (gateway_label + '.plist')
+        self.assertTrue(gateway_plist.is_file())
+        gateway_data = plistlib.loads(gateway_plist.read_bytes())
+        self.assertEqual(gateway_data['ProgramArguments'][1],
+                         str(self.release / 'scripts/model_gateway_probe.py'))
+        self.assertEqual(gateway_data['StartCalendarInterval'], {'Hour': 3, 'Minute': 30})
 
     def test_fresh_all_rejects_reused_health_manifest_before_writes(self):
-        health_manifest, _ = self._fresh_all_hashes()
+        health_manifest, _snapshot_manifest, _gateway_manifest = self._fresh_all_hashes()
         before = set(self.home.rglob('*'))
         native = Native(self.label, None)
         with self.native(native), patch.object(
@@ -393,7 +411,7 @@ class FreshReleaseContract(unittest.TestCase):
         self.assertEqual(before, set(self.home.rglob('*')))
 
     def test_fresh_all_rejects_snapshot_keys_in_health_manifest_before_writes(self):
-        health_manifest, snapshot_manifest = self._fresh_all_hashes()
+        health_manifest, snapshot_manifest, gateway_manifest = self._fresh_all_hashes()
         health_manifest.write_text(json.dumps(dict(self.hashes, **{
             'ops/studio/snapshot.py': next(iter(json.loads(
                 snapshot_manifest.read_text()).values()))})))
@@ -403,13 +421,45 @@ class FreshReleaseContract(unittest.TestCase):
                 sys, 'argv', ['install-monitor.py', '--only', 'all',
                               '--script-root', str(self.script_root),
                               '--reviewed-source-manifest', str(health_manifest),
-                              '--reviewed-snapshot-source-manifest', str(snapshot_manifest)]):
+                              '--reviewed-snapshot-source-manifest', str(snapshot_manifest),
+                              '--reviewed-gateway-source-manifest', str(gateway_manifest)]):
             with self.assertRaises(ValueError):
                 monitor.main()
         self.assertEqual(before, set(self.home.rglob('*')))
 
+    def test_exact_gateway_manifest_plans_gui_daily_probe(self):
+        gateway_files = dict.fromkeys(release_builder.GATEWAY_RELEASE_FILES, b'gateway fixture\n')
+        gateway_files['docs/2026-10-22-GLOBAL-ITERATION-PLAN.md'] = b'plan fixture\n'
+        for relative, data in gateway_files.items():
+            path = self.release / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        gateway_hashes = {
+            relative: hashlib.sha256(data).hexdigest()
+            for relative, data in gateway_files.items()}
+        native = Native('com.local.work-agent.studio-gateway', None)
+        with self.native(native):
+            plan = monitor.plan_agent(
+                'gateway', home=self.home, script_root=self.script_root,
+                reviewed_hashes=gateway_hashes)
+        self.assertEqual(plan['mode'], 'fresh')
+        self.assertEqual(plan['domain'], 'gui')
+        self.assertEqual(plan['data']['ProgramArguments'][1], str(self.release / 'scripts/model_gateway_probe.py'))
+        self.assertEqual(plan['data']['StartCalendarInterval'], {'Hour': 3, 'Minute': 30})
+        self.assertEqual([call[1] for call in native.calls], ['print', 'print'])
+
+    def test_gateway_manifest_may_not_reuse_snapshot_key(self):
+        gateway_hashes = {'ops/studio/snapshot.py': 'a' * 64}
+        native = Native('com.local.work-agent.studio-gateway', None)
+        before = set(self.home.rglob('*'))
+        with self.native(native), self.assertRaises(ValueError):
+            monitor.plan_agent(
+                'gateway', home=self.home, script_root=self.script_root,
+                reviewed_hashes=gateway_hashes)
+        self.assertEqual(before, set(self.home.rglob('*')))
+
     def test_snapshot_manifest_option_requires_all_selection(self):
-        health_manifest, snapshot_manifest = self._fresh_all_hashes()
+        health_manifest, snapshot_manifest, gateway_manifest = self._fresh_all_hashes()
         before = set(self.home.rglob('*'))
         native = Native(self.label, None)
         with self.native(native), patch.object(
@@ -417,6 +467,19 @@ class FreshReleaseContract(unittest.TestCase):
                               '--script-root', str(self.script_root),
                               '--reviewed-source-manifest', str(health_manifest),
                               '--reviewed-snapshot-source-manifest', str(snapshot_manifest)]):
+            with self.assertRaises(SystemExit):
+                monitor.main()
+        self.assertEqual(before, set(self.home.rglob('*')))
+
+    def test_gateway_manifest_option_requires_all_selection(self):
+        health_manifest, _snapshot_manifest, gateway_manifest = self._fresh_all_hashes()
+        before = set(self.home.rglob('*'))
+        native = Native(self.label, None)
+        with self.native(native), patch.object(
+                sys, 'argv', ['install-monitor.py', '--only', 'health',
+                              '--script-root', str(self.script_root),
+                              '--reviewed-source-manifest', str(health_manifest),
+                              '--reviewed-gateway-source-manifest', str(gateway_manifest)]):
             with self.assertRaises(SystemExit):
                 monitor.main()
         self.assertEqual(before, set(self.home.rglob('*')))
@@ -476,10 +539,14 @@ class ReleaseBuilder(unittest.TestCase):
             source_root=self.source, home=self.home, apply=True, monitor='health')
         snapshot = release_builder.build_release(
             source_root=self.source, home=self.home, apply=True, monitor='snapshot')
+        gateway = release_builder.build_release(
+            source_root=self.source, home=self.home, apply=True, monitor='gateway')
         health_path = Path(health['staged_manifest'])
         snapshot_path = Path(snapshot['staged_manifest'])
+        gateway_path = Path(gateway['staged_manifest'])
         self.assertEqual(health_path.name, 'reviewed-health-source-manifest.json')
         self.assertEqual(snapshot_path.name, 'reviewed-snapshot-source-manifest.json')
+        self.assertEqual(gateway_path.name, 'reviewed-gateway-source-manifest.json')
         self.assertEqual(json.loads(health_path.read_text()), {
             'ops/studio/health.py': full['ops/studio/health.py'],
             'ops/studio/studio_config.py': full['ops/studio/studio_config.py'],
@@ -487,6 +554,10 @@ class ReleaseBuilder(unittest.TestCase):
         })
         self.assertEqual(json.loads(snapshot_path.read_text()), {
             'ops/studio/snapshot.py': full['ops/studio/snapshot.py'],
+        })
+        self.assertEqual(json.loads(gateway_path.read_text()), {
+            relative: full[relative]
+            for relative in release_builder.GATEWAY_RELEASE_FILES
         })
 
     def test_unknown_review_monitor_is_refused(self):
@@ -503,6 +574,47 @@ class ReleaseBuilder(unittest.TestCase):
         first_manifest = json.loads(manifest_path.read_text())
         manifest_path.unlink()
         return manifest_path, first_manifest
+
+    def _legacy_release_with_missing_gateway_files(self):
+        original_files = release_builder.RELEASE_FILES
+        release_builder.RELEASE_FILES = tuple(release_builder.LEGACY_RELEASE_FILES)
+        try:
+            exact = release_builder.build_release(
+                source_root=self.source, home=self.home, apply=True)
+        finally:
+            release_builder.RELEASE_FILES = original_files
+        manifest_path = Path(exact['staged_manifest'])
+        expected_manifest = json.loads(manifest_path.read_text())
+        manifest_path.unlink()
+        target = Path(exact['target_root'])
+        self.assertFalse((target / 'scripts/model_gateway_probe.py').exists())
+        return expected_manifest
+
+    def test_exact_legacy_release_can_materialize_all_gateway_files(self):
+        self._legacy_release_with_missing_gateway_files()
+        result = release_builder.build_release(
+            source_root=self.source, home=self.home, apply=True, monitor='gateway')
+        self.assertEqual(result['outcome'], 'STAGED_FOR_REVIEW')
+        self.assertEqual(json.loads(Path(result['staged_manifest']).read_text()), {
+            relative: self.hashes()[relative]
+            for relative in release_builder.GATEWAY_RELEASE_FILES
+        })
+        for relative, digest in self.hashes().items():
+            path = Path(result['target_root']) / relative
+            self.assertTrue(path.is_file())
+            self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), digest)
+
+    def test_partial_gateway_upgrade_is_refused_without_manifest_write(self):
+        self._legacy_release_with_missing_gateway_files()
+        partial = Path(self.home / '.local/share/work-agent/releases' / self.release_id /
+                       'scripts/model_gateway_probe.py')
+        partial.parent.mkdir()
+        partial.write_text('# partial upgrade\n')
+        before = set(self.home.rglob('*'))
+        with self.assertRaises(ValueError):
+            release_builder.build_release(
+                source_root=self.source, home=self.home, apply=True, monitor='gateway')
+        self.assertEqual(before, set(self.home.rglob('*')))
 
     def test_exact_release_can_materialize_one_missing_review_manifest(self):
         manifest_path, expected = self._stage_exact_release('health')

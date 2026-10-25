@@ -32,7 +32,7 @@ python3 -B ops/studio/install-monitor.py --only health
 
 ### release构建器（候选 · 不部署）
 
-`ops/studio/build-release.py`补上“从哪个字节集合构建release”的工具缺口，但**不部署、不重载、不创建/修改LaunchAgent、不覆盖既有release文件**。默认dry-run只读Git HEAD下6份源文件并输出SHA256；`--apply`要求checkout干净、按HEAD目录名新建release并逐文件写600权限字节，同时在`release-staging/<HEAD>/`生成caller审阅manifest。不带`--review-for`时写6文件全集；`--review-for health`写精确的3文件health子集，`--review-for snapshot`写精确的snapshot子集。release已逐字节匹配源时允许补写缺失的requested manifest，但同名manifest已存在仍拒绝；partial release、目标release/staging根symlink和源漂移都会fail-closed。新release的manifest写失败不建target，copy校验失败整体回滚target。生成后仍需人工审阅manifest、独立分发并显式调用`install-monitor.py` fresh流程。
+`ops/studio/build-release.py`补上“从哪个字节集合构建release”的工具缺口，但**不部署、不重载、不创建/修改LaunchAgent、不覆盖既有release文件**。默认dry-run只读Git HEAD下12份源文件并输出SHA256；`--apply`要求checkout干净、按HEAD目录名新建release并逐文件写600权限字节，同时在`release-staging/<HEAD>/`生成caller审阅manifest。不带`--review-for`时写12文件全集；`--review-for health`写精确的3文件health子集，`--review-for snapshot`写精确的snapshot子集，`--review-for gateway`写精确的6文件gateway子集。既有6文件exact release可在全部6个gateway文件都缺失时补建并逐文件校验；只要存在部分gateway文件就拒绝，不写manifest。release已逐字节匹配源时允许补写缺失的requested manifest，但同名manifest已存在仍拒绝；partial release、目标release/staging根symlink和源漂移都会fail-closed。新release的manifest写失败不建target，copy校验失败整体回滚target。生成后仍需人工审阅manifest、独立分发并显式调用`install-monitor.py` fresh流程。
 
 ```sh
 python3 -B ops/studio/build-release.py --source-root "$PWD"
@@ -49,13 +49,14 @@ python3 -B ops/studio/install-monitor.py --only health \
   --reviewed-source-manifest /path/to/reviewed-health-source.json
 ```
 
-fresh两个monitor一起选择时，两个审阅集合不能共用一个JSON对象；必须分别传manifest：
+fresh多个monitor一起选择时，各审阅集合不能共用一个JSON对象；必须分别传manifest：
 
 ```sh
 python3 -B ops/studio/install-monitor.py --only all \
   --script-root "$HOME/.local/share/work-agent/releases/<reviewed-sha>/ops/studio" \
   --reviewed-source-manifest /path/to/reviewed-health-source.json \
   --reviewed-snapshot-source-manifest /path/to/reviewed-snapshot-source.json
+  --reviewed-gateway-source-manifest /path/to/reviewed-gateway-source.json
 ```
 
 路径须位于固定release下，不能是checkout或任意`releases/foo`。manifest是caller已审核的release相对路径到SHA256的JSON对象，health至少包含：
@@ -64,7 +65,7 @@ python3 -B ops/studio/install-monitor.py --only all \
 - `ops/studio/studio_config.py`
 - `config/studio.json`
 
-工具核对这些字节并输出实际source digests，不能从目录名、manifest文件名或摘要推导治理批准。fresh manifest必须**精确等于**当前操作所需文件集合：health只接受上面3项；snapshot只接受`ops/studio/snapshot.py`。`--only all`要求提供snapshot专用manifest；健康manifest若复用snapshot键或缺项，CLI会在任何计划安装前拒绝。builder产出的6文件全集需要按目标操作裁剪成caller审阅子集；不允许多余键或缺键。manifest获取/审阅、release分发及部署另行完成；不会自动创建release。fresh health用user/当前UID、Background与900秒；fresh snapshot仍GUI，必须被选择且有snapshot源码pin。health的fresh声明必须来自同一受审release。已有维护不会借`--script-root`换release。
+工具核对这些字节并输出实际source digests，不能从目录名、manifest文件名或摘要推导治理批准。fresh manifest必须**精确等于**当前操作所需文件集合：health只接受上面3项；snapshot只接受`ops/studio/snapshot.py`；gateway只接受`scripts/model_gateway_probe.py`、`scripts/_provenance.py`、`scripts/_declared_vs_measured.py`、`config/ports.json`、`config/machine-anchors.json`和方案文档。`--only all`要求提供snapshot与gateway专用manifest；任一manifest复用其它键或缺项，CLI会在任何计划安装前拒绝。builder产出的12文件全集需要按目标操作裁剪成caller审阅子集；不允许多余键或缺键。manifest获取/审阅、release分发及部署另行完成；不会自动创建release。fresh health用user/当前UID、Background与900秒；fresh snapshot与gateway仍GUI，必须被选择且有对应源码pin。fresh gateway每天03:30执行`model_gateway_probe.py --mode offline --json`，无peer、无网络；health的fresh声明必须来自同一受审release。已有维护不会借`--script-root`换release。
 
 ## 仅维护工作台入口
 
