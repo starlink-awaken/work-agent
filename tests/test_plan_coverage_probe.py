@@ -1179,15 +1179,39 @@ class ActionPageTests(Fixture):
         self.assertEqual(out['heading_count_claimed'], 3)
         self.assertFalse(out['heading_count_mismatched'])
 
-    # —— 「已完成仍在列」：只报告，不判红 ——
+    # —— 「已完成仍在列」：行动入口过期也判红 ——
 
     def test_done_item_listed_is_reported_but_not_drift(self):
-        """⚠ 用户每勾掉一个盒子就会让 CI 变红 ⇒ 那是**制造噪声**。
-        已完成仍在列是**陈旧**不是**说谎** ⇒ 只报告。"""
+        """⚠ §9 是行动入口；用户勾掉条目后它继续出现就是入口过期。
+        过期读数必须进入判定，不许只留在报告里被忽略。"""
         self._base(entries=[('14', False, True), ('17', True, True)])
         out = self.page()
         self.assertEqual(out['done_listed'], ['17'])
-        self.assertNotEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(out['verdict'], 'DRIFTED')
+
+    def test_done_item_exit_report_and_gate(self):
+        self._base(entries=[('14', False, True), ('17', True, True)])
+        rc, out, err = self.run_cli(['--fail-on-plan-drift'])
+        self.assertEqual(rc, 2)
+        self.assertIn('已完成仍在行动页 1 条', err)
+
+    def test_clean_action_page_has_no_done_listed(self):
+        self._base()
+        out = self.page()
+        self.assertEqual(out['done_listed'], [])
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+
+    def test_history_reference_is_not_an_action_entry(self):
+        """刷新历史里说「#41 已关闭」不是把 #41 再放进行动入口。"""
+        self._base(entries=[('14', False, True), ('17', True, True)])
+        self._write_plan(
+            decl='> **刷新**（依据 §0.1 的十个角度底片）。\n'
+                 '> ✅ **#41 已关闭**。\n'
+                 '> 逐条细节见 `tasks/USER-ACTIONS.md`（**#14**）。')
+        out = self.page()
+        self.assertNotIn('41', out['declared_ids'])
+        self.assertEqual(out['done_listed'], [])
+        self.assertEqual(out['verdict'], 'CONSISTENT')
 
     def test_done_item_is_not_required_in_the_page(self):
         """已完成的条目**不再要求**出现在 §9（它已经不需要你做了）。"""
@@ -2536,7 +2560,7 @@ class ConvergenceTests(Fixture):
         # 基线：真实仓库自洽 ⇒ 门禁绿
         base = PROBE.audit(str(repo))
         self.assertFalse(base['summary']['drifted'],
-                         base['summary'].get('convergence_verdict'))
+                         base['summary'].get('action_page_verdict'))
 
         # 只破坏 §0.1 的收敛声明 ⇒ 只有收敛段漂移
         text = plan.read_text(encoding='utf-8')

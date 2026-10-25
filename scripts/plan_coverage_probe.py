@@ -953,8 +953,8 @@ def audit_action_page(text, ua_text, plan_basename, angle_count):
 
     ⚠ **声明缺失也判红** —— 删掉一句声明就能让检查变空转，
     那是**静默的洞**（§5.22 的教训：没有守着的判据等于没有判据）。
-    ⚠ 「已完成仍在列」**只报告、不判红** —— 它是**陈旧**不是**说谎**，
-    而且用户每勾掉一个盒子就会让 CI 变红 ⇒ 那是制造噪声，不是发现问题。
+    ⚠ 「已完成仍在列」也判红 —— §9 是行动入口；条目完成后仍留在入口里
+    就是过期读数。完成清单时同步收敛 §9，不能让守卫把过期只当噪声。
     """
     out = {'declared_ids': [], 'pending_plan_ids': [], 'missing': [],
            'ghost': [], 'done_listed': [], 'pending_other': [],
@@ -997,10 +997,11 @@ def audit_action_page(text, ua_text, plan_basename, angle_count):
     out['angle_count_mismatched'] = [
         c for c in out['angle_claims'] if not c['matches']]
 
-    # ── ① ② §9 引用的条目编号 ──
-    declared = set(ACTION_REF_RE.findall(body))
+    # ── ① ② §9 声明行引用的条目编号 ──
+    declared = set()
     for line in body.split('\n'):
         if UA_DECL_RE.search(line):
+            declared |= set(ACTION_REF_RE.findall(line))
             declared |= set(ACTION_BARE_REF_RE.findall(line))
     out['declared_ids'] = sorted(declared, key=_id_sort)
 
@@ -1024,7 +1025,7 @@ def audit_action_page(text, ua_text, plan_basename, angle_count):
     out['pending_other'] = sorted(set(items['pending']) - pending_plan,
                                   key=_id_sort)
 
-    bad = bool(out['missing'] or out['ghost']
+    bad = bool(out['missing'] or out['ghost'] or out['done_listed']
                or out['angle_count_mismatched'] or out['angle_claim_missing']
                or out['heading_count_mismatched'] or out['heading_count_missing'])
     if bad:
@@ -1036,6 +1037,10 @@ def audit_action_page(text, ua_text, plan_basename, angle_count):
         if out['ghost']:
             parts.append('幽灵编号 %d 个（%s）' % (
                 len(out['ghost']), '、'.join('#' + i for i in out['ghost'])))
+        if out['done_listed']:
+            parts.append('已完成仍在行动页 %d 条（%s）' % (
+                len(out['done_listed']),
+                '、'.join('#' + i for i in out['done_listed'])))
         if out['angle_claim_missing']:
             parts.append('没声明依据哪个底片')
         if out['angle_count_mismatched']:
@@ -1048,7 +1053,7 @@ def audit_action_page(text, ua_text, plan_basename, angle_count):
         out['detail'] = '；'.join(parts)
     else:
         out['verdict'] = 'CONSISTENT'
-        out['detail'] = ('%d 条方案待办全部可达 · 引用 %d 个编号全是真条目 · '
+        out['detail'] = ('%d 条方案待办全部可达 · 引用 %d 个编号全是未完成真条目 · '
                          '角度 %d 一致 · 标题说 %s 件、实际 %d 件'
                          % (len(pending_plan), len(declared), angle_count,
                             out['heading_count_claimed'],
@@ -2226,8 +2231,9 @@ def render(data):
         lines.append(f"    ✗ §9 标题说 **{action.get('heading_count_claimed')}** 件事"
                      f" / 实际列了 **{action.get('heading_count_actual')}** 件")
     if action.get('done_listed'):
-        lines.append(f"    · 报告（**不判红**）：§9 仍列着已完成条目 "
-                     f"{'、'.join('#' + i for i in action.get('done_listed'))}")
+        lines.append(f"    ✗ §9 仍列着已完成条目 "
+                     f"{'、'.join('#' + i for i in action.get('done_listed'))}"
+                     f" —— 行动入口已过期（完成清单时同步收敛 §9）")
     metrics = data.get('metrics_page') or {}
     lines.append(f"  §7 度量表 / §8 负向清单: **{metrics.get('verdict')}** —— "
                  f"{metrics.get('detail')}")
@@ -2426,6 +2432,7 @@ def main(argv=None):
               f"说多了 {s['count_claims_overstated']} 条 / "
               f"行动页漏 {s['action_page_missing']} 条 · "
               f"幽灵编号 {s['action_page_ghost']} 个 · "
+              f"已完成仍在行动页 {s['action_page_done_listed']} 条 · "
               f"§7/§8 结构或出处 {s['metrics_page_verdict']}"
               f"（重跑锚点 已接 {s.get('metrics_anchor_connected')} / "
               f"不可接 {s.get('metrics_anchor_unconnectable')}）· "
