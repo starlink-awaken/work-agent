@@ -2204,6 +2204,15 @@
   > ⇒ ⇒ ⚠ **本波做到步 4 的探针侧**（第 13 面 + 合同测试 + 变异）；⚠ **步 1–3 动运行时 ⇒ 要你点头**
   >
   > ⚠ **本波没有做** —— 加调度 = **动调度入口** ⇒ 按规矩**需要你点头**。
+  >
+  > ✅ **2026-10-25 源码链已闭合（§5.100）**：发布器、精确 gateway manifest、
+  > `install-monitor.py` fresh 计划、GUI / 03:30 / `--mode offline --json` argv、
+  > 既有 6 文件 exact release 整体补齐与 partial 拒绝均有合同测试。
+  > ⚠ **仍不等于已安装**：未执行 installer、未创建 release / manifest / LaunchAgent，
+  > 部署与真实周期验收仍需当次授权。
+  >
+  > ⚠ **2026-10-25 维护合同收紧**：`plan_agent()` 保留既有 health/snapshot 双元素 argv 合同；
+  > gateway 的既有维护合同显式钉住脚本 + offline/json 两参数，错误形状拒绝。
 
 - [ ] **49. 仓库那份软链农场已经过期** ⇒ **下一次 `app sync --apply` 会把 App 的模型清单带塌**（2026-10-24，**§5.78 ③**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.78 ③）
   > **问题 `[已验证]`**（MBP，measured_from 2026-10-24 08:0x）：omlcx 仓里的 `models-active/`

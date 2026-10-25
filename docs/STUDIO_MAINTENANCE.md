@@ -55,7 +55,7 @@ fresh多个monitor一起选择时，各审阅集合不能共用一个JSON对象�
 python3 -B ops/studio/install-monitor.py --only all \
   --script-root "$HOME/.local/share/work-agent/releases/<reviewed-sha>/ops/studio" \
   --reviewed-source-manifest /path/to/reviewed-health-source.json \
-  --reviewed-snapshot-source-manifest /path/to/reviewed-snapshot-source.json
+  --reviewed-snapshot-source-manifest /path/to/reviewed-snapshot-source.json \
   --reviewed-gateway-source-manifest /path/to/reviewed-gateway-source.json
 ```
 
