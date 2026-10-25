@@ -123,18 +123,44 @@ def main() -> None:
     parser.add_argument('--script-root', type=Path)
     parser.add_argument('--reviewed-source-manifest', type=Path,
                         help='Caller-reviewed JSON map of release-relative paths to SHA256')
+    parser.add_argument('--reviewed-snapshot-source-manifest', type=Path,
+                        help='Caller-reviewed snapshot manifest required by --only all')
     parser.add_argument('--health-url')
     parser.add_argument('--config', type=Path)
     args = parser.parse_args()
     if args.only == 'snapshot' and args.health_url is not None:
         parser.error('--health-url requires health selection')
-    reviewed = json.loads(args.reviewed_source_manifest.read_text()) if args.reviewed_source_manifest else None
-    if reviewed is not None and not isinstance(reviewed, dict):
-        parser.error('Reviewed manifest must be a path-to-SHA256 object')
+    manifests = {}
+    for argument, option in (
+        (args.reviewed_source_manifest, '--reviewed-source-manifest'),
+        (args.reviewed_snapshot_source_manifest, '--reviewed-snapshot-source-manifest'),
+    ):
+        if argument is None:
+            continue
+        try:
+            reviewed = json.loads(argument.read_text())
+        except (OSError, json.JSONDecodeError) as error:
+            parser.error(f'{option} is not readable JSON: {error}')
+        if not isinstance(reviewed, dict):
+            parser.error('Reviewed manifest must be a path-to-SHA256 object')
+        manifests[option] = reviewed
+    if args.only == 'all':
+        if args.reviewed_snapshot_source_manifest is None:
+            parser.error('--only all with a fresh manifest requires --reviewed-snapshot-source-manifest')
+    elif args.reviewed_snapshot_source_manifest is not None:
+        parser.error('--reviewed-snapshot-source-manifest requires --only all')
     selected = ['health', 'snapshot'] if args.only == 'all' else [args.only]
     # Preflight only the selected jobs; no filesystem mutation before every selected plan is valid.
-    plans = [plan_agent(suffix, home=Path.home(), script_root=args.script_root, reviewed_hashes=reviewed,
-                        health_url=args.health_url, config_path=args.config) for suffix in selected]
+    plans = []
+    for suffix in selected:
+        if suffix == 'snapshot' and args.reviewed_source_manifest is not None:
+            reviewed_hashes = manifests['--reviewed-snapshot-source-manifest']
+        else:
+            reviewed_hashes = manifests.get('--reviewed-source-manifest')
+        plans.append(plan_agent(
+            suffix, home=Path.home(), script_root=args.script_root,
+            reviewed_hashes=reviewed_hashes, health_url=args.health_url,
+            config_path=args.config))
     for plan in plans:
         outcome = install_agent(plan['data'], replace=args.replace, domain=plan['domain'],
                                 execution_inputs=plan['execution_inputs'], expected_plist=plan['installed_input'])
