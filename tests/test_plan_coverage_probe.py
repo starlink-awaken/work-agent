@@ -190,6 +190,58 @@ class CountClaimTests(Fixture):
         self.assertEqual(len(claims), 1)
         self.assertEqual(claims[0]['actual'], 3)
 
+    def test_module_current_count_is_checked(self):
+        """非探针模块的「当前 N 项」也必须和静态实物对账。"""
+        self.make_probe('x_probe')
+        self.write('tests/test_studio.py',
+                   'def test_one():\n    assert True\n' * 7)
+        self.make_agents('- 条目：\n'
+                         '  - `python3 -m unittest tests.test_studio` 当前 **7 项**\n')
+        r = self.audit()
+        claims = [c for c in r['test_count_claims']
+                  if c['subject'] == 'tests.test_studio']
+        self.assertEqual(len(claims), 1)
+        self.assertEqual(claims[0]['claimed'], 7)
+        self.assertEqual(claims[0]['actual'], 7)
+        self.assertEqual(r['summary']['current_claims_mismatched'], 0)
+
+    def test_module_count_drift_is_drift(self):
+        self.make_probe('x_probe')
+        self.write('tests/test_studio.py',
+                   'def test_one():\n    assert True\n' * 7)
+        self.make_agents('- 条目：\n'
+                         '  - `python3 -m unittest tests.test_studio` 当前 **9 项**\n')
+        r = self.audit()
+        self.assertEqual(r['summary']['current_claims_mismatched'], 1)
+        self.assertTrue(r['summary']['drifted'])
+
+    def test_module_subcomponent_count_is_checked_separately(self):
+        """总数与其中一部分各自对账，不能用正确总数遮住错的小计数。"""
+        self.make_probe('x_probe')
+        self.write('tests/test_studio.py',
+                   'def test_one():\n    assert True\n' * 9)
+        self.make_agents('- 条目：\n'
+                         '  - `python3 -m unittest tests.test_studio` 当前 **9 项**；'
+                         '其中 builder 合同 **7 项**\n')
+        r = self.audit()
+        self.assertEqual(
+            [c['claimed'] for c in r['test_count_claims']
+             if c['subject'].startswith('tests.test_studio')],
+            [9, 7])
+        self.assertEqual(r['summary']['current_claims_mismatched'], 1)
+        self.assertTrue(r['summary']['drifted'])
+
+    def test_missing_module_claim_is_not_silent(self):
+        self.make_probe('x_probe')
+        self.make_agents('- 条目：\n'
+                         '  - `python3 -m unittest tests.test_gone` 当前 **7 项**\n')
+        r = self.audit()
+        claims = [c for c in r['test_count_claims']
+                  if c['subject'] == 'tests.test_gone']
+        self.assertEqual(claims[0]['actual'], None)
+        self.assertFalse(claims[0]['matches'])
+        self.assertEqual(r['summary']['current_claims_mismatched'], 1)
+
 
 class ExitCodeTests(Fixture):
     def test_declared_exit_code_is_checked_in_source(self):
@@ -2543,24 +2595,45 @@ class ConvergenceTests(Fixture):
         atext = agents.read_text(encoding='utf-8')
         blocks = PROBE.parse_bullet_blocks(atext)
         ranges = PROBE.block_line_numbers(atext)
+        module_actuals = {}
+        for match in PROBE.MODULE_TEST_REF_RE.finditer(atext):
+            module = match.group(1)
+            if module not in module_actuals:
+                module_actuals[module] = PROBE.count_tests(
+                    repo / 'tests' / ('%s.py' % module))
         for blk, (lo, hi) in zip(blocks, ranges):
             probe = PROBE.block_probe(blk)
-            if not probe:
-                continue
-            actual = PROBE.count_tests(repo / 'tests' / ('test_%s.py' % probe))
-            if actual is None:
-                continue
-            patched = re.sub(
-                r'(合同测试\s*\**\s*)(\d+)(\s*\**\s*项)',
-                lambda m: '%s%d%s' % (m.group(1), actual, m.group(3)),
-                blk['text'])
+            module_patch = {}
+            for match in PROBE.MODULE_TEST_REF_RE.finditer(blk['text']):
+                module = match.group(1)
+                actual = module_actuals.get(module)
+                if actual is not None and module not in module_patch:
+                    module_patch[module] = actual
+            patched = blk['text']
+            if probe:
+                actual = PROBE.count_tests(
+                    repo / 'tests' / ('test_%s.py' % probe))
+                if actual is not None:
+                    patched = re.sub(
+                        r'(合同测试\s*\**\s*)(\d+)(\s*\**\s*项)',
+                        lambda m: '%s%d%s' % (m.group(1), actual, m.group(3)),
+                        patched)
+            for module, actual in module_patch.items():
+                anchor = re.search(r'\b%s\b' % re.escape(module), patched)
+                if anchor:
+                    tail = patched[anchor.end():anchor.end() + 160]
+                    patched = patched[:anchor.end()] + re.sub(
+                        r'当前\s*\**\s*\d+\s*\**\s*项',
+                        lambda match: re.sub(
+                            r'\d+', str(actual), match.group(0)),
+                        tail) + patched[anchor.end() + 160:]
             atext = atext.replace(blk['text'], patched)
         agents.write_text(atext, encoding='utf-8')
 
         # 基线：真实仓库自洽 ⇒ 门禁绿
         base = PROBE.audit(str(repo))
         self.assertFalse(base['summary']['drifted'],
-                         base['summary'].get('action_page_verdict'))
+                         base['current_claim_mismatches'])
 
         # 只破坏 §0.1 的收敛声明 ⇒ 只有收敛段漂移
         text = plan.read_text(encoding='utf-8')

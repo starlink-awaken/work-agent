@@ -1,5 +1,14 @@
 # 本轮状态
 
+## 2026-10-25（17:1x CST · §5.95 非探针套件登记机检）
+
+- 复核 §5.94 登记发现：`AGENTS.md` 写有 `tests.test_studio_maintenance` 当前 57 项，
+  但 `plan_coverage_probe` 的声明解析只认识探针套件格式，该行实际无机检兜底。
+- 新增 `tests.<module>` 独立声明通道：当前总数、类级子集、缺失模块/类与数值漂移都
+  对照静态测试实物；`actual=null` 不许静默通过，正确总数不许遮住错误子集。
+- `plan_coverage_probe` 合同 231 → 235 项；`AGENTS.md` 登记同步为 235 项，
+  权威方案新增 §5.95。本波只改源码/文档/测试，未触碰运行态。
+
 ## 2026-10-25（16:2x CST · §5.94 fresh all双manifest收口）
 
 - 复核 §5.93 消费链发现：`install-monitor.py --only all` 只接收一个 manifest 并同时交给

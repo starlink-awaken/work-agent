@@ -127,6 +127,14 @@ CLAIM_PATTERNS = (
     re.compile(r'合同测试\s*\**\s*(\d+)\s*\**\s*项'),
     re.compile(r'测试\s*(\d+)\s*→\s*\**(\d+)\s*项'),
 )
+MODULE_TEST_REF_RE = re.compile(
+    r'(?<![\w.])tests\.([A-Za-z_][A-Za-z0-9_]*)\b')
+MODULE_CURRENT_COUNT_RE = re.compile(
+    r'当前\s*\**\s*(\d+)\s*\**\s*项')
+MODULE_COUNT_RE = re.compile(r'(?:当前\s*)?\**\s*(\d+)\s*\**\s*项')
+MODULE_SUBSET_COUNT_RE = re.compile(
+    r'(?:其中|包括|包含)\s+(?:`?)([A-Za-z_][A-Za-z0-9_]*)(?:`?)\s+合同\s*\**\s*'
+    r'(\d+)\s*\**\s*项')
 EXIT_CODE_RE = re.compile(r'退出码\s*\**\s*(\d+(?:\s*/\s*\d+)*)')
 EVIDENCE_TAGS = ('[已验证]', '[设计]', '[待核]', '[用户陈述]')
 
@@ -403,10 +411,46 @@ def block_probe(block):
     return m.group(1) if m else None
 
 
+def extract_module_claims(line):
+    """抽 `tests.<module>` 后同一行挂着的静态计数声明。
+
+    第一个通常是模块当前总数；后续「其中 … 项」是同模块的子集。
+    非探针测试模块不必伪装成探针，也能进声明与实物对账。
+    """
+    out = []
+    for m in MODULE_TEST_REF_RE.finditer(line):
+        module = m.group(1)
+        tail = line[m.end():m.end() + 160]
+        current = MODULE_CURRENT_COUNT_RE.search(tail)
+        if current:
+            out.append({
+                'module': module,
+                'value': int(current.group(1)),
+                'scope': 'module',
+            })
+        for count in MODULE_SUBSET_COUNT_RE.finditer(tail):
+            out.append({
+                'module': module,
+                'scope': count.group(1),
+                'value': int(count.group(2)),
+            })
+        if not current and not MODULE_SUBSET_COUNT_RE.search(tail):
+            count = MODULE_COUNT_RE.search(tail)
+            if count:
+                out.append({
+                    'module': module,
+                    'value': int(count.group(1)),
+                    'scope': 'module',
+                })
+    return out
+
+
 def extract_claims(text):
     """抽 (声明值, 行号)。"""
     out = []
     for lineno, line in enumerate(text.splitlines(), 1):
+        out.extend(dict(claim, line=lineno)
+                   for claim in extract_module_claims(line))
         for pat in CLAIM_PATTERNS:
             m = pat.search(line)
             if not m:
@@ -458,6 +502,20 @@ def count_tests(test_path):
     if text is None:
         return None
     return len(re.findall(r'^\s*def test_', text, re.M))
+
+
+def count_scope_tests(test_path, scope):
+    """静态计数某测试文件中 `class <scope>` 里的 `def test_`。"""
+    text = _read(test_path)
+    if text is None:
+        return None
+    match = re.search(r'^class\s+%s\b' % re.escape(scope), text, re.M)
+    if not match:
+        return None
+    class_match = re.search(r'^(?=class\s)', text[match.start() + 1:], re.M)
+    body_end = (match.start() + 1 + class_match.start()
+                if class_match else len(text))
+    return len(re.findall(r'^\s*def test_', text[match.start():body_end], re.M))
 
 
 def source_has_exit_code(script_path, code):
@@ -1906,6 +1964,32 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
             u for u in out['unregistered_probes'] if not u['registered']]
 
         # ── ③ 数字对账（AGENTS.md 的登记条目内 —— 归属可靠） ──
+        #   `tests.<module>` 是独立通道：非探针套件不必借用探针身份，
+        #   但必须同样接受声明与静态实物对账，失败不能静默。
+        module_claims = []
+        for blk, (lo, hi) in zip(blocks, ranges):
+            for claim in extract_claims(blk['text']):
+                if claim.get('module'):
+                    module_claims.append((claim, lo))
+        for claim, lo in module_claims:
+            target = os.path.join(root, 'tests', '%s.py' % claim['module'])
+            scope = claim.get('scope', 'module')
+            if scope != 'module':
+                target_actual = count_scope_tests(target, claim['scope'])
+                subject = 'tests.%s.%s' % (claim['module'], scope)
+            else:
+                subject = 'tests.%s' % claim['module']
+                target_actual = count_tests(target)
+            out['test_count_claims'].append({
+                'doc': agents_doc, 'probe': None, 'module': claim['module'],
+                'subject': subject,
+                'kind': 'module',
+                'claimed': claim['value'], 'actual': target_actual,
+                'line': lo + claim['line'] - 1,
+                'matches': claim['value'] == target_actual,
+                'overstated': target_actual is not None and
+                              claim['value'] > target_actual,
+            })
         for probe, entries in sorted(registered.items()):
             actual = count_tests(
                 os.path.join(root, 'tests', 'test_%s.py' % probe))
@@ -1913,12 +1997,18 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
                 continue
             for blk, lo, hi in entries:
                 for claim in extract_claims(blk['text']):
+                    if claim.get('module'):
+                        continue
+                    target_actual = actual
+                    subject = probe
                     out['test_count_claims'].append({
                         'doc': agents_doc, 'probe': probe,
-                        'claimed': claim['value'], 'actual': actual,
+                        'module': None, 'subject': subject,
+                        'kind': 'probe',
+                        'claimed': claim['value'], 'actual': target_actual,
                         'line': lo + claim['line'] - 1,
-                        'matches': claim['value'] == actual,
-                        'overstated': claim['value'] > actual,
+                        'matches': claim['value'] == target_actual,
+                        'overstated': claim['value'] > target_actual,
                     })
             for item in out['probe_inventory']:
                 if item['probe'] == probe:
@@ -1986,13 +2076,14 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
     # （历史小节可能声明过更小的值 —— 那是过程记录，不是当前基线）
     current = {}
     for c in out['test_count_claims']:
-        key = (c['doc'], c['probe'])
+        key = (c['doc'], c['subject'], c['claimed'])
         prev = current.get(key)
         if prev is None or c['claimed'] > prev['claimed']:
             current[key] = c
     out['current_claims'] = [
-        {'doc': k[0], 'probe': k[1], 'claimed': v['claimed'],
-         'actual': v['actual'], 'matches': v['matches']}
+        {'doc': k[0], 'probe': v['probe'], 'subject': k[1],
+         'claimed': v['claimed'], 'actual': v['actual'],
+         'matches': v['matches']}
         for k, v in sorted(current.items())]
     # ⚠ 漂移判定**必须**由 `matches` 驱动 —— 让它成为唯一真值来源，
     # 否则「对不对得上」这个字段就只是个摆设。
