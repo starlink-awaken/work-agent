@@ -15,12 +15,10 @@
   > **同期进展：** Ops Engine v0.2 的 Bark 通道已改为读同一份 `.secrets/push-url`（不再另设配置项），
   > 标准库实现、告警防抖 600s 就绪 —— **凭据一录入即生效，无需改代码**。
   > **代价（已确认接受）：** 巡检能发现故障但告警出不去；VM101 出网故障 00:20 潜伏到 08:00 才被看见即为此故。
-- [ ] **3b. DeepSeek 密钥轮换（P1，2026-10-25 登记自 fleet 深度检查）**：明文 `sk-7e07…` 存在于 `~/.claude/LIFEOS/USER/CONFIG/settings.user.json`（源头，在 dotfiles 仓内）· `~/.claude/settings.json`（生成物）· `~/.config/magpie/providers.json`（＋`.bak` 另有 3 把历史明文：`sk-iVW8S2…`/`sk-magpie…`/`sk-vfguar…`）· MBP 同名文件同步副本。
-  > **操作指引**：`reports/local/DEEPSEEK-KEY-ROTATION-GUIDE-20261025.md`（本机，不入库）。
-  > ⚠ **只删文件不算轮换**——必须 platform.deepseek.com → API Keys → 删旧 key → 建新 key → magpie 界面更新 DeepSeek provider。
-  > ⚠ **magpie 0.1.1377 已有占位符/ vault 脱敏机制在自动收敛**（`{{API_KEY_*}}` 占位符 + `redact.key`）——不要手改它正在用的 providers.json。
-  > **轮换完成后 Agent 收尾**（已备好）：三处旧指纹清零核对 · dotfiles drift 复跑（4→2 项）· 删 Keychain 临时条目 `deepseek` · 盘查 `.bak` 其余 3 把 key 是否也需作废。
-  > 已顺带完成：dotfiles parity 对齐（`f1fe332a`→`e32e1b6`，drift 4→3 项，2026-10-25）。
+- [x] **3b. DeepSeek 密钥轮换（P1，2026-10-25 登记自 fleet 深度检查）**：明文 `sk-7e07…` 存在于 `~/.claude/LIFEOS/USER/CONFIG/settings.user.json`（源头，在 dotfiles 仓内）· `~/.claude/settings.json`（生成物）· `~/.config/magpie/providers.json`（＋`.bak` 另有 3 把历史明文：`sk-iVW8S2…`/`sk-magpie…`/`sk-vfguar…`）· MBP 同名文件同步副本。
+  > **✅ 2026-10-25 完成：** 用户在平台作废 `sk-7e07…` 并在 magpie 更新。Agent 终验 [已验证]：① 旧 key 平台侧已作废（`/v1/models` 实测 `Authentication Fails ****384b`）② magpie DeepSeek 条目用 `sk-7370…3176`（**另一把活 key**，实测返回模型列表 ✓——`sk-7370` 与 `sk-7e07` 是两把并存 key，前者未轮换且仍有效）③ magpie 占位符已换新（`phiv2qoa` → `ley2kibv`/`rs2wcv2n`，vault 脱敏在收敛）④ Keychain 临时条目已删 ⑤ MBP settings.json 已无旧指纹。
+  > **遗留（低风险，不阻塞）**：源头 `settings.user.json` 与 providers.json 偶见 `sk-7e07` 竞态中间态（magpie 后台改写窗口）；`.bak` 里 3 把**其他服务**历史 key（kimi/magpie-key/openrouter 等，非 DeepSeek）——现行文件同款在用，属 magpie 正常存储非泄漏面。
+  > drift 仍报 2 项「明文密钥」＝检测口径问题（`sk-` 前缀永远命中 magpie 自有 key 格式），**非泄漏**——见操作指引中的方案 A/B 讨论，待 dotfiles 侧裁决。
 
 ## 🟡 一分钟操作（安全加固）
 
