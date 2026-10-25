@@ -412,8 +412,31 @@ def _has_tomllib(interp):
     return proc.returncode == 0
 
 
-def pick_local_python(candidates=None, has_tomllib=None):
-    """本机上带 `tomllib` 的解释器（找不到就退回 `sys.executable`）。
+def _has_pyyaml(interp):
+    """⚠⚠⚥ **§5.100：这个解释器能不能 `import yaml`**（四张 YAML 注册表硬依赖它）。
+
+    ⚠ **为什么必须和 `_has_tomllib` 同等对待**（§5.100 实测）：
+    ⚠ **mini 的 Homebrew `python3.13` 有 `tomllib`、却没有 `PyYAML`**
+    ⇒ ⇒ ⚠ **旧口径只看 tomllib ⇒ 不重启** ⇒ ⇒ ⚠ **四张注册表整层读不到**
+    ⇒ ⇒ ⚠ **差集少报 2 台（`one_place_assets` 16→18 / `coverage_gap_total` 22→24）**
+    ⇒ ⇒ ⚠ **而探针自己不红 ⇒ §0.1 的声明与这个【降级读数】恰好相等 ⇒ 假绿**。
+    """
+    try:
+        proc = subprocess.run([interp, '-c', 'import yaml'],
+                              capture_output=True, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return proc.returncode == 0
+
+
+def pick_local_python(candidates=None, has_tomllib=None, has_pyyaml=None):
+    """⚠⚠⚥ **§5.100：本机上【`tomllib` 与 `yaml` 都有】的解释器**（找不到就退回 `sys.executable`）。
+
+    ⚠⚠⚥ **为什么多了一个条件**（§5.100 实测）：
+    ⚠ **旧口径只要求 `tomllib`** ⇒ ⇒ ⚠ **mini 的 `python3.13` 被选中**
+    ⇒ ⇒ ⚠ **而它没有 PyYAML** ⇒ ⇒ ⚠ **四张 YAML 注册表整层读不到**
+    ⇒ ⇒ ⚠ **差集少报 ⇒ 而 §0.1 的声明恰好等于那个降级读数 ⇒ 假绿**。
+    ⇒ ⇒ ✅ **两个依赖都齐才叫「能读全」的尺子**（⚠ **半套尺子比没有尺子更危险**）。
 
     ⚠ **为什么要有这个**（§5.52 立、§5.60 补齐到本探针）：
     MBP 的**系统 `python3` 是 3.9**（无 `tomllib`）⇒ 用它跑本探针 ⇒
@@ -431,10 +454,16 @@ def pick_local_python(candidates=None, has_tomllib=None):
             return _LOCAL_PYTHON
     cands = list(TOML_PYTHON_CANDIDATES if candidates is None else candidates)
     check = _has_tomllib if has_tomllib is None else has_tomllib
+    check_yaml = _has_pyyaml if has_pyyaml is None else has_pyyaml
+
+    def _full_reader(path):
+        """⚠⚠⚥ **§5.100：两个依赖都齐** —— ⚠ **只齐一个 ⇒ 读数必然降级**。"""
+        return check(path) and check_yaml(path)
+
     chosen = sys.executable
-    if not check(chosen):
+    if not _full_reader(chosen):
         for cand in cands:
-            if os.path.exists(cand) and check(cand):
+            if os.path.exists(cand) and _full_reader(cand):
                 chosen = cand
                 break
     if default_path:
@@ -750,38 +779,49 @@ def audit(root, probe_usability_flag=False, timeout=8,
     drift = registry_drift(assets, health)
     gaps_list = registry_gaps(assets, health)
 
+    # ⚠⚠⚥⚠▣ **§5.100：读数降级必须【显式】摆出来** ——
+    # ⚠ **「读不到」被当成「空」⇒ 差集少报 ⇒ 而探针自己不红 ⇒ 假绿**
+    # ⇒ ⇒ ✅ **把没读全的注册表逐张点名（含原因）**
+    registries_map = {
+        'work-agent_assets': {'state': assets.get('state'),
+                               'count': assets.get('count'),
+                               'source': assets.get('source')},
+        'omostation_nodes': {'state': omo_nodes.get('state'),
+                             'count': omo_nodes.get('count'),
+                             'source': omo_nodes.get('source')},
+        'omostation_engines': {'state': omo_engines.get('state'),
+                               'count': omo_engines.get('count'),
+                               'source': omo_engines.get('source')},
+        'local-ops_services': {
+            'state': lo_services.get('state'),
+            # ⚠ **读不到就是 None**，不是 0（那是「0 台节点」）
+            'count': (len(lo_services.get('nodes') or {})
+                      if lo_services.get('state') == 'READ' else None),
+            'source': lo_services.get('source')},
+        'local-ops_services_macmini': {
+            'state': lo_macmini.get('state'),
+            'count': (len(lo_macmini.get('nodes') or {})
+                      if lo_macmini.get('state') == 'READ' else None),
+            'source': lo_macmini.get('source')},
+        'omlxcd_backends': {'state': omlxc.get('state'),
+                            'count': omlxc.get('count'),
+                            'source': omlxc.get('source')},
+        'ops_config_bots': {'state': pool.get('state'),
+                            'count': pool.get('count'),
+                            'source': pool.get('source')},
+    }
+    degraded_registries = []
+    for _name, _reg in registries_map.items():
+        _state = (_reg or {}).get('state')
+        if _state and _state != 'READ':
+            degraded_registries.append('%s:%s' % (_name, _state))
+    degraded_registries = sorted(degraded_registries)
+
     out = {
         'generated_at': _now(),
         'root': root,
         'probe_usability': bool(probe_usability_flag),
-        'registries': {
-            'work-agent_assets': {'state': assets.get('state'),
-                                   'count': assets.get('count'),
-                                   'source': assets.get('source')},
-            'omostation_nodes': {'state': omo_nodes.get('state'),
-                                 'count': omo_nodes.get('count'),
-                                 'source': omo_nodes.get('source')},
-            'omostation_engines': {'state': omo_engines.get('state'),
-                                   'count': omo_engines.get('count'),
-                                   'source': omo_engines.get('source')},
-            'local-ops_services': {
-                'state': lo_services.get('state'),
-                # ⚠ **读不到就是 None**，不是 0（那是「0 台节点」）
-                'count': (len(lo_services.get('nodes') or {})
-                          if lo_services.get('state') == 'READ' else None),
-                'source': lo_services.get('source')},
-            'local-ops_services_macmini': {
-                'state': lo_macmini.get('state'),
-                'count': (len(lo_macmini.get('nodes') or {})
-                          if lo_macmini.get('state') == 'READ' else None),
-                'source': lo_macmini.get('source')},
-            'omlxcd_backends': {'state': omlxc.get('state'),
-                                'count': omlxc.get('count'),
-                                'source': omlxc.get('source')},
-            'ops_config_bots': {'state': pool.get('state'),
-                                'count': pool.get('count'),
-                                'source': pool.get('source')},
-        },
+        'registries': registries_map,
         'assets': assets,
         'assets_health': health,
         'authorisation': {'allowed': allowed, 'denied': denied,
@@ -822,6 +862,13 @@ def audit(root, probe_usability_flag=False, timeout=8,
             'registry_gaps': len(gaps_list),
             'usability_probed': len(usability),
             'unauthorised_probes': len(violations),
+            # ⚠⚠⚥⚠▣ **§5.100：读数降级必须【显式】摆出来** ——
+            # ⚠ **旧口径把「读不到」当「空」⇒ 差集少报 ⇒ 而探针自己不红**
+            # ⇒ ⇒ ⚠ **mini 的 3.13（无 PyYAML）实测：`one_place_assets` 16→18、
+            #   `coverage_gap_total` 22→24 ⇒ 恰好等于 §0.1 的声明 ⇒ 假绿**
+            # ⇒ ⇒ ✅ **这里点名：哪几张注册表没读全、因为什么**
+            'reader_degraded': bool(degraded_registries),
+            'reader_degraded_registries': degraded_registries,
         },
     }
     out['summary']['coverage_gap'] = out['summary']['coverage_gap_total'] > 0
@@ -905,8 +952,22 @@ def _tomllib_available():
         return False
 
 
-def _should_reexec(has_tomllib=None, sentinel_set=None, interp=None,
-                    current=None):
+def _pyyaml_available():
+    """⚠⚠⚥ **§5.100：当前解释器能不能 `import yaml`**（四张 YAML 注册表硬依赖它）。
+
+    ⚠⚠⚥ **实测（mini）**：`/opt/homebrew/bin/python3.13` ⇒ **没有 PyYAML**
+    ⇒ ⇒ ⚠ **四张注册表整层 `NO_PYYAML`** ⇒ ⇒ ⚠ **差集少报 ⇒ 假绿**。
+    ⚠ **MBP 三个解释器都有 PyYAML** ⇒ ⇒ ⚠ **这条是 mini 专属**。
+    """
+    try:
+        import yaml  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def _should_reexec(has_tomllib=None, has_pyyaml=None, sentinel_set=None,
+                    interp=None, current=None):
     """**纯判定**：要不要用另一个解释器重跑自己。
 
     ⚠ **为什么抽成纯函数**（§5.60 变异验证实测）：
@@ -922,8 +983,12 @@ def _should_reexec(has_tomllib=None, sentinel_set=None, interp=None,
     """
     if has_tomllib is None:
         has_tomllib = _tomllib_available()
-    if has_tomllib:
-        return False                      # 本解释器就有 ⇒ **不换**
+    if has_pyyaml is None:
+        has_pyyaml = _pyyaml_available()
+    if has_tomllib and has_pyyaml:
+        return False                      # 本解释器两个都有 ⇒ **不换**
+    # ⚠⚠⚥ **§5.100：只缺 `yaml` 也必须换** —— ⚠ **旧口径在这里放过 mini 的 3.13**
+    # ⇒ ⇒ ⚠ **四张注册表读不到 ⇒ 差集少报 ⇒ 假绿**
     if sentinel_set is None:
         sentinel_set = bool(os.environ.get(REEXEC_SENTINEL))
     if sentinel_set:
@@ -941,7 +1006,7 @@ def _is_script_entrypoint():
     """**当前进程是不是「探针脚本自己」**（而不是被 import 进来的）。
 
     ⚠⚠⚠ **为什么这道闸必须存在**（§5.68 实测踩到）：
-    `_needs_tomllib_reexec` 用的是 `os.execve` ⇒ **它替换整个进程映像**。
+    `_needs_full_reader_reexec` 用的是 `os.execve` ⇒ **它替换整个进程映像**。
     ⇒ 一旦有人在**进程内**调 `main()`（**合同测试就是**），
     而当前解释器又**没有 `tomllib`**（MBP 的系统 `python3` 是 3.9）
     ⇒ ⇒ **调用方的进程被直接换掉**
@@ -962,8 +1027,8 @@ def _is_script_entrypoint():
         return False
 
 
-def _needs_tomllib_reexec(argv=None):
-    """当前解释器**没有 `tomllib`** 时 ⇒ 用一个有的**重跑自己**。
+def _needs_full_reader_reexec(argv=None):
+    """⚠⚠⚥ **§5.100：当前解释器缺 `tomllib` 或 `yaml`** 时 ⇒ 用一个**读得全**的重跑自己。
 
     ⚠⚠⚠ **为什么是「重跑自己」而不是「只把这一层交给子进程」**（§5.60）：
     `tomllib` 在本探针里只用于**读一个 TOML 文件**，
@@ -1018,7 +1083,7 @@ def declared_section(data, plan_path=None):
 
 def main(argv=None):
     # ⚠ **先解决解释器下限**（§5.60）—— 尺子先定，再量。
-    _needs_tomllib_reexec(argv)
+    _needs_full_reader_reexec(argv)
 
     ap = argparse.ArgumentParser(description='算力层只读探针')
     ap.add_argument('--root', default=DEFAULT_ROOT, help='仓库根目录')

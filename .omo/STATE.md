@@ -1,5 +1,19 @@
 # 本轮状态
 
+## 2026-10-25（后续 · §5.100 降级读数长成了声明）
+
+- 触发：§5.99 合入后的两机复验里，mini 上 `compute_capability_probe` 报 DRIFTED、
+  MBP 报 CONSISTENT ⇒ 同一份数据结论不同 ⇒ 查出来是**解释器差异**。
+- 根因：mini 的 `/opt/homebrew/bin/python3.13` **有 `tomllib`、没有 `PyYAML`**
+  ⇒ 四张 YAML 注册表整层 `NO_PYYAML` ⇒ **差集计算把它们当空集** ⇒ 少报 2 台
+  （`one_place_assets` 16→18 / `coverage_gap_total` 22→24）
+  ⇒ **而 §0.1 的声明恰好等于那个降级读数 ⇒ 假绿**（MBP 三个解释器都有 PyYAML ⇒ mini 专属）。
+- 修法：选择器要求 `tomllib` **且** `yaml`；重启条件缺任一个就换；`summary` 增
+  `reader_degraded` / `reader_degraded_registries`（读不到必须显式点名，不许静默）。
+- 回填：§0.1 §4.4 的 mini 声明 **18/24 → 16/22**（完整读数）；§5.98 那两句订正就地标注作废。
+- 合同测试 **84 → 91 项**；变异验证 **3/3 全被抓住**（选择器 / 重启条件 / 降级标记各一条）。
+- 只改仓内源码/测试/文档/台账；未变更调度、LaunchAgent、服务或运行态。
+
 ## 2026-10-25（后续 · §5.98 opt-in实测与算力声明回填）
 
 - 实测 10 个 §5.97 探针的 `--fail-on-declaration-drift`：mini 上 9/10 绿；

@@ -57,7 +57,7 @@
 | **§4.1** | **（mini 跑探针、路由表在对机；`measured_from 2026-10-24`）**  **§5.15 / §5.19 / §5.72 / §5.80** —— 路由表 **mini 28 模型 / 33 落点 / 6 端点 · MBP 21 模型 / 26 落点 / 6 端点**：端点层 **6/6 可连 = 100%**、落点层 **84.9%**；⚠ **mini 22/33 挂错节点** ⇒ **严格口径 76.2%**，⚠ **MBP 严格口径不可判**（UNDECIDED）；端到端 **45.5%**；⚠ **可路由 23/28 = 82.1%**（§5.68）；⚠ **权重 mini 14/14 机械盘、MBP 10/11 SSD**；⚠ **运行时 5/5 在位、部署链无人看守** | 「端点活着」≠「**它供得上路由表要的模型**」；唯一 100% 健康的是 **omlx_app（8/8）**；⚠ 「**端口可达**」≠「**服务在那台机器上**」；⚠ **加载着 ≠ 可路由** | 〔机检 `route_table.models=28` `route_table.placements=33` `route_table.backends=6` `storage_dependency.models_count=14` @Mac-mini〕〔机检 `route_table.models=21` `route_table.placements=26` `route_table.backends=6` `storage_dependency.models_count=11` @mbp〕 |
 | **§4.2** | **（mini 读数；MBP 侧 359 个 cell；`measured_from 2026-10-24`）**  **§5.22** —— `agent_cells` / `persistent_roles` = **`UNREADABLE`（不是 0）**；「真在跑的 agent cell」= **0**（写方 3 个全是冒烟 ⇒ 剔冒烟后 0，**真 0 不是未知**）；读方 3 个 cell ＋ 2 条 role **全是冒烟产物**；写方 `memory-network/` 是**单元测试写进生产状态目录的** |   读数产物**过期**（机制活着，读数死了）＋ **看着有东西、实际是 0**（§5.22） | 〔机检 `agent_cell.non_smoke_cells=0` @Mac-mini〕〔机检 `agent_cell.non_smoke_cells=0` @mbp〕 |
 | **§4.3** | **（mini 与 MBP 是两个世界：38 组 / 5.7 GB vs 62 组 / 76.4 GB；`measured_from 2026-10-25`）**  **§5.20 / §5.24 / §5.60 / §5.87** —— 台账 **70** 条（**66** 条可解析）：mini 存在 **38**（57.6%）/ MBP **62**（93.9%）；声明 44.2 GB ⇒ mini 实测 5.7 GB、⚠ **MBP 76.4 GB（超声明 73%）**；**真实召回执行 = 0 次**；⚠ **同一路径两个世界**：mini 空壳（**0** 篇）/ MBP **43,270** 篇；✅ **§5.87：统一召回入口数能机检了** ⇒ 注册 **4** · **有燃料 mini 1 / MBP 4** |   台账**跨机失真**（采样机＝MBP）＋ **单位域边界未闭** ＋ **记忆侧默认可执行性实测为 0** ＋ **两端交集也是 0**（源在、中间件不在、内容空、执行 0） | 〔机检 `memory.inventory_paths_present=38` `memory.fuel_documents=0` `memory.recall_registered_entries=4` `memory.recall_fueled_entries=1` @Mac-mini〕〔机检 `memory.inventory_paths_present=62` `memory.fuel_documents=43270` `memory.recall_registered_entries=4` `memory.recall_fueled_entries=4` @mbp〕 |
-| **§4.4** | **（mini 与 MBP **判定不同**；`measured_from 2026-10-25`）**  **§5.16 / §5.60 / §5.98** —— 能力表 mini **5 处** / MBP **6 处**（omlx 后端表只在 MBP 读得到）；声明 **23** 台、mini **18** 台只在一处出现；⚠ **差集总数 mini 24**（⚠ **§5.60 已订正 19 → 22；§5.98 复测 22 → 24**）；MBP 侧按既有声明 **16 / 22**（⚠ **本机不可判，等对机 opt-in 复测**）；授权面 **12** 可测 / **11** 不测；声明矛盾 **0** 处；⚠ **探针自己的病**（`tomllib` 没选中 ⇒ MBP 整层 `NO_TOMLLIB`、差集少报 3 台而探针自己不红）⇒ **已修** |   「能用」≠「已授权」；**差集才是真缺口**；⚠⚠ **「读不到」有两种**：**尺子问题**（`NO_TOMLLIB`）≠ **数据问题**（`UNREADABLE`）—— **混为一谈 ⇒ 静默降级**（推广规则第一百一十版） | 〔机检 `compute_capability.declared_assets=23` `compute_capability.authorised_assets=12` `compute_capability.unauthorised_assets=11` `compute_capability.one_place_assets=18` `compute_capability.coverage_gap_total=24` @Mac-mini〕〔机检 `compute_capability.declared_assets=23` `compute_capability.authorised_assets=12` `compute_capability.unauthorised_assets=11` `compute_capability.one_place_assets=16` `compute_capability.coverage_gap_total=22` @mbp〕 |
+| **§4.4** | **（mini 与 MBP **判定不同**；`measured_from 2026-10-25`）**  **§5.16 / §5.60 / §5.98 / §5.100** —— 能力表 mini **5 处** / MBP **6 处**（omlx 后端表只在 MBP 读得到）；声明 **23** 台、mini **16** 台只在一处出现；⚠ **差集总数 mini 22**（⚠ **§5.98 的 24 是降级读数 ⇒ §5.100 订正**）；MBP 侧按既有声明 **16 / 22**（⚠ **本机不可判，等对机 opt-in 复测**）；授权面 **12** 可测 / **11** 不测；声明矛盾 **0** 处；⚠ **探针自己的病**（`tomllib` / `PyYAML` 没选中 ⇒ 整层读不到 ⇒ 差集少报 ⇒ **已修**） |   「能用」≠「已授权」；**差集才是真缺口**；⚠⚠ **「读不到」有两种**：**尺子问题**（`NO_TOMLLIB` / `NO_PYYAML`）≠ **数据问题**（`UNREADABLE`）—— **混为一谈 ⇒ 静默降级**（推广规则第一百一十版） | 〔机检 `compute_capability.declared_assets=23` `compute_capability.authorised_assets=12` `compute_capability.unauthorised_assets=11` `compute_capability.one_place_assets=16` `compute_capability.coverage_gap_total=22` @Mac-mini〕〔机检 `compute_capability.declared_assets=23` `compute_capability.authorised_assets=12` `compute_capability.unauthorised_assets=11` `compute_capability.one_place_assets=16` `compute_capability.coverage_gap_total=22` @mbp〕 |
 | **§4.5** | **（mini/MBP 扫 10,000 / 8,084 个代码文件 —— 两机都零命中；`measured_from 2026-10-24`）**  **§5.14 / §5.28** —— 执行池 **4** 台全在听（⚠ **这是 MBP 的读数**：mini 无路由）；**工单总数实测真的是 0**（从未被 POST 过）；派工目标里 **0** 个 bot；⚠ **派工端早就在跑**（`scripts/daily_jobs.sh` ＋ MBP launchd）⇒ **缺的不是派工端，是目标与 bot 的身份**；身份 `PAIRED` 但舰队 4 台 ⇒ **worker token 缺口 2**；协议层拒收 `unit-restricted`/`home-private` ⇒ **bot 池只能接 `public`**；⚠ **bot-05 实测是 PBS 宿主**（已移出执行池） |   算力买了，**派工端不缺、接线缺**；⚠ **接 bot 进目标清单的真实前置**（token 配对 / **散热（bot-02/03/04）** / `data_class` 边界 / **目标是写死常量** / 派工端必须在 MBP）｜⚠ **2026-10-23 复算订正（§5.35）**：**「bot-05 登录」这一条不是前置**（MBP 的 um870 公钥 **5 台全通**），bot-05 拒连的真因是**它压根没装 worker**（`/opt/lb-worker/` 不存在）且它**是 PVE/PBS 宿主**；bot-02/03/04 空载 **74–81 °C**（**bot-02 已越 80 °C 告警线**）｜⚠ **2026-10-23 二次订正（§5.39）**：bot-05 **实测是 PBS 宿主**（跑 `proxmox-backup-api`/`proxmox-backup-proxy`、监听 **:8007**、**无 `/opt/lb-worker/`**）⇒ **已从执行池移出**，登记为 `type: infra`；⚠ 它此前登记成 `bot` ⇒ **物理保护闸会把它当可牺牲的执行池第一个断电** —— 备份服务器比执行池先死 | 〔机检 `bot_pool.bots_declared=4` `bot_pool.jobs_bots_observed=0` `bot_pool.dispatch_targets=0` `dispatch.fleet_token_gap=2` @mbp〕 |
 | **§4.6** | **（卡片 SSOT：mini 2 行 / MBP 36 行 —— 两个世界；`measured_from 2026-10-24`）**  **§5.11 / §5.23 / §5.60** —— 可见卡 **408** / 唯一 id **392**（7 个 id 重复）；最新 mtime **38 天前**（⚠ **停更还在继续**）；SSOT mini 只有 2 行 ⇒ **孤儿 392**；**两侧都无调度**；⚠ **周回顾选的 10 张卡，裁决写方一张也看不到**（读 md 视图 vs 写 SQLite SSOT，**交集 = 0**）⇒ **裁决这一步现在必然失败**；✅ **点头后的代价已算清**（§5.34：回灌 392 张 ⇒ 批次可见 0 → 10，**代价是三处假读数 ＋ 丢 6 个字段**） |   燃料**本身是坏的**；且**读的卡与写的卡不是同一批**（§5.23） | 〔机检 `card_records.adjudication_reachable=0` @Mac-mini〕〔机检 `card_records.adjudication_reachable=0` @mbp〕 |
 | **§4.7** | **（入口层在 mini 上结构性不可达 `TOO_OLD`、在 MBP 上是活的 ⇒「停更 31 天」只对 mini 成立；台账 mini 544 / MBP 561；`measured_from 2026-10-24`）**  **§5.7 / §5.26** —— 14 天候选 **108** 条、**文档燃料 0**（全是管道自己的产物）；单位域 505 / 家庭域 13 **已正确排除**；⚠ **规划层本身是坏的**：**日历 = 蓝图里一张 markdown 表**；三个读数**只有一个是活的**（活 **1** / 静态 **2**）；**日历还没到的 Y1Q2–Y1Q4 共 355 条已被记成 done**（时间作弊）；**台账机读出口 `list --json` 必崩**；入口页停更 31 天，根因：**写的是别的文件** ＋ **cron 解释器 3.9.6 < 需要 3.11** |   规则会让**主环自转**；⚠ **日历表自带「唯一验收问题」列，而三个读数没有一个在回答它** | 〔机检 `planning.premature_done_bets=355` `planning.live_readings=1` `planning.static_readings=2` @Mac-mini〕〔机检 `planning.premature_done_bets=355` `planning.live_readings=1` `planning.static_readings=2` @mbp〕 |
@@ -11669,7 +11669,7 @@ kos 必须判成「不可判」**（⚠ **「自己重算一遍」的写法会�
   ④ **420 字符的上限现在把【续行】算进去**（⚠ **堵住第 3 条那个洞**）。
 - ⚠ **`scripts/compute_capability_probe.py` 接上第 14 面** ——
   ⚠ **5 条声明**（`declared_assets` / `authorised_assets` / `unauthorised_assets` /
-  `one_place_assets` / `coverage_gap_total`）⇒ ⇒ ✅ **§4.4 那一行终于有人核**；⚠ **§5.98 当场抓到 16/22 复漂，订正为 mini 18/24**
+  `one_place_assets` / `coverage_gap_total`）⇒ ⇒ ✅ **§4.4 那一行终于有人核**；⚠ **§5.98 当场抓到 16/22 复漂，订正为 mini 18/24** ⇒ ⇒ ⚠⚠⚥ **§5.100 订正：那次订正本身取自【降级读数】（mini 的 3.13 无 PyYAML）⇒ 真相仍是 16/22**
   ⇒ ⇒ ⚠ **认领者 11 → 12 · 声明路径 53 → 58**。
 - ⚠ **§0.1 加第 4 列「机检」** ＋ **两处已腐的数刷新** ＋ **§4.1 的续行归位 §5.x**
   ⇒ ⇒ ✅ **读数列合计 3669 → 3664（比原来更短）**；⚠ **§5.98 后为 3728**（⚠ **新增机读边界声明，仍在 420/行内**）。
@@ -11987,6 +11987,7 @@ python3 scripts/mutation_harness.py . <deploy|retract|sheet|declared|anchor|shar
 
 - `compute_capability` 抓到两条本机 MISMATCH：
   `one_place_assets` 声明 16 / 实测 18；`coverage_gap_total` 声明 22 / 实测 24。
+  ⚠⚠⚥ **§5.100 订正：那组「实测」是在【四张 YAML 注册表读不到】的状态下测的 ⇒ 降级读数 ⇒ 真相是 16/22**（⚠ **同值异源的第二例**：⚠ **「18/24」既像实测、又恰好等于当时的声明**）。
 - `summary` 其余不变：资产 23、授权面 12/11、矛盾 0；已知缺口从旧散文的 8 更新为 9。
 
 #### ② 修正与边界
@@ -12153,6 +12154,84 @@ NameError: name 'PROBE' is not defined
 | `--only all` 缺任一专用 manifest | `SystemExit`，零写入 |
 | 既有 6 文件 exact release | 6 个 gateway 文件全部缺失时补建并逐文件 SHA 校验 |
 | partial gateway 升级 | 拒绝且不写 manifest |
+
+### 5.100 降级读数长成了声明 —— 「同一台机，换个解释器结论就翻」（2026-10-25）
+
+> ⚠⚠⚥ **编号说明（本波提交时又撞上一次）**：⚠ **PR #163（#48 版本漂移守卫进 pin→install 链）也用了 §5.99**
+> ⇒ ⇒ ⚠ **文档里现在有两个 §5.99**（⚠ **那是上游那条工作线重号，不是本波造成的**）
+> ⇒ ⇒ ⚠ **本波不代改**（⚠ **代改要动别人的章节与它的引用 ⇒ 冲突风险高于收益**）⇒ ⇒ ✅ **只如实记录**
+> ⇒ ⇒ 📌 **「一天内被让了三次号」⇒ ⚠ **章节号唯一性必须有人守**（⚠ **本波建议：把「最新章节号」做成一条机检**）。
+>
+> **触发**：§5.99 合入后的**两机复验**里，mini 上 `compute_capability_probe` 报 **DRIFTED**
+> ⇒ ⇒ ⚠ **而 MBP 上同一个探针是 CONSISTENT** ⇒ ⇒ ⚠ **同一份数据、同一台机**
+> ⇒ ⇒ ⚠ **换个解释器，结论就翻** ⇒ ⇒ ⚠⚠⚥ **这不是「声明漂了」，是「尺子有两副面孔」**。
+
+#### ① 实测：同一台机，两个解释器，两个结论
+
+| 解释器 | `tomllib` | `PyYAML` | `one_place_assets` | `coverage_gap_total` | 与 §0.1 声明（18 / 24） |
+|---|---|---|---|---|---|
+| `/opt/homebrew/bin/python3.13` | ✅ | ❌ | **18** | **24** | ⚠ **恰好相等 ⇒ 绿** |
+| `/opt/homebrew/bin/python3.15` | ✅ | ✅ | **16** | **22** | ⚠ **不等 ⇒ 红** |
+
+⚠⚠⚥ **MBP 三个解释器全带 `PyYAML`** ⇒ ⇒ ⚠ **这条是 mini 专属**。
+
+#### ② 根因：**「读不到」在注册表层是对的，在汇总层被吃掉了**
+
+⚠ **四张 YAML 注册表**（omostation `nodes.yaml` / `engines.yaml` ＋ local-ops `services.yaml` / `services.macmini.yaml`）
+在 mini 的 3.13 上整层 **`NO_PYYAML`** ⇒ ⇒ ⚠ **注册表层是对的**（`state = 'NO_PYYAML'` · `count = None` —— ⚠ **不是 0**）
+⇒ ⇒ ⚠⚠⚥ **但差集计算把它们当成了【空集】** ⇒ ⇒ ⚠ **少报 2 台**（`one_place_assets` 16→18 · `coverage_gap_total` 22→24）
+⇒ ⇒ ⚠ **而探针自己不红** ⇒ ⇒ ⚠ **§0.1 的声明（18 / 24）恰好就是这个降级读数** ⇒ ⇒ ⚠⚠⚥ **假绿**。
+
+⚠⚠⚥⚠▣ **这是「读不到 ≠ 0」这条纪律的第三次被实测证伪**（⚠ **前两次都在注册表层修好了**）：
+⚠ **注册表层说「读不到」⇒ 汇总层说「没有」⇒ 下游拿到的数少了 2 台 ⇒ 而没人红**。
+⇒ ⇒ 📌 **推广规则第二百零一版的第三次实例**：⚠ **同一份事实被分成两路 ⇒ 汇总层互相兜底 ⇒ 判据必须落在最下游**
+—— ⚠ **这次下游漏了「读不到」这一支**。
+
+#### ③ 修法（三处，都在同一个探针里）
+
+| 改动 | 为什么 |
+|---|---|
+| 选择器要求**两个依赖都齐**（`tomllib` **且** `yaml`） | ⚠ **半套尺子比没有尺子更危险**（⚠ **它给你一个「看起来完整的数」**） |
+| 重启条件：**缺任一个就换解释器** | ⚠ **旧口径只问 tomllib ⇒ 放过了 mini 的 3.13** |
+| `summary` 增 `reader_degraded` / `reader_degraded_registries` | ⚠ **读不到必须【显式点名】，不许静默**（⚠ **含原因**：`表:原因`） |
+
+⚠ **实测（修后）**：用 **3.13** 跑 ⇒ 探针**自己换成 3.15.0**（`provenance.python_version_raw` 可见）
+⇒ ⇒ ✅ **七张注册表全 `READ`** ⇒ ⇒ ✅ **`reader_degraded = False`** ⇒ ⇒ ✅ **读到完整的 16 / 22**。
+
+#### ④ 回填：**§0.1 的声明改回 16 / 22**
+
+⚠⚠⚥ **§5.98 那次回填订正的是【降级读数】** ⇒ ⇒ ✅ **§0.1 §4.4 的 mini 声明改回 `16` / `22`**
+⇒ ⇒ ✅ **§5.98 章节里那两句「当场抓到 16/22 复漂，订正为 mini 18/24」就地标注作废**（⚠ **过程记录不许悄悄改，所以是【标注】不是【删除】**）。
+
+⚠ **这是「同值异源」的第二例**（⚠ **§5.88 的第一例是「权重 mini 7/7」**）：
+⚠ **「18 / 24」既像实测、又是当时声明的值** ⇒ ⇒ ⚠ **和声明相等这件事本身，掩盖了它来自降级读数**。
+
+#### ⑤ 护栏
+
+| 判据 | 结果 |
+|---|---|
+| `tests.test_compute_capability_probe` | **84 → 91 项**（新增「**尺子必须读得全**」**7 项**） |
+| **变异验证**（§5.100 三条，逐条退回） | ✅ **3 / 3 全被抓住**（⚠ **选择器退回旧口径 ⇒ 被「跳过缺 PyYAML 的候选」抓住**；⚠ **重启条件退回 ⇒ 被「缺 PyYAML 也换解释器」抓住**；⚠ **降级标记删掉 ⇒ 被「降级要点名注册表」抓住**） |
+| `plan_coverage_probe --fail-on-plan-drift` | ✅ 退出码 **0**（⚠ **中途它抓到我自己的「声明 84 / 实际 91」** ⇒ ⇒ ✅ **登记数当场改对**） |
+| `project_check` ＋ `test_agents_md_contracts` ＋ `test_ci_contract` | ✅ **0** ＋ **18 项** |
+| §0.1 §4.4 行 | ✅ 读数 cell **383 ≤ 420**（⚠ **改 §0.1 必须变短**） |
+| 锚点体检 | ✅ 13 层 × **175 点全部命中**（⚠ **探针源码改了 ⇒ 锚点必须体检**） |
+| **全量基线** | ✅ **1959 项 OK (skipped=7)**（498 s） |
+| **十三层变异** | ✅ **175 / 175 全被抓住** · ⚠ **每层 exit 0** · ⚠ **MISSED = 0 · INVALID = 0 · POINT_COUNT = 0** |
+
+#### ⑥ 推广规则
+
+⇒ **推广规则第二百五十六版**：
+**「降级读数不许长成声明」—— 尺子必须【读得全】，缺一个依赖的尺子比没有尺子更危险** ——
+⚠⚠⚥ **实测（§5.100）** —— ⚠ **同一台机、同一份数据，`python3.13` 读出 18/24、`python3.15` 读出 16/22**
+⇒ ⇒ ⚠ **而声明恰好等于前一个** ⇒ ⇒ ⚠⚠⚥ **假绿**
+⇒ ⇒ 📌 **推论一**：⚠ **「读不到 ≠ 0」必须在【汇总层】也成立** ——
+⚠ **注册表层标对了、汇总层没接住 ⇒ 等于没标**（⚠ **第二百零一版的第三次实例**）
+⇒ ⇒ 📌 **推论二**：⚠ **一条读数必须记下【它是哪把尺子读出来的】** ——
+⚠ **本探针的 `provenance.python_version_raw` 本来就记了，⚠ **但 §5.98 的证据文件没抄它**
+⇒ ⇒ ⚠ **读数不可复现 ⇒ 等于没有读数**（⚠ **快照必腐**的加强版：⚠ **「用哪把尺子」也会腐**）
+⇒ ⇒ 📌 **推论三**：⚠ **「数与声明相等」不等于「数是对的」** ——
+⚠ **一个降级读数完全可能**恰好**等于声明（⚠ **本例即如此**）⇒ ⇒ ⚠ **对账只能证明【自洽】，不能证明【完整】**。
 
 ## 6. 只开 5 个 bet（蓝图的防复发条款）
 
