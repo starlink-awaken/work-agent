@@ -57,7 +57,7 @@
 | **§4.1** | **（mini 跑探针、路由表在对机；`measured_from 2026-10-24`）**  **§5.15 / §5.19 / §5.72 / §5.80** —— 路由表 **mini 28 模型 / 33 落点 / 6 端点 · MBP 21 模型 / 26 落点 / 6 端点**：端点层 **6/6 可连 = 100%**、落点层 **84.9%**；⚠ **mini 22/33 挂错节点** ⇒ **严格口径 76.2%**，⚠ **MBP 严格口径不可判**（UNDECIDED）；端到端 **45.5%**；⚠ **可路由 23/28 = 82.1%**（§5.68）；⚠ **权重 mini 14/14 机械盘、MBP 10/11 SSD**；⚠ **运行时 5/5 在位、部署链无人看守** | 「端点活着」≠「**它供得上路由表要的模型**」；唯一 100% 健康的是 **omlx_app（8/8）**；⚠ 「**端口可达**」≠「**服务在那台机器上**」；⚠ **加载着 ≠ 可路由** | 〔机检 `route_table.models=28` `route_table.placements=33` `route_table.backends=6` `storage_dependency.models_count=14` @Mac-mini〕〔机检 `route_table.models=21` `route_table.placements=26` `route_table.backends=6` `storage_dependency.models_count=11` @mbp〕 |
 | **§4.2** | **（mini 读数；MBP 侧 359 个 cell；`measured_from 2026-10-24`）**  **§5.22** —— `agent_cells` / `persistent_roles` = **`UNREADABLE`（不是 0）**；「真在跑的 agent cell」= **0**（写方 3 个全是冒烟 ⇒ 剔冒烟后 0，**真 0 不是未知**）；读方 3 个 cell ＋ 2 条 role **全是冒烟产物**；写方 `memory-network/` 是**单元测试写进生产状态目录的** |   读数产物**过期**（机制活着，读数死了）＋ **看着有东西、实际是 0**（§5.22） | 〔机检 `agent_cell.non_smoke_cells=0` @Mac-mini〕〔机检 `agent_cell.non_smoke_cells=0` @mbp〕 |
 | **§4.3** | **（mini 与 MBP 是两个世界：38 组 / 5.7 GB vs 62 组 / 76.4 GB；`measured_from 2026-10-25`）**  **§5.20 / §5.24 / §5.60 / §5.87** —— 台账 **70** 条（**66** 条可解析）：mini 存在 **38**（57.6%）/ MBP **62**（93.9%）；声明 44.2 GB ⇒ mini 实测 5.7 GB、⚠ **MBP 76.4 GB（超声明 73%）**；**真实召回执行 = 0 次**；⚠ **同一路径两个世界**：mini 空壳（**0** 篇）/ MBP **43,270** 篇；✅ **§5.87：统一召回入口数能机检了** ⇒ 注册 **4** · **有燃料 mini 1 / MBP 4** |   台账**跨机失真**（采样机＝MBP）＋ **单位域边界未闭** ＋ **记忆侧默认可执行性实测为 0** ＋ **两端交集也是 0**（源在、中间件不在、内容空、执行 0） | 〔机检 `memory.inventory_paths_present=38` `memory.fuel_documents=0` `memory.recall_registered_entries=4` `memory.recall_fueled_entries=1` @Mac-mini〕〔机检 `memory.inventory_paths_present=62` `memory.fuel_documents=43270` `memory.recall_registered_entries=4` `memory.recall_fueled_entries=4` @mbp〕 |
-| **§4.4** | **（mini 与 MBP **判定不同**；`measured_from 2026-10-24`）**  **§5.16 / §5.60** —— 能力表 mini **5 处** / MBP **6 处**（omlx 后端表只在 MBP 读得到）；声明 **23** 台、**16** 台只在一处出现（两机同）；⚠ **差集总数 22**（⚠ **§5.60 已订正：原写「MBP 19 台」已腐**）；授权面 **12** 可测 / **11** 不测；声明矛盾 **0** 处；⚠ **探针自己的病**（`tomllib` 没选中 ⇒ MBP 整层 `NO_TOMLLIB`、差集少报 3 台而探针自己不红）⇒ **已修** |   「能用」≠「已授权」；**差集才是真缺口**；⚠⚠ **「读不到」有两种**：**尺子问题**（`NO_TOMLLIB`）≠ **数据问题**（`UNREADABLE`）—— **混为一谈 ⇒ 静默降级**（推广规则第一百一十版） | 〔机检 `compute_capability.declared_assets=23` `compute_capability.authorised_assets=12` `compute_capability.unauthorised_assets=11` `compute_capability.one_place_assets=16` `compute_capability.coverage_gap_total=22` @Mac-mini〕〔机检 `compute_capability.declared_assets=23` `compute_capability.authorised_assets=12` `compute_capability.unauthorised_assets=11` `compute_capability.one_place_assets=16` `compute_capability.coverage_gap_total=22` @mbp〕 |
+| **§4.4** | **（mini 与 MBP **判定不同**；`measured_from 2026-10-25`）**  **§5.16 / §5.60 / §5.98** —— 能力表 mini **5 处** / MBP **6 处**（omlx 后端表只在 MBP 读得到）；声明 **23** 台、mini **18** 台只在一处出现；⚠ **差集总数 mini 24**（⚠ **§5.60 已订正 19 → 22；§5.98 复测 22 → 24**）；MBP 侧按既有声明 **16 / 22**（⚠ **本机不可判，等对机 opt-in 复测**）；授权面 **12** 可测 / **11** 不测；声明矛盾 **0** 处；⚠ **探针自己的病**（`tomllib` 没选中 ⇒ MBP 整层 `NO_TOMLLIB`、差集少报 3 台而探针自己不红）⇒ **已修** |   「能用」≠「已授权」；**差集才是真缺口**；⚠⚠ **「读不到」有两种**：**尺子问题**（`NO_TOMLLIB`）≠ **数据问题**（`UNREADABLE`）—— **混为一谈 ⇒ 静默降级**（推广规则第一百一十版） | 〔机检 `compute_capability.declared_assets=23` `compute_capability.authorised_assets=12` `compute_capability.unauthorised_assets=11` `compute_capability.one_place_assets=18` `compute_capability.coverage_gap_total=24` @Mac-mini〕〔机检 `compute_capability.declared_assets=23` `compute_capability.authorised_assets=12` `compute_capability.unauthorised_assets=11` `compute_capability.one_place_assets=16` `compute_capability.coverage_gap_total=22` @mbp〕 |
 | **§4.5** | **（mini/MBP 扫 10,000 / 8,084 个代码文件 —— 两机都零命中；`measured_from 2026-10-24`）**  **§5.14 / §5.28** —— 执行池 **4** 台全在听（⚠ **这是 MBP 的读数**：mini 无路由）；**工单总数实测真的是 0**（从未被 POST 过）；派工目标里 **0** 个 bot；⚠ **派工端早就在跑**（`scripts/daily_jobs.sh` ＋ MBP launchd）⇒ **缺的不是派工端，是目标与 bot 的身份**；身份 `PAIRED` 但舰队 4 台 ⇒ **worker token 缺口 2**；协议层拒收 `unit-restricted`/`home-private` ⇒ **bot 池只能接 `public`**；⚠ **bot-05 实测是 PBS 宿主**（已移出执行池） |   算力买了，**派工端不缺、接线缺**；⚠ **接 bot 进目标清单的真实前置**（token 配对 / **散热（bot-02/03/04）** / `data_class` 边界 / **目标是写死常量** / 派工端必须在 MBP）｜⚠ **2026-10-23 复算订正（§5.35）**：**「bot-05 登录」这一条不是前置**（MBP 的 um870 公钥 **5 台全通**），bot-05 拒连的真因是**它压根没装 worker**（`/opt/lb-worker/` 不存在）且它**是 PVE/PBS 宿主**；bot-02/03/04 空载 **74–81 °C**（**bot-02 已越 80 °C 告警线**）｜⚠ **2026-10-23 二次订正（§5.39）**：bot-05 **实测是 PBS 宿主**（跑 `proxmox-backup-api`/`proxmox-backup-proxy`、监听 **:8007**、**无 `/opt/lb-worker/`**）⇒ **已从执行池移出**，登记为 `type: infra`；⚠ 它此前登记成 `bot` ⇒ **物理保护闸会把它当可牺牲的执行池第一个断电** —— 备份服务器比执行池先死 | 〔机检 `bot_pool.bots_declared=4` `bot_pool.jobs_bots_observed=0` `bot_pool.dispatch_targets=0` `dispatch.fleet_token_gap=2` @mbp〕 |
 | **§4.6** | **（卡片 SSOT：mini 2 行 / MBP 36 行 —— 两个世界；`measured_from 2026-10-24`）**  **§5.11 / §5.23 / §5.60** —— 可见卡 **408** / 唯一 id **392**（7 个 id 重复）；最新 mtime **38 天前**（⚠ **停更还在继续**）；SSOT mini 只有 2 行 ⇒ **孤儿 392**；**两侧都无调度**；⚠ **周回顾选的 10 张卡，裁决写方一张也看不到**（读 md 视图 vs 写 SQLite SSOT，**交集 = 0**）⇒ **裁决这一步现在必然失败**；✅ **点头后的代价已算清**（§5.34：回灌 392 张 ⇒ 批次可见 0 → 10，**代价是三处假读数 ＋ 丢 6 个字段**） |   燃料**本身是坏的**；且**读的卡与写的卡不是同一批**（§5.23） | 〔机检 `card_records.adjudication_reachable=0` @Mac-mini〕〔机检 `card_records.adjudication_reachable=0` @mbp〕 |
 | **§4.7** | **（入口层在 mini 上结构性不可达 `TOO_OLD`、在 MBP 上是活的 ⇒「停更 31 天」只对 mini 成立；台账 mini 544 / MBP 561；`measured_from 2026-10-24`）**  **§5.7 / §5.26** —— 14 天候选 **108** 条、**文档燃料 0**（全是管道自己的产物）；单位域 505 / 家庭域 13 **已正确排除**；⚠ **规划层本身是坏的**：**日历 = 蓝图里一张 markdown 表**；三个读数**只有一个是活的**（活 **1** / 静态 **2**）；**日历还没到的 Y1Q2–Y1Q4 共 355 条已被记成 done**（时间作弊）；**台账机读出口 `list --json` 必崩**；入口页停更 31 天，根因：**写的是别的文件** ＋ **cron 解释器 3.9.6 < 需要 3.11** |   规则会让**主环自转**；⚠ **日历表自带「唯一验收问题」列，而三个读数没有一个在回答它** | 〔机检 `planning.premature_done_bets=355` `planning.live_readings=1` `planning.static_readings=2` @Mac-mini〕〔机检 `planning.premature_done_bets=355` `planning.live_readings=1` `planning.static_readings=2` @mbp〕 |
@@ -76,7 +76,7 @@
    **派工端早就在跑**，缺的是**目标与 bot 的身份**。）
    §4.5 执行池 4 台在听却**工单 0**、派工目标 **0 个 bot**、**worker token 缺口 2**、
    **全工作区零个 `lb-task` 客户端**；§4.1 双网关**共用一把 key**；
-   §4.4 能力表 5 处声明、**16 台只在一处出现**。
+   §4.4 能力表 5 处声明、mini **18 台只在一处出现**（§5.98）。
    ⇒ 这批资源**现在是纯成本**（bot 20 核 / 80 GiB load 0.00–0.16 ＋ 8 台云近零负载）。
 3. **读数链路本身在腐，而且不止读数。** §4.2 agent cell 读数**过期到读不到**；
    §4.3 记忆台账**跨机失真**；§4.8 闭合标志的仪表**与台账 schema 对不上**；
@@ -11637,7 +11637,7 @@ kos 必须判成「不可判」**（⚠ **「自己重算一遍」的写法会�
 
 | # | 位置 | 底片写的 | 实测 / 已有的订正 | 结论 |
 |---|---|---|---|---|
-| **1** | §4.4 算力 | 声明 23 台、**16 台只在一处出现**（mini）/ **MBP 19 台** | ⚠⚠⚥ **§5.60 在 10-24 就测出订正**（差集 **19 → 22**，`tomllib` 修好之后）⇒ ⇒ ⚠ **从没回填** | **已腐** |
+| **1** | §4.4 算力 | 声明 23 台、**16 台只在一处出现**（mini）/ **MBP 19 台** | ⚠⚠⚥ **§5.60 在 10-24 就测出订正**（差集 **19 → 22**，`tomllib` 修好之后）⇒ ⇒ ⚠ **当时仍未回填**；⚠ **§5.98 复测为 18 / 24 并已回填** | **已腐 ⇒ 已修** |
 | **2** | §4.8 目标 | value 轴 **363 未证 / 29 已证（7.4%）** | ⚠⚠⚥ **§5.84 在 10-24 就测出订正**（**383 未证 / 29 已证 / 共 412 / 7.0%**）⇒ ⇒ ⚠ **从没回填** | **已腐** |
 | **3** | §4.1 模型 | 读数被拆成**两个物理行**（第二行 616 字符） | ⚠⚠⚥ **420 字符的上限量不到它** ⇒ ⇒ ⚠ **上限有洞** | **上限失效** |
 | **4** | §4.3 记忆 | 台账 70 条路径：mini 存在 38（**57.6%**） | ⚠ **57.6% 的分母是 66（可解析），不是 70**（38/70 = 54.3%） | **表述误导** |
@@ -11669,10 +11669,10 @@ kos 必须判成「不可判」**（⚠ **「自己重算一遍」的写法会�
   ④ **420 字符的上限现在把【续行】算进去**（⚠ **堵住第 3 条那个洞**）。
 - ⚠ **`scripts/compute_capability_probe.py` 接上第 14 面** ——
   ⚠ **5 条声明**（`declared_assets` / `authorised_assets` / `unauthorised_assets` /
-  `one_place_assets` / `coverage_gap_total`）⇒ ⇒ ✅ **§4.4 那一行终于有人核**
+  `one_place_assets` / `coverage_gap_total`）⇒ ⇒ ✅ **§4.4 那一行终于有人核**；⚠ **§5.98 当场抓到 16/22 复漂，订正为 mini 18/24**
   ⇒ ⇒ ⚠ **认领者 11 → 12 · 声明路径 53 → 58**。
 - ⚠ **§0.1 加第 4 列「机检」** ＋ **两处已腐的数刷新** ＋ **§4.1 的续行归位 §5.x**
-  ⇒ ⇒ ✅ **读数列合计 3669 → 3664（比原来更短）**。
+  ⇒ ⇒ ✅ **读数列合计 3669 → 3664（比原来更短）**；⚠ **§5.98 后为 3728**（⚠ **新增机读边界声明，仍在 420/行内**）。
 - ⚠⚠⚥ **「机检」列的判据必须进 `summary` + `render`** ——
   ⚠ **第一版只让它进 JSON** ⇒ ⇒ ⚠ **而 §5.83 的「缺口不判红但要报出来」是进 summary + render 的**
   ⇒ ⇒ ⚠ **判据不许只活在没人看的那个出口里**（⚠ **§5.88 的题眼就是这个**）
@@ -11964,6 +11964,45 @@ python3 scripts/mutation_harness.py . <deploy|retract|sheet|declared|anchor|shar
 | `tests/test_declaration_drift_exit.py` | 新增 **7 项**（契约测试模块独立计数；语义与接线总数 7） |
 | `AGENTS.md` | 10 个探针退出码合同、共享判据边界与测试登记同步 |
 | `tasks/USER-ACTIONS.md` | #54 选择 ① 并闭合 |
+
+### 5.98 opt-in实测回填 —— 红出口当场抓到算力口径复漂（2026-10-25）
+
+> §5.97 的验收不能停在合同测试：本波在同一台 mini 上只读实测 10 个已接线探针，
+> 每个 CLI 只追加 `--fail-on-declaration-drift`；不运行 `--probe-usability`。
+
+#### ① 实测
+
+| 探针 | 退出码 | 结果 |
+|---|---:|---|
+| `agent_cell` | 0 | 通过 |
+| `bot_dispatch` | 0 | 通过 |
+| `card_records` | 0 | 通过 |
+| `compute_capability` | 5 | **本机漂移** |
+| `goal_vision` | 0 | 通过 |
+| `home_domain` | 0 | 通过 |
+| `kems_pipeline` | 0 | 通过 |
+| `memory_layer` | 0 | 通过 |
+| `model_gateway` | 0 | 通过 |
+| `plan_coverage` | 0 | 通过 |
+
+- `compute_capability` 抓到两条本机 MISMATCH：
+  `one_place_assets` 声明 16 / 实测 18；`coverage_gap_total` 声明 22 / 实测 24。
+- `summary` 其余不变：资产 23、授权面 12/11、矛盾 0；已知缺口从旧散文的 8 更新为 9。
+
+#### ② 修正与边界
+
+- §0.1 mini 声明回填为 `18 / 24`；MBP 声明保留 `16 / 22`，因为本机不可判，
+  必须等 MBP opt-in 复测，不许跨机合成一个数。
+- §5.88 历史行保留「当时未回填」的事实，并追加「§5.98 已修」；
+  §5.81/§5.88 的过程记录不重写。
+- 本波只改文档/台账；未访问 `y7000p` / `nas` 等未授权资产，
+  未变更调度、LaunchAgent、服务或运行态。
+
+#### ③ 证据与复验
+
+- 只读实测结果登记在 `reports/evidence/section-598/opt-in-results.tsv`；
+  文档回填后 `compute_capability` 复验为退出码 0，登记在
+  `reports/evidence/section-598/compute_capability_after_fix.tsv`。
 
 ## 6. 只开 5 个 bet（蓝图的防复发条款）
 
@@ -12605,7 +12644,7 @@ bet 台账 544 个 —— `value` 轴 **NOT_PROVEN 363 / ACCEPTED 29（7.4%）**
 卡片可见 **408** / 唯一 id **392**（7 个重复）/ SSOT **2 行** / 孤儿 **392** / 最新 mtime **36 天前**（⚠ **§5.60 重测**：原记 35 天） / **两侧无调度**；
 策展 14 天候选 **108** 条、**文档燃料 0**；kems **12 域 / 133 实例 / 88 份 evidence**、停在 `asof 2026-10-09`；
 bot **5 声明 / 4 在听 / 1 拒绝 / 工单 0 / 派工目标 0 个 bot / DRIFT 1 / UNDECIDED 1**；
-能力表 **5 处**、声明 23 台、**16 台只在一处出现**、授权面 **12 可测 / 11 不测**、矛盾 **0**、缺口 **8**；
+能力表 **5 处**、声明 23 台、mini **18 台只在一处出现**、授权面 **12 可测 / 11 不测**、矛盾 **0**、缺口 **9**（⚠ **§5.98 复测**）；
 模型侧 **路由表 28 模型 / 33 落点 / 6 后端端点，6/6 全部 READ**、端点实况 **97 个模型名 / 80 跨机同名 / 5 个多落点**、**key 共用 `SHARED`**；
 （⚠ 端点层 100% **不等于**落点层 100% —— 落点层的数字见本节末尾的「§4.1 的第二层读数」）
 **13 个探针全量重算 ≈ 24.4 秒**（加 fleet 形态 ≈ 28 秒）。

@@ -1,5 +1,16 @@
 # 本轮状态
 
+## 2026-10-25（后续 · §5.98 opt-in实测与算力声明回填）
+
+- 实测 10 个 §5.97 探针的 `--fail-on-declaration-drift`：mini 上 9/10 绿；
+  `compute_capability` 按约定退出码 5 红，抓到 `one_place_assets 16→18`、
+  `coverage_gap_total 22→24` 两条本机 MISMATCH。
+- 权威方案 §0.1 的 mini 声明已回填为 18/24，并保留 MBP 16/22 既有声明，
+  明确该侧仍需对机 opt-in 复测；§5.98 记录本轮验证与边界。
+- 本轮只改文档/状态台账；只读探针未开启 `--probe-usability`，
+  未访问未授权的 11 项资产，未变更调度、LaunchAgent、服务或运行态。
+- 只读实测与回填复验已登记到 `reports/evidence/section-598/`。
+
 ## 2026-10-25（后续 · §5.97 本机声明漂移红出口）
 
 - 按 #54 裁决实现 `--fail-on-declaration-drift`：共享层只判本机 MISMATCH /
