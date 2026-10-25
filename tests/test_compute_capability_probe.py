@@ -528,7 +528,7 @@ class TestRegistryParsing(Fixture):
 class TestReexecNeverReplacesTheCaller(unittest.TestCase):
     """⚠⚠⚠ **「重启自己」只许发生在脚本入口**（§5.68 实测踩到）。
 
-    ⚠⚠⚠ **病**：`_needs_tomllib_reexec` 用 `os.execve` ⇒ **它替换整个进程映像**。
+    ⚠⚠⚠ **病**：`_needs_full_reader_reexec` 用 `os.execve` ⇒ **它替换整个进程映像**。
     ⇒ 有人在**进程内**调 `main()`（**合同测试就是**），
     而当前解释器又**没有 `tomllib`**（MBP 的系统 `python3` 是 **3.9**）
     ⇒ ⇒ **调用方的进程被直接换掉**
@@ -568,7 +568,7 @@ class TestReexecNeverReplacesTheCaller(unittest.TestCase):
         ⇒ ⇒ 那是一条**等价变异**（打不中不算数）。
         """
         spy = self._patched('/some/other/program.py', should_reexec=True)
-        self.assertFalse(PROBE._needs_tomllib_reexec([]))
+        self.assertFalse(PROBE._needs_full_reader_reexec([]))
         self.assertEqual(spy.call_count, 0,
                          '⚠⚠⚠ 进程内调用**不许**换掉调用方的进程'
                          '（`os.execve` 一旦发生 ⇒ 调用方后面的代码全不执行）')
@@ -581,7 +581,7 @@ class TestReexecNeverReplacesTheCaller(unittest.TestCase):
         probe = str(ROOT / 'scripts' / 'compute_capability_probe.py')
         spy = self._patched(probe, should_reexec=True)
         try:
-            PROBE._needs_tomllib_reexec([])
+            PROBE._needs_full_reader_reexec([])
         except OSError:
             pass                       # 探针的 execve 被我挡住 ⇒ 正常
         self.assertEqual(spy.call_count, 1,
@@ -647,11 +647,16 @@ class TestInterpreterSelection(unittest.TestCase):
         return path
 
     def test_picks_a_candidate_that_has_tomllib(self):
-        """候选里有一个带 tomllib ⇒ 就选它。"""
+        """候选里有一个带 tomllib ⇒ 就选它。
+
+        ⚠⚠⚥ **§5.100：现在要求【两个依赖都齐】** ⇒ ⇒ ⚠ **本测试必须同时注入
+        PyYAML 判定**（⚠ **§5.52 纪律：断言不许依赖「这台机器恰好装没装」））。
+        """
         with tempfile.TemporaryDirectory() as tmp:
             fake = self._fake_interp(tmp)
             chosen = PROBE.pick_local_python(
-                candidates=[fake], has_tomllib=lambda p: p == fake)
+                candidates=[fake], has_tomllib=lambda p: p == fake,
+                has_pyyaml=lambda p: p == fake)
             self.assertEqual(chosen, fake)
 
     def test_falls_back_to_sys_executable_when_none_has_tomllib(self):
@@ -662,20 +667,23 @@ class TestInterpreterSelection(unittest.TestCase):
         """
         chosen = PROBE.pick_local_python(
             candidates=['/nonexistent/a'],
-            has_tomllib=lambda p: False)
+            has_tomllib=lambda p: False,
+            has_pyyaml=lambda p: False)
         self.assertEqual(chosen, sys.executable)
 
     def test_current_interpreter_is_preferred_when_it_has_tomllib(self):
         """当前解释器自己有 ⇒ **不换**（不白白重启一次）。"""
         chosen = PROBE.pick_local_python(
-            candidates=[], has_tomllib=lambda p: True)
+            candidates=[], has_tomllib=lambda p: True,
+            has_pyyaml=lambda p: True)
         self.assertEqual(chosen, sys.executable)
 
     def test_candidate_must_exist_on_disk(self):
         """⚠ **列出来的候选还得真的在**（不许拿不存在的路径去跑）。"""
         ghost = '/nonexistent/bin/python3.12'
         chosen = PROBE.pick_local_python(
-            candidates=[ghost], has_tomllib=lambda p: p == ghost)
+            candidates=[ghost], has_tomllib=lambda p: p == ghost,
+            has_pyyaml=lambda p: p == ghost)
         self.assertEqual(chosen, sys.executable)
 
     def test_candidate_list_is_injectable_and_not_hardcoded_in_tests(self):
@@ -725,7 +733,7 @@ class TestInterpreterSelection(unittest.TestCase):
         """本解释器有 tomllib ⇒ **一次都不重启**（CI 上不该发生）。"""
         if not HAVE_TOMLLIB:
             self.skipTest('本解释器无 tomllib ⇒ 这条路径本机不可测')
-        self.assertFalse(PROBE._needs_tomllib_reexec([]))
+        self.assertFalse(PROBE._needs_full_reader_reexec([]))
 
     def test_reexec_sentinel_prevents_restart_loop(self):
         """⚠ **哨兵防环**：已经重启过一次 ⇒ 不再重启。
@@ -736,7 +744,7 @@ class TestInterpreterSelection(unittest.TestCase):
         os.environ[PROBE.REEXEC_SENTINEL] = '1'
         try:
             # 即使本机没有 tomllib，哨兵在 ⇒ 也**不得**再重启
-            self.assertFalse(PROBE._needs_tomllib_reexec([]))
+            self.assertFalse(PROBE._needs_full_reader_reexec([]))
         finally:
             if old is None:
                 os.environ.pop(PROBE.REEXEC_SENTINEL, None)
@@ -802,6 +810,7 @@ class TestInterpreterSelection(unittest.TestCase):
     def test_should_reexec_is_false_when_tomllib_is_available(self):
         """⚠ **有 tomllib ⇒ 一次都不重启**（CI 上不该发生）。"""
         self.assertFalse(PROBE._should_reexec(has_tomllib=True,
+                                                has_pyyaml=True,
                                                 sentinel_set=False,
                                                 interp='/opt/homebrew/bin/python3',
                                                 current='/usr/bin/python3'))
@@ -812,6 +821,7 @@ class TestInterpreterSelection(unittest.TestCase):
         ⚠ 变异 V84（哨兵失效）就是靠这条抓住的。
         """
         self.assertFalse(PROBE._should_reexec(has_tomllib=False,
+                                                has_pyyaml=False,
                                                 sentinel_set=True,
                                                 interp='/opt/homebrew/bin/python3',
                                                 current='/usr/bin/python3'))
@@ -819,6 +829,7 @@ class TestInterpreterSelection(unittest.TestCase):
     def test_should_reexec_is_true_without_tomllib_and_without_sentinel(self):
         """⚠ **缺 tomllib ＋ 没重启过 ⇒ 该重启**（这才是 MBP 的情况）。"""
         self.assertTrue(PROBE._should_reexec(has_tomllib=False,
+                                               has_pyyaml=False,
                                                sentinel_set=False,
                                                interp='/opt/homebrew/bin/python3',
                                                current='/usr/bin/python3'))
@@ -829,6 +840,7 @@ class TestInterpreterSelection(unittest.TestCase):
         ⇒ 宁可**明确不可判**，也不要**重启到同一个没 tomllib 的解释器**。
         """
         self.assertFalse(PROBE._should_reexec(has_tomllib=False,
+                                                has_pyyaml=False,
                                                 sentinel_set=False,
                                                 interp='/usr/bin/python3',
                                                 current='/usr/bin/python3'))
@@ -1152,6 +1164,120 @@ class TestDeclaredSection588(Fixture):
         self.assertEqual(assets.get('count'), 23)
         self.assertEqual(len(allowed), 12)
         self.assertEqual(len(denied), 11)
+
+
+# ── §5.100：读数降级必须显式（PyYAML 维度） ─────────────────────────────
+
+class TestFullReaderSelection(unittest.TestCase):
+    """⚠⚠⚥ **§5.100：尺子必须「读得全」** —— ⚠ **只齐一个依赖 ⇒ 读数必然降级**。
+
+    ⚠⚠⚥ **实测（mini · 2026-10-25）**：`/opt/homebrew/bin/python3.13`
+    **有 `tomllib`、没有 `PyYAML`** ⇒ ⇒ ⚠ **旧口径只看 tomllib ⇒ 不重启**
+    ⇒ ⇒ ⚠ **四张 YAML 注册表整层 `NO_PYYAML`** ⇒ ⇒ ⚠ **差集少报 2 台**
+    （`one_place_assets` **16→18** / `coverage_gap_total` **22→24**）
+    ⇒ ⇒ ⚠ **而 §0.1 的声明恰好等于那个【降级读数】⇒ 假绿**
+    ⇒ ⇒ ⚠ **MBP 三个解释器都有 PyYAML ⇒ 这条是 mini 专属**。
+    """
+
+    def _fake_interp(self, tmp, name):
+        path = os.path.join(tmp, name)
+        with open(path, 'w', encoding='utf-8') as fh:
+            fh.write('#!/bin/sh\n')
+        return path
+
+    def test_a_candidate_without_pyyaml_is_skipped(self):
+        """⚠⚠⚥ **只带 `tomllib` 的候选必须被跳过** —— ⚠ **这正是 mini 的 3.13**。
+
+        ⚠ **判据形状**：⚠ **两个候选都「有 tomllib」** ⇒ ⇒ ⚠ **只有靠 PyYAML
+        判定才能把它们区分开** ⇒ ⇒ ⚠ **若选择器只问 tomllib ⇒ 必选错**。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            a = self._fake_interp(tmp, 'python-a')
+            b = self._fake_interp(tmp, 'python-b')
+            chosen = PROBE.pick_local_python(
+                candidates=[a, b],
+                has_tomllib=lambda p: True,      # ⚠ 两个都有 tomllib
+                has_pyyaml=lambda p: p == b)     # ⚠ 只有 b 有 PyYAML
+            self.assertEqual(
+                chosen, b,
+                '⚠⚠⚥ **只带 tomllib 的候选被选中了 ⇒ 读数必然降级**'
+                '（⚠ **mini 的 3.13 正是这种解释器** ⇒ §5.100 的假绿就是这么来的**）')
+
+    def test_the_current_interpreter_is_kept_only_when_it_reads_everything(self):
+        """⚠ **当前解释器两个依赖都齐 ⇒ 不换**（不白白重启一次）。"""
+        chosen = PROBE.pick_local_python(
+            candidates=[], has_tomllib=lambda p: True,
+            has_pyyaml=lambda p: True)
+        self.assertEqual(chosen, sys.executable)
+
+    def test_reexec_triggers_when_only_pyyaml_is_missing(self):
+        """⚠⚠⚥ **缺 PyYAML 也必须换解释器** —— ⚠ **旧口径在这里放过 mini 的 3.13**。
+
+        ⚠ **这正是 §5.100 那条假绿的入口**：⚠ **不换 ⇒ 四张注册表读不到
+        ⇒ 差集少报 ⇒ 而声明恰好等于那个降级读数 ⇒ 绿**。
+        """
+        self.assertTrue(
+            PROBE._should_reexec(has_tomllib=True, has_pyyaml=False,
+                                 sentinel_set=False,
+                                 interp='/opt/homebrew/bin/python3',
+                                 current='/usr/bin/python3'),
+            '⚠⚠⚥ **缺 PyYAML 却不重启 ⇒ 读数降级 ⇒ 假绿**（⚠ **mini 的 3.13**）')
+
+    def test_reexec_does_not_trigger_when_both_dependencies_are_present(self):
+        """⚠ **两个依赖都齐 ⇒ 一次都不重启**（CI 上不该发生）。"""
+        self.assertFalse(
+            PROBE._should_reexec(has_tomllib=True, has_pyyaml=True,
+                                 sentinel_set=False,
+                                 interp='/opt/homebrew/bin/python3',
+                                 current='/usr/bin/python3'))
+
+    def test_the_probe_source_keeps_the_pyyaml_floor(self):
+        """⚠ **源码里必须留着这条纪律的说明** —— 否则后人会把它删掉。
+
+        ⚠⚠⚥ **§5.100 的教训**：`tomllib` 的那道地板写得很清楚 ⇒ ⇒ ⚠ **于是
+        「只差一个依赖」这件事看起来就【不着急】** ⇒ ⇒ ⚠ **而它正是假绿的入口**。
+        """
+        src = (ROOT / 'scripts' / 'compute_capability_probe.py').read_text(
+            encoding='utf-8')
+        self.assertIn('has_pyyaml', src)
+        self.assertIn('NO_PYYAML', src)
+
+
+class TestDegradedReaderIsVisible(Fixture):
+    """⚠⚠⚥ **§5.100：读不到不许静默** —— ⚠ **必须点名「哪几张没读全、因为什么」**。"""
+
+    def test_the_summary_is_not_degraded_when_every_registry_is_read(self):
+        """⚠ **全部读得到 ⇒ 不标降级**（不制造噪音）。
+
+        ⚠⚠⚥ **§5.52 纪律**：⚠ **本机有没有 `PyYAML` 会改变这条测试走哪条分支**
+        ⇒ ⇒ ⚠ **没有 PyYAML 时四张 YAML 注册表必然读不到 ⇒ 必然标降级**
+        ⇒ ⇒ ✅ **所以本机没有 PyYAML 时【跳过】**（⚠ **仓里既有的 `requires_yaml` 先例**）
+        ⇒ ⇒ ⚠ **另一条「读不到必须点名」的测试不依赖本机** ⇒ ⇒ **降级标记始终有人盯**。
+        """
+        if PROBE._yaml() is None:
+            self.skipTest('本机无 PyYAML ⇒ YAML 注册表必然读不到 ⇒ 这条本机不可测')
+        data = self.audit()
+        self.assertFalse(data['summary'].get('reader_degraded'),
+                         '⚠⚠⚥ **全部读得到却标了降级 ⇒ 判据自身坏了**')
+        self.assertEqual(data['summary'].get('reader_degraded_registries'), [])
+
+    def test_the_summary_names_the_degraded_registries(self):
+        """⚠⚠⚥ **读不到的那几张必须被点名**（含原因）。
+
+        ⚠ **夹具**：`omostation_dir` 指向**不存在的目录** ⇒ 那两张 YAML 注册表
+        读不到 ⇒ ⇒ ⚠ **不依赖本机装没装 PyYAML**（⚠ **§5.52 纪律**）。
+        """
+        data = self.audit(omostation_dir=str(self.missing))
+        degraded = data['summary'].get('reader_degraded_registries') or []
+        self.assertTrue(
+            degraded,
+            '⚠⚠⚥ **读不到却一个字都没报 ⇒ 静默降级 ⇒ 假绿的温床**')
+        self.assertTrue(
+            any('omostation_nodes' in d for d in degraded),
+            '⚠⚠⚥ **点名的必须是【那张真的读不到的表】**，实际 %r' % degraded)
+        self.assertTrue(
+            all(':' in d for d in degraded),
+            '⚠⚠⚥ **每一条都必须带原因**（`表:原因`），实际 %r' % degraded)
 
 
 if __name__ == '__main__':
