@@ -2390,16 +2390,20 @@ class SectionNumberUniquenessTests(Fixture):
         self.assertTrue(data['summary']['drifted'])
 
     def test_registered_historical_duplicate_is_reported_not_drift(self):
+        old_exemptions = PROBE.SECTION5_DUPLICATE_EXEMPTIONS
+        PROBE.SECTION5_DUPLICATE_EXEMPTIONS = frozenset({'5.900'})
+        self.addCleanup(
+            setattr, PROBE, 'SECTION5_DUPLICATE_EXEMPTIONS', old_exemptions)
         self.make_probe('x_probe')
         self.make_agents('- 条目：\n  - `python3 scripts/x_probe.py` —— 说明\n')
         self.make_plan()
         plan = self.repo / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md'
         plan.write_text(plan.read_text(encoding='utf-8') +
-                        '\n### 5.100 历史第一份\n\n正文\n\n'
-                        '### 5.100 历史第二份\n\n正文\n',
+                        '\n### 5.900 历史第一份\n\n正文\n\n'
+                        '### 5.900 历史第二份\n\n正文\n',
                         encoding='utf-8')
         data = self.audit()
-        self.assertEqual(data['section5_duplicates']['duplicates'], ['5.100'])
+        self.assertEqual(data['section5_duplicates']['duplicates'], ['5.900'])
         self.assertEqual(
             data['section5_duplicates']['unregistered_duplicates'], [])
         self.assertEqual(
@@ -2407,7 +2411,7 @@ class SectionNumberUniquenessTests(Fixture):
         self.assertFalse(data['summary']['drifted'])
         _rc, out, _e = self.run_cli(['--fail-on-plan-drift'])
         self.assertEqual(_rc, 0)
-        self.assertIn('历史重复 §5.100 已登记豁免', out)
+        self.assertIn('历史重复 §5.900 已登记豁免', out)
 
     def test_unique_sections_are_green(self):
         self.make_probe('x_probe')
