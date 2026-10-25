@@ -244,8 +244,8 @@ RETRACT_MUTS = {
         "'retractions_still_present': len(retr.get('still_present', [])),",
         "'retractions_still_present': 0,"),
     'R12_drifted_ignores_retr': (
-        'or conv_bad or retr_bad),',
-        'or conv_bad),'),
+        'or conv_bad or retr_bad\n',
+        'or conv_bad\n'),
     'R13_render_hides_line': (
         'lines.append(f"  撤回登记 vs 当前口径区: **{retr.get(\'verdict\')}** —— "',
         'lines.append(f"  撤回登记 vs 当前口径区: **OK** —— "'),
