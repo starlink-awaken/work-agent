@@ -1,5 +1,16 @@
 # 本轮状态
 
+## 2026-10-25（16:2x CST · §5.94 fresh all双manifest收口）
+
+- 复核 §5.93 消费链发现：`install-monitor.py --only all` 只接收一个 manifest 并同时交给
+  health/snapshot；两个精确集合互斥，实际 fresh 工作流必然缺键或多余键。
+- 新增 `--reviewed-snapshot-source-manifest`；`--only all` 携带 fresh manifest 时必须提供
+  snapshot 专用 manifest。非法组合、非对象 JSON 和 manifest 错配都在任何安装写入前拒绝。
+- 两个 plan 先全部预检，全部有效后才安装；错误组合零文件变化。同步更新
+  `docs/STUDIO_MAINTENANCE.md`，并把 §5.88–§5.94 演进链补进权威方案。
+- `tests.test_studio_maintenance` 53 → 57 项全绿；本波只改源码/文档/测试，
+  未构建 release、未部署、未重载、未触碰运行态。
+
 ## 2026-10-25（15:4x CST · §5.93 exact release 补写审阅 manifest）
 
 - 复核 §5.90 断点：同一 exact release 只在首次构建时生成 caller 审阅 manifest；若该 manifest
