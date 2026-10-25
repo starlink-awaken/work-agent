@@ -3203,6 +3203,82 @@ class TestStructureAudit(unittest.TestCase):
             report['out_of_order'], [],
             '⚠⚠⚥ **相邻章节号倒退了** ⇒ 读者按号找节会找错'
             '⇒ ⇒ **新节必须排在同号段的末尾**')
+        self.assertEqual(
+            report['duplicate_subsections'], [],
+            '⚠⚠⚥ **同一父级下的小节号重复** ⇒ 「详见 ⑤」这类指向会失效')
+
+
+class TestSubsectionNumberAudit(unittest.TestCase):
+    """⚠⚠⚥⚠▣ **§5.103 跟进：同父级小节号也必须唯一**。
+
+    ⚠ **树形作用域是判据核心** —— ⚠ **§5.62 的 ⑥.1 和 §5.63 的 ⑥.1 不是同一父级**。
+    """
+
+    def _report(self, *headings):
+        text = ''.join('%s\n正文。\n\n' % heading for heading in headings)
+        return PROBE.audit_structure('### 5.1 某节\n' + text)
+
+    def test_nested_numbers_in_different_parents_are_not_duplicates(self):
+        report = self._report(
+            '#### ⑥ 外层\n正文。\n',
+            '##### ⑥.1 甲\n正文。\n',
+            '#### ⑦ 外层第二节\n正文。\n',
+            '##### ⑥.1 乙\n正文。\n')
+        self.assertEqual(report['verdict'], 'UNIQUE')
+        self.assertEqual(report['duplicate_subsections'], [])
+
+    def test_circular_siblings_are_duplicates(self):
+        report = self._report('#### ⑤ 甲\n正文。\n', '#### ⑤ 乙\n正文。\n')
+        self.assertEqual(len(report['duplicate_subsections']), 1)
+        self.assertEqual(report['duplicate_subsections'][0]['label'], '⑤')
+        self.assertEqual(report['duplicate_subsections'][0]['count'], 2)
+
+    def test_duplicate_is_scoped_to_parent(self):
+        report = self._report(
+            '#### ③ 甲\n正文。\n',
+            '#### ④ 换层\n正文。\n',
+            '##### ④.1 嵌套甲\n正文。\n',
+            '##### ④.1 嵌套乙\n正文。\n')
+        self.assertEqual(len(report['duplicate_subsections']), 1)
+        self.assertEqual(report['duplicate_subsections'][0]['scope'], '④ 换层')
+
+    def test_explicit_next_ordinal_is_not_a_duplicate(self):
+        report = self._report(
+            '#### ③ 甲\n正文。\n',
+            '#### ③之二 乙\n正文。\n',
+            '#### ④ 换层\n正文。\n',
+            '##### ③之二 嵌套\n正文。\n')
+        self.assertEqual(report['verdict'], 'UNIQUE')
+        self.assertEqual(report['duplicate_subsections'], [])
+
+    def test_dot_suffix_is_distinct_kind(self):
+        report = self._report('#### ⑥ 甲\n正文。\n', '#### ⑥.1 乙\n正文。\n')
+        self.assertEqual(report['verdict'], 'UNIQUE')
+        self.assertEqual(report['duplicate_subsections'], [])
+
+    def test_dash_suffix_is_distinct_ordinal(self):
+        report = self._report('#### ⑤ 甲\n正文。\n', '#### ⑤-2 乙\n正文。\n')
+        self.assertEqual(report['verdict'], 'UNIQUE')
+        self.assertEqual(report['duplicate_subsections'], [])
+
+    def test_prime_suffix_is_distinct_kind(self):
+        report = self._report('#### ⑥ 甲\n正文。\n', '#### ⑥′ 乙\n正文。\n')
+        self.assertEqual(report['verdict'], 'UNIQUE')
+        self.assertEqual(report['duplicate_subsections'], [])
+
+    def test_double_circular_nested_labels_are_not_subsection_numbers(self):
+        report = self._report(
+            '#### ⑦ 外层\n正文。\n',
+            '##### ⑦① 甲\n正文。\n',
+            '##### ⑦② 乙\n正文。\n',
+            '##### ⑦③ 丙\n正文。\n')
+        self.assertEqual(report['verdict'], 'UNIQUE')
+        self.assertEqual(report['duplicate_subsections'], [])
+
+    def test_word_suffix_is_distinct_ordinal(self):
+        report = self._report('#### ③ 甲\n正文。\n', '#### ③之二 乙\n正文。\n')
+        self.assertEqual(report['verdict'], 'UNIQUE')
+        self.assertEqual(report['duplicate_subsections'], [])
 
 if __name__ == '__main__':
     unittest.main()
