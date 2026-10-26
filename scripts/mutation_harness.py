@@ -122,7 +122,61 @@ GUARDS = {
     's5109': ['tests.test_declared_vs_measured',
               'tests.test_declaration_drift_sweep',
               'tests.test_plan_coverage_probe'],
+    # ⚠⚠⚥⚠▣ **§5.111 的层**：「生产侧还活着吗」那条判据
+    #   ⚠ **它住在 `planning_probe` 里** ⇒ ⇒ **判据集合是那一个测试模块**
+    #   ⇒ ⇒ ⚠ **§5.85：被提到 ≠ 会被执行** ⇒ ⇒ ✅ **必须真的登记进 GUARDS**
+    's5110': ['tests.test_planning_probe'],
 }
+
+
+# ⚠⚠⚥⚠▣ **§5.111 的层**：「生产侧还活着吗」那条判据
+S5110_MUTS = {
+    # ⚠⚠⚥⚠⚣ **最贵的一条** —— ⚠ **拿「搬运时刻」当「数据时刻」**
+    #   ⇒ ⇒ ⚠ **这正是那 2.8 天的假绿形状**：⚠ **搬运侧每 5 分钟重新包一层**
+    #   ⇒ ⇒ ⚠ **目录 mtime 一直在走 ⇒ ⇒ 「数据冻结」会被看成「一切正常」**
+    #   ⇒ ⇒ ⚠ **判据必须是【内容里的数据时间】**
+    'S5110_01_carrier_timestamp_used_as_the_criterion': (
+        "        stamp = revision_data_time(path)",
+        "        stamp = _mtime",
+        'scripts/planning_probe.py'),
+    # ⚠ **冻结了却报「在产」** ⇒ ⇒ ⚠ **假绿**
+    'S5110_02_frozen_reported_as_alive': (
+        "        out['verdict'] = 'PRODUCER_FROZEN'\n        out['frozen'] = 1",
+        "        out['verdict'] = 'PRODUCER_FROZEN'\n        out['frozen'] = 0",
+        'scripts/planning_probe.py'),
+    # ⚠ **「不可判」被当成「在产」** ⇒ ⇒ ⚠ **§5.109 的「不可判不许变 MATCH」同族**
+    'S5110_03_unknown_counts_as_alive': (
+        "        'frozen': None,            # ⚠ 1 = 没在产 · 0 = 在产 · None = 不可判",
+        "        'frozen': 0,                # ⚠ 1 = 没在产 · 0 = 在产 · None = 不可判",
+        'scripts/planning_probe.py'),
+    # ⚠ **判据没接进 `audit_entry`** ⇒ ⇒ ⚠ **探针照旧报「有调度」⇒ ⇒ 假绿还在**
+    'S5110_04_producer_not_wired_into_entry': (
+        "    out['producer'] = audit_producer(agent_brief, revisions_dir=revisions_dir, now=now)",
+        "    out['producer'] = None",
+        'scripts/planning_probe.py'),
+    # ⚠ **白名单里没有它** ⇒ ⇒ ⚠ **声明面取不到它 ⇒ ⇒ 这条判据接不进「声明 vs 读数」**
+    'S5110_05_metric_missing_from_the_whitelist': (
+        "    'planning.producer_frozen': ('entry', 'producer_frozen'),\n",
+        "",
+        'scripts/planning_probe.py'),
+    # ⚠⚠⚥ **白名单里有它，但 `declared_section` 没把 `entry` 段挂进去** ——
+    #   ⇒ ⇒ ⚠ **声明面照样取不到它** ⇒ ⇒ ⚠ **同一条洞的第二个入口**
+    #   ⇒ ⇒ ⚠ **不是等价变异**：挂上 `entry` 段时该测试绿 · 挂不上时红
+    'S5110_06_entry_section_not_wired_into_declared_section': (
+        "         'readings': report.get('readings') or {},\n"
+        "         'entry': report.get('entry') or {}},",
+        "         'readings': report.get('readings') or {}},",
+        'scripts/planning_probe.py'),
+    # ⚠⚠⚥⚠§ **机器身份没往下传** ⇒ ⇒ ⚠ **声明面退回「只认本机 hostname」**
+    #   ⇒ ⇒ ⚠⚠⚥ **CI runner 的 hostname 不是 `Mac-mini` ⇒ 声明被过滤 ⇒ 声明面空**
+    #   ⇒ ⇒ ⚠ **本地绿（因为本机刚好叫 `Mac-mini`）· CI 红** ⇒ ⇒ ⚠ **假绿**
+    #   ⇒ ⇒ ⚠ **不是等价变异**：传了 ⇒ 哨兵机器名能取到 · 不传 ⇒ 取不到
+    'S5110_07_machine_identity_not_injected_into_the_declared_section': (
+        "        plan_path=plan_path, whitelist=DECLARED_METRICS, node=node)",
+        "        plan_path=plan_path, whitelist=DECLARED_METRICS)",
+        'scripts/planning_probe.py'),
+}
+
 
 PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              'retract': 'scripts/plan_coverage_probe.py',
@@ -142,7 +196,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5103': 'scripts/plan_coverage_probe.py',
              's5104': 'scripts/planning_probe.py',
              's5108': 'scripts/declaration_drift_sweep.py',
-             's5109': 'scripts/_declared_vs_measured.py'}
+             's5109': 'scripts/_declared_vs_measured.py',
+             's5110': 'scripts/planning_probe.py'}
 
 DEPLOY_MUTS = {
     # ── 汇总层（宿主侧纯函数）────────────────────────────────────────
@@ -619,12 +674,20 @@ WIRING_MUTS = {
         "        {'summary': data.get('summary') or {}},",
         '        {},',
         'scripts/plan_coverage_probe.py'),
+    # ⚠⚠⚥⚠§ **锚点随源码演进同步更新**（§5.111：`declared_section` 加了 `node=node`
+    #   ⇒ ⇒ ⚠ **旧锚点命中 0 处 ⇒ 该层会报 POINT_COUNT ⇒ 变异根本没生效**
+    #   ⇒ ⇒ ⚠ **「点失效」不是「变异被抓住」** ⇒ ⇒ ⚠ **假绿**）
     'W08_planning_whitelist_not_passed': (
-        'plan_path=plan_path, whitelist=DECLARED_METRICS)',
-        'plan_path=plan_path, whitelist={})',
+        'plan_path=plan_path, whitelist=DECLARED_METRICS, node=node)',
+        'plan_path=plan_path, whitelist={}, node=node)',
         'scripts/planning_probe.py'),
+    # ⚠⚠⚥⚠▣ **锚点随源码演进同步更新**（§5.111：`declared_section` 多了一个 `entry` 段
+    #   ⇒ ⇒ ⚠ **旧锚点命中 0 处 ⇒ 该层会报 POINT_COUNT ⇒ 变异根本没生效**
+    #   ⇒ ⇒ ⚠ **而 POINT_COUNT 是「点失效」，不是「变异被抓住」** ⇒ ⇒ ⚠ **假绿**）
     'W08_planning_readings_dropped': (
-        "        {'calendar': report.get('calendar') or {},\n         'readings': report.get('readings') or {}},",
+        "        {'calendar': report.get('calendar') or {},\n"
+        "         'readings': report.get('readings') or {},\n"
+        "         'entry': report.get('entry') or {}},",
         '        {},',
         'scripts/planning_probe.py'),
 }
@@ -1182,7 +1245,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5103': S5103_MUTS,
             's5104': S5104_MUTS,
             's5108': S5108_MUTS,
-            's5109': S5109_MUTS}
+            's5109': S5109_MUTS,
+            's5110': S5110_MUTS}
 
 
 def run_guards(root, modules):
