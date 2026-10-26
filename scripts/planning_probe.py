@@ -48,6 +48,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import plistlib
 import re
 import subprocess
 import sys
@@ -813,8 +814,43 @@ def parse_crontab_entries(text):
     return entries
 
 
+def parse_launchd_command(plist_path):
+    """launchd plist 的 `Label` 与 `ProgramArguments` ⇒ (label, command)。
+
+    解析不出来（plist 坏了 / 不是 plist / 没有 ProgramArguments）⇒ (None, None) ——
+    调用方据此判「这条 launchd 不可判」，而不是假装它写了什么。
+    """
+    try:
+        with open(plist_path, 'rb') as handle:
+            plist = plistlib.load(handle)
+    except (OSError, ValueError):
+        return None, None
+    if not isinstance(plist, dict):
+        return None, None
+    label = plist.get('Label')
+    label = label if isinstance(label, str) else None
+    args = plist.get('ProgramArguments')
+    if not isinstance(args, list) or not args:
+        return label, None
+    return label, ' '.join(str(arg) for arg in args)
+
+
 def scan_launchd_plists(launchd_dir, needles):
-    """扫 `~/Library/LaunchAgents/*.plist`，找提到这些 needle 的条目。"""
+    """扫 `~/Library/LaunchAgents/*.plist`，找提到这些 needle 的条目。
+
+    ⚠ 2026-10-26 补：以前只做**文本**匹配并返回 `{source, needle}` ——
+    `ProgramArguments` 根本没被解析 ⇒ 调用方拿不到 command ⇒ chain 恒为空 ⇒
+    `writes_target` 恒 False（→ `SCHEDULED_BUT_WRONG_ARTIFACT`）、
+    解释器恒 UNKNOWN（→ `SCHEDULED_BUT_INTERPRETER_UNKNOWN`）。
+    ⇒ **任何 launchd 方案今天都读不出绿，绿是假的。**
+    现在把 `Label` 与 `ProgramArguments` 一起带出来，调用方能像 cron 条目一样追链。
+
+    ⚠ 2026-10-26 再补：以前还**按文本命中过滤**（只返回提到 needle 的 plist）——
+    真实例子 `materialize-agent-brief.py` 的文件名**不含** `agent-brief.json`
+    ⇒ 那个作业**根本不会被看见** ⇒ 探针报 NO_SCHEDULER，而作业明明在跑。
+    ⇒ 现在返回**全部** plist（`needle` 记文本命中，命中不到就是 None），
+    「算不算调度」由调用方按**链**判定 —— 语义判定，不是文本判定。
+    """
     hits = []
     if not launchd_dir or not os.path.isdir(launchd_dir):
         return hits
@@ -825,14 +861,20 @@ def scan_launchd_plists(launchd_dir, needles):
     for name in names:
         if not name.endswith('.plist'):
             continue
-        body = read_text(os.path.join(launchd_dir, name))
+        path = os.path.join(launchd_dir, name)
+        body = read_text(path)
         if not body:
             continue
+        matched = None
         for needle in needles:
             if needle in body:
-                hits.append({'source': os.path.join(launchd_dir, name),
-                             'needle': needle})
+                matched = needle
                 break
+        label, command = parse_launchd_command(path)
+        hits.append({'source': path,
+                     'needle': matched,
+                     'label': label,
+                     'command': command})
     return hits
 
 
@@ -963,6 +1005,106 @@ def resolve_producer_chain(command, producer_name, max_depth=2):
     return chain
 
 
+_VERDICT_RANK = {
+    'SCHEDULED_OK': 0,
+    'SCHEDULED_BUT_INTERPRETER_TOO_OLD': 1,
+    'SCHEDULED_BUT_INTERPRETER_UNKNOWN': 2,
+    'SCHEDULED_BUT_WRONG_ARTIFACT': 3,
+}
+
+
+def _judge_entry(entry, needle, producer_stem, cron_path):
+    """判定**单条**调度条目 ⇒ 该条目自己的结论。
+
+    拆出来是为了能「逐条判定、取最好的一条」：以前只看 `scheduled[0]`，
+    一条坏 crontab 能遮住一条好 launchd（顺序即真相）。
+    """
+    command = entry.get('command') or ''
+    chain = entry.get('chain') or []
+    # ⚠ **实际写出的产物 = 第一跳（真正被执行的那个脚本）声明的产物** ——
+    #    后面几跳只是被 import 的模块，它们「能写」不等于这条调度「写了」。
+    first_hop = chain[0] if chain else {}
+    written = list(first_hop.get('writes') or [])
+    writes_target = needle in written
+    producer_reached = any(item.get('references_producer') for item in chain)
+    scheduler_verdict = ('SCHEDULED' if writes_target
+                          else 'SCHEDULED_BUT_WRONG_ARTIFACT')
+
+    interpreter = resolve_cron_interpreter(command, cron_path)
+    # ⚠ 版本要求取自「**真正写这个产物**的那一跳」（chain 里 writes 含 needle 的）——
+    #    只认文件名匹配会在「调度的脚本不叫 producer 那个名字」的场景下取不到
+    #    （required 恒 None ⇒ 解释器恒 UNKNOWN）。
+    #    候选按优先级排，取**第一个能测出版本要求**的：既拿到真要求，
+    #    也不因某一跳没写版本标记就把结论退化成「不可判」。
+    candidates = []
+    candidates.extend(item for item in chain
+                      if needle in (item.get('writes') or []))
+    candidates.extend(item for item in chain
+                      if producer_stem
+                      and os.path.splitext(os.path.basename(item['path']))[0] == producer_stem)
+    candidates.extend(item for item in chain if item.get('references_producer'))
+    target = None
+    required = None
+    for item in candidates:
+        detected = detect_min_python(read_text(item['path']))
+        if detected:
+            required = detected
+            target = item
+            break
+    if target is None and candidates:
+        target = candidates[0]
+    required_python = (
+        {'major': required[0], 'minor': required[1], 'because': required[2]}
+        if required else None)
+    version = python_version(interpreter.get('resolved')) if interpreter else None
+    if interpreter and required and version:
+        interpreter_verdict = (
+            'TOO_OLD' if (version[0], version[1]) < (required[0], required[1])
+            else 'OK')
+    else:
+        interpreter_verdict = 'UNKNOWN'
+
+    parts = []
+    if not writes_target:
+        parts.append('唯一在跑的链 import 了产出方，但**写的是别的文件**（%s）'
+                     % (' · '.join(os.path.basename(p) for p in written) or '未知'))
+    if interpreter_verdict == 'TOO_OLD':
+        parts.append('`%s` 解析到 `%s`（Python %d.%d），而目标脚本需要 '
+                     'Python %d.%d（%s）'
+                     % (interpreter.get('token'), interpreter.get('resolved'),
+                        version[0], version[1],
+                        required[0], required[1], required[2]))
+    elif interpreter_verdict == 'UNKNOWN' and interpreter:
+        parts.append('解释器版本测不出来 ⇒ 不可判')
+    elif interpreter_verdict == 'UNKNOWN' and not interpreter:
+        parts.append('调度命令里没有可解析的解释器 ⇒ 不可判')
+
+    if scheduler_verdict == 'SCHEDULED_BUT_WRONG_ARTIFACT':
+        verdict = 'SCHEDULED_BUT_WRONG_ARTIFACT'
+    elif interpreter_verdict == 'TOO_OLD':
+        verdict = 'SCHEDULED_BUT_INTERPRETER_TOO_OLD'
+    elif interpreter_verdict == 'UNKNOWN':
+        verdict = 'SCHEDULED_BUT_INTERPRETER_UNKNOWN'
+    else:
+        verdict = 'SCHEDULED_OK'
+
+    return {
+        'source': entry.get('source'),
+        'schedule': entry.get('schedule'),
+        'command': command,
+        'chain': chain,
+        'scheduler_verdict': scheduler_verdict,
+        'interpreter': interpreter,
+        'required_python': required_python,
+        'interpreter_verdict': interpreter_verdict,
+        'artifacts_written': written,
+        'writes_target_artifact': writes_target,
+        'producer_reached': producer_reached,
+        'verdict': verdict,
+        'detail': '；'.join(parts) if parts else '调度链与解释器都正常',
+    }
+
+
 def audit_entry(agent_brief, agent_brief_path, producer_source, producer_path,
                 crontab_text, launchd_dir, cron_path, now):
     """入口层对账：产物新鲜度 ＋ 到底有没有调度 ＋ 解释器版本够不够。"""
@@ -1003,8 +1145,33 @@ def audit_entry(agent_brief, agent_brief_path, producer_source, producer_path,
             scheduled.append({'source': 'crontab', 'schedule': entry['schedule'],
                               'command': entry['command'], 'chain': chain})
     for hit in scan_launchd_plists(launchd_dir, [producer_stem, needle]):
-        scheduled.append({'source': 'launchd', 'schedule': hit['source'],
-                          'command': None, 'chain': []})
+        launchd_command = hit.get('command')
+        launchd_chain = (
+            resolve_producer_chain(launchd_command, producer_stem)
+            if launchd_command else [])
+        if not launchd_chain:
+            # 命令读不出来（plist 坏了 / 没有 ProgramArguments）⇒ **不可判**。
+            # 但文本命中 needle 的仍要留证据 —— 丢证据比判红更糟。
+            if not hit.get('needle'):
+                continue
+            scheduled.append({'source': 'launchd',
+                              'schedule': hit.get('label') or hit['source'],
+                              'command': None,
+                              'chain': [],
+                              'plist': hit['source']})
+            continue
+        launchd_writes = any(needle in (item.get('writes') or [])
+                              for item in launchd_chain)
+        launchd_refs = any(item.get('references_producer')
+                           for item in launchd_chain)
+        if not (launchd_writes or launchd_refs):
+            # 与目标产物无关的 launchd 作业 ⇒ 不算调度（同 cron 的口径）。
+            continue
+        scheduled.append({'source': 'launchd',
+                          'schedule': hit.get('label') or hit['source'],
+                          'command': launchd_command,
+                          'chain': launchd_chain,
+                          'plist': hit['source']})
     out['scheduled_entries'] = scheduled
 
     if not scheduled:
@@ -1014,75 +1181,26 @@ def audit_entry(agent_brief, agent_brief_path, producer_source, producer_path,
                          % (out['artifact_name'] or 'agent-brief.json'))
         return out
 
-    entry = scheduled[0]
-    command = entry.get('command') or ''
-    chain = entry.get('chain') or []
-    # ⚠ **实际写出的产物 = 第一跳（真正被执行的那个脚本）声明的产物** ——
-    #    后面几跳只是被 import 的模块，它们「能写」不等于这条调度「写了」。
-    first_hop = chain[0] if chain else {}
-    written = list(first_hop.get('writes') or [])
-    writes_target = needle in written
-    out['artifacts_written'] = written
-    out['writes_target_artifact'] = writes_target
-    out['producer_reached'] = any(item.get('references_producer') for item in chain)
-    if writes_target:
-        out['scheduler_verdict'] = 'SCHEDULED'
-    else:
-        out['scheduler_verdict'] = 'SCHEDULED_BUT_WRONG_ARTIFACT'
-
-    interpreter = resolve_cron_interpreter(command, cron_path)
-    out['interpreter'] = interpreter
-    # ⚠ 目标脚本 = **producer 自己**（文件名匹配），不是「提到它」的包装脚本 ——
-    #    包装脚本（`panorama_cache.py`）只是字符串里引用了 producer，
-    #    版本要求得看 producer 本体。
-    target = None
-    for item in entry.get('chain') or []:
-        stem = os.path.splitext(os.path.basename(item['path']))[0]
-        if producer_stem and stem == producer_stem:
-            target = item
-            break
-    if target is None:
-        for item in entry.get('chain') or []:
-            if item.get('references_producer'):
-                target = item
-                break
-    out['producer_chain'] = entry.get('chain') or []
-    required = detect_min_python(read_text(target['path'])) if target else None
-    out['required_python'] = (
-        {'major': required[0], 'minor': required[1], 'because': required[2]}
-        if required else None)
-    version = python_version(interpreter.get('resolved')) if interpreter else None
-    if interpreter and required and version:
-        if (version[0], version[1]) < (required[0], required[1]):
-            out['interpreter_verdict'] = 'TOO_OLD'
-        else:
-            out['interpreter_verdict'] = 'OK'
-    elif interpreter and not version:
-        out['interpreter_verdict'] = 'UNKNOWN'
-    else:
-        out['interpreter_verdict'] = 'UNKNOWN'
-
-    parts = []
-    if not writes_target:
-        parts.append('唯一在跑的链 import 了产出方，但**写的是别的文件**（%s）'
-                     % (' · '.join(os.path.basename(p) for p in written) or '未知'))
-    if out['interpreter_verdict'] == 'TOO_OLD':
-        parts.append('cron 的 `%s` 解析到 `%s`（Python %d.%d），而目标脚本需要 '
-                     'Python %d.%d（%s）'
-                     % (interpreter.get('token'), interpreter.get('resolved'),
-                        version[0], version[1],
-                        required[0], required[1], required[2]))
-    elif out['interpreter_verdict'] == 'UNKNOWN' and interpreter:
-        parts.append('解释器版本测不出来 ⇒ 不可判')
-    out['detail'] = '；'.join(parts) if parts else '调度链与解释器都正常'
-    if out['scheduler_verdict'] == 'SCHEDULED_BUT_WRONG_ARTIFACT':
-        out['verdict'] = 'SCHEDULED_BUT_WRONG_ARTIFACT'
-    elif out['interpreter_verdict'] == 'TOO_OLD':
-        out['verdict'] = 'SCHEDULED_BUT_INTERPRETER_TOO_OLD'
-    elif out['interpreter_verdict'] == 'UNKNOWN':
-        out['verdict'] = 'SCHEDULED_BUT_INTERPRETER_UNKNOWN'
-    else:
-        out['verdict'] = 'SCHEDULED_OK'
+    # ⚠ **逐条判定、取最好的一条** —— 以前只看 `scheduled[0]` ⇒
+    #    一条坏 crontab 能遮住一条好 launchd（顺序即真相）。
+    judged = [_judge_entry(entry, needle, producer_stem, cron_path)
+              for entry in scheduled]
+    judged.sort(key=lambda item: _VERDICT_RANK.get(item['verdict'], 99))
+    best = judged[0]
+    out['scheduler_verdict'] = best['scheduler_verdict']
+    out['interpreter'] = best['interpreter']
+    out['required_python'] = best['required_python']
+    out['interpreter_verdict'] = best['interpreter_verdict']
+    out['artifacts_written'] = best['artifacts_written']
+    out['writes_target_artifact'] = best['writes_target_artifact']
+    out['producer_reached'] = best['producer_reached']
+    out['producer_chain'] = best['chain']
+    out['verdict'] = best['verdict']
+    out['detail'] = best['detail']
+    out['entry_verdicts'] = [
+        {'source': item['source'], 'schedule': item['schedule'],
+         'verdict': item['verdict']} for item in judged]
+    command = best['command']
 
     # 日志旁证：cron 条目自己写的日志路径
     log_match = RE_LOG_REDIRECT.search(command)

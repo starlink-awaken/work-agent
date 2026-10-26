@@ -2347,6 +2347,29 @@
   > 每 300s 正常运行（runs=2281, exit 0）。
   > **遗留边界：** fullrefresh 因 `projects/omlxc` dirty 以 `checkout_or_child_dirty` 拒绝（exit 1），
   > 以及 publisher 检出推进到含 readings 合同的版本，均属机器级部署面，不在本轮授权内。
+  >
+  > **✅ 2026-10-26 补充回执（本波 · 第二次迭代 `BET-Y2Q4-T1-05` · §5.104）：**
+  > 上面那段完成记录里的**第 ③ 条不成立** —— ⚠ **`zhixing-projection-republisher` 不写 flat brief**
+  > （它写的是投影载荷）⇒ ⇒ **「入口层 `agent-brief.json` 无调度」当时仍然是真的** ⇒ ⇒ **本波补的就是这一条**：
+  > - **① bet 已开**：omostation PR #4904 ⇒ 台账新增 **`BET-Y2Q4-T1-05`**（Y2Q4 / T1-TRUTH / pending / P0 / L1）
+  >   ＋ canonical Spec（omostation `docs/superpowers/specs/2026-10-26-t1-metric-truth-unification.md`，
+  >   sha256 `054116c1…`）⇒ squash 合入 `main`（`1f635ac64`）⇒ `bet-ledger.py lint` ⇒ **OK -- 568 bets, 16 tracks, no errors**。
+  > - **② 台账机读出口已修**：omostation PR #4905 ＋ #4907 ⇒ `_json_default()` ⇒ `isoformat()`
+  >   ⇒ squash 合入 `main`（`8e058a808`）⇒ 实测 568 条：**空格分隔 0 / ISO-T 43 / 纯日期 490 / None 35**
+  >   （⚠ **上游的裸 `default=str` 只做到不崩，datetime 仍是非 ISO 的空格分隔串**）。
+  > - **③ 入口层真调度已装**：新脚本 `bin/panorama/materialize-agent-brief.py`
+  >   （**pointer → manifest → artifact 逐层 sha256 交叉校验 · 原样复制 · 附 provenance · 源缺失/哈希不符 ⇒ 不写 + 非 0 退出**）
+  >   ＋ launchd 作业 `com.omostation.agent-brief-materialize`（**1800 s**）⇒ mini 机器级 `launchctl bootstrap` 成功
+  >   ⇒ `gen-service-configs.py --check` ⇒ **✅ 0 drift (74 launchd services)**
+  >   ⇒ 探针实测入口层 **`SCHEDULED_OK`**、`writes_target_artifact=true`、`required_python=3.11`、**`age_days=2.52`（= 数据真实年龄，不是 0）**。
+  > - **④ 顺带修好探针自己**：⚠ **launchd 分支从来没解析过 `ProgramArguments`** ⇒ **今天任何 launchd 方案的「绿」都是假的**
+  >   ⇒ 修法四处（`parse_launchd_command` / 语义扫描 / 版本要求取自真正写产物的那一跳 / 逐条判定取最好的一条）
+  >   ⇒ 合同测试 **78 → 84** · 新增变异层 `s5104` **5/5 全被抓住**（§5.104）。
+  > - **⑤ 连带解开的**：⚠ **§9 声明行仍列着已完成的 #56** ⇒ `drifted=true` ⇒ **12 个变异层直接报 `BASELINE_NOT_GREEN`**
+  >   ⇒ ⇒ **移除 #56** ⇒ `drifted=false` ⇒ 上游那条红测试（`test_summary_flags_convergence_drift`）随之转绿。
+  > **遗留边界（本波未代改）：** ⚠ **日历层 6 个季度错位**（Spec 明写「日历层被修 ⇒ 本单需要第二次迭代」）
+  > · ⚠ **5 节残留的小节序号重复**（§5.39/43/44/60/80）· ⚠ **MBP 侧没有 zhixing-dashboard state root
+  > ⇒ 物化作业只在 mini 装 ⇒ 两机入口层判定必然不同**（一致的是**判定逻辑**，不是**读数**）。
 - [ ] **47. 内存守卫读的是声明值 ⇒ 24 GB 的机器用了 128 GB 的预算**（2026-10-24，**§5.71 ⑧**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.71 ⑧)
   > **实测结论 `[已验证]`**（mini，measured_from 2026-10-24 10:07）：
   > - mini 节点声明：`mbp-m5-max-128g` → **128 GB** · `macmini-m4pro-24g` → **24 GB**。
