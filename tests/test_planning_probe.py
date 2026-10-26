@@ -17,7 +17,7 @@ import os
 import stat
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import datetime, timezone
 
 from scripts import planning_probe as PROBE
 
@@ -1037,6 +1037,158 @@ class TestLaunchdVerdict(unittest.TestCase):
             self.assertEqual(report['required_python']['because'],
                              'from datetime import UTC')
             self.assertEqual(report['verdict'], 'SCHEDULED_OK')
+
+
+
+class TestProducerJudgment(unittest.TestCase):
+    """⚠⚠⚥⚠⚣ **§5.110：生产侧判据** —— 「产它的那一环还活着吗」。
+
+    ⚠⚠⚥ **为什么必须有这一组**：⚠ **那 2.8 天里 `entry.verdict` 一直是 `SCHEDULED_OK`**
+    ⇒ ⇒ ⚠ **「有调度」与「生产方活着」是两件事**
+    ⇒ ⇒ ⚠ **搬运侧（republisher）一直是绿的，却搬着一份冻住的数据**
+    ⇒ ⇒ ⚠⚠⚥ **⇒ 假绿** ⇒ ⇒ **⇒ 这一组就是把它变成机器判据**。
+    """
+
+    NOW = datetime(2026, 10, 26, 19, 0, 0, tzinfo=timezone.utc)
+
+    def _revision(self, root, rev_id, data_time, minutes_ago=10):
+        d = os.path.join(root, rev_id)
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, 'agent-brief.json'), 'w') as fh:
+            json.dump({'generated_at': data_time,
+                       'provenance': {'data_generated_at': data_time}}, fh)
+        stamp = (self.NOW.timestamp() - minutes_ago * 60)
+        os.utime(d, (stamp, stamp))
+        return d
+
+    def _brief(self, revisions_dir):
+        return {'provenance': {'source_path': os.path.join(
+            revisions_dir, 'rev1', 'agent-brief.json')}}
+
+    # ── ① 冻结：revision 在走、内容没走 ──
+    def test_frozen_when_every_revision_carries_the_same_data_time(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = os.path.join(tmp, 'revisions')
+            os.makedirs(root)
+            for i in range(6):
+                self._revision(root, 'rev%d' % i, '2026-10-23T22:44:45Z',
+                               minutes_ago=5 * i)
+            out = PROBE.audit_producer(self._brief(root), now=self.NOW)
+            self.assertEqual(out['verdict'], 'PRODUCER_FROZEN')
+            self.assertEqual(out['frozen'], 1)
+            self.assertEqual(out['distinct_data_times'], 1)
+            self.assertEqual(out['revisions_in_window'], 6)
+
+    # ── ② 活着：数据时间在前进 ──
+    def test_alive_when_the_data_time_advances(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = os.path.join(tmp, 'revisions')
+            os.makedirs(root)
+            for i in range(6):
+                self._revision(root, 'rev%d' % i,
+                               '2026-10-26T18:%02d:00Z' % (10 + i * 5),
+                               minutes_ago=5 * i)
+            out = PROBE.audit_producer(self._brief(root), now=self.NOW)
+            self.assertEqual(out['verdict'], 'PRODUCER_ALIVE')
+            self.assertEqual(out['frozen'], 0)
+            self.assertGreaterEqual(out['distinct_data_times'], 2)
+
+    # ── ③ ⚠⚠⚥ **不许拿「续期时刻」当判据** ──
+    def test_the_carrier_mtime_must_not_be_used_as_the_criterion(self):
+        """⚠⚠⚥ **搬运侧每 5 分钟重新包一层 ⇒ 目录 mtime 一直在走**。
+
+        ⇒ ⇒ ⚠ **若拿 mtime 当「数据在前进」的证据 ⇒ 「数据冻结」会被看成「一切正常」**
+        ⇒ ⇒ ⚠ **这正是那 2.8 天的假绿形状** ⇒ ⇒ ⚠ **判据必须是【内容里的数据时间】**。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            root = os.path.join(tmp, 'revisions')
+            os.makedirs(root)
+            for i in range(8):
+                self._revision(root, 'rev%d' % i, '2026-10-23T22:44:45Z',
+                               minutes_ago=5 * i)
+            out = PROBE.audit_producer(self._brief(root), now=self.NOW)
+            self.assertEqual(out['verdict'], 'PRODUCER_FROZEN')
+            self.assertEqual(out['frozen'], 1)
+            # ⇒ ⇒ ⚠ **目录 mtime 明明是新的（8 个都在窗口里）⇒ 仍判冻结**
+            self.assertEqual(out['revisions_in_window'], 8)
+
+    # ── ④ 整条链在窗口内一声不吭 ──
+    def test_stalled_when_no_revision_was_published_in_the_window(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = os.path.join(tmp, 'revisions')
+            os.makedirs(root)
+            for i in range(3):
+                self._revision(root, 'rev%d' % i, '2026-10-26T10:00:00Z',
+                               minutes_ago=600 + i)
+            out = PROBE.audit_producer(self._brief(root), now=self.NOW)
+            self.assertEqual(out['verdict'], 'PRODUCER_STALLED')
+            self.assertEqual(out['frozen'], 1)
+            self.assertEqual(out['revisions_in_window'], 0)
+
+    # ── ⑤ 没有 provenance ⇒ 不可判（不是「活着」，也不是「冻结」）──
+    def test_unknown_when_the_brief_carries_no_provenance(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = PROBE.audit_producer({'generated_at': '2026-10-26T18:00:00Z'},
+                                       now=self.NOW)
+            self.assertEqual(out['verdict'], 'UNKNOWN')
+            self.assertIsNone(out['frozen'])
+            self.assertIn('不可判', out['reason'])
+
+    # ── ⑥ revision 目录从产物自己定位（不写死路径）──
+    def test_revisions_dir_is_located_from_the_brief_itself(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = os.path.join(tmp, 'revisions')
+            os.makedirs(root)
+            for i in range(4):
+                self._revision(root, 'rev%d' % i,
+                               '2026-10-26T18:%02d:00Z' % (10 + i * 5),
+                               minutes_ago=5 * i)
+            out = PROBE.audit_producer(self._brief(root), now=self.NOW)
+            self.assertEqual(out['revisions_dir'], root)
+            self.assertEqual(out['verdict'], 'PRODUCER_ALIVE')
+
+    # ── ⑦ 接线层：即使一条调度都没有，生产侧判据也必须在 ──
+    def test_entry_keeps_the_producer_judgment_without_any_scheduler(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = os.path.join(tmp, 'revisions')
+            os.makedirs(root)
+            for i in range(4):
+                self._revision(root, 'rev%d' % i, '2026-10-23T22:44:45Z',
+                               minutes_ago=5 * i)
+            plist_dir = os.path.join(tmp, 'LaunchAgents')
+            os.makedirs(plist_dir, exist_ok=True)
+            report = PROBE.audit_entry(
+                self._brief(root), '/tmp/agent-brief.json', None,
+                '/x/bin/panorama/panorama-collect.py', '', plist_dir,
+                os.path.join(tmp, 'fakebin'), self.NOW, revisions_dir=root)
+            self.assertEqual(report['verdict'], 'NO_SCHEDULER')
+            # ⚠⚠⚥ **早退路径不许把生产侧的洞吞掉**
+            self.assertEqual(report['producer']['verdict'], 'PRODUCER_FROZEN')
+            self.assertEqual(report['producer_frozen'], 1)
+
+    # ── ⑧ 白名单与声明面 ──
+    def test_the_metric_is_declared_on_the_whitelist(self):
+        self.assertIn('planning.producer_frozen', PROBE.DECLARED_METRICS)
+        self.assertEqual(PROBE.DECLARED_METRICS['planning.producer_frozen'],
+                         ('entry', 'producer_frozen'))
+
+    def test_declared_section_reads_the_metric(self):
+        """⚠ **声明面能取到它**（⚠ **不然这条判据就接不进「方案声明 vs 本机读数」**）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = os.path.join(tmp, 'plan.md')
+            with open(plan, 'w') as fh:
+                # ⚠ **§0.1 是三级标题**（`### 0.1`）⇒ 合成文档必须照抄这个层级
+                fh.write('# 方案\n\n### 0.1 底片\n\n'
+                         '| 角度 | 读数 | 声明 |\n|---|---|---|\n'
+                         '| **§4.7** | 入口层 | 〔机检 `planning.producer_frozen=0` '
+                         '@Mac-mini〕 |\n\n## 结束\n')
+            report = {'entry': {'producer_frozen': 0},
+                      'calendar': {}, 'readings': {}}
+            out = PROBE.declared_section(report, plan)
+            checks = {c['path']: c for c in out['checks']}
+            self.assertIn('planning.producer_frozen', checks)
+            self.assertEqual(checks['planning.producer_frozen']['state'], 'MATCH')
+
 
 
 if __name__ == '__main__':

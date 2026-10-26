@@ -77,6 +77,11 @@ DECLARED_METRICS = {
     'planning.premature_done_bets': ('calendar', 'premature_done_bet_count'),
     'planning.live_readings': ('readings', 'live_reading_count'),
     'planning.static_readings': ('readings', 'static_reading_count'),
+    # ⚠⚠⚥⚠⚣ **§5.110：生产侧判据** ——
+    #   ⚠ **1 = 生产侧没在产（冻结/整链停）· 0 = 在产 · None = 不可判**
+    #   ⚠ **只声明 @Mac-mini**（⚠ MBP 直接写产物、**没有 revision 血统** ⇒ 那边不可判
+    #   ⇒ ⇒ ⚠ **声明了反而是永久洞** ⇒ ⇒ 📌 **推广规则第二百六十九版：粒度要一样**）
+    'planning.producer_frozen': ('entry', 'producer_frozen'),
 }
 
 
@@ -94,7 +99,8 @@ def declared_section(report, plan_path=None):
     """
     return _dvm.declared_vs_measured(
         {'calendar': report.get('calendar') or {},
-         'readings': report.get('readings') or {}},
+         'readings': report.get('readings') or {},
+         'entry': report.get('entry') or {}},
         plan_path=plan_path, whitelist=DECLARED_METRICS)
 
 
@@ -1105,8 +1111,135 @@ def _judge_entry(entry, needle, producer_stem, cron_path):
     }
 
 
+# ⚠⚠⚥⚠⚣ **§5.110：生产侧判据** ——
+#   ⚠ **签名**（§5.110 记的那个「另一个假活」）：
+#   ⚠ **revision sha 每轮都变（搬运侧是绿的），而内容里的数据时间冻结不变**
+#   ⇒ ⇒ **⇒ 判据：窗口内最近发布的几个 revision，它们的数据时间有几种取值？**
+#   ⚠ **1 种 ⇒ 生产侧冻结（搬运侧在搬尸体）** · **≥2 种 ⇒ 数据在前进**
+PRODUCER_WINDOW_MINUTES = 90
+PRODUCER_MIN_REVISIONS = 2
+PRODUCER_MAX_REVISIONS = 40
+
+
+def revision_data_time(revision_dir):
+    """一个 revision 目录 ⇒ 它携带的【数据时间】。
+
+    ⚠⚠⚥ **要的是「数据时间」，不是「续期时刻」** ——
+    ⚠ 搬运侧（republisher）每 5 分钟把**同一份数据**重新包一层 ⇒ 续期时刻一直在走
+    ⇒ ⇒ **而 revision 里的 `generated_at` 是【数据时间】**（搬运时保留 ——
+    ⚠ materialize 日志里那一列就叫 `data_generated_at=`）
+    ⇒ ⇒ ⚠ **拿「续期时刻」当判据 ⇒ 会把「数据冻结」看成「一切正常」**。
+    """
+    text = read_text(os.path.join(revision_dir, 'agent-brief.json'))
+    if not text:
+        return None
+    try:
+        payload = json.loads(text)
+    except (ValueError, TypeError):
+        return None
+    prov = payload.get('provenance') or {}
+    return prov.get('data_generated_at') or payload.get('generated_at')
+
+
+def audit_producer(brief, revisions_dir=None, window_minutes=PRODUCER_WINDOW_MINUTES,
+                   now=None, min_revisions=PRODUCER_MIN_REVISIONS,
+                   max_revisions=PRODUCER_MAX_REVISIONS):
+    """入口层的**生产侧**判据：「产它的那一环还活着吗」。
+
+    ⚠⚠⚥ **为什么必须有这条**（§5.110）：⚠ `audit_entry` 答的是「**有没有调度**」
+    ⇒ ⇒ ⚠ **「有调度」与「生产方活着」是两件事** ⇒ ⇒ ⚠ **那 2.8 天里搬运侧一直是绿的
+    （`SCHEDULED_OK`），却搬着一份冻住的数据** ⇒ ⇒ ⚠⚠⚥ **⇒ 假绿**。
+
+    ⚠ **revision 目录从产物自己定位**（`brief.provenance.source_path`）
+    ⇒ ⇒ ⚠ **不写死路径**（⚠ **机器相对**：⚠ MBP 那侧直接写产物、**没有 revision 血统**
+    ⇒ ⇒ ⇒ **⇒ 那边自然是「不可判」**，而「不可判」正是 §5.109 进声明层的那个取值）。
+    """
+    out = {
+        'verdict': 'UNKNOWN',
+        'reason': '',
+        'frozen': None,            # ⚠ 1 = 没在产 · 0 = 在产 · None = 不可判
+        'revisions_dir': revisions_dir,
+        'revisions_scanned': 0,
+        'revisions_in_window': 0,
+        'distinct_data_times': 0,
+        'newest_data_time': None,
+        'oldest_data_time': None,
+        'window_minutes': window_minutes,
+    }
+    if not revisions_dir:
+        prov = (brief or {}).get('provenance') or {}
+        src = prov.get('source_path')
+        if not src:
+            out['reason'] = ('产物没有 `provenance.source_path` ⇒ ⇒ '
+                             '定位不到 revision 血统 ⇒ ⇒ **不可判**')
+            return out
+        # `<root>/revisions/<rev>/agent-brief.json` ⇒ `<root>/revisions`
+        revisions_dir = os.path.dirname(os.path.dirname(src))
+        out['revisions_dir'] = revisions_dir
+    if not os.path.isdir(revisions_dir):
+        out['reason'] = 'revision 目录不存在 ⇒ ⇒ **不可判**'
+        return out
+    try:
+        names = sorted(os.listdir(revisions_dir))
+    except OSError as exc:
+        out['reason'] = ('revision 目录读不出来 ⇒ ⇒ **不可判**（%s）'
+                         % type(exc).__name__)
+        return out
+    cands = []
+    for name in names:
+        path = os.path.join(revisions_dir, name)
+        if not os.path.isdir(path):
+            continue
+        try:
+            mtime = os.path.getmtime(path)
+        except OSError:
+            continue
+        cands.append((mtime, path))
+    cands.sort(reverse=True)
+    cands = cands[:max_revisions]
+    out['revisions_scanned'] = len(cands)
+    reference = now or datetime.now(timezone.utc)
+    cutoff = reference.timestamp() - window_minutes * 60
+    in_window = [item for item in cands if item[0] >= cutoff]
+    out['revisions_in_window'] = len(in_window)
+    if not cands:
+        out['reason'] = 'revision 目录是空的 ⇒ ⇒ **不可判**'
+        return out
+    if len(in_window) < min_revisions:
+        out['verdict'] = 'PRODUCER_STALLED'
+        out['frozen'] = 1
+        out['reason'] = ('窗口 %d 分钟内只有 %d 个 revision（总共 %d 个）⇒ ⇒ '
+                         '**整条链在窗口内一声不吭** ⇒ ⇒ 没在产'
+                         % (window_minutes, len(in_window), len(cands)))
+        return out
+    times = []
+    for _mtime, path in in_window:
+        stamp = revision_data_time(path)
+        if stamp:
+            times.append(stamp)
+    distinct = sorted(set(times))
+    out['distinct_data_times'] = len(distinct)
+    out['newest_data_time'] = max(times) if times else None
+    out['oldest_data_time'] = min(times) if times else None
+    if len(distinct) <= 1:
+        out['verdict'] = 'PRODUCER_FROZEN'
+        out['frozen'] = 1
+        out['reason'] = ('窗口 %d 分钟内 %d 个 revision，**数据时间只有 %d 种**（%s）'
+                         '⇒ ⇒ **revision 在走、内容没走** ⇒ ⇒ **生产侧冻结**'
+                         % (window_minutes, len(in_window), len(distinct),
+                            out['newest_data_time'] or '—'))
+        return out
+    out['verdict'] = 'PRODUCER_ALIVE'
+    out['frozen'] = 0
+    out['reason'] = ('窗口 %d 分钟内 %d 个 revision，**数据时间有 %d 种** ⇒ ⇒ '
+                     '**数据在前进** ⇒ ⇒ 生产侧活着'
+                     % (window_minutes, len(in_window), len(distinct)))
+    return out
+
+
 def audit_entry(agent_brief, agent_brief_path, producer_source, producer_path,
-                crontab_text, launchd_dir, cron_path, now):
+                crontab_text, launchd_dir, cron_path, now,
+                revisions_dir=None):
     """入口层对账：产物新鲜度 ＋ 到底有没有调度 ＋ 解释器版本够不够。"""
     out = {
         'readable': False,
@@ -1123,6 +1256,9 @@ def audit_entry(agent_brief, agent_brief_path, producer_source, producer_path,
         'log_error_evidence': None,
         'verdict': 'UNKNOWN',
         'detail': '',
+        # ⚠⚠⚥⚠⚣ **§5.110：生产侧判据** —— ⚠ **「有没有调度」与「生产方活着吗」是两件事**
+        'producer': None,
+        'producer_frozen': None,
     }
     if producer_source:
         name_match = RE_AGENT_BRIEF.search(producer_source)
@@ -1132,6 +1268,12 @@ def audit_entry(agent_brief, agent_brief_path, producer_source, producer_path,
         out['generated_at'] = agent_brief.get('generated_at')
         out['age_days'] = _age_days(agent_brief.get('generated_at'), now)
     out['readable'] = True
+
+    # ⚠⚠⚥⚠⚣ **§5.110：生产侧判据** ——
+    #   ⚠ **它与「有没有调度」无关** ⇒ ⇒ ⚠ **即使调度一条都没有，它也照样要判**
+    #   ⇒ ⇒ ⚠ **否则 `NO_SCHEDULER` 那条早退路径会把生产侧的洞吞掉**
+    out['producer'] = audit_producer(agent_brief, revisions_dir=revisions_dir, now=now)
+    out['producer_frozen'] = out['producer'].get('frozen')
 
     entries = parse_crontab_entries(crontab_text)
     needle = out['artifact_name'] or 'agent-brief.json'
@@ -1290,6 +1432,18 @@ def render(data):
         lines.append('    调度: **%s**（%s 条命中）' % (
             entry.get('scheduler_verdict'),
             len(entry.get('scheduled_entries') or [])))
+        # ⚠⚠⚥⚠⚣ **§5.110：生产侧判据** ——
+        #   ⚠ **「有调度」不等于「生产方活着」** ⇒ ⇒ ⚠ **两行都要看**
+        prod = entry.get('producer') or {}
+        if prod:
+            lines.append('    生产侧: 判定 **%s**（%s）' % (
+                prod.get('verdict'), prod.get('reason') or ''))
+            lines.append('      窗口 %s 分钟内 %s 个 revision · 数据时间 %s 种'
+                         '（最新 %s）' % (
+                             prod.get('window_minutes'),
+                             prod.get('revisions_in_window'),
+                             prod.get('distinct_data_times'),
+                             prod.get('newest_data_time') or '—'))
         for item in (entry.get('scheduled_entries') or [])[:2]:
             lines.append('    · [%s] %s' % (item.get('schedule'),
                                            (item.get('command') or '')[:110]))
@@ -1324,7 +1478,7 @@ def render(data):
 def build_report(workspace=None, blueprint_path=None, roadmap_path=None,
                  agent_brief_path=None, tool_path=None, producer_path=None,
                  crontab_text=None, launchd_dir=None, cron_path=DEFAULT_CRON_PATH,
-                 now=None):
+                 now=None, revisions_dir=None):
     """跑三个角度，组装报告。**所有外部路径都可注入**（CI 必须能跑）。"""
     workspace = os.path.expanduser(workspace or os.path.join('~', 'Workspace'))
     now = now or datetime.now(timezone.utc)
@@ -1367,7 +1521,7 @@ def build_report(workspace=None, blueprint_path=None, roadmap_path=None,
     report['readings'] = readings
     report['entry'] = audit_entry(agent_brief, brief_path, producer_source,
                                   producer_path, crontab_text, launchd_dir,
-                                  cron_path, now)
+                                  cron_path, now, revisions_dir=revisions_dir)
     report['meta'] = {
         # ⚠⚠⚠ **§5.62 订正**：这个键此前装的是 **`os.uname().nodename`** ——
         #   而 `measured_from` 在**文档机检**里是**日期** ⇒ **同名不同义**
@@ -1405,6 +1559,12 @@ def main(argv=None):
                         help='launchd LaunchAgents 目录（不给就用本机默认）')
     parser.add_argument('--cron-path', default=DEFAULT_CRON_PATH,
                         help='cron 的 PATH（默认 %s）' % DEFAULT_CRON_PATH)
+    # ⚠⚠⚥⚠⚣ **§5.110：revision 目录【可注入】** ——
+    #   ⚠ **默认不给** ⇒ ⇒ **由产物自己的 `provenance.source_path` 定位**
+    #   ⇒ ⇒ ⚠ **不写死路径**（⚠ **机器相对**：MBP 那侧没有 revision 血统 ⇒ 不可判）
+    #   ⇒ ⇒ ✅ **可注入 ⇒ CI hermetic**
+    parser.add_argument('--revisions-dir', default=None,
+                        help='dashboard revision 目录（不给则由产物 provenance 定位）')
     parser.add_argument('--json', action='store_true')
     # ⚠⚠⚥⚠⚥⚠⚥ **§5.85：方案文档路径【可注入】** ——
     #   ⚠ **默认指向本仓的方案文档**（§5.84 的唯一真源）
@@ -1435,7 +1595,7 @@ def main(argv=None):
                           roadmap_path=roadmap, agent_brief_path=args.agent_brief,
                           tool_path=tool, producer_path=producer,
                           crontab_text=crontab_text, launchd_dir=launchd_dir,
-                          cron_path=args.cron_path)
+                          cron_path=args.cron_path, revisions_dir=args.revisions_dir)
 
     if args.mode != 'all':
         report = {args.mode: report.get(args.mode), 'meta': report.get('meta')}
