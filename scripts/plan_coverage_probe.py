@@ -98,6 +98,8 @@ def declared_section(data, plan_path=None):
 #   ⇒ ⇒ ✅ **与探针侧用的是同一份字节**（推广规则第二百一十版）
 from _declared_vs_measured import (  # noqa: E402  —— §5.84 的唯一真源
     parse_declared_claims, plan_declaration_zone, declared_metric_paths,
+    # ⚠⚠⚥⚠⚣ **§5.109：「不可判」这个声明取值（⚠ **一份真源，不许别处再写字面量**）**
+    UNDECIDABLE_VALUE,
     # ⚠⚠⚥ **§5.85：声明去重**（同一份声明只算一次 ⇒ 计数口径自洽）
     dedupe_declarations,
     # ⚠⚠⚥⚠⚥⚠⚥ **§5.85：认领归属图**（路径 → 认领它的探针）——
@@ -808,10 +810,20 @@ def audit_sheet(text, probe_count):
         out['row_declarations'][r['angle']] = [
             {'path': d['path'], 'value': d['value'], 'machine': d['machine']}
             for d in decls]
-        nums = _numbers_in(r['line'].split('|')[0]
-                           + '\n' + '\n'.join(
-                               _sheet_continuations_of(sheet, r['angle'])))
+        reading_text = (r['line'].split('|')[0]
+                        + '\n' + '\n'.join(
+                            _sheet_continuations_of(sheet, r['angle'])))
+        nums = _numbers_in(reading_text)
         for d in decls:
+            # ⚠⚠⚥⚠⚣ **§5.109：「不可判」是一个合法的声明值** ⇒ ⇒
+            #   ⚠ **它不许用「数字在不在读数列里」那把尺子量**
+            #   ⇒ ⇒ ⚠ **它必须以【字面】出现在读数列里**（⚠ **不然文档就在骗人**）
+            if d['value'] == UNDECIDABLE_VALUE:
+                if UNDECIDABLE_VALUE not in reading_text:
+                    out['decl_value_not_in_reading'].append(
+                        {'angle': r['angle'], 'path': d['path'],
+                         'declared': d['value'], 'machine': d['machine']})
+                continue
             if d['value'] not in nums:
                 out['decl_value_not_in_reading'].append(
                     {'angle': r['angle'], 'path': d['path'],
@@ -903,6 +915,7 @@ def audit_sheet(text, probe_count):
                          % (len(SHEET_ANGLES), probe_count,
                             out['reading_chars_total'], SHEET_ROW_MAX_CHARS))
     return out
+
 
 def structured_lines(body):
     """只取**结构化行**（标题行 与 表格行）—— 散文不参与核对。

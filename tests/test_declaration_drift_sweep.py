@@ -239,6 +239,52 @@ class TestClassifyPaths(unittest.TestCase):
         self.assertEqual(rows[0]['measured'], 99)
 
 
+class TestUndecidableVerdicts(unittest.TestCase):
+    """⚠⚠⚥⚠⚣ **§5.109：文档有没有承认本机这些洞** —— ⚠ **逐路径、逐机器**。
+
+    ⚠⚥⚠ **它把「文档的错」与「机器的错」分开**：
+    ⚠ **文档写着一个核不了的数 ⇒ 文档的错**（⇒ 判红）
+    ⚠ **文档写着「不可判」⇒ 机器的错**（⇒ 洞 ⇒ 该修机器）
+    """
+
+    def _rows(self, path='a.b', state=SWEEP.ST_UNREADABLE):
+        return [{'path': path, 'state': state, 'declared': 36, 'measured': None,
+                 'probe': 'p', 'owners': ['p'], 'machine': NODE, 'reason': ''}]
+
+    def test_a_hole_the_document_denies_is_unacknowledged(self):
+        out = SWEEP.undecidable_verdicts(self._rows(), {'mine': {'a.b': [36]}})
+        self.assertEqual(out['count_unacknowledged'], 1)
+        self.assertEqual(out['unacknowledged'][0]['path'], 'a.b')
+
+    def test_a_hole_the_document_admits_is_acknowledged(self):
+        out = SWEEP.undecidable_verdicts(self._rows(),
+                                          {'mine': {'a.b': [SWEEP.UNDECIDABLE_VALUE]}})
+        self.assertEqual(out['count_unacknowledged'], 0)
+        self.assertEqual(out['count_acknowledged'], 1)
+        self.assertEqual(out['acknowledged'][0]['path'], 'a.b')
+
+    def test_a_probe_that_never_ran_is_a_hole_too(self):
+        """⚠⚠⚥ **探针没跑起来 ⇒ 那也是一个洞**（⚠ **MBP 的 `card_records_probe`
+        直接崩 ⇒ 那 5 条路径正是这一类**）⇒ ⇒ **文档没承认它 ⇒ 照样要报**。
+
+        ⚠⚥ **少了这一条 ⇒ ⇒ 崩掉的探针所声明的那些路径 ⇒ 文档可以一直撒谎**。
+        """
+        rows = [{'path': 'a.b', 'state': SWEEP.ST_PROBE_UNRUN, 'declared': 36,
+                 'measured': None, 'probe': 'p', 'owners': ['p'],
+                 'machine': NODE, 'reason': ''}]
+        out = SWEEP.undecidable_verdicts(rows, {'mine': {'a.b': [36]}})
+        self.assertEqual(out['count_unacknowledged'], 1)
+        self.assertEqual(out['unacknowledged'][0]['state'], SWEEP.ST_PROBE_UNRUN)
+
+    def test_a_consistent_path_is_not_a_hole_at_all(self):
+        rows = [{'path': 'a.b', 'state': SWEEP.ST_MATCH, 'declared': 36,
+                 'measured': 36, 'probe': 'p', 'owners': ['p'],
+                 'machine': NODE, 'reason': ''}]
+        out = SWEEP.undecidable_verdicts(rows, {'mine': {'a.b': [36]}})
+        self.assertEqual(out['count_unacknowledged'], 0)
+        self.assertEqual(out['count_acknowledged'], 0)
+
+
 class TestSummary(unittest.TestCase):
     """④ ⚠ **漂移 / 洞 / 一致** 三个数必须分开。"""
 
@@ -277,6 +323,53 @@ class TestRender(unittest.TestCase):
         text = SWEEP.render(s, rows)
         self.assertIn('dispatch.fleet_token_gap', text)
         self.assertIn('洞', text)
+
+    def test_render_splits_the_duty_of_every_hole(self):
+        """⚠⚠⚥⚠⚣ **§5.109：责任方必须【逐路径】标在洞那一段里**。
+
+        ⚠⚠⚥ **为什么不许另起一段标责任方**（⚠ **#59 波实测踩到**）：
+        ⚠ **两处点名 ⇒ ⇒ 尺子只钉住其中一处 ⇒ ⇒ 杀了一处还有一处 ⇒ ⇒ 漏网**
+        ⇒ ⇒ ⚠ **实测：`S5108_11`（render 藏起洞）从 16/16 掉到 15/16**
+        ⇒ ⇒ ✅ **⇒ 洞只在一段里被点名**（路径 ＋ 原因 ＋ 认领 ＋ 责任方）
+        """
+        rows = [{'path': 'alpha.one', 'state': SWEEP.ST_UNREADABLE,
+                 'declared': 1, 'measured': None, 'probe': 'x',
+                 'owners': ['x'], 'machine': NODE, 'reason': '读不到'},
+                {'path': 'alpha.two', 'state': SWEEP.ST_UNREADABLE,
+                 'declared': SWEEP.UNDECIDABLE_VALUE, 'measured': None,
+                 'probe': 'x', 'owners': ['x'], 'machine': NODE,
+                 'reason': '读不到'}]
+        s = SWEEP.summarise(
+            rows, universe={'mine': {'alpha.one': [1],
+                                     'alpha.two': [SWEEP.UNDECIDABLE_VALUE]}},
+            results=[])
+        text = SWEEP.render(s, rows)
+        self.assertIn('alpha.one', text)
+        self.assertIn('alpha.two', text)
+        self.assertIn('文档没承认这个洞', text)
+        self.assertIn('文档已承认', text)
+        # ⚠⚠⚥ **逐路径 ⇒ ⇒ 责任方不许张冠李戴**
+        for line in text.splitlines():
+            if 'alpha.one' in line:
+                self.assertIn('文档没承认', line)
+            if 'alpha.two' in line:
+                self.assertIn('文档已承认', line)
+
+    def test_render_still_shows_the_reason_and_the_owner(self):
+        """⚠ **合并成一段之后，「原因」与「认领」不许丢**。
+
+        ⚠⚠⚥ **§5.109 那两段只印了路径与声明值** ⇒ ⇒ ⚠ **若照抄，就会把
+        「为什么读不到」「谁认领的」弄丢** ⇒ ⇒ ⚠ **那是信息损失**
+        ⇒ ⇒ ✅ **⇒ 合并之后必须把这两样一起带上来**。
+        """
+        rows = [{'path': 'alpha.one', 'state': SWEEP.ST_UNREADABLE,
+                 'declared': 1, 'measured': None, 'probe': 'x',
+                 'owners': ['x_probe'], 'machine': NODE,
+                 'reason': '目录不可读'}]
+        s = SWEEP.summarise(rows, universe={'other': {}}, results=[])
+        text = SWEEP.render(s, rows)
+        self.assertIn('目录不可读', text)
+        self.assertIn('x_probe', text)
 
     def test_render_names_the_drifted_path(self):
         rows = [{'path': 'alpha.one', 'state': SWEEP.ST_MISMATCH, 'declared': 1,
@@ -330,10 +423,16 @@ class TestExitCodes(unittest.TestCase):
         self.assertIn('漂', err)
 
     def test_hole_alone_is_not_red_by_default(self):
+        """⚠ **文档承认了（声明写着「不可判」）⇒ ⇒ 那是【机器】的错 ⇒ ⇒ 默认不判红**。
+
+        ⚠⚥⚠ **对照**：⚠ **文档没承认 ⇒ 判红（exit 3）** —— ⚠ **那是【文档】的错**。
+        """
         rc, out, err = self._run(
             ['--json'], [_check('alpha.one', 'UNREADABLE', 1, None),
                          _check('alpha.two', 'MATCH', 2, 2)],
-            claim_map={'alpha.one': ['p.py'], 'alpha.two': ['p.py']})
+            claim_map={'alpha.one': ['p.py'], 'alpha.two': ['p.py']},
+            universe_text=PLAN.replace(
+                '`alpha.one=1`', '`alpha.one=%s`' % SWEEP.UNDECIDABLE_VALUE))
         self.assertEqual(rc, SWEEP.EXIT_OK)
 
     def test_hole_is_red_when_explicitly_asked(self):
@@ -341,7 +440,9 @@ class TestExitCodes(unittest.TestCase):
             ['--json', '--fail-on-hole'],
             [_check('alpha.one', 'UNREADABLE', 1, None),
              _check('alpha.two', 'MATCH', 2, 2)],
-            claim_map={'alpha.one': ['p.py'], 'alpha.two': ['p.py']})
+            claim_map={'alpha.one': ['p.py'], 'alpha.two': ['p.py']},
+            universe_text=PLAN.replace(
+                '`alpha.one=1`', '`alpha.one=%s`' % SWEEP.UNDECIDABLE_VALUE))
         self.assertEqual(rc, SWEEP.EXIT_HOLE)
 
     def test_json_output_carries_paths_and_summary(self):
@@ -355,6 +456,30 @@ class TestExitCodes(unittest.TestCase):
         self.assertEqual(sorted(p['path'] for p in data['paths']),
                          ['alpha.one', 'alpha.two'])
         self.assertEqual(data['summary']['machine_node'], NODE)
+
+    def test_an_unacknowledged_hole_exits_three(self):
+        """⚠⚠⚥ **文档在断言一个本机核不了的数 ⇒ 判红**（§5.109）。
+
+        ⚠ **与「洞」分开**：⚠ **洞（exit 4）是机器的错**，
+        ⚠ **而这一条是【文档】的错** ⇒ ⇒ **两件事、两把尺子**。
+        """
+        rc, out, err = self._run(
+            ['--json'], [_check('alpha.one', 'UNREADABLE', 1, None),
+                         _check('alpha.two', 'MATCH', 2, 2)],
+            claim_map={'alpha.one': ['p.py'], 'alpha.two': ['p.py']})
+        self.assertEqual(rc, SWEEP.EXIT_LOCAL_DRIFT,
+                         '⚠⚠⚥ **文档没承认这个洞 ⇒ 必须判红**')
+        self.assertIn('alpha.one', err)
+
+    def test_an_acknowledged_hole_is_not_red_by_default(self):
+        """⚠ **文档写了「不可判」⇒ ⇒ 那是【机器】的错** ⇒ ⇒ **默认不判红**。"""
+        rc, out, err = self._run(
+            ['--json'], [_check('alpha.one', 'UNREADABLE', 1, None),
+                         _check('alpha.two', 'MATCH', 2, 2)],
+            claim_map={'alpha.one': ['p.py'], 'alpha.two': ['p.py']},
+            universe_text=PLAN.replace(
+                '`alpha.one=1`', '`alpha.one=%s`' % SWEEP.UNDECIDABLE_VALUE))
+        self.assertEqual(rc, SWEEP.EXIT_OK)
 
     def test_list_mode_prints_probe_names_and_exits_zero(self):
         out = io.StringIO()

@@ -116,6 +116,12 @@ GUARDS = {
     's5108': ['tests.test_declaration_drift_sweep',
               'tests.test_channel_probe',
               'tests.test_kems_pipeline_probe'],
+    # ⚠⚠⚥⚠▣⚠▣ **§5.109 的层**：「不可判」这个声明取值 ＋ 巡检器那条跨探针判据
+    #   ⚠ **共享实现那几条是最贵的**（⚠ **它被 13 个探针共用**）
+    #   ⇒ ⇒ **判据集合里必须带上【用它的探针侧测试】**（§5.85：被提到 ≠ 会被执行）
+    's5109': ['tests.test_declared_vs_measured',
+              'tests.test_declaration_drift_sweep',
+              'tests.test_plan_coverage_probe'],
 }
 
 PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
@@ -135,7 +141,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5101': 'scripts/planning_probe.py',
              's5103': 'scripts/plan_coverage_probe.py',
              's5104': 'scripts/planning_probe.py',
-             's5108': 'scripts/declaration_drift_sweep.py'}
+             's5108': 'scripts/declaration_drift_sweep.py',
+             's5109': 'scripts/_declared_vs_measured.py'}
 
 DEPLOY_MUTS = {
     # ── 汇总层（宿主侧纯函数）────────────────────────────────────────
@@ -459,11 +466,14 @@ SHARED_MUTS = {
     'Y05_bool_reads_as_int': (
         "        if isinstance(cur, bool):\n            # ⚠⚠⚠ **bool 是 int 的子类** ⇒ 不加这句，`True` 会被读成 1\n            continue",
         "        if False:\n            pass"),
+    # ⚠⚠⚥⚠▣ **§5.109：这两条锚点跟着共享实现一起演进**（⚠ **原来比的是
+    #   `d.get('value')`；现在比的是局部变量 `declared`** —— ⚠ **同一个意思**，
+    #   ⚠ **但锚点必须跟着走**，否则 ⚠ **「点失效」是静默的** ⇒ ⇒ **这一层会白跑**）
     'Y06_mismatch_never_red': (
-        "            'state': 'MATCH' if measured == d.get('value') else 'MISMATCH',",
+        "            'state': 'MATCH' if measured == declared else 'MISMATCH',",
         "            'state': 'MATCH',"),
     'Y07_match_always_red': (
-        "            'state': 'MATCH' if measured == d.get('value') else 'MISMATCH',",
+        "            'state': 'MATCH' if measured == declared else 'MISMATCH',",
         "            'state': 'MISMATCH',"),
     'Y08_other_machine_is_compared': (
         "        if d.get('machine') != node:",
@@ -1101,6 +1111,66 @@ S5108_MUTS = {
         'scripts/kems_pipeline_probe.py'),
 }
 
+# ⚠⚠⚥⚠▣⚠▣ **§5.109 的层**：「不可判」进声明层 ＋ 巡检器那条跨探针判据
+#   ⚠ **题眼**：⚠ **MBP 的两棵 readdir 挂住的树 ⇒ 10 + 6 条声明此刻核不了**
+#   ⇒ ⇒ ⚠ **散文里的「不可判」不会自己过期** ⇒ ⇒ ⚠ **机器修好之后它就变成谎言**
+#   ⇒ ⇒ ✅ **「不可判」进声明层 ⇒ ⇒ 它会自过期**（⚠ **读到数 ⇒ 判红 ⇒ 有人去刷回真值**）
+#   ⚠ **⇒ 而「不可判」+ 读不到【不许】变成 MATCH** —— ⚠ **MATCH 会让探针说「一致」**
+#   ⇒ ⇒ ⚠ **而一个数都读不出来的探针不许说「一致」**（§5.60：读不到 ≠ 一致）
+S5109_MUTS = {
+    # ── 共享实现层 ─────────────────────────────────────────────────
+    'S5109_01_undecidable_becomes_match': (
+        "            out['checks'].append({'path': path, 'state': 'UNREADABLE',\n"
+        "                                  'declared': declared, 'measured': None})",
+        "            out['checks'].append({'path': path, 'state': 'MATCH',\n"
+        "                                  'declared': declared, 'measured': None})",
+        'scripts/_declared_vs_measured.py'),
+    # ⚠⚠⚥⚠▣ **这条换过一次** —— ⚠ **原来的「『不可判』永不过期」是【等价变异】**
+    #   ⇒ ⇒ **显式分支本来就是多余的** ⇒ ⇒ ✅ **删掉死代码**（⚠ **判据永远只有一份**）
+    #   ⇒ ⇒ ⚠ **换成一个【真能抓】的**：⚠ **「探针没跑起来」不许不算洞**
+    #   ⇒ ⇒ ⚠ **MBP 的 `card_records_probe` 直接崩 ⇒ 那 5 条路径正是这一类**
+    'S5109_02_probe_unrun_is_not_a_hole': (
+        "HOLE_STATES = (ST_UNREADABLE, ST_UNCLAIMED, ST_PROBE_UNRUN,\n"
+        "               ST_NOT_REPORTED, ST_CLAIM_MISMATCH)",
+        "HOLE_STATES = (ST_UNREADABLE, ST_UNCLAIMED,\n"
+        "               ST_NOT_REPORTED, ST_CLAIM_MISMATCH)",
+        'scripts/declaration_drift_sweep.py'),
+    'S5109_03_undecidable_counted_as_machine_relative': (
+        "        numeric = {m: v for m, v in vals.items() if v != UNDECIDABLE_VALUE}",
+        "        numeric = dict(vals)",
+        'scripts/_declared_vs_measured.py'),
+    'S5109_04_regex_rejects_undecidable': (
+        "    r'`(?P<path>[a-z_][a-z_0-9]*\\.[a-z_][a-z_0-9]*)=(?P<value>\\d+|不可判)`')",
+        "    r'`(?P<path>[a-z_][a-z_0-9]*\\.[a-z_][a-z_0-9]*)=(?P<value>\\d+)`')",
+        'scripts/_declared_vs_measured.py'),
+    # ── 巡检器层 ───────────────────────────────────────────────────
+    'S5109_05_unacknowledged_bucket_dropped': (
+        "            unacknowledged.append({'path': r.get('path'), 'state': r.get('state'),\n"
+        "                                    'declared': value, 'probe': r.get('probe')})",
+        "            pass",
+        'scripts/declaration_drift_sweep.py'),
+    'S5109_06_acknowledged_bucket_dropped': (
+        "            acknowledged.append({'path': r.get('path'), 'state': r.get('state'),\n"
+        "                                 'probe': r.get('probe')})",
+        "            pass",
+        'scripts/declaration_drift_sweep.py'),
+    'S5109_07_unacknowledged_never_red': (
+        "    if summary['drift_count'] or summary.get('unacknowledged_count'):",
+        "    if summary['drift_count']:",
+        'scripts/declaration_drift_sweep.py'),
+    # ⚠⚠⚥⚠▣ **render 层的「责任方标注」要【自己】的变异点**
+    #   ⚠ **为什么**（⚠ **#59 波实测踩到**）：⚠ **S5109_05/06 杀的是【桶算错】**
+    #   ⇒ ⇒ ⚠ **而「桶算对了、可是 render 没把责任方标出来」是【另一件事】**
+    #   ⇒ ⇒ ⚠ **不配这个点 ⇒ ⇒ 那一半没人守**
+    #   ⇒ ⇒ ⚠⚥ **且这条不许退化成等价变异**（⚠ **上一波刚踩过：§5.109 那两段
+    #   另起段落点 ⇒ ⇒ render 变成【两处点名】⇒ ⇒ `S5108_11` 从 16/16 掉到 15/16**
+    #   ⇒ ⇒ ✅ **⇒ 现在洞只在一段里被点名 ⇒ 那个点又咬得动了**）
+    'S5109_08_render_drops_the_duty_split': (
+        "                duty = '⚠⚠⚥ **文档没承认这个洞** ⇒ ⇒ **文档在断言一个核不了的数**'",
+        "                duty = '⚠ **责任方未分类**（⚠ **不该发生**）'",
+        'scripts/declaration_drift_sweep.py'),
+}
+
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
             'anchor': ANCHOR_MUTS, 'shared': SHARED_MUTS,
@@ -1111,7 +1181,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5101': S5101_MUTS,
             's5103': S5103_MUTS,
             's5104': S5104_MUTS,
-            's5108': S5108_MUTS}
+            's5108': S5108_MUTS,
+            's5109': S5109_MUTS}
 
 
 def run_guards(root, modules):

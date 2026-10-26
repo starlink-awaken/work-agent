@@ -192,6 +192,71 @@ class SharedImplementationTests(unittest.TestCase):
         self.assertEqual(len(out['machine_relative']), 1)
 
 
+class UndecidableDeclarationTests(unittest.TestCase):
+    """⚠⚠⚥⚠⚣ **§5.109：「不可判」是一个合法的声明值** —— ⚠ **而且它会【自过期】**。
+
+    ⚠⚠⚥ **为什么它必须进声明层**（§5.109 的实测）：
+    ⚠ **MBP 的 `~/Documents` 与 `/Volumes/Model` 两棵树的 readdir 都挂住**
+    ⇒ ⇒ ⚠ **10 + 6 条声明此刻核不了**
+    ⇒ ⇒ ⚠ **而散文里的「不可判」不会自己过期** ⇒ ⇒ ⚠ **机器修好之后，那句话就变成谎言**
+    ⇒ ⇒ ✅ **声明层能机器精确表达「这台机读不到」**（⚠ **声明是逐路径、逐机器的**）
+    ⇒ ⇒ ✅ **而「不可判」+ 读到数 ⇒ 判红 ⇒ ⇒ 有人去刷回真值**
+    """
+
+    NODE = 'Mac-mini'
+    WL = {'a.b': ('sec', 'key')}
+
+    def _summary(self, decls, readings):
+        return DVM.summarize_declared_vs_measured(decls, readings, self.NODE, self.WL)
+
+    def _decl(self, value, machine=None):
+        return {'path': 'a.b', 'value': value,
+                'machine': machine or self.NODE}
+
+    def test_it_parses_undecidable_as_a_value(self):
+        decls = DVM.parse_declared_claims('〔机检 `a.b=不可判` @Mac-mini〕')
+        self.assertEqual(len(decls), 1)
+        self.assertEqual(decls[0]['value'], DVM.UNDECIDABLE_VALUE)
+        self.assertEqual(decls[0]['machine'], 'Mac-mini')
+
+    def test_undecidable_plus_unreadable_stays_unreadable(self):
+        """⚠⚠⚥⚠⚥ **不许变成 MATCH** —— ⚠ **MATCH 会让探针说「一致」**
+        ⇒ ⇒ ⚠⚥ **而一个数都读不出来的探针不许说「一致」**（§5.60：读不到 ≠ 一致）。
+        ⇒ ⇒ ⚠ **所以它必须继续把探针挡在 UNVERIFIABLE 之外** ⇒ ⇒ **洞始终可见**。
+        """
+        out = self._summary([self._decl(DVM.UNDECIDABLE_VALUE)], {})
+        self.assertEqual(out['checks'][0]['state'], 'UNREADABLE')
+
+    def test_undecidable_plus_unreadable_never_says_consistent(self):
+        out = self._summary([self._decl(DVM.UNDECIDABLE_VALUE)], {})
+        self.assertNotEqual(out['verdict'], 'CONSISTENT',
+                            '⚠⚠⚥⚠⚥ **假绿**：一个数都读不出来却报「一致」')
+
+    def test_undecidable_expires_when_the_machine_recovers(self):
+        """⚠⚠⚥⚠⚣ **自过期** —— ⚠ **机器修好 ⇒ 读到数 ⇒ 与「不可判」不符 ⇒ 判红**。
+
+        ⚠ **这是它进声明层的全部意义** ⇒ ⇒ **散文里的「不可判」给不了这个**。
+        """
+        out = self._summary([self._decl(DVM.UNDECIDABLE_VALUE)], {'a.b': 36})
+        self.assertEqual(out['checks'][0]['state'], 'MISMATCH')
+        self.assertEqual(out['verdict'], 'DRIFTED')
+
+    def test_undecidable_is_not_machine_relative(self):
+        """⚠⚥ **一台机不可判、另一台有值 ⇒ 那不是「配置是机器相对的」**。
+
+        ⚠⚥⚠ **算进去 ⇒ 会凭空多出一批「配置是机器相对的」** ⇒ ⇒ **那是假报告**。
+        """
+        decls = [self._decl(DVM.UNDECIDABLE_VALUE, 'mbp'),
+                 self._decl(8)]
+        out = self._summary(decls, {'a.b': 8})
+        self.assertEqual(out['machine_relative'], [])
+
+    def test_a_numeric_declaration_still_mismatches(self):
+        """⚠ **别把老行为弄坏了**：数字声明 + 实测不同 ⇒ 仍是 MISMATCH。"""
+        out = self._summary([self._decl(36)], {'a.b': 99})
+        self.assertEqual(out['checks'][0]['state'], 'MISMATCH')
+
+
 class WiringTests(unittest.TestCase):
     """⚠⚠⚥ **接线层**（推广规则第二百零三版 ＋ 第二百一十版）。
 
