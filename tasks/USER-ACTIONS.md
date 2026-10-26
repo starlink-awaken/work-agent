@@ -2376,7 +2376,7 @@
   > - **⑤ 连带解开的**：⚠ **§9 声明行仍列着已完成的 #56** ⇒ `drifted=true` ⇒ **12 个变异层直接报 `BASELINE_NOT_GREEN`**
   >   ⇒ ⇒ **移除 #56** ⇒ `drifted=false` ⇒ 上游那条红测试（`test_summary_flags_convergence_drift`）随之转绿。
   > **遗留边界（本波未代改）：** ⚠ **日历层 6 个季度错位**（Spec 明写「日历层被修 ⇒ 本单需要第二次迭代」）
-  > · ⚠ **5 节残留的小节序号重复**（§5.39/43/44/60/80）
+  > · ✅ ~~⚠ **5 节残留的小节序号重复**（§5.39/43/44/60/80）~~ ⇒ ⇒ ✅ **已过期**（2026-10-27 实测：结构体检 **§5.x 章节号 106 个全唯一** · **推广规则定义点 181 个全唯一** · `duplicate_sections` / `duplicate_subsections` / `duplicate_rules` **全空**）
   > · ⚠⚠⚥ **订正（2026-10-26 两机复验）**：原写的「MBP 侧没有 zhixing-dashboard state root ⇒ 两机入口层判定必然不同」
   >   **是错的** —— ⚠ **MBP 有 state root，且两台都判 `SCHEDULED_OK`**（一致的是判定逻辑，**也是判定结果**）；
   >   ⚠ **不一致的是读数与写方**：mini = omostation 物化器（从 revision 搬运，**带 `provenance`**）·
@@ -2385,7 +2385,20 @@
   > · ⚠⚠⚥ **另一个假活**：mini 的 `revision_id` 每 10 分钟变，**但内容 `generated_at` 冻结在 2026-10-23T22:44:45Z**
   >   ⇒ 根因 = `com.omostation.zhixing-projection-fullrefresh` **exit 1**（`post_sync_alignment` 以
   >   **`checkout_or_child_dirty`** 拒绝）⇒ 发布检出的子模块 `projects/omlxc` 有 1 处未提交改动
-  >   ⇒ ⚠ **本波不代改**（不碰他人 dirty）⇒ ⇒ **解锁需 W0-5 窗口**（§9 第 3 项）。
+  >   ⇒ ⚠ **当时记的是「本波不代改（不碰他人 dirty）⇒ 解锁需 W0-5 窗口」**
+  >   ⇒ ⇒ ✅ **⚠⚠⚥ 2026-10-27 已解（§5.110）——⚠⚠⚥ 当初那条判断是错的，那处 dirty 【不是别人的】**：
+  >     ⚠ **它是我们自己的、一行已被上游退休的补偿**（`omlx_app.py` 的 `DEFAULT_MAXIMUM_VERSION`
+  >     `(0,7,0)`→`(0,8,0)`；⚠ **上游 `omostation-omlxc` 的 `365648f` / PR 99 早已把它改成 `(0,8,0)`**）
+  >     ⇒ ⇒ ⚠ **四条独立路径查过，它不参与任何运行时**（守护进程跑**已装包**且上界**已是 `(0,8,0)`** ·
+  >     投影构建对兄弟仓只 import **`embedding_mps`**（**不是** `omlx_app`）· **无 `PYTHONPATH`** · 路由表由守护进程算）
+  >     ⇒ ⇒ ✅ **已恢复那一行** ⇒ 发布检出与钉住的提交**逐字一致** ⇒ **作业 exit 0**
+  >     ⇒ ⇒ ✅ **根因修复：omostation PR #4908**（`submodule update` **加 `--force`** ⇒ 复位与对齐同强度）
+  >       ⇒ CI **16 绿** · 合同测试 **24 → 27**（含**真跑 git** 的一条 ＋ **接线层**一条）⇒ ⇒ ✅ **已合入 `main`（`8b82357b`）**
+  >     ⇒ ⇒ ✅ **实测：红灯 **266 轮 ≈ 2.8 天**（2026-10-23T23:14Z → 10-26T18:09Z）⇒ ⇒ **数据冻结窗口 == 红灯窗口****
+  >       ⇒ ⇒ ✅ **新 revision `67c1eb5e`：`generated_at = 2026-10-26T18:39:49Z` · `observed_at` 同刻 · 来源 sha `8e058a808`（当前 `origin/main`）· 台账 **557/568****
+  >       ⇒ ⇒ ✅ **入口层年龄从 2.84 天回到 **0.02 天**（`measured_from 2026-10-26`）**
+  >   ⇒ ⇒ ⚠ **剩下的债（仍属「窗口」那一格）**：⚠ **omostation 的 `projects/omlxc` gitlink 仍钉在 `af4a4af`（比上游旧）**
+  >     ⇒ ⇒ ⚠ **`~/Workspace` 里那份已经在 `dff3abf`（含 `(0,8,0)`）** ⇒ ⇒ ⚠ **要动 gitlink 须先与另一条会话协调 `~/Workspace/projects/omlxc`**
 - [ ] **57. MBP 的 `~/Documents` 整棵树 readdir 挂住 ⇒ 知识层与卡片层读数全部不可判**（2026-10-26，**§5.107 ③**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.107 ③）
   > **实测（2026-10-26，MBP）**：`os.listdir('~/Documents')` ⇒ **`InterruptedError [Errno 4]`**（3/3 复现）⇒
   > ⚠ **`stat` 正常、`readdir` 挂住** ⇒ ⇒ ⚠ **不是「文件没了」，是【目录读不出来】**。

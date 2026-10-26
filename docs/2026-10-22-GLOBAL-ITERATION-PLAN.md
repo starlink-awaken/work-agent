@@ -60,7 +60,7 @@
 | **§4.4** | **（mini 与 MBP **判定不同**；`measured_from 2026-10-25`）**  **§5.16 / §5.60 / §5.98 / §5.100** —— 能力表 mini **5 处** / MBP **6 处**（omlx 后端表只在 MBP 读得到）；声明 **23** 台、mini **16** 台只在一处出现；⚠ **差集总数 mini 22**（⚠ **§5.98 的 24 是降级读数 ⇒ §5.100 订正**）；MBP 侧按既有声明 **16 / 22**（⚠ **本机不可判，等对机 opt-in 复测**）；授权面 **12** 可测 / **11** 不测；声明矛盾 **0** 处；⚠ **探针自己的病**（`tomllib` / `PyYAML` 没选中 ⇒ 整层读不到 ⇒ 差集少报 ⇒ **已修**） |   「能用」≠「已授权」；**差集才是真缺口**；⚠⚠ **「读不到」有两种**：**尺子问题**（`NO_TOMLLIB` / `NO_PYYAML`）≠ **数据问题**（`UNREADABLE`）—— **混为一谈 ⇒ 静默降级**（推广规则第一百一十版） | 〔机检 `compute_capability.declared_assets=23` `compute_capability.authorised_assets=12` `compute_capability.unauthorised_assets=11` `compute_capability.one_place_assets=16` `compute_capability.coverage_gap_total=22` @Mac-mini〕〔机检 `compute_capability.declared_assets=23` `compute_capability.authorised_assets=12` `compute_capability.unauthorised_assets=11` `compute_capability.one_place_assets=16` `compute_capability.coverage_gap_total=22` @mbp〕 |
 | **§4.5** | **（mini/MBP 扫 10,000 / 8,084 个代码文件 —— 两机都零命中；`measured_from 2026-10-24`）**  **§5.14 / §5.28** —— 执行池 **4** 台全在听（⚠ **这是 MBP 的读数**：mini 无路由）；**工单总数实测真的是 0**（从未被 POST 过）；派工目标里 **0** 个 bot；⚠ **派工端早就在跑**（`scripts/daily_jobs.sh` ＋ MBP launchd）⇒ **缺的不是派工端，是目标与 bot 的身份**；身份 `PAIRED` 但舰队 4 台 ⇒ **worker token 缺口 2**；协议层拒收 `unit-restricted`/`home-private` ⇒ **bot 池只能接 `public`**；⚠ **bot-05 实测是 PBS 宿主**（已移出执行池） |   算力买了，**派工端不缺、接线缺**；⚠ **接 bot 进目标清单的真实前置**（token 配对 / **散热（bot-02/03/04）** / `data_class` 边界 / **目标是写死常量** / 派工端必须在 MBP）｜⚠ **2026-10-23 复算订正（§5.35）**：**「bot-05 登录」这一条不是前置**（MBP 的 um870 公钥 **5 台全通**），bot-05 拒连的真因是**它压根没装 worker**（`/opt/lb-worker/` 不存在）且它**是 PVE/PBS 宿主**；bot-02/03/04 空载 **74–81 °C**（**bot-02 已越 80 °C 告警线**）｜⚠ **2026-10-23 二次订正（§5.39）**：bot-05 **实测是 PBS 宿主**（跑 `proxmox-backup-api`/`proxmox-backup-proxy`、监听 **:8007**、**无 `/opt/lb-worker/`**）⇒ **已从执行池移出**，登记为 `type: infra`；⚠ 它此前登记成 `bot` ⇒ **物理保护闸会把它当可牺牲的执行池第一个断电** —— 备份服务器比执行池先死 | 〔机检 `bot_pool.bots_declared=4` `bot_pool.jobs_bots_observed=0` `bot_pool.dispatch_targets=0` `dispatch.fleet_token_gap=2` @mbp〕 |
 | **§4.6** | **（卡片 SSOT：mini **394** 行；⚠ **MBP 侧不可判**（`~/Documents` readdir 挂住 ⇒ **目录不可读** ⇒ ⚠ **上次可核 36 行**）；`measured_from 2026-10-26`）**  **§5.11 / §5.23 / §5.60** —— 可见卡 **408** / 唯一 id **392**（7 个 id 重复）；最新 mtime **39 天前**（⚠ **停更还在继续**）；✅ **SSOT mini 已回灌 392 张 ⇒ 孤儿 392 → 0**；⚠ **两侧仍无调度**；✅ **周回顾选的 10 张卡，裁决写方 10/10 都看得到**（交集 = 10 ⇒ 覆盖率 **1.0**）⇒ **裁决这一步现在能成**；⚠ **回执链仍断**（`changed_by` 未署名）；⚠ **代价已算清**（§5.34：三处假读数 ＋ 丢 6 个字段） |   ✅ **燃料进库了**（孤儿 392 → 0）⚠ **但回执链仍断**（`changed_by` 未署名）⇒ ⇒ **「读的不是同一批」已修，「写方看不见」也已修** | 〔机检 `card_records.adjudication_reachable=10` @Mac-mini〕〔机检 `card_records.adjudication_reachable=不可判` @mbp〕 |
-| **§4.7** | **（mini 实测入口层 `SCHEDULED_OK`；`measured_from 2026-10-26`）**  **§5.7 / §5.26 / §5.104 / §5.105** —— 14 天候选 **108** 条、**文档燃料 0**；单位域 505 / 家庭域 13 **已排除**；⚠ **规划层仍坏**：**日历是蓝图里的 md 表**；三读数**只有台账活**（活 **1** / 静态 **2**、**可比对 = 0**）；⚠ **日历未到的 Y1Q2–Y1Q4 共 355 条已记 done**（时间作弊）；✅ **台账机读出口已修（日期全 ISO-8601）**；入口页**已接上真调度**（`com.omostation.agent-brief-materialize` · 1800 s）⇒ **年龄 2.56 天 = 数据真实年龄**；⚠⚠⚥ **调度只搬运、数据不产** |   规则会让**主环自转**；⚠ **日历表自带「唯一验收问题」列，而三个读数没有一个在回答它** | 〔机检 `planning.premature_done_bets=355` `planning.live_readings=1` `planning.static_readings=2` @Mac-mini〕〔机检 `planning.premature_done_bets=355` `planning.live_readings=1` `planning.static_readings=2` @mbp〕 |
+| **§4.7** | **（mini 实测入口层 `SCHEDULED_OK`；`measured_from 2026-10-26`）**  **§5.7 / §5.26 / §5.104 / §5.105** —— 14 天候选 **108** 条、**文档燃料 0**；单位域 505 / 家庭域 13 **已排除**；⚠ **规划层仍坏**：**日历是蓝图里的 md 表**；三读数**只有台账活**（活 **1** / 静态 **2**、**可比对 = 0**）；⚠ **日历未到的 Y1Q2–Y1Q4 共 355 条已记 done**（时间作弊）；✅ **台账机读出口已修（日期全 ISO-8601）**；入口页**已接上真调度**（`com.omostation.agent-brief-materialize` · 1800 s）⇒ **年龄 0.02 天**；✅ **生产侧已恢复**（§5.110） |   规则会让**主环自转**；⚠ **日历表自带「唯一验收问题」列，而三个读数没有一个在回答它** | 〔机检 `planning.premature_done_bets=355` `planning.live_readings=1` `planning.static_readings=2` @Mac-mini〕〔机检 `planning.premature_done_bets=355` `planning.live_readings=1` `planning.static_readings=2` @mbp〕 |
 | **§4.8** | **（mini：产出 8 / 本人裁决 0；MBP 是 391 / 0；`measured_from 2026-10-26`）**  **§5.17 / §5.18 / §5.21 / §5.25** —— 北极星 **6** 处声明一致（0 漂移）；环 I **NOT_ESTABLISHED**（产出 8 → 本人裁决 0 → 改进 0）；候选仪表 **4** 个，只 **1** 个读真 schema；权威口径「合格个人 episode」= **0** / 门槛 **30**；⚠ **「合格」按规范链 12 段 —— 台账里一段都没有**（`CANONICAL_CHAIN_EMPTY`）⇒ **「决策 3 条」按规范链 = 0 条**；value 轴 **388** 未证 / **29** 已证（mini **417** / MBP **416**）⚠ **§5.107 又腐**（412→417 · 403→407） |   **判据在，读数链路断**；⚠ **数一下 `event_type` 会得到「本人裁决 2 次」这个错误结论**；⚠ **「合格」有两个都对的口径**（legacy 3 条 vs 规范链 0 条）—— **差别不在数，在定义** | 〔机检 `closure.curation_output_count=8` `ledger.value_axis_total_count=417` `ledger.value_axis_accepted_count=29` `episodes.target_count=30` `meter_census.schema_ok_count=1` @Mac-mini〕〔机检 `closure.curation_output_count=391` `ledger.value_axis_total_count=416` `ledger.value_axis_accepted_count=29` `episodes.target_count=30` `meter_census.schema_ok_count=1` @mbp〕 |
 | **§4.9** | **（`plan_coverage` 跨机 1057 项判定级零差异 ⇒ 文档契约不依赖机器；⚠ 那 2 处差异是出处块（按定义就该不同）；`measured_from 2026-10-25`）**  **§5.13 / §5.27 / §5.86 / §5.87** —— **十角度 10/10** 都有探针；**13 个探针全部登记**且全部自带合同测试；声明项数 / 退出码 / 引用 **0** 处不符；✅ **环 II 的判据今天能机检了**：契约「排程里不许有静态不可达的条目」= **0**（两机）；⚠ **「通道数」是趋势读数**（排程入口 mini **31** / MBP **77**）⇒ **不作声明**；⚠ **环 II 仍悬着** —— 「下降」要看两次快照之差 |   ⚠ **治理侧不是「已闭合」，是「悬着」** —— ⚠ **能机检的是那条【本该恒为 0 的不变量】**（静态不可达 = 0）⇒ ⇒ **「通道数下降」仍是趋势，要看两次快照之差**；⚠ **「不可接」≠「接不上」** —— §7 那 3 行仍不可接，但**理由已写精确**（等外网 / 没有聚合角色 / 待拍板） | 〔机检 `channel.statically_dead_entries=0` `sheet.rows_without_trace=0` `sheet.missing_angles=0` `sheet.probe_count_mismatched=0` @Mac-mini〕〔机检 `channel.statically_dead_entries=0` `sheet.rows_without_trace=0` `sheet.missing_angles=0` `sheet.probe_count_mismatched=0` @mbp〕 |
 | **§4.10** | **（mini 更全：报告 30 份 / MBP 0 份 —— ⚠ **MBP 上 `home-agent` 目录不存在 ⇒ 那一侧是「不可判」不是「0 份」**；`measured_from 2026-10-24`）**  **§5.30 / §5.60** —— 家庭域**知识面是干净的**（7 实例 / 13 边 / 14 facts / 3 模型 / 零老化）；但**接线 0 / 3**：❌ `home-agent` 仓**不在版本控制下**（mini 70 文件，改坏无法回滚）；⚠ 报告**停更 9.2 天**（单调漂移）；❌ **0 条调度**；❌ **HA 盒子离线**（对照组通 ⇒ 真的离线）；⚠ `_knowledge` **8.2 GB / 2,923 文件**（占家庭域 99.5%）；⚠ **恢复点是单点**（上次备份 10-14、下次 10-21 已过期） |   ⚠ **不是「坏了」，是「卡住 ＋ 单点 ＋ 没人看」**；⚠ **恢复点是单点**：上次备份 10-14、**下次计划 10-21 已过期**，唯一副本加密后**只在本机**（NAS 独立副本未做）；✅ **已落定：本轮不纳入建设**（§5.33）—— §4.10 变**范围声明**，「恢复点单点」记为**独立风险**（认领人＝本人） | 〔机检 `home.wired_lines=0` `home.wired_total=3` @Mac-mini〕〔机检 `home.wired_lines=0` `home.wired_total=3` @mbp〕 |
@@ -13084,6 +13084,95 @@ NameError: name 'PROBE' is not defined
 
 ---
 
+### 5.110 「入口层不更新」的根因不是「没人调度」—— 是**复位序列弱于对齐契约**（2026-10-27）
+
+**题眼**：⚠ W0-5 记的是「发布检出 `projects/omlxc` dirty ⇒ `com.omostation.zhixing-projection-fullrefresh`
+一直 exit 1 ⇒ mini 入口层数据不更新」⇒ ⇒ **本波把根因查到底了**，**并且查出来的东西比记的更深一层**。
+
+#### ① 实测：那盏红灯红了多久
+
+`~/.local/log/projection-fullrefresh.log` 里 **266 轮**连续 `failed`，**reason 全是同一个**
+`checkout_or_child_dirty` ⇒ ⇒ 从 **2026-10-23T23:14:55Z** 到 **2026-10-26T18:09:05Z**
+⇒ ⇒ **红了 2 天 18 小时 54 分 ≈ 2.8 天**（每 30 分钟一轮）。
+
+#### ② 根因：**复位能力弱于它自己的对齐契约**
+
+`projection-full-refresh.py` 的 `checkout_alignment()` 的契约是「发布检出必须与钉住的 commit
+**逐字一致**」⇒ ⇒ 它用 `git status --porcelain --ignore-submodules=none` **逐个下钻到子模块**
+⇒ ⇒ 子模块工作树脏 ⇒ 判红。
+⇒ ⇒ 而复位序列里的 `git submodule update`（**不带 `--force`**）
+**不会复位「已经在正确 commit 上的脏文件」** ⇒ ⇒
+**⇒ 复位能力弱于对齐契约 ⇒ ⇒ 永远自愈不了 ⇒ ⇒ 作业永久红。**
+
+⚠⚠⚥ **这条的形状值得记住**：**校验比修复严 ⇒ 修复追不上校验 ⇒ 红灯是必然的，不是意外。**
+
+#### ③ 那处「脏」是什么 —— 一行**过期的补偿**
+
+`projects/omlxc/src/omlxc/adapters/omlx_app.py` 被手改了一行
+（`DEFAULT_MAXIMUM_VERSION` 由 `(0, 7, 0)` 改成 `(0, 8, 0)`）。
+⇒ ⇒ **而上游早已把它改成 `(0, 8, 0)`**（`omostation-omlxc` 的 `365648f` / PR 99）
+⇒ ⇒ 这份手改是**过期的补偿**，不是必需品；**钉住的 `af4a4af` 只是比上游旧**。
+
+⇒ ⇒ **它参与任何运行时吗？四条独立路径都查过 —— 不参与**：
+① 守护进程 `omlxcd` 的 shebang 是 `~/.local/share/uv/tools/omlxc/bin/python` ⇒ **跑已装包**
+（已装包上界**已是 `(0, 8, 0)`**）· ② 投影构建对兄弟仓的唯一引用是
+`uv run --directory <ws>/projects/omlxc` 里 import **`embedding_mps`**（**不是** `omlx_app`）
+· ③ **无 `PYTHONPATH` 覆盖** · ④ 路由表由守护进程从已装包算出 ⇒ ⇒ **那一行是纯死重**。
+
+#### ④ ⚠⚠⚥ **真正的假绿在别处：搬运侧一直是绿的，却搬着一份冻住的数据**
+
+⚠ **`com.omostation.zhixing-projection-republisher`** 是**另一个作业** ⇒ 它每 5 分钟把
+**同一份数据**重新包一层（`data_observed_at_preserved: true`）⇒ ⇒
+**revision sha 每轮都变**（实测 `b72f7205 → f9d20a9b` 连续 8 轮）
+⇒ ⇒ **而 `data_generated_at` 一直是同一个 `2026-10-23T22:44:45Z`** ⇒ ⇒
+**⇒ 数据冻结窗口（2.8 天）== 红灯窗口（2.8 天）⇒ ⇒ 冻结点正是最后一次成功发布的那一刻**
+⇒ ⇒ ⇒ **⇒ 「入口层停更」不是「搬运环节坏了」，是「生产环节死了，搬运环节忠实地搬着尸体」。**
+
+⚠ **⇒ 所以 §0.1 §4.7 那句「年龄 2.56 天 = 数据真实年龄」当初是对的** ⇒
+**⇒ 而且它指的正是这个缺陷** ⇒ ⇒ ⚠ **⚠⚠⚥ 但它把症状当成了结论** ——
+**⇒ 一个数要靠解释才合理 ⇒ 那个解释就是要去查的线索**（推广规则第二百七十一版）。
+
+#### ⑤ 改法与验收
+
+- **发布检出（机器级）** ⇒ 恢复那一行 ⇒ 检出与钉住的提交逐字一致
+  ⇒ ⇒ ✅ `git status --porcelain --ignore-submodules=none` **空**
+- **omostation 仓** ⇒ `submodule update` **加 `--force`** ⇒ 复位与对齐同强度
+  ⇒ ⇒ ✅ **PR #4908**（`8b82357b`）· CI **16 绿**
+- **omostation 仓** ⇒ 合同测试 **24 → 27**
+  ⇒ ⇒ ① **真跑 git**（绕开夹具的桩）三步钉住「不带 force 复位不了 / 带 force 复位得了 / 对齐随之放行」
+  ⇒ ⇒ ② **接线层**：脚本真的发出了 `--force`
+  ⇒ ⇒ ✅ **负对照**：去掉 `--force` ⇒ 恰好 **2 条**变红
+
+⚠ **为什么不加 `--recursive`**：对齐检查对**未初始化的嵌套子模块**是「记录、不报错」
+（`uninitialized_nested`）⇒ ⇒ 递归 update 会去初始化它们 ⇒ ⇒ 改变既有契约。
+
+⚠⚠⚥ **⇒ ⇒ 落地后的实测（2026-10-26T18:39Z）**：
+`publish_ok` ⇒ 新 revision `67c1eb5e` 的 `generated_at = 2026-10-26T18:39:49Z`
+· `observed_at = 2026-10-26T18:28:49Z` · **来源 sha = `8e058a808`（当前 `origin/main`）**
+· 台账 **557/568** ⇒ ⇒ **⇒ 与修复前那份 `f9d20a9b`（`563/554` · sha `51c9ed62` · 10-23）逐项不同**
+⇒ ⇒ ✅ **⇒ 燃料真的通了，不是把旧数据重发一遍**（⚠ **这是本波最要紧的一次「防假绿」**）。
+
+#### ⑥ ⚠⚠⚥ 剩下的债（**下一波**，不是本波）
+
+1. ⚠ **omostation 的 `projects/omlxc` gitlink 仍钉在 `af4a4af`**（比上游旧）
+   ⇒ ⇒ ⚠ **`~/Workspace` 里那份已经在 `dff3abf`（含 `(0,8,0)`）**
+   ⇒ ⇒ ⇒ **⇒ 要动 gitlink，就得先跟另一条会话协调 `~/Workspace/projects/omlxc`**
+   ⇒ ⇒ ⇒ **⇒ 仍属「窗口」那一格**（⚠ 本波只把**症状**解了，**根**在 omostation 的指针上）。
+2. ⚠ **探针该问的下一句**：`planning_probe` 的 `entry` 只量「产物年龄」，**不问「产它的那一环还活着吗」**
+   ⇒ ⇒ ⚠ **本波那 2.8 天里，探针如实报了 `age_days = 2.84`，假绿在文档的解释里**
+   ⇒ ⇒ ⇒ **⇒ 探针要加一条判据：搬运侧绿灯 ≠ 链路活 ⇒ ⇒ 必须看生产侧那一环**
+   （⚠ **本波没做** —— ⚠ **它要新开一波**，⚠ **而且要独立机检**，⚠ **不许靠文档措辞顶着**）。
+
+#### ⑦ 📌 本波推广规则
+
+- ⚠ **第二百七十一版：「一个读数要靠解释才合理 ⇒ 那个解释就是要去查的线索」**
+  ⇒ ⇒ ⚠ **给读数配一句「这是它的真实值」⇒ 等于把症状当成结论 ⇒ ⇒ 那一层就再也没人会去追**
+  ⇒ ⇒ ✅ **⇒ 读数要真，不要读数要好看**
+- ⚠ **第二百七十二版：「校验比修复严 ⇒ 红灯是必然的，不是意外」**
+  ⇒ ⇒ ⚠ **红灯反复出现时，先问「复位能不能追上校验」** ⇒ ⇒ ⚠ **而不是「为什么会偶发」**
+- ⚠ **第二百七十三版：「搬运侧绿灯 ≠ 链路活」**
+  ⇒ ⇒ ⚠ **一条链路上每一环都要有自己的「产出了吗」判据** ⇒ ⇒ ⚠ **搬运者搬的是尸体时，它自己是绿的**
+
 ## 6. 只开 5 个 bet（蓝图的防复发条款）
 
 
@@ -13092,7 +13181,7 @@ NameError: name 'PROBE' is not defined
 
 | # | bet 草案 | 对应验收问题 | owner | 门槛 |
 |---|---|---|---|---|
-| **B1** | 口径归一：日历 / 台账 / 目标覆盖三读数分离并在 Agent Brief 显式并列 | A1 + S2 | 大脑侧 | 只读复核即可起草；**需你授权后由 omostation 流程开 bet**（**§5.26**：三个读数里只有一个是活的，口径不归一就没有可比的数）；⚠ **§5.102（2026-10-25）：只读复核已做完**（三个读数的**口径 ＋ 成色 ＋ 两两可比性已机检** ⇒ **可比的读数对 = 0**）；✅ **work-agent 侧那一半已落地**（`planning_probe` 的「并列」层 ＋ 21 项合同测试 ＋ 变异 11/11）；✅ **omostation 侧两处已修（2026-10-26 · #56 三件事 · §5.104）**：① **台账机读出口 ISO-8601 化**（omostation PR #4905：`_json_default` ⇒ `isoformat()`；⚠ **上游的裸 `default=str` 只做到不崩，datetime 仍是非 ISO 的 `2026-09-06 09:50:00+00:00`**）② **`agent-brief.json` 已接真调度**（omostation PR #4905 新增 `bin/panorama/materialize-agent-brief.py` ＋ PR #4907 对齐仓内约定 ⇒ mini 机器级 launchd 作业 `com.omostation.agent-brief-materialize`（1800 s）⇒ 入口层实测 **`SCHEDULED_OK`**、**年龄 2.52 天 = 数据真实年龄**）③ **bet 已开**（`BET-Y2Q4-T1-05` · PR #4904 ＋ canonical Spec ⇒ 台账 **568** 条）⇒ ⇒ ✅ **「读数可信」这一单已交付** ⇒ ⇒ ⚠ **但「口径归一」本身没合拢**：三个读数**仍不可比（可比的读数对 = 0）** ＋ **日历层 6 个季度错位未改**（Spec 明写「日历层被修 ⇒ 本单需要第二次迭代」）⇒ ⇒ ⚠ **不需要新的点头**：第二迭代属**同一单**（⚠ **不派生新 bet** —— 蓝图 §10 规定总数 ≤ 5）|
+| **B1** | 口径归一：日历 / 台账 / 目标覆盖三读数分离并在 Agent Brief 显式并列 | A1 + S2 | 大脑侧 | 只读复核即可起草；**需你授权后由 omostation 流程开 bet**（**§5.26**：三个读数里只有一个是活的，口径不归一就没有可比的数）；⚠ **§5.102（2026-10-25）：只读复核已做完**（三个读数的**口径 ＋ 成色 ＋ 两两可比性已机检** ⇒ **可比的读数对 = 0**）；✅ **work-agent 侧那一半已落地**（`planning_probe` 的「并列」层 ＋ 21 项合同测试 ＋ 变异 11/11）；✅ **omostation 侧两处已修（2026-10-26 · #56 三件事 · §5.104）**：① **台账机读出口 ISO-8601 化**（omostation PR #4905：`_json_default` ⇒ `isoformat()`；⚠ **上游的裸 `default=str` 只做到不崩，datetime 仍是非 ISO 的 `2026-09-06 09:50:00+00:00`**）② **`agent-brief.json` 已接真调度**（omostation PR #4905 新增 `bin/panorama/materialize-agent-brief.py` ＋ PR #4907 对齐仓内约定 ⇒ mini 机器级 launchd 作业 `com.omostation.agent-brief-materialize`（1800 s）⇒ 入口层实测 **`SCHEDULED_OK`**、**年龄 0.02 天**（`measured_from 2026-10-26`；⚠⚠⚥ **§5.110：数据侧的冻结也已解开** —— ⚠ **那 2.8 天的「数据真实年龄」是「生产侧红灯 266 轮」造成的**，⚠ **不是「真实就陈旧」**））③ **bet 已开**（`BET-Y2Q4-T1-05` · PR #4904 ＋ canonical Spec ⇒ 台账 **568** 条）⇒ ⇒ ✅ **「读数可信」这一单已交付** ⇒ ⇒ ⚠ **但「口径归一」本身没合拢**：三个读数**仍不可比（可比的读数对 = 0）** ＋ **日历层 6 个季度错位未改**（Spec 明写「日历层被修 ⇒ 本单需要第二次迭代」）⇒ ⇒ ⚠ **不需要新的点头**：第二迭代属**同一单**（⚠ **不派生新 bet** —— 蓝图 §10 规定总数 ≤ 5）|
 | **B2** | 通道收敛：把 **38 个用户级 LaunchAgent（系统级另有 14）＋ 35 条 crontab ＋ 25 个带调度的 launchd 作业（合计 60 条排程条目）** **+ aetherforge 双实例 + magpie 三实例 + 四个记忆 MCP** 映射到「后端/投影/仪表」三类，产出冻结清单（⚠ **§5.27 订正**：原写的「5 条 cron + 9 个调度脚本」**在任何口径下都对不上**） | A2 + S1 + S6 | 大脑侧 | 只需盘点与清单，**不动运行时**（**§5.27**：声明的 `38 launchd + 812 bin + 9 调度器` 里 **只有 launchd 可复现（38）**，bin 与调度器**在任何口径下都对不上** ⇒ 判定 **`NOT_REPRODUCIBLE`**）|
 | **B3** | 默认可执行性门：为「声明可用」的能力加一条判据 —— 默认 env 下有新鲜真实调用记录（ADR-0464 盲区一的产品化），先在**模型侧（端点可连率）与记忆侧（recall live 率）各 1 个能力**上试点 | S3 + S4 + S10 | 大脑侧 | 判据须可机读、可回放。**2026-10-23 进展**：**两侧试点都跑出可机读数字了** —— 模型侧：端点层 **6/6 = 100%**、**落点层 17/33 = 51.5%**（⚠ **§5.48 订正**：那 11 条「装好了却用不上」原被算成缺口）、库存层 **28/33 = 84.9%**（**判据必须写清「判的是哪一层」**，§5.19）；记忆侧：**默认 env 下被证明的真实召回 = 0 次**（**实测 0**，不是未知；§5.20）。⚠ **两侧口径都是「以「被证明过」为准」，per-call 比例当前给不出来**。⚠⚠⚠ **§5.71 给 B3 补上了第一个实测出来的判据**：**「可达」是不够的** —— 实测 mini 的 **7 条落点「端点可连 ＋ 库存命中 ＋ 状态全绿」，却服务的是另一台机器的模型副本**（第四类盲区 `WRONG_TARGET`）⇒ ⇒ **判据必须从「可达」升级成「可达 ∧ 是那个东西 ∧ 守卫的预算来自实物」**（§5.71 ⑦⑧）· ⚠⚠⚠⚠ **§5.80 补上第五条：「声明的版本 ≠ 在跑的版本」**（**实测：两台机都落后上游，版本号看不出来**；⚠ **判据是「已装文件 vs 上游 commit 逐字节」＋「值填没填」** —— ⚠ **查 schema 会给出假绿**）|
 | **B4** | 第 0 号 agent cell：知识策展/周回顾，跑出第一份署名产出与第一份回执 | A3 + S1 | 大脑侧 | **2026-10-23 订正**：原写「依赖 B1/**B2** 的读数先能信」—— 但 B2 是**清单**不是**前置**（通道数是环 II 的**结果**，不是环 I 的**前提**）⇒ 门槛改为「**依赖 B1**（口径归一 ＋ 读数能信）＋ **#18/#19/#20** 三件事点头」（**§5.22**「真在跑的 agent cell = 0」＋ **§5.23**「卡片链三处断」）|
@@ -13172,7 +13261,7 @@ NameError: name 'PROBE' is not defined
 | **知识加工率** | ↑ | `@学习进化` 0.20%（223,152 → 438）、`@个人` 0.05%；**机器侧已产 12 域 / 133 实例 / 88 份 evidence，但管道停在 `asof 2026-10-09` 且无调度** | **加工率**＝本方案开篇勘查（**§10** 证据 ＋ **§4.3** 行）；**机器侧**＝`kems_pipeline_probe`（**§5.6**） 〔机检 `kems.domains_with_instances=12` `kems.instances_total=133` `kems.evidence_count=88` @Mac-mini〕 | 衡量「资料 → 知识」闸门是否真的开着 | 已接 · measured_from 2026-10-25 |
 | **统一召回入口数** | ↑ | ⚠ **口径已统一（§5.87）** —— ✅ **新口径 = 「有可召回内容的入口数」**：**同一把尺子**（每个入口用自己的存储量「有没有内容」）⇒ **注册 4**（两机）· **有燃料 mini 2 / MBP 4**（✅ **mini 上 kos 换家后不是空壳了**（`~/Workspace/data/kos` · **1102 篇**）· ⚠ **funes 与 gbrain 落点不在** ⇒ ⇒ ⚠ **「注册数」与「有燃料数」不是一个数**）；⚠ **MBP 的「有燃料」当前不可判**（`~/Documents` readdir 挂住 ⇒ **目录不可读**）| `memory_layer_probe`（**§5.24** ＋ **§5.86** ＋ **§5.87**：新增 `entries` 段）〔只读〕〔机检 `memory.recall_registered_entries=4` @Mac-mini〕〔机检 `memory.recall_registered_entries=不可判` @mbp〕〔机检 `memory.recall_fueled_entries=2` @Mac-mini〕〔机检 `memory.recall_fueled_entries=不可判` @mbp〕 | ⚠ **「统一」不是「同一个单位」，是【同一把尺子】** —— 四个入口的「有燃料」判据各不一样（kos = 文档表行数 · funes = lance 条目 · gbrain = PGlite 规模 · cockpit = 卡片数）⇒ ⇒ ⚠ **四个单位没法加 ⇒ ⇒ 只折成「有 / 没有」这一个布尔量再计数**（§5.83）⇒ ⇒ ⚠⚠⚥ **四种状态不许互相顶替**：`HAS_FUEL` / `NO_FUEL`（**空壳**）/ `NO_STORAGE`（**落点不在**）/ `UNRESOLVABLE`（**不可判**）⇒ ⇒ ⚠ **mini 的 funes 与 gbrain 是「落点不在」** ⇒ ⇒ ⚠⚠⚥ **报成「0 篇」就是「读不到 ≠ 0」的病复发** ⇒ ⇒ ✅ **kos 的判定复用已有的 `fuel` 段**（⚠ **一份实现，两个去处**） | 已接 · measured_from 2026-10-26 |
 | **记忆链两端交集**（v2.5 新增） | ↑ | **mini 1102 篇 / ⚠ **MBP 上次可核 43,270 篇**（⚠ **MBP 侧当前不可判** —— `~/Documents` readdir 挂住 ⇒ 探针超时）⚠ **mini 的活索引已换家**（`~/Workspace/data/kos`）⚠ **§5.60 重测**：29,682 → **43,270**，即 **29,682 ＋ 13,588** 两处索引**相加** —— §5.24 记的 29,682 只是**其中一处**）—— 摄入根覆盖 **5.3 GiB**（台账 70 条 / mini 本机存在 38 条；MBP **62**）；⚠ **同一路径两台两个世界**，且**两处索引并存互不一致**（29,682 vs 13,588 篇）⇒ **「哪份是权威」没定过**；⚠ **§5.60 订正**：MBP 那份索引 **mtime 已是 10-23** ⇒ 「两处差 8 天」不再成立；**L4 专用索引两台都不存在** ⇒ L4 知识没进任何索引；**无调度**（`schedule: manual`）· **无聚合**（`provisioned`）· **实体↔文档交叉表三处全 0** · 召回执行 **0 次**（§5.20） | `memory_layer_probe --mode fuel`（**§5.24**，读数带 `measured_from`） 〔机检 `memory.fuel_documents=1102` `memory.inventory_paths_present=38` @Mac-mini〕 〔机检 `memory.fuel_documents=不可判` `memory.inventory_paths_present=不可判` @mbp〕 | ⚠ **不是「召回不好用」，是「没有一份索引是权威的」** —— 第二十版：**先确认这一层的数据从哪张表来，那张表在真机上被写了吗**（`kos_entity_docs` 恒为 0，用它当判据会把「有索引」误报成「没索引」） | 已接 · measured_from 2026-10-26 |
-| **规划层：日历 / 三个读数 / 入口**（v2.7 新增） | — | **日历 = 蓝图里一张 markdown 表**（蓝图自标 `DESYNCED`）· 今天在 **Y1Q1** · A1 重同步 **NOT_RESYNCED**（台账把日历还没到的 **Y1Q2/Y1Q3/Y1Q4 = 355 条**记成 done）· **三个读数只有一个是活的**（`ONE_LIVE_TWO_STATIC`：活 1 / 静态 2）· 台账 **544/534** vs 快照 **441/438**（矛盾）· **台账机读出口 `list --json` 必崩**（364 条 `done_at` 是 date）· 入口页停更 **31 天**，根因两层：**写的是别的文件** ＋ **cron 解释器 3.9.6 < 需要 3.11** | `planning_probe`（**§5.26**） 〔机检 `planning.premature_done_bets=355` `planning.live_readings=1` `planning.static_readings=2` @Mac-mini〕 〔机检 `planning.premature_done_bets=355` `planning.live_readings=1` `planning.static_readings=2` @mbp〕 | ⚠ **日历表自带「唯一验收问题」列，而三个读数没有一个在回答它** —— 规划层缺的不是「再收一个数」，是「让读数回答日历问的那个问题」；⚠ **日历还没到的窗口被记成 done**（蓝图 §2.2「时间作弊」）；⚠ **日志 mtime / 日志在不在都不是「cron 死没死」的判据**（第二十二版） | 已接 · measured_from 2026-10-25 |
+| **规划层：日历 / 三个读数 / 入口**（v2.7 新增） | — | **日历 = 蓝图里一张 markdown 表**（蓝图自标 `DESYNCED`）· 今天在 **Y1Q1** · A1 重同步 **NOT_RESYNCED**（台账把日历还没到的 **Y1Q2/Y1Q3/Y1Q4 = 355 条**记成 done）· **三个读数只有一个是活的**（`ONE_LIVE_TWO_STATIC`：活 1 / 静态 2）· 台账 **544/534** vs 快照 **441/438**（矛盾）· **台账机读出口 `list --json` 必崩**（364 条 `done_at` 是 date）· 入口页**停更的根因有三层**：① ~~**写的是别的文件**~~ ＋ ~~**cron 解释器 3.9.6 < 需要 3.11**~~（⚠ **#56 波已修**：改由 launchd `agent-brief-materialize` ＋ 3.13 解释器搬运）⇒ ⚠⚠⚥ **② 生产侧冻结（本波 §5.110 修好）**：⚠ **`zhixing-projection-fullrefresh` 的对齐契约（逐字干净）与复位序列（`submodule update` 不带 `--force`）不匹配 ⇒ ⇒ 红灯 **266 轮 ≈ 2.8 天**⇒ ⇒ 冻结窗口 == 数据陈旧窗口（**2.8 天 == 2.8 天**）⇒ ⇒ ⚠ **第三层：搬运侧一直是绿的，却搬着一份冻住的数据 ⇒ ⇒ 「绿灯」不等于「链路活」**；⇒ **现在**：入口页年龄 **0.02 天**（`measured_from 2026-10-26`）· 台账 **557/568** · 来源 sha `8e058a808de9` | `planning_probe`（**§5.26**） 〔机检 `planning.premature_done_bets=355` `planning.live_readings=1` `planning.static_readings=2` @Mac-mini〕 〔机检 `planning.premature_done_bets=355` `planning.live_readings=1` `planning.static_readings=2` @mbp〕 | ⚠ **日历表自带「唯一验收问题」列，而三个读数没有一个在回答它** —— 规划层缺的不是「再收一个数」，是「让读数回答日历问的那个问题」；⚠ **日历还没到的窗口被记成 done**（蓝图 §2.2「时间作弊」）；⚠ **日志 mtime / 日志在不在都不是「cron 死没死」的判据**（第二十二版） | 已接 · measured_from 2026-10-25 |
 | **单位域条目进个人索引数** | ↓ | **20.5 GB / 19,682 文件**（`@工作文档` 及其嵌套子域，去重后；⚠ **§5.60 重测**：mini 19,679 → **19,682**；MBP **19,879**）；⚠ **MBP 侧不可判**（`~/Documents` readdir 挂住 ⇒ **目录不可读** ⇒ ⚠ **上次可核 19,879**）| `memory_layer_probe`（§5.1 / **§5.60**） 〔机检 `memory.unit_restricted_files=19682` @Mac-mini〕 〔机检 `memory.unit_restricted_files=不可判` @mbp〕 | 目标 0（对应第 6 条不变量） | 已接 · measured_from 2026-10-26 |
 | **bot 池工单数 / 回执率** | ↑ | **0（实测真的是 0**，4 台在听）＋ 派工目标里 **0 个 bot** ＋ 接线 `PER_MACHINE`（**§5.40 起**：逐机连线由池级升为逐机，锚点 **11** 台全部实测） | `bot_dispatch_probe`（§5.14 / **§5.40**） 〔机检 `bot_pool.jobs_bots_observed=0` `bot_pool.bots_declared=4` `bot_pool.dispatch_targets=0` @Mac-mini〕 〔机检 `bot_pool.jobs_bots_observed=0` `bot_pool.bots_declared=4` `bot_pool.dispatch_targets=0` @mbp〕 | 协议已部署，看的是有没有真活 | 已接 · measured_from 2026-10-25 |
 | **派工链：协议客户端 / 身份覆盖**（v2.8 新增） | — | **协议客户端 = 0**（扫 **10,000** 个代码文件，**零个**讲 `lb-task`；`measured_from 2026-10-24`）＋ **`dispatcher.py` 讲的是 compute_mesh，不是同一个协议** ｜ **身份 = `PAIRED`**（派工端要的 2 个 worker token 都在）**但执行池 4 台 ⇒ 缺口 2**（且那 2 个是 VM 的、**bot 一个都没有**） ｜ 派工端**存在**（`daily_jobs.sh`，MBP launchd）**但目标是写死常量 ⇒ bot 0 个** ｜ `data_class` 协议层拒收 `unit-restricted`/`home-private` | `bot_dispatch_probe`（**§5.28**） 〔机检 `dispatch.protocol_client_hits=0` `dispatch.fleet_token_gap=2` @Mac-mini〕 〔机检 `dispatch.protocol_client_hits=0` `dispatch.fleet_token_gap=2` @mbp〕 | ⚠ **§4.5「缺的只是派工端」已订正** —— 派工端早就在跑，缺的是**目标与 bot 的身份**；⚠ **接 bot 的真实前置**（token 配对 / 散热 / `data_class` 边界 / 目标写死 / 派工端必须在 MBP）；⚠ **「找到了派工器代码」≠「派工端可用」**（第二十六版） | 已接 · measured_from 2026-10-25 |
