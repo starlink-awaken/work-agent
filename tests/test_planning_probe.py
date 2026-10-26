@@ -1172,6 +1172,14 @@ class TestProducerJudgment(unittest.TestCase):
         self.assertEqual(PROBE.DECLARED_METRICS['planning.producer_frozen'],
                          ('entry', 'producer_frozen'))
 
+    # ⚠⚠⚥⚠§ **§5.111：机器身份【必须注入】** ——
+    #   ⇒ ⇒ ⚠ **不注入 ⇒ 声明面只认「机器名 == 本机 hostname」的那几行**
+    #   ⇒ ⇒ ⚠⚠⚥ **CI runner 的 hostname 不是 `Mac-mini` ⇒ 声明被过滤掉
+    #   ⇒ ⇒ ⚠ 声明面变空 ⇒ 断言「取不到这条指标」⇒ **本地绿、CI 红**
+    #   ⇒ ⇒ ⚠ **本地绿只是因为本机刚好叫 `Mac-mini`** ⇒ ⇒ ⚠ **假绿**
+    #   ⇒ ⇒ ✅ **⇒ 用一个跟宿主无关的哨兵名**（⚠ **一注入就证明它不依赖宿主**）
+    TEST_NODE = 'TEST-NODE'
+
     def test_declared_section_reads_the_metric(self):
         """⚠ **声明面能取到它**（⚠ **不然这条判据就接不进「方案声明 vs 本机读数」**）。"""
         with tempfile.TemporaryDirectory() as tmp:
@@ -1181,13 +1189,32 @@ class TestProducerJudgment(unittest.TestCase):
                 fh.write('# 方案\n\n### 0.1 底片\n\n'
                          '| 角度 | 读数 | 声明 |\n|---|---|---|\n'
                          '| **§4.7** | 入口层 | 〔机检 `planning.producer_frozen=0` '
-                         '@Mac-mini〕 |\n\n## 结束\n')
+                         '@%s〕 |\n\n## 结束\n' % self.TEST_NODE)
             report = {'entry': {'producer_frozen': 0},
                       'calendar': {}, 'readings': {}}
-            out = PROBE.declared_section(report, plan)
+            out = PROBE.declared_section(report, plan, node=self.TEST_NODE)
             checks = {c['path']: c for c in out['checks']}
             self.assertIn('planning.producer_frozen', checks)
             self.assertEqual(checks['planning.producer_frozen']['state'], 'MATCH')
+
+    def test_declared_section_ignores_a_declaration_of_another_machine(self):
+        """⚠ **注入的机器身份必须真的起作用** —— ⚠ **别台的声明不许被算成本机的**。
+
+        ⚠ **否则「注入」只是装饰**：⚠ **注入什么都能过** ⇒ ⇒ ⚠ **这条断言就没有牙**
+        ⇒ ⇒ ⚠ **所以要有一条【负对照】**：⚠ **换个机器名 ⇒ 那条声明就不算数**
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = os.path.join(tmp, 'plan.md')
+            with open(plan, 'w') as fh:
+                fh.write('# 方案\n\n### 0.1 底片\n\n'
+                         '| 角度 | 读数 | 声明 |\n|---|---|---|\n'
+                         '| **§4.7** | 入口层 | 〔机检 `planning.producer_frozen=0` '
+                         '@%s〕 |\n\n## 结束\n' % self.TEST_NODE)
+            report = {'entry': {'producer_frozen': 0},
+                      'calendar': {}, 'readings': {}}
+            out = PROBE.declared_section(report, plan, node='别的机器')
+            checks = {c['path']: c for c in out['checks']}
+            self.assertNotIn('planning.producer_frozen', checks)
 
 
 

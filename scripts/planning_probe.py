@@ -85,7 +85,7 @@ DECLARED_METRICS = {
 }
 
 
-def declared_section(report, plan_path=None):
+def declared_section(report, plan_path=None, node=None):
     """**第 14 面**（「方案声明 vs 本机读数」）—— **只读** —— **薄封装**。
 
     ⚠⚠⚥⚠⚥⚠⚥ **§5.85：比较逻辑在共享实现里**
@@ -96,12 +96,19 @@ def declared_section(report, plan_path=None):
     ⚠⚠⚥⚠⚥⚠⚥ **为什么单独抽成一个函数** —— ⚠ **判据要打在
     「调用方 → 被调方」的那条接线上**（推广规则第二百零三版）
     ⇒ ⇒ ✅ **这样合同测试能直接调用它**（⚠ **不许只测文本**）。
+
+    ⚠⚠⚥⚠⚣ **§5.111：机器身份【可注入】** —— ⚠ **不给就用本机 `machine_node()`**
+    ⇒ ⇒ ⚠ **不给 ⇒ 声明面只认本机的那几行** ⇒ ⇒ ⚠⚠⚥ **而合同测试若在别的机器上跑
+    （CI runner ⇒ 不是 `Mac-mini`）⇒ 那几行会被当成「别台的」过滤掉
+    ⇒ ⇒ ⚠ **声明面变空 ⇒ 断言「取不到这条指标」⇒ 测试在 CI 上必红**
+    ⇒ ⇒ ⚠ **本地绿、CI 红 —— 而本地绿是因为本机刚好叫 `Mac-mini`** ⇒ ⇒ **假绿**
+    ⇒ ⇒ ✅ **⇒ 机器身份必须【可注入】**（⚠ **与 `model_gateway_probe` 同形**）。
     """
     return _dvm.declared_vs_measured(
         {'calendar': report.get('calendar') or {},
          'readings': report.get('readings') or {},
          'entry': report.get('entry') or {}},
-        plan_path=plan_path, whitelist=DECLARED_METRICS)
+        plan_path=plan_path, whitelist=DECLARED_METRICS, node=node)
 
 
 # ── 台账 yaml 最小解析（无 PyYAML 依赖）──────────────────────────────────

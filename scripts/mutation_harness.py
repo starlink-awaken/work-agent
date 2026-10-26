@@ -167,6 +167,14 @@ S5110_MUTS = {
         "         'entry': report.get('entry') or {}},",
         "         'readings': report.get('readings') or {}},",
         'scripts/planning_probe.py'),
+    # ⚠⚠⚥⚠§ **机器身份没往下传** ⇒ ⇒ ⚠ **声明面退回「只认本机 hostname」**
+    #   ⇒ ⇒ ⚠⚠⚥ **CI runner 的 hostname 不是 `Mac-mini` ⇒ 声明被过滤 ⇒ 声明面空**
+    #   ⇒ ⇒ ⚠ **本地绿（因为本机刚好叫 `Mac-mini`）· CI 红** ⇒ ⇒ ⚠ **假绿**
+    #   ⇒ ⇒ ⚠ **不是等价变异**：传了 ⇒ 哨兵机器名能取到 · 不传 ⇒ 取不到
+    'S5110_07_machine_identity_not_injected_into_the_declared_section': (
+        "        plan_path=plan_path, whitelist=DECLARED_METRICS, node=node)",
+        "        plan_path=plan_path, whitelist=DECLARED_METRICS)",
+        'scripts/planning_probe.py'),
 }
 
 
@@ -666,9 +674,12 @@ WIRING_MUTS = {
         "        {'summary': data.get('summary') or {}},",
         '        {},',
         'scripts/plan_coverage_probe.py'),
+    # ⚠⚠⚥⚠§ **锚点随源码演进同步更新**（§5.111：`declared_section` 加了 `node=node`
+    #   ⇒ ⇒ ⚠ **旧锚点命中 0 处 ⇒ 该层会报 POINT_COUNT ⇒ 变异根本没生效**
+    #   ⇒ ⇒ ⚠ **「点失效」不是「变异被抓住」** ⇒ ⇒ ⚠ **假绿**）
     'W08_planning_whitelist_not_passed': (
-        'plan_path=plan_path, whitelist=DECLARED_METRICS)',
-        'plan_path=plan_path, whitelist={})',
+        'plan_path=plan_path, whitelist=DECLARED_METRICS, node=node)',
+        'plan_path=plan_path, whitelist={}, node=node)',
         'scripts/planning_probe.py'),
     # ⚠⚠⚥⚠▣ **锚点随源码演进同步更新**（§5.111：`declared_section` 多了一个 `entry` 段
     #   ⇒ ⇒ ⚠ **旧锚点命中 0 处 ⇒ 该层会报 POINT_COUNT ⇒ 变异根本没生效**
