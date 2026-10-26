@@ -54,6 +54,13 @@ jobs:
         run: python3 -B -m unittest discover -s tests -p test_declared_vs_measured.py -v
       - name: Validate local declaration drift red exits (opt-in contracts)
         run: python3 -B -m unittest discover -s tests -p test_declaration_drift_exit.py -v
+      # ⚠⚠⚥ §5.108：本机声明巡检器（**元工具** —— ⚠ **它不是探针** ⇒ 探针数仍是 13）
+      #   ⚠⚠ **CI 上它恒「本机没有声明」⇒ 退出码 0** ⇒ ⇒ ⚠ **它的价值在【真机】上**
+      #   ⇒ ⇒ ⚠ **所以 CI 上只跑【合同测试 ＋ 清单烟测】**，不跑真探针
+      - name: Validate declaration drift sweep contracts (hermetic; no host access)
+        run: python3 -B -m unittest discover -s tests -p test_declaration_drift_sweep.py -v
+      - name: Validate declaration drift sweep inventory (read-only listing)
+        run: python3 scripts/declaration_drift_sweep.py --list
       - name: Validate card migration rehearsal contracts (hermetic sandbox; no production DB)
         run: python3 -B -m unittest discover -s tests -p test_rehearse_card_migration.py -v
       - name: Validate bot dispatch probe contracts (offline, no host access)

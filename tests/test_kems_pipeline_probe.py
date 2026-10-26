@@ -396,6 +396,29 @@ class EvidenceTests(Fixture):
         d = self.collect()
         self.assertEqual(d['evidence']['count'], 2)
 
+    # ⚠⚠⚥ **§5.108 的实测：一处【假红】** ——
+    #   ⚠ **实测（mini · 2026-10-26）**：`~/.kems-pilot/evidence/` 里躺着
+    #   ⚠ **一个 `kems-s8-coldstart.py`**（⚠ **它是「冷启动验收协议样例」脚本，
+    #   ⚠ **不是 evidence 产物**）⇒ ⇒ **探针把它算进去 ⇒ 读数 89、实际 88**
+    #   ⇒ ⇒ **差 1 ⇒ 假红** ⇒ ⇒ **差点把一条对的声明刷成假读数**
+    #   ⇒ ⇒ ✅ **口径是探针自己写下的**（docstring：真实产物是 `evidence/*.json`）
+    #   ⇒ ⇒ ✅ **所以修实现，不是改口径**
+    def test_non_evidence_file_is_not_counted(self):
+        self.make_evidence(3)
+        (self.kems / 'evidence' / 'kems-s8-coldstart.py').write_text(
+            '#!/usr/bin/env python3\n', encoding='utf-8')
+        d = self.collect()
+        self.assertEqual(d['evidence']['count'], 3,
+                         '⚠⚠⚥ **脚本不算 evidence 产物**（⚠ **算进去就差 1 ⇒ 假红**）')
+
+    def test_non_evidence_file_is_still_reported(self):
+        """⚠⚠⚥ **不许被悄悄吞掉** —— 它必须被看见（否则就没人会去清理它）。"""
+        self.make_evidence(1)
+        (self.kems / 'evidence' / 'kems-s8-coldstart.py').write_text(
+            'x = 1\n', encoding='utf-8')
+        d = self.collect()
+        self.assertEqual(d['evidence']['non_artifacts'], ['kems-s8-coldstart.py'])
+
 
 class ExitCodeTests(Fixture):
     def test_missing_kems_root_returns_1(self):

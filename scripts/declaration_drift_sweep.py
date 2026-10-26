@@ -1,0 +1,459 @@
+#!/usr/bin/env python3
+"""本机声明巡检 —— 「声明腐了」这件事**必须有人定期去摸**（§5.108）。
+
+⚠⚠⚥⚠⚣⚠▣ **为什么要有这个文件（§5.108 的实测）**：
+
+① **§5.107 那波实测到 9 条声明腐了** —— ⚠ **卡片层 4 条 · 记忆层 2 条 · 台账 3 条**
+   ⇒ ⇒ ⚠⚠ **而这 9 条腐了多久？没人知道** ⇒ ⇒ ⚠⚠⚥ **真相是：「声明 vs 实测」那张网是好的**
+   （⚠ **实测：58 条声明路径全部被某个探针的白名单覆盖、全部在本机量得出**），
+   ⇒ ⇒ ⚠⚠⚥ **但【没人天天去摸它】** ⇒ ⇒ ⚠ **探针各自跑各自的那一面 ⇒ 不跑就不报 ⇒ 声明就悄悄腐**
+   ⇒ ⇒ ⚠⚠⚥ **⇒ 所以要补的不是「网」，是【摸网的人】**。
+
+② ⚠⚠⚥ **各探针的声明面是分散的**：每个探针各自算自己的 `declared_vs_measured`
+   ⇒ ⇒ ⚠ **谁都不看全局** ⇒ ⇒ ⚖⚖ **本文件把各探针的声明面【跑一遍、摊到路径粒度、汇总成一张表】**
+   ⇒ ⇒ ⚠ **这是「元巡检」，不是「读数总线」**（§4.9 守住：探针不读别的探针的输出）
+   ⇒ ⇒ ⚠ **本文件只做一件事：把各探针【自己算出来的】结论收上来、按路径点名**。
+
+③ ⚠⚠⚥⚠⚣ **§5.107 那句话本波被实测推翻了** —— 原文说「没人核对这些声明」，
+   ⇒ ⚠ **实测：58/58 条路径都被某个探针认领、且在本机量得出**
+   ⇒ ⇒ ⚠⚠ **真洞是两个**：
+   ⚠⚠⚥ **① 没人定期去摸**（本文件要补的）
+   ⚠⚠⚥ **② 有些路径「认领了，但本机读不到」**（⇒ **必须按路径点名**，不能只报一个总数）
+
+⚠⚠⚥⚠⚣⚠▣ **退出码的形状（§5.84 的纪律：判定只进报告层）**：
+
+* ⚠ **本机声明漂了（MISMATCH / 方案自相矛盾）⇒ 退出码 3** —— ⚠ **这是唯一默认判红的情形**。
+* ⚠ **有「洞」（读不到 / 没人认领 / 探针没跑起来）⇒ 默认退出码 0，但必须被点名**
+  ⇒ ⇒ ⚠⚠⚥ **「读不到」不是「没有腐」**（§5.60）⇒ ⇒ ⚠ **要判红得显式加 `--fail-on-hole`**（⇒ 退出码 4）。
+* ⚠⚠ **CI 上跑它 ⇒ 本机没有声明 ⇒ 全部「别的机器」⇒ 不可判 ⇒ 退出码 0**
+  ⇒ ⇒ ⚠⚠ **⇒ 它的价值在【真机】上，不在 CI 上** ⇒ ⇒ ⚖ **⇒ 机器级调度需要用户点头**
+  ⇒ ⇒ ⚠ **⇒ 本文件在 CI 上的价值是「合同测试跑得通」**（见 `tests/test_declaration_drift_sweep.py`）。
+
+⚠⚠⚥⚠⚣ **探针清单的来源是【实物】不是文档**：`scripts/*_probe.py` ⇒ ⇒ **不可能腐**
+⇒ ⚖⚥ **⇒ 而且 `rehearse_card_migration.py` 不叫 `_probe.py` ⇒ 自动被排除**
+⇒ ⇒ ⚖⚥ **⇒ 它「会执行被检查的代码」⇒ 绝不进本清单**（§5.37 的纪律）。
+
+⚠⚠⚥⚠⚣ **本文件【不重新判定】** —— ⚠ **判定逻辑只有一份**（共享实现那份），
+本文件只做两件**不涉及判定**的事：
+  ① **归属**：这条声明路径归哪个探针认领（认领归属图 —— 共享实现里那张**自动发现**的表）
+  ② **点名**：把各探针**自己算出来的**状态按路径摊开
+⇒ ⇒ ⚠ **不许在这里写第二套 MATCH/MISMATCH 判据**（§5.79「一份事实分成两路」的病）。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _provenance import machine_node, provenance  # noqa: E402
+from _declared_vs_measured import (  # noqa: E402  —— §5.84 的唯一真源
+    dedupe_declarations,
+    declared_metric_claim_map,
+    default_plan_path,
+    has_local_declaration_drift,
+    parse_declared_claims,
+    plan_declaration_zone,
+)
+
+__all__ = ['probe_names', 'run_probe', 'sweep', 'declared_universe',
+           'classify_paths', 'summarise', 'render', 'main']
+
+DEFAULT_TIMEOUT = 300
+DEFAULT_DEADLINE = 1200
+
+# ⚠⚠⚥ **退出码**：0 = 本机无漂移 / 3 = 本机声明漂了 / 4 = 有洞（要 `--fail-on-hole`）/ 1 = 用法错
+EXIT_OK = 0
+EXIT_USAGE = 1
+EXIT_LOCAL_DRIFT = 3
+EXIT_HOLE = 4
+
+# ⚠⚠⚥⚠⚣ **路径级状态** —— ⚠ **六个，不许合并**（§5.60：三态不许混，这里是六态）
+#   ⚠ **MATCH / MISMATCH** —— 探针**自己算出来**的（⚠ **本文件不重算**）
+#   ⚠ **UNREADABLE** —— ⚠⚠⚥ **认领了，但本机读不到**（⇒ **这才是 §5.107 说的真洞**）
+#   ⚠ **UNCLAIMED** —— ⚠⚠⚥ **声明了，但没有任何探针认领**（⇒ 拼错了）
+#   ⚠ **PROBE_UNRUN / NOT_REPORTED** —— ⚠ **认领它的探针没给出这一条的判定**
+#   ⚠ **CONFLICT** —— ⚠⚠⚥ **方案里同一条声明写了两个不同的值**（自相矛盾）
+ST_MATCH = 'MATCH'
+ST_MISMATCH = 'MISMATCH'
+ST_UNREADABLE = 'UNREADABLE'
+ST_UNCLAIMED = 'UNCLAIMED'
+ST_PROBE_UNRUN = 'PROBE_UNRUN'
+ST_NOT_REPORTED = 'NOT_REPORTED'
+ST_CLAIM_MISMATCH = 'CLAIM_MISMATCH'
+ST_CONFLICT = 'CONFLICT'
+
+# ⚠⚠⚥ **「最坏优先」的次序** —— ⚠ **红在前，洞在中，绿在后**
+#   ⚠ **MISMATCH 必须压过一切**（它是「方案里的现在已经不是现在了」）
+#   ⚠ **洞（UNREADABLE 等）压过 MATCH**（⚠ **读不到 ≠ 一致** —— §5.60）
+_STATE_RANK = {
+    ST_MISMATCH: 0,
+    ST_CONFLICT: 1,
+    ST_UNREADABLE: 2,
+    ST_CLAIM_MISMATCH: 3,
+    ST_UNCLAIMED: 4,
+    ST_PROBE_UNRUN: 5,
+    ST_NOT_REPORTED: 6,
+    ST_MATCH: 9,
+}
+# ⚠⚠⚥ **算「洞」的状态**（⚠ **CONFLICT 不算洞 —— 它是漂移，不是洞**）
+HOLE_STATES = (ST_UNREADABLE, ST_UNCLAIMED, ST_PROBE_UNRUN,
+               ST_NOT_REPORTED, ST_CLAIM_MISMATCH)
+# ⚠⚠⚥ **算「漂移」的状态**（⚠ **与退出码 3 一一对应**）
+DRIFT_STATES = (ST_MISMATCH, ST_CONFLICT)
+
+
+def probe_names(scripts_dir):
+    """**本仓的只读探针清单** —— 从**实物**推导（`scripts/*_probe.py`）。
+
+    ⚠⚠⚥ **为什么不用文档里的清单**（§5.108）：
+    文档登记会腐 ⇒ ⇒ **实物不会** ⇒ ⇒ **⇒ 清单恒等于「仓里真实存在的探针」**。
+    ⚠⚠ **而 `*_probe.py` 这个后缀本身就是一道闸** ——
+    ⚠ **「会执行被检查的代码」的 `rehearse_card_migration.py` 不叫 `_probe.py` ⇒ 自动排除**。
+    """
+    out = []
+    if not os.path.isdir(scripts_dir):
+        return out
+    for fn in sorted(os.listdir(scripts_dir)):
+        if fn.endswith('_probe.py'):
+            # ⚠⚠⚥ **探针名 = 文件名去掉 `.py`**（⇒ `agent_cell_probe`）
+            #   ⚠ **它必须与「认领归属图」里的键同名**（那也是文件名）
+            #   ⚠ **而且拼回路径时不用再补后缀** —— ⚠ **补两次就拼出
+            #   `agent_cell.py` 这种不存在的文件 ⇒ 13 个探针全「没跑起来」**
+            out.append(fn[:-len('.py')])
+    return out
+
+
+def run_probe(name, scripts_dir, timeout=DEFAULT_TIMEOUT, python=None):
+    """跑一个探针的 `--json`，取它**自己算出来的**声明面。
+
+    ⚠⚠⚥ **只取它自己的结论，不自己重算**（§4.9：没有读数总线）
+    ⇒ ⇒ **判定逻辑仍然只有一份**（共享实现那份）。
+
+    :returns: ``{'probe', 'status', 'verdict', 'drift', 'detail', 'error',
+      'checks', 'other_machine', 'not_mine'}``
+      ⚠ `status` ∈ ``ok`` / ``undecidable``（**探针跑不起来 = 不可判，不是「没事」**）
+    """
+    script = os.path.join(scripts_dir, name + '.py')
+    res = {'probe': name, 'status': 'undecidable', 'verdict': None,
+           'drift': False, 'detail': '', 'error': '', 'checks': [],
+           'other_machine': [], 'not_mine': []}
+    if not os.path.exists(script):
+        res['error'] = 'script_missing'
+        return res
+    exe = python or sys.executable
+    try:
+        proc = subprocess.run([exe, script, '--json'], capture_output=True,
+                              text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        res['error'] = 'timeout'
+        return res
+    except OSError as exc:
+        res['error'] = 'oserror:%s' % exc
+        return res
+    if proc.returncode != 0:
+        res['error'] = 'exit_%d' % proc.returncode
+        return res
+    try:
+        data = json.loads(proc.stdout)
+    except (ValueError, TypeError):
+        res['error'] = 'not_json'
+        return res
+    dm = data.get('declared_vs_measured') or {}
+    res['status'] = 'ok'
+    res['verdict'] = dm.get('verdict')
+    res['detail'] = dm.get('detail') or ''
+    res['checks'] = dm.get('checks') or []
+    res['other_machine'] = dm.get('other_machine') or []
+    res['not_mine'] = dm.get('not_mine') or []
+    # ⚠⚠⚥ **「本机漂了吗」用共享实现那份判据**（§5.84：判定只有一份）
+    res['drift'] = has_local_declaration_drift(dm)
+    return res
+
+
+def sweep(scripts_dir=None, names=None, timeout=DEFAULT_TIMEOUT, runner=None,
+          deadline=None):
+    """跑一遍探针的声明面 ⇒ **收上来**。
+
+    ⚠⚖⚥ **runner 可注入** ⇒ ⇒ **合同测试不必真跑探针**（hermetic）。
+    ⚠⚖⚥ **deadline 是总预算**（秒）⇒ ⇒ **探针一个挂住不许把整轮拖死**
+    ⇒ ⇒ ⚠ **超预算的探针不跑 ⇒ 它们的路径算「洞」**（PROBE_UNRUN）⇒ **必须被点名**。
+    """
+    if scripts_dir is None:
+        scripts_dir = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'scripts')
+    if names is None:
+        names = probe_names(scripts_dir)
+    run = runner or (lambda n: run_probe(n, scripts_dir, timeout=timeout))
+    started = time.monotonic()
+    results = []
+    for n in names:
+        if deadline is not None and (time.monotonic() - started) > deadline:
+            results.append({'probe': n, 'status': 'undecidable',
+                            'verdict': None, 'drift': False, 'detail': '',
+                            'error': 'deadline_exceeded', 'checks': [],
+                            'other_machine': [], 'not_mine': []})
+            continue
+        try:
+            results.append(run(n))
+        except Exception as exc:  # ⚠ 探针自己崩了 ⇒ 不可判，不是「没事」
+            results.append({'probe': n, 'status': 'undecidable',
+                            'verdict': None, 'drift': False, 'detail': '',
+                            'error': 'exception:%s' % type(exc).__name__,
+                            'checks': [], 'other_machine': [], 'not_mine': []})
+    return results
+
+
+def declared_universe(plan_path, node):
+    """读方案文档的「当前口径区」⇒ **本机声明 / 别台声明 / 冲突**（§5.82 的唯一解析源）。
+
+    ⚠⚠⚥ **解析走共享实现**（§5.84）⇒ ⇒ **不许在这里再写一份正则**
+    ⇒ ⇒ **也不可能与探针侧分叉**。
+
+    :returns: ``{'mine': {路径: [值, …]}, 'other': {路径: {机器: 值}},
+      'duplicates': [...], 'conflicts': [...], 'zones': [...], 'error': ''}``
+    """
+    out = {'mine': {}, 'other': {}, 'duplicates': [], 'conflicts': [],
+           'zones': [], 'error': ''}
+    try:
+        with open(plan_path, 'r', encoding='utf-8') as fh:
+            text = fh.read()
+    except Exception as exc:
+        out['error'] = type(exc).__name__
+        return out
+    zone_text, zones = plan_declaration_zone(text)
+    out['zones'] = zones
+    if not zones:
+        out['error'] = 'no_declaration_zone'
+        return out
+    decls = parse_declared_claims(zone_text)
+    unique, duplicates, conflicts = dedupe_declarations(decls)
+    out['duplicates'] = duplicates
+    out['conflicts'] = conflicts
+    for d in unique:
+        if d.get('machine') == node:
+            out['mine'].setdefault(d['path'], []).append(d.get('value'))
+        else:
+            out['other'].setdefault(d['path'], {})[d.get('machine')] = d.get('value')
+    return out
+
+
+def _worst(candidates):
+    """从若干条「同路径的判定」里取**最坏的一条**（⚠ **次序由 `_STATE_RANK` 定**）。
+
+    ⚠⚠⚥ **「取最好的一条」是 launchd 那波的老规矩**（§5.104：逐条取最好）
+    ⇒ ⇒ **这里反过来取最坏** —— ⚠ **因为巡检是【找洞】的，不是【找绿灯】的**
+    ⇒ ⇒ ⚠ **一条路径上只要有一个人说「读不到」，它就不许被报成「对上了」**。
+    """
+    if not candidates:
+        return (None, None, None, '')
+    return min(candidates, key=lambda c: _STATE_RANK.get(c[0], 99))
+
+
+def classify_paths(universe, results, claim_map, node):
+    """把各探针的结论**摊到路径粒度** ⇒ **一行一个声明路径**（§5.108 的核心）。
+
+    ⚠⚠⚥ **它不做判定** —— ⚠ **MATCH/MISMATCH 是探针自己算的**
+    ⇒ ⇒ **本函数只做「归属 ＋ 点名」两件事**。
+
+    :param universe: `declared_universe()` 的结果
+    :param results: `sweep()` 的结果（每个探针自己算出来的 `checks`）
+    :param claim_map: **认领归属图**（路径 → 认领它的探针；共享实现里那张**自动发现**的表）
+    :param node: 本机机器区分位
+    :returns: ``[{'path', 'state', 'declared', 'measured', 'probe', 'owners',
+      'reason', 'machine'}, …]``
+    """
+    by_probe = {}
+    for r in results or []:
+        by_probe[r.get('probe')] = r
+    conflict_paths = set()
+    for c in (universe or {}).get('conflicts') or []:
+        if c.get('machine') == node:
+            conflict_paths.add(c.get('path'))
+    rows = []
+    mine = ((universe or {}).get('mine') or {})
+    for path in sorted(mine):
+        values = mine[path]
+        owners = []
+        for o in (claim_map or {}).get(path) or []:
+            owners.append(o[:-3] if o.endswith('.py') else o)
+        row = {'path': path, 'state': None, 'declared': values[0],
+               'declared_values': list(values), 'measured': None,
+               'probe': None, 'owners': owners, 'machine': node, 'reason': ''}
+        if path in conflict_paths:
+            row['state'] = ST_CONFLICT
+            row['reason'] = '⚠ **方案里同一条声明写了两个不同的值** ⇒ ⇒ **自相矛盾**'
+            rows.append(row)
+            continue
+        if not owners:
+            row['state'] = ST_UNCLAIMED
+            row['reason'] = ('⚠ **没有任何探针认领这条声明** ⇒ ⇒ **没人会去核它**'
+                             '（⚠ **「谁都不认」由方案自审那一侧判红**）')
+            rows.append(row)
+            continue
+        candidates = []
+        for owner in owners:
+            res = by_probe.get(owner)
+            if not res or res.get('status') != 'ok':
+                candidates.append((ST_PROBE_UNRUN, owner, None,
+                                   '⚠ **认领它的探针没跑起来** ⇒ ⇒ **这一条不可判**'
+                                   '（不是「一致」）'))
+                continue
+            found = None
+            for c in (res.get('checks') or []):
+                if c.get('path') == path:
+                    found = c
+                    break
+            if found is None:
+                candidates.append((ST_NOT_REPORTED, owner, None,
+                                   '⚠ **认领它的探针没给出这一条的判定** ⇒ ⇒ **不可判**'))
+            elif found.get('state') == 'UNKNOWN_METRIC':
+                candidates.append((ST_CLAIM_MISMATCH, owner, None,
+                                   '⚠ **认领归属图说它认领，探针自己说不认** ⇒ ⇒ **口径分叉**'))
+            else:
+                candidates.append((found.get('state'), owner,
+                                   found.get('measured'), ''))
+        state, owner, measured, reason = _worst(candidates)
+        row['state'] = state
+        row['probe'] = owner
+        row['measured'] = measured
+        row['reason'] = reason
+        rows.append(row)
+    return rows
+
+
+def summarise(rows, universe=None, results=None, node=None):
+    """把路径级结论收成一张表的**计数**。
+
+    ⚠⚠⚥ **「漂移」与「洞」必须分开报**（§5.60）：
+      * ``drift_count`` —— ⚠ **本机声明腐了** ⇒ ⇒ **判红**（退出码 3）
+      * ``hole_count`` —— ⚠ **量不出 / 没人认领** ⇒ ⚠⚠⚥ **不是「一致」** ⇒ ⇒ **必须被点名**
+      * ``match_count`` —— ✅ **真的对上了**
+    """
+    node = node or machine_node()
+    counts = {}
+    for r in rows or []:
+        st = r.get('state')
+        counts[st] = counts.get(st, 0) + 1
+    drift = sum(counts.get(s, 0) for s in DRIFT_STATES)
+    holes = sum(counts.get(s, 0) for s in HOLE_STATES)
+    match = counts.get(ST_MATCH, 0)
+    results = results or []
+    other = ((universe or {}).get('other') or {})
+    return {
+        'machine_node': node,
+        'paths_total': len(rows or []),
+        'drift_count': drift,
+        'hole_count': holes,
+        'match_count': match,
+        'counts': counts,
+        'other_machine_paths': len(other),
+        'other_machine_declarations': sum(len(v) for v in other.values()),
+        'probes_total': len(results),
+        'probes_ran': sum(1 for r in results if r.get('status') == 'ok'),
+        'probes_failed': sum(1 for r in results if r.get('status') != 'ok'),
+        'duplicate_declarations': len((universe or {}).get('duplicates') or []),
+        'self_conflicts': len((universe or {}).get('conflicts') or []),
+        'declaration_zones': (universe or {}).get('zones') or [],
+        'declaration_error': (universe or {}).get('error') or '',
+    }
+
+
+def render(summary, rows=None):
+    """人读摘要 —— ⚠ **不可判必须被点名**（不许藏在角落）。"""
+    lines = ['=' * 78, '本机声明巡检（§5.108）', '=' * 78,
+             '本机：%s' % summary.get('machine_node'),
+             '探针：跑起来 %d / %d' % (summary.get('probes_ran', 0),
+                                     summary.get('probes_total', 0)),
+             '声明路径（本机）：%d 条 · 一致 %d · **漂了 %d** · **洞 %d**'
+             % (summary.get('paths_total', 0), summary.get('match_count', 0),
+                summary.get('drift_count', 0), summary.get('hole_count', 0)),
+             '别台声明：%d 条路径（本机不可判 —— ⚠ **不是缺陷**）'
+             % summary.get('other_machine_paths', 0)]
+    if summary.get('declaration_error'):
+        lines.append('⚠⚠⚥ **方案文档读不到 / 没有「当前口径区」** ⇒ ⇒ **不可判**'
+                     '（%s）' % summary.get('declaration_error'))
+    for r in rows or []:
+        if r.get('state') in DRIFT_STATES:
+            lines.append('--- ⚠⚠⚥ 本机声明漂了 ---')
+            break
+    for r in rows or []:
+        if r.get('state') in DRIFT_STATES:
+            lines.append('  ⚠ %s：声明 %s ⇒ 实测 %s%s'
+                         % (r.get('path'), r.get('declared'), r.get('measured'),
+                            ('（%s）' % r['reason']) if r.get('reason') else ''))
+    holes = [r for r in (rows or []) if r.get('state') in HOLE_STATES]
+    if holes:
+        lines.append('--- ⚠ 洞（**不是「没事」**）---')
+        for r in holes:
+            lines.append('  ⚠ %s：%s%s'
+                         % (r.get('path'),
+                            r.get('reason') or '读不到',
+                            ('（认领：%s）' % '、'.join(r.get('owners') or []))
+                            if r.get('owners') else ''))
+    if summary.get('probes_failed'):
+        lines.append('--- ⚠ 探针没跑起来 %d 个 ---'
+                     % summary.get('probes_failed', 0))
+    if not summary.get('drift_count') and not summary.get('hole_count'):
+        lines.append('✅ 本机声明与读数逐条对得上。')
+    return '\n'.join(lines)
+
+
+def main(argv=None, runner=None, plan_path=None, claim_map=None, node=None):
+    ap = argparse.ArgumentParser(description='本机声明巡检（只读）')
+    ap.add_argument('--json', action='store_true', help='机读输出')
+    ap.add_argument('--probe', action='append', dest='probes',
+                    help='只巡检指定的探针（可重复）')
+    ap.add_argument('--timeout', type=int, default=DEFAULT_TIMEOUT,
+                    help='每个探针的超时秒数（默认 %d）' % DEFAULT_TIMEOUT)
+    ap.add_argument('--deadline', type=int, default=DEFAULT_DEADLINE,
+                    help='整轮的总预算秒数（默认 %d）' % DEFAULT_DEADLINE)
+    ap.add_argument('--fail-on-hole', action='store_true',
+                    help='有「洞」（读不到/没人认领/探针没跑起来）时退出码 4')
+    ap.add_argument('--list', action='store_true', help='只列出会跑哪些探针')
+    args = ap.parse_args(argv)
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    scripts_dir = os.path.join(root, 'scripts')
+    names = args.probes or probe_names(scripts_dir)
+    if args.list:
+        print('\n'.join(names))
+        return EXIT_OK
+
+    node = node or machine_node()
+    if claim_map is None:
+        claim_map, claim_errors, claimers = declared_metric_claim_map(root)
+    else:
+        claim_errors, claimers = [], 0
+    if plan_path is None:
+        plan_path = default_plan_path()
+    universe = declared_universe(plan_path, node)
+
+    results = sweep(scripts_dir=scripts_dir, names=names, timeout=args.timeout,
+                    runner=runner, deadline=args.deadline)
+    rows = classify_paths(universe, results, claim_map, node)
+    summary = summarise(rows, universe=universe, results=results, node=node)
+    summary['provenance'] = provenance()
+    summary['claim_errors'] = claim_errors
+    summary['claimers'] = claimers
+    if args.json:
+        print(json.dumps({'summary': summary, 'paths': rows, 'results': results},
+                         ensure_ascii=False, indent=2, sort_keys=True))
+    else:
+        print(render(summary, rows))
+    if summary['drift_count']:
+        print('本机声明漂了 %d 处 —— 方案里的「现在」已经不是现在了'
+              % summary['drift_count'], file=sys.stderr)
+        return EXIT_LOCAL_DRIFT
+    if args.fail_on_hole and summary['hole_count']:
+        print('本机声明有 %d 处「洞」（读不到 / 没人认领 / 探针没跑起来）'
+              % summary['hole_count'], file=sys.stderr)
+        return EXIT_HOLE
+    return EXIT_OK
+
+
+if __name__ == '__main__':
+    sys.exit(main())

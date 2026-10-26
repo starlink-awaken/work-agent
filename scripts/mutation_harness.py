@@ -110,6 +110,12 @@ GUARDS = {
     # ⚠⚠⚥⚠▣⚠▣ **§5.104 的层**：launchd 面的判定
     #   ⚠ **判据只取 planning 自己的合同测试**（⚠ **它是 hermetic 的 ⇒ 快**）
     's5104': ['tests.test_planning_probe'],
+    # ⚠⚠⚥⚠▣⚠▣ **§5.108 的层**：本机声明巡检器 ＋ 两处【假红】修复
+    #   ⚠ **三个文件共用一层**（⚠ **「接线层跨 8 个探针」的同族** ——
+    #   ⚠ **一层可以跨文件**，靠的是每个点自带 `rel`）
+    's5108': ['tests.test_declaration_drift_sweep',
+              'tests.test_channel_probe',
+              'tests.test_kems_pipeline_probe'],
 }
 
 PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
@@ -128,7 +134,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's588': 'scripts/plan_coverage_probe.py',
              's5101': 'scripts/planning_probe.py',
              's5103': 'scripts/plan_coverage_probe.py',
-             's5104': 'scripts/planning_probe.py'}
+             's5104': 'scripts/planning_probe.py',
+             's5108': 'scripts/declaration_drift_sweep.py'}
 
 DEPLOY_MUTS = {
     # ── 汇总层（宿主侧纯函数）────────────────────────────────────────
@@ -1016,6 +1023,84 @@ S5104_MUTS = {
         'scripts/planning_probe.py'),
 }
 
+# ⚠⚠⚥⚠⚣⚠▣ **§5.108 的层**：本机声明巡检器 ＋ 两处【假红】修复
+#   ⚠ **题眼**：⚠ **上一版巡检器只报「哪个探针漂了」**
+#   ⇒ ⇒ ⚠ **「认领了但本机读不到」那条路径不会被点名** ⇒ ⇒ **洞藏在总数里**
+#   ⇒ ⇒ ✅ **所以要【按路径粒度】点名**（六态不许混）
+#   ⚠ **而这一波还抓到【两处假红】**：⚠ **尺子自己错了 ⇒ 先修尺子，再谈刷声明**
+S5108_MUTS = {
+    # ── 巡检器层：路径粒度 ─────────────────────────────────────────────
+    'S5108_01_unreadable_is_not_a_hole': (
+        "HOLE_STATES = (ST_UNREADABLE, ST_UNCLAIMED, ST_PROBE_UNRUN,\n"
+        "               ST_NOT_REPORTED, ST_CLAIM_MISMATCH)",
+        "HOLE_STATES = (ST_UNCLAIMED, ST_PROBE_UNRUN,\n"
+        "               ST_NOT_REPORTED, ST_CLAIM_MISMATCH)",
+        'scripts/declaration_drift_sweep.py'),
+    'S5108_02_mismatch_is_not_drift': (
+        "DRIFT_STATES = (ST_MISMATCH, ST_CONFLICT)",
+        "DRIFT_STATES = (ST_CONFLICT,)",
+        'scripts/declaration_drift_sweep.py'),
+    'S5108_03_probe_unrun_counts_as_match': (
+        "                candidates.append((ST_PROBE_UNRUN, owner, None,",
+        "                candidates.append((ST_MATCH, owner, None,",
+        'scripts/declaration_drift_sweep.py'),
+    'S5108_04_unclaimed_counts_as_match': (
+        "            row['state'] = ST_UNCLAIMED",
+        "            row['state'] = ST_MATCH",
+        'scripts/declaration_drift_sweep.py'),
+    'S5108_05_worst_becomes_best': (
+        "    return min(candidates, key=lambda c: _STATE_RANK.get(c[0], 99))",
+        "    return max(candidates, key=lambda c: _STATE_RANK.get(c[0], 99))",
+        'scripts/declaration_drift_sweep.py'),
+    'S5108_06_drift_exit_code_removed': (
+        "        return EXIT_LOCAL_DRIFT",
+        "        return EXIT_OK",
+        'scripts/declaration_drift_sweep.py'),
+    'S5108_07_hole_flag_ignored': (
+        "    if args.fail_on_hole and summary['hole_count']:",
+        "    if False and args.fail_on_hole and summary['hole_count']:",
+        'scripts/declaration_drift_sweep.py'),
+    'S5108_08_probe_name_suffix_dropped': (
+        "            out.append(fn[:-len('.py')])",
+        "            out.append(fn[:-len('_probe.py')])",
+        'scripts/declaration_drift_sweep.py'),
+    'S5108_09_other_machine_pulled_in': (
+        "        if d.get('machine') == node:",
+        "        if d.get('machine') != node:",
+        'scripts/declaration_drift_sweep.py'),
+    'S5108_10_sweep_recomputes_the_judgment': (
+        "                candidates.append((found.get('state'), owner,\n"
+        "                                   found.get('measured'), ''))",
+        "                candidates.append(('MATCH' if found.get('measured') == found.get('declared') else 'MISMATCH', owner, found.get('measured'), ''))",
+        'scripts/declaration_drift_sweep.py'),
+    'S5108_11_render_hides_the_holes': (
+        "    holes = [r for r in (rows or []) if r.get('state') in HOLE_STATES]",
+        "    holes = []",
+        'scripts/declaration_drift_sweep.py'),
+    'S5108_12_not_reported_counts_as_match': (
+        "                candidates.append((ST_NOT_REPORTED, owner, None,",
+        "                candidates.append((ST_MATCH, owner, None,",
+        'scripts/declaration_drift_sweep.py'),
+    'S5108_13_claim_mismatch_counts_as_match': (
+        "                candidates.append((ST_CLAIM_MISMATCH, owner, None,",
+        "                candidates.append((ST_MATCH, owner, None,",
+        'scripts/declaration_drift_sweep.py'),
+    # ── 尺子层：channel 探针的 `$HOME` 假红 ─────────────────────────────
+    'S5108_14_home_not_expanded': (
+        "    out = path.replace('${HOME}', home).replace('$HOME', home)",
+        "    out = path",
+        'scripts/channel_probe.py'),
+    # ── 尺子层：kems 探针把「脚本」算成 evidence ───────────────────────
+    'S5108_15_non_artifact_counted_as_evidence': (
+        "        if not n.endswith('.json'):",
+        "        if False:",
+        'scripts/kems_pipeline_probe.py'),
+    'S5108_16_non_artifact_swallowed': (
+        "            non_artifacts.append(n)",
+        "            pass",
+        'scripts/kems_pipeline_probe.py'),
+}
+
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
             'anchor': ANCHOR_MUTS, 'shared': SHARED_MUTS,
@@ -1025,7 +1110,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's587': S587_MUTS, 's588': S588_MUTS,
             's5101': S5101_MUTS,
             's5103': S5103_MUTS,
-            's5104': S5104_MUTS}
+            's5104': S5104_MUTS,
+            's5108': S5108_MUTS}
 
 
 def run_guards(root, modules):

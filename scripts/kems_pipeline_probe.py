@@ -239,16 +239,37 @@ def _control_freshness(domain_dir):
 
 
 def _evidence_freshness(kems_root):
+    """evidence 目录的读数 —— ⚠ **只数 evidence 产物**（§5.108 的实测）。
+
+    ⚠⚠⚥⚠⚣ **为什么「不是 .json 的文件」不许算进去**（**一处假红**，实测于
+    mini · 2026-10-26）：⚠ **`evidence/` 里躺着一个 `kems-s8-coldstart.py`**
+    ⇒ ⚠ **它是「冷启动验收协议样例」脚本，不是 evidence 产物**
+    ⇒ ⇒ ⚠ **探针把它算进去 ⇒ 读数 89，而真正的 evidence 只有 88 份**
+    ⇒ ⇒ ⚠ **差 1 ⇒ 假红** ⇒ ⇒ ⚠⚠⚥ **差点把一条【本来就对】的声明刷成假读数**
+    ⇒ ⇒ ✅ **而这个口径是探针【自己写下的】**（本文件的 docstring：
+    「真实产物是 … `~/.kems-pilot/evidence/*.json`」）⇒ ⇒ **实现跑偏了，不是口径变了**
+    ⇒ ⇒ ⚠⚠ **但它不许被悄悄吞掉** ⇒ ⇒ ✅ **单列一个桶**（看得见 ⇒ 可清理）。
+
+    ⚠⚠⚥ **「差 1」为什么最危险**（推广规则第二百七十二版）：
+    ⚠ **假红差 1 时，人最容易说「就差一个，算了，刷上去吧」**
+    ⇒ ⇒ ⚠ **而「按机器刷声明」是带偏移的写操作** ⇒ ⇒ **刷上去就成了新基线**
+    ⇒ ⇒ ⚠⚠⚥ **⇒ 先查清「差的那一个是什么」，再决定改哪边**。
+    """
     ev = os.path.join(kems_root, 'evidence')
     try:
         names = os.listdir(ev)
     except OSError:
-        return {'dir': ev, 'exists': False, 'count': 0, 'dirs': 0, 'newest_mtime': None}
+        return {'dir': ev, 'exists': False, 'count': 0, 'dirs': 0,
+                'newest_mtime': None, 'non_artifacts': []}
     files, dirs, newest = 0, 0, 0
+    non_artifacts = []
     for n in names:
         p = os.path.join(ev, n)
         if os.path.isdir(p):
             dirs += 1
+            continue
+        if not n.endswith('.json'):
+            non_artifacts.append(n)
             continue
         files += 1
         try:
@@ -257,7 +278,8 @@ def _evidence_freshness(kems_root):
             continue
         newest = max(newest, mt)
     return {'dir': ev, 'exists': True, 'count': files, 'dirs': dirs,
-            'newest_mtime': _fmt_ts(newest)}
+            'newest_mtime': _fmt_ts(newest),
+            'non_artifacts': sorted(non_artifacts)}
 
 
 def _collect_raw(kems_root, registry, stale_days):
@@ -418,6 +440,11 @@ def render(data):
         lines.append('  管道状态快照：缺失')
     ev = data['evidence']
     lines.append(f"  evidence: {ev['count']} 份，最后修改 {ev.get('newest_mtime')}")
+    if ev.get('non_artifacts'):
+        lines.append("    ⚠ **目录里躺着不是 evidence 产物的文件**（**%d** 个）"
+                     " ⇒ ⇒ **它们不算进读数，但它们得被看见**：%s"
+                     % (len(ev['non_artifacts']),
+                        '、'.join(ev['non_artifacts'][:5])))
     cls = s.get('instances_by_data_class') or {}
     cls_txt = ' · '.join(f"{k} {v}" for k, v in sorted(cls.items()))
     lines.append(f"  实例合计 {s['instances_total']}（{cls_txt}），"

@@ -320,8 +320,23 @@ def summarize_declared_vs_measured(decls, readings, node, whitelist):
                               % len(out['duplicate_declarations']))
     else:
         out['verdict'] = 'UNVERIFIABLE'
-        out['detail'] = ('⚠ **本机没有可比对的声明**（读不到 / 指标不认识）'
-                         '⇒ ⇒ **不可判**（不是「一致」）')
+        # ⚠⚠⚥⚠⚣ **措辞不许说假话（§5.108 的实测）** ——
+        #   ⚠ **原措辞**：⚠「**本机没有可比对的声明**（读不到 / 指标不认识）」
+        #   ⚠ **但走到这一支时，`mine` 未必是空的** ——
+        #   ⚠ **实测（mini · 2026-10-26）**：`bot_dispatch_probe` 有 **4 条 MATCH ＋ 1 条 UNREADABLE**
+        #   ⚠ ⇒ ⇒ **它明明有 4 条可比对的声明**，措辞却说「没有」⇒ ⇒ **报告层说假话**
+        #   ⚠ ⇒ ⇒ ⚠ **判定（UNVERIFIABLE）是对的，措辞是错的** ⇒ ⇒ ✅ **只改文字，不改判定**
+        #   ⚠ ⇒ ⇒ ⚠⚠ **为什么必须改**：⚠ **「按措辞判」的读法会得出「这条声明没人核」**
+        #   ⚠ ⇒ ⇒ **⇒ 而实际上它被核了、且【读不到】** ⇒ ⇒ **两件事的处置完全不同**
+        if mine:
+            unreadable = [c for c in mine if c['state'] == 'UNREADABLE']
+            out['detail'] = (
+                '⚠ **本机有 %d 条可比对的声明，其中 %d 条【读不到】**'
+                '（⚠ **读不到 ≠ 0 ≠ 不在**）⇒ ⇒ **不可判**（不是「一致」）'
+                % (len(mine), len(unreadable)))
+        else:
+            out['detail'] = ('⚠ **本机没有可比对的声明**（读不到 / 指标不认识）'
+                             '⇒ ⇒ **不可判**（不是「一致」）')
     return out
 
 

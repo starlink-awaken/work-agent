@@ -121,6 +121,7 @@ def resolve_interpreter(token, search_path):
     """
     if not token:
         return None
+    token = expand_home(token)
     if token.startswith('/'):
         return token
     for directory in (search_path or '').split(os.pathsep):
@@ -170,6 +171,29 @@ def unguarded_datetime_utc(text):
     return hits
 
 
+def expand_home(path):
+    """把 `$HOME` / `${HOME}` / `~` 都展开成绝对路径。
+
+    ⚠⚠⚥⚠⚣ **为什么必须有这一步（§5.108 的实测 —— 一处【假红】）**：
+    ⚠ **cron 条目里的命令几乎都写成 `$HOME/Workspace/...`**
+    ⇒ ⇒ ⚠ **`os.path.expanduser()` 只认【开头的 `~】】，不认 `$HOME`**（实测）
+    ⇒ ⇒ ⚠ **⇒ 脚本明明在，探针却判「脚本找不到」** ⇒ ⇒ **假红**
+    ⇒ ⇒ ⚠⚠ **假红比假绿更危险** —— ⚠ **它会把一条【本来就对】的声明刷成「腐了」**
+    ⇒ ⇒ ⚠⚠⚥ **而「按机器刷声明」是带偏移的写操作** ⇒ ⇒ **刷上去就再也回不来了**
+    ⇒ ⇒ ✅ **所以：先把尺子修对，再谈刷声明**。
+
+    ⚠ **实测的现场（mini · 2026-10-26）**：3 条 kems-v3 的 cron 条目
+    ⇒ **脚本全都在**（`kems-pipe-accept.py` / `kems-follow.py` / `kems-frontmatter.py`）
+    ⇒ ⇒ ⚠ **但探针判 3 条 SCRIPT_MISSING** ⇒ ⇒ **把 `channel.statically_dead_entries`
+    从声明的 0 报成实测 3** ⇒ ⇒ ⚠ **差点把一条对的声明刷成假读数**。
+    """
+    if not path:
+        return path
+    home = os.path.expanduser('~')
+    out = path.replace('${HOME}', home).replace('$HOME', home)
+    return os.path.expanduser(out)
+
+
 def script_candidates(command, base):
     """一条命令里它会执行的脚本候选（含**没有扩展名**的）。
 
@@ -178,7 +202,7 @@ def script_candidates(command, base):
     """
     found = []
     for candidate in RE_SCRIPT.findall(command or ''):
-        full = os.path.expanduser(candidate)
+        full = expand_home(candidate)
         if not os.path.isabs(full):
             full = os.path.join(base, full)
         found.append(full)
@@ -187,7 +211,7 @@ def script_candidates(command, base):
             token = token.strip('"\'')
             if token.startswith('-') or '/' not in token:
                 continue
-            full = os.path.expanduser(token)
+            full = expand_home(token)
             if not os.path.isabs(full):
                 full = os.path.join(base, full)
             found.append(full)
@@ -371,7 +395,7 @@ def audit_cron_entry(entry, workspace, cron_path=CRON_PATH):
     base = workspace
     cd_match = RE_CD_BASE.search(command)
     if cd_match:
-        base = os.path.expanduser(cd_match.group(1))
+        base = expand_home(cd_match.group(1))
     candidates = script_candidates(command, base)
     if not candidates:
         result['verdict'] = 'NOT_A_PYTHON_JOB'
@@ -440,7 +464,7 @@ def audit_launchd_job(job, workspace):
         result['verdict'] = 'NOT_A_PYTHON_JOB'
         result['reason'] = '这个作业不是 python 作业'
         return result
-    full = os.path.expanduser(script)
+    full = expand_home(script)
     if not os.path.isabs(full):
         full = os.path.join(workspace, full)
     if not os.path.exists(full):
