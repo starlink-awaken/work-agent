@@ -8,6 +8,7 @@ import json
 import os
 import sqlite3
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -1292,3 +1293,336 @@ class RecallEntryContract(unittest.TestCase):
                          ('entries', 'summary', 'registered'))
         self.assertEqual(wm.get('memory.recall_fueled_entries'),
                          ('entries', 'summary', 'fueled'))
+
+
+# ══════════════════════════════════════════════════════════════════════
+# ⚠⚠⚥⚠▣⚠▣ **§5.113：外部读必须有界** —— 「挂住比读不到更糟」
+# ══════════════════════════════════════════════════════════════════════
+#
+# ⚠ **这一段的由来**（2026-10-27 在 MBP 上的实测）：
+#   ⚠ **`memory_layer_probe --mode fuel` 在 MBP 上【永不返回】**
+#   ⚠ **两个进程 0% CPU 挂了 10+ 分钟** ⇒ ⇒ ⚠ **那一轮读数全丢**
+#   ⚠ **定位**：⚠ **`stat()` 秒回（3973 字节）· `open()` 永不返回**
+#   ⚠ **⇒ 挂点就在 `open()`**（⚠ `~/Documents/@驾驶舱/_control/kos-index.yaml`）
+#   ⚠ **⇒ 而那两个索引库本身读得飞快**（⚠ 29,682 ＋ 13,588 篇）
+#   ⚠ **⇒ 挂住的是「声明文件」，不是「索引」**
+#
+# ⚠⚠⚥ **CI 里怎么复现这个病灶**：⚠ **命名管道（FIFO）**
+#   ⚠ **对 FIFO 做 `open(..., 'r')` 会【永远阻塞】**（直到有写端）
+#   ⇒ ⇒ **⇒ 这就是 MBP 上那个 `open()` 的等价物** ⇒ ⇒ **⇒ CI 上可复现**
+#
+# ⚠⚠⚥ **为什么不用信号闹钟**（⚠ **本波最关键的一个判断**）：
+#   ⚠ **Python 的信号处理器只在解释器【拿回控制权】时才跑**
+#   ⇒ ⇒ ⚠ **卡在 C 调用里就永远跑不到** ⇒ ⇒ ⚠ **那是假的安全感**
+#   ⇒ ⇒ ✅ **⇒ 唯一的硬边界是【进程边界】** ⇒ ⇒ **子进程 ＋ 超时 ＋ 杀**
+
+
+BOUNDED_SCRIPT = ROOT / 'scripts' / '_bounded_read.py'
+
+# ⚠⚠⚥ **一个专门用来「挂住」的模块**（⚠ **它只做一件事：`open()` 一个 FIFO**）
+#   ⚠⚠⚥ **⚠ 它写在临时目录里** ⇒ ⇒ **CI hermetic**（⚠ **不碰真机任何路径**）
+HANG_MODULE_SOURCE = '''import os
+
+
+def hang(path):
+    fd = os.open(path, os.O_RDONLY)
+    os.close(fd)
+    return {'never': True}
+'''
+
+
+def load_bounded():
+    spec = importlib.util.spec_from_file_location('_bounded_read', BOUNDED_SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+BOUNDED = load_bounded()
+
+HAS_FIFO = hasattr(os, 'mkfifo')
+
+
+class BoundedReadContract(unittest.TestCase):
+    """**「有界外部读」这份共享实现的合同**（§5.113）。
+
+    ⚠ **它测的是「原语」，不是「某一个探针」** ——
+    ⚠ **⇒ 别的探针要接有界读时，这一层已经钉住了**（§5.85 的同一条纪律）。
+    """
+
+    def test_the_shared_implementation_exists_and_is_the_only_one(self):
+        """⚠⚠⚥ **一份实现，两个去处**（推广规则第二百一十版）——
+        ⚠ **有界读不许每个探针各写一份**。"""
+        self.assertTrue(BOUNDED_SCRIPT.is_file(),
+                        '⚠ **仓里没有 `scripts/_bounded_read.py`** ⇒ ⇒ '
+                        '**有界读会被复制到每个探针里** ⇒ ⇒ **它们会各自漂**')
+        source = BOUNDED_SCRIPT.read_text(encoding='utf-8')
+        self.assertIn('subprocess.Popen', source,
+                      '⚠ **有界读必须用【子进程】** —— ⚠ '
+                      '**信号闹钟打不断卡在 C 调用里的读**')
+
+    def test_reading_a_normal_file_returns_its_content(self):
+        """正常文件 ⇒ 读到内容。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            target = os.path.join(tmp, 'a.txt')
+            with open(target, 'w', encoding='utf-8') as handle:
+                handle.write('你好，世界')
+            status, text = BOUNDED.read_text_bounded(target, timeout=10)
+            self.assertEqual(status, BOUNDED.STATUS_OK)
+            self.assertEqual(text, '你好，世界')
+
+    def test_reading_a_missing_file_is_missing_not_failed(self):
+        """⚠⚠⚥ **「读不到」与「挂住」不许互相顶替**（§5.60）——
+        ⚠ **缺文件是 `MISSING`，不许报成 `FAILED`**（⚠ 那会把「没有」
+        说成「出了故障」）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            status, text = BOUNDED.read_text_bounded(
+                os.path.join(tmp, 'nope.txt'), timeout=10)
+            self.assertEqual(status, BOUNDED.STATUS_MISSING)
+            self.assertIsNone(text)
+
+    @unittest.skipUnless(HAS_FIFO, '⚠ 没有 FIFO ⇒ 造不出「会挂住的读」')
+    def test_a_hanging_read_is_bounded_and_reported_as_timeout(self):
+        """⚠⚠⚥⚠▣⚠▣ **这是本波最核心的一条** ——
+        ⚠ **CI 上复现 MBP 的病灶**（⚠ **FIFO 的 `open()` 永不返回**）
+        ⇒ ⇒ ⚠ **必须返回 `TIMEOUT`**，⚠ **不许返回 `FAILED`**，⚠ **更不许挂住**。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            fifo = os.path.join(tmp, 'hang.fifo')
+            os.mkfifo(fifo)
+            started = time.time()
+            status, text = BOUNDED.read_text_bounded(fifo, timeout=2)
+            elapsed = time.time() - started
+            self.assertEqual(status, BOUNDED.STATUS_TIMEOUT)
+            self.assertIsNone(text)
+            self.assertLess(elapsed, 20,
+                            '⚠ **有界读超时后不许再等** ⇒ ⇒ '
+                            '**父进程必须立刻返回**')
+
+    @unittest.skipUnless(HAS_FIFO, '⚠ 没有 FIFO ⇒ 造不出「会挂住的读」')
+    def test_a_hanging_call_is_bounded_too(self):
+        """⚠⚠⚥ **`call_bounded`（子进程里跑一个函数）也必须有界** ——
+        ⚠ **那正是「sqlite / 目录遍历」这类读的入口**。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            fifo = os.path.join(tmp, 'hang.fifo')
+            os.mkfifo(fifo)
+            module_path = os.path.join(tmp, 'hang_module.py')
+            with open(module_path, 'w', encoding='utf-8') as handle:
+                handle.write(HANG_MODULE_SOURCE)
+            started = time.time()
+            status, payload = BOUNDED.call_bounded(
+                module_path, 'hang', [fifo], timeout=2)
+            elapsed = time.time() - started
+            self.assertEqual(status, BOUNDED.STATUS_TIMEOUT)
+            self.assertIsNone(payload)
+            self.assertLess(elapsed, 20)
+
+    def test_path_kind_distinguishes_file_dir_and_missing(self):
+        """⚠⚠⚥ **「在」与「不在」要分得清** —— ⚠ **且「读不到」不许折成「不在」**。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            target = os.path.join(tmp, 'a.txt')
+            with open(target, 'w', encoding='utf-8') as handle:
+                handle.write('x')
+            status, kind = BOUNDED.path_kind_bounded(target, timeout=10)
+            self.assertEqual(status, BOUNDED.STATUS_OK)
+            self.assertEqual(kind, BOUNDED.PATH_FILE)
+            status, kind = BOUNDED.path_kind_bounded(tmp, timeout=10)
+            self.assertEqual(kind, BOUNDED.PATH_DIR)
+            status, kind = BOUNDED.path_kind_bounded(
+                os.path.join(tmp, 'nope'), timeout=10)
+            self.assertEqual(status, BOUNDED.STATUS_OK)
+            self.assertEqual(kind, BOUNDED.PATH_OTHER)
+
+    def test_the_timeout_is_a_parameter_not_a_constant(self):
+        """⚠⚠⚥ **超时必须【可注入】** ——
+        ⚠ **每台机器的磁盘不一样**（⚠ **MBP 的 `~/Documents` 就是挂的**）
+        ⇒ ⇒ ⚠ **一个写死的值对所有机器都不对**。"""
+        source = BOUNDED_SCRIPT.read_text(encoding='utf-8')
+        self.assertIn('timeout=DEFAULT_TIMEOUT', source)
+        self.assertIn('def run_bounded(argv, timeout=DEFAULT_TIMEOUT',
+                      source)
+
+
+class BoundedProbeWiringContract(unittest.TestCase):
+    """**探针接上有界读**这一层的合同（§5.113）。
+
+    ⚠ **这里测的是「接线」** ——
+    ⚠ **判据打在「调用方 → 被调方」那条接线上**（推广规则第二百零三版）。
+    """
+
+    @unittest.skipUnless(HAS_FIFO, '⚠ 没有 FIFO ⇒ 造不出「会挂住的读」')
+    def test_a_hanging_control_file_does_not_hang_the_probe(self):
+        """⚠⚠⚥⚠▣⚠▣ **本波的头号判据** ——
+        ⚠ **控制文件挂住 ⇒ 探针必须【返回】，且那一处必须说「不可判」**。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            fifo = os.path.join(tmp, 'kos-index.yaml')
+            os.mkfifo(fifo)
+            started = time.time()
+            items = PROBE.resolve_kos_indexes(
+                mcp_envs={}, environ={}, control_path=fifo, home=tmp,
+                timeout=2)
+            elapsed = time.time() - started
+            self.assertLess(elapsed, 25,
+                            '⚠ **解析索引声明不许挂住** ⇒ ⇒ '
+                            '**探针必须能继续往下走**')
+            l4 = [i for i in items if i['role'] == 'L4_DECLARED'][0]
+            self.assertEqual(l4['source_state'], 'TIMEOUT')
+            self.assertIsNone(l4['path'])
+
+    @unittest.skipUnless(HAS_FIFO, '⚠ 没有 FIFO ⇒ 造不出「会挂住的读」')
+    def test_the_fuel_report_survives_a_hanging_control_file(self):
+        """⚠⚠⚥⚠▣ **整份报告必须出得来** ——
+        ⚠ **而「不可判」不许被折成「不在」**（⚠ **那是一处假绿**）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            fifo = os.path.join(tmp, 'kos-index.yaml')
+            os.mkfifo(fifo)
+            idx = os.path.join(tmp, 'kos', 'kos-index.sqlite')
+            os.makedirs(os.path.dirname(idx), exist_ok=True)
+            con = sqlite3.connect(idx)
+            con.execute('CREATE TABLE kos_entities (entity_id TEXT, label TEXT)')
+            con.execute('CREATE TABLE documents (id TEXT)')
+            con.commit()
+            con.close()
+            report = PROBE.build_index_fuel_report(
+                mcp_envs={}, environ={'KOS_HOME': os.path.join(tmp, 'kos')},
+                control_path=fifo, home=tmp, timeout=2)
+            self.assertEqual(report['indexes_declared'], 3)
+            self.assertGreaterEqual(report['indexes_unresolved'], 1)
+            l4 = [r for r in report['indexes']
+                  if r['role'] == 'L4_DECLARED'][0]
+            self.assertIsNone(l4['exists'],
+                              '⚠⚠⚥ **不可判不许折成「不在」** —— '
+                              '**`exists` 必须是 `None`**')
+            self.assertEqual(l4['reading']['state'], 'UNRESOLVABLE')
+            self.assertIn(report['verdict'],
+                          (PROBE.FUEL_VERDICT_NONE, PROBE.FUEL_VERDICT_SOME))
+            self.assertIsNotNone(report['documents'])
+            # ⚠⚠⚥ **不可判的那一处不许被算进「确实不在」** ——
+            #   ⚠ **那是 §5.60 那个坑的最后一层**（⚠ **三态挤成两态**）
+            self.assertEqual(report['indexes_absent'], 1,
+                             '⚠⚠⚥ **不可判不许折成「不在」** ⇒ ⇒ '
+                             '**`indexes_absent` 只能是「确实读到了没有」的那些**')
+
+    def test_the_coverage_of_the_document_count_is_always_stated(self):
+        """⚠⚠⚥⚠▣ **「已索引文档 = N 篇」离开【覆盖了几处】就没有意义** ——
+        ⚠ **N 只是下限** ⇒ ⇒ ⚠ **那句话必须一直在 detail 里**。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            report = PROBE.build_index_fuel_report(
+                mcp_envs={}, environ={'KOS_HOME': os.path.join(tmp, 'kos')},
+                control_path=os.path.join(tmp, 'no-control.yaml'), home=tmp)
+            self.assertIn('只覆盖了', report['detail'])
+            self.assertIn('下限', report['detail'])
+
+    def test_the_read_text_helper_returns_text_then_status(self):
+        """⚠⚠⚥⚠▣ **⚠ 返回顺序必须钉住** ——
+        ⚠ **本波第一版把 `(status, text)` 当成 `(text, status)` 用了**
+        ⇒ ⇒ ⚠ **结果「控制文件读到了」被当成「读到了 OK 这个词」**
+        ⇒ ⇒ ⚠ **L4 的路径永远解析不出来** ⇒ ⇒ ⚠ **测试当场抓住**。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            target = os.path.join(tmp, 'a.yaml')
+            with open(target, 'w', encoding='utf-8') as handle:
+                handle.write('db_path: /tmp/x.db\n')
+            text, status = PROBE._read_text_file(target, timeout=10)
+            self.assertEqual(status, BOUNDED.STATUS_OK)
+            self.assertIn('db_path', text)
+            text, status = PROBE._read_text_file(
+                os.path.join(tmp, 'nope.yaml'), timeout=10)
+            self.assertEqual(status, BOUNDED.STATUS_MISSING)
+            self.assertIsNone(text)
+
+    def test_the_whitelist_claims_the_coverage_counts(self):
+        """⚠⚠⚥ **白名单是安全边界**（规则第二百一十九版）⇒ ⇒
+        ⚠ **新指标必须进白名单**（⚠ **否则声明永远核不到**）。"""
+        wm = PROBE.DECLARED_METRICS
+        self.assertEqual(wm.get('memory.indexes_declared'),
+                         ('fuel', 'indexes_declared'))
+        self.assertEqual(wm.get('memory.indexes_existing'),
+                         ('fuel', 'indexes_existing'))
+        self.assertEqual(wm.get('memory.indexes_readable'),
+                         ('fuel', 'indexes_readable'))
+        self.assertEqual(wm.get('memory.indexes_unresolved'),
+                         ('fuel', 'indexes_unresolved'))
+        self.assertEqual(wm.get('memory.entity_doc_links'),
+                         ('fuel', 'entity_doc_links'))
+
+    def test_entity_doc_links_is_none_when_nothing_is_readable(self):
+        """⚠⚠⚥ **读不到时它是 `None`（不是 0）** ——
+        ⚠ **0 会被读成「一个都没有」**（⚠ §5.60）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            report = PROBE.build_index_fuel_report(
+                mcp_envs={}, environ={'KOS_HOME': os.path.join(tmp, 'nope')},
+                control_path=os.path.join(tmp, 'no-control.yaml'), home=tmp)
+            self.assertIsNone(report['entity_doc_links'])
+            self.assertIsNone(report['documents'])
+
+    def test_the_read_timeout_is_exposed_on_the_cli(self):
+        """⚠⚠⚥ **超时必须可注入**（⚠ **每台机器的磁盘不一样**）。"""
+        buf = io.StringIO()
+        with mock.patch.dict(os.environ, {'HOME': tempfile.gettempdir()},
+                             clear=False):
+            with contextlib.redirect_stdout(buf):
+                PROBE.main(['--mode', 'fuel', '--json',
+                            '--read-timeout', '7'])
+        data = json.loads(buf.getvalue())
+        self.assertIn('fuel', data)
+
+
+class IndexCoverageReadingContract(unittest.TestCase):
+    """**索引覆盖率那四个数**的合同（§5.113）。
+
+    ⚠ **实测（mini）**：声明 **3** 处 · 存在 **1** 处 · 读得到 **1** 处
+    ⚠ **⇒ 两处索引的「落点」不在，而文档里只写了那 1 处的篇数**
+    """
+
+    def make_index(self, path, entities=(), documents=0):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        con = sqlite3.connect(path)
+        con.execute('CREATE TABLE kos_entities (entity_id TEXT, label TEXT)')
+        con.execute('CREATE TABLE documents (id TEXT)')
+        for eid, label in entities:
+            con.execute('INSERT INTO kos_entities VALUES (?, ?)', (eid, label))
+        for i in range(documents):
+            con.execute('INSERT INTO documents VALUES (?)', ('d%d' % i,))
+        con.commit()
+        con.close()
+        return path
+
+    def test_the_four_coverage_numbers_are_independent(self):
+        """⚠⚠⚥ **四个数不许互相顶替** ——
+        ⚠ **「声明了几处」「几处在」「几处读得到」「几处不可判」是四件事**。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            idx = self.make_index(os.path.join(tmp, 'kos', 'kos-index.sqlite'),
+                                  entities=[('e1', 'kb://x')], documents=4)
+            report = PROBE.build_index_fuel_report(
+                mcp_envs={}, environ={'KOS_HOME': os.path.join(tmp, 'kos')},
+                control_path=os.path.join(tmp, 'no-control.yaml'), home=tmp)
+            self.assertEqual(report['indexes_declared'], 3)
+            self.assertEqual(report['indexes_existing'], 1)
+            self.assertEqual(report['indexes_readable'], 1)
+            self.assertEqual(report['indexes_unresolved'], 0)
+            self.assertEqual(report['indexes_absent'], 2)
+            self.assertEqual(report['documents'], 4)
+            self.assertEqual(report['entity_doc_links'], 0)
+            # ⚠⚠⚥ **「这个篇数只覆盖了 N/M 处」那句话必须在** ——
+            #   ⚠ **N 离开 M 就没有意义**（⚠ **它是下限**）
+            self.assertIn('只覆盖了', report['detail'])
+            self.assertIn('下限', report['detail'])
+
+    def test_an_unreadable_index_is_not_counted_as_existing(self):
+        """⚠⚠⚥ **「在但读不懂」不许算成「读得到」** ——
+        ⚠ **也不许算成「不在」**。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            idx = os.path.join(tmp, 'kos', 'kos-index.sqlite')
+            os.makedirs(os.path.dirname(idx), exist_ok=True)
+            con = sqlite3.connect(idx)
+            con.execute('CREATE TABLE other (x TEXT)')
+            con.commit()
+            con.close()
+            report = PROBE.build_index_fuel_report(
+                mcp_envs={}, environ={'KOS_HOME': os.path.join(tmp, 'kos')},
+                control_path=os.path.join(tmp, 'no-control.yaml'), home=tmp)
+            self.assertEqual(report['indexes_existing'], 1)
+            self.assertEqual(report['indexes_readable'], 0)
+            self.assertEqual(report['indexes_present_unreadable'], 1)
+            # ⚠ **另外两处（KOS MCP 没声明 · L4 控制文件不存在）确实不在**
+            #   ⚠ **⚠ 「没声明」与「声明了但不在」都落在「不在」这一桶**
+            self.assertEqual(report['indexes_absent'], 2)

@@ -128,6 +128,11 @@ GUARDS = {
     's5110': ['tests.test_planning_probe'],
     # ⚠⚠⚥⚠§ **§5.112 的层**：「规则号的两副面孔」
     's5111': ['tests.test_plan_coverage_probe'],
+    # ⚠⚠⚥⚠▣⚠▣ **§5.113 的层**：「外部读必须有界」＋「索引覆盖率」
+    #   ⚠ **判据在探针的合同测试里**（⚠ **它自带 FIFO 夹具**
+    #   ⚠ **⇒ CI 上能复现 MBP 那个「`open()` 永不返回」的病灶**）
+    #   ⚠⚠⚥ **⇒ 必须带上 `tests.test_memory_layer_probe`**（⚠ **被提到 ≠ 会被执行**）
+    's5112': ['tests.test_memory_layer_probe'],
 }
 
 
@@ -220,6 +225,94 @@ S5111_MUTS = {
 }
 
 
+# ⚠⚠⚥⚠▣⚠▣ **§5.113 的层**：「外部读必须有界」＋「索引覆盖率」
+#   ⚠⚠⚥ **这一层测的是【本波最贵的那条纪律】** ——
+#   ⚠ **「挂住」不许被当成「读不到」，也不许被当成「没有」**
+#   ⚠ **⇒ ⇒ 每一个变异都必须让【三态挤成两态】的那条路断掉**
+S5112_MUTS = {
+    # ⚠⚠⚥⚠▣ **超时被报成「失败」** ——
+    #   ⇒ ⇒ ⚠ **「挂住」与「出了故障」是两回事** ⇒ ⇒ ⚠ **报错了就分不出来**
+    #   ⇒ ⇒ ⚠ **这不是等价变异**：⚠ **状态值变了 ⇒ ⇒ 断言看得到**
+    'S5112_01_timeout_reported_as_failure': (
+        "        return STATUS_TIMEOUT, ''",
+        "        return STATUS_FAILED, ''",
+        'scripts/_bounded_read.py'),
+    # ⚠⚠⚥⚠▣ **「读不到 / 挂住」时把结果折成空字符串** ——
+    #   ⇒ ⇒ ⚠ **空字符串会被下游当成「读到了，内容是空的」**
+    #   ⇒ ⇒ ⚠ **那正是「没有内容」的读法** ⇒ ⇒ ⚠ **假绿**
+    'S5112_02_missing_or_timeout_folded_into_empty_text': (
+        "    argv = [_python_exe(), '-c', _CHILD_READ, str(path),\n"
+        "            str(-1 if limit is None else int(limit))]\n"
+        "    status, out = run_bounded(argv, timeout=timeout)\n"
+        "    if status != STATUS_OK:\n"
+        "        return status, None",
+        "    argv = [_python_exe(), '-c', _CHILD_READ, str(path),\n"
+        "            str(-1 if limit is None else int(limit))]\n"
+        "    status, out = run_bounded(argv, timeout=timeout)\n"
+        "    if status != STATUS_OK:\n"
+        "        return status, ''",
+        'scripts/_bounded_read.py'),
+    # ⚠⚠⚥⚠▣⚠▣ **⚠ 最贵的一条** —— **「不可判」被折成「不在」** ——
+    #   ⇒ ⇒ ⚠ **路径解析不出来 ⇒ 谈「文件存不存在」是没有意义的**
+    #   ⇒ ⇒ ⚠ **折成 `False` ⇒ 报告看起来「3 声明 2 在 1 不在」**
+    #   ⇒ ⇒ ⚠ **⚠ 而真相是「3 声明 2 在 1 不可判」** ⇒ ⇒ ⚠ **那是一处假绿**
+    #   ⇒ ⇒ ⚠ **这不是等价变异**：⚠ **`exists` 从 `None` 变成 `False`**
+    'S5112_03_unresolved_folded_into_absent': (
+        "        unresolved_source = item.get('source_state') in ('TIMEOUT', 'FAILED')",
+        "        unresolved_source = item.get('source_state') in ('FAILED',)",
+        'scripts/memory_layer_probe.py'),
+    # ⚠⚠⚥⚠▣ **「不可判」没被算进「不可判的处数」** ——
+    #   ⇒ ⇒ ⚠ **那个计数会少一处** ⇒ ⇒ ⚠ **声明层会以为自己测到了**
+    'S5112_04_unresolved_source_not_counted_as_unresolved': (
+        "                             unresolved=bool(unresolved_source\n"
+        "                                             or r.get('state') == 'TIMEOUT')))",
+        "                             unresolved=bool(r.get('state') == 'TIMEOUT')))",
+        'scripts/memory_layer_probe.py'),
+    # ⚠⚠⚥⚠▣ **「不可判」被算进「确实不在」** ——
+    #   ⇒ ⇒ ⚠ **三态又挤成两态了**（⚠ **§5.60 的最后一层**）
+    'S5112_05_unresolved_counted_as_absent': (
+        "        'indexes_absent': sum(1 for r in readings if r.get('exists') is False),",
+        "        'indexes_absent': sum(1 for r in readings if r.get('exists') is not True),",
+        'scripts/memory_layer_probe.py'),
+    # ⚠⚠⚥⚠▣ **早退路径丢掉「覆盖了几处」那句话** ——
+    #   ⇒ ⇒ ⚠ **「一个索引都读不到」那条路径也得说「0/N 处」**
+    #   ⇒ ⇒ ⚠ **否则那句话会随分支悄悄消失**
+    'S5112_06_early_exit_drops_the_coverage_sentence': (
+        "        out['detail'] = ('一个索引都读不到 ⇒ **不可判**'\n"
+        "                         '（读不到 ≠ 没有内容）；' + coverage)",
+        "        out['detail'] = ('一个索引都读不到 ⇒ **不可判**'\n"
+        "                         '（读不到 ≠ 没有内容）')",
+        'scripts/memory_layer_probe.py'),
+    # ⚠⚠⚥⚠▣ **读得到的那条路径丢掉「覆盖了几处」那句话** ——
+    #   ⇒ ⇒ ⚠ **「已索引文档 = N 篇」离开覆盖数就没有意义**（⚠ **N 是下限**）
+    'S5112_07_readable_path_drops_the_coverage_sentence': (
+        "    out['detail'] += '；' + coverage",
+        "    out['detail'] += ''",
+        'scripts/memory_layer_probe.py'),
+    # ⚠⚠⚥ **白名单里少一条** ⇒ ⇒ ⚠ **那条声明永远核不到**
+    #   ⇒ ⇒ ⚠ **声明面会出现一个「谁都不认的路径」**（⚠ §5.84 会判红）
+    'S5112_08_unresolved_metric_removed_from_the_whitelist': (
+        "    'memory.indexes_unresolved': ('fuel', 'indexes_unresolved'),",
+        "    # (撤掉这一条)",
+        'scripts/memory_layer_probe.py'),
+    # ⚠⚠⚥⚠▣ **⚠ 返回顺序搞反** ——
+    #   ⇒ ⇒ ⚠ **本波第一版就犯过** ⇒ ⇒ ⚠ **「读到了 OK 这个词」被当成内容**
+    #   ⇒ ⇒ ⚠ **⇒ L4 的路径永远解析不出来** ⇒ ⇒ ⚠ **测试当场抓住**
+    'S5112_09_read_text_helper_returns_status_first': (
+        "    return text, status",
+        "    return status, text",
+        'scripts/memory_layer_probe.py'),
+    # ⚠⚠⚥⚠▣ **读不到时把「不知道」折成 0** ——
+    #   ⇒ ⇒ ⚠ **0 会被读成「一个都没有」**（⚠ §5.60）
+    'S5112_10_entity_doc_links_folded_to_zero_when_unreadable': (
+        "        'entity_doc_links': (sum(r['reading'].get('entity_doc_links') or 0\n"
+        "                                 for r in readable) if readable else None),",
+        "        'entity_doc_links': (sum(r['reading'].get('entity_doc_links') or 0\n"
+        "                                 for r in readable)),",
+        'scripts/memory_layer_probe.py'),
+}
+
+
 PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              'retract': 'scripts/plan_coverage_probe.py',
              'sheet': 'scripts/plan_coverage_probe.py',
@@ -240,7 +333,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5108': 'scripts/declaration_drift_sweep.py',
              's5109': 'scripts/_declared_vs_measured.py',
              's5110': 'scripts/planning_probe.py',
-             's5111': 'scripts/plan_coverage_probe.py'}
+             's5111': 'scripts/plan_coverage_probe.py',
+             's5112': 'scripts/_bounded_read.py'}
 
 DEPLOY_MUTS = {
     # ── 汇总层（宿主侧纯函数）────────────────────────────────────────
@@ -929,10 +1023,15 @@ S587_MUTS = {
     #   ⇒ ✅ **锚点体检当场抓到了它**（⚠ **这正是它存在的理由**：尺子的体检）
     'S10_plan_declaration_removed': (
         [("〔机检 `memory.inventory_paths_present=38` `memory.fuel_documents=1102` "
-          "`memory.recall_registered_entries=4` "
-          "`memory.recall_fueled_entries=2` @Mac-mini〕",
+          "`memory.recall_registered_entries=4` `memory.recall_fueled_entries=2` "
+          "`memory.indexes_declared=3` `memory.indexes_existing=1` "
+          "`memory.indexes_readable=1` `memory.indexes_unresolved=0` "
+          "`memory.entity_doc_links=0` @Mac-mini〕",
           "〔机检 `memory.inventory_paths_present=38` `memory.fuel_documents=1102` "
-          "`memory.recall_registered_entries=4` @Mac-mini〕"),
+          "`memory.recall_registered_entries=4` "
+          "`memory.indexes_declared=3` `memory.indexes_existing=1` "
+          "`memory.indexes_readable=1` `memory.indexes_unresolved=0` "
+          "`memory.entity_doc_links=0` @Mac-mini〕"),
          ("〔机检 `memory.recall_fueled_entries=2` @Mac-mini〕",
           "（本波接上的声明已撤）")],
         None,
@@ -1290,7 +1389,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5108': S5108_MUTS,
             's5109': S5109_MUTS,
             's5110': S5110_MUTS,
-            's5111': S5111_MUTS}
+            's5111': S5111_MUTS,
+            's5112': S5112_MUTS}
 
 
 def run_guards(root, modules):

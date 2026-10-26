@@ -71,6 +71,22 @@ from _provenance import provenance  # noqa: E402  —— 读数出处的唯一�
 #   ⇒ ⇒ ⚠ **不读别的探针的输出** ⇒ ⇒ **没有读数总线**（§4.9 守住）
 import _declared_vs_measured as _dvm  # noqa: E402  —— §5.85 的唯一真源
 
+# ⚠⚠⚥⚠▣⚠▣ **§5.113：有界外部读** ——
+#   ⚠ **外部路径可能【永久挂住】**（⚠ **2026-10-27 在 MBP 实测**：
+#   ⚠ **`stat()` 秒回、`open()` 永不返回** ⇒ ⇒ ⚠ **挂住比「读不到」更糟**）
+#   ⇒ ⇒ ✅ **⇒ 所有可能挂住的读都关进子进程 ＋ 超时**
+#   ⚠⚠⚥ **为什么不能靠信号闹钟**：⚠ **Python 的信号处理器只在解释器
+#   拿回控制权时才跑** ⇒ ⇒ ⚠ **卡在 C 调用里就永远跑不到** ⇒ ⇒ ⚠ **那是假安全感**
+#   ⇒ ⇒ ✅ **⇒ 唯一的硬边界是【进程边界】**（实现见 `scripts/_bounded_read.py`）
+import _bounded_read as _br  # noqa: E402  —— §5.113 的唯一真源
+
+# ⚠ **本探针自己的路径**（⚠ **§5.113 的子进程要按路径加载它**）
+#   ⚠⚠⚥ **⚠ 这里不许出现任何【写死的源码路径字面量】** ⇒ ⇒ ✅ **从 `__file__` 推**
+_SELF_MODULE_PATH = os.path.abspath(__file__)
+
+# ⚠ **本探针读外部路径时的默认超时（秒）**（⚠ **可注入** ⇒ ⇒ **每台机器可各自调**）
+DEFAULT_READ_TIMEOUT = 15
+
 # ⚠⚠⚥⚠⚥⚠⚥ **§5.85：本探针的声明白名单** ——
 #   ⚠ **只有下面这张表里的路径可被核对**（⚠ **不许让文档指定任意 JSON 路径**）
 DECLARED_METRICS = {
@@ -89,6 +105,23 @@ DECLARED_METRICS = {
     #   ⚠ **「有燃料的入口数」是机器相对的**（⚠ **mini 1 / MBP 4**）
     #   ⚠ ⇒ ⇒ **声明必须带机器身份**（推广规则第二百零七版）
     'memory.recall_fueled_entries': ('entries', 'summary', 'fueled'),
+    # ⚠⚠⚥⚠▣⚠▣ **§5.113：记忆链的【索引覆盖率】** ——
+    #   ⚠ **「声明了几处索引」·「其中几处真的在」·「其中几处读得到」**
+    #   ⇒ ⇒ ⚠ **这三个数之前【算了但没人核】** ⇒ ⇒ ⚠ **一处索引悄悄不在了，文档不会知道**
+    #   ⇒ ⇒ ⚠ **而「已索引文档数」只反映【读得到的那一处】** ⇒ ⇒ ⚠ **它盖不住这两处缺口**
+    'memory.indexes_declared': ('fuel', 'indexes_declared'),
+    'memory.indexes_existing': ('fuel', 'indexes_existing'),
+    'memory.indexes_readable': ('fuel', 'indexes_readable'),
+    # ⚠⚠⚥⚠▣ **「不可判」的处数【必须自己声明】** ——
+    #   ⚠ **否则「不可判」会被折成「不在」**（⚠ **本波第一版就折错了**）
+    #   ⚠ **⇒ 它进声明层 ⇒ 「哪天那台机修好了」⇒ 自动判红 ⇒ 有人回来刷文档**
+    #   ⚠ **⚠ 它与「不在」不是一回事**：⚠ **不可判 ⇒ 连「在不在」都不知道**
+    'memory.indexes_unresolved': ('fuel', 'indexes_unresolved'),
+    # ⚠⚠⚥ **实体↔文档交叉表的行数** ——
+    #   ⚠ **实测恒为 0**（⚠ **`kos_entity_docs` 是个没用上的交叉表**）
+    #   ⇒ ⇒ ⚠ **把它声明出来 ⇒ 「哪天它开始有行数」就自动过期 ⇒ 有人回来刷文档**
+    #   ⚠ **⚠ 读不到时它是 None（不是 0）** ⇒ ⇒ **⇒ 那边只能声明「不可判」**
+    'memory.entity_doc_links': ('fuel', 'entity_doc_links'),
 }
 
 
@@ -175,7 +208,12 @@ CLASSIFY_RULE_TEXT = (
 # 体量测量（只读）
 # --------------------------------------------------------------------------
 def measure_path(path):
-    """返回 (存在?, 文件数, 字节数)。只读；符号链接不跟随，避免重复计数。"""
+    """返回 (存在?, 文件数, 字节数)。只读；符号链接不跟随，避免重复计数。
+
+    ⚠⚠⚥ **§5.113：⚠ 这一层【必须跑在子进程里】** ——
+    ⚠ **`os.walk` 会 `readdir`** ⇒ ⇒ ⚠ **目录一挂，整轮读数全丢**
+    ⇒ ⇒ ⚠ **⇒ 调用方不许直接调它**，⚠ **⇒ 要走 `measure_paths_bounded`**
+    """
     if not os.path.exists(path):
         return False, 0, 0
     if os.path.isfile(path):
@@ -193,6 +231,114 @@ def measure_path(path):
             except OSError:
                 continue
     return True, files, total
+
+
+def _probe_paths_unsafe(paths):
+    """**实现在这里**（⚠ **跑在子进程里**）——
+    ⚠ **廉价的存在性探测**：⚠ **只 `scandir` 顶层，不递归**。
+
+    ⚠⚠⚥⚠▣⚠▣ **⚠ 为什么要有这一步** ——
+      ⚠ **体量测量是【重活】**（⚠ **mini 上 12 个域要 walk 10 秒**）
+      ⇒ ⇒ ⚠ **而「目录能不能读」是【廉价】的**（⚠ **一次 `scandir` 就够**）
+      ⇒ ⇒ ✅ **⇒ 先廉价探测，把「连第一层都读不到」的路径筛掉**
+      ⇒ ⇒ ⚠ **筛掉了就不用做重活**（⚠ **MBP 上那一层直接 15 秒就出局**）
+    """
+    out = []
+    for path in paths:
+        try:
+            if os.path.isdir(path):
+                with os.scandir(path) as entries:
+                    next(entries, None)      # ⚠ **只取第一项**（⚠ **够挂就行**）
+                out.append(True)
+            else:
+                out.append(bool(os.path.exists(path)))
+        except OSError:
+            out.append(None)
+    return out
+
+
+def _measure_paths_unsafe(paths):
+    """**实现在这里**（⚠ **跑在子进程里**）——
+    ⚠ **逐个量** ⇒ ⇒ **返回 `[[存在?, 是目录?, 文件数, 字节数], …]`**。
+
+    ⚠⚠⚥ **⚠ 顺序必须与调用方一致** ⇒ ⇒ **⇒ 靠下标对齐**。
+    """
+    out = []
+    for path in paths:
+        try:
+            exists, files, total = measure_path(path)
+            out.append([bool(exists), bool(os.path.isdir(path)),
+                        files, total])
+        except OSError:
+            out.append([None, None, None, None])
+    return out
+
+
+def measure_paths_bounded(paths, timeout=None, size_timeout=None,
+                          with_sizes=True):
+    """**整批**体量测量关进一个子进程 ⇒ **(status, rows)**。
+
+    ⚠⚠⚥⚠▣⚠▣ **⚠ 为什么是「整批」而不是「逐条」** ——
+    ⚠ **逐条关进去 ⇒ N 条路径 × 每次超时 = N 倍等待**
+    ⚠ **（实测：台账 70 条 ⇒ 70 × 15 s ≈ 17 分钟）** ⇒ ⇒ ⚠ **那比挂住还糟**
+    ⇒ ⇒ ✅ **⇒ 一次超时 ⇒ 整批标「不可判」**
+    ⚠ **（⚠ 而这与现状一致**：⚠ **MBP 那一层本来就是「整层不可判」**）
+
+    ⚠⚠⚥⚠▣ **⚠ 两段式**（⚠ **这是本波最实用的一处工程**）——
+      ① **廉价探测**（⚠ `scandir` 顶层）⇒ **挂住的路径在这里就出局**
+      ② **只对探得通的那些做体量测量**（⚠ **重活** ⇒ ⚠ **给它更长的预算**）
+    ⇒ ⇒ ⚠ **MBP：① 15 秒出局 ⇒ ② 根本不跑**
+    ⇒ ⇒ ⚠ **mini：① 0.1 秒 ⇒ ② 10 秒**（⚠ **比一个 15 秒的闸安全**）
+
+    ⚠⚠⚥⚠▣ **⚠ `with_sizes=False` ⇒ 【不许走第②段】** ——
+      ⚠ **那是 `--no-sizes` 这个开关的全部意义**（⚠ **跳过重活**）
+      ⇒ ⇒ ⚠ **⚠ 本波第一版把这个开关弄丢了**（⚠ **「无脑全测」**）
+      ⇒ ⇒ ⚠ **⇒ 探针在 `--no-sizes` 下慢了 10 秒** ⇒ ⇒ ⚠ **合同测试当场抓住**
+
+    ⚠ **返回的每一行是 `[存在?, 是目录?, 文件数, 字节数]`**
+    ⚠ **⚠ 超时 ⇒ 返回 `None`（不是空列表）** ⇒ ⇒ ⚠ **调用方不许折成「0」**
+    """
+    paths = list(paths)
+    # ⚠ **① 廉价探测**（⚠ **它挂 ⇒ 整批出局**）
+    status_p, probed = _br.call_bounded(
+        _SELF_MODULE_PATH, '_probe_paths_unsafe', [paths],
+        timeout=timeout or DEFAULT_READ_TIMEOUT)
+    if status_p != _br.STATUS_OK or not isinstance(probed, list):
+        return status_p, None
+    rows = {}
+    if not with_sizes:
+        # ⚠⚠⚥ **⚠ 存在性已经够了**（⚠ **体量是重活** ⇒ ⇒ **不许做**）
+        out = []
+        for ok in probed:
+            if ok is True:
+                out.append([True, True, None, None])
+            elif ok is False:
+                out.append([False, False, None, None])
+            else:
+                # ⚠⚠⚥ **⚠ 探不出来 ⇒ 「不可判」，不许说成「不在」**（⚠ §5.60）
+                out.append([None, None, None, None])
+        return _br.STATUS_OK, out
+    # ⚠ **② 只量探得通的那些**（⚠ **探不出来的 ⇒ 记「不可判」，不是「不在」**）
+    readable = [p for p, ok in zip(paths, probed) if ok is True]
+    status_m, measured = _br.call_bounded(
+        _SELF_MODULE_PATH, '_measure_paths_unsafe', [readable],
+        timeout=size_timeout or max(DEFAULT_READ_TIMEOUT,
+                                    (timeout or DEFAULT_READ_TIMEOUT) * 3))
+    rows = {}
+    if status_m == _br.STATUS_OK and isinstance(measured, list):
+        for path, item in zip(readable, measured):
+            rows[path] = item
+    out = []
+    for path, ok in zip(paths, probed):
+        if ok is True:
+            item = rows.get(path)
+            out.append(item if item else [None, None, None, None])
+        elif ok is False:
+            out.append([False, False, 0, 0])
+        else:
+            # ⚠⚠⚥ **⚠ 探不出来 ⇒ 「不可判」，不许说成「不在」**（⚠ §5.60）
+            out.append([None, None, None, None])
+    return _br.STATUS_OK, out
 
 
 def human_bytes(num):
@@ -271,14 +417,23 @@ def resolve_domain_dir(registry_path, manifest_path):
 # --------------------------------------------------------------------------
 # 摄入根解析
 # --------------------------------------------------------------------------
-def read_claude_mcp_env(claude_json_path):
-    """读 ~/.claude.json 的 mcpServers.<name>.env。读不到就返回 {}（不报错）。"""
-    if not claude_json_path or not os.path.isfile(claude_json_path):
+def read_claude_mcp_env(claude_json_path, timeout=None):
+    """读 ~/.claude.json 的 mcpServers.<name>.env。读不到就返回 {}（不报错）。
+
+    ⚠⚠⚥ **§5.113：这一读也是有界的** —— ⚠ **`~/.claude.json` 也可能挂住**
+    ⇒ ⇒ **挂住 ⇒ 当作「读不到」**（⚠ **不许让它挂掉整个探针**）。
+    """
+    if not claude_json_path:
+        return {}
+    status, text = _br.read_text_bounded(
+        claude_json_path, timeout=timeout or DEFAULT_READ_TIMEOUT)
+    if status != _br.STATUS_OK or text is None:
         return {}
     try:
-        with open(claude_json_path, 'r', encoding='utf-8') as handle:
-            data = json.load(handle)
-    except (OSError, ValueError):
+        data = json.loads(text)
+    except (ValueError, TypeError):
+        return {}
+    if not isinstance(data, dict):
         return {}
     servers = data.get('mcpServers') or {}
     envs = {}
@@ -370,11 +525,12 @@ def dedupe_nested(domains):
 # --------------------------------------------------------------------------
 # ingest 模式
 # --------------------------------------------------------------------------
-def build_ingest_report(registry_path, mcp_envs, environ, with_sizes=True):
+def build_ingest_report(registry_path, mcp_envs, environ, with_sizes=True,
+                         timeout=None):
     """产出摄入边界报告。"""
     report = {
         'registry': registry_path,
-        'registry_found': bool(registry_path and os.path.isfile(registry_path)),
+        'registry_found': False,
         'roots': [],
         'index_homes': [],
         'domains': [],
@@ -387,13 +543,17 @@ def build_ingest_report(registry_path, mcp_envs, environ, with_sizes=True):
     report['index_homes'] = index_homes
 
     domains = []
+    # ⚠⚠⚥⚠▣⚠▣ **§5.113：注册表与体量【都是有界的读】** ——
+    #   ⚠ **注册表在 `~/Documents/@公共/_control/` 下** ⇒ ⇒ ⚠ **MBP 上它会挂**
+    #   ⇒ ⇒ ⚠ **⇒ 读它必须有界**（⚠ 否则 `--mode all` 整轮都出不来）
+    text, status = ('', _br.STATUS_MISSING)
+    if registry_path:
+        text, status = _read_text_file(registry_path, timeout=timeout)
+    report['registry_found'] = (status == _br.STATUS_OK)
     if report['registry_found']:
-        try:
-            with open(registry_path, 'r', encoding='utf-8') as handle:
-                text = handle.read()
-        except OSError:
-            text = ''
-        for entry in parse_domain_registry(text):
+        entries = parse_domain_registry(text or '')
+        rows = []
+        for entry in entries:
             domain_dir = resolve_domain_dir(registry_path, entry['path'])
             data_class = classify_domain(entry['id'], entry['path'])
             row = {
@@ -401,7 +561,7 @@ def build_ingest_report(registry_path, mcp_envs, environ, with_sizes=True):
                 'manifest_path': entry['path'],
                 'dir': domain_dir,
                 'data_class': data_class,
-                'exists': bool(domain_dir and os.path.isdir(domain_dir)),
+                'exists': None,
                 'covered_by': [],
                 'files': None,
                 'bytes': None,
@@ -409,11 +569,17 @@ def build_ingest_report(registry_path, mcp_envs, environ, with_sizes=True):
             for root in roots:
                 if domain_dir and is_under(root['root'], domain_dir):
                     row['covered_by'].append(root['id'])
-            if with_sizes and row['exists']:
-                _exists, files, total = measure_path(domain_dir)
-                row['files'] = files
-                row['bytes'] = total
-            domains.append(row)
+            rows.append(row)
+        # ⚠⚠⚥ **⚠ 存在性与体量【整批】测**（⚠ 逐条测 ⇒ 9 个域 × 超时 = 9 倍等待）
+        status_m, measured = measure_paths_bounded(
+            [r['dir'] for r in rows], timeout=timeout, with_sizes=with_sizes)
+        if status_m == _br.STATUS_OK and measured:
+            for row, item in zip(rows, measured):
+                row['exists'] = bool(item[1]) if len(item) > 1 else None
+                if with_sizes and len(item) > 3:
+                    row['files'] = item[2]
+                    row['bytes'] = item[3]
+        domains = rows
     report['domains'] = domains
 
     unit_rows = [d for d in domains if d['data_class'] == 'unit-restricted' and d['covered_by']]
@@ -424,17 +590,31 @@ def build_ingest_report(registry_path, mcp_envs, environ, with_sizes=True):
         domain['nested_in'] = True
     for domain in unit_kept + home_kept:
         domain.setdefault('nested_in', False)
+    # ⚠⚠⚥⚠▣⚠▣ **§5.113：⚠⚠⚥ 读不到时，计数必须是 `None`，不许是 0** ——
+    #   ⚠ **注册表读不到 ⇒ 一个域都没列出来** ⇒ ⇒ ⚠ **朴素的算法会算出 0**
+    #   ⇒ ⇒ ⚠⚠⚥ **「0 个单位域文件进了个人索引」是一句【假话】**
+    #   ⇒ ⇒ ⚠ **真相是「这一层不可判」** ⇒ ⇒ ⚠ **0 会被读成「一个都没有」**
+    #   ⇒ ⇒ ✅ **⇒ 读不到 ⇒ `None`**（⚠ **§5.60**）
+    readable = report['registry_found']
     report['exposure'] = {
         'unit_restricted_domains': [d['id'] for d in unit_kept],
         'unit_restricted_nested_domains': [d['id'] for d in unit_nested],
-        'unit_restricted_files': sum(d['files'] or 0 for d in unit_kept),
-        'unit_restricted_bytes': sum(d['bytes'] or 0 for d in unit_kept),
+        'unit_restricted_files': (sum(d['files'] or 0 for d in unit_kept)
+                                  if readable else None),
+        'unit_restricted_bytes': (sum(d['bytes'] or 0 for d in unit_kept)
+                                  if readable else None),
         'home_private_domains': [d['id'] for d in home_kept],
         'home_private_nested_domains': [d['id'] for d in home_nested],
-        'home_private_files': sum(d['files'] or 0 for d in home_kept),
-        'home_private_bytes': sum(d['bytes'] or 0 for d in home_kept),
+        'home_private_files': (sum(d['files'] or 0 for d in home_kept)
+                               if readable else None),
+        'home_private_bytes': (sum(d['bytes'] or 0 for d in home_kept)
+                               if readable else None),
+        # ⚠ **层状态**（⚠ **「不可判」不许被折成「0」**）
+        'layer_state': 'READ' if readable else 'UNREADABLE',
     }
-    report['unit_exposed'] = bool(unit_kept)
+    # ⚠⚠⚥ **⚠ 暴露判定也不许在读不到时给「否」** ——
+    #   ⚠ **「没有暴露」与「不知道有没有暴露」是两句话**
+    report['unit_exposed'] = (bool(unit_kept) if readable else None)
     return report
 
 
@@ -612,7 +792,7 @@ def normalise_ledger_path(path):
     return [os.path.abspath(os.path.expanduser(cleaned))]
 
 
-def build_inventory_report(ledger_path, with_sizes=True):
+def build_inventory_report(ledger_path, with_sizes=True, timeout=None):
     """产出台账跨机对照报告。
 
     统计口径：**按台账声明的路径**（组）算，而不是按 glob 展开后的条目算 ——
@@ -620,7 +800,10 @@ def build_inventory_report(ledger_path, with_sizes=True):
     """
     report = {
         'ledger': ledger_path,
-        'ledger_found': bool(ledger_path and os.path.isfile(ledger_path)),
+        # ⚠⚠⚥ **§5.113：这一读也是有界的**（⚠ **`stat()` 也会挂**）
+        'ledger_found': bool(ledger_path
+                             and _bounded_exists(ledger_path, 'file',
+                                                 timeout=timeout) is True),
         'groups': [],
         'host': {
             'hostname': socket.gethostname(),
@@ -651,14 +834,25 @@ def build_inventory_report(ledger_path, with_sizes=True):
         },
     }
     if not report['ledger_found']:
+        # ⚠⚠⚥⚠▣ **§5.113：台账读不到 ⇒ 计数不许变成 0**（⚠ 那是假绿）
         report['summary'] = {
-            'paths_total': 0, 'resolvable': 0, 'present': 0, 'partial': 0,
+            'paths_total': 0, 'resolvable': 0, 'present': None, 'partial': 0,
             'missing': 0, 'unresolvable': 0, 'present_ratio': None,
+            'layer_state': 'UNREADABLE',
         }
         return report
 
-    with open(ledger_path, 'r', encoding='utf-8') as handle:
-        text = handle.read()
+    # ⚠⚠⚥⚠▣⚠▣ **§5.113：台账本身也是有界的读**（⚠ **它在仓里，风险低，但不许有例外**）
+    text, status = _read_text_file(ledger_path, timeout=timeout)
+    if status != _br.STATUS_OK:
+        report['ledger_found'] = False
+        report['summary'] = {
+            'paths_total': 0, 'resolvable': 0, 'present': None, 'partial': 0,
+            'missing': 0, 'unresolvable': 0, 'present_ratio': None,
+            'layer_state': 'UNREADABLE',
+        }
+        return report
+    report['ledger_found'] = True
 
     groups = []
     parsed_rows, stopped_at_marker = parse_ledger(text)
@@ -683,48 +877,89 @@ def build_inventory_report(ledger_path, with_sizes=True):
             'bytes': None,
             'status': 'unresolvable',
         }
+        groups.append(group)
+
+    # ⚠⚠⚥⚠▣⚠▣ **§5.113：存在性与体量【整批】测** ——
+    #   ⚠ **`~/Documents` 下的路径一挂，`os.walk` 就永不返回**
+    #   ⇒ ⇒ ⚠ **⚠ 逐条测 ⇒ 70 条 × 每次超时 = 17 分钟** ⇒ ⇒ ⚠ **那比挂住还糟**
+    #   ⇒ ⇒ ✅ **⇒ 一次超时 ⇒ 整层标「不可判」**（⚠ **与现状一致**：MBP 本就不可判）
+    all_resolved = []
+    for group in groups:
+        for resolved in group['resolved']:
+            all_resolved.append(resolved)
+    status_m, measured = measure_paths_bounded(all_resolved, timeout=timeout,
+                                               with_sizes=with_sizes)
+    measured_by_path = {}
+    if status_m == _br.STATUS_OK and measured:
+        for path, item in zip(all_resolved, measured):
+            measured_by_path[path] = item
+
+    for group in groups:
+        resolved_list = group['resolved']
         if resolved_list:
             total_files = 0
             total_bytes = 0
+            unreadable = 0
             for resolved in resolved_list:
-                if os.path.exists(resolved):
+                item = measured_by_path.get(resolved)
+                if item is None or not item or item[0] is None:
+                    # ⚠⚠⚥ **⚠ 读不到 ⇒ 不许算成「不在」**（⚠ §5.60）
+                    unreadable += 1
+                    continue
+                if item[0]:
                     group['present_count'] += 1
                     if with_sizes:
-                        _exists, files, total = measure_path(resolved)
-                        total_files += files
-                        total_bytes += total
+                        total_files += item[2] or 0
+                        total_bytes += item[3] or 0
                 else:
                     group['missing_count'] += 1
             group['files'] = total_files if with_sizes else None
             group['bytes'] = total_bytes if with_sizes else None
-            if group['present_count'] == 0:
+            if group['present_count'] == 0 and group['missing_count'] == 0:
+                # ⚠⚠⚥ **整组读不到 ⇒ 状态不许说成「missing」**（⚠ §5.60）
+                group['status'] = 'unreadable'
+            elif unreadable:
+                # ⚠⚠⚥ **有一部分读不到 ⇒ 它既不是「全在」也不是「缺」**
+                group['status'] = 'partial'
+                group['unreadable_count'] = unreadable
+            elif group['present_count'] == 0:
                 group['status'] = 'missing'
             elif group['missing_count'] == 0:
                 group['status'] = 'present'
             else:
                 group['status'] = 'partial'
-        groups.append(group)
     report['groups'] = groups
 
-    resolvable = [g for g in groups if g['status'] != 'unresolvable']
+    # ⚠⚠⚥⚠▣⚠▣ **§5.113：整层读不到 ⇒ 计数不许变成 0** ——
+    #   ⚠ **`present = 0` 会被读成「一条路径都不在」**（⚠ §5.60）
+    #   ⇒ ⇒ **⚠ 那是假绿** ⇒ ⇒ ✅ **⇒ 读不到就是 `None`**
+    unreadable_groups = [g for g in groups if g['status'] == 'unreadable']
+    resolvable = [g for g in groups
+                  if g['status'] not in ('unresolvable', 'unreadable')]
     present = [g for g in resolvable if g['status'] == 'present']
     partial = [g for g in resolvable if g['status'] == 'partial']
     missing = [g for g in resolvable if g['status'] == 'missing']
     declared_total = sum(g['declared_bytes'] or 0 for g in resolvable)
     measured_total = sum(g['bytes'] or 0 for g in present + partial)
+    layer_unreadable = bool(unreadable_groups) and not resolvable
     report['summary'] = {
         'paths_total': len(groups),
         'resolvable': len(resolvable),
-        'present': len(present),
+        'present': None if layer_unreadable else len(present),
         'partial': len(partial),
         'missing': len(missing),
         'unresolvable': len(groups) - len(resolvable),
-        'present_ratio': (len(present) / len(resolvable)) if resolvable else None,
+        'unreadable': len(unreadable_groups),
+        'present_ratio': (None if layer_unreadable
+                          else ((len(present) / len(resolvable))
+                                if resolvable else None)),
         'declared_bytes_total': declared_total,
         'measured_bytes_total': measured_total,
         'volume_ratio': (measured_total / declared_total) if declared_total else None,
         'declared_paths_with_volume': sum(1 for g in resolvable if g['declared_bytes']),
         'sizes_computed': bool(with_sizes),
+        # ⚠ **层状态**（⚠ **「读不到」不许被折成「0 条」**）
+        'layer_state': 'UNREADABLE' if layer_unreadable else 'READ',
     }
     report['groups'] = sorted(groups, key=lambda g: (
         g['status'] not in ('missing',), g['status'] == 'partial', g['path']))
@@ -761,13 +996,23 @@ def print_ingest(report):
     for row in report['domains']:
         size = human_bytes(row['bytes']) if row['bytes'] is not None else '—'
         covered = ','.join(row['covered_by']) if row['covered_by'] else '—'
+        # ⚠⚠⚥ **§5.113：「读不到」不许打印成「否」** ——
+        #   ⚠ **`exists=None` 是【不可判】**，⚠ **不是「不在」**（⚠ §5.60）
+        exists_text = ('不可判' if row.get('exists') is None
+                       else ('是' if row['exists'] else '否'))
         print('  %-18s %-16s %-8s %-12s %-6s %s' % (
             row['id'], row['data_class'],
-            '是' if row['exists'] else '否', size,
+            exists_text, size,
             '是' if row.get('nested_in') else '否', covered))
     print()
     exposure = report['exposure']
     print('— 暴露汇总（嵌套子域已去重，避免重复计数）—')
+    if exposure.get('layer_state') != 'READ':
+        # ⚠⚠⚥⚠▣ **这一层读不到 ⇒ 不许报「0 个域」** ——
+        #   ⚠ **「一个域都没落进来」与「不知道有没有落进来」是两句话**（⚠ §5.60）
+        print('  ⚠⚠ **本层不可判**（⚠ 注册表读不到 ⇒ 域一个都没列出来）'
+              ' ⇒ ⇒ **「0 个域」是假的** ⇒ ⇒ **单位域暴露与否【不可判】**')
+        return
     print('  单位域（unit-restricted）落在覆盖范围内：%d 个域 ｜ %s ｜ %s 文件' % (
         len(exposure['unit_restricted_domains']),
         human_bytes(exposure['unit_restricted_bytes']),
@@ -1129,25 +1374,42 @@ FUEL_VERDICT_SOME = 'HAS_INDEXED_DOCUMENTS'
 FUEL_VERDICT_UNRESOLVABLE = 'UNRESOLVABLE'
 
 
-def _read_text_file(path, limit=None):
-    """只读地读一个文本文件。读不到返回 None。"""
-    if not path or not os.path.isfile(path):
-        return None
-    try:
-        with open(path, 'r', encoding='utf-8', errors='replace') as handle:
-            return handle.read() if limit is None else handle.read(limit)
-    except OSError:
-        return None
+def _read_text_file(path, limit=None, timeout=None):
+    """有界地只读一个文本文件 ⇒ **(text, status)**。
+
+    ⚠⚠⚥ **§5.113：这一读【必须有界】** ——
+    ⚠ **实测（2026-10-27 · MBP）**：`~/Documents/@驾驶舱/_control/kos-index.yaml`
+    ⚠ **`stat()` 秒回（3973 字节）· `open()` 永不返回** ⇒ ⇒ ⚠ **挂点就在 `open()`**
+    ⇒ ⇒ ⚠⚠⚥ **「挂住」比「读不到」更糟** ⇒ ⇒ ✅ **⇒ 超时 ⇒ 报「不可判」，不挂**
+    ⚠ **（⚠ 读不到与挂住【不许互相顶替】⇒ ⇒ **status 必须带出来**）**
+    """
+    if not path:
+        return None, _br.STATUS_MISSING
+    status, text = _br.read_text_bounded(
+        path, timeout=timeout or DEFAULT_READ_TIMEOUT, limit=limit)
+    # ⚠⚠⚥ **⚠ 顺序不许搞反**（⚠ **本文件第一版就搞反过** ⇒ ⚠ **测试当场抓住**）：
+    #   ⚠ **`read_text_bounded` 给的是 `(status, text)`**
+    #   ⇒ ⇒ **本函数对外承诺 `(text, status)`** ⇒ ⇒ ✅ **这里换过来**
+    return text, status
 
 
 def resolve_kos_indexes(mcp_envs=None, environ=None, control_path=None,
-                        home=None):
-    """**记忆链上有几个索引，各自指哪，在不在** —— 声明与实物要对账。
+                        home=None, timeout=None):
+    """**记忆链上有几个索引，各自指哪** —— 声明与实物要对账。
 
     三处：
       ① `KOS_MCP`     —— kos MCP 的 `KOS_HOME`（`~/.claude.json`）
       ② `KOS_DEFAULT` —— `$KOS_HOME` 或 `~/.kos`（包默认）
       ③ `L4_DECLARED` —— `kos-index.yaml` 的 `index.db_path`（L4 专用索引）
+
+    ⚠⚠⚥ **§5.113：这里【不再 stat】** ——
+      ⚠ **`stat()` 在真机上也可能挂**（⚠ **失效的外置卷**）
+      ⇒ ⇒ ⚠ **存在性改由【有界的那一次读】去测**（`read_kos_index`）
+      ⇒ ⇒ ⚠ **⇒ 这一层只负责「解析出路径」，不负责「它在不在」**
+    ⚠ **每个条目带 `source_state`**（⚠ **「路径解析不出来」与「读超时」不是一回事**）：
+      · `RESOLVED`      —— 路径解析出来了
+      · `NO_DECLARATION` —— **压根没有声明**（⚠ **不是「读不到」**）
+      · `MISSING` / `TIMEOUT` / `FAILED` —— ⚠ **控制文件那一层的问题**
     """
     environ = os.environ if environ is None else environ
     home = os.path.expanduser('~') if home is None else home
@@ -1158,37 +1420,90 @@ def resolve_kos_indexes(mcp_envs=None, environ=None, control_path=None,
     if kos_home:
         path = os.path.join(os.path.abspath(os.path.expanduser(kos_home)),
                              KOS_INDEX_FILENAME)
-        out.append({'role': 'KOS_MCP', 'path': path, 'exists': os.path.isfile(path),
+        out.append({'role': 'KOS_MCP', 'path': path, 'source_state': 'RESOLVED',
                     'declared_by': '~/.claude.json → mcpServers.kos.env.KOS_HOME'})
     else:
-        out.append({'role': 'KOS_MCP', 'path': None, 'exists': False,
+        out.append({'role': 'KOS_MCP', 'path': None,
+                    'source_state': 'NO_DECLARATION',
                     'declared_by': '~/.claude.json 没有 kos MCP 的 KOS_HOME'})
 
     env_home = environ.get('KOS_HOME')
     default_home = (os.path.abspath(os.path.expanduser(env_home))
                     if env_home else os.path.join(home, '.kos'))
     path = os.path.join(default_home, KOS_INDEX_FILENAME)
-    out.append({'role': 'KOS_DEFAULT', 'path': path, 'exists': os.path.isfile(path),
+    out.append({'role': 'KOS_DEFAULT', 'path': path, 'source_state': 'RESOLVED',
                 'declared_by': ('env:KOS_HOME' if env_home
                                 else '包默认值 Path.home()/".kos"')})
 
     l4_path = None
+    l4_state = 'NO_DECLARATION'
     if control_path:
-        text = _read_text_file(control_path)
-        if text:
+        text, status = _read_text_file(control_path, timeout=timeout)
+        if status == _br.STATUS_TIMEOUT:
+            l4_state = 'TIMEOUT'
+        elif status == _br.STATUS_MISSING:
+            l4_state = 'MISSING'
+        elif status == _br.STATUS_FAILED:
+            l4_state = 'FAILED'
+        elif text:
+            l4_state = 'RESOLVED'
             m = re.search(r'^\s*db_path:\s*(\S+)', text, re.M)
             if m:
                 l4_path = os.path.abspath(os.path.expanduser(m.group(1)))
     out.append({'role': 'L4_DECLARED', 'path': l4_path,
-                'exists': bool(l4_path) and os.path.isfile(l4_path),
+                'source_state': l4_state,
                 'declared_by': control_path or DEFAULT_L4_CONTROL_RELPATH})
     return out
 
 
-def read_kos_index(path):
-    """只读地读 KOS 索引（`mode=ro&immutable=1`：绝不写库，也不建 -wal/-shm）。
+def _empty_kos_reading(path):
+    """KOS 索引读数的**空壳**（⚠ **所有读不到的情形共用它** ⇒ ⇒ **不许各写各的**）。"""
+    return {
+        'path': path, 'exists': False, 'state': 'ABSENT',
+        'entities_total': None, 'entities_with_doc_link': None,
+        'entities_registry_labeled': None, 'entities_non_registry': None,
+        'entity_doc_links': None, 'relations': None,
+        'documents': None, 'documents_table_present': False,
+        'documents_fts_present': False, 'detail': '',
+    }
 
-    ⚠ **判据写在哪一层，要先问清楚**（2026-10-23 跨机核对改过一次）：
+
+def read_kos_index(path, timeout=None):
+    """**有界地**读 KOS 索引 ⇒ 读数（⚠ **挂住 ⇒ 不可判**，不是永不返回）。
+
+    ⚠⚠⚥ **§5.113：这一读【必须有界】** ——
+      ⚠ **实测（2026-10-27 · MBP）**：⚠ **两个索引库本身都读得飞快**
+      （⚠ **29,682 ＋ 13,588 篇**）⇒ ⇒ ⚠ **但控制文件那一次 `open()` 永不返回**
+      ⇒ ⇒ ⚠ **⇒ 挂住的是「声明文件」，不是「索引」**
+      ⇒ ⇒ ⚠ **⇒ 这也说明【必须有界的是每一次外部读】，不是「最大的那一次」**
+    ⚠ **实现跑在子进程里**（⚠ `mode=ro&immutable=1` ⇒ **绝不写库，也不建 -wal/-shm**）。
+    """
+    out = _empty_kos_reading(path)
+    if not path:
+        out['detail'] = '索引文件不存在 ⇒ 读不到（≠ 没有内容）'
+        return out
+    status, payload = _br.call_bounded(
+        _SELF_MODULE_PATH, '_read_kos_index_unsafe', [path],
+        timeout=timeout or DEFAULT_READ_TIMEOUT)
+    if status == _br.STATUS_TIMEOUT:
+        out['state'] = 'TIMEOUT'
+        out['detail'] = ('⚠ **外部读超时** ⇒ **不可判**'
+                         '（⚠ 不是「没有内容」，⚠ 也不是「索引不存在」）')
+        return out
+    if status != _br.STATUS_OK or not isinstance(payload, dict):
+        out['state'] = 'UNREADABLE'
+        out['detail'] = '索引读不了（⚠ 子进程失败：%s）' % status
+        return out
+    out.update(payload)
+    return out
+
+
+def _read_kos_index_unsafe(path):
+    """**实现在这里**（⚠ **跑在子进程里** ⇒ ⇒ **不许再回头调有界包装**）。
+
+    ⚠ **只读地读 KOS 索引**（`mode=ro&immutable=1`：绝不写库，也不建 -wal/-shm）。
+
+    ⚠⚠⚥ **判据写在哪一层，要先问清楚**（2026-10-23 跨机核对改过一次）：
     **文档被索引进去没有，看的是 `documents` 表**（还有它的 FTS 影子表），
     **不是** `kos_entity_docs` —— 那张「实体↔文档」交叉表
     **在 mini 与 MBP 上都是 0 行**，是个**没用上的**表，拿它当判据会把
@@ -1198,14 +1513,7 @@ def read_kos_index(path):
 
     实体层另算：`kos_entities` 里**不是** `bos://` 入口注册的实体数。
     """
-    out = {
-        'path': path, 'exists': False, 'state': 'ABSENT',
-        'entities_total': None, 'entities_with_doc_link': None,
-        'entities_registry_labeled': None, 'entities_non_registry': None,
-        'entity_doc_links': None, 'relations': None,
-        'documents': None, 'documents_table_present': False,
-        'documents_fts_present': False, 'detail': '',
-    }
+    out = _empty_kos_reading(path)
     if not path or not os.path.isfile(path):
         out['detail'] = '索引文件不存在 ⇒ 读不到（≠ 没有内容）'
         return out
@@ -1258,7 +1566,7 @@ def read_kos_index(path):
 
 
 def build_index_fuel_report(mcp_envs=None, environ=None, control_path=None,
-                            home=None):
+                            home=None, timeout=None):
     """**记忆链两端交集对账**：摄入根声明可检索的资料 ⇒ 索引里**有多少文档**？
 
     三态，**每一种都不能互相顶替**：
@@ -1268,19 +1576,53 @@ def build_index_fuel_report(mcp_envs=None, environ=None, control_path=None,
 
     ⚠ **判据在文档层，不是实体层**：`kos_entity_docs` 在 mini 与 MBP 上**都是 0 行**
     （是个没用上的交叉表），拿它当判据会把「文档被索引了」误报成「没有」。
+
+    ⚠⚠⚥⚠▣⚠▣ **§5.113：这里同时报出【索引覆盖率】** ——
+      ⚠ **`indexes_declared` / `indexes_existing` / `indexes_readable`** ——
+      ⚠ **「声明了几处 · 其中几处真的在 · 其中几处读得到」**
+      ⇒ ⇒ ⚠⚠⚥ **这三个数之前【算了但没人核】**
+      ⇒ ⇒ ⚠ **而「已索引文档数」只反映【读得到的那几处】** ⇒ ⇒ ⚠ **它盖不住缺口**
+      ⇒ ⇒ ⚠ **实测（mini）**：声明 **3** 处 · 存在 **1** 处 · 读得到 **1** 处
+      ⇒ ⇒ ⚠ **⇒ 两处索引的「落点」不在，而文档里只写了那 1 处的篇数**
+    ⚠⚠⚥ **「读超时」也单列一桶**（⚠ **它不是「读不到」，也不是「不存在」**）。
     """
     environ = os.environ if environ is None else environ
     home = os.path.expanduser('~') if home is None else home
-    indexes = resolve_kos_indexes(mcp_envs, environ, control_path, home)
+    indexes = resolve_kos_indexes(mcp_envs, environ, control_path, home,
+                                  timeout=timeout)
     readings = []
     for item in indexes:
-        r = read_kos_index(item['path'])
-        readings.append(dict(item, reading=r))
+        r = read_kos_index(item['path'], timeout=timeout)
+        # ⚠⚠⚥ **存在性由【有界的那一次读】给出**（⚠ **`resolve_kos_indexes`
+        #   不再 stat** ⇒ ⇒ ⚠ **主进程里一个 `stat()` 都没有** ⇒ ⇒
+        #   ⚠ **主进程不会再被一个失效的外置卷挂住**）
+        # ⚠⚠⚥⚠▣⚠▣ **§5.113：「不可判」不许折成「不在」** ——
+        #   ⚠ **⚠ 本文件第一版就是在这儿折错的** ⇒ ⇒ ⚠ **L4 那一处读超时
+        #   ⇒ 「不可判」被写成了 `exists=False` ⇒ ⇒ ⚠ **报告看起来「3 声明 2 在 1 不在」**
+        #   ⇒ ⇒ ⚠ **⚠ 而真相是「3 声明 2 在 1 不可判」** ⇒ ⇒ ⚠ **那是一处假绿**
+        #   ⇒ ⇒ ✅ **⇒ 解析不出来的那些处，`exists` 是 `None`**
+        unresolved_source = item.get('source_state') in ('TIMEOUT', 'FAILED')
+        exists = None if unresolved_source else bool(r.get('exists'))
+        if unresolved_source:
+            # ⚠⚠⚥⚠▣⚠▣ **⚠ 状态不许停在 `ABSENT`** ——
+            #   ⚠ **路径都没解析出来 ⇒ 谈「文件不存在」是没有意义的**
+            #   ⚠ **⇒ 它必须说「不可判」**（⚠ 否则报告里那行 `✗ ABSENT`
+            #   ⚠ **看起来像「已确认不存在」** ⇒ ⇒ ⚠ **那是一处假绿**）
+            r = dict(r)
+            r['state'] = 'UNRESOLVABLE'
+            r['detail'] = ('⚠ **路径解析不出来**（⚠ %s）⇒ **不可判**'
+                           '（⚠ 不是「文件不存在」）' % item.get('source_state'))
+        readings.append(dict(item, exists=exists, reading=r,
+                             unresolved=bool(unresolved_source
+                                             or r.get('state') == 'TIMEOUT')))
 
     readable = [r for r in readings if r['reading'].get('state') == 'READ']
     documents = 0
     for r in readable:
         documents += (r['reading'].get('documents') or 0)
+    # ⚠⚠⚥ **「不可判」单列**（⚠ **它与「读不到」「不存在」都不许互相顶替**，§5.60）
+    unresolved = [r for r in readings if r.get('unresolved')]
+    timed_out = [r for r in readings if r['reading'].get('state') == 'TIMEOUT']
 
     out = {
         # ⚠ **读数必须带 `measured_from`**（推广规则第十一版）：
@@ -1296,8 +1638,22 @@ def build_index_fuel_report(mcp_envs=None, environ=None, control_path=None,
         'machine_id': machine_id(),
         'indexes': readings,
         'indexes_declared': len(indexes),
-        'indexes_existing': sum(1 for r in readings if r['exists']),
+        # ⚠⚠⚥ **⚠ 这三个数的关系必须写清楚** ——
+        #   ⚠ **`existing` 是【下限】**：⚠ **不可判的那些处不计入**（⚠ 它们不在，也不在外）
+        #   ⚠ **`unresolved` 是不计入 `existing` 的那些处**
+        #   ⚠ ⇒ ⇒ **「已索引文档数」只覆盖了 `readable` 那几处** ⇒ ⇒
+        #   ⚠ **它是【下限】，不是全量**（⚠ **别把它当「全部已索引文档」**）
+        'indexes_existing': sum(1 for r in readings if r.get('exists') is True),
         'indexes_readable': len(readable),
+        'indexes_unresolved': len(unresolved),
+        # ⚠⚠⚥ **三个残桶分开数**（⚠ **「不在」·「在但读不懂」·「不可判」不是一回事**）
+        'indexes_absent': sum(1 for r in readings if r.get('exists') is False),
+        'indexes_present_unreadable': sum(
+            1 for r in readings
+            if r.get('exists') is True and r['reading'].get('state') != 'READ'),
+        'indexes_timed_out': len(timed_out),
+        'timed_out_roles': [r.get('role') for r in timed_out],
+        'unresolved_roles': [r.get('role') for r in unresolved],
         'entities_total': (sum(r['reading'].get('entities_total') or 0
                                 for r in readable) if readable else None),
         'entities_registry_labeled': (
@@ -1316,9 +1672,20 @@ def build_index_fuel_report(mcp_envs=None, environ=None, control_path=None,
         'verdict': FUEL_VERDICT_UNRESOLVABLE,
         'detail': '',
     }
+    # ⚠⚠⚥⚠▣⚠▣ **§5.113：这句话不许省** ——
+    #   ⚠ **「已索引文档 = N 篇」离开【覆盖了几处】就没有意义**
+    #   ⚠ **N 只是【可读的那几处】的下限** ⇒ ⇒ ⚠ **别把它当「全部已索引文档」**
+    #   ⚠⚠⚥ **⚠ 它必须在【早退之前】写好**（⚠ **「一个索引都读不到」那条路径
+    #   ⚠ **也该说清楚「0/N 处」** ⇒ ⇒ ⚠ **否则那句话会随分支丢失**）
+    coverage = ('⚠ **这个篇数只覆盖了 %d/%d 处声明**'
+                '（⚠ %d 处确实不在、%d 处在但读不懂、%d 处不可判'
+                ' ⇒ ⇒ **它是下限，不是全量**）'
+                % (out['indexes_readable'], out['indexes_declared'],
+                   out['indexes_absent'], out['indexes_present_unreadable'],
+                   out['indexes_unresolved']))
     if not readable:
         out['detail'] = ('一个索引都读不到 ⇒ **不可判**'
-                         '（读不到 ≠ 没有内容）')
+                         '（读不到 ≠ 没有内容）；' + coverage)
         return out
     if documents:
         out['verdict'] = FUEL_VERDICT_SOME
@@ -1333,6 +1700,18 @@ def build_index_fuel_report(mcp_envs=None, environ=None, control_path=None,
                          % ('存在但为空' if out['documents_table_present'] else '不存在',
                             out['entities_total'] or 0,
                             out['entities_registry_labeled'] or 0))
+    # ⚠⚠⚥⚠▣⚠▣ **§5.113：这句话不许省** ——
+    #   ⚠ **「已索引文档 = N 篇」离开【覆盖了几处】就没有意义**
+    #   ⚠ **N 只是【可读的那几处】的下限** ⇒ ⇒ ⚠ **别把它当「全部」**
+    out['detail'] += '；' + coverage
+    # ⚠⚠⚥ **§5.113：读超时的那几处【单列】** ——
+    #   ⚠ **「读超时」既不是「没有内容」，也不是「索引不存在」**
+    #   ⇒ ⇒ **它必须出现在结论里**，⚠ **不许被平均掉**
+    if timed_out:
+        out['detail'] += ('；⚠ **%d 处索引读超时** ⇒ 那一部分**不可判**'
+                          '（⚠ 角色：%s）'
+                          % (len(timed_out), '、'.join(
+                              str(r.get('role')) for r in timed_out)))
     return out
 
 
@@ -1345,13 +1724,26 @@ def print_fuel(report):
     print('  索引声明处（读的不是同一处就等于没读）:')
     for item in report.get('indexes') or []:
         r = item.get('reading') or {}
-        mark = '✓' if r.get('state') == 'READ' else '✗'
+        # ⚠⚠⚥ **三态的标记不许混**（⚠ **`✗` 会被读成「已确认不行」**）
+        if r.get('state') == 'READ':
+            mark = '✓'
+        elif item.get('unresolved'):
+            mark = '?'
+        else:
+            mark = '✗'
         print(f"    {mark} [{item.get('role')}] {item.get('path')}")
         print(f"        存在={item.get('exists')}  状态={r.get('state')}  "
               f"声明处={item.get('declared_by')}")
     print(f"  声明 {report.get('indexes_declared')} 处 · "
           f"存在 {report.get('indexes_existing')} 处 · "
-          f"读得到 {report.get('indexes_readable')} 处")
+          f"读得到 {report.get('indexes_readable')} 处 · "
+          f"⚠ 不可判 {report.get('indexes_unresolved')} 处")
+    # ⚠⚠⚥ **§5.113：读超时 / 不可判的那几处【必须看得见】**（⚠ **不许被平均掉**）
+    if report.get('indexes_unresolved'):
+        print(f"  ⚠⚠ **{report.get('indexes_unresolved')} 处不可判**"
+              f"（{', '.join(report.get('unresolved_roles') or [])}）"
+              f" ⇒ 那一部分**不可判**（⚠ 不是「没有内容」）"
+              f" ⇒ ⇒ **已索引文档数只是【下限】**")
     print(f"  **已索引文档={report.get('documents')}**  "
           f"`documents` 表存在={report.get('documents_table_present')}")
     print(f"  实体总数={report.get('entities_total')}  "
@@ -1531,31 +1923,53 @@ def _expand_under_home(raw, home):
     return os.path.abspath(os.path.expanduser(raw))
 
 
-def read_mcp_server_names(claude_json_path):
+def read_mcp_server_names(claude_json_path, timeout=None):
     """**已注册的 MCP 服务名单**（⚠ 只要名字）。
 
     ⚠⚠⚥ **为什么必须单独一个**：⚠ `read_claude_mcp_env` 只给**带 env 的**那些，
     ⚠ **而 gbrain 与 funes 的 MCP 配置里没有 env** ⇒ ⇒ ⚠ **从 env 字典里
     根本看不出它们注册过** ⇒ ⇒ ⚠⚠⚥ **那会把「注册」错报成「没注册」**
     ⇒ ⇒ ✅ **所以这里直接读 `mcpServers` 的键**。
+
+    ⚠⚠⚥ **§5.113：这一读也是有界的**（⚠ **挂住 ⇒ 读不到**）。
     """
-    if not claude_json_path or not os.path.isfile(claude_json_path):
+    if not claude_json_path:
+        return set()
+    status, text = _br.read_text_bounded(
+        claude_json_path, timeout=timeout or DEFAULT_READ_TIMEOUT)
+    if status != _br.STATUS_OK or text is None:
         return set()
     try:
-        with open(claude_json_path, 'r', encoding='utf-8') as handle:
-            data = json.load(handle)
-    except (OSError, ValueError):
+        data = json.loads(text)
+    except (ValueError, TypeError):
+        return set()
+    if not isinstance(data, dict):
         return set()
     servers = data.get('mcpServers') or {}
     return {name for name, spec in servers.items() if isinstance(spec, dict)}
 
 
-def _sqlite_content_count(path, tables):
-    """只读地数一张 sqlite 库里**指定内容表**的行数（⚠ 读不到 ⇒ None）。
+def _sqlite_content_count(path, tables, timeout=None):
+    """有界地数一张 sqlite 库里**指定内容表**的行数（⚠ 读不到 ⇒ None）。
 
-    ⚠ **只读**：`mode=ro&immutable=1` ⇒ ⇒ ⚠ **连 `-wal`/`-shm` 都不许建**
+    ⚠⚠⚥ **§5.113：这一读【必须有界】**（⚠ **`os.walk` / `sqlite3_step` 都会挂**）。
+    ⚠ **只读**：`mode=ro&immutable=1` ⇒ ⇒ **连 `-wal`/`-shm` 都不许建**
     （⚠ **「打开」本身就是一种写**）。
     """
+    status, payload = _br.call_bounded(
+        _SELF_MODULE_PATH, '_sqlite_content_count_unsafe',
+        [path, list(tables or ())], timeout=timeout or DEFAULT_READ_TIMEOUT)
+    if status == _br.STATUS_TIMEOUT:
+        return {'state': 'TIMEOUT', 'count': None, 'tables': {},
+                'detail': '⚠ **外部读超时** ⇒ **不可判**（≠ 没有内容）'}
+    if status != _br.STATUS_OK or not isinstance(payload, dict):
+        return {'state': 'UNREADABLE', 'count': None, 'tables': {},
+                'detail': '读不了（⚠ 子进程失败：%s）' % status}
+    return payload
+
+
+def _sqlite_content_count_unsafe(path, tables):
+    """**实现在这里**（⚠ **跑在子进程里** ⇒ ⇒ **不许再回头调有界包装**）。"""
     out = {'state': 'ABSENT', 'count': None, 'tables': {}, 'detail': ''}
     if not path or not os.path.isfile(path):
         out['detail'] = '文件不存在 ⇒ 读不到（≠ 没有内容）'
@@ -1596,14 +2010,33 @@ def _sqlite_content_count(path, tables):
     return out
 
 
-def _dataset_content_count(path):
-    """一个**数据集目录**里有多少数据文件、多少字节（⚠ 只读，不读内容）。
+def _dataset_content_count(path, timeout=None):
+    """有界地数一个**数据集目录**里有多少数据文件、多少字节（⚠ 只读，不读内容）。
+
+    ⚠⚠⚥ **§5.113：这一读【必须有界】** ——
+    ⚠ **`os.walk` 会 `readdir`** ⇒ ⇒ ⚠ **目录一挂，整轮读数全丢**
+    ⇒ ⇒ ⚠ **而 MBP 的 `~/Documents` readdir 正是挂的**（USER-ACTIONS `#57`）
+    ⇒ ⇒ ⚠⚠⚥ **⇒ 这正是「挂住比读不到更糟」的另一个面**
 
     ⚠⚠⚥ **为什么用「文件数 + 字节」而不是「条目数」** ——
     ⚠ **lance / PGlite 要精确条目数就得装对应库** ⇒ ⇒ ⚠ **那样这个判据
     在没装库的机器上会变成「不可判」** ⇒ ⇒ ✅ **用零依赖的量**，
     ⚠ **并把单位写清楚**（⚠ **「数据分片文件数」≠「chunk 数」**）。
     """
+    status, payload = _br.call_bounded(
+        _SELF_MODULE_PATH, '_dataset_content_count_unsafe', [path],
+        timeout=timeout or DEFAULT_READ_TIMEOUT)
+    if status == _br.STATUS_TIMEOUT:
+        return {'state': 'TIMEOUT', 'count': None, 'bytes': None,
+                'detail': '⚠ **目录遍历超时** ⇒ **不可判**（≠ 没有内容）'}
+    if status != _br.STATUS_OK or not isinstance(payload, dict):
+        return {'state': 'UNREADABLE', 'count': None, 'bytes': None,
+                'detail': '读不了（⚠ 子进程失败：%s）' % status}
+    return payload
+
+
+def _dataset_content_count_unsafe(path):
+    """**实现在这里**（⚠ **跑在子进程里** ⇒ ⇒ **不许再回头调有界包装**）。"""
     out = {'state': 'ABSENT', 'count': None, 'bytes': None, 'detail': ''}
     if not path or not os.path.isdir(path):
         out['detail'] = '目录不存在 ⇒ 读不到（≠ 没有内容）'
@@ -1625,8 +2058,28 @@ def _dataset_content_count(path):
     return out
 
 
+def _bounded_exists(path, kind, timeout=None):
+    """有界地判「这个落点在不在」⇒ **exists**（⚠ **不可判时是 `None`**）。
+
+    ⚠⚠⚥ **§5.113：三态不许混** ——
+      · `True`  —— **在**
+      · `False` —— **不在**（⚠ **确实读到了，只是没有**）
+      · `None`  —— **不可判**（⚠ **读超时 ⇒ `stat()` 没回来**）
+    ⇒ ⇒ ⚠⚠⚥ **「不可判」绝不许折成 `False`** ——
+      ⚠ **折成 `False` 就是把「这台机读不到」说成「这东西没有」**
+      ⚠ **而那正是 §5.60 反复吃过亏的那个坑**
+    """
+    status, got = _br.path_kind_bounded(
+        path, timeout=timeout or DEFAULT_READ_TIMEOUT)
+    if status != _br.STATUS_OK or got is None:
+        return None
+    if kind == 'dataset':
+        return got == _br.PATH_DIR
+    return got == _br.PATH_FILE
+
+
 def measure_recall_entry(spec, mcp_envs=None, environ=None, home=None,
-                         control_path=None, fuel_report=None):
+                         control_path=None, fuel_report=None, timeout=None):
     """**一个召回入口的「有燃料」判定** —— **同一把尺子**（§5.87）。
 
     ⚠⚠⚥ **kos 走的是【已有的 fuel 判定】** ⇒ ⇒ ✅ **一份实现，两个去处**
@@ -1641,23 +2094,33 @@ def measure_recall_entry(spec, mcp_envs=None, environ=None, home=None,
              'count': None, 'bytes': None, 'paths': [], 'detail': ''}
 
     candidates = []
+    kinds = {}
     if spec['kind'] == 'kos_index':
         # ⚠ **kos 的落点有 3 处**（MCP 声明 / 包默认 / L4 专用）⇒ ⇒
         # ⚠ **必须全部看过**（⚠ **只查第一处会漏掉唯一能用的那一处**）
-        for item in resolve_kos_indexes(mcp_envs, environ, control_path, home):
+        for item in resolve_kos_indexes(mcp_envs, environ, control_path, home,
+                                        timeout=timeout):
             if item.get('path'):
                 candidates.append((item['path'],
                                    item.get('declared_by') or item.get('role')))
+        # ⚠⚠⚥ **§5.113：kos 的存在性【不在这里测】** ——
+        #   ⚠ **它由【fuel 报告】给出**（⚠ **那已经是【有界读】的结果**）
+        #   ⇒ ⇒ **这里不再重复 stat**（⚠ **省三次子进程**）
+        entry['paths'] = []
     else:
         for raw in spec['paths']:
             candidates.append((_expand_under_home(raw, home),
                                '台账声明的落点'))
-
-    entry['paths'] = [{'path': p, 'declared_by': d,
-                       'exists': (os.path.isdir(p) if spec['kind'] == 'dataset'
-                                  else os.path.isfile(p))}
-                      for p, d in candidates]
-
+        # ⚠⚠⚥ **§5.113：落点在不在【必须有界】** ——
+        #   ⚠ **`stat()` 也会挂**（⚠ **失效的外置卷**）
+        #   ⇒ ⇒ ⚠ **「读超时」不许折成 `False`**（⚠ **那会把「读不到」说成「不在」**）
+        #   ⇒ ⇒ ⚠ **⇒ 超时 ⇒ `exists` 是 `None`（不可判）**
+        kinds = {}
+        for p, _d in candidates:
+            kinds[p] = _bounded_exists(p, spec['kind'], timeout=timeout)
+        entry['paths'] = [{'path': p, 'declared_by': d,
+                           'exists': kinds.get(p)}
+                          for p, d in candidates]
     if spec['kind'] == 'kos_index':
         # ⚠⚠⚥ **kos 的燃料 = 已有 fuel 报告的判定**（不重写）
         verdict = (fuel_report or {}).get('verdict') or FUEL_VERDICT_UNRESOLVABLE
@@ -1682,10 +2145,15 @@ def measure_recall_entry(spec, mcp_envs=None, environ=None, home=None,
         entry['detail'] = (fuel_report or {}).get('detail') or ''
         return entry
 
-    existing = [(p, d) for p, d in candidates
-                if (os.path.isdir(p) if spec['kind'] == 'dataset'
-                    else os.path.isfile(p))]
+    existing = [(p, d) for p, d in candidates if kinds.get(p) is True]
     if not existing:
+        # ⚠⚠⚥ **§5.113：「读不到」与「不在」不是一回事** ⇒ ⇒ **分开说**
+        if any(item.get('exists') is None for item in entry['paths']):
+            entry['state'] = 'UNREADABLE'
+            entry['fuel'] = 'UNRESOLVABLE'
+            entry['detail'] = ('落点【读不到】（⚠ 超时 ⇒ 不可判）'
+                               '—— ⚠ **不是「连东西都没有」**')
+            return entry
         entry['detail'] = '落点都不在（⚠ **不是「没内容」，是「连东西都没有」**）'
         return entry
 
@@ -1694,9 +2162,10 @@ def measure_recall_entry(spec, mcp_envs=None, environ=None, home=None,
     details = []
     for path, declared_by in existing:
         if spec['kind'] == 'sqlite':
-            reading = _sqlite_content_count(path, spec.get('tables') or ())
+            reading = _sqlite_content_count(path, spec.get('tables') or (),
+                                            timeout=timeout)
         else:
-            reading = _dataset_content_count(path)
+            reading = _dataset_content_count(path, timeout=timeout)
         details.append('%s → %s / %s'
                        % (path, reading['state'], reading['detail']))
         if reading['state'] == 'READ':
@@ -1721,7 +2190,8 @@ def measure_recall_entry(spec, mcp_envs=None, environ=None, home=None,
 
 
 def build_recall_entries_report(mcp_servers=None, mcp_envs=None, environ=None,
-                                home=None, control_path=None, fuel_report=None):
+                                home=None, control_path=None, fuel_report=None,
+                                timeout=None):
     """**统一召回入口对账**（§5.87）—— **同一把尺子**量四个入口。"""
     home = os.path.expanduser('~') if home is None else home
     environ = os.environ if environ is None else environ
@@ -1730,7 +2200,7 @@ def build_recall_entries_report(mcp_servers=None, mcp_envs=None, environ=None,
     for spec in RECALL_ENTRY_SPECS:
         entry = measure_recall_entry(spec, mcp_envs=mcp_envs, environ=environ,
                                      home=home, control_path=control_path,
-                                     fuel_report=fuel_report)
+                                     fuel_report=fuel_report, timeout=timeout)
         entry['registered'] = spec['id'] in mcp_servers
         entries.append(entry)
 
@@ -1812,6 +2282,13 @@ def main(argv=None):
                         help='执行观测文件路径（默认 <state-root>/runtime/mos/observations.jsonl）')
     parser.add_argument('--freshness-days', type=int, default=DEFAULT_FRESHNESS_DAYS,
                         help='新鲜度窗口（天）—— 超过就判「过期读数不算现状」')
+    # ⚠⚠⚥⚠▣⚠▣ **§5.113：外部读的超时【可注入】** ——
+    #   ⚠ **每台机器的磁盘不一样**（⚠ **MBP 的 `~/Documents` 就是挂的**）
+    #   ⇒ ⇒ ⚠ **一个写死的超时值对所有机器都不对**
+    #   ⇒ ⇒ ✅ **⇒ 做成参数**（⚠ **默认 15 秒**）
+    parser.add_argument('--read-timeout', type=int, default=DEFAULT_READ_TIMEOUT,
+                        help='每次外部读的超时秒数（默认 %d）—— 超时报「不可判」'
+                             % DEFAULT_READ_TIMEOUT)
     parser.add_argument('--fail-on-unit-exposure', action='store_true',
                         help='检出单位域暴露时以退出码 2 结束（CI 用）')
     parser.add_argument('--fail-on-declaration-drift', action='store_true',
@@ -1826,7 +2303,7 @@ def main(argv=None):
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     home = os.path.expanduser('~')
     claude_json = os.path.join(home, '.claude.json')
-    mcp_envs = read_claude_mcp_env(claude_json)
+    mcp_envs = read_claude_mcp_env(claude_json, timeout=args.read_timeout)
 
     registry = args.registry
     if not registry:
@@ -1841,9 +2318,12 @@ def main(argv=None):
     payload = {'mode': args.mode, 'generated_by': 'scripts/memory_layer_probe.py'}
 
     if args.mode in ('ingest', 'all'):
-        payload['ingest'] = build_ingest_report(registry, mcp_envs, os.environ, args.sizes)
+        payload['ingest'] = build_ingest_report(registry, mcp_envs, os.environ,
+                                                args.sizes,
+                                                timeout=args.read_timeout)
     if args.mode in ('inventory', 'all'):
-        payload['inventory'] = build_inventory_report(ledger, args.sizes)
+        payload['inventory'] = build_inventory_report(ledger, args.sizes,
+                                                      timeout=args.read_timeout)
     if args.mode in ('recall', 'all'):
         payload['recall'] = build_recall_report(
             root=args.omostation_dir, seam_path=args.seam,
@@ -1855,7 +2335,8 @@ def main(argv=None):
         control = args.kos_control or os.path.join(home, DEFAULT_L4_CONTROL_RELPATH)
         payload['fuel'] = build_index_fuel_report(
             mcp_envs=mcp_envs, environ=os.environ,
-            control_path=os.path.abspath(os.path.expanduser(control)), home=home)
+            control_path=os.path.abspath(os.path.expanduser(control)), home=home,
+            timeout=args.read_timeout)
     if args.mode in ('entries', 'all'):
         payload['entries'] = build_recall_entries_report(
             mcp_servers=read_mcp_server_names(claude_json),
@@ -1863,7 +2344,7 @@ def main(argv=None):
             control_path=os.path.abspath(os.path.expanduser(
                 args.kos_control or os.path.join(home,
                                                  DEFAULT_L4_CONTROL_RELPATH))),
-            fuel_report=payload.get('fuel'))
+            fuel_report=payload.get('fuel'), timeout=args.read_timeout)
 
     # ⚠⚠⚠ **读数必须自带出处**（§5.62）：测量时刻 + 机器身份。
     plan_doc = os.path.abspath(os.path.expanduser(
