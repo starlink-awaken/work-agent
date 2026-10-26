@@ -247,12 +247,53 @@ class RehearsalTests(Fixture):
         self.assertEqual(out['analysis']['overlap_ids'], [])
 
     def test_freshness_criterion_is_distinct_updated_at(self):
-        """⚠ 假新鲜 = updated_at **只有 1 个不同取值**。"""
+        """⚠ 假新鲜 = **每张新卡的 updated_at 都晚于它自己的 created_at**（§5.106 订正口径）。
+
+        ⚠⚠⚥ **旧的断言「updated_at 不同取值只有 1 个」是【秒级竞态】** ——
+        ⚠ **夹具的迁移器逐行调 `_now()`（截断到秒）** ⇒ ⚠ **导入跨秒 ⇒ 2 个取值 ⇒ 旧断言偶发红**
+        （⚠ **CI 上实测红过**：`AssertionError: 2 != 1`）⇒ ⇒ ⚠ **而真实迁移器逐行打戳** ⇒
+        ⚠⚠⚥ **392 张必然跨秒 ⇒ 「只有 1 个取值」在真实系统上永远不成立** ⇒ ⇒
+        ⚠ **那条判据不是 flaky，是【结构性地测不出来】** ⇒ **证据必须落在「创建时间早于导入时刻」上**。
+        """
         out = self.rehearse()
         a = out['analysis']
-        self.assertEqual(a['updated_at_distinct'], 1)
         self.assertEqual(a['created_at_distinct'], 3)
+        # ⚠⚠⚥ **不再断言 updated_at_distinct == 1**（秒级竞态）⇒
+        # ⚠ **断言【证据】恒在**（跨几个取值都一样）
         self.assertEqual(a['created_before_import_stamp'], 3)
+        self.assertGreaterEqual(a['updated_at_distinct'], 1)
+        self.assertIsNotNone(a['updated_at_value'])
+
+    def test_import_spanning_seconds_still_reports_the_fake_freshness_evidence(self):
+        """⚠⚠⚥ **导入跨秒 ⇒ 证据不许变成 0**（§5.106 的回归护栏）。
+
+        ⚠ **旧实现 `stamp = ups[0] if len(ups) == 1 else None`** ⇒ 跨秒 ⇒ `stamp = None`
+        ⇒ ⇒ **`created_before_import_stamp` 恒为 0** ⇒ ⇒ ⚠⚥ **把「假新鲜的证据」报成 0**
+        ⇒ ⇒ ⚠ **那是【没量到】，不是【没有】**（读不到 ≠ 0）。
+        ⇒ ⇒ ✅ **确定性复现**：把夹具的 `_now()` 改成**逐行递增** ⇒ 必然跨秒 ⇒ 不靠运气。
+        """
+        pkg = self.omo_src
+        text = (pkg / 'omo_cards.py').read_text(encoding='utf-8')
+        old_now = ('def _now():\n'
+                   '    return dt.datetime.now(dt.timezone.utc).replace('
+                   'microsecond=0).isoformat()')
+        new_now = ('def _now():\n'
+                   '    # ⚠⚠⚥ **故意逐行递增** ⇒ 必然跨秒（确定性复现「导入跨秒」）\n'
+                   '    _n[0] += 1\n'
+                   '    return dt.datetime.now(dt.timezone.utc).replace('
+                   'microsecond=0).isoformat() + \"_\" + str(_n[0])')
+        self.assertIn(old_now, text)
+        text = text.replace(old_now, new_now)
+        text = text.replace('def _now():', '_n = [0]\ndef _now():', 1)
+        (pkg / 'omo_cards.py').write_text(text, encoding='utf-8')
+
+        out = self.rehearse()
+        a = out['analysis']
+        # ⚠ **跨秒 ⇒ 不同取值 ≥ 2**（证明真的跨了）
+        self.assertGreaterEqual(a['updated_at_distinct'], 2)
+        # ⚠⚠⚥ **但证据必须在** —— 旧实现在这里会报 0
+        self.assertEqual(a['created_before_import_stamp'], 3)
+        self.assertIsNotNone(a['updated_at_value'])
 
     def test_absent_columns_are_reported_as_absent(self):
         """⚠ 「没落库」= 表里**没有这些列**（不是「写了但清空」）。"""

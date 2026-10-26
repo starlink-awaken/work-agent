@@ -28,8 +28,10 @@
 
 ## 三条口径（写错就会量出假读数）
 * **覆盖** = **新导入的行** ∩ 既有行（**不是** `after ∩ before` —— 那恒等于既有行数）
-* **假新鲜** = 新卡的 `updated_at` 的**不同取值只有 1 个**（**不是** `updated_at == created_at`
-  —— `created_at` 取卡自己的 frontmatter，两者本来就多半不同）
+* **假新鲜** = **每张新卡的 `updated_at` 都晚于它自己的 `created_at`**（⇒ `updated_at` 被写成了导入时刻）
+  ⚠ **不是「`updated_at` 的不同取值只有 1 个」**（**§5.106 订正**：真实迁移器**逐行**打戳
+  ⇒ 392 张必然跨秒 ⇒ **多个取值是常态** ⇒ 旧口径在真实系统上**永远测不出来**）
+  ⚠ **也不是** `updated_at == created_at`（`created_at` 取卡自己的 frontmatter，两者本来就多半不同）
 * **丢字段** = 那些列**根本不在表里**（**不是**「写了但清空」）
 
 用法：
@@ -215,7 +217,14 @@ def analyse(before, after):
 
     ups = sorted({r.get('updated_at') for r in new_rows if r.get('updated_at')})
     cps = sorted({r.get('created_at') for r in new_rows if r.get('created_at')})
-    stamp = ups[0] if len(ups) == 1 else None
+    # ⚠⚠⚥ **§5.106（2026-10-26）：stamp 必须取【最大值】，不能取「唯一值」。**
+    #   ⚠ **真实迁移器 `omo_cards_migrate.py` 是【逐行】打戳**（`now = _now()` 在循环体内，
+    #   ⚠ `_now()` 截断到秒）⇒ ⇒ **导入 392 张必然跨秒 ⇒ `updated_at` 必然有多个取值**。
+    #   ⚠ **旧写法 `ups[0] if len(ups) == 1 else None`** ⇒ 一旦跨秒 ⇒ `stamp = None`
+    #   ⇒ ⇒ **`older` 恒为 0** ⇒ ⇒ ⚠⚥ **工具把「假新鲜的证据」报成 0**
+    #   ⇒ ⇒ ⚠ **那不是「没有假新鲜」，是【没量到】**（读不到 ≠ 0）。
+    #   ⇒ ⇒ ✅ **取 max ⇒ 跨秒也能量出「创建时间早于导入时刻」的张数**。
+    stamp = ups[-1] if ups else None
     older = sum(1 for r in new_rows
                 if stamp and (r.get('created_at') or '') < stamp)
 
