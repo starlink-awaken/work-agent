@@ -138,10 +138,13 @@ CREATE_SCHEDULER_PATTERNS = ('mof-enforce', 'cards create', 'minerva')
 # 卡片类型目录（`CARDS/` 下的一级子目录 = 卡片类型）
 CARD_TYPE_DIRS = ('debts', 'tasks', 'deliverys', 'ideas', 'researchs', 'habits',
                   '_manual')
-# 周回顾真正要看的三类；ideas/researchs 是「还没立项的念头」，不算本周的活。
+# 周回顾要看的类型 —— **口径 B（2026-10-23 §5.33 拍板，2026-10-27 随回灌落地生效）**：
+# `habits` 收进来 —— 排除它的理由（「不算本周的活」）对债务/任务/交付成立，
+# 但**周仪式**（如 SIGNALS 每周写入）恰恰是周回顾该检视的地方；
+# ideas/researchs 仍是「还没立项的念头」，不算。
 # —— **这是目录名**（复数）；卡片自己的类型由 `resolve_type()` 判定，
 #    `_manual/` 的手工卡会按 frontmatter 的 `type` 回落进来。
-REVIEW_TYPES = ('debts', 'tasks', 'deliverys')
+REVIEW_TYPES = ('debts', 'tasks', 'deliverys', 'habits')
 # 周回顾首批的状态集合 = 「本周真正在动的」
 REVIEW_STATUSES = ('active', 'in_progress')
 

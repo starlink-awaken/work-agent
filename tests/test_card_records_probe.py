@@ -824,7 +824,8 @@ class VisibleCardsTests(Fixture):
 
 class ReviewTypeTests(Fixture):
     def test_review_types_are_the_three_card_kinds(self):
-        self.assertEqual(PROBE.REVIEW_TYPES, ('debts', 'tasks', 'deliverys'))
+        # 口径 B（§5.33 拍板 2026-10-23；落地 2026-10-27）：habits 纳入（周仪式该被检视）
+        self.assertEqual(PROBE.REVIEW_TYPES, ('debts', 'tasks', 'deliverys', 'habits'))
 
     def test_review_total_counts_only_review_types(self):
         self.make_card('debts', 'D1')
