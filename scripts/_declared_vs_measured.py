@@ -51,14 +51,26 @@ __all__ = [
     # ⚠⚠⚥⚠⚥⚠⚥ **§5.85**：认领归属图 + 统一渲染（一份字节）+ 声明去重
     'declared_metric_claim_map', 'render_declared_section',
     'default_plan_path', 'dedupe_declarations',
+    # ⚠⚠⚥⚠⚣ **§5.109：「不可判」这个声明取值**
+    'UNDECIDABLE_VALUE',
 ]
 
 # ⚠ **声明的写法**：〔机检 `route_table.models=28` `route_table.placements=33` @Mac-mini〕
 #   ⇒ ⇒ **一个标签 = 一台机的一组声明**（`@` 后面是机器区分位 = hostname）
 DECLARED_CLAIM_RE = re.compile(
     r'〔机检\s+(?P<body>[^〕]+?)\s+@\s*(?P<machine>[A-Za-z0-9_.\-]+)\s*〕')
+# ⚠⚠⚥⚠⚣ **§5.109：声明的值可以是「不可判」** —— ⚠ **那是【一个合法的声明态】**，不是「没写」
+#   ⚠ **为什么**（§5.109 的实测）：⚠ **MBP 的 `~/Documents` 与 `/Volumes/Model`
+#   两棵树的 readdir 都挂住** ⇒ ⇒ ⚠ **10 + 6 条声明此刻核不了**
+#   ⇒ ⇒ ⚠ **而声明是【逐路径、逐机器】的 ⇒ ⇒ 只有它能机器精确地表达「这台机读不到」**
+#   ⇒ ⇒ ✅ **所以「不可判」进声明层** ⇒ ⇒ ⚠ **它会【自动过期】**：
+#   ⚠ **机器修好 ⇒ 实测读到数 ⇒ 与「不可判」不符 ⇒ ⇒ 自动判红 ⇒ ⇒ 有人去刷回真值**
+#   ⇒ ⇒ ⚠⚥ **这是散文承诺给不了的东西**（散文里的「不可判」不会自己过期）
 DECLARED_ITEM_RE = re.compile(
-    r'`(?P<path>[a-z_][a-z_0-9]*\.[a-z_][a-z_0-9]*)=(?P<value>\d+)`')
+    r'`(?P<path>[a-z_][a-z_0-9]*\.[a-z_][a-z_0-9]*)=(?P<value>\d+|不可判)`')
+
+# ⚠⚠⚥ **「不可判」这个取值的常量**（⚠ **不许在别处再写一遍字面量**）
+UNDECIDABLE_VALUE = '不可判'
 
 # ⚠⚠⚠⚠⚥⚠⚠ **声明只从「当前口径区」里读**（§5.82）
 #
@@ -121,8 +133,11 @@ def parse_declared_claims(text):
     for m in DECLARED_CLAIM_RE.finditer(text or ''):
         machine = m.group('machine')
         for it in DECLARED_ITEM_RE.finditer(m.group('body')):
+            raw = it.group('value')
+            # ⚠⚠⚥ **「不可判」保持字符串**（⚠ **它不是 0，也不是 None**）
+            value = UNDECIDABLE_VALUE if raw == UNDECIDABLE_VALUE else int(raw)
             out.append({'path': it.group('path'),
-                        'value': int(it.group('value')),
+                        'value': value,
                         'machine': machine})
     return out
 
@@ -266,14 +281,24 @@ def summarize_declared_vs_measured(decls, readings, node, whitelist):
             out['not_mine'].append({'path': path, 'declared': d.get('value')})
             continue
         measured = readings.get(path)
+        declared = d.get('value')
         if measured is None:
+            # ⚠⚠⚥⚠⚣ **读不到 ⇒ UNREADABLE**（⚠ **即使声明写着「不可判」也一样**）
+            #   ⚠ **为什么不让它变 MATCH**：⚠ **MATCH 会让探针报 CONSISTENT**
+            #   ⇒ ⇒ ⚠ **而「一个数都读不出来」的探针不许说「一致」**（§5.60：读不到 ≠ 一致）
+            #   ⇒ ⇒ ⚠ **所以它继续把探针挡在 UNVERIFIABLE 之外** ⇒ ⇒ **洞始终可见**
             out['checks'].append({'path': path, 'state': 'UNREADABLE',
-                                  'declared': d.get('value'), 'measured': None})
+                                  'declared': declared, 'measured': None})
             continue
+        # ⚠⚠⚥⚠⚣ **「不可判」过期了 ⇒ 自动判红** —— ⚠ **本机读到了数，而文档说「读不到」**
+        #   ⇒ ⇒ ⚠ **它会自己逼人刷回真值** ⇒ ⇒ **这就是它进声明层的全部意义**
+        #   ⇒ ⇒ ✅ **不需要专门分支** ⇒ ⇒ **回落比较就给出 MISMATCH**
+        #   （⚠ **实测：显式分支是【等价变异】—— ⚠ 删掉它，行为一模一样**
+        #   ⇒ ⇒ ⚠ **所以这里只留一句说明，不留死代码** ⇒ ⇒ ⚠ **判据永远只有一份**）
         out['checks'].append({
             'path': path,
-            'state': 'MATCH' if measured == d.get('value') else 'MISMATCH',
-            'declared': d.get('value'), 'measured': measured})
+            'state': 'MATCH' if measured == declared else 'MISMATCH',
+            'declared': declared, 'measured': measured})
     # ⚠⚠ **跨机冲突：同一个指标、不同机器声明了不同的值**
     #   ⇒ ⇒ **那说明「配置是机器相对的」** ⇒ ⇒ **这是读数，不是判红**
     #   ⇒ ⇒ （§5.80 ③-2：同一份 config.toml 在两台机上「谁是自己」相反）
@@ -281,7 +306,11 @@ def summarize_declared_vs_measured(decls, readings, node, whitelist):
     for d in decls:
         by_path.setdefault(d.get('path'), {})[d.get('machine')] = d.get('value')
     for path, vals in sorted(by_path.items()):
-        if len(set(vals.values())) > 1:
+        # ⚠⚠⚥⚠⚣ **「不可判」不算「机器相对」**（§5.109）
+        #   ⚠ **一台机读不到、另一台有值 ⇒ ⇒ 那是【一边的洞】，不是「配置是机器相对的」**
+        #   ⇒ ⇒ ⚠ **把它算进 machine_relative ⇒ ⇒ 会凭空多出一批「配置是机器相对的」**
+        numeric = {m: v for m, v in vals.items() if v != UNDECIDABLE_VALUE}
+        if len(set(numeric.values())) > 1:
             out['machine_relative'].append({'path': path, 'by_machine': vals})
     mine = [c for c in out['checks'] if c['state'] != 'UNKNOWN_METRIC']
     # ⚠⚠⚥⚠⚥⚠⚥ **§5.84：判定只看【本探针认领的声明】** ——

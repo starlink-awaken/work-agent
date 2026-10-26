@@ -57,6 +57,8 @@ from _declared_vs_measured import (  # noqa: E402  —— §5.84 的唯一真源
     has_local_declaration_drift,
     parse_declared_claims,
     plan_declaration_zone,
+    # ⚠⚠⚥⚠⚣ **§5.109：「不可判」这个声明取值**（⚠ **一份真源**）
+    UNDECIDABLE_VALUE,
 )
 
 __all__ = ['probe_names', 'run_probe', 'sweep', 'declared_universe',
@@ -325,6 +327,55 @@ def classify_paths(universe, results, claim_map, node):
     return rows
 
 
+def undecidable_verdicts(rows, universe=None):
+    """**本机此刻不可核的路径 ⇒ 它的声明必须写「不可判」**（§5.109）。
+
+    ⚠⚠⚥⚠⚣ **这是本文件承载的那条【跨探针判据】** ——
+    ⚠ **「本机此刻核不了哪些声明」这件事【只有跨探针才看得出来】**
+    ⇒ ⇒ ⚠ **一个探针只知道自己那几条** ⇒ ⇒ ⚠ **没有聚合角色 ⇒ 这条判据没人能承载**
+    ⇒ ⇒ ⚠⚥ **而它把「文档的错」与「机器的错」分开了**：
+
+    ==========================  ======================  =====================
+    声明写的      实物读得到吗    判定                   该谁负责
+    ==========================  ======================  =====================
+    一个数        读不到         ⚠ **文档没承认这个洞**    **文档**（⇒ 判红 ⇒ exit 3）
+    「不可判」     读不到         ✅ **文档承认了**         **机器**（⇒ 洞 ⇒ exit 4）
+    「不可判」     读到了         ⚠ **「不可判」过期了**     **文档**（⇒ 判红 ⇒ exit 3）
+    ==========================  ======================  =====================
+
+    ⇒ ⇒ ⚠⚥ **「不可判」会【自动过期】** —— ⚠ **机器修好 ⇒ 判红 ⇒ 有人去刷回真值**
+    ⇒ ⇒ ✅ **这是散文里的「不可判」给不了的东西**（⚠ **散文不会自己过期**）
+
+    ⚠⚠ **为什么这条判据【必须】住在一个跨探针的角色里**（§4.9 的边界）：
+    ⚠ **它要说「本机此刻核不了」⇒ ⇒ 那要看完【所有】探针的读数**
+    ⇒ ⇒ ⚠ **而 §4.9 明令「谁都不读别的探针的输出」**
+    ⇒ ⇒ ⚠⚥ **⇒ 这不是「造一个读数总线」** —— ⚠ **它是【在下游】把结论收上来**
+    ⇒ ⇒ ⚠ **探针之间仍然零依赖**（⚠ **每个探针仍在独立子进程里各自出数**）
+    ⇒ ⇒ ⚠ **而它的输出【不回喂任何探针】** ⇒ ⇒ ✅ **不是总线**
+
+    :returns: ``{'unacknowledged', 'acknowledged', 'count_unacknowledged'}``
+    """
+    rows = rows or []
+    declared_values = {}
+    for path, vals in (((universe or {}).get('mine') or {})).items():
+        declared_values[path] = vals[0] if vals else None
+    unacknowledged = []
+    acknowledged = []
+    for r in rows:
+        if r.get('state') not in HOLE_STATES:
+            continue
+        value = declared_values.get(r.get('path'))
+        if value == UNDECIDABLE_VALUE:
+            acknowledged.append({'path': r.get('path'), 'state': r.get('state'),
+                                 'probe': r.get('probe')})
+        else:
+            unacknowledged.append({'path': r.get('path'), 'state': r.get('state'),
+                                    'declared': value, 'probe': r.get('probe')})
+    return {'unacknowledged': unacknowledged, 'acknowledged': acknowledged,
+            'count_unacknowledged': len(unacknowledged),
+            'count_acknowledged': len(acknowledged)}
+
+
 def summarise(rows, universe=None, results=None, node=None):
     """把路径级结论收成一张表的**计数**。
 
@@ -343,8 +394,14 @@ def summarise(rows, universe=None, results=None, node=None):
     match = counts.get(ST_MATCH, 0)
     results = results or []
     other = ((universe or {}).get('other') or {})
+    undec = undecidable_verdicts(rows, universe)
     return {
         'machine_node': node,
+        # ⚠⚠⚥⚠⚣ **§5.109：文档有没有承认本机这些洞**
+        'unacknowledged_count': undec['count_unacknowledged'],
+        'acknowledged_count': undec['count_acknowledged'],
+        'unacknowledged': undec['unacknowledged'],
+        'acknowledged': undec['acknowledged'],
         'paths_total': len(rows or []),
         'drift_count': drift,
         'hole_count': holes,
@@ -385,15 +442,37 @@ def render(summary, rows=None):
             lines.append('  ⚠ %s：声明 %s ⇒ 实测 %s%s'
                          % (r.get('path'), r.get('declared'), r.get('measured'),
                             ('（%s）' % r['reason']) if r.get('reason') else ''))
+    # ⚠⚠⚥⚠⚣ **§5.109：洞只有【这一段】点名**（⚠ **不许另起一段点名**）
+    #   ⚠⚠⚥ **为什么**（⚠ **#59 波当场实测踩到**）：
+    #   ⚠ **两处点名 ⇒ ⇒ 尺子只钉住其中一处 ⇒ ⇒ 杀了一处还有一处 ⇒ ⇒ 漏网**
+    #   ⇒ ⇒ ⚠ **实测：`S5108_11`（render 藏起洞）从 16/16 掉到 15/16**
+    #   ⇒ ⇒ ✅ **⇒ 路径 ＋ 原因 ＋ 认领 ＋ 责任方，全部在这一段里**
+    #   ⇒ ⇒ 📌 **推广规则第二百七十版：一条判据不许散成两处**
     holes = [r for r in (rows or []) if r.get('state') in HOLE_STATES]
     if holes:
         lines.append('--- ⚠ 洞（**不是「没事」**）---')
+        # ⚠⚠⚥⚠⚣ **§5.109：责任方（文档的错 / 机器的错）逐路径标注**
+        unack_paths = set(u.get('path') for u in (summary.get('unacknowledged') or []))
+        ack_paths = set(u.get('path') for u in (summary.get('acknowledged') or []))
         for r in holes:
-            lines.append('  ⚠ %s：%s%s'
-                         % (r.get('path'),
+            path = r.get('path')
+            if path in unack_paths:
+                duty = '⚠⚠⚥ **文档没承认这个洞** ⇒ ⇒ **文档在断言一个核不了的数**'
+            elif path in ack_paths:
+                duty = '✅ **文档已承认（声明写着「不可判」）** ⇒ ⇒ **该修的是机器**'
+            else:
+                duty = '⚠ **责任方未分类**（⚠ **不该发生**）'
+            lines.append('  ⚠ %s：%s%s ⇒ %s'
+                         % (path,
                             r.get('reason') or '读不到',
                             ('（认领：%s）' % '、'.join(r.get('owners') or []))
-                            if r.get('owners') else ''))
+                            if r.get('owners') else '',
+                            duty))
+        lines.append('  ⚠⚠⚥ **责任方分列（§5.109）**：'
+                     '文档没承认 **%d** 条（⇒ **文档的错**）· '
+                     '文档已承认 **%d** 条（⇒ **机器的错**）'
+                     % (len(summary.get('unacknowledged') or []),
+                        len(summary.get('acknowledged') or [])))
     if summary.get('probes_failed'):
         lines.append('--- ⚠ 探针没跑起来 %d 个 ---'
                      % summary.get('probes_failed', 0))
@@ -444,9 +523,17 @@ def main(argv=None, runner=None, plan_path=None, claim_map=None, node=None):
                          ensure_ascii=False, indent=2, sort_keys=True))
     else:
         print(render(summary, rows))
-    if summary['drift_count']:
-        print('本机声明漂了 %d 处 —— 方案里的「现在」已经不是现在了'
-              % summary['drift_count'], file=sys.stderr)
+    if summary['drift_count'] or summary.get('unacknowledged_count'):
+        parts = []
+        if summary['drift_count']:
+            parts.append('%d 处漂了（声明与实测不一致）' % summary['drift_count'])
+        if summary.get('unacknowledged_count'):
+            # ⚠⚠⚥ **判红必须看得见【是哪些路径】**（推广规则第二百一十四版）
+            parts.append('%d 处文档没承认这个洞（声明在断言一个本机此刻核不了的数）：%s'
+                         % (summary['unacknowledged_count'],
+                            '、'.join(u.get('path') or ''
+                                     for u in (summary.get('unacknowledged') or [])[:5])))
+        print('本机声明有问题 —— %s' % '；'.join(parts), file=sys.stderr)
         return EXIT_LOCAL_DRIFT
     if args.fail_on_hole and summary['hole_count']:
         print('本机声明有 %d 处「洞」（读不到 / 没人认领 / 探针没跑起来）'
