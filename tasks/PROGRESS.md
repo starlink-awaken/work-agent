@@ -2997,3 +2997,21 @@ follow-up 1 点名 **`BET-Y2Q4-SH-5.4`: count rows that carry `feedback_id`**。
 
 - mini 后端偶发探活超时（tailscale 抖动）仍未根治 —— 不判红。
 - 未复跑 `model_gateway_probe --mode fleet` 的完整分层读数（落点存在性层等的刷新留给并行会话下一轮）。
+
+## 2026-10-26 16:5x · UM870 双 14T 初始化完成（D 阶段关闭）
+
+**第二块盘现身** `[已验证]`：用户机柜重布线后 `sdb` 被识别（与 sda 同款东芝 MG08 14T，各自经 RTL9201 USB 桥）。
+**本机无 SATA 控制器的结论维持**（lspci 为空），两块盘都走 USB 盒。
+
+**初始化执行** `[已验证]`（用户拍板：旧 NTFS 数据弃掉、自定义分层）
+- 过程波折两段：① PVE 无 `parted` → 换 `sfdisk`；② USB 桥建 GPT 分区报 `Invalid argument`（桥对 GPT 尾部写入的兼容问题）
+  → **最终方案：跳过分区表，整盘直接 ext4**（专用数据/备份盘的合法做法，UUID 挂载不受影响）。
+- `sda` → **`/mnt/hdd-data`**（13T，冷数据/工作区，NFS 导出 77.0/24，`no_root_squash` 沿用既定安全口径）
+- `sdb` → **`/mnt/pve/backup-hdd`**（13T，`pvesm add dir` 只收 `backup`）→ **备份纵深 400G(NVMe) → 13T(HDD)**，
+  与 MBP 异机副本构成三点备份。
+- 双 UUID 写入 `/etc/fstab`（`nofail`），重启角色不漂移。
+
+**验证** `[已验证]`：宿主双盘写入测试通过；`pvesm status` backup-hdd **active**（13.5T 可用）；
+VM 101 NFS 客户端实测：挂载 → 写入 200MB（**14.9 MB/s**，USB 桥+HDD 冷数据正常水平）→ 读取 → 清理卸载。
+
+**使用口径**：`backup-hdd` 收纳 vzdump 长代际（纵深池）；`hdd-data` 为冷数据层（14.9MB/s 不适合热负载）。
