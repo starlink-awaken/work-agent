@@ -800,13 +800,17 @@ S587_MUTS = {
         "        entry['detail'] += ' ⇒ **读到了，但是空的（被报成了不可判）**'",
         'scripts/memory_layer_probe.py'),
     # ⚠⚠⚥ **§5.88：同 S12 —— 一条路径现在有两处声明** ⇒ ⇒ 撤一处＝等价变异
+    # ⚠⚠⚥ **锚点必须跟着声明的【真值】走**（§5.107）——
+    #   ⚠ **声明刷回真读数后（`fuel_documents` 0 → 1102 · `recall_fueled_entries` 1 → 2）**
+    #   ⇒ ⇒ ⚠ **旧锚点命中 0 处 ⇒ 该层报 `POINT_COUNT` ⇒ 变异没生效** ⇒ ⇒
+    #   ⇒ ✅ **锚点体检当场抓到了它**（⚠ **这正是它存在的理由**：尺子的体检）
     'S10_plan_declaration_removed': (
-        [("〔机检 `memory.inventory_paths_present=38` `memory.fuel_documents=0` "
+        [("〔机检 `memory.inventory_paths_present=38` `memory.fuel_documents=1102` "
           "`memory.recall_registered_entries=4` "
-          "`memory.recall_fueled_entries=1` @Mac-mini〕",
-          "〔机检 `memory.inventory_paths_present=38` `memory.fuel_documents=0` "
+          "`memory.recall_fueled_entries=2` @Mac-mini〕",
+          "〔机检 `memory.inventory_paths_present=38` `memory.fuel_documents=1102` "
           "`memory.recall_registered_entries=4` @Mac-mini〕"),
-         ("〔机检 `memory.recall_fueled_entries=1` @Mac-mini〕",
+         ("〔机检 `memory.recall_fueled_entries=2` @Mac-mini〕",
           "（本波接上的声明已撤）")],
         None,
         'docs/2026-10-22-GLOBAL-ITERATION-PLAN.md'),
