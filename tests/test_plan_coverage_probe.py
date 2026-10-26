@@ -3494,3 +3494,150 @@ class SheetMachineColumnTests(_SheetFixture):
         self.assertIn('4.1', decls)
         self.assertEqual(decls['4.1'][0]['path'], 'x_probe.count')
         self.assertEqual(decls['4.1'][0]['value'], 7)
+
+
+class TestRuleRegistryAudit(unittest.TestCase):
+    """⚠⚠⚥⚠§ **§5.112：规则号的两副面孔** —— ⚠ **「按号找节」找不找得到**。
+
+    ⚠⚠⚥ **为什么要有这一层** —— ⚠ **§5.103 的口径是「定义点 = 规则号独占一行」**
+    ⇒ ⇒ ⚠ **行内引用不算定义**（⚠ **那条口径本身是对的**）
+    ⇒ ⇒ ⚠ **但行内引用里有一类【携带标题】** ⇒ ⇒ ⚠ **那也是「这个号在说话」**
+    ⇒ ⇒ ⚠⚠⚥ **同一个号说了两句话 ⇒ 「按号找节」必然找错 ⇒ ⇒ 假绿**
+    ⇒ ⇒ ⚠ **而 §5.103 的体检器只数「定义点」⇒ ⇒ 它看不见这一类**
+
+    ⚠⚠⚥⚠ **三个读数**（⚠ **只产读数、不判红** —— 遵守「不再加门禁」）：
+      ① `rule_title_conflicts` —— ⚠ **一个号 ⇒ 标题逐字不一致**
+      ② `rule_dangling_refs`   —— ⚠ **号被引用 ⇒ 但没有任何带标题的出现**
+      ③ `rule_prefix_missing`  —— ⚠ **号被陈述了 ⇒ 却没写「推广规则」前缀**
+    """
+
+    def _clean_doc(self):
+        return ('⇒ **推广规则第二百八十版**：\n'
+                '**标题甲** —— 正文。\n\n'
+                '⇒ ⇒ 📌 **推广规则第二百八十版**（⚠ **见上**）。\n')
+
+    # ── ① 干净的文档 ──
+    def test_a_registered_document_is_clean(self):
+        report = PROBE.audit_rule_registry(self._clean_doc())
+        self.assertTrue(report['readable'])
+        self.assertEqual(report['verdict'], 'CLEAN')
+        self.assertEqual(report['rule_title_conflicts'], [])
+        self.assertEqual(report['rule_dangling_refs'], [])
+        self.assertEqual(report['rule_prefix_missing'], [])
+
+    # ── ② 同号两说 ──
+    def test_same_number_with_two_titles_is_detected(self):
+        text = ('⇒ **推广规则第二百八十版**：\n'
+                '**标题甲** —— 正文。\n\n'
+                '⇒ ⇒ 📌 **推广规则第二百八十版**：**标题乙**\n')
+        report = PROBE.audit_rule_registry(text)
+        self.assertEqual(report['verdict'], 'CONFLICT')
+        self.assertEqual(len(report['rule_title_conflicts']), 1)
+        self.assertEqual(report['rule_title_conflicts'][0]['number'], 280)
+        self.assertEqual(len(report['rule_title_conflicts'][0]['titles']), 2)
+
+    # ── ③ 悬挂引用 ──
+    def test_a_dangling_reference_is_detected(self):
+        text = '⇒ ⇒ ✅ **这就是一个例子**（推广规则第七版）\n'
+        report = PROBE.audit_rule_registry(text)
+        self.assertEqual(report['verdict'], 'CONFLICT')
+        self.assertEqual(len(report['rule_dangling_refs']), 1)
+        self.assertEqual(report['rule_dangling_refs'][0]['number'], 7)
+
+    # ── ④ 缺前缀 ──
+    def test_a_rule_statement_without_the_prefix_is_detected(self):
+        text = '- ⚠ **第二百七十一版：「一个读数要靠解释才合理」**\n'
+        report = PROBE.audit_rule_registry(text)
+        self.assertEqual(report['verdict'], 'CONFLICT')
+        self.assertEqual(len(report['rule_prefix_missing']), 1)
+        self.assertEqual(report['rule_prefix_missing'][0]['number'], 271)
+
+    # ── ⑤ ⚠ 指针形态不承载标题（⇒ 不算「同号两说」）──
+    def test_the_pointer_form_carries_no_title(self):
+        text = ('⇒ **推广规则第二百八十版**：\n'
+                '**标题甲** —— 正文。\n\n'
+                '⇒ ⇒ 📌 **推广规则第二百八十版**（⚠ **见 ④**）。\n'
+                '⇒ ⇒ 📌 **推广规则第二百八十版**（⚠ **「拿索引当实物」有第二层**）。\n')
+        report = PROBE.audit_rule_registry(text)
+        self.assertEqual(report['rule_title_conflicts'], [])
+
+    # ── ⑥ ⚠⚠⚥ **中文数字换算（「零」只清当前位）** ──
+    def test_the_chinese_numerals_are_converted_correctly(self):
+        """⚠⚠⚥ **踩过的坑**：⚠ **早期版本把「零」当成「清空整个累加值」**
+        ⇒ ⇒ ⚠ **「一百零五」被算成 5** ⇒ ⇒ ⚠ **所有含「零」的规则号全归错了桶**
+        ⇒ ⇒ ⚠ **「同号两说」的清单因此是假的**（⇒ ⚠ **一个数都不许算错**）。
+        """
+        cases = {'一百零五': 105, '二百零五': 205, '一百一十': 110,
+                 '二百六十五': 265, '二百七十一': 271, '二百七十五': 275,
+                 '九十九': 99, '二百八十': 280}
+        for text, expected in cases.items():
+            self.assertEqual(PROBE.rule_cn_to_int(text), expected,
+                             '⚠ **「%s」换算错了** ⇒ ⇒ **整个登记体检的清单都会错**'
+                             % text)
+
+    def test_a_rule_number_containing_zero_is_not_misfiled(self):
+        """⚠ **含「零」的号必须归到自己的桶**（⚠ **否则「同号两说」是假的**）。"""
+        text = ('⇒ **推广规则第一百零五版**：\n'
+                '**标题甲** —— 正文。\n\n'
+                '⇒ ⇒ 📌 **推广规则第一百零五版**：**标题乙**\n')
+        report = PROBE.audit_rule_registry(text)
+        self.assertEqual(len(report['rule_title_conflicts']), 1)
+        self.assertEqual(report['rule_title_conflicts'][0]['number'], 105)
+
+    # ── ⑦ ⚠ 读不到 ≠ 干净 ──
+    def test_an_unreadable_document_is_not_clean(self):
+        report = PROBE.audit_rule_registry('')
+        self.assertFalse(report['readable'])
+        self.assertEqual(report['verdict'], 'UNREADABLE')
+        self.assertIn('不可判', report['detail'])
+
+    # ── ⑧ 规范定义点允许带括号注记（标题在下一行）──
+    def test_a_canonical_definition_with_a_note_is_registered(self):
+        text = ('⇒ **推广规则第二百五十八版**（⚠ **§5.103：原与第 31 版撞号**）：\n'
+                '**标题甲** —— 正文。\n')
+        report = PROBE.audit_rule_registry(text)
+        self.assertEqual(report['rule_dangling_refs'], [])
+        self.assertEqual(report['titled_numbers'], 1)
+
+    # ── ⑨ 纯文本形态也承载标题 ──
+    def test_the_plain_text_form_carries_a_title(self):
+        text = '⇒ ⇒ ⚠ **于是唯一的红就是那一条冲突**（推广规则第二百一十六版：测一条判据）\n'
+        report = PROBE.audit_rule_registry(text)
+        self.assertEqual(report['rule_dangling_refs'], [])
+        self.assertEqual(report['titled_numbers'], 1)
+
+    # ── ⑩ ⚠⚠⚥ **真仓断言**（那才是 CI 上的真闸）──
+    def test_the_real_plan_document_is_clean(self):
+        """⚠ **本仓的方案文档必须零冲突**（⚠ **否则「按号找节」就在骗人**）。"""
+        text = (ROOT / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md'
+                ).read_text(encoding='utf-8')
+        report = PROBE.audit_rule_registry(text)
+        self.assertEqual(
+            report['rule_title_conflicts'], [],
+            '⚠⚠⚥ **同一个规则号说了不止一句话** ⇒ ⇒ **「按号找节」会找错**')
+        self.assertEqual(
+            report['rule_dangling_refs'], [],
+            '⚠⚠⚥ **有规则号被引用、却没有任何带标题的出现** ⇒ ⇒ **「按号找节」找不到**')
+        self.assertEqual(
+            report['rule_prefix_missing'], [],
+            '⚠⚠⚥ **有规则陈述没写「推广规则」前缀** ⇒ ⇒ **体检器根本看不见它**')
+
+    # ── ⑪ 接进 audit() 与渲染 ──
+    def test_the_audit_carries_the_registry_readings(self):
+        report = PROBE.audit(str(ROOT),
+                             plan_doc=str(ROOT / 'docs'
+                                          / '2026-10-22-GLOBAL-ITERATION-PLAN.md'),
+                             agents_doc=str(ROOT / 'AGENTS.md'))
+        self.assertIn('rule_registry', report)
+        self.assertIn('rule_title_conflicts', report['summary'])
+        self.assertIn('rule_dangling_refs', report['summary'])
+        self.assertIn('rule_prefix_missing', report['summary'])
+
+    def test_the_render_shows_the_registry_verdict(self):
+        report = PROBE.audit(str(ROOT),
+                             plan_doc=str(ROOT / 'docs'
+                                          / '2026-10-22-GLOBAL-ITERATION-PLAN.md'),
+                             agents_doc=str(ROOT / 'AGENTS.md'))
+        text = PROBE.render(report)
+        self.assertIn('规则登记体检', text)
+        self.assertIn('§5.112', text)

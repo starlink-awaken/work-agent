@@ -126,6 +126,8 @@ GUARDS = {
     #   ⚠ **它住在 `planning_probe` 里** ⇒ ⇒ **判据集合是那一个测试模块**
     #   ⇒ ⇒ ⚠ **§5.85：被提到 ≠ 会被执行** ⇒ ⇒ ✅ **必须真的登记进 GUARDS**
     's5110': ['tests.test_planning_probe'],
+    # ⚠⚠⚥⚠§ **§5.112 的层**：「规则号的两副面孔」
+    's5111': ['tests.test_plan_coverage_probe'],
 }
 
 
@@ -178,6 +180,46 @@ S5110_MUTS = {
 }
 
 
+# ⚠⚠⚥⚠§ **§5.112 的层**：「规则号的两副面孔」—— ⚠ **同号两说 / 悬挂引用 / 缺前缀**
+S5111_MUTS = {
+    # ⚠ **同号两说判据被关掉** ⇒ ⇒ ⚠ **同一个号说两句话，报不出来** ⇒ ⇒ ⚠ **假绿**
+    'S5111_01_title_conflicts_never_detected': (
+        "        if len(titles) > 1:",
+        "        if False:",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠ **悬挂引用判据被关掉** ⇒ ⇒ ⚠ **「被引用、却没登记」的号报不出来**
+    'S5111_02_dangling_references_never_detected': (
+        "        if num not in titled:",
+        "        if False:",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠ **缺前缀判据被关掉** ⇒ ⇒ ⚠ **「体检器看不见它」报不出来**
+    # ⚠⚠⚥ **⚠ 必须让变异后的程序【依然合法】** ——
+    #   ⇒ ⇒ ⚠ **引入一个未定义的名字 ⇒ 崩 ⇒ 崩不是「断言失败」⇒ ⇒ 假抓住**
+    'S5111_03_prefix_missing_never_detected': (
+        "            if num not in known and not in_bold:\n                continue",
+        "            if True:\n                continue",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠⚠⚥⚠§ **中文数字换算被改坏** ——
+    #   ⇒ ⇒ ⚠ **「零」不再清当前位 ⇒ 「一百零五」被算成 105 而不是 5**
+    #   ⇒ ⇒ ⚠ **含「零」的规则号全归错桶 ⇒ ⇒ 「同号两说」的清单整个是假的**
+    #   ⇒ ⇒ ⚠ **这不是等价变异**：**换算错了 ⇒ 冲突检不出来 / 误报**
+    'S5111_04_chinese_numerals_with_zero_are_misfiled': (
+        "            total += (cur or 1) * 100\n            cur = 0",
+        "            cur = (cur or 1) * 100",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠ **没接进 `audit()`** ⇒ ⇒ ⚠ **报告里根本没有这一层** ⇒ ⇒ ⚠ **静默的洞**
+    'S5111_05_registry_audit_not_wired_into_audit': (
+        "    out['rule_registry'] = audit_rule_registry(plan_text)",
+        "    out['rule_registry'] = None",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠ **指针形态判不出来** ⇒ ⇒ ⚠ **括号注释被当成「标题」** ⇒ ⇒ ⚠ **满屏假冲突**
+    'S5111_06_pointer_forms_treated_as_titles': (
+        "RULE_POINTER_RE = re.compile(r'^\\s*(?:[（(]|(?:⚠\\s*)?(?:\\*\\*)?见)')",
+        "RULE_POINTER_RE = re.compile(r'^\\s*(?!)')",
+        'scripts/plan_coverage_probe.py'),
+}
+
+
 PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              'retract': 'scripts/plan_coverage_probe.py',
              'sheet': 'scripts/plan_coverage_probe.py',
@@ -197,7 +239,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5104': 'scripts/planning_probe.py',
              's5108': 'scripts/declaration_drift_sweep.py',
              's5109': 'scripts/_declared_vs_measured.py',
-             's5110': 'scripts/planning_probe.py'}
+             's5110': 'scripts/planning_probe.py',
+             's5111': 'scripts/plan_coverage_probe.py'}
 
 DEPLOY_MUTS = {
     # ── 汇总层（宿主侧纯函数）────────────────────────────────────────
@@ -1246,7 +1289,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5104': S5104_MUTS,
             's5108': S5108_MUTS,
             's5109': S5109_MUTS,
-            's5110': S5110_MUTS}
+            's5110': S5110_MUTS,
+            's5111': S5111_MUTS}
 
 
 def run_guards(root, modules):

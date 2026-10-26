@@ -2110,6 +2110,10 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
     ]
     # ⚠⚠⚥⚠▣ **§5.103：结构体检** —— ⚠ **章节号 / 推广规则号唯一性**
     out['structure'] = audit_structure(plan_text)
+    # ⚠⚠⚥⚠§ **§5.112：规则号的两副面孔** —— ⚠ **同号两说 / 悬挂引用 / 缺前缀**
+    #   ⚠ **只产读数、不判红**（⚠ **遵守「不再加门禁」**）⇒ ⇒ ⚠ **由合同测试钉住当前值**
+    out['rule_registry'] = audit_rule_registry(plan_text)
+    _rr = out['rule_registry'] or {}
     # ⚠⚠⚥⚠ **读不到 ≠ 崩** —— ⚠ **用 `.get()` 而不是 `[]`**：
     # ⚠ **否则「体检那一段被换掉」会让整个 audit() 抛 KeyError**
     # ⚠ ⇒ ⇒ ⚠ **判据变成【崩溃】而不是【断言失败】⇒ ⇒ ⚠ **那是「假抓住」**
@@ -2123,6 +2127,15 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
         _st.get('duplicate_subsections') or [])
     out['summary']['unregistered_duplicate_rules'] = len(
         _st.get('unregistered_duplicate_rules') or [])
+    # ⚠⚠⚥⚠§ **§5.112 的三个读数**（⚠ **只报数**）
+    #   ⚠⚠⚥ **⚠ 下面那几行会被【后面整个重建 summary】覆盖掉** ⇒ ⇒ ⚠ **白写**
+    #   ⇒ ⇒ ✅ **真正的落点在那个 dict 里**（⚠ **见下**）
+    out['summary']['rule_title_conflicts'] = len(
+        _rr.get('rule_title_conflicts') or [])
+    out['summary']['rule_dangling_refs'] = len(
+        _rr.get('rule_dangling_refs') or [])
+    out['summary']['rule_prefix_missing'] = len(
+        _rr.get('rule_prefix_missing') or [])
 
     if agents_text is not None:
         refs = set(SCRIPT_REF_RE.findall(agents_text)) | \
@@ -2432,6 +2445,15 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
             section5_duplicates.get('duplicates', [])),
         'unregistered_duplicate_section_numbers': len(
             section5_duplicates.get('unregistered_duplicates', [])),
+        # ⚠⚠⚥⚠§ **§5.112 的三个读数**（⚠ **只报数、不判红** —— 遵守「不再加门禁」）
+        #   ⚠⚠⚥ **⚠ 必须放在【这个 dict】里** ⇒ ⇒ ⚠ **上面 `out['summary'][...]`
+        #   的那几行会被【这里整个重建 summary】覆盖掉** ⇒ ⇒ ⚠ **白写**
+        'rule_title_conflicts': len(
+            (_rr or {}).get('rule_title_conflicts') or []),
+        'rule_dangling_refs': len(
+            (_rr or {}).get('rule_dangling_refs') or []),
+        'rule_prefix_missing': len(
+            (_rr or {}).get('rule_prefix_missing') or []),
         'drifted': bool(out['missing_references'] or out['unregistered_probes']
                         or overstated or exit_mismatch
                         or out['current_claim_mismatches']
@@ -2615,6 +2637,183 @@ def audit_structure(text):
     }
 
 
+# ⚠⚠⚥⚠§ **§5.112：规则号的两副面孔** ——
+#
+# ⚠⚠⚥⚠▣ **为什么要有这一层** —— ⚠ **§5.103 的口径是「定义点 = 规则号独占一行」**
+#   ⇒ ⇒ ⚠ **行内引用不算定义**（⚠ **那条口径本身是对的**）
+#   ⇒ ⇒ ⚠ **但行内引用里有一类【携带标题】** ⇒ ⇒ ⚠ **那也是「这个号在说话」**
+#   ⇒ ⇒ ⚠⚠⚥ **同一个号说了两句话 ⇒ 「按号找节」必然找错 ⇒ ⇒ 假绿**
+#   ⇒ ⇒ ⚠ **而 §5.103 的体检器只数「定义点」⇒ ⇒ 它看不见这一类**
+#
+# ⚠ **三个新读数**（⚠ **只产读数、不判红** —— 遵守「不再加门禁」）：
+#   ① `rule_title_conflicts` —— ⚠ **一个号 ⇒ 标题逐字不一致**（⚠ **零误报口径**）
+#   ② `rule_dangling_refs`   —— ⚠ **号被引用 ⇒ 但没有任何带标题的出现 ⇒ 「按号找节」找不到**
+#   ③ `rule_prefix_missing`  —— ⚠ **号被陈述了 ⇒ 却没写「推广规则」前缀 ⇒ 体检器看不见**
+RULE_REF_RE = re.compile(r'推广规则第([一二三四五六七八九十百零〇\d]{1,8})版')
+RULE_BARE_RE = re.compile(r'(?<!推广规则)第([一二三四五六七八九十百零〇\d]{1,8})版')
+RULE_CN_DIGITS = {'零': 0, '〇': 0, '一': 1, '二': 2, '三': 3, '四': 4,
+                  '五': 5, '六': 6, '七': 7, '八': 8, '九': 9}
+# ⚠⚠⚥⚠§ **指针形态**（§5.112）：⚠ **括号注释** 或 **「见 X」**
+#   ⇒ ⇒ ⚠ **两者都不是「这个号在说话」** ⇒ ⇒ ⚠ **它们不承载标题**
+RULE_POINTER_RE = re.compile(r'^\s*(?:[（(]|(?:⚠\s*)?(?:\*\*)?见)')
+RULE_PUNCT_END_RE = re.compile(r'^\s*[。；;，,、）)]')
+
+
+def rule_cn_to_int(text):
+    """⚠ **中文数字 ⇒ 整数** —— ⚠ **「零」只清当前位，不清已累加的高位**。
+
+    ⚠⚠⚥⚠▣ **踩过的坑（§5.112 的实测）**：⚠ **早期版本把「零」当成「清空整个累加值」**
+      ⇒ ⇒ ⚠ **「一百零五」被算成 5** ⇒ ⇒ ⚠ **所有含「零」的规则号全归错了桶**
+      ⇒ ⇒ ⚠ **「同号两说」的清单因此是假的**（⇒ ⚠ **一个数都不许算错**）。
+    """
+    if text.isdigit():
+        return int(text)
+    total = 0
+    cur = 0
+    for ch in text:
+        if ch in RULE_CN_DIGITS:
+            v = RULE_CN_DIGITS[ch]
+            cur = 0 if v == 0 else (v if cur == 0 else cur * 10 + v)
+        elif ch == '十':
+            total += (cur or 1) * 10
+            cur = 0
+        elif ch == '百':
+            total += (cur or 1) * 100
+            cur = 0
+        elif ch == '千':
+            total += (cur or 1) * 1000
+            cur = 0
+    return total + cur
+
+
+def _rule_bold_spans(line):
+    """⚠ **成对的粗体区间** —— ⚠ **end 是【收尾 `**` 的起点】**。"""
+    marks = [m.start() for m in re.finditer(r'\*\*', line)]
+    return [(marks[i], marks[i + 1]) for i in range(0, len(marks) - 1, 2)]
+
+
+def _rule_extract_title(line, match, next_line):
+    """⚠ **一次规则号出现 ⇒ (kind, title)**。
+
+    ⚠ **kind**：`canon`（规范定义点）· `inline`（行内带标题）· `plain`（纯文本带标题）
+              · `pointer`（指针）· `ref`（纯引用）
+    """
+    start = match.start()
+    for span_start, span_end in _rule_bold_spans(line):
+        if not (span_start <= start < span_end):
+            continue
+        base = span_start + 2
+        inner = line[base:span_end]
+        tail = inner[match.end() - base:]
+        if '：' in tail:
+            return 'inline', tail.split('：', 1)[1].strip().strip('「」').strip()
+        if not inner.endswith('版'):
+            return 'ref', ''
+        rest = line[span_end + 2:]
+        # ⚠⚠⚥⚠§ **规范定义点**（§5.112）：⚠ **允许带一段括号注记**
+        #   ⇒ ⇒ ⚠ **形如 `**推广规则第X版**（⚠ **§5.103：原与第 31 版撞号**）：`**
+        #   ⇒ ⇒ ⚠ **那仍是【规范定义点】** ⇒ ⇒ ⚠ **标题在下一行**
+        if re.match(r'^\s*(?:[（(][^）]*）\s*)?[：:]\s*$', rest):
+            # ⚠ **下一行可能带引用标记 `>`**（⚠ **§5.103 的「教训」块就是这么写的**）
+            mm = re.match(r'^\s*(?:>\s*)?\*\*(.+?)\*\*', next_line or '')
+            return 'canon', (mm.group(1).strip() if mm else '')
+        mm = re.match(r'^\s*[：:]\s*\*\*(.+?)\*\*', rest)
+        if mm:
+            return 'inline', mm.group(1).strip()
+        if (RULE_POINTER_RE.match(rest) or RULE_PUNCT_END_RE.match(rest)
+                or not rest.strip()):
+            return 'pointer', ''
+        return 'inline', (rest.split('——')[0].split('，')[0]
+                          .strip().strip('「」').strip())
+    # ⚠⚠⚥ **纯文本形态**：`推广规则第X版：标题`（⚠ **没加粗，但确实在说话**）
+    #   ⇒ ⇒ ⚠ **不许因为「没加粗」就当它没说话** ⇒ ⇒ ⚠ **否则「悬挂」的清单是假的**
+    mm = re.match(r'\s*[：:]\s*([^：:。；;，,、）)]{4,})', line[match.end():])
+    if mm:
+        return 'plain', mm.group(1).strip().strip('「」').strip()
+    return 'ref', ''
+
+
+def _rule_normalize_title(title):
+    """⚠ **归一化**：去掉粗体/书名号/空格 ⇒ 让「同一个标题的两种排版」能对上。"""
+    return re.sub(r'[*「」【】\s]', '', title or '')
+
+
+def audit_rule_registry(text):
+    """⚠⚠⚥⚠§ **§5.112：规则号 ⇒ 标题 的登记体检** —— ⚠ **只读**。
+
+    ⚠⚠⚥⚠ **读不到 ≠ 干净** —— ⚠ **文本读不到 ⇒ `readable=False` ⇒ **不判红**。
+    """
+    out = {
+        'readable': bool(text),
+        'referenced_numbers': 0,
+        'titled_numbers': 0,
+        'titled_occurrences': 0,
+        'rule_title_conflicts': [],
+        'rule_dangling_refs': [],
+        'rule_prefix_missing': [],
+        'verdict': 'UNREADABLE',
+        'detail': '',
+    }
+    if not text:
+        out['detail'] = '⚠ **方案文档读不到** ⇒ ⇒ **不可判 ≠ 没有冲突**'
+        return out
+    lines = text.split('\n')
+    titled = {}
+    referenced = {}
+    for idx, line in enumerate(lines, 1):
+        nxt = lines[idx] if idx < len(lines) else ''
+        for m in RULE_REF_RE.finditer(line):
+            num = rule_cn_to_int(m.group(1))
+            referenced.setdefault(num, []).append(idx)
+            kind, title = _rule_extract_title(line, m, nxt)
+            if kind in ('canon', 'inline', 'plain') and title:
+                titled.setdefault(num, []).append(
+                    {'kind': kind, 'line': idx, 'title': title})
+    out['referenced_numbers'] = len(referenced)
+    out['titled_numbers'] = len(titled)
+    out['titled_occurrences'] = sum(len(v) for v in titled.values())
+    for num in sorted(titled):
+        titles = []
+        for item in titled[num]:
+            norm = _rule_normalize_title(item['title'])
+            if norm not in titles:
+                titles.append(norm)
+        if len(titles) > 1:
+            out['rule_title_conflicts'].append({
+                'number': num,
+                'titles': titles,
+                'lines': [i['line'] for i in titled[num]],
+            })
+    for num in sorted(referenced):
+        if num not in titled:
+            out['rule_dangling_refs'].append({
+                'number': num, 'lines': referenced[num]})
+    known = set(referenced)
+    for idx, line in enumerate(lines, 1):
+        for m in RULE_BARE_RE.finditer(line):
+            num = rule_cn_to_int(m.group(1))
+            if not re.match(r'^\s*[：:]', line[m.end():]):
+                continue
+            # ⚠ **两类都算「缺前缀」** ——
+            #   ① **这个号已经被登记过** ⇒ ⇒ **引用却不写前缀 ⇒ 体检器看不见**
+            #   ② **`第X版：标题` 整体在粗体里** ⇒ ⇒ **这是一条【规则陈述】**
+            in_bold = any(st <= m.start() < en
+                          for st, en in _rule_bold_spans(line))
+            if num not in known and not in_bold:
+                continue
+            out['rule_prefix_missing'].append({
+                'number': num, 'line': idx,
+                'text': line[max(0, m.start() - 16):m.end() + 48].strip(),
+            })
+    n_conf = len(out['rule_title_conflicts'])
+    n_dang = len(out['rule_dangling_refs'])
+    n_pref = len(out['rule_prefix_missing'])
+    out['verdict'] = 'CLEAN' if not (n_conf or n_dang or n_pref) else 'CONFLICT'
+    out['detail'] = ('⚠ **同号两说 %d 个 · 悬挂引用 %d 个 · 缺前缀 %d 处**'
+                     % (n_conf, n_dang, n_pref))
+    return out
+
+
 def render(data):
     s = data['summary']
     lines = []
@@ -2645,6 +2844,20 @@ def render(data):
     if unregistered_rules:
         lines.append('  方案漂移: 结构体检发现 %d 组未登记推广规则重定义'
                      % len(unregistered_rules))
+    # ⚠⚠⚥⚠§ **§5.112：规则号登记体检** —— ⚠ **「按号找节」找不找得到**
+    rr = data.get('rule_registry') or {}
+    if rr.get('readable'):
+        lines.append('  规则登记体检（§5.112）: 判定 **%s** · %s'
+                     % (rr.get('verdict'), rr.get('detail') or ''))
+        for c in rr.get('rule_title_conflicts') or []:
+            lines.append('    ⚠⚠⚥ **推广规则第 %s 版说了 %s 句话** ⇒ 行 %s'
+                         % (c['number'], len(c['titles']), c['lines']))
+        for d in rr.get('rule_dangling_refs') or []:
+            lines.append('    ⚠ **推广规则第 %s 版被引用、却【没有登记】** ⇒ 行 %s'
+                         % (d['number'], d['lines']))
+        for d in rr.get('rule_prefix_missing') or []:
+            lines.append('    ⚠ **第 %s 版没写「推广规则」前缀 ⇒ 体检器看不见它** ⇒ 行 %s'
+                         % (d['number'], d['line']))
         for d in st.get('out_of_order') or []:
             lines.append('    ⚠ **相邻章节号倒退**：§%s 在 §%s 前面 ⇒ **读者按号找节会找错**'
                          % (d['before'], d['after']))
