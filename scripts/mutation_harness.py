@@ -107,6 +107,9 @@ GUARDS = {
     's5101': ['tests.test_planning_probe'],
     # ⚠⚠⚥⚠▣⚠▣ **§5.103 的层**：编号唯一性（章节号 ＋ 推广规则号）
     's5103': ['tests.test_plan_coverage_probe'],
+    # ⚠⚠⚥⚠▣⚠▣ **§5.104 的层**：launchd 面的判定
+    #   ⚠ **判据只取 planning 自己的合同测试**（⚠ **它是 hermetic 的 ⇒ 快**）
+    's5104': ['tests.test_planning_probe'],
 }
 
 PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
@@ -124,7 +127,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's587': 'scripts/memory_layer_probe.py',
              's588': 'scripts/plan_coverage_probe.py',
              's5101': 'scripts/planning_probe.py',
-             's5103': 'scripts/plan_coverage_probe.py'}
+             's5103': 'scripts/plan_coverage_probe.py',
+             's5104': 'scripts/planning_probe.py'}
 
 DEPLOY_MUTS = {
     # ── 汇总层（宿主侧纯函数）────────────────────────────────────────
@@ -982,6 +986,32 @@ S5103_MUTS = {
         'scripts/plan_coverage_probe.py'),
 }
 
+S5104_MUTS = {
+    'S5104_01_launchd_command_not_parsed': (
+        "    except (OSError, ValueError):\n        return None, None",
+        "    except (OSError, ValueError):\n        return None, None\n"
+        "    return None, None  # ⚠ S5104 变异：plist 的 ProgramArguments 不解析",
+        'scripts/planning_probe.py'),
+    'S5104_02_launchd_semantic_filter_drops_all': (
+        "        if not (launchd_writes or launchd_refs):",
+        "        if True:  # ⚠ S5104 变异：语义过滤把 launchd 条目全丢掉",
+        'scripts/planning_probe.py'),
+    'S5104_03_first_hop_not_considered': (
+        "    first_hop = chain[0] if chain else {}",
+        "    first_hop = {}  # ⚠ S5104 变异：不看第一跳写了什么",
+        'scripts/planning_probe.py'),
+    'S5104_04_best_entry_not_selected': (
+        "    judged.sort(key=lambda item: _VERDICT_RANK.get(item['verdict'], 99))",
+        "    judged = judged[:1]  # ⚠ S5104 变异：只看第一条（顺序即真相的老毛病）",
+        'scripts/planning_probe.py'),
+    'S5104_05_interpreter_too_old_never_fires': (
+        "        interpreter_verdict = (\n"
+        "            'TOO_OLD' if (version[0], version[1]) < (required[0], required[1])\n"
+        "            else 'OK')",
+        "        interpreter_verdict = 'OK'  # ⚠ S5104 变异：版本太老也不报",
+        'scripts/planning_probe.py'),
+}
+
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
             'anchor': ANCHOR_MUTS, 'shared': SHARED_MUTS,
@@ -990,7 +1020,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'render': RENDER_MUTS, 's586': S586_MUTS,
             's587': S587_MUTS, 's588': S588_MUTS,
             's5101': S5101_MUTS,
-            's5103': S5103_MUTS}
+            's5103': S5103_MUTS,
+            's5104': S5104_MUTS}
 
 
 def run_guards(root, modules):

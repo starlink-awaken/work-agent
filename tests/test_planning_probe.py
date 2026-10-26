@@ -895,5 +895,149 @@ class TestReadingComparison(unittest.TestCase):
         self.assertIn('不可比', text)
 
 
+
+PLIST_TEMPLATE = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>%(label)s</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>%(python)s</string>
+        <string>%(script)s</string>
+    </array>
+    <key>StartInterval</key>
+    <integer>1800</integer>
+</dict>
+</plist>
+"""
+
+
+class TestLaunchdVerdict(unittest.TestCase):
+    """launchd 分支的判定 —— 2026-10-26 修。
+
+    ⚠ **修之前**：`scan_launchd_plists()` 只做文本匹配，不解析 `ProgramArguments`
+    ⇒ 调用方拿不到 command ⇒ chain 恒空 ⇒ `writes_target` 恒 False
+    （→ `SCHEDULED_BUT_WRONG_ARTIFACT`）、解释器恒 UNKNOWN
+    （→ `SCHEDULED_BUT_INTERPRETER_UNKNOWN`）⇒ **任何 launchd 方案都读不出绿**。
+    本组测试全部**注入式**：临时目录 + 假解释器 + 现造的 plist，不依赖本机 launchd。
+    """
+
+    LABEL = 'com.x.agent-brief-materialize'
+
+    def _fixture(self, tmp, *, python_version='Python 3.13.0', script_source=None):
+        fakebin = os.path.join(tmp, 'fakebin')
+        python = _fake_python(fakebin, version=python_version)
+        producer_dir = os.path.join(tmp, 'bin', 'panorama')
+        os.makedirs(producer_dir, exist_ok=True)
+        producer = _write(os.path.join(producer_dir, 'panorama-collect.py'),
+                          script_source or PRODUCER_SOURCE)
+        plist_dir = os.path.join(tmp, 'LaunchAgents')
+        os.makedirs(plist_dir, exist_ok=True)
+        _write(os.path.join(plist_dir, self.LABEL + '.plist'),
+               PLIST_TEMPLATE % {'label': self.LABEL, 'python': python,
+                                 'script': producer})
+        return python, producer, plist_dir
+
+    def test_launchd_program_arguments_are_parsed(self):
+        """plist 的 Label 与 ProgramArguments 必须被解析出来。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            _python, producer, plist_dir = self._fixture(tmp)
+            report = PROBE.audit_entry(
+                AGENT_BRIEF, '/tmp/agent-brief.json', PRODUCER_SOURCE,
+                producer, '', plist_dir, os.path.join(tmp, 'fakebin'), None)
+            entry = report['scheduled_entries'][0]
+            self.assertEqual(entry['source'], 'launchd')
+            self.assertEqual(entry['schedule'], self.LABEL)
+            self.assertIsNotNone(entry['command'])
+            self.assertIn('panorama-collect.py', entry['command'])
+            self.assertTrue(entry['chain'], 'launchd 条目必须能追出脚本链')
+
+    def test_launchd_entry_reaches_scheduled_ok(self):
+        """链路完整时 launchd 条目必须能读出绿（修之前永远读不出）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            _python, producer, plist_dir = self._fixture(tmp)
+            report = PROBE.audit_entry(
+                AGENT_BRIEF, '/tmp/agent-brief.json', PRODUCER_SOURCE,
+                producer, '', plist_dir, os.path.join(tmp, 'fakebin'), None)
+            self.assertEqual(report['scheduler_verdict'], 'SCHEDULED')
+            self.assertEqual(report['interpreter_verdict'], 'OK')
+            self.assertEqual(report['verdict'], 'SCHEDULED_OK')
+            self.assertTrue(report['writes_target_artifact'])
+            self.assertEqual(report['required_python']['minor'], 11)
+
+    def test_broken_plist_is_recorded_but_never_green(self):
+        """plist 坏掉 ⇒ 条目仍被记录（证据不丢），但**判不可判**，不冒充绿。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            plist_dir = os.path.join(tmp, 'LaunchAgents')
+            os.makedirs(plist_dir, exist_ok=True)
+            _write(os.path.join(plist_dir, 'com.x.plist'),
+                   '<string>/x/bin/panorama/panorama-collect.py</string>\n')
+            report = PROBE.audit_entry(
+                AGENT_BRIEF, '/tmp/agent-brief.json', PRODUCER_SOURCE,
+                '/x/bin/panorama/panorama-collect.py', '', plist_dir,
+                '/usr/bin:/bin', None)
+            self.assertEqual(len(report['scheduled_entries']), 1)
+            self.assertNotEqual(report['verdict'], 'SCHEDULED_OK')
+
+    def test_best_entry_wins_over_a_shadowed_bad_crontab(self):
+        """⚠ **顺序即真相**的老毛病：一条坏 crontab 能遮住一条好 launchd。
+
+        修之前只看 `scheduled[0]`（crontab 先入列）⇒ 好条目永远轮不到。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            _python, producer, plist_dir = self._fixture(tmp)
+            other_dir = os.path.join(tmp, 'other')
+            os.makedirs(other_dir, exist_ok=True)
+            other = _write(os.path.join(other_dir, 'other_job.py'),
+                           '# 提到 panorama-collect，但写的是别的文件\n'
+                           'OUT = Path("other.json")\n')
+            crontab = '*/5 * * * * cd %s && python3 other_job.py\n' % other_dir
+            report = PROBE.audit_entry(
+                AGENT_BRIEF, '/tmp/agent-brief.json', PRODUCER_SOURCE,
+                producer, crontab, plist_dir, os.path.join(tmp, 'fakebin'), None)
+            self.assertEqual(len(report['scheduled_entries']), 2)
+            self.assertEqual(report['verdict'], 'SCHEDULED_OK')
+            self.assertEqual(len(report['entry_verdicts']), 2)
+
+    def test_launchd_entry_with_old_interpreter_is_too_old(self):
+        """解释器太老必须判 TOO_OLD —— 不能因为「有调度」就放行。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            _python, producer, plist_dir = self._fixture(
+                tmp, python_version='Python 3.9.6')
+            report = PROBE.audit_entry(
+                AGENT_BRIEF, '/tmp/agent-brief.json', PRODUCER_SOURCE,
+                producer, '', plist_dir, os.path.join(tmp, 'fakebin'), None)
+            self.assertEqual(report['interpreter_verdict'], 'TOO_OLD')
+            self.assertEqual(report['verdict'],
+                             'SCHEDULED_BUT_INTERPRETER_TOO_OLD')
+
+    def test_required_python_comes_from_the_script_that_writes_the_artifact(self):
+        """版本要求取自「真正写这个产物的那一跳」，而不是只认文件名匹配。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            fakebin = os.path.join(tmp, 'fakebin')
+            python = _fake_python(fakebin, version='Python 3.13.0')
+            runner_dir = os.path.join(tmp, 'runner')
+            os.makedirs(runner_dir, exist_ok=True)
+            runner = _write(os.path.join(runner_dir, 'agent-brief-materialize.py'),
+                            'from datetime import UTC\n'
+                            'OUT_DIR = Path("/x")\n'
+                            'AGENT_BRIEF_JSON = OUT_DIR / "agent-brief.json"\n')
+            plist_dir = os.path.join(tmp, 'LaunchAgents')
+            os.makedirs(plist_dir, exist_ok=True)
+            _write(os.path.join(plist_dir, self.LABEL + '.plist'),
+                   PLIST_TEMPLATE % {'label': self.LABEL, 'python': python,
+                                     'script': runner})
+            report = PROBE.audit_entry(
+                AGENT_BRIEF, '/tmp/agent-brief.json', PRODUCER_SOURCE,
+                '/x/bin/panorama/panorama-collect.py', '', plist_dir,
+                os.path.join(tmp, 'fakebin'), None)
+            self.assertEqual(report['required_python']['minor'], 11)
+            self.assertEqual(report['required_python']['because'],
+                             'from datetime import UTC')
+            self.assertEqual(report['verdict'], 'SCHEDULED_OK')
+
+
 if __name__ == '__main__':
     unittest.main()

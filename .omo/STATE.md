@@ -1,5 +1,32 @@
 # 本轮状态
 
+## 2026-10-26（#56 三件事全做完 ＋ launchd 判定修好：**两处假绿被拆掉**）
+
+- **触发**：USER-ACTIONS `#56` 的三件事 —— ① 开 bet B1 ② 修台账机读出口 ③ 给 `agent-brief.json` 排「真数据刷新」的调度。
+- **① bet 已开**：omostation PR #4904 ⇒ 台账新增 `BET-Y2Q4-T1-05`（Y2Q4 / T1-TRUTH / pending / P0 / L1）＋ canonical Spec
+  （omostation `docs/superpowers/specs/2026-10-26-t1-metric-truth-unification.md`，sha256 `054116c1…`）
+  ⇒ squash 合入 `main`（`1f635ac64`）⇒ `bet-ledger.py lint` ⇒ **OK -- 568 bets, 16 tracks, no errors**。
+  ⇒ ⚠ 它是并发会话的 `BET-Y2Q4-T10-268`（第一次迭代）的**第二次迭代**，两单**不重叠** ⇒ ⇒ **非派生 bet**（蓝图 §10 总数 ≤ 5）。
+- **② 机读出口已修**：omostation PR #4905 ＋ #4907 ⇒ `bet-ledger.py list --json` 的 date/datetime 走 `_json_default()` ⇒ `isoformat()`
+  ⇒ 实测 568 条：**空格分隔 0 / ISO-T 43 / 纯日期 490 / None 35**
+  （⚠ **上游的裸 `default=str` 只做到不崩**，datetime 仍是非 ISO 的空格分隔串）⇒ 合入 `main`（`8e058a808`）。
+- **③ 调度已装**：新增 `bin/panorama/materialize-agent-brief.py`（**pointer → manifest → artifact 逐层 sha256 交叉校验 · 原样复制 ·
+  附 `provenance` · 源缺失/哈希不符 ⇒ 不写 + 非 0 退出**）⇒ 登记进 script registry（**731**）＋ bin 配额 baseline 同步
+  ⇒ launchd 作业 `com.omostation.agent-brief-materialize`（**1800 s**）机器级装上并跑通
+  ⇒ `gen-service-configs.py --check` ⇒ **✅ 0 drift (74 launchd services)**。
+- ⚠⚠⚥ **拆掉两处假绿**：① **探针的 launchd 分支从来没解析过 `ProgramArguments`** ⇒ **今天任何 launchd 方案的「绿」都是假的**
+  ⇒ 修法四处（`parse_launchd_command` / 语义扫描 / 版本要求取自真正写产物的那一跳 / 逐条判定取最好的一条）
+  ⇒ 合同测试 **78 → 84** · 新增变异层 `s5104` **5/5 全被抓住**；
+  ② **omostation 侧脚本没按仓内约定声明输出路径** ⇒ PR #4907 对齐（⚠ **必须写字面量** —— 写变量名会被探针读成那个变量名）。
+- **实测**（mini，`measured_from 2026-10-26`）：入口层 **`SCHEDULED_OK`** · `writes_target_artifact=true` ·
+  `required_python=3.11` · **`age_days=2.52`（= 数据真实年龄，不是 0）** · `generated_at=2026-10-23T22:44:45Z`（与源 revision 逐字相同）。
+- ⚠ **连带解开的**：§9 声明行仍列着已完成的 #56 ⇒ `drifted=true` ⇒ **12 个变异层报 `BASELINE_NOT_GREEN`**
+  ⇒ 移除 #56 ⇒ `drifted=false` ⇒ 上游红的 `test_summary_flags_convergence_drift` 随之转绿。
+- **边界**：⚠ **日历层 6 个季度错位未改**（Spec 明写「日历层被修 ⇒ 本单需要第二次迭代」）· ⚠ **5 节残留的小节序号重复**未修
+  · ⚠ **MBP 侧没有 zhixing-dashboard state root ⇒ 物化作业只在 mini 装 ⇒ 两机入口层判定必然不同**
+  （一致的是**判定逻辑**，不是**读数**）· ⚠ **并发会话的 #56 完成记录里「projection publisher 每 300s 正常运行」那条不成立**
+  （它写的是投影载荷，**不写 flat brief**）⇒ 本波补的正是这一条。
+
 ## 2026-10-26（16:5x · UM870 双 14T 初始化 + 上架复检全绿 + WoL S5 定案）
 
 - **双 14T 初始化完成**（用户拍板：旧 NTFS 数据弃掉、自定义分层）：机柜重布线后 `sdb` 现身（同款东芝 MG08，
