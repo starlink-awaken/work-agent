@@ -17,6 +17,7 @@ import os
 import stat
 import tempfile
 import unittest
+from unittest import mock
 
 from scripts import channel_probe as PROBE
 
@@ -202,6 +203,55 @@ class TestScriptCandidates(unittest.TestCase):
             target = _write(os.path.join(tmp, 'a.py'), 'x')
             candidates = PROBE.script_candidates('python3 %s' % target, tmp)
             self.assertIn(target, candidates)
+
+
+class TestHomeExpansion(unittest.TestCase):
+    """⚠⚠⚥⚠⚣ **§5.108 的实测：一处【假红】** —— `$HOME` 没被展开。
+
+    ⚠ **实测（mini · 2026-10-26）**：3 条 kems-v3 的 cron 条目写成
+    ⚠ **`$HOME/Workspace/.../kems-pipe-accept.py`** ⇒ ⇒ **脚本全都在**
+    ⇒ ⇒ ⚠ **但 `os.path.expanduser()` 只认【开头的 `~】】⇒ 探针判「脚本找不到」**
+    ⇒ ⇒ ⚠ **⇒ 把 `channel.statically_dead_entries` 从声明的 0 报成实测 3**
+    ⇒ ⇒ ⚠⚠⚥ **假红比假绿更危险** —— ⚠ **它会把一条【本来就对】的声明刷成假读数**
+    ⇒ ⇒ ⚠ **而「按机器刷声明」是带偏移的写操作** ⇒ ⇒ **刷上去就回不来了**。
+    """
+
+    def test_expand_home_expands_dollar_home(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {'HOME': tmp}):
+                self.assertEqual(PROBE.expand_home('$HOME/a/b.py'),
+                                 os.path.join(tmp, 'a/b.py'))
+
+    def test_expand_home_expands_braced_home(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {'HOME': tmp}):
+                self.assertEqual(PROBE.expand_home('${HOME}/a.py'),
+                                 os.path.join(tmp, 'a.py'))
+
+    def test_expand_home_keeps_plain_absolute_path(self):
+        self.assertEqual(PROBE.expand_home('/etc/hosts'), '/etc/hosts')
+
+    def test_dollar_home_script_is_resolved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = _write(os.path.join(tmp, 'a.py'), GUARDED)
+            with mock.patch.dict(os.environ, {'HOME': tmp}):
+                candidates = PROBE.script_candidates(
+                    '/usr/bin/python3 $HOME/a.py >> /tmp/x.log 2>&1', tmp)
+            self.assertIn(script, candidates)
+
+    def test_cron_entry_with_dollar_home_is_not_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _write(os.path.join(tmp, 'a.py'), GUARDED)
+            bindir = os.path.join(tmp, 'bin')
+            _fake_python(bindir, version='Python 3.15.0')
+            with mock.patch.dict(os.environ, {'HOME': tmp}):
+                result = PROBE.audit_cron_entry(
+                    {'schedule': '0 3 * * *',
+                     'command': '/usr/bin/python3 $HOME/a.py'}, tmp,
+                    cron_path=bindir)
+            self.assertNotEqual(
+                result['verdict'], 'SCRIPT_MISSING',
+                '⚠⚠⚥ **脚本明明在，却判「找不到」⇒ 假红**')
 
 
 class TestSelfProvidedInterpreter(unittest.TestCase):
