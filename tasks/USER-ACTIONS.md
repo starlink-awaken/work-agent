@@ -2386,6 +2386,21 @@
   >   ⇒ 根因 = `com.omostation.zhixing-projection-fullrefresh` **exit 1**（`post_sync_alignment` 以
   >   **`checkout_or_child_dirty`** 拒绝）⇒ 发布检出的子模块 `projects/omlxc` 有 1 处未提交改动
   >   ⇒ ⚠ **本波不代改**（不碰他人 dirty）⇒ ⇒ **解锁需 W0-5 窗口**（§9 第 3 项）。
+- [ ] **57. MBP 的 `~/Documents` 整棵树 readdir 挂住 ⇒ 知识层与卡片层读数全部不可判**（2026-10-26，**§5.107 ③**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.107 ③）
+  > **实测（2026-10-26，MBP）**：`os.listdir('~/Documents')` ⇒ **`InterruptedError [Errno 4]`**（3/3 复现）⇒
+  > ⚠ **`stat` 正常、`readdir` 挂住** ⇒ ⇒ ⚠ **不是「文件没了」，是【目录读不出来】**。
+  > ⇒ **`card_records_probe` 在 MBP 上崩**（`scan_cards` 的 `os.listdir` 抛异常）⇒ ⇒
+  > ⇒ **`memory_layer_probe` 在 MBP 上超时 150 s** ⇒ ⇒ ⚠ **`goal_vision_probe` 在 MBP 上还能跑**（它读 `~/Workspace`）。
+  > ⇒ ⇒ ⚠⚥ **MBP 侧的记忆层与卡片层读数现在全部不可判** ⇒ ⇒ ⚠ **而 §0.1 的 `@mbp` 那一列还写着旧读数**
+  > ⇒ ⇒ ⚠⚠ **那些数现在不是「0」，是「读不到」** ⇒ ⇒ ⚠⚠ **「读不到被当成 0」就是本仓最恨的假绿**。
+  > **要你定的事**：
+  > ① ⚠ **修法在机器级**（File Provider 域 / 重建目录 / 重登账号 / 查挂着的进程）⇒ ⇒ **本波未代改**；
+  > ② ⚠ **探针侧**：`card_records_probe` 遇到 `OSError` 应当报「不可判」而不是崩
+  > ⇒ ⇒ ⚠⚠ **但 `readdir` 挂住时进程级超时仍无解** ⇒ ⇒ ⚠ **建议先定 ①，② 等 ① 的结果**
+  > （⚠ **② 在 ① 修好之前只能把「崩」变成「挂」**）。
+  > **✅ 本波已做的**：mini 侧全部刷新（**9 条声明刷回真读数 ⇒ 三个探针全部转 `CONSISTENT`**）；
+  > MBP 侧声明**保持旧值**并把「不可判」写进 §0.1 的读数列。
+
 - [ ] **47. 内存守卫读的是声明值 ⇒ 24 GB 的机器用了 128 GB 的预算**（2026-10-24，**§5.71 ⑧**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.71 ⑧)
   > **实测结论 `[已验证]`**（mini，measured_from 2026-10-24 10:07）：
   > - mini 节点声明：`mbp-m5-max-128g` → **128 GB** · `macmini-m4pro-24g` → **24 GB**。
