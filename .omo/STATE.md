@@ -23,9 +23,14 @@
 - ⚠ **连带解开的**：§9 声明行仍列着已完成的 #56 ⇒ `drifted=true` ⇒ **12 个变异层报 `BASELINE_NOT_GREEN`**
   ⇒ 移除 #56 ⇒ `drifted=false` ⇒ 上游红的 `test_summary_flags_convergence_drift` 随之转绿。
 - **边界**：⚠ **日历层 6 个季度错位未改**（Spec 明写「日历层被修 ⇒ 本单需要第二次迭代」）· ⚠ **5 节残留的小节序号重复**未修
-  · ⚠ **MBP 侧没有 zhixing-dashboard state root ⇒ 物化作业只在 mini 装 ⇒ 两机入口层判定必然不同**
-  （一致的是**判定逻辑**，不是**读数**）· ⚠ **并发会话的 #56 完成记录里「projection publisher 每 300s 正常运行」那条不成立**
+  · ⚠ **并发会话的 #56 完成记录里「projection publisher 每 300s 正常运行」那条不成立**
   （它写的是投影载荷，**不写 flat brief**）⇒ 本波补的正是这一条。
+- **两机复验（2026-10-26）**：⚠⚠⚥ **推翻了一条本波自己刚写下的结论 ⇒ 已订正** —— MBP **有** zhixing-dashboard state root，
+  **两台都判 `SCHEDULED_OK`**（mini 年龄 **2.56 天** / MBP **0.37 天**）；⚠ **不一致的是写方与读数口径**，不是判定
+  （mini = omostation 物化器搬运 revision；MBP = `panorama-collect.py` 直接写）⇒ **两个年龄不可相减**（§5.105）。
+- **另一个假活**：mini 的 `revision_id` 每 10 分钟变，**内容 `generated_at` 冻结在 2026-10-23T22:44:45Z**
+  ⇒ 根因 = `com.omostation.zhixing-projection-fullrefresh` **exit 1**（`post_sync_alignment` / `checkout_or_child_dirty`）
+  ⇒ ⚠ **本波不代改**（他人 dirty）⇒ ⇒ **解锁需 W0-5 窗口**。
 
 ## 2026-10-26（16:5x · UM870 双 14T 初始化 + 上架复检全绿 + WoL S5 定案）
 

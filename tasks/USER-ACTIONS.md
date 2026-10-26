@@ -2368,8 +2368,16 @@
   > - **⑤ 连带解开的**：⚠ **§9 声明行仍列着已完成的 #56** ⇒ `drifted=true` ⇒ **12 个变异层直接报 `BASELINE_NOT_GREEN`**
   >   ⇒ ⇒ **移除 #56** ⇒ `drifted=false` ⇒ 上游那条红测试（`test_summary_flags_convergence_drift`）随之转绿。
   > **遗留边界（本波未代改）：** ⚠ **日历层 6 个季度错位**（Spec 明写「日历层被修 ⇒ 本单需要第二次迭代」）
-  > · ⚠ **5 节残留的小节序号重复**（§5.39/43/44/60/80）· ⚠ **MBP 侧没有 zhixing-dashboard state root
-  > ⇒ 物化作业只在 mini 装 ⇒ 两机入口层判定必然不同**（一致的是**判定逻辑**，不是**读数**）。
+  > · ⚠ **5 节残留的小节序号重复**（§5.39/43/44/60/80）
+  > · ⚠⚠⚥ **订正（2026-10-26 两机复验）**：原写的「MBP 侧没有 zhixing-dashboard state root ⇒ 两机入口层判定必然不同」
+  >   **是错的** —— ⚠ **MBP 有 state root，且两台都判 `SCHEDULED_OK`**（一致的是判定逻辑，**也是判定结果**）；
+  >   ⚠ **不一致的是读数与写方**：mini = omostation 物化器（从 revision 搬运，**带 `provenance`**）·
+  >   MBP = `~/.local/share/zhixing-dashboard/panorama-collect.py`（直接写，**无 `provenance`**）
+  >   ⇒ **两个「年龄」不是一个口径**（mini **2.56 天** / MBP **0.37 天**）⇒ **不可相减**（§5.105）。
+  > · ⚠⚠⚥ **另一个假活**：mini 的 `revision_id` 每 10 分钟变，**但内容 `generated_at` 冻结在 2026-10-23T22:44:45Z**
+  >   ⇒ 根因 = `com.omostation.zhixing-projection-fullrefresh` **exit 1**（`post_sync_alignment` 以
+  >   **`checkout_or_child_dirty`** 拒绝）⇒ 发布检出的子模块 `projects/omlxc` 有 1 处未提交改动
+  >   ⇒ ⚠ **本波不代改**（不碰他人 dirty）⇒ ⇒ **解锁需 W0-5 窗口**（§9 第 3 项）。
 - [ ] **47. 内存守卫读的是声明值 ⇒ 24 GB 的机器用了 128 GB 的预算**（2026-10-24，**§5.71 ⑧**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.71 ⑧)
   > **实测结论 `[已验证]`**（mini，measured_from 2026-10-24 10:07）：
   > - mini 节点声明：`mbp-m5-max-128g` → **128 GB** · `macmini-m4pro-24g` → **24 GB**。
