@@ -19,6 +19,9 @@ import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _bounded_read as _br  # noqa: E402  —— §5.115 的唯一真源
+
 WORKERS = int(os.environ.get('MUT_WORKERS', '4'))
 ACTIVE_GUARDS = None
 SRC = None
@@ -144,6 +147,10 @@ GUARDS = {
     #   ⚠ **判据在模型网关的合同测试里**（⚠ **它自带 chmod 000 夹具**
     #   ⚠ **⇒ CI 上能复现「列不出来」⇒ 不需要真机**）
     's5114': ['tests.test_model_gateway_probe'],
+    # ⚠⚠⚥⚠▣ **§5.115 的层**：⚠ 「探针跑过了 ⇒ 报告算数」
+    #   ⚠ ＋ ⚠ 「POSIX 陷阱形状归零」（⚠ 靠【AST 形状判据】抓）
+    's5115': ['tests.test_declaration_drift_sweep',
+              'tests.test_bounded_subprocess_contract'],
 }
 
 
@@ -246,9 +253,9 @@ S5112_MUTS = {
     #   ⇒ ⇒ ⚠ **这不是等价变异**：⚠ **状态值变了 ⇒ ⇒ 断言看得到**
     'S5112_01_timeout_reported_as_failure': (
         "        return {'status': STATUS_TIMEOUT, 'stdout': '', 'stderr': '',\n"
-        "                'returncode': None}",
+        "                'returncode': None, 'ran': False}",
         "        return {'status': STATUS_FAILED, 'stdout': '', 'stderr': '',\n"
-        "                'returncode': None}",
+        "                'returncode': None, 'ran': False}",
         'scripts/_bounded_read.py'),
     # ⚠⚠⚥⚠▣ **「读不到 / 挂住」时把结果折成空字符串** ——
     #   ⇒ ⇒ ⚠ **空字符串会被下游当成「读到了，内容是空的」**
@@ -339,6 +346,79 @@ S5112_MUTS = {
 }
 
 
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.115 的层**：「不可判要一路传下去」＋「POSIX 陷阱形状归零」
+#   ⚠⚠⚥ **这一层测的是【本波最贵的那两条纪律】** ——
+#   ⚠ **① 探针跑过了 ⇒ 它的报告就是真相**（⚠ 退出码只是门禁标志）
+#   ⚠ **② 仓内不许再出现 `subprocess.run(timeout=)` 这个 POSIX 陷阱形状**
+S5115_MUTS = {
+    # ⚠⚠⚥⚠▣ **「跑完了但退出码非 0」被报成「没跑」** ——
+    #   ⇒ ⇒ ⚠ **巡检器在解析 JSON 之前就 return** ⇒ ⇒ ⚠ **报告从来没被看到**
+    #   ⇒ ⇒ ⚠ **而那恰好发生在【挂载又挂了】的时候** ⇒ ⇒ ⚠ **最需要读数的时候读数没了**
+    'S5115_01_finished_nonzero_exit_reported_as_not_run': (
+        "        return {'status': STATUS_FAILED, 'stdout': text_out, 'stderr': text_err,\n"
+        "                'returncode': proc.returncode, 'ran': True}",
+        "        return {'status': STATUS_FAILED, 'stdout': text_out, 'stderr': text_err,\n"
+        "                'returncode': proc.returncode, 'ran': False}",
+        'scripts/_bounded_read.py'),
+    # ⚠⚠⚥⚠▣ **巡检器改回看 `status`** ⇒ ⇒ ⚠ **同一个坑换个地方踩**
+    'S5115_02_sweep_judges_by_status_again': (
+        "    if not run.get('ran'):",
+        "    if run['status'] != _br.STATUS_OK:",
+        'scripts/declaration_drift_sweep.py'),
+    # ⚠⚠⚥ **超时被吞掉（不抛 `TimeoutExpired`）** ——
+    #   ⇒ ⇒ ⚠ **4 处靠它 catch 的语义坏掉** ⇒ ⇒ ⚠ **「挂住」被说成「跑完了」
+    'S5115_03_timeout_not_raised_as_timeout_expired': (
+        "        raise subprocess.TimeoutExpired(argv, timeout)",
+        "        return subprocess.CompletedProcess(argv, None, '', '')",
+        'scripts/_bounded_read.py'),
+    # ⚠⚠⚥ **进程起不来被吞掉（不抛 `OSError`）** ——
+    #   ⇒ ⇒ ⚠ **「压根没起来」被说成「跑完了」** ⇒ ⇒ ⚠ **假绿**
+    'S5115_04_process_start_failure_swallowed': (
+        "        raise OSError('子进程跑不起来：%s' % (res.get('stderr') or res['status']))",
+        "        return subprocess.CompletedProcess(argv, None, '', '')",
+        'scripts/_bounded_read.py'),
+    # ⚠⚠⚥ **`check=True` 不再抛 `CalledProcessError`** ⇒ ⇒ ⚠ **非 0 被当成 0**
+    'S5115_05_check_true_does_not_raise': (
+        "        raise subprocess.CalledProcessError(code, argv, out, err)",
+        "        out = out",
+        'scripts/_bounded_read.py'),
+    # ⚠⚠⚥⚠▣ **探针又用回 `subprocess.run(timeout=)`** ——
+    #   ⇒ ⇒ ⚠ **POSIX 陷阱回来了** ⇒ ⇒ ⚠ **只能靠【AST 形状判据】抓住**
+    #   ⚠⚠⚥ **⚠ 这一条是「判据不许看文本」的最好例子** ——
+    #   ⚠ **按文本判会被注释里的解释骗过去**
+    'S5115_06_probe_goes_back_to_subprocess_run_timeout': (
+        "        proc = _br.run_compat(cmd, capture_output=True, text=True, timeout=30)",
+        "        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)",
+        'scripts/model_gateway_probe.py'),
+    # ⚠⚠⚥⚠▣ **第二处探针也退回去** ⇒ ⇒ ⚠ **判据不许只钉一个文件**
+    'S5115_07_compute_probe_goes_back_to_subprocess_run_timeout': (
+        "        proc = _br.run_compat([interp, '-c', 'import tomllib'],\n"
+        "                              capture_output=True, timeout=15)",
+        "        proc = subprocess.run([interp, '-c', 'import tomllib'],\n"
+        "                              capture_output=True, timeout=15)",
+        'scripts/compute_capability_probe.py'),
+    # ⚠⚠⚥⚠▣ **「自己管超时」跑到 `*_bounded` 外面** ——
+    #   ⚠ **⚠ 同一个 POSIX 陷阱的另一种写法**（⚠ `Popen().communicate(timeout=)`）
+    #   ⇒ ⇒ ⚠ **判据必须两个形状都管**
+    'S5115_08_popen_communicate_timeout_outside_bounded_impl': (
+        [("import json\nimport os\nimport sys\n",
+          "import json\nimport os\nimport subprocess\nimport sys\n"),
+         ("            proc_ping = _br.run_compat(['ping', '-c', '1', '-W', '2', ip],\n"
+          "                                       timeout=timeout_sec + 2)",
+          "            proc_ping = subprocess.Popen(['ping', '-c', '1', '-W', '2', ip],\n"
+          "                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)\n"
+          "            _, _ = proc_ping.communicate(timeout=timeout_sec + 2)")],
+        [("import json\nimport os\nimport subprocess\nimport sys\n",
+          "import json\nimport os\nimport subprocess\nimport sys\n"),
+         ("            proc_ping = subprocess.Popen(['ping', '-c', '1', '-W', '2', ip],\n"
+          "                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)\n"
+          "            _, _ = proc_ping.communicate(timeout=timeout_sec + 2)",
+          "            proc_ping = subprocess.Popen(['ping', '-c', '1', '-W', '2', ip],\n"
+          "                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)\n"
+          "            _, _ = proc_ping.communicate(timeout=timeout_sec + 2)")],
+        'scripts/ops_engine/collectors/health_check.py'),
+}
 
 # ⚠⚠⚥⚠▣⚠▣ **§5.114 的层**：「不可判不许折成 0」＋「崩掉不许假装读不到」
 #   ⚠ **这一层测的是【本波最贵的那条纪律】** ——
@@ -498,7 +578,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5111': 'scripts/plan_coverage_probe.py',
              's5112': 'scripts/_bounded_read.py',
              's5113': 'scripts/_bounded_read.py',
-             's5114': 'scripts/model_gateway_probe.py'}
+             's5114': 'scripts/model_gateway_probe.py',
+             's5115': 'scripts/_bounded_read.py'}
 
 DEPLOY_MUTS = {
     # ── 汇总层（宿主侧纯函数）────────────────────────────────────────
@@ -1556,7 +1637,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5111': S5111_MUTS,
             's5112': S5112_MUTS,
             's5113': S5113_MUTS,
-            's5114': S5114_MUTS}
+            's5114': S5114_MUTS,
+            's5115': S5115_MUTS}
 
 
 def run_guards(root, modules):
@@ -1565,7 +1647,7 @@ def run_guards(root, modules):
                '-s', 'tests', '-p', 'test_*.py']
     else:
         cmd = [sys.executable, '-B', '-m', 'unittest'] + list(modules)
-    pr = subprocess.run(cmd, cwd=root, capture_output=True, text=True, timeout=3600)
+    pr = _br.run_compat(cmd, cwd=root, capture_output=True, text=True, timeout=3600)
     return pr.returncode, (pr.stdout or '') + (pr.stderr or '')
 
 
@@ -1634,8 +1716,23 @@ def one_mutation(name, old, new, rel=None):
         rc, out = run_guards(work, ACTIVE_GUARDS)
         if rc == 0:
             return (name, 'MISSED (判据集合全绿)', [])
-        failed = re.findall(r'^(?:FAIL|ERROR): (\w+)', out, re.M)
-        return (name, 'CAUGHT', failed[:2])
+        # ⚠⚠⚥⚠▣ **⚠ 断言失败与【崩溃】必须分开看** ——
+        #   ⚠ **崩溃（ERROR）也会让退出码非 0** ⇒ ⇒ ⚠ **旧判定一律算成「抓住了」**
+        #   ⇒ ⇒ ⚠ **但「崩溃」有两种，性质相反**（⚠ §5.115 实测）：
+        #   ⚠ **① 测试【跑了】⇒ 变异坏了被测路径 ⇒ ✅ 算抓住**（⚠ 只是以异常形式发现）
+        #   ⚠ **② 判据集合【收集失败】⇒ 一个测试都没跑 ⇒ ❌ 假抓住**（⚠ §5.88 的教训）
+        fails = re.findall(r'^FAIL: (\w+)', out, re.M)
+        errors = re.findall(r'^ERROR: (\w+)', out, re.M)
+        if fails:
+            return (name, 'CAUGHT', fails[:2])
+        if errors:
+            # ⚠⚠⚥ **判别：traceback 里有没有测试方法的帧**（⚠ `, in test_…`）
+            #   ⚠ **有 ⇒ 测试真的跑了** ⇒ ⇒ **变异坏了被测路径 ⇒ 算抓住**
+            #   ⚠ **没有 ⇒ 模块收集就炸了** ⇒ ⇒ **一个测试都没跑 ⇒ 假抓住**
+            if re.search(r', in test_\w+', out):
+                return (name, 'CAUGHT (崩溃型：测试跑了，变异坏了被测路径)', errors[:2])
+            return (name, 'CRASH (判据集合收集失败 ⇒ 一个测试都没跑 ⇒ 假抓住)', errors[:2])
+        return (name, 'MISSED (判据集合全绿)', [])
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -1713,26 +1810,39 @@ def main():
     #   ⇒ ⇒ ✅ **现在三类分开报**（⚠ **这本身是本波的一个发现**）
     ineffective = []
     invalid = []
+    crashed = []
+    crash_caught = []
     for name, verdict, failed in sorted(results):
         print('%-42s %s %s' % (name, verdict, failed))
-        if verdict == 'CAUGHT':
+        if verdict.startswith('CAUGHT'):
             caught += 1
+            if '崩溃型' in verdict:
+                crash_caught.append(name)
         elif verdict.startswith('INVALID'):
             invalid.append((name, verdict))
         elif verdict.startswith('POINT_COUNT'):
             ineffective.append((name, verdict))
+        elif verdict.startswith('CRASH'):
+            crashed.append((name, verdict))
         else:
             missed.append(name)
     print('\n== caught %d / %d ==' % (caught, len(muts)))
+    if crash_caught:
+        print('⚠⚠⚥ **其中 %d 个是「崩溃型抓住」（⚠ 测试跑了、变异坏了被测路径，'
+              '⚠ 但判据是以异常形式发现的）**: %s'
+              % (len(crash_caught), ', '.join(crash_caught)))
     if ineffective:
         print('⚠⚠⚥ **变异没生效（点选错了位置 —— 不算漏网，但要查）**:',
               ', '.join('%s(%s)' % (n, v) for n, v in ineffective))
     if invalid:
         print('⚠⚠⚥⚠⚥ **变异使文件语法无效（假抓住 —— 不算抓住）**:',
               ', '.join('%s(%s)' % (n, v) for n, v in invalid))
+    if crashed:
+        print('⚠⚠⚥⚠▣ **判据集合【收集失败】（一个测试都没跑 ⇒ 假抓住 —— 不算抓住）**:',
+              ', '.join('%s(%s)' % (n, v) for n, v in crashed))
     if missed:
         print('MISSED:', ', '.join(missed))
-    return 0 if not (missed or ineffective or invalid) else 1
+    return 0 if not (missed or ineffective or invalid or crashed) else 1
 
 
 if __name__ == '__main__':
