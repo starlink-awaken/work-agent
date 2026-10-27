@@ -176,6 +176,14 @@ GUARDS = {
     #   ⚠ ＋ `source_base_sha` 是【字段名】⇒ 同名不同义要跨阶段判
     #   （⚠ 判据 = 候选链基线归属审计的合同测试）
     's5121': ['tests.test_candidate_source_audit'],
+    # ⚠⚠⚥⚠▣⚠▣ **§5.122 的层**：⚠ 「实际在跑的那棵树」在仓外
+    #   ⚠ ＋ 目录名不是 sha ⇒ ⇒ 不可判（⚠ 不是「落后 0 个」）
+    #   ⚠ ＋ 「抄得旧」≠「抄的是禁形」
+    #   ⚠ ＋ 两侧必须用【同一个】形状口径（⚠ 否则合法豁免被误报）
+    #   ⚠ ＋ 入口从注册解析（⚠ 不许写死）＋ 注册读不出来 ⇒ 不可判
+    #   ⚠ ＋ 一跳可达（⚠ 静态口径）＋ 两类挂死形状分开报
+    # （⚠ 判据 = 部署态快照审计的合同测试）
+    's5122': ['tests.test_deploy_tree_audit'],
 }
 
 
@@ -552,6 +560,92 @@ S5121_MUTS = {
 }
 
 # ⚠⚠⚥⚠▣ **§5.111 的层**：「生产侧还活着吗」那条判据
+# ⚠⚠⚥⚠▣⚠▣ **§5.122 的层**：「实际在跑的那棵树」在仓外 —— 而仓里的判据一眼都不看它
+S5122_MUTS = {
+    # ⚠⚠⚥⚠▣ **① 目录名不是 sha 也被当成 commit** ⇒ ⇒ **不可判被折成了「一个 commit」**
+    'S5122_01_non_sha_dir_name_treated_as_commit': (
+        "        commit = name if _SHA_NAME_RE.match(name) else None\n",
+        "        commit = name\n",
+        'scripts/deploy_tree_audit.py'),
+    # ⚠⚠⚥⚠▣ **② 「落后几个提交」查不到时折成 0** ⇒ ⇒ **不可判被折成了「没落后」**
+    'S5122_02_behind_folded_to_zero': (
+        "    values = [s['commits_behind_head'] for s in snapshots\n"
+        "              if s['commits_behind_head'] is not None]\n"
+        "    return max(values) if values else None\n",
+        "    values = [s['commits_behind_head'] or 0 for s in snapshots\n"
+        "              if s['commits_behind_head'] is not None]\n"
+        "    return max(values) if values else 0\n",
+        'scripts/deploy_tree_audit.py'),
+    # ⚠⚠⚥⚠▣ **③ 「抄得旧」被当成「抄的是禁形」** ⇒ ⇒ **那 12 处无界等待被误报成分叉**
+    #   ⇒ ⇒ **⚠ 这是本波最容易犯的错** ⇒ ⇒ **判据必须红**
+    'S5122_03_old_copy_treated_as_shape_divergence': (
+        "            entry['trap_divergence'] = bool(missing) and r_state == 'READ'\n",
+        "            entry['trap_divergence'] = entry['status'] == 'DIFFERENT'\n",
+        'scripts/deploy_tree_audit.py'),
+    # ⚠⚠⚥⚠▣ **④ 合法豁免被摘掉**（⚠ 判据换成宽口径）
+    #   ⇒ ⇒ **仓里那份【自管超时】的实现被误报成禁形** ⇒ ⇒ **假红**
+    'S5122_04_bounded_exemption_dropped': (
+        "        comms = _communicate_timeout_outside_bounded(str(p))\n",
+        "        from test_bounded_subprocess_contract import _communicate_timeout_sites\n"
+        "        comms = _communicate_timeout_sites(str(p))\n",
+        'scripts/deploy_tree_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑤ 读不懂被折成「零处」** ⇒ ⇒ **不可判被折成了结论**
+    'S5122_05_undetermined_folded_to_zero': (
+        "    except Exception:\n"
+        "        # ⚠⚠⚥ **⚠ 读不懂就是「不可判」，⚠ 不是「零处」**\n"
+        "        return 'UNDETERMINED', []\n",
+        "    except Exception:\n"
+        "        return 'READ', []\n",
+        'scripts/deploy_tree_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑥ 仓内那份读不出来，也被算成「已分叉」** ⇒ ⇒ **不可判折成了结论**
+    'S5122_06_undetermined_repo_side_counted_as_divergence': (
+        "            entry['trap_divergence'] = bool(missing) and r_state == 'READ'\n",
+        "            entry['trap_divergence'] = bool(missing)\n",
+        'scripts/deploy_tree_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑦ 入口被写死** ⇒ ⇒ **换台机器 / 换个注册就看不见了**
+    'S5122_07_entry_hardcoded': (
+        "        for job in live_jobs:\n"
+        "            for arg in job.get('entry_args', []):\n"
+        "                candidate = Path(arg)\n"
+        "                if candidate.is_file():\n"
+        "                    entry_files.append(candidate)\n",
+        "        for job in live_jobs:\n"
+        "            candidate = found['path'] / 'ops' / 'studio' / 'pull-backups.sh'\n"
+        "            if candidate.is_file():\n"
+        "                entry_files.append(candidate)\n",
+        'scripts/deploy_tree_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑧ 一跳可达被摘掉** ⇒ ⇒ **「禁形不在执行路径上」这条结论没人验**
+    'S5122_08_one_hop_reachability_dropped': (
+        "                hit.add(path.name)\n",
+        "                pass\n",
+        'scripts/deploy_tree_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑨ 没有活的快照时，「不活跃」被折成 False** ⇒ ⇒ **不可判折成了结论**
+    'S5122_09_no_live_snapshot_folded_to_false': (
+        "        'banned_shapes_reachable_in_one_hop': (\n"
+        "            any(s['trap_files_reachable_in_one_hop'] for s in live)\n"
+        "            if live else None),\n",
+        "        'banned_shapes_reachable_in_one_hop': (\n"
+        "            any(s['trap_files_reachable_in_one_hop'] for s in live)\n"
+        "            if live else False),\n",
+        'scripts/deploy_tree_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑩ launchd 指向被摘掉** ⇒ ⇒ **「谁在跑它」没人知道**
+    'S5122_10_launchd_reference_dropped': (
+        "        live_jobs = [j for j in jobs if j['snapshot'] == name]\n",
+        "        live_jobs = []\n",
+        'scripts/deploy_tree_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑪ 两类挂死形状被合并成一个数** ⇒ ⇒ **「一个数好几个口径」**
+    'S5122_11_two_hang_shapes_merged_into_one_number': (
+        "            'trap_sites_total': sum(len([x for x in s['sites']\n"
+        "                                         if x['posix_trap']]) for s in shapes),\n",
+        "            'trap_sites_total': sum(len(s['sites']) for s in shapes),\n",
+        'scripts/deploy_tree_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑬ 注册路径只按字面比**（⚠ 不解析）⇒ ⇒ **符号链接那台机器上静默看不见**
+    'S5122_12_registration_path_compared_literally': (
+        "                arg_resolved = str(Path(arg).resolve())\n",
+        "                arg_resolved = arg\n",
+        'scripts/deploy_tree_audit.py'),
+}
+
 S5110_MUTS = {
     # ⚠⚠⚥⚠⚣ **最贵的一条** —— ⚠ **拿「搬运时刻」当「数据时刻」**
     #   ⇒ ⇒ ⚠ **这正是那 2.8 天的假绿形状**：⚠ **搬运侧每 5 分钟重新包一层**
@@ -1054,7 +1148,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5118': 'scripts/plan_coverage_probe.py',
              's5119': 'tests/test_bounded_subprocess_contract.py',
              's5120': 'scripts/thermal_threshold_audit.py',
-             's5121': 'scripts/candidate_source_audit.py'}
+             's5121': 'scripts/candidate_source_audit.py',
+             's5122': 'scripts/deploy_tree_audit.py'}
 
 DEPLOY_MUTS = {
     # ── 汇总层（宿主侧纯函数）────────────────────────────────────────
@@ -2119,7 +2214,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5118': S5118_MUTS,
             's5119': S5119_MUTS,
             's5120': S5120_MUTS,
-            's5121': S5121_MUTS}
+            's5121': S5121_MUTS,
+            's5122': S5122_MUTS}
 
 
 def run_guards(root, modules):
