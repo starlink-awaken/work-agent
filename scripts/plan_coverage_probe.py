@@ -185,6 +185,30 @@ SHEET_ROW_MAX_CHARS = 420
 #   ⇒ ⇒ ⚠ **声明只认整数**（§5.84）⇒ ⇒ **百分比与分数留在散文里**
 SHEET_MACHINE_HEADER = '机检'
 
+# ⚠⚠⚥⚠▣⚠▣ **§5.116：外来章节号必须带来源标注** ——
+#   ⚠ **推广规则第二十三版：「同名」不等于「同一个东西」**
+#   ⚠ **实测（§5.102 ② 登记的那一笔）：§5.94 的 ③ 表把【Studio 族】的节号引进来了**
+#   ⇒ ⇒ ⚠ **读者在本文档里找 §5.88 ⇒ 找到的是完全另一件事**
+#   ⇒ ⇒ ✅ **⇒ 外来号一律写成「来源名 §号」**（⚠ 下面这份清单就是「哪一族」的登记）
+FOREIGN_SECTION_SOURCES = {
+    'Studio': 'Studio 族的过程节编号（release builder · fresh manifest · '
+              '`--review-for` · symlink 检查 …）',
+    '蓝图': '蓝图文档 = `~/Workspace/docs/plans/2026-08-25-y1-value-loop-phase.md`',
+    '2026-08-25-y1-value-loop-phase.md': '蓝图文档（⚠ 写全名时用这个）',
+    'MEMORY-INVENTORY.md': '记忆台账文档（`docs/MEMORY-INVENTORY.md`）',
+    'DOMAIN-META-MODEL.md': '域权威分层模型（`~/Documents/@公共/_control/`）',
+}
+FOREIGN_SECTION_REF_RE = re.compile(r'§\s?(\d+(?:\.\d+)*)')
+CJK_IDEOGRAPH_RE = re.compile(r'[\u4e00-\u9fff]')
+# ⚠⚠⚥⚠▣ **「紧邻」的第二个条件：间隔不许太长** ——
+#   ⚠ **只查「夹汉字」是不够的** ⇒ ⇒ ⚠ **一整段纯拉丁文本夹在中间时，
+#   那个来源名配到的号其实是【另一句】的号** ⇒ ⇒ **⇒ 必须有间隔上限**
+#   ⇒ ⇒ ⚠ **实测最长合法间隔 = 10 字符**
+#     （⚠ `DOMAIN-META-MODEL.md` §3.4 / ⚠ `蓝图（…）§2.2`）
+#   ⇒ ⇒ ✅ **上限取 30（3 倍余量）**
+#     ⇒ ⇒ ⚠ **窗口宁紧勿松**（⚠ **假绿比假红更贵** —— ⚠ 「假绿优先堵」）
+#     ⇒ ⇒ ⚠ **实测反例：间隔 40 时 ⇒ 来源名配到了【上一句】的号**
+FOREIGN_SOURCE_MAX_GAP = 30
 ANGLE_REF_RE = re.compile(r'§\s*4\.(\d+)')
 SECTION5_REF_RE = re.compile(r'§\s*(5\.\d+)')
 # 「N 个探针」「N 个只读探针」—— 数字可以是阿拉伯或中文
@@ -652,6 +676,94 @@ def audit_section5_duplicates(text):
         'duplicates': duplicates,
         'unregistered_duplicates': unregistered,
     }
+
+
+def _mask_backtick_section_refs(line):
+    """⚠ **把反引号里的 `§N` 抹成等长空格**（⚠ **别的字样留着**）。
+
+    ⚠⚠⚥ **⚠ 为什么不能把整段反引号抹掉** ——
+      ⚠ **来源名可能就在反引号里**（⚠ 典型：`DOMAIN-META-MODEL.md` §3.4）
+      ⇒ ⇒ ⚠ **抹掉整段 ⇒ 判据找不到来源 ⇒ 假红**
+    ⇒ ⇒ ✅ **⇒ 只抹【号本身】，且抹成等长（⚠ 位置自洽 ⇒ 报出来的行号不会错）**
+    """
+    out = []
+    i = 0
+    for m in re.finditer(r'`[^`]*`', line):
+        out.append(line[i:m.start()])
+        out.append(re.sub(r'§\s?\d+(?:\.\d+)*',
+                          lambda mm: ' ' * len(mm.group(0)), m.group(0)))
+        i = m.end()
+    out.append(line[i:])
+    return ''.join(out)
+
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.116：外来章节号必须带来源标注**
+def audit_foreign_section_refs(text):
+    """⚠⚠⚥⚠▣ **外来章节号（本文档没有的号）必须带来源标注**。
+
+    ⚠⚠⚥⚠▣ **只产读数、不判红**（⚠ **遵守「不再加门禁」**）⇒ ⇒ ⚠ **由合同测试钉住当前值**
+    （⚠ **那才是 CI 上的真闸** —— ⚠ 同 §5.103 的编号唯一性体检）。
+
+    ⚠ **判据三条** ——
+      ① **号必须是【本文档没有的】**（⚠ 否则它本来就属于本文档 ⇒ 不用标来源）
+      ② **它前面必须【紧邻】一个登记过的来源名**（⚠ **中间不许夹汉字**
+        ⇒ ⚠ **夹了 ⇒ 那是「另一句话里的另一个号」⇒ 不算紧邻**）
+      ③ **来源名与号之间的间隔不许超过 `FOREIGN_SOURCE_MAX_GAP`**
+        （⚠ 否则那个来源名配到的其实是【另一句】的号）
+
+    ⚠⚠⚥ **⚠ 反引号里的 `§N` 是【字面量】**（⚠ 例如测试夹具里的假号 `§5.900`）
+    ⇒ ⇒ **⚠ 那不是引用 ⇒ 不算**
+    """
+    if not text:
+        return {'readable': False, 'foreign_refs': 0, 'unannotated': [],
+                'refs': []}
+    lines = text.split('\n')
+    own = set()
+    for ln in lines:
+        m = re.match(r'^#{2,4}\s+§?\s?(\d+(?:\.\d+)*)\.?\s+\S', ln)
+        if m:
+            own.add(m.group(1))
+    own_top = {n for n in own if '.' not in n}
+    unannotated = []
+    refs = []
+    total = 0
+    for lineno, ln in enumerate(lines, 1):
+        # ⚠⚠⚥ **反引号内 ⇒ 字面量 ⇒ 只抹【号本身】**
+        #   ⚠ **⚠ 千万别把整段反引号抹掉** —— ⚠ **来源名可能就在反引号里**
+        #   ⚠ **（⚠ `DOMAIN-META-MODEL.md` §3.4 ⇒ ⚠ 抹掉整段就找不到来源名了）**
+        stripped = _mask_backtick_section_refs(ln)
+        for m in FOREIGN_SECTION_REF_RE.finditer(stripped):
+            num = m.group(1)
+            if num in own or ('.' not in num and num in own_top):
+                continue
+            total += 1
+            before = stripped[:m.start()]
+            best = None
+            for name in FOREIGN_SECTION_SOURCES:
+                idx = before.rfind(name)
+                if idx < 0:
+                    continue
+                gap = before[idx + len(name):]
+                if CJK_IDEOGRAPH_RE.search(gap):
+                    continue
+                if len(gap) > FOREIGN_SOURCE_MAX_GAP:
+                    continue
+                if best is None or idx > best[0]:
+                    best = (idx, name)
+            if best is None:
+                unannotated.append({
+                    'line': lineno,
+                    'number': num,
+                    'text': ln.strip()[:160],
+                })
+            refs.append({
+                'line': lineno,
+                'number': num,
+                'source': best[1] if best else None,
+                'annotated': best is not None,
+            })
+    return {'readable': True, 'foreign_refs': total, 'unannotated': unannotated,
+            'refs': refs}
 
 
 def _numbers_in(text):
@@ -2104,6 +2216,8 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
     plan_text = _read(os.path.join(root, plan_doc))
     section5_duplicates = audit_section5_duplicates(plan_text or '')
     out['section5_duplicates'] = section5_duplicates
+    # ⚠⚠⚥⚠▣ **§5.116：外来章节号必须带来源标注**（⚠ 只读数、不判红）
+    out['foreign_section_refs'] = audit_foreign_section_refs(plan_text or '')
     out['documents'] = [
         {'path': plan_doc, 'exists': plan_text is not None},
         {'path': agents_doc, 'exists': agents_text is not None},
@@ -2445,6 +2559,11 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
             section5_duplicates.get('duplicates', [])),
         'unregistered_duplicate_section_numbers': len(
             section5_duplicates.get('unregistered_duplicates', [])),
+        # ⚠⚠⚥⚠▣ **§5.116：外来章节号**（⚠ 「同名」不等于「同一个东西」）
+        'foreign_section_refs': (
+            (out.get('foreign_section_refs') or {}).get('foreign_refs')),
+        'foreign_section_refs_unannotated': len(
+            (out.get('foreign_section_refs') or {}).get('unannotated') or []),
         # ⚠⚠⚥⚠§ **§5.112 的三个读数**（⚠ **只报数、不判红** —— 遵守「不再加门禁」）
         #   ⚠⚠⚥ **⚠ 必须放在【这个 dict】里** ⇒ ⇒ ⚠ **上面 `out['summary'][...]`
         #   的那几行会被【这里整个重建 summary】覆盖掉** ⇒ ⇒ ⚠ **白写**
@@ -3118,6 +3237,16 @@ def render(data):
     if exempted:
         lines.append(f"    · 历史重复 §{'、§'.join(exempted)} 已登记豁免"
                      f"（只报数，不判红）")
+    # ⚠⚠⚥⚠▣ **§5.116：外来章节号必须带来源标注**（⚠ 只报数、不判红）
+    foreign = data.get('foreign_section_refs') or {}
+    if foreign.get('readable'):
+        lines.append(f"    · 外来章节号: **{foreign.get('foreign_refs')}** 处"
+                     f"（⚠ 本文档自己没有的号）⇒ 其中 **没带来源标注** "
+                     f"**{len(foreign.get('unannotated') or [])}** 处"
+                     f"（⚠ 只报数、不判红 ⇒ 归合同测试钉住）")
+        for u in foreign.get('unannotated') or []:
+            lines.append(f"    ✗ 第 {u['line']} 行的 §{u['number']} **没带来源标注**"
+                         f" ⇒ ⇒ **「同名」会被读成「同一个东西」**")
     lines.append(f"  判定: {'**有漂移**' if s['drifted'] else '✓ 无漂移'}")
     lines.extend(_dvm.render_declared_section(data.get('declared_vs_measured'),
         '方案声明 vs 本机读数（§5.85）'))

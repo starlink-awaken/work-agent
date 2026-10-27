@@ -3641,3 +3641,127 @@ class TestRuleRegistryAudit(unittest.TestCase):
         text = PROBE.render(report)
         self.assertIn('规则登记体检', text)
         self.assertIn('§5.112', text)
+
+
+class ForeignSectionRefTests(Fixture):
+    """§5.116：外来章节号必须带来源标注（⚠ 「同名」不等于「同一个东西」）。
+
+    ⚠⚠⚥⚠▣ **要守住的不变量** ——
+      ① **本文档自己的号**不用标来源（⚠ 否则是噪声）
+      ② **本文档没有的号**必须说清是谁的号（⚠ 否则「按号找节」必然找错）
+      ③ **反引号里的 `§N` 是字面量**（⚠ 测试夹具里的假号）⇒ ⇒ 不算引用
+      ④ **来源名与号之间不许夹汉字**（⚠ 夹了 ⇒ 那是「另一句话里的另一个号」）
+    """
+
+    def _plan_with(self, *lines):
+        """⚠ 在合成方案末尾追加若干行（⚠ 夹具自己的 § 号都是本文档的号）。"""
+        self.make_probe('x_probe')
+        self.make_agents('- 条目：\n  - `python3 scripts/x_probe.py` —— 说明\n')
+        self.make_plan()
+        plan = self.repo / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md'
+        text = plan.read_text(encoding='utf-8')
+        plan.write_text(text + '\n' + '\n'.join(lines) + '\n',
+                        encoding='utf-8')
+        return self.audit()['foreign_section_refs']
+
+    # ── ① 判据本身 ──
+    def test_foreign_ref_without_source_is_reported(self):
+        rep = self._plan_with('这处引了别的文档的 §9.99 却没有说是谁的。')
+        self.assertEqual(rep['foreign_refs'], 1)
+        self.assertEqual(len(rep['unannotated']), 1)
+        self.assertEqual(rep['unannotated'][0]['number'], '9.99')
+
+    def test_own_section_number_is_not_foreign(self):
+        """⚠ **本文档自己的号不用标来源**（⚠ §5.1 是夹具自己的节号）。"""
+        rep = self._plan_with('这处引的是本文档的 §5.1。')
+        self.assertEqual(rep['foreign_refs'], 0)
+        self.assertEqual(rep['unannotated'], [])
+
+    def test_annotated_foreign_ref_is_annotated(self):
+        rep = self._plan_with('这处引的是 Studio §9.99。')
+        self.assertEqual(rep['foreign_refs'], 1)
+        self.assertEqual(rep['unannotated'], [])
+        self.assertEqual(rep['refs'][0]['source'], 'Studio')
+
+    def test_source_name_in_backticks_still_annotates(self):
+        """⚠ **来源名可能就在反引号里**（⚠ `DOMAIN-META-MODEL.md` §3.4）。"""
+        rep = self._plan_with('这处引的是 `MEMORY-INVENTORY.md` §9.4。')
+        self.assertEqual(rep['foreign_refs'], 1)
+        self.assertEqual(rep['unannotated'], [])
+        self.assertEqual(rep['refs'][0]['source'], 'MEMORY-INVENTORY.md')
+
+    def test_backticked_number_is_literal_not_a_ref(self):
+        """⚠ **反引号里的 `§N` 是字面量**（⚠ 夹具里的假号）⇒ ⇒ 不算引用。"""
+        rep = self._plan_with('这里写了个假号 `§9.98` 用来占位。')
+        self.assertEqual(rep['foreign_refs'], 0)
+        self.assertEqual(rep['unannotated'], [])
+
+    def test_cjk_between_source_and_number_is_not_adjacent(self):
+        """⚠ **中间夹了汉字 ⇒ 那是「另一句话里的另一个号」**（⚠ 不算紧邻）。"""
+        rep = self._plan_with('Studio 族的过程节 §9.99 在讲别的事。')
+        self.assertEqual(rep['foreign_refs'], 1)
+        self.assertEqual(len(rep['unannotated']), 1)
+
+    def test_gap_beyond_window_is_not_adjacent(self):
+        """⚠ **间隔太长 ⇒ 那个来源名配到的其实是【另一句】的号**。"""
+        pad = 'x' * 80
+        rep = self._plan_with('Studio %s §9.99' % pad)
+        self.assertEqual(rep['foreign_refs'], 1)
+        self.assertEqual(len(rep['unannotated']), 1)
+
+    def test_unregistered_source_name_does_not_annotate(self):
+        """⚠ **来源名必须在登记清单里**（⚠ 随便编一个名字不算）。"""
+        rep = self._plan_with('别的源 §9.99 在讲别的事。')
+        self.assertEqual(rep['foreign_refs'], 1)
+        self.assertEqual(len(rep['unannotated']), 1)
+
+    # ── ② 接进 audit() / summary / 渲染 ──
+    def test_the_audit_carries_the_foreign_section_refs(self):
+        data = self.audit()
+        self.assertIn('foreign_section_refs', data)
+        self.assertIn('foreign_section_refs', data['summary'])
+        self.assertIn('foreign_section_refs_unannotated', data['summary'])
+
+    def test_the_summary_counts_the_unannotated_ones(self):
+        """⚠ **summary 里那两个数必须真的等于 audit 出来的数**（⚠ 否则报告在骗人）。"""
+        self._plan_with('这处引了别的文档的 §9.99 却没有说是谁的。')
+        data = self.audit()
+        self.assertEqual(data['summary']['foreign_section_refs'], 1)
+        self.assertEqual(data['summary']['foreign_section_refs_unannotated'], 1)
+
+    def test_the_render_shows_the_unannotated_ones(self):
+        """⚠ **判据不许只活在没人看的那个出口里**（⚠ §5.88 的题眼）。"""
+        self._plan_with('这处引了别的文档的 §9.99 却没有说是谁的。')
+        _rc, out, _e = self.run_cli([])
+        self.assertIn('外来章节号', out)
+        self.assertIn('没带来源标注', out)
+        self.assertIn('§9.99', out,
+                      '⚠ **报告没有点名是哪一号** ⇒ ⇒ **读者得自己回去找**')
+
+    # ── ③ ⚠⚠⚥⚠▣ 真仓断言（那才是 CI 上的真闸）──
+    def test_the_real_plan_has_no_unannotated_foreign_refs(self):
+        """⚠⚠⚥⚠▣ **真仓断言** —— ⚠ **那才是 CI 上的真闸**。
+
+        ⚠ **本方案里的外来号（Studio 族 · 蓝图 · 记忆台账 · 域分层模型）
+        每一个都必须说清是谁的号**（⚠ 否则「按号找节」在这里失效）。
+        """
+        text = (ROOT / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md'
+                ).read_text(encoding='utf-8')
+        rep = PROBE.audit_foreign_section_refs(text)
+        self.assertEqual(
+            rep['unannotated'], [],
+            '⚠⚠⚥ **有外来章节号没带来源标注** ⇒ ⇒ '
+            '「同名」会被读成「同一个东西」⇒ ⇒ **写成「来源名 §号」**')
+        self.assertGreater(
+            rep['foreign_refs'], 0,
+            '⚠⚠⚥ **判据空转** ⇒ ⇒ **外来号一个都没看见 ⇒ 这条断言等于没写**')
+
+    def test_the_real_plan_registers_every_used_source(self):
+        """⚠ **判据自己必须有效** —— ⚠ **每个用到的来源名都要在登记清单里**。"""
+        text = (ROOT / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md'
+                ).read_text(encoding='utf-8')
+        rep = PROBE.audit_foreign_section_refs(text)
+        used = {r['source'] for r in rep['refs'] if r['annotated']}
+        self.assertTrue(used, '⚠ **一个外来号都没看见 ⇒ 判据空转**')
+        for name in used:
+            self.assertIn(name, PROBE.FOREIGN_SECTION_SOURCES)

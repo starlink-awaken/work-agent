@@ -151,6 +151,9 @@ GUARDS = {
     #   ⚠ ＋ ⚠ 「POSIX 陷阱形状归零」（⚠ 靠【AST 形状判据】抓）
     's5115': ['tests.test_declaration_drift_sweep',
               'tests.test_bounded_subprocess_contract'],
+    # ⚠⚠⚥⚠▣ **§5.116 的层**：「同名」不等于「同一个东西」
+    #   ⚠ **外来章节号必须带来源标注**（⚠ 判据在方案自审探针的合同测试里）
+    's5116': ['tests.test_plan_coverage_probe'],
 }
 
 
@@ -420,6 +423,78 @@ S5115_MUTS = {
         'scripts/ops_engine/collectors/health_check.py'),
 }
 
+# ⚠⚠⚥⚠▣⚠▣ **§5.116 的层**：「同名」不等于「同一个东西」
+#   ⚠ **外来章节号必须带来源标注**（⚠ 写成「来源名 §号」）
+#   ⇒ ⇒ ⚠ **这一层测的是【引用语义】** —— ⚠ **不是「号存不存在」
+#   ⇒ ⇒ ⚠ **而是「这个号是谁的号，说清楚了没有」**
+S5116_MUTS = {
+    # ⚠⚠⚥⚠▣ **反引号里的号不算引用** ——
+    #   ⇒ ⇒ ⚠ **反引号里的是【字面量】**（⚠ 测试夹具里的假号）
+    #   ⇒ ⇒ ⚠ **不抹 ⇒ 夹具里的假号会变成「未标注的外来号」⇒ ⇒ 假红**
+    'S5116_01_backticked_number_counted_as_a_ref': (
+        "    for m in re.finditer(r'`[^`]*`', line):",
+        "    for m in re.finditer(r'(?!x)x', line):",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠⚠⚥⚠▣ **抹掉整段反引号（而不是只抹号本身）** ——
+    #   ⇒ ⇒ ⚠ **来源名可能就在反引号里**（⚠ `MEMORY-INVENTORY.md` §9.4）
+    #   ⇒ ⇒ ⚠ **抹整段 ⇒ 找不到来源 ⇒ 假红**
+    'S5116_02_mask_the_whole_backtick_span': (
+        "        out.append(re.sub(r'§\\s?\\d+(?:\\.\\d+)*',\n"
+        "                          lambda mm: ' ' * len(mm.group(0)), m.group(0)))",
+        "        out.append(' ' * len(m.group(0)))",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠⚠⚥⚠▣ **本文档自己的号被当成外来号** ——
+    #   ⇒ ⇒ ⚠ **每一个本文档的号都变成「未标注」⇒ ⇒ 满屏假红**
+    'S5116_03_own_section_numbers_treated_as_foreign': (
+        "            if num in own or ('.' not in num and num in own_top):\n"
+        "                continue",
+        "            if False:\n"
+        "                continue",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠⚠⚥⚠▣ **「紧邻」不管汉字** ——
+    #   ⇒ ⇒ ⚠ **「Studio 族的过程节 §N」被当成紧邻** ⇒ ⇒ **配错了号**
+    'S5116_04_cjk_in_the_gap_still_counts_as_adjacent': (
+        "                if CJK_IDEOGRAPH_RE.search(gap):\n"
+        "                    continue",
+        "                if False:\n"
+        "                    continue",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠⚠⚥⚠▣ **「紧邻」不管间隔长度** ——
+    #   ⇒ ⇒ ⚠ **来源名会配到【另一句】的号上** ⇒ ⇒ **假绿**
+    'S5116_05_gap_window_ignored': (
+        "                if len(gap) > FOREIGN_SOURCE_MAX_GAP:\n"
+        "                    continue",
+        "                if False:\n"
+        "                    continue",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠⚠⚥⚠▣ **登记清单里少一个来源名** ——
+    #   ⇒ ⇒ ⚠ **那一族的引用全部变成「未标注」⇒ ⇒ **而没人知道少的是谁**
+    'S5116_06_registry_loses_the_studio_source': (
+        "    'Studio': 'Studio 族的过程节编号（release builder · fresh manifest · '\n"
+        "              '`--review-for` · symlink 检查 …）',",
+        "    # ⚠ 变异：登记清单里删掉了 Studio 这一族",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠⚠⚥⚠▣ **读数不接进 audit()** ——
+    #   ⇒ ⇒ ⚠ **判据活在没人调用的函数里 ⇒ ⇒ 等于没有**
+    'S5116_07_audit_drops_the_reading': (
+        "    out['foreign_section_refs'] = audit_foreign_section_refs(plan_text or '')",
+        "    pass  # ⚠ 变异：读数不接进 audit()",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠⚠⚥⚠▣ **summary 里那个数恒为 0** ——
+    #   ⇒ ⇒ ⚠ **报告说「没洞」而 audit 说「有洞」⇒ ⇒ 报告在骗人**
+    'S5116_08_summary_hardcodes_zero': (
+        "        'foreign_section_refs_unannotated': len(\n"
+        "            (out.get('foreign_section_refs') or {}).get('unannotated') or []),",
+        "        'foreign_section_refs_unannotated': 0,",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠⚠⚥⚠▣ **报告不点名是哪一处** ——
+    #   ⇒ ⇒ ⚠ **读者得自己回去找那一行**（⚠ §5.88 的题眼）
+    'S5116_09_render_drops_the_pointing_out': (
+        "        for u in foreign.get('unannotated') or []:",
+        "        for u in []:",
+        'scripts/plan_coverage_probe.py'),
+}
+
 # ⚠⚠⚥⚠▣⚠▣ **§5.114 的层**：「不可判不许折成 0」＋「崩掉不许假装读不到」
 #   ⚠ **这一层测的是【本波最贵的那条纪律】** ——
 #   ⚠ **「读不动」不许顺着任何一层折成 0**（⚠ 0 会被读成「一个都没有」）
@@ -579,7 +654,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5112': 'scripts/_bounded_read.py',
              's5113': 'scripts/_bounded_read.py',
              's5114': 'scripts/model_gateway_probe.py',
-             's5115': 'scripts/_bounded_read.py'}
+             's5115': 'scripts/_bounded_read.py',
+             's5116': 'scripts/plan_coverage_probe.py'}
 
 DEPLOY_MUTS = {
     # ── 汇总层（宿主侧纯函数）────────────────────────────────────────
@@ -1638,7 +1714,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5112': S5112_MUTS,
             's5113': S5113_MUTS,
             's5114': S5114_MUTS,
-            's5115': S5115_MUTS}
+            's5115': S5115_MUTS,
+            's5116': S5116_MUTS}
 
 
 def run_guards(root, modules):
