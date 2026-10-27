@@ -219,6 +219,14 @@ GUARDS = {
     #   ＋ 缺口只许缩不许长（⚠ 真仓断言 = CI 上的真闸）
     # （⚠ 判据 = 发布单元闭包审计的合同测试）
     's5126': ['tests.test_release_unit_audit'],
+    # ⚠⚠⚥⚠▣⚠▣ **§5.127 的层**：⚠ 「备份」能不能救回【发布物】
+    #   ＋ 归档与发布物是【两棵不同的树】（⚠ 工作树前缀 vs release 目录）
+    #   ＋ 三方要分【四个桶】（⚠ 第四个桶＝两边都没有＝救不回）
+    #   ＋ 桶名不许有歧义（⚠ 沿用 §5.123 的口径）
+    #   ＋ 回执要能自证（⚠ 读不到 ⇒ 不可判，⚠ 对不上 ⇒ False）
+    #   ＋ ⚠ 不许解包到磁盘（⚠ 只读成员表就够了）
+    # （⚠ 判据 = 备份与发布物对账的合同测试）
+    's5127': ['tests.test_backup_release_audit'],
 }
 
 
@@ -1440,7 +1448,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5123': 'scripts/release_manifest_audit.py',
              's5124': 'scripts/fleet_worker_drift_audit.py',
              's5125': 'scripts/release_closure_audit.py',
-             's5126': 'scripts/release_unit_audit.py'}
+             's5126': 'scripts/release_unit_audit.py',
+             's5127': 'scripts/backup_release_audit.py'}
 
 
 S5126_MUTS = {
@@ -1594,6 +1603,107 @@ S5126_MUTS = {
         "            return True\n"
         "    return False\n",
         'scripts/release_unit_audit.py'),
+}
+
+
+S5127_MUTS = {
+    # ⚠⚠⚥⚠▣ **① 归档前缀被去掉** ⇒ ⇒ **归档成员名对不上发布清单的相对路径**
+    #   ⇒ ⇒ **⇒ 「备份救不回」这个结论【凭空消失】**（⚠ 而实测它是真的）
+    'S5127_01_archive_prefix_dropped': (
+        "        in_archive = (member_names is not None\n"
+        "                      and (ARCHIVE_PREFIX + rel) in member_names)\n",
+        "        in_archive = (member_names is not None\n"
+        "                      and rel in member_names)\n",
+        'scripts/backup_release_audit.py'),
+    # ⚠⚠⚥⚠▣ **② 部署态那一侧不看文件是否存在** ⇒ ⇒ **「清单要它、⚠ 而部署态里
+    #   没有」那一桶【整个消失】** ⇒ ⇒ **⇒ 部署态的缺口就看不见了**
+    'S5127_02_release_side_always_true': (
+        "        in_release = (chosen is not None\n"
+        "                      and (chosen / rel).is_file())\n",
+        "        in_release = chosen is not None\n",
+        'scripts/backup_release_audit.py'),
+    # ⚠⚠⚥⚠▣ **③ 「两边都没有」那一桶被去掉** ⇒ ⇒ **⇒ 备份救不回的文件
+    #   【一个都不报】** ⇒ ⇒ **⇒ 而那是本波的主角**
+    'S5127_03_neither_bucket_dropped': (
+        "        else:\n"
+        "            neither.append(rel)\n",
+        "        else:\n"
+        "            pass\n",
+        'scripts/backup_release_audit.py'),
+    # ⚠⚠⚥⚠▣ **④ 归档成员表里的【目录项】也算文件** ⇒ ⇒ **⇒ 「只在归档里」的
+    #   目录名被算成文件** ⇒ ⇒ **⇒ 桶的数被污染**
+    'S5127_04_directory_entries_counted_as_files': (
+        "                names = sorted(m.name for m in tf.getmembers() if m.isfile())\n",
+        "                names = sorted(m.name for m in tf.getmembers())\n",
+        'scripts/backup_release_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑤ 读【最旧】那个归档而不是最新的** ⇒ ⇒ **⇒ 读数会随时间
+    #   变化** ⇒ ⇒ **⇒ 而判据必须【两台机一样】**
+    # ⚠⚠⚥⚠▣ **⑤ 读【最旧】那个归档而不是最新的** ⇒ ⇒ **⇒ 读数会随时间
+    #   变化** ⇒ ⇒ **⇒ 而判据必须【两台机一样】**
+    'S5127_05_oldest_archive_picked': (
+        "    for candidate in reversed(archives):\n",
+        "    for candidate in archives:\n",
+        'scripts/backup_release_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑥ sha256 读成空摘要** ⇒ ⇒ **⇒ 回执自校验【永远对不上】**
+    #   ⇒ ⇒ **⇒ 而真机上那个回执【是对得上的】**（⚠ 那是假红）
+    'S5127_06_digest_never_matches': (
+        "            if _sha256_of(archive) != receipt['sha256']:\n"
+        "                return False\n",
+        "            if _sha256_of(archive) == receipt['sha256']:\n"
+        "                return False\n",
+        'scripts/backup_release_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑦ 回执校验不到任何一份时 ⇒ ⇒ 折成 True** ⇒ ⇒ **⇒ 「没有回执」
+    #   会被说成「可自证」** ⇒ ⇒ **⇒ 不可判不许折成 True**
+    'S5127_07_no_receipt_folded_to_true': (
+        "    return True if checked else None\n",
+        "    return True\n",
+        'scripts/backup_release_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑧ 读不到归档时折成空成员表** ⇒ ⇒ **⇒ 「不可判」被折成
+    #   「零个成员」** ⇒ ⇒ **⇒ 而那是最坏的一种折法**
+    # ⚠⚠⚥⚠▣ **⑧ 坏归档被【静默跳过】⇒ ⇒ 那个归档里的文件【全部消失】**
+    #   ⇒ ⇒ **⇒ 而「它其实存在」这件事没人知道** ⇒ ⇒ **⇒ 不可判不许折成空**
+    'S5127_08_broken_archive_silently_skipped': (
+        "        except (OSError, tarfile.TarError):\n"
+        "            continue\n"
+        "        return {'archive': candidate.name, 'members': names}\n",
+        "        except (OSError, tarfile.TarError):\n"
+        "            return {'archive': candidate.name, 'members': []}\n"
+        "        return {'archive': candidate.name, 'members': names}\n",
+        'scripts/backup_release_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑨ 「救不回」那个数折成 0** ⇒ ⇒ **⇒ 摘要里那个主角数字消失**
+    'S5127_09_unrecoverable_count_folded_to_zero': (
+        "        'unrecoverable_from_backup': len(neither),\n",
+        "        'unrecoverable_from_backup': 0,\n",
+        'scripts/backup_release_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑩ 回执自证的结果被折成 True** ⇒ ⇒ **⇒ 「对不上」被说成
+    #   「可自证」** ⇒ ⇒ **⇒ 备份链的第一道闸就废了**
+    'S5127_10_receipt_result_folded_to_true': (
+        "        'receipt_self_verified': _receipt_ok(archive_dir),\n",
+        "        'receipt_self_verified': True,\n",
+        'scripts/backup_release_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑪ 「两边都有」那个数折成 0** ⇒ ⇒ **⇒ 覆盖度从读数里消失**
+    'S5127_11_in_both_count_folded_to_zero': (
+        "        'in_both': len(in_both),\n",
+        "        'in_both': 0,\n",
+        'scripts/backup_release_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑫ 选 release 时取【最旧】的那个** ⇒ ⇒ **⇒ 读数会随时间
+    #   变化** ⇒ ⇒ **⇒ 而判据必须【两台机一样】**
+    'S5127_12_oldest_release_picked': (
+        "    entries.sort(key=lambda p: p.name)\n"
+        "    return entries[-1]\n",
+        "    entries.sort(key=lambda p: p.name)\n"
+        "    return entries[0]\n",
+        'scripts/backup_release_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑬ release 目录名那个列表读不出来时折成空列表** ⇒ ⇒ **⇒
+    #   「读不到」被折成「一个都没有」** ⇒ ⇒ **⇒ 不可判不许折成空**
+    'S5127_13_release_ids_folded_to_empty': (
+        "        return sorted(p.name for p in Path(releases_root).iterdir() if p.is_dir())\n"
+        "    except OSError:\n"
+        "        return None\n",
+        "        return sorted(p.name for p in Path(releases_root).iterdir() if p.is_dir())\n"
+        "    except OSError:\n"
+        "        return []\n",
+        'scripts/backup_release_audit.py'),
 }
 
 DEPLOY_MUTS = {
@@ -2664,7 +2774,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5123': S5123_MUTS,
             's5124': S5124_MUTS,
             's5125': S5125_MUTS,
-            's5126': S5126_MUTS}
+            's5126': S5126_MUTS,
+            's5127': S5127_MUTS}
 
 
 def run_guards(root, modules):
