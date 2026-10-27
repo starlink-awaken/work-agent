@@ -1405,13 +1405,38 @@ class ReadOnlyTests(Fixture):
 
         builtins.open = tracking_open
         try:
-            self.run_cli(['--json'])
+            # ⚠⚠⚥⚠▣ **§5.114：扫卡现在跑在【子进程】里** ⇒ ⇒
+            #   ⚠ **父进程的 `open` 补丁看不见它的读** ⇒ ⇒
+            #   ⚠ **⇒ 这条判据必须直接打【实现函数】**（⚠ **读行为就在那儿**）
+            #   ⚠ **⇒ CLI 那条路另有判据钉住**（见下面那条「必须走有界包装」）
+            PROBE.scan_cards_unsafe(str(self.cards))
         finally:
             builtins.open = real_open
         self.assertGreater(read_bytes['n'], 0)
         # 只该读到 frontmatter 那一段（上限 4096），不该把 40 万字正文读进来
         self.assertLess(read_bytes['n'], 8192,
                         f'读入了 {read_bytes["n"]} 字节 —— 正文被整篇读进来了')
+
+    def test_card_scan_goes_through_the_bounded_wrapper(self):
+        """⚠⚠⚥⚠▣ **§5.114：扫卡必须走有界包装** ⇒ ⇒
+        ⚠ **挂住 ⇒ 报「不可判」，不是崩掉**。
+
+        ⚠ **实测（2026-10-27 · MBP）**：`os.listdir('~/Documents/@驾驶舱/CARDS')`
+        ⇒ **抛 `InterruptedError [Errno 4]`** ⇒ ⇒ **探针带 traceback 死掉**。
+        """
+        import ast
+        source = SCRIPT.read_text(encoding='utf-8')
+        funcs = {n.name: n for n in ast.walk(ast.parse(source))
+                 if isinstance(n, ast.FunctionDef)}
+        self.assertIn('scan_cards_unsafe', funcs,
+                      '⚠⚠⚥ **实现与包装必须分成两个函数**（⚠ 跑在子进程里的那个）')
+        calls = [n for n in ast.walk(funcs['scan_cards'])
+                 if isinstance(n, ast.Call)
+                 and isinstance(n.func, ast.Attribute)
+                 and n.func.attr == 'call_bounded']
+        self.assertEqual(len(calls), 1,
+                         '⚠⚠⚥⚠▣ **扫卡必须走 `_br.call_bounded`** —— ⚠ '
+                         '**外部读没有边界 ⇒ 探针挂住 ⇒ 那一轮读数全丢**')
 
     def test_probe_does_not_run_migrate(self):
         """探针绝不能执行 `cards migrate` —— 那会写 SSOT。"""
@@ -1760,6 +1785,153 @@ class EmptyReviewGateTests(Fixture):
         rc, _o, err = self.run_cli(['--fail-on-empty-review'])
         self.assertEqual(rc, 5)
         self.assertIn('0 件事', err)
+
+
+# ══════════════════════════════════════════════════════════════════════
+# ⚠⚠⚥⚠▣⚠▣ **§5.114：卡片层不可判** —— 本波最要紧的一组合同
+# ══════════════════════════════════════════════════════════════════════
+#
+# ⚠ **实测（2026-10-27 · MBP）**：
+# `os.listdir('/Users/xiamingxing/Documents/@驾驶舱/CARDS')`
+# ⇒ **抛 `InterruptedError [Errno 4]`** ⇒ ⇒ **探针带 traceback 死掉**
+# ⇒ ⇒ ⚠ **巡检器只看到「这个探针没跑起来」** ⇒ ⇒ 为什么坏的、坏在哪，全丢了
+# ⇒ ⇒ ⚠ **「崩掉」比「读不到」还糟**（§5.113）
+#
+# ⚠ **CI 上怎么复现「挂住」**：⚠ **失效的外置卷在 CI 上造不出来**
+# ⇒ ⇒ ⚠ **但 FIFO 的 `open()` 会真的永不返回** ⇒ ⇒ **挂点在 CI 上可复现**
+#
+# ⚠⚠⚥⚠▣ **本组最要紧的一条**：卡片层不可判 ⇒ 裁决燃料不可判
+# ⇒ ⇒ ⚠ **`reachable_count` 是【声明面里的指标】** ⇒ ⇒ ⚠ **折成 0 ⇒ 假红**
+
+HAS_FIFO = hasattr(os, 'mkfifo')
+
+
+class UndecidableCardLayerTests(Fixture):
+    """⚠⚠⚥⚠▣ **§5.114：卡片层挂住 ⇒ 报「不可判」，不是崩掉**。"""
+
+    def _hang_card(self):
+        """⚠ **一张永远读不完的卡**（⚠ FIFO 的 `open()` 永不返回）。"""
+        d = self.cards / 'tasks'
+        d.mkdir(parents=True, exist_ok=True)
+        fifo = d / 'hang.md'
+        os.mkfifo(str(fifo))
+        self.addCleanup(lambda: os.path.exists(str(fifo)) and os.unlink(str(fifo)))
+        return fifo
+
+    def _ws_with_write_side(self):
+        """造一个「裁决写方源码可读」的工作区。
+
+        ⚠ **为什么需要它**：⚠ 燃料对账有**四个**不可判来源（源码 / SSOT / 批次）
+        ⇒ ⇒ ⚠ **只把「批次」这一条打开，才能单独测「批次不可判」那一条**
+        ⇒ ⇒ **否则测到的是另一个不可判**（⚠ 那就白测了）。
+        """
+        ws = self.base / 'ws'
+        src = ws / 'projects' / 'omo' / 'src' / 'omo' / 'omo_cards.py'
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_text(
+            'from pathlib import Path\n'
+            'DB_PATH = Path(__file__).resolve().parents[4] / "data" / "cards" / "cards.db"\n'
+            '\n'
+            'def cmd_update(args):\n'
+            '    return 0\n', encoding='utf-8')
+        db_path = ws / 'data' / 'cards' / 'cards.db'
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        con = sqlite3.connect(str(db_path))
+        try:
+            con.execute('CREATE TABLE cards (id TEXT PRIMARY KEY, type TEXT, '
+                        'status TEXT, title TEXT, domain TEXT, priority TEXT, '
+                        'created_at TEXT, updated_at TEXT)')
+            con.commit()
+        finally:
+            con.close()
+        return ws
+
+    @unittest.skipUnless(HAS_FIFO, '⚠ 没有 FIFO ⇒ 造不出「会挂住的读」')
+    def test_hanging_card_dir_is_undecidable_not_a_crash(self):
+        """⚠⚠⚥⚠▣ **挂住 ⇒ 必须【有界地回来】并说清楚「不可判」**。"""
+        self.make_card('tasks', cid='X-1')
+        self._hang_card()
+        started = time.time()
+        data = self.collect(timeout=2)
+        elapsed = time.time() - started
+        self.assertLess(elapsed, 30, '⚠⚠⚥ **探针不许被一个挂住的读拖死**')
+        self.assertEqual(data['cards_layer_state'], 'UNRESOLVABLE')
+        self.assertIsNone(data['cards']['total'],
+                          '⚠⚠⚥ **不可判不许折成 0**（⚠ 0 = 「这个仓一张卡都没有」）')
+        self.assertIsNone(data['summary']['visible_cards'])
+        self.assertIsNone(data['summary']['review_cards_total'])
+
+    @unittest.skipUnless(HAS_FIFO, '⚠ 没有 FIFO ⇒ 造不出「会挂住的读」')
+    def test_probe_still_produces_a_report_when_the_card_layer_hangs(self):
+        """⚠⚠⚥ **「崩掉」比「读不到」还糟** ⇒ ⇒ **必须照常产出一份报告**。
+
+        ⚠ **崩掉 ⇒ 巡检器只看到「这个探针没跑起来」** ⇒ ⇒ 为什么坏的、坏在哪，全丢了。
+        """
+        self.make_card('tasks', cid='X-1')
+        self._hang_card()
+        rc, out, err = self.run_cli(['--read-timeout', '2', '--json'])
+        self.assertEqual(rc, 0,
+                         '⚠⚠⚥ **默认不该退非零**（⚠ 报告照样产出，数字是 `None`）')
+        data = json.loads(out)
+        self.assertEqual(data['cards_layer_state'], 'UNRESOLVABLE')
+        self.assertIn('不可判', err)
+
+    @unittest.skipUnless(HAS_FIFO, '⚠ 没有 FIFO ⇒ 造不出「会挂住的读」')
+    def test_empty_review_gate_does_not_fire_on_undecidable_cards(self):
+        """⚠⚠⚥⚠▣ **⚠ 这里原本会判红** ⇒ ⇒ **读不到被当成了「0 件事」**。
+
+        ⚠ **不可判 ≠ 0**（§5.60）⇒ ⇒ **不许判红**。
+        """
+        self.make_card('tasks', cid='X-1')
+        self._hang_card()
+        rc, _o, err = self.run_cli(['--read-timeout', '2', '--fail-on-empty-review'])
+        self.assertNotEqual(rc, 5, '⚠⚠⚥⚠▣ **不可判 ≠ 0 件事** ⇒ 不许判红')
+        self.assertIn('不可判', err)
+
+    @unittest.skipUnless(HAS_FIFO, '⚠ 没有 FIFO ⇒ 造不出「会挂住的读」')
+    def test_fail_on_undecidable_returns_8(self):
+        """⚠⚠⚥⚠▣ **「不可判」也可以被要求判红** ⇒ ⇒ **opt-in 闸（退出码 8）**。"""
+        self.make_card('tasks', cid='X-1')
+        self._hang_card()
+        rc, _o, err = self.run_cli(['--read-timeout', '2', '--fail-on-undecidable'])
+        self.assertEqual(rc, 8)
+        self.assertIn('不可判', err)
+
+    def test_undecidable_card_layer_makes_the_reachability_count_unknown(self):
+        """⚠⚠⚥⚠▣ **本波最要紧的一处** —— 卡片层不可判 ⇒ 裁决燃料不可判。
+
+        ⚠ **为什么**：`reachable_count` 是**声明面里的一个指标**
+        ⇒ ⇒ ⚠ **折成 0 ⇒ 会被拿去跟文档声明比 ⇒ MISMATCH ⇒ 假红**
+        ⇒ ⇒ ✅ **⇒ 必须是 `None`**（⚠ `None` 不会被 `collect_readings` 收走
+        ⇒ ⇒ 判 UNREADABLE ⇒ ⇒ 不判红）。
+        """
+        fuel = PROBE.collect_adjudication_fuel(
+            str(self.base / 'ws'), {'rows': 1, 'ids': ['X-1']},
+            {'items': [], 'work_items': 0}, batch_unresolved=True)
+        self.assertEqual(fuel['verdict'], PROBE.VERDICT_UNRESOLVABLE)
+        self.assertIsNone(fuel['reachable_count'],
+                          '⚠⚠⚥ **不可判不许折成 0**（⚠ 那是一个声明面指标）')
+        self.assertIsNone(fuel['review_cards'])
+        self.assertIn('不可判', fuel['detail'])
+
+    def test_known_empty_batch_is_still_no_fuel_not_undecidable(self):
+        """⚠⚠⚥ **「已知的 0」与「未知」必须分开** ——
+        ⚠ **批次读得到、真的 0 张卡 ⇒ 那是 `NO_FUEL`，不是不可判**。
+        """
+        ws = self._ws_with_write_side()
+        fuel = PROBE.collect_adjudication_fuel(
+            str(ws), {'rows': 0, 'ids': []}, {'items': [], 'work_items': 0})
+        self.assertEqual(fuel['verdict'], PROBE.VERDICT_NO_FUEL)
+        self.assertEqual(fuel['reachable_count'], 0,
+                         '⚠ **已知的 0 就是 0**（⚠ 不许也置空 ⇒ 那会把「无燃料」藏起来）')
+
+    def test_card_scan_reads_are_bounded_by_a_timeout(self):
+        """⚠⚠⚥ **超时可注入** ⇒ ⇒ **每台机器可以各自调**（⚠ MBP 比 mini 严重）。"""
+        self.assertEqual(PROBE.DEFAULT_READ_TIMEOUT, 15)
+        started = time.time()
+        data = self.collect(timeout=2)
+        self.assertLess(time.time() - started, 30)
+        self.assertEqual(data['cards_layer_state'], 'READ')
 
 
 if __name__ == '__main__':

@@ -58,7 +58,10 @@ changed_at ＋ changed_by ＋ note）。这条链**四处必须同时通**：
 4 = `--fail-on-no-scheduler` 且产出链两侧都没有调度；
 5 = `--fail-on-empty-review` 且周回顾首批**读不到**或**真的是 0 件事**；
 6 = `--fail-on-broken-receipt` 且回执链断（有写方绕过回执 / `changed_by` 从未写入）。
-7 = `--fail-on-declaration-drift` 且本机专属的方案声明与读数不一致。
+7 = `--fail-on-declaration-drift` 且本机专属的方案声明与读数不一致；
+**8 = `--fail-on-undecidable` 且卡片层不可判**（⚠ §5.114：外部读挂住 / 读不到
+⇒ ⇒ **默认【不】退非零** ⇒ ⇒ **报告照样产出，数字是 `None` 而不是 0**
+⇒ ⇒ **不可判优先于一切 `--fail-on-*`**）。
 """
 from __future__ import annotations
 
@@ -86,6 +89,46 @@ from _provenance import provenance  # noqa: E402  —— 读数出处的唯一�
 #   ⚠ **本探针只提供两样东西**：① **自己的白名单** ② **自己的读数段**
 #   ⇒ ⇒ ⚠ **不读别的探针的输出** ⇒ ⇒ **没有读数总线**（§4.9 守住）
 import _declared_vs_measured as _dvm  # noqa: E402  —— §5.85 的唯一真源
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.114：外部读必须有界** ——
+#   ⚠ **实测（2026-10-27 · MBP）**：
+#   ⚠ `os.listdir('~/Documents/@驾驶舱/CARDS')` ⇒ **抛 `InterruptedError [Errno 4]`**
+#   ⇒ ⇒ ⚠ **探针带 traceback 死掉** ⇒ ⇒ **巡检器只看到「这个探针没跑起来」**
+#   ⇒ ⇒ ⚠ **为什么坏的、坏在哪，全丢了** ⇒ ⇒ ✅ **⇒ 走子进程 ＋ 超时**
+#   ⇒ ⇒ ✅ **⇒ 超时/失败 ⇒ 报「不可判」（⚠ 不是 0、不是「没有卡」）**
+#   ⚠⚠⚥ **信号闹钟不是边界，进程边界才是**（§5.113）⇒ ⇒ **共享实现，唯一一份字节**
+import _bounded_read as _br  # noqa: E402  —— §5.114 的唯一真源
+
+# ⚠ **外部读的超时（秒）**（⚠ **可注入** ⇒ ⇒ **每台机器可各自调**）
+DEFAULT_READ_TIMEOUT = 15
+
+# ⚠⚠⚥⚠▣ **§5.114：卡片层不可判 ⇒ 【由它派生的数】全部不可判** ——
+#   ⚠ **点名列出**（⚠ **不许按前缀扫** ⇒ 漏一个 = 那个数就在说谎）
+#   ⚠ **「不可判」绝不许折成 0**（⚠ 0 会被读成「这个仓一张卡都没有」）
+CARDS_DERIVED_SUMMARY_KEYS = (
+    'visible_cards', 'unique_ids', 'duplicate_ids', 'duplicate_id_sample',
+    'ssot_divergent', 'orphans', 'orphans_sample',
+    'missing_from_files', 'missing_sample',
+    'review_cards_total', 'review_cards_by_type',
+    'type_conflicts', 'records_missing_type',
+    'cards_age_days', 'cards_stale',
+    'review_available', 'review_cards_in_status', 'review_cards_in_scope',
+    'review_excluded_by_type', 'review_auto_enforcement_cards',
+    'review_cards_after_filter', 'review_cards_without_title',
+    'review_work_items', 'review_suspected_pairs',
+    'review_work_items_if_merged', 'review_work_items_all_types',
+    'review_work_items_if_merged_all_types',
+    'adjudication_review_cards', 'adjudication_reachable',
+    'adjudication_unreachable', 'adjudication_coverage',
+)
+
+# ⚠⚠⚥⚠▣ **周回顾批次里【由卡片派生的那几个数】**（⚠ 同上：点名列出）
+CARDS_DERIVED_BATCH_KEYS = (
+    'cards_in_status', 'cards_in_scope', 'excluded_by_type',
+    'auto_enforcement_cards', 'cards_after_enforcement_filter',
+    'cards_without_title', 'work_items', 'suspected_duplicate_pairs',
+    'work_items_if_merged',
+)
 
 # ⚠⚠⚥⚠⚥⚠⚥ **§5.85：本探针的声明白名单** ——
 #   ⚠ **只有下面这张表里的路径可被核对**（⚠ **不许让文档指定任意 JSON 路径**）
@@ -194,8 +237,63 @@ def parse_frontmatter(text):
     return out
 
 
-def scan_cards(cards_dir):
-    """扫 `CARDS/` 下的卡片 md，按类型分组统计。"""
+def scan_cards(cards_dir, timeout=None):
+    """**有界地**扫 `CARDS/` 下的卡片 md ⇒ **(out, unresolved_detail 或 None)**。
+
+    ⚠⚠⚥⚠▣⚠▣ **§5.114：这一层的 `os.listdir` / `os.walk` / `open()`【必须有界】** ——
+    ⚠ **实测（2026-10-27 · MBP）**：`os.listdir` 在 `~/Documents` 上抛
+    ⚠ `InterruptedError [Errno 4]` ⇒ ⇒ **探针直接崩掉** ⇒ ⇒
+    ⚠ **「崩掉」比「读不到」还糟**：⚠ **崩掉 ⇒ 巡检器只看到「没跑起来」**
+    ⇒ ⇒ ✅ **⇒ 走子进程 ＋ 超时 ⇒ 超时/失败 ⇒ 报「不可判」**
+
+    ⚠ **实现与包装必须分成两个函数**（⚠ `_unsafe` 那个是实现 ⇒ 跑在子进程里
+    ⇒ ⇒ **不许再回头调有界包装** ⇒ ⇒ **会无限套娃**）。
+    """
+    status, payload = _br.call_bounded(
+        os.path.abspath(__file__), 'scan_cards_unsafe', [cards_dir],
+        timeout=timeout or DEFAULT_READ_TIMEOUT)
+    if status == _br.STATUS_OK and isinstance(payload, dict):
+        payload.setdefault('unresolved', False)
+        return payload, None
+    # ⚠⚠⚥ **不可判**（⚠ **不是 0 · 不是「没有卡」**）
+    return _unresolved_cards(cards_dir, status), {
+        'path': cards_dir,
+        'status': status,
+        'detail': ('⚠ **卡片目录读不到**（挂住或失败）⇒ **这一层不可判**'
+                   '（⚠ 不是「没有卡」）'),
+    }
+
+
+def _unresolved_cards(cards_dir, status):
+    """**不可判时的卡片层读数** —— ⚠ **每个数都是 `None`，不是 0**。
+
+    ⚠⚠⚥ **0 会被读成「这个仓一张卡都没有」** ⇒ ⇒ **那是最贵的一种假绿**。
+    """
+    return {
+        'cards_dir': cards_dir,
+        'exists': None,
+        'total': None,
+        'by_type': {},
+        'by_type_resolved': {},
+        'type_conflicts': None,
+        'records_missing_type': None,
+        'type_unresolved': None,
+        'status_counts': {},
+        'ids': [],
+        'ids_missing_frontmatter': None,
+        'records_unreadable': None,
+        'records': [],
+        'newest_mtime': None,
+        'newest_epoch': None,
+        'newest_file': None,
+        'oldest_mtime': None,
+        'unresolved': True,
+        'unresolved_status': status,
+    }
+
+
+def scan_cards_unsafe(cards_dir):
+    """扫 `CARDS/` 下的卡片 md，按类型分组统计（⚠ **跑在子进程里** ⇒ 不许再调包装）。"""
     out = {
         'cards_dir': cards_dir,
         'exists': os.path.isdir(cards_dir),
@@ -876,7 +974,8 @@ def derive_write_side(workspace):
     return out
 
 
-def collect_adjudication_fuel(workspace, ssot=None, batch=None):
+def collect_adjudication_fuel(workspace, ssot=None, batch=None,
+                               batch_unresolved=False):
     """**裁决链的燃料对账**：周回顾选的卡，裁决写方看得见几张？
 
     四态，**每一种都不能互相顶替**：
@@ -884,6 +983,13 @@ def collect_adjudication_fuel(workspace, ssot=None, batch=None):
       · `NO_FUEL`      —— 周回顾批次 **0 张卡**（已知的 0，不是未知）
       · `UNREACHABLE`  —— 有卡，但写方**一张也看不到**
       · `REACHABLE`    —— 写方能看到（可能只是一部分 ⇒ 同时报覆盖率）
+
+    ⚠⚠⚥⚠▣ **§5.114：`batch_unresolved` ⇒ 裁决燃料【不可判】** ——
+      ⚠ **批次来自卡片 md** ⇒ ⇒ **卡片层一挂，批次就是「未知」**
+      ⇒ ⇒ ⚠ **折成 0 ⇒ `reachable_count` = 0 ⇒ 那是一个【声明面里的指标】**
+      ⇒ ⇒ ⚠ **0 会被拿去跟文档声明比 ⇒ MISMATCH ⇒ 假红**
+      ⇒ ⇒ ✅ **⇒ `reachable_count` 必须是 `None`**
+      （⚠ `None` 不会被 `collect_readings` 收走 ⇒ ⇒ 判 UNREADABLE ⇒ ⇒ 不判红）
     """
     out = {
         'write_side': None,
@@ -911,6 +1017,17 @@ def collect_adjudication_fuel(workspace, ssot=None, batch=None):
                     review_ids.append(str(cid))
     out['review_cards'] = len(review_ids)
     out['review_card_ids'] = sorted(review_ids)
+
+    # ⚠⚠⚥⚠▣ **§5.114：批次不可判 ⇒ 这一层不可判**（⚠ **不许折成「0 张卡」**）
+    if batch_unresolved:
+        out['review_cards'] = None
+        out['reachable_count'] = None
+        out['unreachable_count'] = None
+        out['coverage'] = None
+        out['verdict'] = VERDICT_UNRESOLVABLE
+        out['detail'] = ('⚠ **卡片层不可判** ⇒ **周回顾批次读不到** ⇒ '
+                         '**裁决燃料不可判**（⚠ 不是「0 张卡」）')
+        return out
 
     ssot_ids = []
     if ssot is not None and ssot.get('rows') is not None:
@@ -1027,8 +1144,9 @@ def collect(cards_dir, db_path, stale_days, workspace=None,
             review_types=REVIEW_TYPES,
             dedup_min_chars=DEFAULT_DEDUP_MIN_CHARS,
             dedup_min_coverage=DEFAULT_DEDUP_MIN_COVERAGE,
-            migrate_src=None):
-    cards = scan_cards(cards_dir)
+            migrate_src=None, timeout=None):
+    # ⚠⚠⚥⚠▣ **§5.114：卡片层【有界】地读** ⇒ ⇒ **挂住 ⇒ 不可判，不是崩**
+    cards, cards_unresolved = scan_cards(cards_dir, timeout=timeout)
     ssot = read_ssot(db_path)
     md_count = cards.get('total') or 0
     db_count = ssot.get('rows')
@@ -1061,15 +1179,22 @@ def collect(cards_dir, db_path, stale_days, workspace=None,
     if workspace:
         receipt = scan_receipt_chain(
             workspace, ssot, (paths or {}).get('audit_can_find_ssot'))
-    fuel = collect_adjudication_fuel(workspace, ssot, batch) if workspace else None
+    # ⚠⚠⚥⚠▣ **卡片层不可判 ⇒ 周回顾批次【也不可判】** ——
+    #   ⚠ **不许让批次悄悄变成「0 张卡」** ⇒ ⇒ **必须显式告诉下游**
+    fuel = (collect_adjudication_fuel(workspace, ssot, batch,
+                                      batch_unresolved=bool(cards_unresolved))
+            if workspace else None)
     # §5.34 回灌影响面 —— **只读**：源码推导 ＋ 只读扫卡 ＋ 只读读库，不执行回灌
     impact = None
     if workspace:
         impact = collect_migration_impact(workspace, cards_dir, ssot, batch,
-                                          migrate_src)
-    return {
+                                          migrate_src, timeout=timeout)
+    result = {
         'generated_at': _now().isoformat(timespec='seconds'),
         'cards': cards,
+        # ⚠⚠⚥⚠▣ **§5.114：层状态必须明写**（⚠ **读的人不许猜**）
+        'cards_layer_state': 'UNRESOLVABLE' if cards_unresolved else 'READ',
+        'cards_unresolved': cards_unresolved,
         'ssot': ssot,
         'schedulers': sched,
         'ssot_path_consistency': paths,
@@ -1161,6 +1286,19 @@ def collect(cards_dir, db_path, stale_days, workspace=None,
                 'derived_db_path'),
         },
     }
+    # ⚠⚠⚥⚠▣⚠▣ **§5.114：卡片层不可判 ⇒ 【由它派生的数】全部置 `None`** ——
+    #   ⚠ **绝不许折成 0**（⚠ 0 会被读成「这个仓一张卡都没有」）
+    #   ⚠⚠⚥ **点名列出**（⚠ 按前缀扫 ⇒ 漏一个 = 那个数就在说谎）
+    if cards_unresolved:
+        for _key in CARDS_DERIVED_SUMMARY_KEYS:
+            if _key in result['summary']:
+                result['summary'][_key] = None
+        for _batch in ('review_batch', 'review_batch_all_types'):
+            _b = result.get(_batch) or {}
+            for _key in CARDS_DERIVED_BATCH_KEYS:
+                if _key in _b:
+                    _b[_key] = None
+    return result
 
 
 def render(data):
@@ -1169,11 +1307,19 @@ def render(data):
     ss = data['ssot']
     lines = []
     lines.append('卡片记录现状（只读 · 实测）—— A3 主环（周回顾）的燃料')
+    # ⚠⚠⚥⚠▣ **§5.114：渲染不许把「不可判」说成「一致」或「0 天前」**
+    undecidable = s.get('cards_layer_state') == 'UNRESOLVABLE'
     lines.append(f"  卡片目录 {c['cards_dir']} 存在={c['exists']}")
-    lines.append(f"  可见卡片（md）: {s['visible_cards']} 张"
-                 f"  唯一 id {s['unique_ids']}"
-                 f"  最新 mtime {c.get('newest_mtime')}"
-                 f"  （{(s['cards_age_days'] or 0):.0f} 天前）")
+    if undecidable:
+        lines.append('  ⚠⚠ **卡片层不可判** —— 下面凡是「卡片派生的数」都是 **未知**'
+                     '（⚠ 不是 0）')
+        lines.append(f"  可见卡片（md）: **不可判**  唯一 id **不可判**"
+                     f"  最新 mtime **不可判**")
+    else:
+        lines.append(f"  可见卡片（md）: {s['visible_cards']} 张"
+                     f"  唯一 id {s['unique_ids']}"
+                     f"  最新 mtime {c.get('newest_mtime')}"
+                     f"  （{(s['cards_age_days'] or 0):.0f} 天前）")
     if s['duplicate_ids']:
         lines.append(f"    ⚠ {s['duplicate_ids']} 个 id 重复（身份不唯一）: "
                      f"{', '.join(s['duplicate_id_sample'])}")
@@ -1190,8 +1336,11 @@ def render(data):
     if c.get('status_counts'):
         lines.append('    status: ' + '  '.join(
             f"{k}={v}" for k, v in sorted(c['status_counts'].items(), key=lambda kv: -kv[1])))
+    _rv_total = s['review_cards_total']
+    _rv_by_type = s['review_cards_by_type']
     lines.append(f"  周回顾三类（{'/'.join(data['review_types'])}）: "
-                 f"{s['review_cards_total']} 张  {s['review_cards_by_type']}")
+                 f"{'**不可判**' if _rv_total is None else _rv_total} 张"
+                 f"  {'**不可判**' if _rv_by_type is None else _rv_by_type}")
     lines.append(f"  SSOT 库 {ss['db_path']}")
     lines.append(f"    存在={ss['exists']}  行数={ss['rows']}  历史={ss['history_rows']}"
                  f"  mtime {ss.get('mtime')}")
@@ -1205,6 +1354,9 @@ def render(data):
         lines.append("    （卡片头自报「SSOT 在 data/cards/cards.db」，但那些卡已不在库里）")
         lines.append("    修复杠杆：`omo_cards_migrate.py` 的 `cmd_migrate` 可把 v1 "
                      "CARDS/*.md 导入 SQLite —— **那是写 SSOT，需你点头**")
+    elif undecidable:
+        # ⚠⚠⚥⚠▣ **⚠ 这里原本会说「✓ 一致」** ⇒ ⇒ **那是假绿**
+        lines.append("  ⚠ **卡片层不可判 ⇒ 可见记录与 SSOT 是否一致【不可判】**")
     else:
         lines.append("  ✓ 可见记录与 SSOT 一致")
     if s['cards_stale']:
@@ -1222,7 +1374,9 @@ def render(data):
         scope_txt = '/'.join(types) if types else '不限'
         lines.append(f"  周回顾首批（status ∈ {'/'.join(b['review_statuses'])}"
                      f" · 卡片目录 ∈ {scope_txt}）:")
-        lines.append(f"    状态集合内 {b['cards_in_status']} 张卡")
+        lines.append(f"    状态集合内 "
+                     f"{'**不可判**' if b.get('cards_in_status') is None else b['cards_in_status']}"
+                     f" 张卡")
         if b.get('excluded_by_type'):
             lines.append('      类型范围外剔除: ' + '  '.join(
                 f'{k}={v}' for k, v in sorted(b['excluded_by_type'].items())))
@@ -1367,6 +1521,12 @@ def main(argv=None):
                     help='回执链断（有写方绕过回执 / changed_by 从未写入）时退出码 6')
     ap.add_argument('--fail-on-declaration-drift', action='store_true',
                     help='本机专属声明漂移时退出码 7')
+    # ⚠⚠⚥⚠▣ **§5.114：外部读超时可注入**（⚠ **每台机器可各自调**）
+    ap.add_argument('--read-timeout', type=float, default=DEFAULT_READ_TIMEOUT,
+                    help='⚠ 外部读的超时（秒）—— ⚠ 挂住 ⇒ 卡片层【不可判】'
+                         '（⚠ 不是 0 张卡）')
+    ap.add_argument('--fail-on-undecidable', action='store_true',
+                    help='卡片层不可判（挂住/读不到）时退出码 8（§5.114 的 opt-in 闸）')
     # ⚠⚠⚥⚠⚥⚠⚥ **§5.85：方案文档路径【可注入】** ——
     #   ⚠ **默认指向本仓的方案文档**（§5.84 的唯一真源）
     #   ⇒ ⇒ ✅ **可注入 ⇒ CI hermetic**（合成夹具不用碰真文档）
@@ -1396,7 +1556,7 @@ def main(argv=None):
     data = collect(cards_dir, db_path, args.max_stale_days, args.workspace,
                    crontab_output, args.agents_dir, review_statuses,
                    review_types, args.dedup_min_chars, args.dedup_min_coverage,
-                   args.migrate_src)
+                   args.migrate_src, timeout=args.read_timeout)
     # ⚠⚠⚠ **读数必须自带出处**（§5.62）：测量时刻 + 机器身份。
     plan_doc = os.path.abspath(os.path.expanduser(
         args.plan_doc or _dvm.default_plan_path()))
@@ -1414,6 +1574,16 @@ def main(argv=None):
     else:
         print(render(data))
 
+    # ⚠⚠⚥⚠▣ **§5.114：不可判【优先于】一切 `--fail-on-*`** ——
+    #   ⚠ **不完整的数据不许判红** ⇒ ⇒ **先说清楚「判不了」，再谈别的**
+    card_layer_undecidable = data.get('cards_layer_state') == 'UNRESOLVABLE'
+    if card_layer_undecidable:
+        print("卡片层不可判: %s ⇒ ⇒ 卡片派生的那些数都是【未知】"
+              "（⚠ 不完整的数据不许判红，也不许判绿）"
+              % ((data.get('cards_unresolved') or {}).get('detail')
+                 or '读不到'), file=sys.stderr)
+        if args.fail_on_undecidable:
+            return 8
     if args.fail_on_ssot_divergence and data['summary']['ssot_divergent']:
         s = data['summary']
         print(f"SSOT 分叉: 可见 {s['visible_cards']} 张卡片，SSOT 只有 {s['ssot_cards']} 行"
@@ -1429,11 +1599,18 @@ def main(argv=None):
         return 4
     if args.fail_on_empty_review:
         s = data['summary']
-        if not s.get('review_available'):
+        if card_layer_undecidable:
+            # ⚠⚠⚥⚠▣ **⚠ 这里原本会判红** ⇒ ⇒ **读不到被当成了「0 件事」**
+            #   ⚠ **不可判 ≠ 0** ⇒ ⇒ **不许判红**（§5.60）
+            #   ⚠⚠⚥ **⚠ 而且【两处】都会判红**（⚠ 「批次读不到」＋「0 件事」）
+            #   ⇒ ⇒ **两处都必须被这一条挡住** ⇒ ⇒ **不是只挡一处**
+            print("周回顾批次不可判: 卡片层读不到 ⇒ **不许判红**"
+                  "（⚠ 「读不到」不等于「真的是 0 件事」）", file=sys.stderr)
+        elif not s.get('review_available'):
             print("周回顾批次读不到: 卡片目录不存在 —— 「读不到」不等于「真的是 0」",
                   file=sys.stderr)
             return 5
-        if not s.get('review_work_items'):
+        elif not s.get('review_work_items'):
             print(f"周回顾首批 = 0 件事: status ∈ "
                   f"{'/'.join(data['review_batch']['review_statuses'])} · "
                   f"目录 ∈ "
@@ -1620,14 +1797,32 @@ def derive_migrate_behavior(workspace, migrate_src=None):
     return out
 
 
-def scan_cards_for_migration(cards_dir):
-    """按**回灌器自己的遍历方式**扫卡（`rglob('*.md')` ＋ 按文件名跳过 README）。
+def scan_cards_for_migration(cards_dir, timeout=None):
+    """**有界地**按回灌器自己的遍历方式扫卡 ⇒ **(out, unresolved_detail 或 None)**。
 
     ⚠ **不能复用 `scan_cards`** —— 它走的是**类型目录**，
     而 `cmd_migrate` 走 `rglob` ⇒ 两个「卡数」**不是同一个口径**。
     ⚠ 只读文件**开头**（`_read_head`）—— 与回灌器的 `read_text()` 不同，
     所以**必须报出**「frontmatter 可能被截断」的文件数，而不是假装一致。
+
+    ⚠⚠⚥⚠▣ **§5.114：同一批外部读 ⇒ 同一份有界实现**（⚠ **不许第二份拷贝**）。
     """
+    status, payload = _br.call_bounded(
+        os.path.abspath(__file__), 'scan_cards_for_migration_unsafe',
+        [cards_dir], timeout=timeout or DEFAULT_READ_TIMEOUT)
+    if status == _br.STATUS_OK and isinstance(payload, dict):
+        return payload, None
+    return ({'cards_dir': cards_dir, 'exists': None, 'total_md': None,
+             'skipped_readme': None, 'no_frontmatter': None, 'no_id': None,
+             'with_id': None, 'ids': [], 'fm_keys': [],
+             'frontmatter_truncated_possible': None, 'records': [],
+             'unresolved': True, 'unresolved_status': status},
+            {'path': cards_dir, 'status': status,
+             'detail': '⚠ **卡片目录读不到** ⇒ **回灌影响面不可判**'})
+
+
+def scan_cards_for_migration_unsafe(cards_dir):
+    """按**回灌器自己的遍历方式**扫卡（⚠ **跑在子进程里**）。"""
     out = {'cards_dir': cards_dir, 'exists': os.path.isdir(cards_dir),
            'total_md': 0, 'skipped_readme': 0, 'no_frontmatter': 0,
            'no_id': 0, 'with_id': 0, 'ids': [], 'fm_keys': [],
@@ -1671,7 +1866,7 @@ def scan_cards_for_migration(cards_dir):
 
 
 def collect_migration_impact(workspace, cards_dir, ssot=None, batch=None,
-                             migrate_src=None):
+                             migrate_src=None, timeout=None):
     """**回灌影响面**：把孤儿卡导回 SSOT，会发生什么。
 
     只读 —— 源码文本 ＋ 只读扫卡 ＋ 只读读库，**不执行回灌**。
@@ -1706,14 +1901,15 @@ def collect_migration_impact(workspace, cards_dir, ssot=None, batch=None,
         flags.append('STALENESS_MASKED')
     if behavior.get('writes_history'):
         flags.append('HISTORY_INUNDATED')
-    scan = scan_cards_for_migration(cards_dir)
+    scan, scan_unresolved = scan_cards_for_migration(cards_dir, timeout=timeout)
     out['scan'] = scan
     out['frontmatter_truncated_possible'] = scan.get(
         'frontmatter_truncated_possible', 0)
-    if not scan.get('exists'):
+    if scan_unresolved or not scan.get('exists'):
         out['flags'] = flags
         out['verdict'] = 'UNRESOLVABLE'
-        out['detail'] = '卡片目录读不到 ⇒ 不可判（≠ 没有卡）'
+        out['detail'] = ('⚠ **卡片目录读不到（挂住或失败）** ⇒ 不可判（≠ 没有卡）'
+                         if scan_unresolved else '卡片目录读不到 ⇒ 不可判（≠ 没有卡）')
         return out
     ssot = ssot or {}
     ssot_ids = set(ssot.get('ids') or [])

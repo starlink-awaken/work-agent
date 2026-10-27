@@ -512,5 +512,219 @@ class VerdictTests(Fixture):
         self.assertIn('UNIT_EXPOSURE', payload['verdict_notes'])
 
 
+# ══════════════════════════════════════════════════════════════════════
+# ⚠⚠⚥⚠▣⚠▣ **§5.114：不可判不许折成 0** —— 本层最重要的合同
+# ══════════════════════════════════════════════════════════════════════
+#
+# ⚠ **实测（2026-10-27 · MBP）**：`os.walk` 走 `~/Documents` **永不返回**
+# ⇒ ⇒ ⚠ **探针挂住 ⇒ 那一轮读数全丢** ⇒ ⇒ **挂住比「读不到」更糟**
+# ⇒ ⇒ ✅ **⇒ 外部读必须有界 ⇒ 超时报「不可判」**
+# ⇒ ⇒ ⚠ **「不可判」= 不是 0 · 不是空 · 不是「不在」**（§5.60 家族）
+# ⇒ ⇒ ⚠ **不可判 ⇒ 判定必须被抑制**（不完整的数据不许判红，也不许判绿）
+# ⇒ ⇒ ⚠ **不可判 ⇒ 退出码 5，优先于一切 `--fail-on-*`**
+#
+# ⚠ **FIFO 夹具**：⚠ **CI 上造不出「不可中断的 I/O」**，
+# ⚠ **但 FIFO 的 `open()` 会真的永不返回** ⇒ ⇒ **挂点在 CI 上可复现**。
+
+HAS_FIFO = hasattr(os, 'mkfifo')
+
+
+class UndecidableLayerTests(Fixture):
+    """⚠⚠⚥⚠▣ **§5.114：挂住 ⇒ 有界地回来，并报「不可判」**。"""
+
+    # ---- 夹具 ----
+    def _fifo_registry(self):
+        """⚠ **一个永不返回的 `open()`**（⚠ CI 上可复现 MBP 那个挂点）。"""
+        path = self.root / '_control' / 'registry.fifo'
+        os.mkfifo(str(path))
+        self.addCleanup(lambda: os.path.exists(str(path)) and os.unlink(str(path)))
+        return str(path)
+
+    def _force_timeout_for(self, fragment):
+        """只让**某一个域**超时 ⇒ 其它域照常可读 ⇒ ⇒ 造出【半个域读到了】。
+
+        ⚠ **为什么必须能造出「半个」**：⚠ 全域不可判时，纳入集那个数直接是 0
+        ⇒ ⇒ 判定根本不会触发 ⇒ ⇒ **测不出「不完整数据不许判红」这条**。
+        """
+        original = PROBE.scan_domain
+
+        def fake(domain_dir, windows, types, now_ts, timeout=None):
+            if fragment in str(domain_dir):
+                return None, None
+            return original(domain_dir, windows, types, now_ts, timeout=timeout)
+
+        PROBE.scan_domain = fake
+        self.addCleanup(setattr, PROBE, 'scan_domain', original)
+        # ⚠⚠⚥ **域目录必须先存在** ⇒ ⇒ 探针才会真的去扫它
+        #   ⇒ ⇒ **否则压根不会调用 `scan_domain`** ⇒ ⇒ **造不出「域内遍历超时」**
+        (self.root / fragment).mkdir(parents=True, exist_ok=True)
+
+    # ---- 挂住本身 ----
+    @unittest.skipUnless(HAS_FIFO, '⚠ 没有 FIFO ⇒ 造不出「会挂住的读」')
+    def test_hanging_registry_comes_back_as_undecidable(self):
+        """⚠⚠⚥⚠▣ **挂住 ⇒ 必须【有界地回来】** ——
+        ⚠ **旧行为**：`raise SystemExit` ⇒ ⇒ 探针直接死掉 ⇒ ⇒
+        ⚠ 巡检器只看到「这个探针没跑起来」⇒ ⇒ 为什么坏的、坏在哪，全丢了。
+        """
+        fifo = self._fifo_registry()
+        started = time.time()
+        r = PROBE.build_report(str(self.root), fifo, (7,), ('docx',),
+                               ('public', 'internal'), 0, timeout=3)
+        elapsed = time.time() - started
+        self.assertLess(elapsed, 30, '⚠⚠⚥ **探针不许被一个挂住的读拖死**')
+        s = r['summary']
+        self.assertEqual(s['layer_state'], 'UNRESOLVABLE')
+        self.assertEqual(r['domains'], [], '⚠ **读不到注册表 ⇒ 就没有域**')
+        self.assertIn('registry', s['unresolved_detail'])
+        self.assertNotEqual(s['registry_state'], 'READ')
+
+    @unittest.skipUnless(HAS_FIFO, '⚠ 没有 FIFO ⇒ 造不出「会挂住的读」')
+    def test_cli_returns_exit_code_5_instead_of_hanging(self):
+        """⚠⚠⚥⚠▣ **不可判 ⇒ 退出码 5**（⚠ 不是 1 —— 1 是「用法/输入错误」）。"""
+        fifo = self._fifo_registry()
+        out, err = io.StringIO(), io.StringIO()
+        started = time.time()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = PROBE.main(['--root', str(self.root), '--registry', fifo,
+                             '--read-timeout', '3', '--json'])
+        elapsed = time.time() - started
+        self.assertEqual(rc, 5)
+        self.assertLess(elapsed, 30)
+        payload = json.loads(out.getvalue())
+        self.assertEqual(payload['summary']['layer_state'], 'UNRESOLVABLE')
+        self.assertEqual(payload['verdict'], 'UNRESOLVABLE')
+        self.assertIn('不可判', err.getvalue())
+
+    def test_missing_registry_is_undecidable_not_a_crash(self):
+        """⚠ **「读不到」不许再让探针崩掉** ⇒ ⇒ 照常产出一份说清楚了的报告。"""
+        missing = str(self.root / '_control' / 'nope.yaml')
+        r = PROBE.build_report(str(self.root), missing, (7,), ('docx',),
+                               ('public', 'internal'), 0, timeout=3)
+        self.assertEqual(r['summary']['layer_state'], 'UNRESOLVABLE')
+        self.assertEqual(r['summary']['registry_state'], 'MISSING')
+
+    # ---- 不可判不许折成 0 ----
+    def test_timed_out_domain_is_not_counted_as_zero(self):
+        """⚠⚠⚥ **不可判的域：它的「0 个文件」是【假的】** ⇒ ⇒ 不许折成 0。"""
+        self.make('@个人/a.docx')
+        self._force_timeout_for('@个人')
+        r = self.report()
+        personal = self.by_id(r, 'personal')
+        self.assertTrue(personal['unresolved'])
+        self.assertIsNone(personal['total_files'],
+                          '⚠⚠⚥ **不可判不许折成 0**')
+        s = r['summary']
+        self.assertEqual(s['layer_state'], 'UNRESOLVABLE')
+        self.assertIn('personal', s['unresolved_domains'])
+        self.assertTrue(s['counts_are_lower_bound'])
+
+    def test_missing_domain_dir_is_a_definite_zero_not_undecidable(self):
+        """⚠⚠⚥ **「确定没有」与「读不到」是两件事**（§5.60）⇒ ⇒ 必须分开。
+
+        ⚠ **域目录压根不存在** ⇒ **确定 0 个文件** ⇒ ⇒ **这是事实，不是不可判**。
+        """
+        r = self.report()
+        work = self.by_id(r, 'work-docs')
+        self.assertFalse(work['unresolved'])
+        self.assertEqual(work['total_files'], 0)
+        self.assertEqual(r['summary']['layer_state'], 'READ')
+
+    # ---- 判定必须被抑制 ----
+    def test_undecidable_layer_suppresses_the_verdict(self):
+        """⚠⚠⚥⚠▣ **不完整的数据不许判红，也不许判绿**。"""
+        self.make('@个人/_control/plan.md')      # 可读域：自指产物
+        self._force_timeout_for('@家庭生活')       # 不可判域：家庭域
+        r = self.report()
+        s = r['summary']
+        # ⚠ **半个域读到了**：纳入集那个数**确实**是 1（personal 读到了）
+        self.assertEqual(s['included_by_window']['30'], 1)
+        # ⚠⚠⚥ **但整层不可判 ⇒ 判定必须被抑制**
+        self.assertEqual(s['layer_state'], 'UNRESOLVABLE')
+        self.assertEqual(r['verdict'], 'UNRESOLVABLE')
+        self.assertEqual(r['verdict_conditions'], [])
+        self.assertIn('UNRESOLVABLE', r['verdict_notes'])
+        # ⚠⚠⚥ **被抑制的条件不许丢** ⇒ 另存一份
+        self.assertIn('NO_FUEL', s['verdict_suppressed'])
+
+    def test_exit_code_5_beats_every_fail_on_gate(self):
+        """⚠⚠⚥⚠▣ **不可判优先于一切 `--fail-on-*`** ——
+        ⚠ **不完整的数据不许判红** ⇒ ⇒ 5，而不是 2/3/4。"""
+        self.make('@个人/_control/plan.md')
+        self._force_timeout_for('@家庭生活')
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = PROBE.main(['--root', str(self.root), '--registry', str(self.registry),
+                             '--fail-on-no-fuel', '--fail-on-self-reference',
+                             '--fail-on-unit-exposure', '--json'])
+        self.assertEqual(rc, 5, '⚠⚠⚥ **不可判优先于一切 `--fail-on-*`**')
+        self.assertIn('不可判', err.getvalue())
+
+    # ---- 覆盖度必须跟着数一起报 ----
+    def test_counts_carry_their_coverage(self):
+        """⚠⚠⚥⚠▣ **报一个【部分覆盖】的数，必须同时报【覆盖了多少】**。"""
+        self.make('@个人/a.docx')
+        self._force_timeout_for('@家庭生活')
+        r = self.report()
+        cov = r['summary']['candidate_coverage']['30']
+        self.assertEqual(cov['total_domains'], 3)
+        self.assertEqual(cov['unresolved_domains'], 1)
+        self.assertEqual(cov['readable_domains'], 2)
+        self.assertTrue(cov['is_lower_bound'])
+        # ⚠⚠⚥ **三个窗口合计落在不同的域上** ⇒ ⇒ **下限标志必须按类拆开**
+        self.assertFalse(cov['included_is_lower_bound'],
+                         '⚠ **纳入集的域都读到了 ⇒ 纳入集那个数不是下限**')
+        self.assertTrue(cov['excluded_home_is_lower_bound'])
+
+    def test_ratio_stays_a_fact_when_only_excluded_domains_fail(self):
+        """⚠⚠⚥ **自指率是对【纳入集】说的** ⇒ ⇒
+        ⚠ **被排除的域读不到，不该把这个比率误杀成空**（⚠ 那也是「不敢说」）。"""
+        self.make('@个人/_control/plan.md')
+        self._force_timeout_for('@家庭生活')
+        r = self.report()
+        ratio = r['summary']['self_reference_ratio_by_window']['30']
+        self.assertIsNotNone(ratio,
+                             '⚠⚠⚥ **纳入集完整 ⇒ 比率仍然是事实**')
+        self.assertEqual(ratio, 1.0)
+
+    def test_ratio_is_withheld_when_the_included_set_is_incomplete(self):
+        """⚠⚠⚥ **纳入集覆盖不全 ⇒ 比率不是事实** ⇒ ⇒ 置空并写明原因。"""
+        self.make('@个人/_control/plan.md')
+        self._force_timeout_for('@个人')
+        r = self.report()
+        self.assertIsNone(r['summary']['self_reference_ratio_by_window']['30'])
+        self.assertIn('30', r['summary']['ratio_unavailable'])
+        self.assertIn('不是事实', r['summary']['ratio_unavailable']['30'])
+
+    # ---- 形状判据（⚠ CI 上不可中断 I/O 造不出来 ⇒ 只能钉住形状） ----
+    def test_probe_never_imports_subprocess_directly(self):
+        """⚠⚠⚥⚠▣ **外部读必须走共享实现** `scripts/_bounded_read.py`。
+
+        ⚠ **按 AST 判，不按文本判**（⚠ 注释里解释「为什么不用它」会把自己弄红
+        ⇒ ⇒ **那就是假红**）。
+        """
+        import ast
+        source = SCRIPT.read_text(encoding='utf-8')
+        imported = []
+        for node in ast.walk(ast.parse(source)):
+            if isinstance(node, ast.Import):
+                imported.extend(a.name.split('.')[0] for a in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                imported.append((node.module or '').split('.')[0])
+        self.assertNotIn('subprocess', imported,
+                         '⚠⚠⚥⚠▣ **本探针不许直接 import `subprocess`** —— ⚠ '
+                         '**外部读必须走 `scripts/_bounded_read.py`**'
+                         '（§5.114 的唯一真源）')
+
+    def test_read_timeout_is_injectable(self):
+        """⚠⚠⚥ **超时可注入** ⇒ ⇒ **每台机器可以各自调**（⚠ MBP 比 mini 严重）。"""
+        self.assertEqual(PROBE.DEFAULT_READ_TIMEOUT, 15)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = PROBE.main(['--root', str(self.root), '--registry', str(self.registry),
+                             '--read-timeout', '2', '--json'])
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out.getvalue())['summary']['layer_state'], 'READ')
+
+
 if __name__ == '__main__':
     unittest.main()

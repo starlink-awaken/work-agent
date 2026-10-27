@@ -34,10 +34,13 @@
     python3 scripts/curation_candidates_probe.py --exclude-layers control,facts,knowledge,transient,deliverable
     python3 scripts/curation_candidates_probe.py --fail-on-unit-exposure   # CI 用
     python3 scripts/curation_candidates_probe.py --fail-on-no-fuel         # 主环没燃料 → 退出码 4
+    python3 scripts/curation_candidates_probe.py --read-timeout 30         # 外部读超时（秒）
 
 退出码：0 = 正常；1 = 用法或输入错误；2 = `--fail-on-unit-exposure` 命中
 （单位域候选出现在纳入集里）；3 = `--fail-on-self-reference` 命中（自指率超阈值）；
-4 = `--fail-on-no-fuel` 命中（有候选但可策展的原始资料 = 0）。
+4 = `--fail-on-no-fuel` 命中（有候选但可策展的原始资料 = 0）；
+**5 = 本层不可判**（⚠ §5.114：外部读挂住 / 读不到 ⇒ **不完整的数据不许判红** ⇒
+**5 优先于一切 `--fail-on-*`** ⇒ ⚠ 不是「没问题」，是「下不了结论」）。
 """
 from __future__ import annotations
 
@@ -51,6 +54,18 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import memory_layer_probe as mlp  # noqa: E402  —— 复用域注册表解析，不重写
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.114：外部读必须有界** ——
+#   ⚠ **实测（2026-10-27 · MBP）**：⚠ **`os.walk` 走 `~/Documents` ⇒ 永不返回**
+#   ⇒ ⇒ ⚠ **探针挂住 ⇒ 那一轮读数全丢** ⇒ ⇒ ⚠ **挂住比「读不到」更糟**
+#   ⇒ ⇒ ✅ **⇒ 所有可能挂住的读都关进子进程 ＋ 超时**（⚠ **共享实现，唯一一份字节**）
+#   ⚠⚠⚥ **⚠ 为什么不能靠信号闹钟**：⚠ **信号处理器只在解释器拿回控制权时才跑**
+#   ⇒ ⇒ ⚠ **卡在 `readdir()` 里就永远跑不到** ⇒ ⇒ ⚠ **那是假的安全感**
+#   ⇒ ⇒ ⚠ **⇒ 唯一的硬边界是【进程边界】**
+import _bounded_read as _br  # noqa: E402  —— §5.114 的唯一真源
+
+# ⚠ **外部读的超时（秒）**（⚠ **可注入** ⇒ ⇒ **每台机器可各自调**）
+DEFAULT_READ_TIMEOUT = 15
 
 # ⚠⚠⚠ **读数必须自带出处**（§5.62）—— 测量时刻 + 机器身份。
 #   ① `measured_from` 这个键名**只许是时间戳**（本仓一度有 4 处塞的是主机名
@@ -147,18 +162,45 @@ def _matches_type(name, types):
     return any(lowered.endswith('.' + t) for t in types)
 
 
-def scan_domain(domain_dir, windows, types, now_ts):
-    """扫一个域目录，返回 (总文件数, {窗口天数: [(mtime, path, size, layer)]})。
+def scan_domain(domain_dir, windows, types, now_ts, timeout=None):
+    """**有界地**扫一个域目录 ⇒ **(总文件数, {窗口天数: [(mtime, path, size, layer)]})**。
 
-    只 stat，不读内容。类型不匹配的文件**也计数**（total_files），
+    ⚠⚠⚥⚠▣⚠▣ **§5.114：这一层的 `os.walk`【必须有界】** ——
+    ⚠ **实测（2026-10-27 · MBP）**：⚠ **`os.walk` 走 `~/Documents` 永不返回**
+    ⇒ ⇒ ⚠ **⇒ 走子进程 ＋ 超时** ⇒ ⇒ ⚠ **超时 ⇒ 那一域【不可判】**（⚠ **不是 0**）
+
+    ⚠ **只 stat，不读内容**。类型不匹配的文件**也计数**（total_files），
+    但不进任何窗口 —— 这样「类型限制砍掉了多少」看得见。
+
+    每条候选带一个 **来源层**（provenance）—— 用来分清
+    「管道自己的产物」与「真正的待策展资料」。
+    """
+    status, payload = _br.call_bounded(
+        os.path.abspath(__file__), 'scan_domain_unsafe',
+        [domain_dir, list(windows), list(types), now_ts],
+        timeout=timeout or DEFAULT_READ_TIMEOUT)
+    if status == _br.STATUS_OK and isinstance(payload, (list, tuple)) \
+            and len(payload) == 2:
+        total, matched = payload
+        return int(total), {int(k): [tuple(x) for x in v]
+                            for k, v in (matched or {}).items()}
+    # ⚠⚠⚥ **读不到 ⇒ 不可判**（⚠ **⚠ 绝不许折成 0** —— ⚠ §5.60）
+    #   ⚠ **0 会被读成「这个域一个文件都没有」** ⇒ ⇒ ⚠ **那是最贵的一种假绿**
+    return None, None
+
+
+def scan_domain_unsafe(domain_dir, windows, types, now_ts):
+    """**实现在这里**（⚠ **跑在子进程里** ⇒ ⇒ **不许再回头调有界包装**）。
+
+    ⚠ **只 stat，不读内容**。类型不匹配的文件**也计数**（total_files），
     但不进任何窗口 —— 这样「类型限制砍掉了多少」看得见。
 
     每条候选带一个 **来源层**（provenance）—— 用来分清
     「管道自己的产物」与「真正的待策展资料」。
     """
     total = 0
-    matched = {w: [] for w in windows}
-    cutoffs = {w: now_ts - w * 86400.0 for w in windows}
+    matched = {int(w): [] for w in windows}
+    cutoffs = {int(w): now_ts - int(w) * 86400.0 for w in windows}
     base = os.path.abspath(domain_dir)
     for root, dirs, files in os.walk(domain_dir):
         dirs[:] = [d for d in dirs if not d.startswith(SKIP_DIR_PREFIX)]
@@ -177,16 +219,31 @@ def scan_domain(domain_dir, windows, types, now_ts):
             for w, cutoff in cutoffs.items():
                 if st.st_mtime >= cutoff:
                     matched[w].append((st.st_mtime, full, st.st_size, layer))
-    return total, matched
+    return total, {str(k): v for k, v in matched.items()}
 
 
-def collect(root, registry, windows, types, include):
+def collect(root, registry, windows, types, include, timeout=None):
+    """逐域采集 ⇒ **(rows, unresolved)**。
+
+    ⚠⚠⚥⚠▣ **§5.114：「读不到」不许再【崩】** ——
+      ⚠ **旧行为**：`raise SystemExit` ⇒ ⇒ **探针直接死掉** ⇒ ⇒
+      ⚠ **巡检器只看到「这个探针没跑起来」** ⇒ ⇒ ⚠ **为什么坏的、坏在哪，全丢了**
+      ⇒ ⇒ ✅ **⇒ 读不到 ⇒ 照常产出一份报告，把不可判的部分【说清楚】**
+    """
     rows = []
-    try:
-        with open(registry, encoding='utf-8') as fh:
-            text = fh.read()
-    except OSError as exc:
-        raise SystemExit(f"读不到域注册表 {registry}: {exc}")
+    unresolved = {}
+    # ⚠⚠⚥ **注册表那一读【有界】**（⚠ **它在 `~/Documents` 下 ⇒ 实测会挂**）
+    status, text = _br.read_text_bounded(
+        registry, timeout=timeout or DEFAULT_READ_TIMEOUT)
+    if status != _br.STATUS_OK or text is None:
+        # ⚠⚠⚥ **不可判**（⚠ **不是 0 · 不是「没有域」**）
+        unresolved['registry'] = {
+            'path': registry,
+            'status': status,
+            'detail': ('⚠ **注册表读不到** ⇒ **整层不可判**'
+                       '（⚠ 不是「没有域」）'),
+        }
+        return rows, unresolved
 
     now_ts = time.time()
     for entry in mlp.parse_domain_registry(text):
@@ -198,17 +255,49 @@ def collect(root, registry, windows, types, include):
             'dir': domain_dir,
             'data_class': data_class,
             'included': data_class in include,
-            'exists': bool(domain_dir) and os.path.isdir(domain_dir),
-            'total_files': 0,
+            'exists': None,
+            'total_files': None,
             'window_files': {},
+            'unresolved': False,
         }
+        # ⚠⚠⚥ **存在性也是有界的**（⚠ **`stat()` 也会挂**）
+        kind_status, kind = _br.path_kind_bounded(
+            domain_dir, timeout=timeout or DEFAULT_READ_TIMEOUT)
+        if kind_status != _br.STATUS_OK or kind is None:
+            row['unresolved'] = True
+            unresolved[entry.get('id')] = {
+                'path': domain_dir,
+                'status': 'UNRESOLVABLE',
+                'detail': '⚠ **落点读不到** ⇒ **这一域不可判**',
+            }
+            rows.append(row)
+            continue
+        row['exists'] = (kind == _br.PATH_DIR)
         if row['exists']:
-            total, matched = scan_domain(domain_dir, windows, types, now_ts)
-            row['total_files'] = total
-            row['window_files'] = {str(w): len(v) for w, v in matched.items()}
-            row['_matched'] = matched
+            total, matched = scan_domain(domain_dir, windows, types, now_ts,
+                                         timeout=timeout)
+            if total is None:
+                # ⚠⚠⚥ **这一域不可判**（⚠ **不是「0 个文件」**）
+                row['unresolved'] = True
+                unresolved[entry.get('id')] = {
+                    'path': domain_dir,
+                    'status': 'TIMEOUT',
+                    'detail': ('⚠ **域内遍历超时** ⇒ **这一域不可判**'
+                               '（⚠ 不是「这个域一个文件都没有」）'),
+                }
+            else:
+                row['total_files'] = total
+                row['window_files'] = {str(w): len(v)
+                                       for w, v in (matched or {}).items()}
+                row['_matched'] = matched
+        else:
+            # ⚠⚠⚥ **确定「不是目录」⇒ 确定 0 个文件**（⚠ **这不是不可判**）
+            #   ⚠ **「读不到」与「确定没有」是两件事**（§5.60 家族）⇒ ⇒ 必须分开
+            #   ⇒ ⇒ **这里给 0 是【事实】；上面那条路径给 None 才是【不可判】**
+            row['total_files'] = 0
+            row['window_files'] = {str(w): 0 for w in windows}
         rows.append(row)
-    return rows
+    return rows, unresolved
 
 
 def compute_verdict(summary, self_reference_threshold=1.0):
@@ -240,17 +329,42 @@ def compute_verdict(summary, self_reference_threshold=1.0):
     total = (summary.get('effective_candidates_by_window') or {}).get(key, 0)
     if fuel == 0 and total > 0:
         conditions.append('NO_FUEL')
+    # ⚠⚠⚥⚠▣ **§5.114：不可判 ⇒ 判定必须被【抑制】** ——
+    #   ⚠ **不完整的数据不许判红，也不许判绿** ⇒ ⇒
+    #   ⚠ **「半个域读到了」被读成「真的没燃料」⇒ 那是最贵的一种假红**
+    #   ⇒ ⇒ **被抑制的条件另存 `verdict_suppressed`**（⚠ **信息不许丢**）
+    #   ⇒ ⇒ **退出码 5（不可判）优先于一切 `--fail-on-*`**
+    summary.setdefault('verdict_suppressed', [])
+    if summary.get('layer_state') == 'UNRESOLVABLE':
+        notes.append('UNRESOLVABLE')
+        summary['verdict_suppressed'] = list(conditions)
+        unres = summary.get('unresolved_domains') or []
+        detail = ('⚠ **不可判**：%d 个域读不到（%s）⇒ ⇒ **判定被抑制**'
+                  '（⚠ 不完整的数据不许判红，也不许判绿）⇒ ⚠ 全部计数都是【下限】'
+                  % (len(unres), '、'.join(unres) or '-'))
+        if conditions:
+            detail += '；被抑制的条件：%s' % '、'.join(conditions)
+        return 'UNRESOLVABLE', [], detail, notes
     verdict = conditions[0] if conditions else 'OK'
     detail = '、'.join(conditions) if conditions else '无异常条件'
     if notes:
-        detail += '（另有事实：%s —— **边界仍守住**，它们被排除在候选集外）' \
-                  % '、'.join(notes)
+        # ⚠⚠⚥ **单位域本身读不到 ⇒ 边界【无法确认】** ⇒ ⇒ **不许说「守住了」**
+        unit_unresolved = bool((summary.get('unresolved_by_class') or {})
+                               .get('unit-restricted'))
+        if unit_unresolved:
+            detail += ('（另有事实：%s —— ⚠ **单位域本身读不到 ⇒ 边界【无法确认】**，'
+                       '不能说「守住了」）' % '、'.join(notes))
+        else:
+            detail += ('（另有事实：%s —— **边界仍守住**，它们被排除在候选集外）'
+                       % '、'.join(notes))
     return verdict, conditions, detail, notes
 
 
 def build_report(root, registry, windows, types, include, max_per_domain,
-                 exclude_layers=(), self_reference_threshold=1.0):
-    rows = collect(root, registry, windows, types, include)
+                 exclude_layers=(), self_reference_threshold=1.0,
+                 timeout=None):
+    rows, unresolved = collect(root, registry, windows, types, include,
+                               timeout=timeout)
     exclude_layers = tuple(exclude_layers)
     summary = {
         'windows': list(windows),
@@ -260,6 +374,23 @@ def build_report(root, registry, windows, types, include, max_per_domain,
         'included_by_window': {},
         'excluded_unit_by_window': {},
         'excluded_home_by_window': {},
+        # ⚠⚠⚥⚠▣ **§5.114：层状态**（⚠ **「不可判」不许折成 0**）
+        #   ⚠ **`layer_state` = `UNRESOLVABLE` ⇒ 整层不可判** ⇒ ⇒
+        #   ⚠ **判定必须被抑制**（⚠ **不完整的数据不许判红，也不许判绿**）
+        'layer_state': 'UNRESOLVABLE' if unresolved else 'READ',
+        'unresolved_domains': sorted(unresolved.keys()),
+        'unresolved_detail': unresolved,
+        'total_domains': len(rows),
+        'readable_domains': sum(1 for r in rows if not r.get('unresolved')),
+        # ⚠⚠⚥⚠▣ **§5.114：报一个【部分覆盖】的数，必须同时报【覆盖了多少】**
+        #   ⚠ **覆盖不全的那个数自称【下限】** ⇒ ⇒
+        #   ⚠ **「读不到」不许折成 0** ⇒ ⇒ **不可判的域不进任何合计**
+        'counts_are_lower_bound': bool(unresolved),
+        'unresolved_by_class': {},
+        'candidate_coverage': {},
+        'ratio_unavailable': {},
+        'registry_state': ('READ' if 'registry' not in unresolved
+                           else unresolved['registry'].get('status', 'UNRESOLVABLE')),
         # 下面三个「总量」= **最宽窗口**的数字。跨窗口直接相加会把同一个文件
         # 数多次（它同时落在 7 天和 30 天窗口里），那不是候选数，是重复计数。
         'total_candidates_included': 0,
@@ -277,32 +408,80 @@ def build_report(root, registry, windows, types, include, max_per_domain,
         'provenance_taxonomy': (
             '~/Documents/@公共/_control/DOMAIN-META-MODEL.md §3（域内权威分层模型）'),
     }
+    # ⚠⚠⚥⚠▣ **§5.114：不可判的域不许折成 0** ⇒
+    #   ⚠ **每一类的合计都可能只是【下限】** ⇒ ⇒ **必须同时报「覆盖了多少」**
+    unresolved_by_class = {}
+    for row in rows:
+        if row.get('unresolved'):
+            unresolved_by_class.setdefault(row.get('data_class'), []).append(
+                row.get('id'))
+    summary['unresolved_by_class'] = {
+        cls: sorted(ids) for cls, ids in unresolved_by_class.items()}
+
+    # ⚠ **窗口级的桶先建好**（⚠ **全不可判时也不能少键** ⇒ ⇒ 渲染不许 KeyError）
+    for w in windows:
+        key = str(w)
+        summary['included_by_window'][key] = 0
+        summary['excluded_unit_by_window'][key] = 0
+        summary['excluded_home_by_window'][key] = 0
+        summary['provenance_by_window'][key] = {}
+        summary['self_reference_by_window'][key] = 0
+        summary['document_fuel_by_window'][key] = 0
+        summary['record_fuel_by_window'][key] = 0
+        summary['candidate_coverage'][key] = {
+            'readable_domains': 0,
+            'unresolved_domains': 0,
+            'total_domains': len(rows),
+            'is_lower_bound': False,
+            # ⚠⚠⚥ **三个窗口合计落在【不同的域】上** ⇒ ⇒ **下限标志必须按类拆开**
+            #   ⚠ **一个域不可判 ⇒ 只让【它所属那一类】的合计变成下限**
+            #   ⚠ **笼统地说「都是下限」= 不精确 = 会误导人**（§5.113 推广规则 288）
+            'included_domains': 0,
+            'included_readable': 0,
+            'included_is_lower_bound': False,
+            'excluded_unit_is_lower_bound': False,
+            'excluded_home_is_lower_bound': False,
+        }
+
     for row in rows:
         matched = row.pop('_matched', {})
         counts = row.get('window_files', {})
         cls = row.get('data_class')
+        # ⚠⚠⚥ **不可判的域：它的「0 个候选」是【假的】** ⇒ ⇒ **不许进任何合计**
+        is_unresolved = bool(row.get('unresolved'))
         per_class = summary['by_data_class'].setdefault(
-            cls, {'domains': 0, 'total_files': 0, 'window_files': {}})
+            cls, {'domains': 0, 'readable_domains': 0, 'total_files': 0,
+                  'is_lower_bound': False, 'window_files': {}})
         per_class['domains'] += 1
-        per_class['total_files'] += row.get('total_files', 0)
+        if is_unresolved:
+            # ⚠⚠⚥ **合计是【下限】** ⇒ ⇒ **必须同时报覆盖了多少**
+            per_class['is_lower_bound'] = True
+        else:
+            per_class['readable_domains'] += 1
+            total_files = row.get('total_files')
+            if total_files is not None:
+                per_class['total_files'] += total_files
         for w in windows:
             key = str(w)
+            cov = summary['candidate_coverage'][key]
+            if is_unresolved:
+                # ⚠⚠⚥ **不可判 ⇒ 这一格是【未知】，不是 0** ⇒ ⇒ 只记覆盖度
+                cov['unresolved_domains'] += 1
+                cov['is_lower_bound'] = True
+                if row['included']:
+                    cov['included_is_lower_bound'] = True
+                elif cls == 'unit-restricted':
+                    cov['excluded_unit_is_lower_bound'] = True
+                elif cls == 'home-private':
+                    cov['excluded_home_is_lower_bound'] = True
+                continue
+            cov['readable_domains'] += 1
+            if row['included']:
+                cov['included_domains'] += 1
+                cov['included_readable'] += 1
+            n = counts.get(key, 0) or 0
             per_class['window_files'][key] = \
-                per_class['window_files'].get(key, 0) + counts.get(key, 0)
-            summary['included_by_window'][key] = summary['included_by_window'].get(key, 0)
-            summary['excluded_unit_by_window'][key] = \
-                summary['excluded_unit_by_window'].get(key, 0)
-            summary['excluded_home_by_window'][key] = \
-                summary['excluded_home_by_window'].get(key, 0)
-            summary['provenance_by_window'][key] = \
-                summary['provenance_by_window'].get(key, {})
-            summary['self_reference_by_window'][key] = \
-                summary['self_reference_by_window'].get(key, 0)
-            summary['document_fuel_by_window'][key] = \
-                summary['document_fuel_by_window'].get(key, 0)
-            summary['record_fuel_by_window'][key] = \
-                summary['record_fuel_by_window'].get(key, 0)
-            n = counts.get(key, 0)
+                per_class['window_files'].get(key, 0) + n
             if row['included']:
                 summary['included_by_window'][key] += n
                 # 来源分层只统计**纳入集** —— 自指率是对主环燃料说的
@@ -354,9 +533,23 @@ def build_report(root, registry, windows, types, include, max_per_domain,
         by_layer = summary['provenance_by_window'].get(key, {})
         dropped = sum(c for lay, c in by_layer.items() if lay in exclude_layers)
         eff_total = total - dropped
+        # ⚠⚠⚥⚠▣ **§5.114：覆盖不全时，比率【不是事实】** ——
+        #   ⚠ 分子分母都只是【一部分】⇒ ⇒ **报出来会被读成「真的全自指 / 全不自指」**
+        #   ⇒ ⇒ **不许给一个看起来像事实的比率** ⇒ ⇒ **置空并写明原因**
+        cov = summary['candidate_coverage'].get(key, {})
+        summary['effective_candidates_by_window'][key] = eff_total
+        # ⚠⚠⚥⚠▣ **只有【纳入集】的域不可判 ⇒ 比率才不是事实** ——
+        #   ⚠ 自指率是对**纳入集**说的 ⇒ ⇒ **被排除的域读不到，不影响这个比率**
+        #   ⇒ ⇒ **判据必须是 `included_is_lower_bound`，不是笼统的 `is_lower_bound`**
+        #   ⇒ ⇒ **笼统判 ⇒ 会把一个本来成立的比率误杀成空**（⚠ 那也是「不敢说」）
+        if cov.get('included_is_lower_bound'):
+            summary['self_reference_ratio_by_window'][key] = None
+            summary['ratio_unavailable'][key] = (
+                '⚠ **纳入集覆盖不全**（%d/%d 个纳入域不可判）⇒ **比率不是事实** ⇒ 置空'
+                % (cov.get('unresolved_domains', 0), cov.get('included_domains', 0)))
+            continue
         summary['self_reference_ratio_by_window'][key] = \
             (self_ref / eff_total) if eff_total else None
-        summary['effective_candidates_by_window'][key] = eff_total
 
     report = {
         'generated_at': _now().isoformat(timespec='seconds'),
@@ -391,9 +584,18 @@ def render(report):
                  f"{','.join(s['include_data_class'])}")
     lines.append('  按 mtime 窗口的候选数（纳入集内，已排除单位域与家庭域）：')
     for w in s['windows']:
-        lines.append(f"    近 {w:>3} 天 → {s['included_by_window'][str(w)]:>6} 个候选")
+        key = str(w)
+        cov = s.get('candidate_coverage', {}).get(key, {})
+        tail = ''
+        if cov.get('included_is_lower_bound'):
+            tail = ('  ← **下限**（纳入集 %s/%s 个域可读）'
+                    % (cov.get('included_readable', 0), cov.get('included_domains', 0)))
+        lines.append(f"    近 {w:>3} 天 → {s['included_by_window'].get(key, 0):>6} 个候选{tail}")
     lines.append('  按域：')
     for d in report['domains']:
+        if d.get('unresolved'):
+            lines.append(f"    · {d['id']:<16} ⚠ **不可判**（{d.get('dir')}）")
+            continue
         if not d.get('exists'):
             lines.append(f"    · {d['id']:<16} 目录不存在")
             continue
@@ -401,8 +603,12 @@ def render(report):
         mark = '纳入' if d['included'] else '排除'
         lines.append(f"    · {d['id']:<16} {d['data_class']:<15} {mark} "
                      f"总 {d['total_files']:>7}  {counts}")
+    _cov_w = s.get('candidate_coverage', {}).get(s['widest_window'], {})
+    _unit_tail = ('  ← **下限**' if _cov_w.get('excluded_unit_is_lower_bound') else '')
+    _home_tail = ('  ← **下限**' if _cov_w.get('excluded_home_is_lower_bound') else '')
     lines.append(f"  最宽窗口（{s['widest_window']} 天）内被排除: 单位域 "
-                 f"{s['excluded_unit_candidates']}   家庭域 {s['excluded_home_candidates']}")
+                 f"{s['excluded_unit_candidates']}{_unit_tail}   家庭域 "
+                 f"{s['excluded_home_candidates']}{_home_tail}")
     lines.append('  来源分层（纳入集 · 按域内权威分层模型判定）:')
     for w in s['windows']:
         key = str(w)
@@ -416,16 +622,34 @@ def render(report):
                      f"（{ratio_txt}）  文档燃料 {s['document_fuel_by_window'].get(key, 0)}"
                      f"  记录燃料 {s['record_fuel_by_window'].get(key, 0)}")
         lines.append(f"            {parts}")
+        # ⚠⚠⚥ **比率置空时必须说明原因**（⚠ 「—」不许让人以为「是 0%」）
+        why = (s.get('ratio_unavailable') or {}).get(key)
+        if why:
+            lines.append(f"            ⚠ {why}")
     fuel = s['document_fuel_by_window'].get(s['widest_window'], 0)
-    if fuel == 0:
+    # ⚠⚠⚥ **不可判时不许喊「没燃料」**（⚠ **半个域读不到 ≠ 全是自指产物**）
+    if fuel == 0 and s.get('layer_state') != 'UNRESOLVABLE':
         lines.append('  ⚠ 最宽窗口内**文档燃料 = 0** —— 捞到的全是管道自己的产物，'
                      '主环会自转（先用 --exclude-layers 看去掉自指层后还剩什么）')
     lines.append('  口径: total_files 跳过 `.` 前缀隐藏目录（策展候选口径）；'
                  'W0-6 探针的 files 含隐藏目录（入库体量口径）—— 两者语义不同，不是打架')
-    if s['unit_exposure']:
+    if s.get('unit_exposure'):
         lines.append('  ⚠ 单位域出现候选（纳入集不该有）：')
         for u in s['unit_exposure']:
             lines.append(f"    · {u['domain']} {u['window_days']}d {u['candidates']} 个")
+    # ⚠⚠⚥⚠▣ **§5.114：不可判 ⇒ 必须说清楚，并说清「上面那些数只是下限」**
+    if s.get('layer_state') == 'UNRESOLVABLE':
+        unres = s.get('unresolved_domains') or []
+        lines.append('  ⚠⚠ **本层不可判**（%s 个域读不到 / 共 %s 个）⇒ ⇒ '
+                     '**上面所有计数都是【下限】**，判定已被抑制'
+                     % (len(unres), s.get('total_domains', 0)))
+        detail = s.get('unresolved_detail') or {}
+        for did in unres:
+            det = detail.get(did, {})
+            lines.append(f"    · {did}：{det.get('status', '?')} —— {det.get('detail', '')}")
+        if detail.get('registry'):
+            det = detail['registry']
+            lines.append(f"    · registry：{det.get('status', '?')} —— {det.get('detail', '')}")
     return "\n".join(lines)
 
 
@@ -450,6 +674,9 @@ def main(argv=None):
                     help='最宽窗口内**文档燃料 = 0**（有候选但没有可策展的原始资料）→ 退出码 4')
     ap.add_argument('--self-reference-threshold', type=float, default=1.0,
                     help='自指率阈值（0–1，默认 1.0 = 全是自指产物才判红）')
+    # ⚠⚠⚥⚠▣ **§5.114：外部读的超时【可注入】**（⚠ **每台机器可各自调**）
+    ap.add_argument('--read-timeout', type=float, default=DEFAULT_READ_TIMEOUT,
+                    help='⚠ 外部读的超时（秒）—— ⚠ 挂住 ⇒ 该域【不可判】（⚠ 不是 0）')
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--fail-on-unit-exposure', action='store_true')
     args = ap.parse_args(argv)
@@ -457,7 +684,17 @@ def main(argv=None):
     root = os.path.abspath(os.path.expanduser(args.root))
     registry = os.path.abspath(os.path.expanduser(args.registry)) if args.registry else \
         os.path.join(root, '@公共', '_control', 'L4-DOMAIN-REGISTRY.yaml')
-    if not os.path.isdir(root):
+    # ⚠⚠⚥ **根目录的存在性检查也必须有界** ——
+    #   ⚠ `os.path.isdir()` 会 `stat()` ⇒ ⚠ **实测（MBP）：`stat()` 秒回，
+    #   ⚠ 但 `open()` / `readdir()` 永不返回** ⇒ ⇒ **统一走有界读**
+    #   ⇒ ⇒ **不许在这里挂住**（⚠ 挂住 ⇒ 整轮读数全丢）
+    root_status, root_kind = _br.path_kind_bounded(
+        root, timeout=args.read_timeout)
+    if root_status != _br.STATUS_OK:
+        # ⚠ **不可判 ≠ 不存在** ⇒ ⇒ **退出码 5（不可判）**，不是 1（输入错误）
+        print(f"根目录不可判: {root}（{root_status}）", file=sys.stderr)
+        return 5
+    if root_kind != _br.PATH_DIR:
         print(f"根目录不存在: {root}", file=sys.stderr)
         return 1
 
@@ -483,13 +720,25 @@ def main(argv=None):
 
     report = build_report(root, registry, windows, types, include, args.max_per_domain,
                           exclude_layers,
-                          self_reference_threshold=args.self_reference_threshold)
+                          self_reference_threshold=args.self_reference_threshold,
+                          timeout=args.read_timeout)
     # ⚠⚠⚠ **读数必须自带出处**（§5.62）：测量时刻 + 机器身份。
     report['provenance'] = provenance()
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
     else:
         print(render(report))
+
+    # ⚠⚠⚥⚠▣ **§5.114：不可判【优先于】一切 `--fail-on-*`** ——
+    #   ⚠ **不完整的数据不许判红** ⇒ ⇒ **退出码 5**
+    #   ⇒ ⇒ ⚠ **不是「没问题」，是「下不了结论」** ⇒ ⇒ 读的人必须能分开这两件事
+    if report['summary'].get('layer_state') == 'UNRESOLVABLE':
+        unres = report['summary'].get('unresolved_domains') or []
+        print('本层不可判: %d/%d 个域读不到（%s）⇒ ⇒ 判定被抑制'
+              '（⚠ 不完整的数据不许判红，也不许判绿）'
+              % (len(unres), report['summary'].get('total_domains', 0),
+                 '、'.join(unres) or '-'), file=sys.stderr)
+        return 5
 
     if args.fail_on_unit_exposure:
         exposure = report['summary']['unit_exposure']
