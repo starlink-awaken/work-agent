@@ -514,5 +514,21 @@ class TestRealRepo(unittest.TestCase):
         """⚠⚠⚥ **⚠ 文件名不是 `*_probe.py` ⇒ ⇒ 不改探针面**。"""
         self.assertFalse(SCRIPT.name.endswith('_probe.py'))
 
+    def test_the_wave_is_registered_in_the_plan_and_agents(self):
+        """⚠⚠⚥⚠▣ **⚠ 这一波必须被【登记】**（⚠ 判据不在文档里 ＝ 没人找得到它）。"""
+        plan = ROOT / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md'
+        self.assertTrue(plan.is_file())
+        with io.open(plan, encoding='utf-8') as fh:
+            text = fh.read()
+        self.assertIn('### 5.125', text)
+        self.assertIn('release_closure_audit', text)
+        agents = ROOT / 'AGENTS.md'
+        with io.open(agents, encoding='utf-8') as fh:
+            atext = fh.read()
+        self.assertIn('§5.125', atext)
+        self.assertIn('tests/test_release_closure_audit.py', atext)
+        self.assertIn('tests.test_release_closure_audit', atext)
+
+
 if __name__ == '__main__':
     unittest.main()
