@@ -7,7 +7,7 @@
 ⚠⚠⚠ **纪律**（§5.79 踩出来的）：
   ① **基线必须先全绿**，否则整轮拒绝出结果
   ② **变异点字符串必须与源码逐字匹配且恰好 1 次**
-  ③ **判据 = 守��被测文件的那些测试模块必须抓住**（⇒ 全被抓住才算数）
+  ③ **判据 = 守卫：被测文件的那些测试模块必须抓住**（⇒ 全被抓住才算数）
   ④ **等价变异 = 无效变异**（⇒ 「改完行为一样」不算）
 """
 import hashlib
@@ -235,6 +235,7 @@ GUARDS = {
     's5130': ['tests.test_model_residency_audit'],
     # ⚠ ⚠ §5.131：大脑常驻族的四面对账（⚠ 判据 = 常驻族四面对账的合同测试）
     's5131': ['tests.test_resident_tick_audit'],
+    's5132': ['tests.test_action_page_coverage_audit'],
 }
 
 
@@ -1421,6 +1422,149 @@ S5114_MUTS = {
         'scripts/model_gateway_probe.py'),
 }
 
+S5132_MUTS = {
+    # ⚠⚠⚥⚠▣ **① 「小节号只认标题行」被放宽** ⇒ ⇒ **外来章节号被当成本方案的小节号**
+    #   ⇒ ⇒ ⇒ 而外来章节号是【别的仓的】⇒ ⇒ ⇒ 那个「只引小节号」的桶就【污染】了
+    'S5132_01_foreign_section_counted_as_own': (
+        "    return set(SECTION_HEADING_RE.findall(plan_text))\n",
+        "    return set(SECTION_HEADING_RE.findall(plan_text)) | set(SECTION_REF_RE.findall(plan_text))\n",
+        'scripts/action_page_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **② 小节号的尾点边界被拆掉** ⇒ ⇒ `§5.1.` 被切成 `§5.1`
+    #   ⇒ ⇒ ⇒ **⇒ 那个尾点不是号的一部分** ⇒ ⇒ ⇒ 切进去就是假读数
+    'S5132_02_section_ref_boundary_dropped': (
+        r"SECTION_REF_RE = re.compile(r'§(\d+(?:\.\d+)+)(?![\d.])')",
+        r"SECTION_REF_RE = re.compile(r'§(\d+(?:\.\d+)+)')",
+        'scripts/action_page_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **③ 小节号只留一段** ⇒ ⇒ `§5.10` 被切成 `§5.1`
+    #   ⇒ ⇒ ⇒ **⇒ 那是两个不同的号** ⇒ ⇒ ⇒ 切错就是拿错了条目
+    'S5132_03_section_ref_truncated_to_one_dot': (
+        r"SECTION_REF_RE = re.compile(r'§(\d+(?:\.\d+)+)(?![\d.])')",
+        r"SECTION_REF_RE = re.compile(r'§(\d+(?:\.\d+))')",
+        'scripts/action_page_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **④ 「引了文件名」被取反** ⇒ ⇒ 守卫认得的那批变成【没引】
+    #   ⇒ ⇒ ⇒ **⇒ 三分法整个翻面** ⇒ ⇒ ⇒ 「守卫罩得住」变成「守卫罩不住」
+    'S5132_04_file_citation_inverted': (
+        "    cites_file = bool(plan_basename) and plan_basename in body\n",
+        "    cites_file = bool(plan_basename) and plan_basename not in body\n",
+        'scripts/action_page_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑤ 「只引小节号」被折成「引了文件名」** ⇒ ⇒ 那道洞被假装补上了
+    'S5132_05_section_only_folded_into_file': (
+        "    elif cited:\n        shape = 'cites_plan_section_only'\n",
+        "    elif cited:\n        shape = 'cites_plan_file'\n",
+        'scripts/action_page_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑥ 「不可判」被折成「只引小节号」** ⇒ ⇒ **「读不到」冒充「不是方案产生的」**
+    #   ⇒ ⇒ ⇒ §5.60 家族 ⇒ ⇒ ⇒ **不可判绝不许折**
+    'S5132_06_undecidable_folded_into_section': (
+        "    else:\n        shape = 'cites_nothing'\n",
+        "    else:\n        shape = 'cites_plan_section_only'\n",
+        'scripts/action_page_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑦ 「与本方案小节号求交集」这一步被去掉** ⇒ ⇒ **外来号也进桶**
+    'S5132_07_plan_section_intersection_dropped': (
+        "    cited = sorted(set(SECTION_REF_RE.findall(body)) & plan_sections)\n",
+        "    cited = sorted(set(SECTION_REF_RE.findall(body)))\n",
+        'scripts/action_page_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑧ 条目解析用了错的正则** ⇒ ⇒ **条目数与守卫对不上**
+    #   ⇒ ⇒ ⇒ 「口径必须与守卫一致」这条纪律一破 ⇒ ⇒ ⇒ 后面每个数都是假的
+    'S5132_08_item_regex_swapped': (
+        "    matches = list(guard.ACTION_ITEM_RE.finditer(ua_text))\n",
+        "    matches = list(guard.ACTION_REF_RE.finditer(ua_text))\n",
+        'scripts/action_page_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑨ 条目正文边界错一位** ⇒ ⇒ **下一条的引用被算到上一条头上**
+    #   ⇒ ⇒ ⇒ 一个条目「引没引方案」会被隔壁那条决定 ⇒ ⇒ ⇒ 那是彻底的假读数
+    'S5132_09_item_body_spans_next_item': (
+        "        end = matches[index + 1].start() if index + 1 < len(matches) else len(ua_text)\n",
+        "        end = matches[index + 2].start() if index + 2 < len(matches) else len(ua_text)\n",
+        'scripts/action_page_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑩ 勾选态恒假** ⇒ ⇒ 「已完成」那一栏永远空 ⇒ ⇒ ⇒ 挂着/完成分不开
+    'S5132_10_done_flag_always_false': (
+        "            'done': match.group(1).lower() == 'x',\n",
+        "            'done': False,\n",
+        'scripts/action_page_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑪ 条目编号取错组** ⇒ ⇒ **`9b` 这种带字母后缀的编号会丢**
+    'S5132_11_item_id_takes_wrong_group': (
+        "            'id': match.group(2),\n",
+        "            'id': match.group(1),\n",
+        'scripts/action_page_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑫ 声明行上的编号一个都不认** ⇒ ⇒ **漏项检查变成空转**
+    'S5132_12_declared_ids_never_read': (
+        "    ids = set(guard.ACTION_REF_RE.findall(line or ''))\n",
+        "    ids = set()\n",
+        'scripts/action_page_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑬ 拿掉一个编号时【连别的编号一起拿掉】** ⇒ ⇒ **前缀串味回归**
+    #   ⇒ ⇒ ⇒ `#7` 会啃坏 `#75` ⇒ ⇒ ⇒ 那个红是【别的原因】造成的 ⇒ ⇒ ⇒ 假抓住
+    'S5132_13_drop_removes_every_id': (
+        "    for match in guard.ACTION_REF_RE.finditer(line):\n        if match.group(1) == number:\n",
+        "    for match in guard.ACTION_REF_RE.finditer(line):\n        if True:\n",
+        'scripts/action_page_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑭ 拿掉一个编号时【一个都不拿掉】** ⇒ ⇒ 那个实验测了个空气
+    'S5132_14_drop_removes_nothing': (
+        "    for match in guard.ACTION_REF_RE.finditer(line):\n        if match.group(1) == number:\n",
+        "    for match in guard.ACTION_REF_RE.finditer(line):\n        if False:\n",
+        'scripts/action_page_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑮ 找不到 §9 时返回原文**（⚠ 而不是一个明确的「没有」）
+    #   ⇒ ⇒ ⇒ **不可判不许折成一个像模像样的字符串** ⇒ ⇒ ⇒ 那是「读不到」冒充「读到了」
+    'S5132_15_missing_section_nine_returns_text': (
+        "    if section is None:\n        return None\n",
+        "    if section is None:\n        return plan_text or ''\n",
+        'scripts/action_page_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑯ 角度个数被写死** ⇒ ⇒ **那一栏不再跟着守卫走** ⇒ ⇒ ⇒ 假红假绿都由它决定
+    #   ⇒ ⇒ ⇒ ⚠ **本波的前一波就踩过这个**（⚠ 写死 9 ⇒ ⇒ 凭空造出一个红）
+    'S5132_16_angle_count_hardcoded': (
+        "        angle_count = len(base.get('angles') or [])\n",
+        "        angle_count = 9\n",
+        'scripts/action_page_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑰ 「守卫罩得住全部挂着的」恒真** ⇒ ⇒ **那个洞被读成「没有洞」**
+    'S5132_17_covers_all_pending_always_true': (
+        "        'guard_covers_all_pending': (\n            out['counts']['guard_plan_pending_total']\n            == out['counts']['pending_total']),\n",
+        "        'guard_covers_all_pending': True,\n",
+        'scripts/action_page_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑱ 「超出守卫覆盖面」恒 0** ⇒ ⇒ **差集读不出来** ⇒ ⇒ ⇒ 差集才是那个洞
+    'S5132_18_beyond_scope_always_zero': (
+        "        'pending_beyond_guard_claimed_scope': (\n            out['counts']['pending_total']\n            - out['counts']['guard_plan_pending_total']),\n",
+        "        'pending_beyond_guard_claimed_scope': 0,\n",
+        'scripts/action_page_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑲ 「行动页上没列的待办」用错分母**（⚠ 用了守卫口径而不是声明行口径）
+    #   ⇒ ⇒ ⇒ **两个数长得不一样** ⇒ ⇒ ⇒ 那是最贴近用户的那一条 ⇒ ⇒ ⇒ 不许口径漂
+    'S5132_19_not_on_page_uses_guard_scope': (
+        "        'pending_not_on_action_page': sorted(\n            set(item['id'] for item in pending)\n            - set(out['guard']['declared_ids']), key=order),\n",
+        "        'pending_not_on_action_page': sorted(\n            set(item['id'] for item in pending)\n            - set(out['guard']['plan_pending_ids']), key=order),\n",
+        'scripts/action_page_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑳ 受保护 / 不受保护两组反了** ⇒ ⇒ **对照组反了** ⇒ ⇒ ⇒ 危害就反了
+    'S5132_20_protected_and_unprotected_swapped': (
+        "        'protected': sorted(declared & guard_plan_pending, key=order),\n        'unprotected': sorted(declared - guard_plan_pending, key=order),\n",
+        "        'protected': sorted(declared - guard_plan_pending, key=order),\n        'unprotected': sorted(declared & guard_plan_pending, key=order),\n",
+        'scripts/action_page_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉑ 危害实验只跑受保护组** ⇒ ⇒ **对照组没了** ⇒ ⇒ ⇒ 「同批跑」这条纪律一破
+    #   ⇒ ⇒ ⇒ 就没法排除「与编号无关的红」⇒ ⇒ ⇒ 危害就变成假象
+    'S5132_21_only_protected_group_dropped': (
+        "    dropped = {'protected': [], 'unprotected': []}\n    for group in ('protected', 'unprotected'):\n",
+        "    dropped = {'protected': [], 'unprotected': []}\n    for group in ('protected',):\n",
+        'scripts/action_page_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉒ 拿掉之后用的是【没改过的文本】** ⇒ ⇒ **那个实验根本没做实验**
+    'S5132_22_dropped_text_not_used': (
+        "            result = guard.audit_action_page(tampered, ua_text, plan_basename,\n",
+        "            result = guard.audit_action_page(plan_text, ua_text, plan_basename,\n",
+        'scripts/action_page_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉓ 空组被折成 `False`** ⇒ ⇒ **「一个都没测」冒充「一个都没抓到」**
+    #   ⇒ ⇒ ⇒ **三态不许折** ⇒ ⇒ ⇒ `None` 才是「这一组不存在」
+    'S5132_23_empty_group_folded_to_false': (
+        "        'drop_undetected_for_all_unprotected': (\n            all(item.get('verdict_after_drop') != 'DRIFTED'\n                for item in dropped['unprotected'])\n            if dropped['unprotected'] else None),\n",
+        "        'drop_undetected_for_all_unprotected': (\n            all(item.get('verdict_after_drop') != 'DRIFTED'\n                for item in dropped['unprotected'])\n            if dropped['unprotected'] else False),\n",
+        'scripts/action_page_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉔ 拿掉的是【别的编号】** ⇒ ⇒ **拿掉的那条还在** ⇒ ⇒ ⇒ 那个实验白跑
+    'S5132_24_wrong_id_dropped': (
+        "            tampered = drop_from_declaration(plan_text, guard, number)\n",
+        "            tampered = drop_from_declaration(plan_text, guard, '999')\n",
+        'scripts/action_page_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉕ 编号排序不跟守卫那把尺子** ⇒ ⇒ **同样一批编号排成两种顺序**
+    #   ⇒ ⇒ ⇒ 而「本判据的读数必须与守卫【逐字相等】」这句话就只在真仓里碰巧成立
+    #   ⇒ ⇒ ⇒ ⚠ **这是本波实测出来的真缺陷**（⚠ `9b` vs `75`）⇒ ⇒ ⇒ 所以它得点名
+    'S5132_25_id_order_not_the_guard_order': (
+        "    by_file = sorted((item['id'] for item in pending\n                      if shapes[item['id']]['shape'] == 'cites_plan_file'),\n                     key=order)\n",
+        "    by_file = sorted((item['id'] for item in pending\n                      if shapes[item['id']]['shape'] == 'cites_plan_file'))\n",
+        'scripts/action_page_coverage_audit.py'),
+}
+
 PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              'retract': 'scripts/plan_coverage_probe.py',
              'sheet': 'scripts/plan_coverage_probe.py',
@@ -1461,7 +1605,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5128': 'scripts/backup_scope_audit.py',
              's5129': 'scripts/restore_drill_audit.py',
              's5130': 'scripts/model_residency_audit.py',
-             's5131': 'scripts/resident_tick_audit.py'}
+             's5131': 'scripts/resident_tick_audit.py',
+             's5132': 'scripts/action_page_coverage_audit.py'}
 
 
 S5126_MUTS = {
@@ -2563,7 +2708,7 @@ CLAIM_MUTS = {
     # ⚠⚠⚥⚠▣⚠▣ **P02 的点位也随 §7 ⑫ 的实现改动而移动** ——
     #   ⚠ **原先那一行末尾带右括号** ⇒ ⇒ ⚠ **而 §5.85 在它后面又加了一条**
     #   ⇒ ⇒ ⚠ **老点位失效** ⇒ ⇒ ✅ **重新指向当前那一行**
-    #   ⚠ **（改成 `or False` 仍���合法 Python —— `False or 下一项`）**
+    #   ⚠ **（改成 `or False` 依然是合法 Python —— `False or 下一项`）**
     'P02_unclaimed_not_red': (
         "               or out['declared_path_unclaimed']",
         "               or False"),
@@ -3250,7 +3395,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5128': S5128_MUTS,
             's5129': S5129_MUTS,
             's5130': S5130_MUTS,
-            's5131': S5131_MUTS}
+            's5131': S5131_MUTS,
+            's5132': S5132_MUTS}
 
 
 def run_guards(root, modules):
