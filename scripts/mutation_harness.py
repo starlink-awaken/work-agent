@@ -227,6 +227,8 @@ GUARDS = {
     #   ＋ ⚠ 不许解包到磁盘（⚠ 只读成员表就够了）
     # （⚠ 判据 = 备份与发布物对账的合同测试）
     's5127': ['tests.test_backup_release_audit'],
+    # ⚠ ⚠ §5.128：备份机制覆盖面审计（⚠ 判据 = 备份机制覆盖面审计的合同测试）
+    's5128': ['tests.test_backup_scope_audit'],
 }
 
 
@@ -1449,7 +1451,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5124': 'scripts/fleet_worker_drift_audit.py',
              's5125': 'scripts/release_closure_audit.py',
              's5126': 'scripts/release_unit_audit.py',
-             's5127': 'scripts/backup_release_audit.py'}
+             's5127': 'scripts/backup_release_audit.py',
+             's5128': 'scripts/backup_scope_audit.py'}
 
 
 S5126_MUTS = {
@@ -1704,6 +1707,111 @@ S5127_MUTS = {
         "    except OSError:\n"
         "        return []\n",
         'scripts/backup_release_audit.py'),
+}
+
+S5128_MUTS = {
+    # ⚠⚠⚥⚠▣ **① AST 形状认错那个变量名** ⇒ ⇒ **⇒ 白名单永远认不出来**
+    #   ⇒ ⇒ **⇒ 「机制跑的是哪份代码」这个读数【整个空掉】**
+    'S5128_01_ast_home_name_changed': (
+        "                    and element.left.id == 'home'\n",
+        "                    and element.left.id == 'HOME'\n",
+        'scripts/backup_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **② 形状守卫被去掉** ⇒ ⇒ **⇒ 认不出的列表也会被当成白名单**
+    #   ⇒ ⇒ **⇒ docstring 里那个列表会被算进去**（⚠ §5.65 的坑）
+    'S5128_02_shape_guard_dropped': (
+        "        if shape_ok and values:\n",
+        "        if values:\n",
+        'scripts/backup_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **③ 源码读不出时折成空列表** ⇒ ⇒ **⇒ 「不可判」被折成
+    #   「白名单是空的」** ⇒ ⇒ **⇒ 而空列表会被读成「它没有白名单」**
+    'S5128_03_unreadable_source_folded_to_empty': (
+        "        if shape_ok and values:\n"
+        "            return values\n"
+        "    return None\n",
+        "        if shape_ok and values:\n"
+        "            return values\n"
+        "    return []\n",
+        'scripts/backup_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **④ 按【错误的 basename】认那支脚本** ⇒ ⇒ **⇒ 「拉取」那个 job
+    #   被当成备份调度** ⇒ ⇒ **⇒ 而真的那个备份调度反而不算数**
+    'S5128_04_job_matched_by_the_wrong_basename': (
+        "            if os.path.basename(argument) == os.path.basename(SNAPSHOT_REL):\n",
+        "            if os.path.basename(argument) == 'pull-backups.sh':\n",
+        'scripts/backup_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑤ LaunchAgents 目录【不存在】不再当不可判** ⇒ ⇒ **⇒ 「0 个 job」
+    #   被当成读数** ⇒ ⇒ **⇒ 而「没有那个目录」≠「有那个目录但里面没有」**
+    'S5128_05_missing_launchd_dir_folded_to_zero': (
+        "    base = Path(launchd_dir)\n"
+        "    if not base.is_dir():\n"
+        "        return None\n",
+        "    base = Path(launchd_dir)\n",
+        'scripts/backup_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑥ 「读不到」被折成「不在」** ⇒ ⇒ **⇒ 权限错误会被说成
+    #   「这台机器上没有那个东西」** ⇒ ⇒ **⇒ 而「读不到」≠「不在」**
+    'S5128_06_unreadable_item_folded_to_absent': (
+        "    except FileNotFoundError:\n"
+        "        return 'absent', False\n",
+        "    except OSError:\n"
+        "        return 'absent', False\n",
+        'scripts/backup_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑦ 归档读不到时被折成「已覆盖」** ⇒ ⇒ **⇒ 「备到了没有」这个
+    #   问题被回答成「备到了」** ⇒ ⇒ **⇒ 不可判不许折成 True**
+    'S5128_07_unreadable_archive_folded_to_covered': (
+        "                coverage_undetermined.append(item)\n",
+        "                covered.append(item)\n",
+        'scripts/backup_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑧ 【压根不存在】的项被算成「存在却没备」** ⇒ ⇒ **⇒ 本波修掉的
+    #   那个假读数又回来了** ⇒ ⇒ **⇒ 一个不存在的路径不可能「没备下来」**
+    'S5128_08_absent_item_counted_as_uncovered': (
+        "            absent.append(item)\n",
+        "            uncovered.append(item)\n",
+        'scripts/backup_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑨ 匹配到的成员恒为非空** ⇒ ⇒ **⇒ 「没备下来」那一桶永远是空**
+    'S5128_09_missing_file_counted_as_covered': (
+        "    return set([item]) if item in members else set()\n",
+        "    return set([item])\n",
+        'scripts/backup_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑩ 目录项的路径前缀被去掉** ⇒ ⇒ **⇒ 目录成员全都不匹配**
+    #   ⇒ ⇒ **⇒ 目录型白名单项永远备不到**
+    'S5128_10_directory_prefix_dropped': (
+        "        prefix = item.rstrip('/') + '/'\n",
+        "        prefix = item\n",
+        'scripts/backup_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑪ 「静默少备」的差集方向反了** ⇒ ⇒ **⇒ 报出来的是【多备】的
+    #   那些** ⇒ ⇒ **⇒ 而本波那个数整个反了**
+    'S5128_11_silent_loss_subtraction_reversed': (
+        "        lost = sorted(repo_coverage['_covered_files'] - record_coverage['_covered_files'])\n",
+        "        lost = sorted(record_coverage['_covered_files'] - repo_coverage['_covered_files'])\n",
+        'scripts/backup_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑫ 「静默少备」那个数折成 0** ⇒ ⇒ **⇒ 摘要里那个主角数字消失**
+    'S5128_12_silent_loss_count_folded_to_zero': (
+        "        record['silent_loss_file_count'] = len(lost)\n",
+        "        record['silent_loss_file_count'] = 0\n",
+        'scripts/backup_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑬ 回执里的【路径列表】不算覆盖度** ⇒ ⇒ **⇒ 判据说「回执说得出
+    #   备了几个」时它其实没说**
+    'S5128_13_receipt_list_not_counted_as_coverage': (
+        "            if isinstance(value, (int, list)):\n",
+        "            if isinstance(value, int):\n",
+        'scripts/backup_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑭ 「同秒挤出来几份」恒为 1** ⇒ ⇒ **⇒ 「那不是备份历史、那是一次
+    #   性产物」这个读数消失** ⇒ ⇒ **⇒ 而那是本波的一半证据**
+    'S5128_14_burst_always_one': (
+        "        'same_second_burst_max': burst,\n",
+        "        'same_second_burst_max': 1,\n",
+        'scripts/backup_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑮ LaunchAgents 目录读不到时折成 0** ⇒ ⇒ **⇒ 「不可判」被折成
+    #   「一个 job 都没有」**
+    'S5128_15_unreadable_launchd_folded_to_zero': (
+        "        'scheduler_found': (len(jobs) if jobs is not None else None),\n",
+        "        'scheduler_found': (len(jobs) if jobs is not None else 0),\n",
+        'scripts/backup_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑯ 「备到了几项」被换成「白名单有几项」** ⇒ ⇒ **⇒ 覆盖度那个数
+    #   永远是白名单的全量** ⇒ ⇒ **⇒ 覆盖度从读数里消失**
+    'S5128_16_covered_count_replaced_by_whitelist_size': (
+        "        'covered_count': repo_coverage['covered_item_count'],\n",
+        "        'covered_count': len(repo_coverage['whitelist']),\n",
+        'scripts/backup_scope_audit.py'),
 }
 
 DEPLOY_MUTS = {
@@ -2775,7 +2883,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5124': S5124_MUTS,
             's5125': S5125_MUTS,
             's5126': S5126_MUTS,
-            's5127': S5127_MUTS}
+            's5127': S5127_MUTS,
+            's5128': S5128_MUTS}
 
 
 def run_guards(root, modules):
