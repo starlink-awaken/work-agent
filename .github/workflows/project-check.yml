@@ -61,6 +61,12 @@ jobs:
         run: python3 -B -m unittest discover -s tests -p test_declaration_drift_sweep.py -v
       - name: Validate declaration drift sweep inventory (read-only listing)
         run: python3 scripts/declaration_drift_sweep.py --list
+      # ⚠⚠⚥ §5.115：**子进程的 POSIX 陷阱形状**（⚠ `subprocess.run(timeout=)`）
+      #   ⚠ **它超时后调 `process.wait()`（无限等）⇒ 父进程跟着一起挂死**
+      #   ⇒ ⇒ **这条判据扫的是【形状】⇒ AST 判据**（⚠ 注释里写「为什么不用它」不会假红）
+      #   ⇒ ⇒ **CI 上恒绿**（⚠ 它只读源码 ⇒ 不需要真机）
+      - name: Validate bounded subprocess shape contracts (AST shape; no host access)
+        run: python3 -B -m unittest discover -s tests -p test_bounded_subprocess_contract.py -v
       - name: Validate card migration rehearsal contracts (hermetic sandbox; no production DB)
         run: python3 -B -m unittest discover -s tests -p test_rehearse_card_migration.py -v
       - name: Validate bot dispatch probe contracts (offline, no host access)
