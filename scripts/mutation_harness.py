@@ -229,6 +229,8 @@ GUARDS = {
     's5127': ['tests.test_backup_release_audit'],
     # ⚠ ⚠ §5.128：备份机制覆盖面审计（⚠ 判据 = 备份机制覆盖面审计的合同测试）
     's5128': ['tests.test_backup_scope_audit'],
+    # ⚠ ⚠ §5.129：恢复演练回执对账（⚠ 判据 = 恢复演练回执对账的合同测试）
+    's5129': ['tests.test_restore_drill_audit'],
 }
 
 
@@ -1452,7 +1454,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5125': 'scripts/release_closure_audit.py',
              's5126': 'scripts/release_unit_audit.py',
              's5127': 'scripts/backup_release_audit.py',
-             's5128': 'scripts/backup_scope_audit.py'}
+             's5128': 'scripts/backup_scope_audit.py',
+             's5129': 'scripts/restore_drill_audit.py'}
 
 
 S5126_MUTS = {
@@ -1812,6 +1815,105 @@ S5128_MUTS = {
         "        'covered_count': repo_coverage['covered_item_count'],\n",
         "        'covered_count': len(repo_coverage['whitelist']),\n",
         'scripts/backup_scope_audit.py'),
+}
+
+S5129_MUTS = {
+    # ⚠⚠⚥⚠▣ **① shell 一行多键时只看第一个匹配** ⇒ ⇒ **⇒ 那份回执里的
+    #   写死值被漏掉** ⇒ ⇒ **⇒ 而那正是本波那个洞本身**
+    'S5129_01_shell_only_first_match_per_line': (
+        "        for matched in _SHELL_LITERAL.finditer(line):\n",
+        "        for matched in [_SHELL_LITERAL.search(line)]:\n",
+        'scripts/restore_drill_audit.py'),
+    # ⚠⚠⚥⚠▣ **② `.get(key, 默认值)` 那种形状被跳过** ⇒ ⇒ **⇒ 默认值里
+    #   那个写死的字符串看不见** ⇒ ⇒ **⇒ 「NOT_RUN 被写死了两处」少一处**
+    'S5129_02_get_default_shape_skipped': (
+        "        if len(node.args) < 2:\n",
+        "        if len(node.args) < 3:\n",
+        'scripts/restore_drill_audit.py'),
+    # ⚠⚠⚥⚠▣ **③ `.get` 的默认值被折成「不是常量」** ⇒ ⇒ **⇒ 「写死」那个
+    #   判据被废掉** ⇒ ⇒ **⇒ 而那正是本波那个数**
+    'S5129_03_get_default_not_counted_as_constant': (
+        "found.append({'literal': default_node.value, 'constant': True,\n",
+        "found.append({'literal': default_node.value, 'constant': False,\n",
+        'scripts/restore_drill_audit.py'),
+    # ⚠⚠⚥⚠▣ **④ shell 的字面量规则被废掉** ⇒ ⇒ **⇒ shell 里那个写死的值
+    #   不算硬编码** ⇒ ⇒ **⇒ 「唯一被自动化更新的那份在说什么」就看不见了**
+    'S5129_04_shell_literal_rule_dropped': (
+        "'constant': '$' not in value and '`' not in value})\n",
+        "'constant': False})\n",
+        'scripts/restore_drill_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑤ 矛盾判定放宽到三个值** ⇒ ⇒ **⇒ 两个值之间的矛盾报不出来**
+    #   ⇒ ⇒ **⇒ 本波那个矛盾整个消失**
+    'S5129_05_conflict_threshold_loosened': (
+        "        if len(rendered) > 1:\n",
+        "        if len(rendered) > 2:\n",
+        'scripts/restore_drill_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑥ 焦点键的过滤被去掉** ⇒ ⇒ **⇒ 每个键都算「声明」**
+    #   ⇒ ⇒ **⇒ 那个数变成噪声** ⇒ ⇒ **⇒ 矛盾判定也就没有意义了**
+    'S5129_06_focus_key_filter_dropped': (
+        "        if focus_key in record['values']:\n",
+        "        if record['values']:\n",
+        'scripts/restore_drill_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑦ 孤儿键的判定被改坏** ⇒ ⇒ **⇒ 「键名不统一」那个读数
+    #   永远是空的** ⇒ ⇒ **⇒ 而那正是第三个记账方的形状**
+    'S5129_07_orphan_key_rule_broken': (
+        "        if len(by_key[key]) == 1:\n",
+        "        if len(by_key[key]) == 0:\n",
+        'scripts/restore_drill_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑧ 「输入表」的元组长度闸被放松** ⇒ ⇒ **⇒ 两元素字符串元组
+    #   也会被当成输入** ⇒ ⇒ **⇒ 而那到处都是** ⇒ ⇒ **⇒ 口径失去意义**
+    'S5129_08_tuple_length_gate_loosened': (
+        "            if isinstance(node, ast.Tuple) and len(node.elts) >= 3:\n",
+        "            if isinstance(node, ast.Tuple) and len(node.elts) >= 2:\n",
+        'scripts/restore_drill_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑨ 输入路径的后缀判据被换掉** ⇒ ⇒ **⇒ 那三条输入路径全丢**
+    #   ⇒ ⇒ **⇒ 「仓内 ops 汇总消费了哪些回执」变成空的**
+    'S5129_09_input_path_suffix_changed': (
+        "                        and path_node.value.endswith('.json')):\n",
+        "                        and path_node.value.endswith('.yaml')):\n",
+        'scripts/restore_drill_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑩ 相对 home 的那一种候选串被去掉** ⇒ ⇒ **⇒ 按路径归组退化成
+    #   按绝对路径匹配** ⇒ ⇒ **⇒ 仓内脚本引用的是相对写法 ⇒ ⇒ 匹配不上**
+    'S5129_10_home_relative_candidate_dropped': (
+        "        candidates.append(str(relative))\n",
+        "        pass\n",
+        'scripts/restore_drill_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑪ 回执年龄恒为不可判** ⇒ ⇒ **⇒ 「哪一份冻结了」那个读数
+    #   永远是空的** ⇒ ⇒ **⇒ 而那正是本波的一半证据**
+    'S5129_11_age_always_undetermined': (
+        "    return int((now_stamp - stamp).total_seconds())\n",
+        "    return None\n",
+        'scripts/restore_drill_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑫ 读不到回执时折成空字典** ⇒ ⇒ **⇒ 「读不到」被说成
+    #   「读到了一份空的」** ⇒ ⇒ **⇒ 不可判不许折成空**
+    'S5129_12_unreadable_receipt_folded_to_empty': (
+        "    except (OSError, ValueError, UnicodeDecodeError):\n"
+        "        return None\n",
+        "    except (OSError, ValueError, UnicodeDecodeError):\n"
+        "        return {}\n",
+        'scripts/restore_drill_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑬ 对端读失败时折成空字典** ⇒ ⇒ **⇒ 对端【不可判】被说成
+    #   【读到了一份空的】** ⇒ ⇒ **⇒ 而那会让矛盾少一个来源**
+    'S5129_13_unreadable_peer_folded_to_empty': (
+        "        except Exception:\n"
+        "            peer_payload = None\n",
+        "        except Exception:\n"
+        "            peer_payload = {}\n",
+        'scripts/restore_drill_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑭ 声明方的「提到焦点键」闸被去掉** ⇒ ⇒ **⇒ 每个模块都成
+    #   声明方** ⇒ ⇒ **⇒ 那个数变成噪声**
+    'S5129_14_declarer_key_gate_dropped': (
+        "        if focus_key not in text:\n"
+        "            continue\n",
+        "        pass\n",
+        'scripts/restore_drill_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑮ 「排除自己」那一条被去掉** ⇒ ⇒ **⇒ 判据把自己算成
+    #   声明方** ⇒ ⇒ **⇒ 而它自己就写着那个焦点键**
+    'S5129_15_self_exclusion_dropped': (
+        "        if path.name == self_name:\n"
+        "            continue\n",
+        "        pass\n",
+        'scripts/restore_drill_audit.py'),
 }
 
 DEPLOY_MUTS = {
@@ -2884,7 +2986,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5125': S5125_MUTS,
             's5126': S5126_MUTS,
             's5127': S5127_MUTS,
-            's5128': S5128_MUTS}
+            's5128': S5128_MUTS,
+            's5129': S5129_MUTS}
 
 
 def run_guards(root, modules):
