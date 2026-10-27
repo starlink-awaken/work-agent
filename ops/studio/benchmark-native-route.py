@@ -26,6 +26,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 
+# ⚠⚠⚥⚠▣ **§5.119：子进程走【共享实现】**（⚠ `scripts/_bounded_read.py`）
+#   ⚠ **为什么这个文件能用共享实现**（⚠ 而 `ops/studio/` 里别的文件不能）：
+#   ⚠ **它必须从仓里跑** —— ⚠ 它读 `parents[2] / 'tests/…'`
+#   ⇒ ⇒ ⚠ **⇒ 它离不开这个仓** ⇒ ⇒ ⚠ **⇒ 可以 import 仓里的那一份**
+#   ⚠ ⚠⚥ **⇒ 共享实现唯一一份字节**（⚠ **不在这里复制一份**）
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+import _bounded_read as _br
+
 # asyncio.timeout() 自 Python 3.11 引入。低于该版本时不做降级：早失败并说明原因，
 # 否则每个流都会落进兜底分支报 STREAM_FAILED，产出看似正常的错误基准。
 if sys.version_info < (3, 11):
@@ -152,9 +160,13 @@ def source_pins(workspace: Path) -> dict:
     for project, roots in {'aetherforge': ('src', 'packages/gateway/src'), 'omlxc': ('src',)}.items():
         root = workspace / 'projects' / project
         try:
-            head = subprocess.run(['git', '-C', str(root), 'rev-parse', 'HEAD'], check=True,
+            # ⚠⚠⚥ **⚠ 原本是 `subprocess.run(..., timeout=5)`** ——
+            #   ⚠ **POSIX 陷阱**：⚠ 超时后 `process.wait()` ⇒ **无限等**
+            #   ⚠ ⚠⚥ **⇒ 这里若挂死 ⇒ ⇒ 整个巡检挂住 ⇒ ⇒ 读数全丢**
+            #   ⇒ ⇒ ✅ **⇒ 走共享实现**（⚠ `run_compat` 与 `subprocess.run` 逐项等价）
+            head = _br.run_compat(['git', '-C', str(root), 'rev-parse', 'HEAD'], check=True,
                                   capture_output=True, text=True, timeout=5).stdout.strip()
-            dirty = subprocess.run(['git', '-C', str(root), 'status', '--porcelain', '--untracked-files=normal'],
+            dirty = _br.run_compat(['git', '-C', str(root), 'status', '--porcelain', '--untracked-files=normal'],
                                    env=dict(os.environ, GIT_OPTIONAL_LOCKS='0'),
                                    check=True, capture_output=True, text=True, timeout=5).stdout != ''
             digest = hashlib.sha256()
@@ -527,7 +539,9 @@ def main(argv=None) -> int:
                 raise SafeFailure('FIXTURES_AND_LIVE_MUST_BE_SEPARATE')
             tests = Path(__file__).resolve().parents[2] / 'tests/test_studio_native_benchmark.py'
             environment = dict(os.environ, STUDIO_BENCH_WORKSPACE=str(config.workspace))
-            result = subprocess.run([sys.executable, '-B', str(tests)], env=environment,
+            # ⚠⚠⚥ **⚠ 原本是 `subprocess.run(..., timeout=60)`**（⚠ POSIX 陷阱）
+            #   ⇒ ⇒ ✅ **⇒ 走共享实现**（⚠ 语义等价 · ⚠ 超时照抛 `TimeoutExpired`）
+            result = _br.run_compat([sys.executable, '-B', str(tests)], env=environment,
                                     capture_output=True, timeout=60, check=False)
             evidence['fixtures'] = {'exit_code': result.returncode,
                                     'output_sha256': hashlib.sha256(result.stdout + result.stderr).hexdigest()}

@@ -160,6 +160,10 @@ GUARDS = {
     # ⚠⚠⚥⚠▣ **§5.118 的层**：⚠ 绿灯的边界必须可见
     #   ⚠ 探针的门禁面不许悄悄长出来（⚠ 判据 = 方案自审探针的合同测试）
     's5118': ['tests.test_plan_coverage_probe'],
+    # ⚠⚠⚥⚠▣ **§5.119 的层**：⚠ 「已登记的债」要能逐处钉住
+    #   ⚠ ＋ 两种形状都数 ＋ 发布清单受管 ＋ 副本不许分叉
+    #   ⚠ （⚠ 判据 = 子进程形状合同测试）
+    's5119': ['tests.test_bounded_subprocess_contract'],
 }
 
 
@@ -326,6 +330,78 @@ S5118_MUTS = {
         "            (out.get('opt_in_faces') or {}).get('face_count')),",
         "        'opt_in_face_count': 0,",
         'scripts/plan_coverage_probe.py'),
+}
+
+
+# ⚠⚠⚥⚠▣ **§5.119 的层**：「已登记的债」要能逐处钉住
+#   ⚠ **这一层测的是【范围外的债】** —— ⚠ **不是【仓内】那份**
+#   ⇒ ⇒ ⚠ **⇒ 靶子 = `tests/test_bounded_subprocess_contract.py` 的判据本身**
+S5119_MUTS = {
+    # ⚠⚠⚥⚠▣ **① release 快照里的那份（有界执行）退回 `subprocess.run(timeout=)`**
+    #   ⇒ ⇒ ⚠ **⇒ 逐处登记判据必须红**（⚠ 债不许悄悄回来）
+    'S5119_01_health_reverts_to_subprocess_run': (
+        "    _pmset_out, _pmset_err = _run_bounded(['/usr/bin/pmset', '-g', 'custom'], 10)",
+        "    _pmset_out, _pmset_err = subprocess.run(['/usr/bin/pmset', '-g', 'custom'],"
+        " check=False, capture_output=True, text=True, timeout=10).stdout, b''",
+        'ops/studio/health.py'),
+    # ⚠⚠⚥⚠▣ **② 独立服务那份退回 `subprocess.run(timeout=)`**
+    #   ⇒ ⇒ ⚠ **⇒ 逐处登记判据必须红**
+    'S5119_02_lbworker_reverts_to_subprocess_run': (
+        "        proc = _run_bounded(full_cmd, timeout, capture_output=True, text=True)",
+        "        proc = subprocess.run(full_cmd, capture_output=True, text=True,"
+        " timeout=timeout)",
+        'services/lb-worker/app.py'),
+    # ⚠⚠⚥⚠▣ **③ 仓内工具那份退回 `subprocess.run(timeout=)`**
+    #   ⇒ ⇒ ⚠ **⇒ 逐处登记判据必须红**
+    'S5119_03_benchmark_reverts_to_subprocess_run': (
+        "            head = _br.run_compat(['git', '-C', str(root), 'rev-parse', 'HEAD'], check=True,",
+        "            head = subprocess.run(['git', '-C', str(root), 'rev-parse', 'HEAD'], check=True,",
+        'ops/studio/benchmark-native-route.py'),
+    # ⚠⚠⚥⚠▣ **④ 副本不杀子进程** —— ⚠ **超时后子进程泄漏**
+    #   ⇒ ⇒ ⚠ **⇒ 副本不许分叉判据必须红**
+    'S5119_04_copy_drops_the_kill': (
+        "                try:\n"
+        "                    proc.kill()\n"
+        "                except Exception:\n"
+        "                    pass",
+        "                try:\n"
+        "                    pass\n"
+        "                except Exception:\n"
+        "                    pass",
+        'ops/studio/health.py'),
+    # ⚠⚠⚥⚠▣ **⑤ 副本无界回收** —— ⚠ **退回 `subprocess.run(timeout=)` 的老坑**
+    #   ⇒ ⇒ ⚠ **⇒ 副本不许分叉判据必须红**
+    'S5119_05_copy_reaps_without_bound': (
+        "                try:\n"
+        "                    proc.wait(timeout=0.5)",
+        "                try:\n"
+        "                    proc.wait()",
+        'ops/studio/health.py'),
+    # ⚠⚠⚥⚠▣ **⑥ 洞①的回归** —— ⚠ **已登记文件里【新增】一处陷阱**
+    #   ⇒ ⇒ ⚠ **⇒ 逐处登记判据必须红**（⚠ 这正是原来的假绿）
+    'S5119_06_new_trap_in_an_already_declared_file': (
+        "ALLOWED_DATA_CLASSES = {\"public\", \"internal\"}",
+        "def _s5119_injected_trap():\n"
+        "    return subprocess.run(['/bin/echo', 'x'], check=False,\n"
+        "                          capture_output=True, text=True, timeout=5)\n"
+        "\n"
+        "\n"
+        "ALLOWED_DATA_CLASSES = {\"public\", \"internal\"}",
+        'services/lb-worker/app.py'),
+    # ⚠⚠⚥⚠▣ **⑦【字符串里嵌的】那份副本不杀子进程**
+    #   ⇒ ⇒ ⚠ **⇒ 副本不许分叉判据必须红**
+    #   ⚠⚠⚥ **⇒ 这一条专门验证「字符串里的副本也被管着」**
+    #   （⚠ 远端脚本那份实现就躲在那里面 ⇒ ⚠ AST 看不见它）
+    'S5119_07_embedded_copy_drops_the_kill': (
+        "                try:\n"
+        "                    proc.kill()\n"
+        "                except Exception:\n"
+        "                    pass",
+        "                try:\n"
+        "                    pass\n"
+        "                except Exception:\n"
+        "                    pass",
+        'scripts/model_gateway_probe.py'),
 }
 
 # ⚠⚠⚥⚠▣ **§5.111 的层**：「生产侧还活着吗」那条判据
@@ -828,7 +904,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5115': 'scripts/_bounded_read.py',
              's5116': 'scripts/plan_coverage_probe.py',
              's5117': 'scripts/plan_coverage_probe.py',
-             's5118': 'scripts/plan_coverage_probe.py'}
+             's5118': 'scripts/plan_coverage_probe.py',
+             's5119': 'tests/test_bounded_subprocess_contract.py'}
 
 DEPLOY_MUTS = {
     # ── 汇总层（宿主侧纯函数）────────────────────────────────────────
@@ -1890,7 +1967,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5115': S5115_MUTS,
             's5116': S5116_MUTS,
             's5117': S5117_MUTS,
-            's5118': S5118_MUTS}
+            's5118': S5118_MUTS,
+            's5119': S5119_MUTS}
 
 
 def run_guards(root, modules):

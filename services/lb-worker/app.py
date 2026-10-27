@@ -42,6 +42,49 @@ ALLOWED_COMMANDS = {
 }
 
 # Data classification policy
+def _run_bounded(argv, timeout, capture_output=True, text=True):
+    """跑一个子进程，**到点就杀，杀完不回收**，**超时照抛 `TimeoutExpired`**。
+
+    ⚠⚠⚥⚠▣ **⚠ 这里原本是 `subprocess.run(..., timeout=)`** ——
+      ⚠ **POSIX 上它在超时后调 `process.wait()`（无限等）**
+      ⇒ ⇒ ⚠ **子进程卡在【不可中断】的 I/O 里时，父进程跟着一起挂死**
+      ⇒ ⇒ ⚠ **⇒ 而这是一个【常驻服务】** ⇒ ⇒ **挂死 ⇒ ⇒ 整个服务不再接活**
+      ⇒ ⇒ ✅ **⇒ 改成【轮询 + 到点就杀 + 杀完不回收】**
+
+    ⚠ **⚠ 这是一份【第二实现】**（⚠ 仓里的 `scripts/_bounded_read.py` 是第一份）
+      ⇒ ⇒ ⚠ **⚠ 为什么不能直接用它**：⚠ **本服务是独立部署的**
+      （⚠ 自带 `worker.service` · ⚠ 零第三方依赖）⇒ ⇒ ⚠ **只能自带**
+      ⇒ ⇒ ⚠ **两份实现不许分叉** ⇒ ⇒ ⚠ **判据必须【两个都钉住】**
+
+    ⚠ **⚠ 超时必须照抛 `TimeoutExpired`**（⚠ 调用方靠它判「超时」）
+      ⇒ ⇒ ⚠ **⇒ 与原版的唯一差别**：⚠ **原版超时后无限等，本版到点就杀**
+    """
+    proc = subprocess.Popen(argv, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+    deadline = time.time() + timeout
+    while True:
+        try:
+            _wait = max(0.0005, min(0.2, deadline - time.time()))
+            out, err = proc.communicate(timeout=_wait)
+            break
+        except subprocess.TimeoutExpired:
+            if time.time() >= deadline:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+                try:
+                    proc.wait(timeout=0.5)
+                except Exception:
+                    pass
+                # ⚠⚠⚥ **⚠ 照抛**（⚠ 调用方的 `except subprocess.TimeoutExpired` 靠它）
+                raise subprocess.TimeoutExpired(argv, timeout)
+    if text:
+        out = out.decode('utf-8', 'replace') if out is not None else None
+        err = err.decode('utf-8', 'replace') if err is not None else None
+    return subprocess.CompletedProcess(argv, proc.returncode, out, err)
+
+
 ALLOWED_DATA_CLASSES = {"public", "internal"}
 FORBIDDEN_DATA_CLASSES = {"unit-restricted", "home-private"}
 
@@ -52,12 +95,11 @@ def execute_job_async(job_id, cmd, args, timeout):
         JOBS[job_id]["started_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
 
     try:
-        proc = subprocess.run(
-            full_cmd,
-            capture_output=True,
-            text=True,
-            timeout=timeout
-        )
+        # ⚠⚠⚥ **⚠ 原本是 `subprocess.run(..., timeout=timeout)`**
+        #   ⚠ **POSIX 陷阱**：⚠ 超时后 `process.wait()` ⇒ **无限等**
+        #   ⇒ ⇒ ⚠ **⇒ 这是常驻服务 ⇒ ⇒ 挂死 ⇒ ⇒ 整个服务不再接活**
+        #   ⇒ ⇒ ✅ **⇒ 改成有界执行**（⚠ 语义对齐：⚠ 超时照抛 `TimeoutExpired`）
+        proc = _run_bounded(full_cmd, timeout, capture_output=True, text=True)
         exit_code = proc.returncode
         stdout = proc.stdout[:4000]
         stderr = proc.stderr[:2000]

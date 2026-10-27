@@ -45,12 +45,44 @@ DEFERRED_SCOPE = {
     'services': '独立服务（⚠ 零第三方依赖 ＋ 自带 .service ⇒ 跨树依赖会打断部署）',
 }
 
-# ⚠⚠⚥ **⚠ 范围外的「已知债」**（⚠ 逐个文件列出来 ⇒ 新增文件会立刻炸）
+# ⚠⚠⚥⚠▣ **范围外的「已知债」—— ⚠ 逐处登记**（⚠ §5.119）
+#
+# ⚠⚠⚥ **⚠ 键的口径**（⚠ **不许换成行号** —— ⚠ 行号会漂 ⇒ ⇒ 一次无关编辑就假红）
+#   ⚠ **`(文件, 函数名, 形状种类)`** ⇒ ⇒ **值 = 处数**
+#   ⚠ ⚠⚠⚥ **⇒ 为什么不是文件集合**（⚠ **那正是洞 ①**）：
+#     ⚠ 文件集合 ⇒ ⚠ 已登记文件里【新增】的陷阱看不见
+#     （⚠ **实测注入过：新增 1 处 ⇒ 判据全绿**）
+#   ⚠ ⚠⚠⚥ **⇒ 形状种类有两类**（⚠ **判据在 `scripts/` 里把两者当同一件事**）：
+#     ⚠ `run-timeout` / `check_output-timeout` ⇒ ⚠ **POSIX 陷阱**
+#       （⚠ 超时后 `process.wait()` ⇒ **无限等**）
+#     ⚠ `run-no-timeout` / `check_output-no-timeout` ⇒ ⚠ **无界等待**
+#       （⚠ 子进程不退出 ⇒ **父进程永不返回**）
+#     ⚠ ⇒ ⇒ **两者都是「父进程被子进程挂死」⇒ ⇒ 同一个治法**
+#
+# ⚠ **函数名**：`'<module>'` ＝ 不在任何函数里的站点
 DECLARED_DEBT = {
-    'ops/native-fleet/n4-c2/files/scripts/fleet_native.py',
-    'ops/studio/benchmark-native-route.py',
-    'ops/studio/health.py',
-    'services/lb-worker/app.py',
+    # ⚠⚠⚥ **POSIX 陷阱（6 处）** ——
+    # ⚠ **`ops/native-fleet/n4-c2/files/scripts/fleet_native.py` 那 1 处不能改**：
+    #   ⚠ **它是发布候选 manifest 里带 `candidate_sha256` 的产物**
+    #   ⇒ ⇒ ⚠ **改它就破坏发布候选的完整性声明** ⇒ ⇒ **要跟发布链一起做**（#48）
+    ('ops/native-fleet/n4-c2/files/scripts/fleet_native.py',
+     'host_vantage_allowed', 'run-timeout'): 1,
+    # ⚠⚠⚥ **无界等待（23 处）** ——
+    # ⚠ **这些以前【一个字都没登记】**（⚠ 判据只数 POSIX 陷阱那一种）
+    # ⚠ ⇒ ⇒ **它们从「隐形」变成「可见且被逐处钉住」**
+    # ⚠ ⚠⚠ **⇒ 本波只登记、不修**（⚠ **它们全在发布链/部署链上**）
+    ('ops/studio/agent_support.py', '_bootstrap', 'run-no-timeout'): 1,
+    ('ops/studio/agent_support.py', '_replace', 'run-no-timeout'): 1,
+    ('ops/studio/agent_support.py', 'agent_present', 'run-no-timeout'): 1,
+    ('ops/studio/agent_support.py', 'install_agent', 'run-no-timeout'): 1,
+    ('ops/studio/build-release.py', '_run_git', 'run-no-timeout'): 1,
+    ('ops/studio/configure-workstation.py', 'main', 'check_output-no-timeout'): 1,
+    ('ops/studio/configure-workstation.py', 'main', 'run-no-timeout'): 7,
+    ('ops/studio/install-proxy.py', 'main', 'check_output-no-timeout'): 2,
+    ('ops/studio/install-proxy.py', 'main', 'run-no-timeout'): 6,
+    ('ops/native-fleet/launch/native_fleet_launch.py', 'main', 'run-no-timeout'): 1,
+    ('ops/native-fleet/n4-c2/launch/native_fleet_launch.py', 'main',
+     'run-no-timeout'): 1,
 }
 
 SKIP_DIRS = {'__pycache__', '.git', 'node_modules', '.venv', '.tox'}
@@ -338,34 +370,298 @@ class TestRunCompatSemantics(unittest.TestCase):
         self.assertEqual(res['status'], self.br.STATUS_FAILED)
 
 
+def _declared_shape_sites():
+    """⚠⚠⚥⚠▣ **范围外的债：按【处】数**（⚠ §5.119）—— ⚠ **键 =（文件 · 函数名 · 形状）**。
+
+    ⚠⚠⚥ **⚠ 两种形状都数**（⚠ **判据在 `scripts/` 里把两者当同一件事**）——
+      ⚠ `run-timeout` ⇒ ⚠ **POSIX 陷阱**（⚠ 超时后 `process.wait()` ⇒ 无限等）
+      ⚠ `run-no-timeout` ⇒ ⚠ **无界等待**（⚠ 子进程不退出 ⇒ 父进程永不返回）
+      ⚠ ⇒ ⇒ **两者都是「父进程被子进程挂死」⇒ ⇒ 同一个治法**
+
+    ⚠ **⚠ 函数名的取法**：⚠ 站点归属到**最内层**的函数定义
+      ⇒ ⇒ ⚠ 不在任何函数里的站点归 `'<module>'`
+    """
+    out = {}
+    for top in DEFERRED_SCOPE:
+        for path in _py_files(ROOT, top):
+            for key, count in _shape_sites(path).items():
+                out[key] = out.get(key, 0) + count
+    return out
+
+
+def _shape_sites(path):
+    """⚠ **一个文件里的站点按（函数名 · 形状）分桶**。"""
+    with io.open(path, encoding='utf-8') as fh:
+        src = fh.read()
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return {}
+    # ⚠ **站点归属到最内层的函数**
+    owner = {}
+    for fn in ast.walk(tree):
+        if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for node in ast.walk(fn):
+                owner[id(node)] = fn.name
+    out = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        fn = node.func
+        if not (isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name)
+                and fn.value.id == 'subprocess'
+                and fn.attr in ('run', 'check_output', 'check_call')):
+            continue
+        has_timeout = any(k.arg == 'timeout' for k in node.keywords)
+        kind = '%s-%s' % (fn.attr, 'timeout' if has_timeout else 'no-timeout')
+        name = owner.get(id(node), '<module>')
+        key = (_rel(path), name, kind)
+        out[key] = out.get(key, 0) + 1
+    # ⚠ `Popen().communicate(timeout=)` ⇒ ⚠ **另一种 POSIX 陷阱形状**
+    #   ⚠⚠⚥ **⚠ 但 `*_bounded` 函数里【允许】**（⚠ 那是【自己管超时】的那份实现）
+    #     ⇒ ⇒ ⚠ **⚠ 所以这里必须排除**（⚠ 否则自包含实现会被算成债 ⇒ ⇒ 假红）
+    for func in ast.walk(tree):
+        if not isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if func.name.endswith('_bounded'):
+            continue
+        popen_names = _popen_names(func)
+        for node in ast.walk(func):
+            if _communicate_timeout_call(node, popen_names):
+                key = (_rel(path), func.name, 'popen-communicate-timeout')
+                out[key] = out.get(key, 0) + 1
+    return out
+
+
+
+def _release_manifest_files():
+    """⚠⚠⚥ **⚠ 发布清单的唯一真源** —— ⚠ **`ops/studio/build-release.py` 的 `RELEASE_FILES`**。
+
+    ⚠⚠⚥ **⚠ 不许在这里复制一份清单**（⚠ **那份清单会腐** —— ⚠ §5.118 的教训）
+    ⇒ ⇒ ⚠ **⇒ 直接从发布脚本里读**
+    """
+    import importlib.util
+    path = os.path.join(ROOT, 'ops', 'studio', 'build-release.py')
+    spec = importlib.util.spec_from_file_location('wa_build_release', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return tuple(module.RELEASE_FILES)
+
+
+def _release_trap_sites():
+    """⚠ **发布清单里每个 `.py` 的站点**（⚠ 按（文件 · 函数 · 形状）分桶）。"""
+    out = {}
+    for rel in _release_manifest_files():
+        if not rel.endswith('.py'):
+            continue
+        path = os.path.join(ROOT, rel)
+        if not os.path.isfile(path):
+            continue
+        for key, count in _shape_sites(path).items():
+            out[key] = out.get(key, 0) + count
+    return out
+
+
+
+def _embedded_python_sources(path):
+    """⚠⚠⚥ **⚠ 找出这个文件里【嵌在字符串常量里的】Python 源码**。
+
+    ⚠⚠⚥⚠▣ **⚠ 为什么必须扫这一层** ——
+      ⚠ **`scripts/model_gateway_probe.py` 的远端脚本是一整段字符串常量**
+      （⚠ 行 3694–4087）⇒ ⇒ **里面的 `_run_bounded` 对本文件的 AST 是隐形的**
+      ⇒ ⇒ ⚠ **⇒ 只扫文件自己的 AST ⇒ ⇒ 那份副本永远没人管**
+    """
+    with io.open(path, encoding='utf-8') as fh:
+        src = fh.read()
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return []
+    out = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
+            continue
+        text = node.value
+        # ⚠ **便宜的前置过滤**（⚠ 免得把每个字符串都当源码解析）
+        if 'def ' not in text or 'subprocess' not in text:
+            continue
+        try:
+            sub = ast.parse(text)
+        except SyntaxError:
+            continue
+        out.append(('<string@%d>' % node.lineno, sub))
+    return out
+
+
+def _bounded_exec_copies():
+    """⚠⚠⚥ **⚠ 找出所有「自包含的有界执行」副本** ⇒（位置 · 函数名 · AST 子树）。
+
+    ⚠ **副本 = 一个 `*_bounded` 的函数 ＋ 它自己起 `subprocess.Popen`**
+    ⇒ ⇒ ⚠ **只委托不自己起进程的（⚠ `read_text_bounded` 等）不算副本**
+    """
+    out = []
+    for top in list(SCAN_DIRS) + list(DEFERRED_SCOPE):
+        for path in _py_files(ROOT, top):
+            rel = _rel(path)
+            with io.open(path, encoding='utf-8') as fh:
+                src = fh.read()
+            try:
+                tree = ast.parse(src)
+            except SyntaxError:
+                continue
+            sources = [(rel, tree)] + [
+                ('%s %s' % (rel, where), sub)
+                for where, sub in _embedded_python_sources(path)]
+            for where, sub in sources:
+                for func in ast.walk(sub):
+                    if not isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        continue
+                    if not func.name.endswith('_bounded'):
+                        continue
+                    spawns = False
+                    for node in ast.walk(func):
+                        if (isinstance(node, ast.Call)
+                                and isinstance(node.func, ast.Attribute)
+                                and node.func.attr == 'Popen'):
+                            spawns = True
+                    if spawns:
+                        out.append((where, func.name, func))
+    return out
+
+
+
 class TestOutOfScopeDebtIsDeclared(unittest.TestCase):
     """⚠⚠⚥ **范围外的债必须被点名**（⚠ 静默的范围外 = 未来的洞）。"""
 
-    def test_out_of_scope_trap_files_are_declared(self):
-        """⚠⚠⚥ **范围外新增一个陷阱文件 ⇒ 立刻炸**（⚠ 债只许缩不许长）。"""
-        found = set()
-        for top in DEFERRED_SCOPE:
-            for path in _py_files(ROOT, top):
-                if _trap_sites(path, only_posix=True):
-                    found.add(_rel(path))
-        unexpected = sorted(found - DECLARED_DEBT)
+    def test_out_of_scope_trap_sites_are_declared(self):
+        """⚠⚠⚥⚠▣ **范围外新增一个陷阱【处】⇒ 立刻炸**（⚠ 债只许缩不许长）。
+
+        ⚠⚠⚥ **⚠ 逐处登记**（⚠ §5.119）—— ⚠ **不是按文件**
+        ⇒ ⇒ ⚠ **已登记文件里新增的陷阱也会炸**（⚠ **那正是原来的洞**）
+        """
+        found = _declared_shape_sites()
+        unexpected = sorted(
+            '%s :: %s :: %s（实测 %d 处 · 登记是 %s）'
+            % (k[0], k[1], k[2], n, DECLARED_DEBT.get(k, '没有'))
+            for k, n in found.items() if DECLARED_DEBT.get(k) != n)
         self.assertEqual(
             unexpected, [],
-            '⚠⚠⚥⚠▣ **范围外新增了 POSIX 陷阱**（⚠ 要么迁进范围内，要么先登记）：\n  '
+            '⚠⚠⚥⚠▣ **范围外的陷阱【处】与登记对不上**'
+            '（⚠ 新增 ⇒ 先登记；修掉了 ⇒ 更新登记）：\n  '
             + '\n  '.join(unexpected))
 
     def test_declared_debt_did_not_shrink_silently(self):
         """⚠⚠⚥ **登记过的债被修掉了 ⇒ 要改登记**（⚠ 不许留一个空条目）。"""
-        found = set()
-        for top in DEFERRED_SCOPE:
-            for path in _py_files(ROOT, top):
-                if _trap_sites(path, only_posix=True):
-                    found.add(_rel(path))
-        stale = sorted(DECLARED_DEBT - found)
+        found = _declared_shape_sites()
+        stale = sorted(
+            '%s :: %s :: %s（登记 %d 处 · 实测 %d 处）'
+            % (k[0], k[1], k[2], DECLARED_DEBT[k], found.get(k, 0))
+            for k in DECLARED_DEBT if found.get(k) != DECLARED_DEBT[k])
         self.assertEqual(
             stale, [],
-            '⚠⚠⚥ **这些登记过的债已经不存在了**（⚠ 请更新 `DECLARED_DEBT`）：\n  '
+            '⚠⚠⚥ **登记过的债与实测对不上**（⚠ 请更新 `DECLARED_DEBT`）：\n  '
             + '\n  '.join(stale))
+
+    def test_the_registry_covers_both_shapes(self):
+        """⚠⚠⚥⚠▣ **两种形状都要登记**（⚠ 判据在 `scripts/` 里把两者当同一件事）。
+
+        ⚠ **「POSIX 陷阱」与「无界等待」都是「父进程被子进程挂死」**
+        ⇒ ⇒ ⚠ **⇒ 登记里不许只登记一种**（⚠ **那 23 处就是漏的**）
+        """
+        kinds = {k[2] for k in DECLARED_DEBT}
+        self.assertTrue(
+            any(k.endswith('-timeout') and not k.endswith('no-timeout')
+                for k in kinds),
+            '⚠ **登记里没有 POSIX 陷阱**')
+        self.assertTrue(
+            any(k.endswith('no-timeout') for k in kinds),
+            '⚠⚠⚥ **登记里没有「无界等待」** ⇒ ⇒ **那类债就隐形了**')
+
+    def test_the_release_manifest_carries_no_undeclared_trap(self):
+        """⚠⚠⚥⚠▣ **发布清单不许带【未登记】的陷阱**（⚠ 洞 ③）。
+
+        ⚠ **判据扫的是【工作树】⇒ ⇒ 而跑的是【release 快照】**
+        ⇒ ⇒ ⚠ **⇒ 快照里的陷阱不在任何判据的视野内**
+        ⇒ ⇒ ⚠ **⇒ 而发布清单是仓内的 ⇒ ⇒ CI 能看见 ⇒ ⇒ 那就把清单也纳入判据**
+        """
+        found = _release_trap_sites()
+        undeclared = sorted(
+            '%s :: %s :: %s（实测 %d 处 · 登记是 %s）'
+            % (k[0], k[1], k[2], n, DECLARED_DEBT.get(k, '没有'))
+            for k, n in found.items() if DECLARED_DEBT.get(k) != n)
+        self.assertEqual(
+            undeclared, [],
+            '⚠⚠⚥⚠▣ **发布清单里有未登记的陷阱**'
+            '（⚠ ⇒ ⇒ **每一份 release 都会带着它**）：\n  '
+            + '\n  '.join(undeclared))
+
+    def test_the_release_manifest_is_not_empty(self):
+        """⚠⚠⚥ **判据自己必须有效** —— ⚠ **清单读空了 ⇒ 这条断言等于没写**。"""
+        files = _release_manifest_files()
+        self.assertTrue(files, '⚠ **发布清单读不到**')
+        self.assertTrue(
+            any(f.endswith('.py') for f in files),
+            '⚠⚠⚥ **发布清单里一个 `.py` 都没有** ⇒ ⇒ **这条判据没打到点上**')
+
+    def test_the_release_manifest_traps_are_declared_per_site(self):
+        """⚠⚠⚥ **发布清单带的那几处，必须在【逐处登记】里逐处钉住**。
+
+        ⚠ **这是「仓内归零 ⇒ 发布出去也归零」的那一步**
+        ⇒ ⇒ ⚠ **⇒ 清单里的每一处都要能在登记里点到名**
+        """
+        found = _release_trap_sites()
+        for key in found:
+            self.assertIn(
+                key, DECLARED_DEBT,
+                '⚠⚠⚥⚠▣ **发布清单里的这一处陷阱没被逐处登记**'
+                '（⚠ %s :: %s :: %s）' % key)
+
+    def test_every_bounded_copy_kills_and_reaps_within_a_bound(self):
+        """⚠⚠⚥⚠▣ **每一份自包含副本都必须【到点就杀 ＋ 有界回收】**。
+
+        ⚠ **副本 = `*_bounded` ＋ 自己起 `subprocess.Popen` 的那个函数**
+        ⇒ ⇒ ⚠ **包括【嵌在字符串里的】那份**（⚠ **AST 看不见它**）
+
+        ⚠ **两条安全不变量** ——
+        ① **超时 ⇒ 杀掉子进程**（⚠ 不杀 ⇒ 它还在跑 ⇒ ⇒ 父进程虽然返回了，⚠ **子进程却泄漏了**）
+        ② **回收必须有界**（⚠ `proc.wait()` **不带 `timeout=`** ⇒ ⇒ **无限等**
+          ⇒ ⇒ **⇒ 那就退回了 `subprocess.run(timeout=)` 的老坑**）
+        """
+        bad = []
+        copies = _bounded_exec_copies()
+        for where, name, func in copies:
+            kills = 0
+            unbounded_waits = []
+            for node in ast.walk(func):
+                if not isinstance(node, ast.Call):
+                    continue
+                attr = getattr(node.func, 'attr', None)
+                if attr == 'kill':
+                    kills += 1
+                elif attr == 'wait':
+                    if not any(k.arg == 'timeout' for k in node.keywords):
+                        unbounded_waits.append(node.lineno)
+            if kills == 0:
+                bad.append('%s :: %s —— ⚠ 没有 kill（超时后子进程泄漏）' % (where, name))
+            if unbounded_waits:
+                bad.append('%s :: %s —— ⚠ 无界 wait（行 %s）'
+                           % (where, name, unbounded_waits))
+        self.assertEqual(
+            bad, [],
+            '⚠⚠⚥⚠▣ **自包含副本缺了安全不变量**（⚠ 两份实现不许分叉）：\n  '
+            + '\n  '.join(bad))
+
+    def test_the_copy_list_is_not_empty(self):
+        """⚠⚠⚥ **判据自己必须有效** —— ⚠ **副本一个都没找到 ⇒ 这条断言等于没写**。"""
+        copies = _bounded_exec_copies()
+        self.assertGreaterEqual(
+            len(copies), 4,
+            '⚠⚠⚥ **只找到 %d 份副本**（⚠ 至少 4：仓内共享 ＋ 远端探针 ＋ release 快照 ＋ 独立服务）'
+            % len(copies))
+        places = ' '.join(w for w, _n, _f in copies)
+        self.assertIn('<string@', places,
+                      '⚠⚠⚥ **字符串里嵌的那份副本没被找到**'
+                      '（⚠ ⇒ ⇒ 它对 AST 判据是隐形的 ⇒ ⇒ 必须显式扫）')
 
     def test_every_scope_has_a_reason(self):
         """⚠⚠⚥ **每一类范围都要有理由**（⚠ 空白 = 未来会被当成「没人管」）。"""
