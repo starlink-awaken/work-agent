@@ -233,6 +233,8 @@ GUARDS = {
     's5129': ['tests.test_restore_drill_audit'],
     # ⚠ ⚠ §5.130：模型常驻的记账方对账（⚠ 判据 = 模型常驻记账方对账的合同测试）
     's5130': ['tests.test_model_residency_audit'],
+    # ⚠ ⚠ §5.131：大脑常驻族的四面对账（⚠ 判据 = 常驻族四面对账的合同测试）
+    's5131': ['tests.test_resident_tick_audit'],
 }
 
 
@@ -1458,7 +1460,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5127': 'scripts/backup_release_audit.py',
              's5128': 'scripts/backup_scope_audit.py',
              's5129': 'scripts/restore_drill_audit.py',
-             's5130': 'scripts/model_residency_audit.py'}
+             's5130': 'scripts/model_residency_audit.py',
+             's5131': 'scripts/resident_tick_audit.py'}
 
 
 S5126_MUTS = {
@@ -2046,6 +2049,133 @@ S5130_MUTS = {
         "    return found[0] if found else None\n",
         'scripts/model_residency_audit.py'),
 }
+
+S5131_MUTS = {
+    # ⚠⚠⚥⚠▣ **① 声明面那个 `enabled` 读不出来** ⇒ ⇒ **「声明禁用」那一栏永远空**
+    #   ⇒ ⇒ ⇒ 而那正是本波那个洞（⚠ 4 个服务声明关着、⚠ 实际加载着）
+    'S5131_01_enabled_never_read': (
+        "            'declared_enabled': _as_bool(_top_scalar(block, 'enabled')),\n",
+        "            'declared_enabled': None,\n",
+        'scripts/resident_tick_audit.py'),
+    # ⚠⚠⚥⚠▣ **② 「实际加载」恒假** ⇒ ⇒ **「声明禁用却加载着」那个差集永远空**
+    'S5131_02_loaded_always_false': (
+        "        row['actual_loaded'] = (label in loaded_labels) if (can_check_loaded and label) else None\n",
+        "        row['actual_loaded'] = False\n",
+        'scripts/resident_tick_audit.py'),
+    # ⚠⚠⚥⚠▣ **③ 「实际加载」恒真** ⇒ ⇒ **「声明开着却没加载」那个差集永远空**
+    'S5131_03_loaded_always_true': (
+        "        row['actual_loaded'] = (label in loaded_labels) if (can_check_loaded and label) else None\n",
+        "        row['actual_loaded'] = True\n",
+        'scripts/resident_tick_audit.py'),
+    # ⚠⚠⚥⚠▣ **④ 不可判被折成「没加载」** ⇒ ⇒ **「读不到」冒充「没加载」**（§5.60 家族）
+    'S5131_04_unknown_folded_into_not_loaded': (
+        "        row['actual_loaded'] = (label in loaded_labels) if (can_check_loaded and label) else None\n",
+        "        row['actual_loaded'] = (label in loaded_labels) if (can_check_loaded and label) else False\n",
+        'scripts/resident_tick_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑤ 只看 argv[0]** ⇒ ⇒ **program 是壳的那 6 个 job 认不出脚本**
+    #   ⇒ ⇒ ⇒ 代码根分裂塌成一个根（⚠ §5.131 的方法学坑）
+    'S5131_05_script_only_from_argv0': (
+        "    for element in argv:\n        text = str(element)\n        if text.lower().endswith(SCRIPT_SUFFIXES):\n            return text\n    return None\n",
+        "    if argv:\n        text = str(argv[0])\n        if text.lower().endswith(SCRIPT_SUFFIXES):\n            return text\n    return None\n",
+        'scripts/resident_tick_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑥ 脚本后缀口径反了** ⇒ ⇒ **真脚本认不出来**
+    'S5131_06_script_suffix_prefix_matched': (
+        "        if text.lower().endswith(SCRIPT_SUFFIXES):\n",
+        "        if text.lower().startswith(SCRIPT_SUFFIXES):\n",
+        'scripts/resident_tick_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑦ 第三个桶被塞回安装位** ⇒ ⇒ **「不在两个根里」被读成「在安装位」**
+    'S5131_07_outside_bucket_folded_into_install': (
+        "    return ROOT_OUTSIDE\n",
+        "    return ROOT_INSTALL\n",
+        'scripts/resident_tick_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑧ 第三个桶被改名成「孤儿」** ⇒ ⇒ **口径说错**（⚠ §5.131：⚠ 四仓布局下
+    #   「不在已声明的两个根里」**不等于「没人审」** ⇒ ⇒ 桶名必须写死口径）
+    'S5131_08_outside_bucket_renamed_orphan': (
+        "ROOT_OUTSIDE = 'outside_known_roots'\n",
+        "ROOT_OUTSIDE = 'orphan'\n",
+        'scripts/resident_tick_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑨ 状态根忽略显式声明** ⇒ ⇒ **「状态根共享」那个读数塌掉**
+    'S5131_09_state_root_ignores_declared_env': (
+        "        if row['actual_env_state_root']:\n",
+        "        if False:\n",
+        'scripts/resident_tick_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑩ 「状态根共享」恒假** ⇒ ⇒ **代码根分裂 ＋ 状态根共享 读不出来**
+    'S5131_10_shared_state_root_always_false': (
+        "        out['shared_state_root_across_code_roots'] = (len(state_roots) == 1)\n",
+        "        out['shared_state_root_across_code_roots'] = False\n",
+        'scripts/resident_tick_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑪ 间隔差集恒空** ⇒ ⇒ **「读了但对不上」读不出来**
+    'S5131_11_interval_mismatch_never': (
+        "               and row['declared_interval_sec'] != row['actual_interval_sec'])\n",
+        "               and False)\n",
+        'scripts/resident_tick_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑫ 入口差集恒空** ⇒ ⇒ **「跑了另一个脚本」读不出来**
+    'S5131_12_entrypoint_mismatch_never': (
+        "               and os.path.basename(row['declared_entrypoint'])\n               != os.path.basename(row['actual_script']))\n",
+        "               and False)\n",
+        'scripts/resident_tick_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑬ 运行时根差集恒空** ⇒ ⇒ **「声明跑安装位、⚠ 实际跑检出根」读不出来**
+    'S5131_13_runtime_root_mismatch_never': (
+        "               and row['declared_runtime_root'] != row['actual_code_root'])\n",
+        "               and False)\n",
+        'scripts/resident_tick_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑭ 「声明的那个文件不存在」恒空** ⇒ ⇒ **替身【声明了却不存在】读不出来**
+    'S5131_14_config_source_missing_never': (
+        "               and not os.path.exists(os.path.expanduser(item['declared_config_source'])))\n",
+        "               and False)\n",
+        'scripts/resident_tick_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑮ 守卫的落后数恒「数得出来」** ⇒ ⇒ **守卫那个盲点被抹掉**
+    'S5131_15_guard_lag_always_countable': (
+        "            lag_countable = False\n",
+        "            lag_countable = True\n",
+        'scripts/resident_tick_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑯ 守卫的状态恒「一致」** ⇒ ⇒ **它在报警却读成没报警**
+    'S5131_16_guard_status_always_aligned': (
+        "            status = 'BEHIND' if GUARD_BEHIND_MARK in line else 'ALIGNED'\n",
+        "            status = 'ALIGNED'\n",
+        'scripts/resident_tick_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑰ 守卫日志按【行】算** ⇒ ⇒ **最后那条读成 UNKNOWN**（⚠ 假读数）
+    'S5131_17_guard_records_split_by_line': (
+        "        elif records:\n            records[-1]['lines'].append(line)\n",
+        "        elif records:\n            records.append({'status': 'UNKNOWN', 'lines': [line]})\n",
+        'scripts/resident_tick_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑱ cron 里的 `--check` 认不出** ⇒ ⇒ **那个只读观察者看不见**
+    'S5131_18_check_flag_never_seen': (
+        "            'has_check_flag': '--check' in rest,\n",
+        "            'has_check_flag': False,\n",
+        'scripts/resident_tick_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑲ 「detached」恒假** ⇒ ⇒ **安装位那个【冻住的检出】读不出来**
+    'S5131_19_detached_always_false': (
+        "        out['detached'] = (branch == 'HEAD')\n",
+        "        out['detached'] = False\n",
+        'scripts/resident_tick_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑳ 落后数恒 0** ⇒ ⇒ **「落后几个提交」读不出来**
+    'S5131_20_behind_always_zero': (
+        "            out['behind'] = int(text.strip())\n",
+        "            out['behind'] = 0\n",
+        'scripts/resident_tick_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉑ 数不出来时折成 0** ⇒ ⇒ **不可判冒充「没落后」**（⚠ 守卫那个盲点）
+    'S5131_21_behind_failure_folded_into_zero': (
+        "            out['behind_count_error'] = (text.strip() or 'rev-list failed')[:200]\n",
+        "            out['behind'] = 0\n            out['behind_count_error'] = None\n",
+        'scripts/resident_tick_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉒ 子模块脏度恒 0** ⇒ ⇒ **「检出根那份是脏的」读不出来**
+    'S5131_22_submodule_dirty_always_zero': (
+        "            sub['dirty'] = len([line for line in text.splitlines() if line.strip()])\n",
+        "            sub['dirty'] = 0\n",
+        'scripts/resident_tick_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉓ 替身认不出** ⇒ ⇒ **「关着，因为 X 承担」那条接缝断了**
+    'S5131_23_named_substitute_never_found': (
+        "        if re.search(pattern, text):\n            found.append(label)\n",
+        "        if False:\n            found.append(label)\n",
+        'scripts/resident_tick_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉔ 替身的加载状态恒真** ⇒ ⇒ **「替身没跑」那个读数塌掉**
+    'S5131_24_substitute_loaded_always_true': (
+        "                'substitute_loaded': (\n                    label in loaded_labels) if can_check_loaded else None,\n",
+        "                'substitute_loaded': True,\n",
+        'scripts/resident_tick_audit.py'),
+}
+
 
 DEPLOY_MUTS = {
     # ── 汇总层（宿主侧纯函数）────────────────────────────────────────
@@ -3119,7 +3249,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5127': S5127_MUTS,
             's5128': S5128_MUTS,
             's5129': S5129_MUTS,
-            's5130': S5130_MUTS}
+            's5130': S5130_MUTS,
+            's5131': S5131_MUTS}
 
 
 def run_guards(root, modules):
