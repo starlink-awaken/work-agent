@@ -18,6 +18,9 @@ import stat
 import subprocess
 import sys
 import uuid
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _bounded_read as _br  # noqa: E402  —— §5.115 的唯一真源
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -355,7 +358,7 @@ def observe(asset: dict[str, Any], metadata: dict[str, Any], reason: str | None,
             command += ['-i', identity]
         command += [alias, FACT_COMMAND]
     try:
-        process = subprocess.run(command, capture_output=True, text=True,
+        process = _br.run_compat(command, capture_output=True, text=True,
                                  timeout=15, check=False, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         result.update(status='TIMEOUT', reason='TOTAL_COMMAND_TIMEOUT', timeout_seconds=15)
@@ -381,7 +384,7 @@ def observe(asset: dict[str, Any], metadata: dict[str, Any], reason: str | None,
 def source_metadata() -> dict[str, Any]:
     sha = 'UNKNOWN'
     try:
-        result = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'],
+        result = _br.run_compat(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'],
                                 capture_output=True, text=True, timeout=3, check=False)
         if result.returncode == 0 and re.fullmatch(r'[0-9a-f]{40,64}', result.stdout.strip()):
             sha = result.stdout.strip()

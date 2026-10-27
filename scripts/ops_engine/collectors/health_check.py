@@ -7,8 +7,12 @@ LocalBrain Ops Engine - Collector Layer
 import subprocess
 import json
 import os
+import sys
 from datetime import datetime
 from typing import Dict, Optional
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+import _bounded_read as _br  # noqa: E402  —— §5.115 的唯一真源
 
 
 class HealthChecker:
@@ -37,7 +41,7 @@ class HealthChecker:
         cmd = ['bash', self.probe_script, ip, self.ssh_key_path]
 
         try:
-            result = subprocess.run(
+            result = _br.run_compat(
                 cmd, capture_output=True, text=True, timeout=20
             )
 
@@ -66,9 +70,12 @@ class HealthChecker:
     def is_node_alive(self, ip: str, timeout_sec: int = 3) -> bool:
         """简化版：仅判断是否存活（Ping + TCP 探测）"""
         try:
-            proc_ping = subprocess.Popen(['ping', '-c', '1', '-W', '2', ip], 
-                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            _, _ = proc_ping.communicate(timeout=timeout_sec+2)
+            # ⚠⚠⚥⚠▣ **⚠ `Popen.communicate(timeout=)` 是【同一个陷阱】**
+            #   ⚠ **POSIX 上超时后它调 `self.wait()`（无限等）**
+            #   ⇒ ⇒ ⚠ **⇒ 一律走共享实现那个「杀完就走、放弃回收」的形状**
+            proc_ping = _br.run_compat(['ping', '-c', '1', '-W', '2', ip],
+                                       timeout=timeout_sec + 2)
+
             
             is_ping_ok = (proc_ping.returncode == 0)
             
@@ -76,9 +83,9 @@ class HealthChecker:
                 return False
                 
             # 如果 Ping 成功，进一步探测 SSH 端口
-            proc_nc = subprocess.Popen(['nc', '-z', '-w', '2', ip, '22'],
-                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            _, _ = proc_nc.communicate(timeout=timeout_sec)
+            proc_nc = _br.run_compat(['nc', '-z', '-w', '2', ip, '22'],
+                                     timeout=timeout_sec)
+
             is_ssh_open = (proc_nc.returncode == 0)
             
             return is_ssh_open

@@ -49,10 +49,12 @@ import json
 import os
 import shutil
 import sqlite3
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _bounded_read as _br  # noqa: E402  —— §5.115 的唯一真源
 
 DEFAULT_OMO_SRC = Path('~/Workspace/projects/omo/src/omo')
 DEFAULT_SSOT_DB = Path('~/Workspace/data/cards/cards.db')
@@ -178,7 +180,7 @@ def production_untouched(before, after, wal_bytes):
 
 def measure_target_db_path(ws, python):
     """**实测**回灌器算出来的 DB_PATH（不假设、不推导）。"""
-    probe = subprocess.run(
+    probe = _br.run_compat(
         [python, '-c',
          'import sys;sys.path.insert(0,%r);'
          'from omo.omo_cards import DB_PATH;print(DB_PATH)'
@@ -200,7 +202,7 @@ def run_migration(ws, cards_dir, python, timeout):
         'sys.exit(cmd_migrate(A()))\n'
         % (str(ws / 'projects' / 'omo' / 'src'), str(cards_dir)),
         encoding='utf-8')
-    proc = subprocess.run([python, str(driver)], env=_clean_env(),
+    proc = _br.run_compat([python, str(driver)], env=_clean_env(),
                           capture_output=True, text=True, timeout=timeout)
     return proc
 

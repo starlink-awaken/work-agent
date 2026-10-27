@@ -60,6 +60,9 @@ import sys
 #   ② `machine_id` **必须含机器区分位**（`uname().node`）——
 #      只用 OS 三字段的话，mini 与 MBP 上**逐字相同** ⇒ 跨机配对会把两机认成一机。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _bounded_read as _br  # noqa: E402  —— §5.115 的唯一真源
 from _provenance import provenance  # noqa: E402  —— 读数出处的唯一真源
 
 # ⚠⚠⚥⚠⚥⚠⚥ **§5.85：声明 vs 读数的比较逻辑【不在本文件里】** ——
@@ -189,7 +192,7 @@ def _count_cells(path):
 def _git(workspace, *args):
     """只读 git 查询。返回 stdout 或 None。"""
     try:
-        r = subprocess.run(["git", "-C", workspace, *args], capture_output=True,
+        r = _br.run_compat(["git", "-C", workspace, *args], capture_output=True,
                            text=True, timeout=20, check=False)
         if r.returncode != 0:
             return None

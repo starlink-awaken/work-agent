@@ -1093,7 +1093,7 @@ def read_route_table(path=OMLXC_CONFIG_REL, ssh_alias=None, timeout=120):
     else:
         cmd = [pick_local_python(), '-']
     try:
-        proc = subprocess.run(cmd, input=script, capture_output=True,
+        proc = _br.run_compat(cmd, input=script, capture_output=True,
                               text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError) as exc:
         return {'state': 'ERROR', 'error': str(exc)[:120]}
@@ -1840,7 +1840,7 @@ def read_request_metrics(ssh_alias=None, path=OMLXC_STATE_REL, timeout=60):
     cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
            ssh_alias, 'python3 -']
     try:
-        proc = subprocess.run(cmd, input=script, capture_output=True,
+        proc = _br.run_compat(cmd, input=script, capture_output=True,
                               text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError) as exc:
         return {'state': 'READ_ERROR', 'error': str(exc)[:120]}
@@ -2248,7 +2248,7 @@ def read_version_compat(ssh_alias=None, status_url=OMLXC_APP_STATUS_URL,
            ssh_alias, pick_remote_python(ssh_alias), '-', status_url,
            adapter_glob]
     try:
-        proc = subprocess.run(cmd, input=VERSION_SCRIPT, capture_output=True,
+        proc = _br.run_compat(cmd, input=VERSION_SCRIPT, capture_output=True,
                               text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError) as exc:
         return summarize_version_compat(
@@ -2398,7 +2398,7 @@ def read_model_availability(ssh_alias=None, sock_rel=OMLXC_SOCK_REL,
         cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
                ssh_alias, pick_remote_python(ssh_alias), '-', sock_rel]
         try:
-            proc = subprocess.run(cmd, input=script, capture_output=True,
+            proc = _br.run_compat(cmd, input=script, capture_output=True,
                                   text=True, timeout=timeout)
         except (OSError, subprocess.SubprocessError) as exc:
             return summarize_model_availability(
@@ -2411,7 +2411,7 @@ def read_model_availability(ssh_alias=None, sock_rel=OMLXC_SOCK_REL,
                 {'state': 'UNDECIDED',
                  'detail': '本机没有 %s ⇒ 可路由模型数**不可判**' % sock_rel})
         try:
-            proc = subprocess.run([pick_local_python(), '-B', '-c', script, sock],
+            proc = _br.run_compat([pick_local_python(), '-B', '-c', script, sock],
                                   capture_output=True, text=True, timeout=timeout)
         except (OSError, subprocess.SubprocessError) as exc:
             return summarize_model_availability(
@@ -2569,7 +2569,7 @@ def read_backend_diagnostics(ssh_alias=None, sock_rel=OMLXC_SOCK_REL,
         cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
                ssh_alias, pick_remote_python(ssh_alias), '-', sock_rel]
         try:
-            proc = subprocess.run(cmd, input=script, capture_output=True,
+            proc = _br.run_compat(cmd, input=script, capture_output=True,
                                   text=True, timeout=timeout)
         except (OSError, subprocess.SubprocessError) as exc:
             return summarize_backend_diagnostics(
@@ -2582,7 +2582,7 @@ def read_backend_diagnostics(ssh_alias=None, sock_rel=OMLXC_SOCK_REL,
                 {'state': 'UNDECIDED',
                  'detail': '本机没有 %s ⇒ 后端探活健康**不可判**' % sock_rel})
         try:
-            proc = subprocess.run([pick_local_python(), '-B', '-c', script, sock],
+            proc = _br.run_compat([pick_local_python(), '-B', '-c', script, sock],
                                   capture_output=True, text=True, timeout=timeout)
         except (OSError, subprocess.SubprocessError) as exc:
             return summarize_backend_diagnostics(
@@ -2755,7 +2755,7 @@ _LOCAL_PYTHON = None
 def _has_tomllib(interp):
     """这个解释器**能不能** `import tomllib`（探针的路由表层硬依赖它）。"""
     try:
-        proc = subprocess.run([interp, '-c', 'import tomllib'],
+        proc = _br.run_compat([interp, '-c', 'import tomllib'],
                               capture_output=True, timeout=15)
     except (OSError, subprocess.SubprocessError):
         return False
@@ -2798,7 +2798,7 @@ def pick_remote_python(alias):
     cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
            alias, PICK_PYTHON]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        proc = _br.run_compat(cmd, capture_output=True, text=True, timeout=30)
         out = (proc.stdout or '').strip().splitlines()
         chosen = out[-1].strip() if out and out[-1].strip() else 'python3'
     except (OSError, subprocess.SubprocessError):
@@ -2822,7 +2822,7 @@ def collect_host(ssh_alias=None, timeout=120):
     else:
         cmd = [pick_local_python(), '-']
     try:
-        proc = subprocess.run(cmd, input=script, capture_output=True,
+        proc = _br.run_compat(cmd, input=script, capture_output=True,
                               text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError) as exc:
         return {'measured': False, 'error': '采集失败: %s' % exc, 'data': None,
@@ -3526,7 +3526,7 @@ def probe_context(config_path=None, ssh_alias=None, timeout=120):
     else:
         cmd = [pick_local_python(), '-', cfg, site_glob, '15']
     try:
-        proc = subprocess.run(cmd, input=script, capture_output=True,
+        proc = _br.run_compat(cmd, input=script, capture_output=True,
                               text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError) as exc:
         return {'state': 'ERROR', 'detail': '跑不动：%s' % type(exc).__name__,
@@ -4116,7 +4116,7 @@ def bounded_listdir(path, timeout=8):
              "except Exception as exc:\n"
              "    print(json.dumps({'ok': False, 'err': type(exc).__name__}))\n")
     try:
-        proc = subprocess.run([pick_local_python(), '-c', child, path],
+        proc = _br.run_compat([pick_local_python(), '-c', child, path],
                               capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         return 'UNREADABLE', None
@@ -4408,7 +4408,7 @@ def _volume_roots_on(ssh_alias=None, timeout=60):
     cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
            ssh_alias, pick_remote_python(ssh_alias), '-']
     try:
-        proc = subprocess.run(cmd, input=script, capture_output=True,
+        proc = _br.run_compat(cmd, input=script, capture_output=True,
                               text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError):
         return []
@@ -4650,7 +4650,7 @@ def _volume_identity_on(ssh_alias=None, roots=None, timeout=60):
     else:
         cmd = [pick_local_python(), '-']
     try:
-        proc = subprocess.run(cmd, input=script, capture_output=True,
+        proc = _br.run_compat(cmd, input=script, capture_output=True,
                               text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError):
         return {}
@@ -4700,7 +4700,7 @@ def _fsck_log_on(ssh_alias=None, timeout=30):
     cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
            ssh_alias, pick_remote_python(ssh_alias), '-'] + list(FSCK_LOG_CANDIDATES)
     try:
-        proc = subprocess.run(cmd, input=script, capture_output=True,
+        proc = _br.run_compat(cmd, input=script, capture_output=True,
                               text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError):
         return ''
@@ -4747,7 +4747,7 @@ def _model_farm_on(ssh_alias=None, timeout=60):
     cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
            ssh_alias, pick_remote_python(ssh_alias), '-']
     try:
-        proc = subprocess.run(cmd, input=script, capture_output=True,
+        proc = _br.run_compat(cmd, input=script, capture_output=True,
                               text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError):
         return ''
@@ -4889,8 +4889,13 @@ def probe_storage(ssh_alias=None, settings_rel=OMLX_APP_SETTINGS_REL,
                 'verdict': 'UNDECIDED'}
     out = (run['stdout'] or '').strip()
     if run['returncode'] != 0 or not out:
+        # ⚠⚠⚥⚠▣ **⚠ 这里原本写的是 `proc.stderr`** ——
+        #   ⚠ **⚠ `proc` 在本函数里【从来没被赋值】**（⚠ §5.114 迁移时留下的）
+        #   ⇒ ⇒ ⚠ **走这条路 ⇒ `NameError` ⇒ 探针崩掉**
+        #   ⇒ ⇒ ⚠ **而这条路【正是挂载挂了以后的常态】**（⚠ 退出码 0 但没输出）
+        #   ⇒ ⇒ ✅ **⇒ 改成共享实现那份结果里的 `stderr`**
         return {'state': 'READ_ERROR',
-                'detail': (proc.stderr or '').strip()[:200] or '无输出',
+                'detail': (run['stderr'] or '').strip()[:200] or '无输出',
                 'verdict': 'UNDECIDED'}
     try:
         data = json.loads(out.splitlines()[-1])
@@ -4915,7 +4920,7 @@ def probe_endpoints(urls, ssh_alias=None, timeout=120):
     else:
         cmd = [pick_local_python(), '-']
     try:
-        proc = subprocess.run(cmd, input=script,
+        proc = _br.run_compat(cmd, input=script,
                               capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError) as exc:
         return [{'url': u, 'state': 'ERROR', 'error': str(exc)[:80],

@@ -29,12 +29,14 @@ import datetime as dt
 import json
 import os
 import re
-import subprocess
 import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+sys.path.insert(0, str(ROOT / 'scripts'))
+import _bounded_read as _br  # noqa: E402  —— §5.115 的唯一真源
 PROBE_DIR = ROOT / 'scripts'
 PROVENANCE_MOD = PROBE_DIR / '_provenance.py'
 
@@ -238,7 +240,7 @@ class MachineIdentityMustDistinguishMachines(unittest.TestCase):
                           '（不是「通过」）' % len(candidates))
         seen = {}
         for cand in candidates:
-            proc = subprocess.run(
+            proc = _br.run_compat(
                 [cand, '-B', '-c',
                  'import sys;sys.path.insert(0,%r);'
                  'import _provenance as p;print(p.machine_id())'

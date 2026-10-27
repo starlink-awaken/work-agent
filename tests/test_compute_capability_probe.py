@@ -26,6 +26,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+sys.path.insert(0, str(ROOT / 'scripts'))
+import _bounded_read as _br  # noqa: E402  —— §5.115 的唯一真源
 SCRIPT = ROOT / 'scripts' / 'compute_capability_probe.py'
 
 
@@ -794,7 +797,7 @@ class TestInterpreterSelection(unittest.TestCase):
         env = dict(os.environ)
         # ⚠ 哨兵在 ⇒ **不许重启**（否则会跳到真有 tomllib 的解释器去）
         env[PROBE.REEXEC_SENTINEL] = '1'
-        proc = subprocess.run([sys.executable, '-B', '-c', script],
+        proc = _br.run_compat([sys.executable, '-B', '-c', script],
                               capture_output=True, text=True, timeout=120,
                               env=env)
         self.assertEqual(proc.returncode, 0,
@@ -902,9 +905,9 @@ class TestReadOnly(Fixture):
     def test_default_runs_no_subprocess(self):
         def boom(*a, **k):
             raise AssertionError('默认不许起子进程')
-        original = subprocess.run
-        subprocess.run = boom
-        self.addCleanup(lambda: setattr(subprocess, 'run', original))
+        original = PROBE._br.run_bounded
+        PROBE._br.run_bounded = boom
+        self.addCleanup(lambda: setattr(PROBE._br, 'run_bounded', original))
         self.audit()
 
     def test_probe_writes_no_file(self):
@@ -918,13 +921,14 @@ class TestReadOnly(Fixture):
     def test_ssh_probe_runs_only_true(self):
         """远端**只跑 `true`** —— 不读数据、不改状态。"""
         captured = {}
-        original = subprocess.run
+        original = PROBE._br.run_bounded
 
         def fake(cmd, **kw):
             captured['cmd'] = list(cmd)
-            return subprocess.CompletedProcess(cmd, 0, '', '')
-        subprocess.run = fake
-        self.addCleanup(lambda: setattr(subprocess, 'run', original))
+            return {'status': 'OK', 'stdout': '', 'stderr': '',
+                    'returncode': 0, 'ran': True}
+        PROBE._br.run_bounded = fake
+        self.addCleanup(lambda: setattr(PROBE._br, 'run_bounded', original))
         PROBE.probe_ssh('mbp')
         self.assertEqual(captured['cmd'][-1], 'true')
         self.assertIn('BatchMode=yes', captured['cmd'])

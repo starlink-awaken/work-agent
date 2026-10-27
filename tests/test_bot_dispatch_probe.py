@@ -219,9 +219,9 @@ class TestReadOnly(Fixture):
     def test_offline_mode_runs_no_subprocess(self):
         def boom(*a, **k):
             raise AssertionError('离线模式不许起子进程')
-        original = subprocess.run
-        subprocess.run = boom
-        self.addCleanup(lambda: setattr(subprocess, 'run', original))
+        original = PROBE._br.run_bounded
+        PROBE._br.run_bounded = boom
+        self.addCleanup(lambda: setattr(PROBE._br, 'run_bounded', original))
         self.audit(mode='offline')
 
     def test_probe_writes_no_file(self):
@@ -677,14 +677,15 @@ class TestMeasureScript(Fixture):
     def test_run_measure_local_uses_same_script(self):
         """本机与 ssh **走同一段脚本** —— 测量逻辑只有一份。"""
         captured = {}
-        original = subprocess.run
+        original = PROBE._br.run_bounded
 
         def fake(cmd, **kw):
             captured['cmd'] = cmd
             captured['input'] = kw.get('input')
-            return subprocess.CompletedProcess(cmd, 0, '[]', '')
-        subprocess.run = fake
-        self.addCleanup(lambda: setattr(subprocess, 'run', original))
+            return {'status': 'OK', 'stdout': '[]', 'stderr': '',
+                    'returncode': 0, 'ran': True}
+        PROBE._br.run_bounded = fake
+        self.addCleanup(lambda: setattr(PROBE._br, 'run_bounded', original))
         out = PROBE.run_measure(['192.168.77.21'], 8080)
         self.assertTrue(out['measured'])
         self.assertIn('192.168.77.21', captured['input'])
@@ -693,24 +694,26 @@ class TestMeasureScript(Fixture):
     def test_run_measure_via_ssh_uses_stdin(self):
         """ssh **必须走 stdin** —— 远端 zsh 会把 `[...]` 当 glob 展开。"""
         captured = {}
-        original = subprocess.run
+        original = PROBE._br.run_bounded
 
         def fake(cmd, **kw):
             captured['cmd'] = cmd
             captured['input'] = kw.get('input')
-            return subprocess.CompletedProcess(cmd, 0, '[]', '')
-        subprocess.run = fake
-        self.addCleanup(lambda: setattr(subprocess, 'run', original))
+            return {'status': 'OK', 'stdout': '[]', 'stderr': '',
+                    'returncode': 0, 'ran': True}
+        PROBE._br.run_bounded = fake
+        self.addCleanup(lambda: setattr(PROBE._br, 'run_bounded', original))
         PROBE.run_measure(['192.168.77.21'], 8080, ssh_alias='mbp')
         self.assertEqual(captured['cmd'][0], 'ssh')
         self.assertIn('192.168.77.21', captured['input'])
 
     def test_run_measure_failure_is_not_zero(self):
-        original = subprocess.run
+        original = PROBE._br.run_bounded
         PROBE.run_measure = PROBE.run_measure
-        subprocess.run = lambda *a, **k: subprocess.CompletedProcess(
-            [], 1, '', 'boom')
-        self.addCleanup(lambda: setattr(subprocess, 'run', original))
+        PROBE._br.run_bounded = lambda *a, **k: {
+            'status': 'FAILED', 'stdout': '', 'stderr': 'boom',
+            'returncode': 1, 'ran': True}
+        self.addCleanup(lambda: setattr(PROBE._br, 'run_bounded', original))
         out = PROBE.run_measure(['192.168.77.21'], 8080)
         self.assertFalse(out['measured'])
         self.assertIsNotNone(out['error'])
@@ -974,16 +977,12 @@ class TestMachineIdIdentity(Fixture):
         key.write_text('x', encoding='utf-8')
         seen = {}
 
-        class Proc:
-            returncode = 0
-            stdout = 'abc123\n'
-            stderr = ''
-
         def fake_run(cmd, **kw):
             seen['cmd'] = cmd
-            return Proc()
+            return {'status': 'OK', 'stdout': 'abc123\n', 'stderr': '',
+                    'returncode': 0, 'ran': True}
 
-        with patch.object(PROBE.subprocess, 'run', fake_run):
+        with patch.object(PROBE._br, 'run_bounded', fake_run):
             out = PROBE.probe_machine_id('192.168.77.21', identity=str(key))
         self.assertEqual(out['state'], 'READ')
         self.assertIn('-i', seen['cmd'])
@@ -993,16 +992,12 @@ class TestMachineIdIdentity(Fixture):
         """⚠ 文件不存在 ⇒ **不加 `-i`**（不因为「本机没这个 key」就报错）。"""
         seen = {}
 
-        class Proc:
-            returncode = 0
-            stdout = 'abc123\n'
-            stderr = ''
-
         def fake_run(cmd, **kw):
             seen['cmd'] = cmd
-            return Proc()
+            return {'status': 'OK', 'stdout': 'abc123\n', 'stderr': '',
+                    'returncode': 0, 'ran': True}
 
-        with patch.object(PROBE.subprocess, 'run', fake_run):
+        with patch.object(PROBE._br, 'run_bounded', fake_run):
             out = PROBE.probe_machine_id(
                 '192.168.77.21', identity=str(self.repo / 'nope'))
         self.assertEqual(out['state'], 'READ')
@@ -1022,12 +1017,12 @@ class TestMachineIdIdentity(Fixture):
 
     def test_channel_closed_is_not_the_same_as_no_machine_id(self):
         """⚠ 通道断 ⇒ `CHANNEL_CLOSED`（**不是**「没有 machine-id」）。"""
-        class Proc:
-            returncode = 255
-            stdout = ''
-            stderr = 'Permission denied (publickey,password).'
+        def fake_run(cmd, **kw):
+            return {'status': 'FAILED', 'stdout': '',
+                    'stderr': 'Permission denied (publickey,password).',
+                    'returncode': 255, 'ran': True}
 
-        with patch.object(PROBE.subprocess, 'run', lambda *a, **k: Proc()):
+        with patch.object(PROBE._br, 'run_bounded', fake_run):
             out = PROBE.probe_machine_id('192.168.77.25')
         self.assertEqual(out['state'], 'CHANNEL_CLOSED')
         self.assertIsNone(out['machine_id'])

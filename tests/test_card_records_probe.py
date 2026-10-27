@@ -914,10 +914,12 @@ class SchedulerDetectionTests(Fixture):
         self.assertNotIn('os.system', src)
         self.assertNotIn('os.popen', src)
         # 唯一的外部命令调用必须是只读的 `crontab -l`
-        self.assertEqual(src.count('subprocess.run'), 1)
+        # ⚠⚠⚥ §5.115：⚠ `subprocess.run(timeout=)` 是【POSIX 陷阱形状】⇒ 不许再出现
+        self.assertNotIn('subprocess.run', src)
+        self.assertEqual(src.count('_br.run_compat'), 1)
         self.assertIn("['crontab', '-l']", src)
-        self.assertNotIn("subprocess.run(['cards'", src)
-        self.assertNotIn("subprocess.run(['python'", src)
+        self.assertNotIn("_br.run_compat(['cards'", src)
+        self.assertNotIn("_br.run_compat(['python'", src)
 
 
 class SsotPathConsistencyTests(Fixture):
@@ -1446,7 +1448,9 @@ class ReadOnlyTests(Fixture):
             self.assertNotIn(forbidden, src,
                              f'探针出现了写 SSOT 的手段: {forbidden}')
         # 唯一的外部命令调用必须是只读的 `crontab -l`
-        self.assertEqual(src.count('subprocess.run'), 1)
+        # ⚠⚠⚥ §5.115：⚠ `subprocess.run(timeout=)` 是【POSIX 陷阱形状】⇒ 不许再出现
+        self.assertNotIn('subprocess.run', src)
+        self.assertEqual(src.count('_br.run_compat'), 1)
         self.assertIn("['crontab', '-l']", src)
 
     def test_sqlite_is_opened_immutably(self):

@@ -17,6 +17,9 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
+
+sys.path.insert(0, str(ROOT / 'scripts'))
+import _bounded_read as _br  # noqa: E402  —— §5.115 的唯一真源
 ENGINE = ROOT / 'scripts' / 'ops_engine'
 PROBE = ENGINE / 'scripts' / 'node_health.sh'
 PLIST_TEMPLATE = ROOT / 'ops' / 'ops-engine' / 'com.localbrain.ops-engine.plist'
@@ -34,10 +37,24 @@ import main as engine_main                              # noqa: E402
 STDLIB_ALLOW = {
     'argparse', 'collections', 'datetime', 'json', 'os', 'pathlib', 'shutil',
     'sqlite3', 'stat', 'subprocess', 'sys', 'time', 'typing', 'urllib',
+    # ⚠⚠⚥ `__future__` 是【编译器指令】的导入（⚠ `from __future__ import annotations`）
+    #   ⚠ **它属于标准库** ⇒ ⇒ **不算第三方依赖**
+    '__future__',
 }
 
 # 引擎自身的包，不算第三方依赖
 ENGINE_PACKAGES = {'db', 'collectors', 'alerts', 'config'}
+
+# ⚠⚠⚥⚠▣ §5.115：**共享实现**（⚠ `scripts/_bounded_read.py`）
+#   ⚠ **它不是第三方依赖** —— ⚠ 它是【同仓同部署】的纯标准库模块
+#   ⚠ **（⚠ 引擎的 plist 指向 `<repo>/scripts/ops_engine/main.py` ⇒ 仓就在那儿）**
+#   ⚠ ⇒ ⇒ **「零第三方依赖」这条承诺仍然成立**（⚠ 那条承诺的本意是：
+#   ⚠ **系统 Python 没有 requests ＋ Homebrew python3 受 TCC 限制**）
+#   ⚠ ⇒ ⇒ **⚠ 而这一条不是「有界的读」就是 POSIX 陷阱**
+#   ⚠ **（⚠ ssh / ping / nc 都可能挂住 ⇒ ⇒ 父进程跟着一起挂）**
+#   ⚠ ⇒ ⇒ **⚠ 但白名单条目必须【自带证明】** ⇒ ⇒ **见
+#   ⚠ `test_bounded_read_is_itself_stdlib_only`**
+REPO_MODULES = {'_bounded_read'}
 
 
 def engine_modules():
@@ -79,7 +96,7 @@ class ProbeContract(unittest.TestCase):
         self._fake_tool('ping', f'exit {ping_rc}')
         self._fake_tool('nc', f'exit {nc_rc}')
         self._fake_tool('ssh', "cat <<'PAYLOAD'\n" + ssh_output + "\nPAYLOAD")
-        return subprocess.run(
+        return _br.run_compat(
             ['bash', str(PROBE), '192.0.2.1', '/nonexistent/key'],
             capture_output=True, text=True, timeout=30, env=self.env,
         )
@@ -143,11 +160,11 @@ class HealthCheckContract(unittest.TestCase):
 
     def test_check_node_invokes_via_bash(self):
         """不依赖脚本可执行位，且不做 shell 字符串插值。"""
-        with patch.object(health_check.subprocess, 'run') as run:
-            run.return_value = subprocess.CompletedProcess(
-                args=[], returncode=0,
-                stdout=json.dumps({'ip': '192.0.2.1', 'ping_ok': True, 'ssh_port_open': True}) + '\n',
-                stderr='')
+        with patch.object(health_check._br, 'run_bounded') as run:
+            run.return_value = {
+                'status': 'OK', 'returncode': 0, 'ran': True,
+                'stdout': json.dumps({'ip': '192.0.2.1', 'ping_ok': True, 'ssh_port_open': True}) + '\n',
+                'stderr': ''}
             result = health_check.HealthChecker().check_node('192.0.2.1')
         argv = run.call_args[0][0]
         self.assertEqual(argv[0], 'bash')
@@ -156,9 +173,10 @@ class HealthCheckContract(unittest.TestCase):
         self.assertTrue(result['ping_ok'])
 
     def test_check_node_reports_bad_json_instead_of_raising(self):
-        with patch.object(health_check.subprocess, 'run') as run:
-            run.return_value = subprocess.CompletedProcess(
-                args=[], returncode=0, stdout='not json\n', stderr='')
+        with patch.object(health_check._br, 'run_bounded') as run:
+            run.return_value = {
+                'status': 'OK', 'returncode': 0, 'ran': True,
+                'stdout': 'not json\n', 'stderr': ''}
             result = health_check.HealthChecker().check_node('192.0.2.1')
         self.assertEqual(result['status'], 'error')
         self.assertIn('bad probe output', result['error'])
@@ -413,9 +431,21 @@ class EngineContract(unittest.TestCase):
     def test_engine_uses_only_stdlib(self):
         """v0.2 起零第三方依赖：系统 Python 无 requests，且 Homebrew python3 受 TCC 限制。"""
         for path in engine_modules():
-            names = top_level_imports(path) - ENGINE_PACKAGES
+            names = top_level_imports(path) - ENGINE_PACKAGES - REPO_MODULES
             unexpected = names - STDLIB_ALLOW
             self.assertFalse(unexpected, f'{path.name} 引入了非标准库: {unexpected}')
+
+    def test_bounded_read_is_itself_stdlib_only(self):
+        """⚠⚠⚥ **白名单条目必须【自带证明】** —— ⚠ 否则 `REPO_MODULES` 就是个洞。
+
+        ⚠ **`_bounded_read` 进了白名单** ⇒ ⇒ ⚠ **它自己必须只用标准库**
+        ⇒ ⇒ ⚠ **（⚠ 它要是引了第三方包 ⇒ ⇒ 「零第三方依赖」就破了）**
+        """
+        target = ENGINE.parent / '_bounded_read.py'
+        self.assertTrue(target.is_file(), '⚠ 共享实现不见了')
+        names = top_level_imports(target)
+        unexpected = names - STDLIB_ALLOW
+        self.assertFalse(unexpected, f'_bounded_read 引入了非标准库: {unexpected}')
 
     def test_bark_reads_existing_secret_file(self):
         """Bark 通道读既有 .secrets/push-url，不另设配置项。"""

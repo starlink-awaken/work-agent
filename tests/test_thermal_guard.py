@@ -120,12 +120,15 @@ class ProgressiveShutdownContract(unittest.TestCase):
     def setUp(self):
         self.eng = make_engine(CFG)
         self.calls = []
-        self._orig_run = engine_mod.subprocess.run
+        self._orig_run = engine_mod._br.run_bounded
         self._orig_sleep = engine_mod.time.sleep
-        engine_mod.subprocess.run = lambda cmd, **kw: self.calls.append(cmd)
+        engine_mod._br.run_bounded = lambda cmd, **kw: (
+            self.calls.append(cmd)
+            or {'status': 'OK', 'stdout': '', 'stderr': '',
+                'returncode': 0, 'ran': True})
 
     def tearDown(self):
-        engine_mod.subprocess.run = self._orig_run
+        engine_mod._br.run_bounded = self._orig_run
         engine_mod.time.sleep = self._orig_sleep
 
     def test_dry_run_never_invokes_ssh(self):

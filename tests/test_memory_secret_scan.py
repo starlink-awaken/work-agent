@@ -13,12 +13,14 @@ import importlib.util
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+
+sys.path.insert(0, str(ROOT / 'scripts'))
+import _bounded_read as _br  # noqa: E402  —— §5.115 的唯一真源
 SCRIPT = ROOT / 'scripts' / 'memory_secret_scan.py'
 HOME = Path.home()
 DETECTORS = HOME / 'local-ops/bin/secret-scan'
@@ -195,7 +197,7 @@ class RegistryParsingContract(unittest.TestCase):
             env['MEMORY_SCAN_DETECTORS'] = str(det)
             env['MEMORY_SCAN_REG'] = str(reg)
             env['MEMORY_SCAN_SURFACES'] = str(surf)
-            res = subprocess.run([sys.executable, str(SCRIPT), '--json'],
+            res = _br.run_compat([sys.executable, str(SCRIPT), '--json'],
                                  capture_output=True, text=True, env=env, timeout=120)
             self.assertEqual(res.returncode, 2, '登记表为空必须报环境错误（码 2），不能报零命中')
         finally:
@@ -234,7 +236,7 @@ class TwoTierJudgeContract(unittest.TestCase):
         env['MEMORY_SCAN_DETECTORS'] = str(self.detector)
         env['MEMORY_SCAN_REG'] = str(self.reg)
         env['MEMORY_SCAN_SURFACES'] = str(self.surf)
-        return subprocess.run([sys.executable, str(SCRIPT), '--json', *extra],
+        return _br.run_compat([sys.executable, str(SCRIPT), '--json', *extra],
                               capture_output=True, text=True, env=env, timeout=180)
 
     def _write_surface(self, name, path, fast='1', source=''):

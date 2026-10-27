@@ -812,7 +812,7 @@ def read_schedulers(workspace=None, crontab_output=None, agents_dir=None):
     }
     if crontab_output is None:
         try:
-            proc = subprocess.run(['crontab', '-l'], capture_output=True, text=True,
+            proc = _br.run_compat(['crontab', '-l'], capture_output=True, text=True,
                                   timeout=10)
             out['crontab_available'] = proc.returncode == 0
             crontab_output = proc.stdout

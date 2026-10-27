@@ -74,6 +74,9 @@ import sys
 #   ② `machine_id` **必须含机器区分位**（`uname().node`）——
 #      只用 OS 三字段的话，mini 与 MBP 上**逐字相同** ⇒ 跨机配对会把两机认成一机。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _bounded_read as _br  # noqa: E402  —— §5.115 的唯一真源
 from _provenance import provenance  # noqa: E402  —— 读数出处的唯一真源
 import _declared_vs_measured as _dvm  # noqa: E402  —— §5.88：比较逻辑的唯一真源
 
@@ -405,7 +408,7 @@ REEXEC_SENTINEL = 'WORK_AGENT_COMPUTE_PROBE_REEXEC'
 def _has_tomllib(interp):
     """这个解释器**能不能** `import tomllib`（omlxc 路由表层硬依赖它）。"""
     try:
-        proc = subprocess.run([interp, '-c', 'import tomllib'],
+        proc = _br.run_compat([interp, '-c', 'import tomllib'],
                               capture_output=True, timeout=15)
     except (OSError, subprocess.SubprocessError):
         return False
@@ -422,7 +425,7 @@ def _has_pyyaml(interp):
     ⇒ ⇒ ⚠ **而探针自己不红 ⇒ §0.1 的声明与这个【降级读数】恰好相等 ⇒ 假绿**。
     """
     try:
-        proc = subprocess.run([interp, '-c', 'import yaml'],
+        proc = _br.run_compat([interp, '-c', 'import yaml'],
                               capture_output=True, timeout=15)
     except (OSError, subprocess.SubprocessError):
         return False
@@ -622,7 +625,7 @@ def probe_ssh(alias, timeout=8):
     cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5',
            str(alias), 'true']
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True,
+        proc = _br.run_compat(cmd, capture_output=True, text=True,
                               timeout=timeout)
     except (OSError, subprocess.SubprocessError) as exc:
         return {'state': 'ERROR', 'detail': type(exc).__name__}

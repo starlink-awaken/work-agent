@@ -15,7 +15,6 @@ import sys
 import time
 import json
 import argparse
-import subprocess
 from datetime import datetime
 from db.models import OpsDatabase
 from collectors.health_check import HealthChecker
@@ -23,6 +22,9 @@ from collectors.resource_monitor import ResourceMonitor
 from collectors.temp_sensor import thermal_collector
 from alerts.bark_push import check_and_send_alert
 from alerts.thermal_alert import ThermalAlertManager
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import _bounded_read as _br  # noqa: E402  —— §5.115 的唯一真源
 
 
 class LocalBrainOpsEngine:
@@ -262,7 +264,7 @@ class LocalBrainOpsEngine:
         ip = alert['node_ip']
         print(f"[ThermalPolicy] CRITICAL {ip} -> systemctl suspend", flush=True)
         try:
-            subprocess.run(
+            _br.run_compat(
                 ['ssh', '-o', 'ConnectTimeout=5', '-i', os.path.expanduser('~/.ssh/id_ed25519_um870'),
                  f'root@{ip}', 'systemctl suspend -i'],
                 capture_output=True, text=True, timeout=15)
@@ -375,7 +377,7 @@ class LocalBrainOpsEngine:
                 return True
             print(f"[ThermalGuard] poweroff -> {target}", flush=True)
             try:
-                subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+                _br.run_compat(cmd, capture_output=True, text=True, timeout=20)
                 return True
             except Exception as e:
                 # 关机过程中 SSH 断开属正常，不当失败处理
@@ -404,7 +406,7 @@ class LocalBrainOpsEngine:
             self._notify_local(f"{ip} 卸载 VM 后仍 ≥{limit}°C，关闭宿主机（舰队将全部离线）",
                                "LocalBrain 过温保护")
             try:
-                subprocess.run(['ssh', '-o', 'ConnectTimeout=5', '-i', key, f'root@{ip}',
+                _br.run_compat(['ssh', '-o', 'ConnectTimeout=5', '-i', key, f'root@{ip}',
                                 'shutdown now'], capture_output=True, text=True, timeout=20)
             except Exception as e:
                 print(f"[ThermalGuard] host shutdown 异常: {e}", flush=True)
@@ -416,7 +418,7 @@ class LocalBrainOpsEngine:
         """本机通知兜底（Bark 未配置时这是唯一能到达用户的通道）。失败不影响主流程。"""
         safe = message.replace('"', "'")
         try:
-            subprocess.run(
+            _br.run_compat(
                 ['osascript', '-e',
                  f'display notification "{safe}" with title "{title}" sound name "Basso"'],
                 capture_output=True, timeout=10)

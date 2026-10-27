@@ -5,10 +5,13 @@ LocalBrain Ops Engine - Thermal Telemetry Collector
 统一输出标准 JSON 格式供主引擎持久化存储
 """
 
-import subprocess
 import json
 import os
+import sys
 from typing import Dict, Optional, List
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+import _bounded_read as _br  # noqa: E402  —— §5.115 的唯一真源
 
 
 class ThermalCollector:
@@ -34,7 +37,7 @@ class ThermalCollector:
         ]
 
         try:
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
+            result = _br.run_compat(cmd, capture_output=True, text=True, timeout=8)
 
             if result.returncode == 0 and result.stdout.strip():
                 temps_json = json.loads(result.stdout.strip())
@@ -67,7 +70,7 @@ class ThermalCollector:
         ]
 
         try:
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=6)
+            result = _br.run_compat(cmd, capture_output=True, text=True, timeout=6)
             temps = {}
             for line in result.stdout.strip().splitlines():
                 if ':' not in line:
@@ -104,7 +107,7 @@ class ThermalCollector:
         ]
         
         try:
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
+            result = _br.run_compat(cmd, capture_output=True, text=True, timeout=8)
             temps = {}
             if result.returncode == 0 and result.stdout.strip():
                 lines = result.stdout.strip().split('\n')
@@ -119,7 +122,7 @@ class ThermalCollector:
             # 尝试获取 CPU 温度 (如果安装了 Open Hardware Monitor)
                 cmd_cpu = ['ssh', '-o', 'StrictHostKeyChecking=no', '-i', self.ssh_key_path, f'root@{host_ip}', 
                            "wmic cpu get currentload,cputemperature /format:list 2>/dev/null"]
-                result_cpu = subprocess.run(cmd_cpu, capture_output=True, text=True, timeout=6)
+                result_cpu = _br.run_compat(cmd_cpu, capture_output=True, text=True, timeout=6)
                 if result_cpu.returncode == 0:
                     for line in result_cpu.stdout.split('\n'):
                         if 'CurrentTemperature' in line:
@@ -142,7 +145,7 @@ class ThermalCollector:
                f'root@{host_ip}', 'uname -a']
         
         try:
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+            result = _br.run_compat(cmd, capture_output=True, text=True, timeout=5)
             uname = result.stdout.lower()
             
             if 'linux' in uname:

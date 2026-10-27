@@ -79,6 +79,9 @@ import sys
 #   ② `machine_id` **必须含机器区分位**（`uname().node`）——
 #      只用 OS 三字段的话，mini 与 MBP 上**逐字相同** ⇒ 跨机配对会把两机认成一机。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _bounded_read as _br  # noqa: E402  —— §5.115 的唯一真源
 from _provenance import provenance  # noqa: E402  —— 读数出处的唯一真源
 
 # ⚠⚠⚥⚠⚥⚠⚥ **§5.85：声明 vs 读数的比较逻辑【不在本文件里】** ——
@@ -781,7 +784,7 @@ def run_measure(ips, port, ssh_alias=None, timeout=120):
     else:
         cmd = [sys.executable, '-']
     try:
-        proc = subprocess.run(cmd, input=script, capture_output=True,
+        proc = _br.run_compat(cmd, input=script, capture_output=True,
                               text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError) as exc:
         return {'measured': False, 'error': '测量失败: %s' % exc, 'results': []}
@@ -818,7 +821,7 @@ def probe_machine_id(ip, timeout=8, identity=None):
         cmd += ['-i', key]
     cmd += ['root@%s' % ip, 'cat /etc/machine-id']
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True,
+        proc = _br.run_compat(cmd, capture_output=True, text=True,
                               timeout=timeout)
     except (OSError, subprocess.SubprocessError) as exc:
         return {'state': 'ERROR', 'machine_id': None, 'detail': str(exc)[:120]}

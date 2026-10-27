@@ -7,6 +7,7 @@ import io
 import json
 import os
 import sqlite3
+import sys
 import tempfile
 import time
 import unittest
@@ -14,6 +15,9 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
+
+sys.path.insert(0, str(ROOT / 'scripts'))
+import _bounded_read as _br  # noqa: E402  —— §5.115 的唯一真源
 SCRIPT = ROOT / 'scripts' / 'memory_layer_probe.py'
 
 
@@ -973,7 +977,6 @@ class TestHostIdentityIsInterpreterStable(unittest.TestCase):
         ⚠ **没有第二个解释器 ⇒ 显式 skip 并写明理由**（§5.52 纪律：
         **缺依赖 ⇒ 显式 skip，不是静默 0 条**）。
         """
-        import subprocess
         import sys
         cands = ['/usr/bin/python3', '/opt/homebrew/bin/python3',
                  '/usr/local/bin/python3']
@@ -997,7 +1000,7 @@ class TestHostIdentityIsInterpreterStable(unittest.TestCase):
         ) % str(SCRIPT)
         mine = json.dumps(self._host(), ensure_ascii=False, sort_keys=True)
         for interp in others:
-            proc = subprocess.run([interp, '-B', '-c', script],
+            proc = _br.run_compat([interp, '-B', '-c', script],
                                   capture_output=True, text=True, timeout=120)
             self.assertEqual(proc.returncode, 0,
                              '%s 跑不动探针：%s' % (interp, proc.stderr[:200]))

@@ -59,6 +59,9 @@ from datetime import datetime, timezone
 #   ② `machine_id` **必须含机器区分位**（`uname().node`）——
 #      只用 OS 三字段的话，mini 与 MBP 上**逐字相同** ⇒ 跨机配对会把两机认成一机。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _bounded_read as _br  # noqa: E402  —— §5.115 的唯一真源
 from _provenance import provenance  # noqa: E402  —— 读数出处的唯一真源
 from _provenance import measured_from, machine_id  # noqa: E402  —— §5.62 键名只许是时间戳
 
@@ -806,7 +809,7 @@ def audit_readings(bets, ledger_stats, agent_brief, roadmap_text,
 def read_crontab():
     """读本机 crontab —— **只读**，没有 crontab 时返回空串而不是报错。"""
     try:
-        proc = subprocess.run(['crontab', '-l'], capture_output=True,
+        proc = _br.run_compat(['crontab', '-l'], capture_output=True,
                               text=True, timeout=15)
     except (OSError, subprocess.SubprocessError):
         return ''
@@ -917,7 +920,7 @@ def python_version(executable):
     if not executable or not os.path.exists(executable):
         return None
     try:
-        proc = subprocess.run([executable, '-V'], capture_output=True,
+        proc = _br.run_compat([executable, '-V'], capture_output=True,
                               text=True, timeout=15)
     except (OSError, subprocess.SubprocessError):
         return None

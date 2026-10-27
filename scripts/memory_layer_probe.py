@@ -1279,7 +1279,7 @@ def find_criterion(root):
 def read_crontab():
     """读本机 crontab —— **只读**，没有 crontab 时返回空串而不是报错。"""
     try:
-        proc = subprocess.run(['crontab', '-l'], capture_output=True,
+        proc = _br.run_compat(['crontab', '-l'], capture_output=True,
                               text=True, timeout=15)
     except (OSError, subprocess.SubprocessError):
         return ''

@@ -9,11 +9,14 @@ LocalBrain Ops Engine - Resource Monitor Collector
   - 取不到数据时返回 None（表示未知），不用 -1 冒充真实读数
 """
 
-import subprocess
 import json
 import os
 import shutil
+import sys
 from typing import Dict, Optional
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+import _bounded_read as _br  # noqa: E402  —— §5.115 的唯一真源
 
 
 # 远端命令：逐行输出 load / mem / disk
@@ -47,7 +50,7 @@ class ResourceMonitor:
             remote_cmd,
         ]
         try:
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+            result = _br.run_compat(cmd, capture_output=True, text=True, timeout=timeout)
             if result.returncode != 0:
                 err = (result.stderr or '').strip().replace('\n', ' ')[:200]
                 print(f"[Resource] SSH failed {host_ip} rc={result.returncode}: {err}", flush=True)

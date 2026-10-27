@@ -20,11 +20,13 @@ from __future__ import annotations
 from pathlib import Path
 import json
 import re
-import subprocess
 import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+
+sys.path.insert(0, str(ROOT / 'scripts'))
+import _bounded_read as _br  # noqa: E402  —— §5.115 的唯一真源
 GATEWAY_TEST = ROOT / 'tests' / 'test_model_gateway_probe.py'
 SCENE_TEST = ROOT / 'tests' / 'test_scene_card_document.py'
 
@@ -76,7 +78,7 @@ class MissingDependencyMustSkipNotError(unittest.TestCase):
     )
 
     def _run_without_yaml(self):
-        proc = subprocess.run([sys.executable, '-B', '-c', self.BLOCK_YAML],
+        proc = _br.run_compat([sys.executable, '-B', '-c', self.BLOCK_YAML],
                               cwd=str(ROOT), capture_output=True, text=True,
                               timeout=300)
         self.assertEqual(proc.returncode, 0, proc.stderr[-800:])
@@ -311,7 +313,7 @@ sys.exit(0 if res.wasSuccessful() else 1)
             'tests': str(ROOT / 'tests'),
             'scripts': str(ROOT / 'scripts'),
         }
-        proc = subprocess.run(
+        proc = _br.run_compat(
             [sys.executable, '-B', '-c', bootstrap],
             cwd=str(ROOT), capture_output=True, text=True, timeout=900)
         self.assertEqual(

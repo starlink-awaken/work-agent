@@ -35,6 +35,8 @@ SCRIPT = ROOT / 'scripts' / 'model_gateway_probe.py'
 sys.path.insert(0, str(ROOT / 'scripts'))
 import _declared_vs_measured as _dvm  # noqa: E402  —— §5.84 的唯一真源
 
+import _bounded_read as _br  # noqa: E402  —— §5.115 的唯一真源
+
 
 def load_module():
     spec = importlib.util.spec_from_file_location('model_gateway_probe', SCRIPT)
@@ -450,14 +452,14 @@ class TestReadOnly(Fixture):
 
     def test_offline_mode_opens_no_ssh(self):
         """离线模式**不许走网络** —— 本机采集要跑 ps/lsof，那是只读的进程表，不是网络。"""
-        original = subprocess.run
+        original = PROBE._br.run_bounded
 
         def fake(cmd, **kw):
             if any('ssh' in str(c) for c in cmd):
                 raise AssertionError('离线模式不许 ssh')
             return original(cmd, **kw)
-        subprocess.run = fake
-        self.addCleanup(lambda: setattr(subprocess, 'run', original))
+        PROBE._br.run_bounded = fake
+        self.addCleanup(lambda: setattr(PROBE._br, 'run_bounded', original))
         self.audit(mode='offline')
 
     def test_probe_writes_no_file(self):
@@ -719,7 +721,7 @@ class TestModelOwnership(unittest.TestCase):
                       .replace('__LMS__', repr(str(fake)))
                       .replace('__SETTINGS__', repr(str(settings)))
                       .replace('__DEPTH__', repr(PROBE.LMS_SCAN_DEPTH)))
-            proc = subprocess.run([PROBE.pick_local_python(), '-'], input=script,
+            proc = _br.run_compat([PROBE.pick_local_python(), '-'], input=script,
                                   capture_output=True, text=True, timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stderr[:300])
         out = json.loads(proc.stdout.strip().splitlines()[-1])
@@ -758,7 +760,7 @@ class TestModelOwnership(unittest.TestCase):
                       .replace('__LMS__', repr(str(fake)))
                       .replace('__SETTINGS__', repr(str(settings)))
                       .replace('__DEPTH__', repr(PROBE.LMS_SCAN_DEPTH)))
-            proc = subprocess.run([PROBE.pick_local_python(), '-'], input=script,
+            proc = _br.run_compat([PROBE.pick_local_python(), '-'], input=script,
                                   capture_output=True, text=True, timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stderr[:300])
         out = json.loads(proc.stdout.strip().splitlines()[-1])
@@ -1210,7 +1212,7 @@ class TestEndpointScriptReal(Fixture):
 
     def _run(self, urls):
         script = PROBE.ENDPOINT_SCRIPT.replace('__URLS__', json.dumps(urls))
-        proc = subprocess.run([PROBE.pick_local_python(), '-'], input=script,
+        proc = _br.run_compat([PROBE.pick_local_python(), '-'], input=script,
                               capture_output=True, text=True, timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stderr[:400])
         return json.loads(proc.stdout.strip().splitlines()[-1])
@@ -1434,13 +1436,13 @@ class TestCollectScript(Fixture):
     def test_pick_remote_python_is_cached(self):
         PROBE.pick_remote_python = self._real_pick_remote_python
         PROBE._PYTHON_CACHE.clear()
-        original = subprocess.run
+        original = PROBE._br.run_bounded
 
         def fake(cmd, **kw):
-            return subprocess.CompletedProcess(cmd, 0, '/opt/homebrew/bin/python3\n',
-                                               '')
-        subprocess.run = fake
-        self.addCleanup(lambda: setattr(subprocess, 'run', original))
+            return {'status': 'OK', 'stdout': '/opt/homebrew/bin/python3\n',
+                    'stderr': '', 'returncode': 0, 'ran': True}
+        PROBE._br.run_bounded = fake
+        self.addCleanup(lambda: setattr(PROBE._br, 'run_bounded', original))
         self.assertEqual(PROBE.pick_remote_python('x'),
                          '/opt/homebrew/bin/python3')
         self.assertEqual(PROBE.pick_remote_python('x'),
@@ -1450,12 +1452,13 @@ class TestCollectScript(Fixture):
     def test_pick_remote_python_falls_back(self):
         PROBE.pick_remote_python = self._real_pick_remote_python
         PROBE._PYTHON_CACHE.clear()
-        original = subprocess.run
+        original = PROBE._br.run_bounded
 
         def fake(cmd, **kw):
-            return subprocess.CompletedProcess(cmd, 1, '', 'boom')
-        subprocess.run = fake
-        self.addCleanup(lambda: setattr(subprocess, 'run', original))
+            return {'status': 'FAILED', 'stdout': '', 'stderr': 'boom',
+                    'returncode': 1, 'ran': True}
+        PROBE._br.run_bounded = fake
+        self.addCleanup(lambda: setattr(PROBE._br, 'run_bounded', original))
         self.assertEqual(PROBE.pick_remote_python('y'), 'python3')
 
 
@@ -2661,7 +2664,7 @@ def _run_request_script(rows, *, columns=(), audits=(), models=None):
         finally:
             con.close()
         script = PROBE.REQUEST_SCRIPT.replace('__PATH__', repr(db))
-        proc = subprocess.run([PROBE.pick_local_python(), '-'], input=script,
+        proc = _br.run_compat([PROBE.pick_local_python(), '-'], input=script,
                               capture_output=True, text=True, timeout=60)
     assert proc.returncode == 0, proc.stderr[:400]
     lines = [ln for ln in (proc.stdout or '').splitlines() if ln.strip()]
@@ -3166,7 +3169,7 @@ chat = ["qwen-3.8-27b"]
             with open(path, 'w', encoding='utf-8') as fh:
                 fh.write(self.TOML)
             script = PROBE.ROUTE_SCRIPT.replace('__PATH__', repr(path))
-            proc = subprocess.run([PROBE.pick_local_python(), '-'], input=script,
+            proc = _br.run_compat([PROBE.pick_local_python(), '-'], input=script,
                                   capture_output=True, text=True, timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stderr[:300])
         return json.loads(proc.stdout.strip().splitlines()[-1])
@@ -3229,7 +3232,7 @@ chat = ["qwen-3.8-27b"]
             with open(path, 'w', encoding='utf-8') as fh:
                 fh.write(toml)
             script = PROBE.ROUTE_SCRIPT.replace('__PATH__', repr(path))
-            proc = subprocess.run([PROBE.pick_local_python(), '-'], input=script,
+            proc = _br.run_compat([PROBE.pick_local_python(), '-'], input=script,
                                   capture_output=True, text=True, timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stderr[:300])
         raw = proc.stdout
@@ -3347,7 +3350,7 @@ class TestVersionScriptParsing(unittest.TestCase):
                     fh.write(adapter_src or '')
             else:
                 adapter = os.path.join(tmp, 'nope', 'omlx_app.py')
-            proc = subprocess.run(
+            proc = _br.run_compat(
                 [PROBE.pick_local_python(), '-c', PROBE.VERSION_SCRIPT,
                  'file://' + status, adapter],
                 capture_output=True, text=True, timeout=60)
@@ -4167,7 +4170,7 @@ class TestUnreadableInventoryIsNotEmpty(unittest.TestCase):
                           .replace('__LMS__', repr('/bin/true'))
                           .replace('__SETTINGS__', repr('/dev/null'))
                           .replace('__DEPTH__', repr(PROBE.LMS_SCAN_DEPTH)))
-                proc = subprocess.run(
+                proc = _br.run_compat(
                     [PROBE.pick_local_python(), '-', 'scan', blocked, '10'],
                     input=script, capture_output=True, text=True, timeout=60)
             finally:
@@ -4201,7 +4204,7 @@ class TestUnreadableInventoryIsNotEmpty(unittest.TestCase):
                       .replace('__LMS__', repr(fake))
                       .replace('__SETTINGS__', repr(settings))
                       .replace('__DEPTH__', repr(PROBE.LMS_SCAN_DEPTH)))
-            proc = subprocess.run(
+            proc = _br.run_compat(
                 [PROBE.pick_local_python(), '-', 'meta'],
                 input=script, capture_output=True, text=True, timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stderr[:300])
@@ -4518,7 +4521,7 @@ class ContextFixture(unittest.TestCase):
     def run_layer(self, config_path, *, home=None):
         env = dict(os.environ)
         env['HOME'] = home or self.home
-        proc = subprocess.run(
+        proc = _br.run_compat(
             [sys.executable, '-', config_path, self.site, '5'],
             input=PROBE.CONTEXT_SCRIPT, capture_output=True, text=True,
             timeout=60, env=env)
@@ -5109,7 +5112,7 @@ def _run_storage_script(root_dir, *, timeout='5', farm=None,
     # ⚠⚠⚠ **argv[3] = 子进程用哪个解释器** —— 生产路径是
     #   `pick_local_python()` / `pick_remote_python()`；这里传同一个，
     #   **不许传 `sys.executable`**（既有可移植性合同，§5.78 踩过）。
-    proc = subprocess.run([PROBE.pick_local_python(), '-', settings_path, timeout,
+    proc = _br.run_compat([PROBE.pick_local_python(), '-', settings_path, timeout,
                            PROBE.pick_local_python()],
                           input=script, capture_output=True, text=True, timeout=60)
     assert proc.returncode == 0, proc.stderr[:400]
@@ -5281,7 +5284,7 @@ class TestStorageDependencyLayer(unittest.TestCase):
         with open(os.path.join(tmp, 'settings.json'), 'w') as fh:
             json.dump({'model': {'model_dir': app}}, fh)
         script = _storage_script(vol)
-        proc = subprocess.run([PROBE.pick_local_python(), '-',
+        proc = _br.run_compat([PROBE.pick_local_python(), '-',
                                os.path.join(tmp, 'settings.json'), '5',
                                '/nonexistent/python-does-not-exist'],
                               input=script, capture_output=True, text=True,
@@ -5323,7 +5326,7 @@ class TestStorageDependencyLayer(unittest.TestCase):
         script = _storage_script(vol)
         env = dict(os.environ)
         env['HOME'] = fake_home
-        proc = subprocess.run([PROBE.pick_local_python(), '-', '~/settings.json',
+        proc = _br.run_compat([PROBE.pick_local_python(), '-', '~/settings.json',
                                '5', PROBE.pick_local_python()],
                               input=script, capture_output=True, text=True,
                               timeout=60, env=env)
@@ -5863,7 +5866,7 @@ class TestVolumeForensicsLayer(unittest.TestCase):
                      'uuid=AAAA1111-2222-3333-4444-555566667777 vers=1 '
                      'result=0 fp=0 fl=-1 repairs=0 time=0 iter=1\n')
         script = _storage_script(vol, fsck_log=fsck)
-        proc = subprocess.run([PROBE.pick_local_python(), '-',
+        proc = _br.run_compat([PROBE.pick_local_python(), '-',
                                os.path.join(tmp, 'settings.json'), '5',
                                PROBE.pick_local_python()],
                               input=script, capture_output=True, text=True,
@@ -5887,7 +5890,7 @@ class TestVolumeForensicsLayer(unittest.TestCase):
         with open(os.path.join(tmp, 'settings.json'), 'w') as fh:
             json.dump({'model': {'model_dir': app}}, fh)
         script = _storage_script(vol, fsck_log=os.path.join(tmp, 'nope.log'))
-        proc = subprocess.run([PROBE.pick_local_python(), '-',
+        proc = _br.run_compat([PROBE.pick_local_python(), '-',
                                os.path.join(tmp, 'settings.json'), '5',
                                PROBE.pick_local_python()],
                               input=script, capture_output=True, text=True,

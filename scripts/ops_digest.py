@@ -14,6 +14,9 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _bounded_read as _br  # noqa: E402  —— §5.115 的唯一真源
+
 MAX_BYTES = 2 * 1024 * 1024
 IDS = frozenset('mini mbp studio y7000p embp2014 um870 intel-mini-01 intel-mini-02 intel-mini-03 intel-mini-04 intel-mini-05 nas tencent-sh tencent-sv gcp aly bj-aly bd-bj bwg2 bwg3 hk-vm um870-vm101 um870-vm102 mac-mini'.split())
 CLOUD_IDS = frozenset('tencent-sh tencent-sv gcp aly bj-aly bd-bj bwg2 bwg3 hk-vm'.split())
@@ -753,7 +756,7 @@ def main(argv=None):
         parser.error('repo-root必须是现有非符号链接目录')
     try:
         report = build(root, datetime.now(timezone.utc))
-        proc = subprocess.run(['/usr/bin/git', '-C', str(root), 'rev-parse', 'HEAD'], capture_output=True, text=True, timeout=5, check=False)
+        proc = _br.run_compat(['/usr/bin/git', '-C', str(root), 'rev-parse', 'HEAD'], capture_output=True, text=True, timeout=5, check=False)
         report['source_head'] = safe_sha(proc.stdout.strip()) if proc.returncode == 0 else 'UNKNOWN'
         report['script_sha256'] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
         output = output_directory(root)

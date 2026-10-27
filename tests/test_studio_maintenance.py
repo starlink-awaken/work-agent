@@ -15,6 +15,8 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+import _bounded_read as _br  # noqa: E402  —— §5.115 的唯一真源
 OPS = ROOT / 'ops/studio'
 sys.path.insert(0, str(OPS))
 
@@ -564,15 +566,17 @@ class ReleaseBuilder(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text('# ' + relative + '\n')
         def git(*arguments):
-            subprocess.run(['git', '-C', str(self.source), *arguments],
-                           check=True, capture_output=True, text=True)
+            _br.run_compat(['git', '-C', str(self.source), *arguments],
+                          check=True, capture_output=True, text=True,
+                          timeout=30)
         git('init', '-q')
         git('config', 'user.name', 'Test')
         git('config', 'user.email', 'test.invalid')
         git('add', '.')
         git('commit', '-m', 'fixture release', '-q')
-        self.release_id = subprocess.check_output(
-            ['git', '-C', str(self.source), 'rev-parse', 'HEAD'], text=True).strip()
+        self.release_id = _br.run_compat(
+            ['git', '-C', str(self.source), 'rev-parse', 'HEAD'], text=True,
+            check=True, timeout=30).stdout.strip()
 
     def hashes(self):
         return {

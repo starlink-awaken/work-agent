@@ -11,6 +11,9 @@ import subprocess
 from collections import Counter
 from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _bounded_read as _br  # noqa: E402  —— §5.115 的唯一真源
+
 
 def check_native_drafts(root: Path, pool: dict, local_materials: bool) -> None:
     """Validate preparation only; never imports or invokes the native runtime."""
@@ -160,7 +163,8 @@ def check_native_patch(root: Path, stage: str = 'N1') -> None:
             raise ValueError('native candidate content differs from manifest')
         if item['path'].endswith('.py'):
             ast.parse(content, feature_version=(3, 9))
-        elif subprocess.run(['bash', '-n'], input=content, text=True, capture_output=True, check=False).returncode:
+        elif _br.run_compat(['bash', '-n'], input=content, text=True, capture_output=True,
+                          check=False, timeout=10).returncode:
             raise ValueError('native wrapper syntax invalid')
 
 
@@ -217,7 +221,8 @@ def check_native_readers(root: Path) -> None:
         if bundle.endswith('.py'):
             ast.parse(content, feature_version=(3, 9))
             continue
-        if subprocess.run(['bash', '-n'], input=content, text=True, capture_output=True, check=False).returncode:
+        if _br.run_compat(['bash', '-n'], input=content, text=True, capture_output=True,
+                          check=False, timeout=10).returncode:
             raise ValueError('native reader shell syntax invalid')
         lines = content.splitlines(keepends=True)
         index = 0
@@ -354,8 +359,9 @@ def check_native_release(root: Path) -> None:
         if source.suffix == '.py':
             ast.parse(content, feature_version=(3, 9))
             continue
-        require(subprocess.run(['bash', '-n'], input=content, text=True,
-                               capture_output=True, check=False).returncode == 0)
+        require(_br.run_compat(['bash', '-n'], input=content, text=True,
+                               capture_output=True, check=False,
+                               timeout=10).returncode == 0)
         lines = content.splitlines(keepends=True)
         index = 0
         while index < len(lines):
@@ -427,7 +433,8 @@ def check_native_c2(root: Path) -> None:
             ast.parse(raw.decode(), feature_version=(3, 9))
         else:
             require(raw == (parent / source['bundle_path']).read_bytes())
-            require(subprocess.run(['bash', '-n', str(path)], capture_output=True, check=False).returncode == 0)
+            require(_br.run_compat(['bash', '-n', str(path)], capture_output=True,
+                                 check=False, timeout=10).returncode == 0)
 
 
 def check_native_c2_launch(root: Path) -> None:
@@ -529,15 +536,15 @@ def check(root: Path, local_materials: bool = False) -> list[str]:
             errors.append('invalid reports source digest')
         if source.get('review_status') not in {'REVIEWED', 'UNREVIEWED'}:
             errors.append('invalid reports review status')
-    fleet = subprocess.run(
+    fleet = _br.run_compat(
         ['python3', str(root / 'scripts/fleet_observe.py'), '--check-registry'],
-        check=False, capture_output=True, text=True,
+        check=False, capture_output=True, text=True, timeout=60,
     )
     if fleet.returncode:
         errors.append('fleet registry validation failed')
-    acceptance = subprocess.run(
+    acceptance = _br.run_compat(
         ['python3', str(root / 'scripts/acceptance_catalog.py'), '--check-static'],
-        check=False, capture_output=True, text=True,
+        check=False, capture_output=True, text=True, timeout=60,
     )
     if acceptance.returncode:
         errors.append('candidate acceptance provenance validation failed')
@@ -574,8 +581,9 @@ def check(root: Path, local_materials: bool = False) -> list[str]:
             path = root / 'materials/originals' / item['filename']
             if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != item['sha256']:
                 errors.append(f"source changed or missing: {item['filename']}")
-    tracked = subprocess.run(
-        ['git', '-C', str(root), 'ls-files', '-z'], check=True, capture_output=True
+    tracked = _br.run_compat(
+        ['git', '-C', str(root), 'ls-files', '-z'], check=True, capture_output=True,
+        timeout=15,
     ).stdout.decode().split('\0')
     for name in filter(None, tracked):
         if name.startswith(('.secrets/', 'materials/originals/', 'materials/extracted/',
@@ -593,7 +601,8 @@ def check(root: Path, local_materials: bool = False) -> list[str]:
         } and not name.startswith('reports/evidence/'):
             errors.append(f'unreviewed raw report is tracked: {name}')
     for path in sorted((root / 'scripts').rglob('*.sh')) + sorted((root / 'ops').rglob('*.sh')):
-        result = subprocess.run(['bash', '-n', str(path)], check=False, capture_output=True, text=True)
+        result = _br.run_compat(['bash', '-n', str(path)], check=False,
+                                capture_output=True, text=True, timeout=10)
         if result.returncode:
             errors.append(f'{path.relative_to(root)}: {result.stderr.strip()}')
     return errors

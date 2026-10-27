@@ -23,6 +23,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+import _bounded_read as _br  # noqa: E402  —— §5.115 的唯一真源
 SCRIPT = ROOT / 'scripts' / 'goal_vision_probe.py'
 
 
@@ -1232,9 +1234,10 @@ class TestGates(Fixture):
     def _run(self, extra):
         env = dict(os.environ)
         env['PYTHONPATH'] = str(ROOT)
-        return subprocess.run(
+        return _br.run_compat(
             [sys.executable, str(SCRIPT)] + extra,
-            capture_output=True, text=True, env=env, cwd=str(ROOT))
+            capture_output=True, text=True, env=env, cwd=str(ROOT),
+            timeout=120)
 
     def test_ci_shape_all_gates_exit_zero(self):
         r = self._run([
@@ -1332,10 +1335,11 @@ class TestReadOnly(Fixture):
     def _run_probe(self):
         env = dict(os.environ)
         env['PYTHONPATH'] = str(ROOT)
-        return subprocess.run(
+        return _br.run_compat(
             [sys.executable, str(SCRIPT), '--workspace', str(self.ws),
              '--json'],
-            capture_output=True, text=True, env=env, cwd=str(ROOT))
+            capture_output=True, text=True, env=env, cwd=str(ROOT),
+            timeout=120)
 
 
 class TestAdjudicationAuthorship(unittest.TestCase):
