@@ -185,7 +185,7 @@ FIXTURE_REGISTRY = """services:
   - id: omostation.resident-daemon
     enabled: true
     generate: false
-    config_source: ~/Library/LaunchAgents/com.omostation.resident-daemon.plist
+    config_source: __PLISTDIR__/com.omostation.resident-daemon.plist
     content_digest: sha256:ec6a0be3d8fed632007aa0e5519b749f90321fe286113ede1fa3110be6809124
     scheduler: launchd
     trigger: keepalive
@@ -307,8 +307,9 @@ class FixtureBundle(object):
         # ⚠ registry（⚠ 状态根指回检出根 ⇒ ⇒ 与真机同形）
         self.registry = self.root / 'services.yaml'
         with open(str(self.registry), 'w', encoding='utf-8') as handle:
-            handle.write(FIXTURE_REGISTRY.replace(
-                '__CHECKOUT__', str(self.checkout_root)))
+            handle.write(FIXTURE_REGISTRY
+                         .replace('__CHECKOUT__', str(self.checkout_root))
+                         .replace('__PLISTDIR__', str(self.plist_dir)))
 
         # ⚠ plist
         for label, interval, script, role in INSTALL_ROLES:
@@ -847,6 +848,27 @@ class TestAuditIntegration(unittest.TestCase):
         """⚠⚠⚥ 那个替身【声明了 config_source】⇒ ⇒ 而文件不存在。"""
         missing = self.data['gaps']['declared_config_source_missing']
         self.assertIn('com.omostation.resident-daemon', missing)
+
+    def test_the_fixture_has_no_machine_relative_path(self):
+        """⚠⚠⚥⚠▣ **⚠ 夹具不许引用这台机的真状态**（⚠ 两机复验抓出来的）。
+
+        ⚠ ⚠⚠⚥ **实测（MBP）**：⚠ 夹具里的 `config_source` 原本写着
+        ⚠ `~/Library/LaunchAgents/com.omostation.resident-daemon.plist`
+        ⇒ ⇒ mini 上那个文件【不存在】⇒ ⇒ 读数非空
+        ⇒ ⇒ 而 **MBP 上它【真的存在】** ⇒ ⇒ 读数空
+        ⇒ ⇒ ⇒ **⇒ 同一个夹具在两台机上给出不同答案 ⇒ ⇒ 那不是 hermetic**
+        """
+        self.assertNotIn('~/', FIXTURE_REGISTRY)
+        self.assertIn('__PLISTDIR__', FIXTURE_REGISTRY)
+        row = self.bundle.by_label(self.data, 'com.omostation.resident-daemon')
+        self.assertIsNone(row)  # ⚠ 它在 scope 之外
+        declared = [item for item in AUDIT.parse_registry(
+            FIXTURE_REGISTRY.replace('__CHECKOUT__', str(self.bundle.checkout_root))
+            .replace('__PLISTDIR__', str(self.bundle.plist_dir)))
+            if item['label'] == 'com.omostation.resident-daemon']
+        self.assertEqual(len(declared), 1)
+        self.assertTrue(declared[0]['declared_config_source'].startswith(
+            str(self.bundle.plist_dir)))
 
     def test_the_readings_are_json_serialisable(self):
         payload = json.dumps(self.data, ensure_ascii=False, sort_keys=True)

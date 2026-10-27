@@ -15364,7 +15364,7 @@ NameError: name 'PROBE' is not defined
 
 ⚠ **交付**：
   ＋ scripts/resident_tick_audit.py（只读 · 非探针 ⇒ 探针数仍 13 · 不加 `--fail-on-*` 面 ⇒ 门禁面仍 41）
-  ＋ tests/test_resident_tick_audit.py **74 项**（hermetic · 真仓断言 11 项）
+  ＋ tests/test_resident_tick_audit.py **75 项**（hermetic · 真仓断言 11 项）
   ＋ 变异层 **s5131：24 点**
   ＋ CI 接线
 
