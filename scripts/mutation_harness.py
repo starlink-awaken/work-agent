@@ -154,8 +154,97 @@ GUARDS = {
     # ⚠⚠⚥⚠▣ **§5.116 的层**：「同名」不等于「同一个东西」
     #   ⚠ **外来章节号必须带来源标注**（⚠ 判据在方案自审探针的合同测试里）
     's5116': ['tests.test_plan_coverage_probe'],
+    # ⚠⚠⚥⚠▣ **§5.117 的层**：⚠ 小节号三个口径 ＋ 指向能不能落地
+    #   ⚠ ＋ ⚠ 复用形态的「层级」判据（⚠ 判据 = 方案自审探针的合同测试）
+    's5117': ['tests.test_plan_coverage_probe'],
 }
 
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.117 的层**：小节号的三个口径 ＋ 指向能不能落地
+#   ⚠ **这一层测的是【层级】与【指向】** —— ⚠ **不是「号存不存在」
+#   ⇒ ⇒ ⚠ **「同名」不等于「同一个东西」的第二副面孔**（⚠ 同 #66）
+S5117_MUTS = {
+    # ⚠⚠⚥⚠▣ **层级被忽略** —— ⚠ **更深一层的子项会被当成续号**
+    #   ⇒ ⇒ ⚠ **「④-1 / ④-2 是 ④ 的子项」被误报成「槽位被复用」**
+    'S5117_01_level_ignored_when_detecting_reuse': (
+        "                by_level.setdefault(item['level'], []).append(item)",
+        "                by_level.setdefault(0, []).append(item)",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠⚠⚥⚠▣ **续号形态被当成本体** —— ⚠ **复用就再也检不出来**
+    'S5117_02_continuation_form_treated_as_base': (
+        "    if m.group(4):\n        return 'hyphen', int(m.group(4))",
+        "    if m.group(4):\n        return 'circle', int(m.group(4))",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠⚠⚥⚠▣ **举例不抹** —— ⚠ **「详见 ⑦」这个例子会变成一条真指向**
+    #   ⇒ ⇒ ⚠ **判据把自己的举例当成缺陷 ⇒ ⇒ 假红**
+    'S5117_03_quoted_examples_not_masked': (
+        "    out = line\n    for rx in POINTER_EXAMPLE_RES:\n"
+        "        out = rx.sub(lambda mm: ' ' * len(mm.group(0)), out)\n    return out",
+        "    return line",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠⚠⚥⚠▣ **局部指向不查** —— ⚠ **落空就再也检不出来**
+    'S5117_04_local_pointer_not_checked': (
+        "            if marker not in cur['all_marks']:\n"
+        "                dangling.append({'kind': 'local_marker_missing',",
+        "            if False:\n"
+        "                dangling.append({'kind': 'local_marker_missing',",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠⚠⚥⚠▣ **跨节指向不查** —— ⚠ **「§5.1 ⑤」指错了也没人知道**
+    'S5117_05_cross_section_pointer_not_checked': (
+        "            elif marker not in target['all_marks']:\n"
+        "                dangling.append({'kind': 'target_marker_missing',",
+        "            elif False:\n"
+        "                dangling.append({'kind': 'target_marker_missing',",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠⚠⚥⚠▣ **歧义不报** —— ⚠ **「详见 ⑤」指不到唯一的东西也没人知道**
+    'S5117_06_ambiguous_pointer_not_reported': (
+        "            elif len(target['plain'].get(marker) or []) > 1:\n"
+        "                ambiguous.append({'kind': 'target_marker_ambiguous',",
+        "            elif False:\n"
+        "                ambiguous.append({'kind': 'target_marker_ambiguous',",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠⚠⚥⚠▣ **summary 里三个数写死成 0** —— ⚠ **报告与 audit 说的不是一回事**
+    'S5117_07_summary_hardcodes_zero': (
+        "        'reused_subsection_markers': len(\n"
+        "            (out.get('subsection_integrity') or {}).get('reused_markers') or []),\n"
+        "        'dangling_section_pointers': len(\n"
+        "            (out.get('subsection_integrity') or {}).get('dangling_pointers') or []),\n"
+        "        'ambiguous_section_pointers': len(\n"
+        "            (out.get('subsection_integrity') or {}).get('ambiguous_pointers') or []),\n"
+        "        'section_pointer_count': (\n"
+        "            (out.get('subsection_integrity') or {}).get('pointer_count')),",
+        "        'reused_subsection_markers': 0,\n"
+        "        'dangling_section_pointers': 0,\n"
+        "        'ambiguous_section_pointers': 0,\n"
+        "        'section_pointer_count': 0,",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠⚠⚥⚠▣ **读数不接进 audit()** —— ⚠ **判据活在没人调用的函数里**
+    'S5117_08_audit_drops_the_reading': (
+        "    out['subsection_integrity'] = audit_subsection_integrity(plan_text or '')",
+        "    pass  # ⚠ 变异：读数不接进 audit()",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠⚠⚥⚠▣ **插号乱序不报** —— ⚠ **读者数圈号会数错却没人知道**
+    'S5117_09_out_of_order_not_flagged': (
+        "                out_of_order = False\n                for cont in conts:",
+        "                out_of_order = False\n                for cont in []:",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠⚠⚥⚠▣ **局部的歧义不报** —— ⚠ **「详见 ⑤」在本节指不到唯一的东西也没人知道**
+    'S5117_11_local_ambiguous_pointer_not_reported': (
+        "            elif len(cur['plain'].get(marker) or []) > 1:\n"
+        "                ambiguous.append({'kind': 'local_marker_ambiguous',",
+        "            elif False:\n"
+        "                ambiguous.append({'kind': 'local_marker_ambiguous',",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠⚠⚥⚠▣ **指向数恒 0** —— ⚠ **判据空转却看不出**
+    'S5117_10_pointer_count_hardcoded_zero': (
+        "    return {'readable': True, 'reused_markers': reused,\n"
+        "            'dangling_pointers': dangling, 'ambiguous_pointers': ambiguous,\n"
+        "            'pointer_count': pointer_count}",
+        "    return {'readable': True, 'reused_markers': reused,\n"
+        "            'dangling_pointers': dangling, 'ambiguous_pointers': ambiguous,\n"
+        "            'pointer_count': 0}",
+        'scripts/plan_coverage_probe.py'),
+}
 
 # ⚠⚠⚥⚠▣ **§5.111 的层**：「生产侧还活着吗」那条判据
 S5110_MUTS = {
@@ -655,7 +744,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5113': 'scripts/_bounded_read.py',
              's5114': 'scripts/model_gateway_probe.py',
              's5115': 'scripts/_bounded_read.py',
-             's5116': 'scripts/plan_coverage_probe.py'}
+             's5116': 'scripts/plan_coverage_probe.py',
+             's5117': 'scripts/plan_coverage_probe.py'}
 
 DEPLOY_MUTS = {
     # ── 汇总层（宿主侧纯函数）────────────────────────────────────────
@@ -1715,7 +1805,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5113': S5113_MUTS,
             's5114': S5114_MUTS,
             's5115': S5115_MUTS,
-            's5116': S5116_MUTS}
+            's5116': S5116_MUTS,
+            's5117': S5117_MUTS}
 
 
 def run_guards(root, modules):

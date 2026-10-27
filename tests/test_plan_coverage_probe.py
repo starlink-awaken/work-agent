@@ -3765,3 +3765,194 @@ class ForeignSectionRefTests(Fixture):
         self.assertTrue(used, '⚠ **一个外来号都没看见 ⇒ 判据空转**')
         for name in used:
             self.assertIn(name, PROBE.FOREIGN_SECTION_SOURCES)
+
+
+class SubsectionIntegrityTests(unittest.TestCase):
+    """⚠⚠⚥⚠▣ **§5.117：小节号的三个口径 ＋ 指向能不能落地**。
+
+    ⚠⚠⚥⚠▣⚠▣ **三个口径必须分开数**（⚠ **§5.102 就是混成一个数才留下了一笔糊涂债**）——
+      ① **真重复**（同作用域里逐字相同的圈号两次）⇒ ⇒ ⚠ **指向歧义**
+      ② **槽位复用**（同层同圈号：本体 ＋ 续号）⇒ ⇒ ⚠ **插号痕迹**（⚠ **不是歧义**）
+      ③ **指向落空**（「详见 ⑦」而那一节里没有 ⑦）⇒ ⇒ ⚠ **真缺陷**
+
+    ⚠⚠⚥ **⚠ 层级就是判据** —— ⚠ **更深一层是【子项】（合法）**
+      ⇒ ⇒ ⚠ **同层才是【续号】（槽位被复用）**
+      ⇒ ⇒ ⚠ **⚠ 千万别只看形态**（⚠ `-N` 既可能是子项也可能是续段）
+    """
+
+    def _report(self, text):
+        return PROBE.audit_subsection_integrity(text)
+
+    # ── ① 槽位复用 ──
+    def test_same_level_continuation_reuses_the_slot(self):
+        rep = self._report(
+            '### 5.1 某节\n\n#### ③ 甲\n正文。\n\n#### ③之二 乙\n正文。\n')
+        self.assertEqual(len(rep['reused_markers']), 1)
+        self.assertEqual(rep['reused_markers'][0]['label'], '③')
+        self.assertEqual(rep['reused_markers'][0]['scope'], '5.1')
+
+    def test_deeper_level_is_a_child_not_a_reuse(self):
+        """⚠ **更深一层 ⇒ 那是【子项】** ⇒ ⇒ **合法层级，不是复用**。"""
+        rep = self._report(
+            '### 5.1 某节\n\n#### ④ 甲\n正文。\n\n'
+            '##### ④-1 子项一\n正文。\n\n##### ④-2 子项二\n正文。\n')
+        self.assertEqual(rep['reused_markers'], [])
+
+    def test_sibling_sub_items_are_not_a_reuse(self):
+        """⚠ **同层的两个子项是【两个不同的槽位】** ⇒ ⇒ **不是复用**。"""
+        rep = self._report(
+            '### 5.1 某节\n\n#### ④ 甲\n正文。\n\n'
+            '##### ④-1 子项一\n正文。\n\n##### ④-2 子项二\n正文。\n')
+        self.assertEqual(rep['reused_markers'], [])
+
+    def test_out_of_order_reuse_is_flagged(self):
+        """⚠ **插号乱序** ⇒ ⚠ **读者数圈号会数错**。"""
+        rep = self._report(
+            '### 5.1 某节\n\n#### ⑤ 甲\n正文。\n\n#### ⑥ 乙\n正文。\n\n'
+            '#### ⑤-2 甲之二\n正文。\n')
+        self.assertEqual(len(rep['reused_markers']), 1)
+        self.assertTrue(rep['reused_markers'][0]['out_of_order'])
+
+    def test_in_order_reuse_is_not_flagged_as_out_of_order(self):
+        rep = self._report(
+            '### 5.1 某节\n\n#### ⑤ 甲\n正文。\n\n#### ⑤-2 甲之二\n正文。\n\n'
+            '#### ⑥ 乙\n正文。\n')
+        self.assertEqual(len(rep['reused_markers']), 1)
+        self.assertFalse(rep['reused_markers'][0]['out_of_order'])
+
+    # ── ② 指向落空 ──
+    def test_dangling_local_pointer_is_reported(self):
+        rep = self._report(
+            '### 5.1 某节\n\n#### ③ 甲\n正文。\n\n这里详见 ⑦ 那一段。\n')
+        self.assertEqual(len(rep['dangling_pointers']), 1)
+        self.assertEqual(rep['dangling_pointers'][0]['kind'],
+                         'local_marker_missing')
+        self.assertEqual(rep['dangling_pointers'][0]['marker'], '⑦')
+
+    def test_local_pointer_to_an_existing_marker_is_fine(self):
+        rep = self._report(
+            '### 5.1 某节\n\n#### ③ 甲\n正文。\n\n这里详见 ③ 那一段。\n')
+        self.assertEqual(rep['dangling_pointers'], [])
+
+    def test_cross_section_pointer_is_checked_against_the_target(self):
+        """⚠ **跨节指向按【目标节】解析** ⇒ ⇒ **目标节里没有那个号 ⇒ 落空**。"""
+        rep = self._report(
+            '### 5.1 甲节\n\n#### ③ 甲\n正文。\n\n'
+            '### 5.2 乙节\n\n#### ④ 乙\n正文。\n\n这里见 §5.1 ⑤ 那一段。\n')
+        self.assertEqual(len(rep['dangling_pointers']), 1)
+        self.assertEqual(rep['dangling_pointers'][0]['kind'],
+                         'target_marker_missing')
+        self.assertEqual(rep['dangling_pointers'][0]['target'], '5.1')
+
+    def test_cross_section_pointer_to_an_existing_target_is_fine(self):
+        rep = self._report(
+            '### 5.1 甲节\n\n#### ③ 甲\n正文。\n\n'
+            '### 5.2 乙节\n\n#### ④ 乙\n正文。\n\n这里见 §5.1 ③ 那一段。\n')
+        self.assertEqual(rep['dangling_pointers'], [])
+
+    def test_cross_section_pointer_to_a_missing_section_is_reported(self):
+        rep = self._report(
+            '### 5.1 甲节\n\n#### ③ 甲\n正文。\n\n这里见 §5.9 ③ 那一段。\n')
+        self.assertEqual(len(rep['dangling_pointers']), 1)
+        self.assertEqual(rep['dangling_pointers'][0]['kind'],
+                         'target_section_missing')
+
+    def test_quoted_example_is_not_a_pointer(self):
+        """⚠ **举例不是指向** ⇒ ⇒ **「」里的不算**。"""
+        rep = self._report(
+            '### 5.1 某节\n\n#### ③ 甲\n正文。\n\n'
+            '本波只登记（⚠ 「详见 ⑦」这类指向要逐节核对）。\n')
+        self.assertEqual(rep['dangling_pointers'], [])
+
+    def test_backticked_pointer_is_not_a_pointer(self):
+        rep = self._report(
+            '### 5.1 某节\n\n#### ③ 甲\n正文。\n\n'
+            '这里写了个例子 `详见 ⑦` 用来占位。\n')
+        self.assertEqual(rep['dangling_pointers'], [])
+
+    def test_pointer_in_a_scope_without_numbered_subsections_is_not_judged(self):
+        """⚠ **本节一个带圈号的小节都没有 ⇒ 不可判** ⇒ ⇒ **不报**（⚠ 报了就是假红）。"""
+        rep = self._report(
+            '### 5.1 某节\n\n正文里有一句详见 ⑦ 那一段。\n')
+        self.assertEqual(rep['dangling_pointers'], [])
+
+    def test_ambiguous_pointer_is_reported(self):
+        """⚠ **目标节里那个号不止一个 ⇒ 指向有歧义**（⚠ 这才是「详见 ⑤」失效）。"""
+        rep = self._report(
+            '### 5.1 某节\n\n#### ⑤ 甲\n正文。\n\n#### ⑤ 乙\n正文。\n\n'
+            '这里详见 ⑤ 那一段。\n')
+        self.assertEqual(len(rep['ambiguous_pointers']), 1)
+        self.assertEqual(rep['ambiguous_pointers'][0]['kind'],
+                         'local_marker_ambiguous')
+        self.assertEqual(rep['dangling_pointers'], [])
+
+    def test_ambiguous_cross_section_pointer_is_reported(self):
+        """⚠ **跨节指向也要看目标节里那个号是不是唯一**（⚠ 同一条害，两条路）。"""
+        rep = self._report(
+            '### 5.1 甲节\n\n#### ⑤ 甲\n正文。\n\n#### ⑤ 乙\n正文。\n\n'
+            '### 5.2 乙节\n\n#### ④ 乙\n正文。\n\n这里见 §5.1 ⑤ 那一段。\n')
+        self.assertEqual(len(rep['ambiguous_pointers']), 1)
+        self.assertEqual(rep['ambiguous_pointers'][0]['kind'],
+                         'target_marker_ambiguous')
+        self.assertEqual(rep['dangling_pointers'], [])
+
+    # ── ③ 接进 audit() / summary ──
+    def test_the_audit_carries_the_readings(self):
+        report = PROBE.audit(str(ROOT))
+        self.assertIn('subsection_integrity', report)
+        self.assertIn('reused_subsection_markers', report['summary'])
+        self.assertIn('dangling_section_pointers', report['summary'])
+        self.assertIn('ambiguous_section_pointers', report['summary'])
+        self.assertIn('section_pointer_count', report['summary'])
+        # ⚠⚠⚥ **summary 里的数必须真的等于 audit 出来的数**（⚠ 否则报告在骗人）
+        integrity = report['subsection_integrity']
+        self.assertEqual(report['summary']['reused_subsection_markers'],
+                         len(integrity['reused_markers']))
+        self.assertEqual(report['summary']['dangling_section_pointers'],
+                         len(integrity['dangling_pointers']))
+        self.assertEqual(report['summary']['ambiguous_section_pointers'],
+                         len(integrity['ambiguous_pointers']))
+        self.assertEqual(report['summary']['section_pointer_count'],
+                         integrity['pointer_count'])
+
+    def test_the_render_shows_the_reuse_and_the_pointers(self):
+        report = PROBE.audit(str(ROOT))
+        text = PROBE.render(report)
+        self.assertIn('小节号槽位复用', text)
+        self.assertIn('落空', text)
+
+    # ── ④ ⚠⚠⚥⚠▣ 真仓断言（那才是 CI 上的真闸）──
+    def test_the_real_plan_has_no_dangling_pointers(self):
+        """⚠⚠⚥⚠▣ **真仓断言** —— ⚠ **指向必须能落地**。
+
+        ⚠ **§5.102 留下的债就是这一条**（⚠ 「详见 ⑦」这类指向失效）
+        ⇒ ⇒ ⚠ **本波逐节核对过：全部落地** ⇒ ⇒ ⚠ **这条断言把「核对过」变成可复核的**
+        """
+        text = (ROOT / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md'
+                ).read_text(encoding='utf-8')
+        rep = PROBE.audit_subsection_integrity(text)
+        self.assertEqual(
+            rep['dangling_pointers'], [],
+            '⚠⚠⚥ **有指向落空** ⇒ ⇒ **读者按指向找不到东西**')
+        self.assertEqual(
+            rep['ambiguous_pointers'], [],
+            '⚠⚠⚥ **有指向有歧义** ⇒ ⇒ **「详见 ⑤」指不到唯一的东西**')
+        self.assertGreater(
+            rep['pointer_count'], 0,
+            '⚠⚠⚥ **判据空转** ⇒ ⇒ **一个指向都没看见 ⇒ 这条断言等于没写**')
+
+    def test_the_real_plan_reuse_count_is_pinned(self):
+        """⚠ **复用形态是【登记】不是【债】** ⇒ ⇒ ⚠ **但它必须被钉住**。
+
+        ⚠ **钉住的含义**：⚠ **将来有人新增一处同层续号 ⇒ ⇒ 合同测试红**
+        ⇒ ⇒ ⚠ **逼着那一波把数字写进文档**（⚠ §5.102 的债就是这么烂掉的）
+        """
+        text = (ROOT / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md'
+                ).read_text(encoding='utf-8')
+        rep = PROBE.audit_subsection_integrity(text)
+        self.assertEqual(len(rep['reused_markers']), 5)
+        self.assertEqual(sorted({r['scope'] for r in rep['reused_markers']}),
+                         ['5.43', '5.60', '5.80'])
+        self.assertEqual(
+            len([r for r in rep['reused_markers'] if r['out_of_order']]), 1,
+            '⚠ **插号乱序只有 §5.80 的 ⑤-2 一处** ⇒ ⇒ 数字变了就要改文档')

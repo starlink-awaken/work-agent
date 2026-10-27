@@ -2218,6 +2218,8 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
     out['section5_duplicates'] = section5_duplicates
     # ⚠⚠⚥⚠▣ **§5.116：外来章节号必须带来源标注**（⚠ 只读数、不判红）
     out['foreign_section_refs'] = audit_foreign_section_refs(plan_text or '')
+    # ⚠⚠⚥⚠▣ **§5.117：小节号复用与指向落空**（⚠ 只读数、不判红）
+    out['subsection_integrity'] = audit_subsection_integrity(plan_text or '')
     out['documents'] = [
         {'path': plan_doc, 'exists': plan_text is not None},
         {'path': agents_doc, 'exists': agents_text is not None},
@@ -2564,6 +2566,15 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
             (out.get('foreign_section_refs') or {}).get('foreign_refs')),
         'foreign_section_refs_unannotated': len(
             (out.get('foreign_section_refs') or {}).get('unannotated') or []),
+        # ⚠⚠⚥⚠▣ **§5.117：小节号三个口径分开数**（⚠ 「同名」不等于「同一个东西」）
+        'reused_subsection_markers': len(
+            (out.get('subsection_integrity') or {}).get('reused_markers') or []),
+        'dangling_section_pointers': len(
+            (out.get('subsection_integrity') or {}).get('dangling_pointers') or []),
+        'ambiguous_section_pointers': len(
+            (out.get('subsection_integrity') or {}).get('ambiguous_pointers') or []),
+        'section_pointer_count': (
+            (out.get('subsection_integrity') or {}).get('pointer_count')),
         # ⚠⚠⚥⚠§ **§5.112 的三个读数**（⚠ **只报数、不判红** —— 遵守「不再加门禁」）
         #   ⚠⚠⚥ **⚠ 必须放在【这个 dict】里** ⇒ ⇒ ⚠ **上面 `out['summary'][...]`
         #   的那几行会被【这里整个重建 summary】覆盖掉** ⇒ ⇒ ⚠ **白写**
@@ -2614,6 +2625,213 @@ def _sec_num(number):
         return tuple(int(p) for p in parts)
     except (ValueError, AttributeError):
         return None
+
+
+# ⚠⚠⚥⚠▣ **§5.117：小节号与指向的第二副面孔** ——
+#   ⚠⚠⚥⚠▣⚠▣ **三个口径必须分开数，否则就会像 §5.102 那样混成一个数** ——
+#   ① **真重复**（同一作用域里逐字相同的圈号出现两次）⇒ ⇒ ⚠ **那才是「指向歧义」**
+#      （⚠ 已在 `duplicate_subsections` 里 ⇒ ⚠ **§5.117 不重造**）
+#   ② **续号形态**（同一圈号既以本体出现、又以「③之二 / ③-2 / ⑦′」出现）
+#      ⇒ ⇒ ⚠ **那不是歧义**（⚠ 续号读作「③ 的第二部分」⇒ 指向不歧义）
+#      ⇒ ⇒ ⚠ **那是「插号痕迹」**（⚠ 上游 #172 的约定：续号要占自己的槽位）
+#   ③ **指向落空**（⚠ 「详见 ⑦」但那一节里没有 ⑦ / 有两个 ⑦）
+#      ⇒ ⇒ ⚠ **那才是真缺陷**（⚠ 读者按指向找不到东西）
+#
+# ⚠⚠⚥ **⚠ 举例不是指向** ⇒ ⇒ ⚠ **反引号 / 「」 / 『』 / “” 里的内容要抹掉**
+#   ⇒ ⇒ ⚠ **抹掉之后扫到的才是真指向**
+#
+# ⚠⚠⚥ **⚠ 裸号按【本节】解析** ⇒ ⇒ ⚠ **所以约定：跨节的小节指向必须写出节号**
+#   （⚠ 「§5.43 ③」⇒ ⚠ 目标节与号都可核；⚠ 「详见 ③」⇒ ⚠ 只能是本节）
+POINTER_EXAMPLE_RES = (
+    re.compile(r'`[^`]*`'),
+    re.compile(r'「[^」]*」'),
+    re.compile(r'『[^』]*』'),
+    re.compile(r'“[^”]*”'),
+)
+# ⚠ **局部指向的动词表** ⇒ ⚠ **只收明确的指向词**（⚠ 收「其中 / 按」会假红）
+LOCAL_POINTER_RE = re.compile(
+    r'(?:详见|参见|见|落在|落到|指向)\s*\**([①-⑮])(?![①-⑮])')
+# ⚠ **跨节指向** ⇒ ⚠ **目标节号 + 圈号**（⚠ 「§5.43 的 ③」也算）
+CROSS_POINTER_RE = re.compile(
+    r'§\s*(\d+\.\d+)\s*(?:的\s*)?\**([①-⑮])(?![①-⑮])')
+
+
+def _mask_pointer_examples(line):
+    """⚠ **把「举例」抹成等长空格** —— ⚠ **只抹内容，保留列位置**。
+
+    ⚠ **⚠ 千万别把整行抹掉** —— ⚠ **同行的真指向会一起消失 ⇒ 假绿**。
+    """
+    out = line
+    for rx in POINTER_EXAMPLE_RES:
+        out = rx.sub(lambda mm: ' ' * len(mm.group(0)), out)
+    return out
+
+
+def _subsection_suffix_kind(m):
+    """⚠ **小节号的后缀形态** —— ⚠ **与 `audit_structure` 同一套口径**。
+
+    ⇒ ⇒ **返回** `(kind, ordinal)`：
+      - ⚠ `('circle', 1)` ⇒ **本体**（⚠ 独占一个槽位）
+      - ⚠ `('dot', n)` ⇒ **子项**（⚠ 「⑤.1」是 ⑤ 的子项 ⇒ **不是重复**）
+      - ⚠ `('hyphen' / 'prime' / 'word', n)` ⇒ **续号**（⚠ 复用同一个槽位）
+    """
+    prefix_len = len(m.group(1)) + 1 + len(m.group(2))
+    suffix = m.group(0)[prefix_len:]
+    if m.group(3):
+        return 'dot', int(m.group(3))
+    if m.group(4):
+        return 'hyphen', int(m.group(4))
+    if suffix.startswith('′'):
+        return 'prime', 1
+    if suffix.startswith('之二'):
+        return 'word', 1
+    if len(suffix) >= 2 and suffix[1] in '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮':
+        return 'nested', '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮'.index(suffix[1]) + 1
+    return 'circle', 1
+
+
+def audit_subsection_integrity(text):
+    """⚠⚠⚥⚠▣ **§5.117：小节号的复用与指向的落空** —— ⚠ **只产读数、不判红**。
+
+    ⚠⚠⚥⚠▣⚠▣ **这一面补的是 §5.102 留下的债** ——
+      ⚠ **那一波把两个口径混成了一个数**（⚠ 「5 节残留」＝ 1 节真重复 ＋ 4 节续号形态）
+      ⇒ ⇒ ⚠ **⇒ 本面把三个口径分开数**（⚠ **「同名」不等于「同一个东西」** —— ⚠ 同 #66）
+      ⇒ ⇒ ⚠ **且本面只认【指向能不能落地】**（⚠ 那才是读者会撞上的东西）
+
+    ⚠ **⚠ 读不到 ≠ 零缺陷** —— ⚠ **文本读不到 ⇒ `readable=False` ⇒ **不判红**。
+    """
+    if not text:
+        return {'readable': False, 'reused_markers': [], 'dangling_pointers': [],
+                'pointer_count': 0, 'ambiguous_pointers': []}
+    lines = text.split('\n')
+    # ── ① 走标题：收集每个作用域的圈号 ──
+    scopes = []
+    by_number = {}
+    cur = None
+    for lineno, ln in enumerate(lines, 1):
+        h = re.match(r'^(#{2,3})\s+(\d+(?:\.\d+)*)', ln)
+        if h:
+            cur = {'number': h.group(2), 'title': ln.strip()[:70],
+                   'plain': {}, 'all_marks': set(), 'items': [], 'line': lineno}
+            scopes.append(cur)
+            by_number.setdefault(cur['number'], cur)
+            continue
+        if cur is None:
+            continue
+        m = SUBSECTION_RE.match(ln)
+        if not m or NESTED_LABEL_RE.match(ln):
+            continue
+        kind, ordinal = _subsection_suffix_kind(m)
+        label = m.group(2)
+        cur['all_marks'].add(label)
+        cur['items'].append({'line': lineno, 'label': label, 'kind': kind,
+                              'ordinal': ordinal, 'level': len(m.group(1)),
+                              'title': ln.strip()[:80]})
+        if kind == 'circle':
+            cur['plain'].setdefault(label, []).append(lineno)
+    # ── ② 续号形态：同一圈号既有本体又有续号 ⇒ 槽位被复用 ──
+    reused = []
+    for scope in scopes:
+        by_label = {}
+        for item in scope['items']:
+            by_label.setdefault(item['label'], []).append(item)
+        for label, items in sorted(by_label.items()):
+            # ⚠⚠⚥ **⚠ 层级就是判据** ——
+            #   ⚠ **同层 + 同圈号 + 一边本体一边续号 ⇒ 槽位被复用**
+            #   ⚠ **更深一层 ⇒ 那是【子项】**（⚠ 「④-1 / ④-2」是 ④ 的子项 ⇒ 合法层级）
+            #   ⚠ **⚠ 千万别只看形态**（⚠ `-N` 既可能是子项也可能是续段 ⇒ ⚠ 形态判不了）
+            by_level = {}
+            for item in items:
+                by_level.setdefault(item['level'], []).append(item)
+            for level, group in sorted(by_level.items()):
+                bases = [i for i in group if i['kind'] == 'circle']
+                conts = [i for i in group
+                         if i['kind'] in ('hyphen', 'prime', 'word')]
+                if not bases or not conts:
+                    continue
+                # ⚠⚠⚥ **插号乱序** ⇒ ⚠ **续号出现在更大的圈号之后**
+                #   ⇒ ⇒ ⚠ **读者数圈号会数错**（⚠ §5.80 的 ⑤-2 排在 ⑥ 之后）
+                order_index = []
+                for item in scope['items']:
+                    if item['kind'] != 'circle':
+                        continue
+                    order_index.append((item['line'],
+                                        '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮'.index(
+                                            item['label']) + 1))
+                out_of_order = False
+                for cont in conts:
+                    for line, ordinal in order_index:
+                        if line < cont['line'] and ordinal > (
+                                '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮'.index(label) + 1):
+                            out_of_order = True
+                reused.append({
+                    'scope': scope['number'],
+                    'scope_title': scope['title'],
+                    'label': label,
+                    'level': level,
+                    'base_lines': [i['line'] for i in bases],
+                    'continuation_lines': [i['line'] for i in conts],
+                    'continuation_forms': sorted({i['kind'] for i in conts}),
+                    'out_of_order': out_of_order,
+                })
+    # ── ③ 指向：局部（按本节解析）＋ 跨节（按目标节解析）──
+    dangling = []
+    ambiguous = []
+    pointer_count = 0
+    cur = None
+    for lineno, ln in enumerate(lines, 1):
+        h = re.match(r'^(#{2,3})\s+(\d+(?:\.\d+)*)', ln)
+        if h:
+            cur = by_number.get(h.group(2))
+            continue
+        if cur is None:
+            continue
+        if SUBSECTION_RE.match(ln) and not NESTED_LABEL_RE.match(ln):
+            continue  # ⚠ 标题行本身不是指向
+        s = _mask_pointer_examples(ln)
+        cross = list(CROSS_POINTER_RE.finditer(s))
+        for mm in cross:
+            target_no, marker = mm.group(1), mm.group(2)
+            pointer_count += 1
+            target = by_number.get(target_no)
+            if target is None:
+                dangling.append({'kind': 'target_section_missing',
+                                 'scope': cur['number'], 'line': lineno,
+                                 'target': target_no, 'marker': marker,
+                                 'text': ln.strip()[:140]})
+            elif marker not in target['all_marks']:
+                dangling.append({'kind': 'target_marker_missing',
+                                 'scope': cur['number'], 'line': lineno,
+                                 'target': target_no, 'marker': marker,
+                                 'text': ln.strip()[:140]})
+            elif len(target['plain'].get(marker) or []) > 1:
+                ambiguous.append({'kind': 'target_marker_ambiguous',
+                                  'scope': cur['number'], 'line': lineno,
+                                  'target': target_no, 'marker': marker,
+                                  'text': ln.strip()[:140]})
+        s2 = s
+        for mm in reversed(cross):
+            s2 = s2[:mm.start()] + ' ' * len(mm.group(0)) + s2[mm.end():]
+        for mm in LOCAL_POINTER_RE.finditer(s2):
+            marker = mm.group(1)
+            pointer_count += 1
+            # ⚠⚠⚥ **本节一个带圈号的小节都没有 ⇒ 不可判** ⇒ ⇒ **不报**
+            #   （⚠ 那种裸号多半是指别处 ⇒ 报了就是假红）
+            if not cur['plain']:
+                continue
+            if marker not in cur['all_marks']:
+                dangling.append({'kind': 'local_marker_missing',
+                                 'scope': cur['number'], 'line': lineno,
+                                 'target': None, 'marker': marker,
+                                 'text': ln.strip()[:140]})
+            elif len(cur['plain'].get(marker) or []) > 1:
+                ambiguous.append({'kind': 'local_marker_ambiguous',
+                                  'scope': cur['number'], 'line': lineno,
+                                  'target': None, 'marker': marker,
+                                  'text': ln.strip()[:140]})
+    return {'readable': True, 'reused_markers': reused,
+            'dangling_pointers': dangling, 'ambiguous_pointers': ambiguous,
+            'pointer_count': pointer_count}
 
 
 def audit_structure(text):
@@ -3247,6 +3465,29 @@ def render(data):
         for u in foreign.get('unannotated') or []:
             lines.append(f"    ✗ 第 {u['line']} 行的 §{u['number']} **没带来源标注**"
                          f" ⇒ ⇒ **「同名」会被读成「同一个东西」**")
+    # ⚠⚠⚥⚠▣ **§5.117：小节号复用与指向落空**（⚠ 只报数、不判红）
+    integrity = data.get('subsection_integrity') or {}
+    if integrity.get('readable'):
+        reused = integrity.get('reused_markers') or []
+        dangling = integrity.get('dangling_pointers') or []
+        ambiguous = integrity.get('ambiguous_pointers') or []
+        lines.append(f"    · 小节号槽位复用: **{len(reused)}** 处"
+                     f"（⚠ 同层同圈号 ⇒ ⚠ **续号占了一个已占过的槽位**）"
+                     f"· 指向 **{integrity.get('pointer_count')}** 条"
+                     f" ⇒ **落空 {len(dangling)}** · **歧义 {len(ambiguous)}**"
+                     f"（⚠ 只报数、不判红 ⇒ 归合同测试钉住）")
+        for r in reused:
+            lines.append(f"      · §{r['scope']} 的 {r['label']}"
+                         f"（层 {r['level']}）：本体在第 {r['base_lines']} 行"
+                         f" · 续号在第 {r['continuation_lines']} 行"
+                         f"（{'/'.join(r['continuation_forms'])}）"
+                         f"{'  ⚠ **插号乱序**' if r.get('out_of_order') else ''}")
+        for d in dangling:
+            lines.append(f"    ✗ 第 {d['line']} 行指向 §{d['target'] or ''}"
+                         f"{d['marker']} **落空** ⇒ ⇒ **读者按指向找不到东西**")
+        for a in ambiguous:
+            lines.append(f"    ✗ 第 {a['line']} 行指向 §{a['target'] or ''}"
+                         f"{a['marker']} **有歧义** ⇒ ⇒ **目标节里那个号不止一个**")
     lines.append(f"  判定: {'**有漂移**' if s['drifted'] else '✓ 无漂移'}")
     lines.extend(_dvm.render_declared_section(data.get('declared_vs_measured'),
         '方案声明 vs 本机读数（§5.85）'))
