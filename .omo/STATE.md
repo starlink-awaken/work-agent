@@ -592,6 +592,18 @@
 
 ## 2026-10-23（接手执行 · W0-7 运行时止血 + W0-5 只读复核留痕）
 
+- **W1 步骤 3 部署验收完成**：PR [#222](https://github.com/starlink-awaken/omostation-omo/pull/222)
+  已合并为 `6931229`。生产源码由并发部署把 `cell_state.py` / `cell_memory_network.py` /
+  `cell_governance.py` / 新合同测试摆到 origin/main 同一 blob；`voice_bridge.py` 仍有一处
+  部署侧差异，不影响 Agent Cell 状态根。生产树本轮只做只读校验，未同步、未 reset、
+  未清理其既有 dirty；dirty 随并发会话从 18 增至 24。
+  直接解析三个写点均落在 `~/Workspace/.omo/state/agent-cell/...`；
+  `agent_cell_probe --fail-on-path-divergence` 由退出 5 转为 **0**，输出
+  「写方与读方同一目录」。liveness 权威判定仍为 `RUNTIME_ZERO`：写方与读方各有
+  3 个 cell，但剔冒烟后均为 0，2 条 role 也全是 smoke；这不是部署失败，而是
+  读数链路接通后的正确现状。W1 剩余前置仍是 W0-5：`~/Workspace` 需 owner 收尾
+  后回到干净 main，采集器才能刷新 `agent-brief.json`。
+
 - **W1 步骤 3「状态目录收敛」已完成候选并通过 CI**：在 `omo` 的独立 worktree 建立
   `fix/agent-cell-state-root-convergence`，把 `cell_state.py`、`cell_memory_network.py`、
   `cell_governance.py` 的 Agent Cell 写面统一改为调用时解析
