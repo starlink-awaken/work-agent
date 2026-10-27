@@ -756,6 +756,25 @@ class TestRealRepo(unittest.TestCase):
         self.assertIn("'s5122': ['tests.test_deploy_tree_audit']", htext)
         self.assertIn("'s5122': 'scripts/deploy_tree_audit.py'", htext)
 
+    def test_the_wave_is_registered_in_the_plan_and_agents(self):
+        """⚠⚠⚥⚠▣ **⚠ 这一波必须被【登记】** —— ⚠ 判据不在文档里 ＝ 没人找得到它。
+
+        ⚠ **⚠ 登记有两处**（⚠ 方案小节 ＋ `AGENTS.md` 的契约表）⇒ ⇒ **两处都要在**
+        """
+        plan = ROOT / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md'
+        self.assertTrue(plan.is_file())
+        with io.open(plan, encoding='utf-8') as fh:
+            text = fh.read()
+        # ⚠ **⚠ 方案里的小节号写的是 `### 5.122`（⚠ 无 `§` 前缀）**
+        self.assertIn('### 5.122', text)
+        self.assertIn('deploy_tree_audit', text)
+        agents = ROOT / 'AGENTS.md'
+        with io.open(agents, encoding='utf-8') as fh:
+            atext = fh.read()
+        self.assertIn('§5.122', atext)
+        self.assertIn('tests/test_deploy_tree_audit.py', atext)
+        self.assertIn('tests.test_deploy_tree_audit', atext)
+
     def test_the_probe_count_is_unchanged(self):
         """⚠⚠⚥ **⚠ 本波【不新增探针】⇒ ⇒ 探针数仍是 13**。"""
         probes = sorted(p.name for p in (ROOT / 'scripts').glob('*_probe.py'))
