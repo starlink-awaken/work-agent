@@ -13721,6 +13721,13 @@ NameError: name 'PROBE' is not defined
 （⚠ 「`--only all` 不能把两个互斥审阅集合挤进一个 manifest」）
 ⇒ ⇒ ⚠ **同一个号在这一节里指两件事** ⇒ ⇒ ⚠ **「按号找节」在这里失效**
 
+⚠⚠⚥⚠▣ **⚠ 本波两机复验时顺带撞见的【一条与本波无关的真漂移】** ——
+⚠ **MBP 的 bet 台账又长了**（⚠ `ledger.engineering_axis_verified_count` 409 → **411** · ⚠ `ledger.operational_axis_proven_count` 409 → **411**）
+⇒ ⇒ ⚠ **⚠ 本波一个字没碰 `goal_vision_probe.py`**（⚠ 台账读数不在本波的改动面里）
+⇒ ⇒ ⚠ **⚠ mini 侧没变**（⚠ 407 / 407 · ⚠ 当天实测一致）⇒ ⇒ **不许碰 mini 的段**
+⇒ ⇒ 📌 **⇒ 台账是活产物 ⇒ 声明会持续腐**（⚠ **§5.107 记过同一族病**）
+⇒ ⇒ ✅ **⇒ 刷回只是把当前这一刻钉住**（⚠ **§7 价值轴行的 @mbp 机检段 ＋ 同行叙述**）
+
 ⚠⚠⚥⚠▣ **本波实测（改前 · 全文扫描）** ——
 ⚠ **全文 2650 处 `§` 引用**里 **18 处**引的是【**本文档自己没有的号**】
 ⇒ ⇒ ⚠ **其中 14 处【没带任何来源标注】** ⇒ ⇒ ⚠ **读者无从分辨那 14 处指的是谁**
@@ -13919,7 +13926,7 @@ NameError: name 'PROBE' is not defined
 | **闲置算力** | ↓ | ⚠ **口径已收窄成可复现的折计数（§5.86）** —— 散文里的「16 核 / 64 GiB · load 0.00–0.16」是**时变的** ⇒ **不作声明**；✅ **新口径 = 池里【有算力能力声明】但【没有任何派工目标点名】的 bot 数** = **4**（mini **4** / MBP **4**）⇒ ⇒ ⚠ **这 4 台声明的算力当前没有出口**（派工目标里 **0 个 bot**） | `bot_dispatch_probe`（**§5.86**：新增 `idle_declared_bots` 折计数）〔机检 `bot_pool.idle_declared_bots=4` @Mac-mini〕〔机检 `bot_pool.idle_declared_bots=4` @mbp〕 | ⚠ **「闲置」这里只按「没被任何派工目标点名」判定**（⚠ **负载另计，那是时变的**）⇒ ⇒ ⚠ **接 bot 进派工目标，这条数就会掉** ⇒ **它就是 §4.5 那件事的机检版** | 已接 · measured_from 2026-10-25 |
 | **决策通道数** | ↓ | **38 + 5 + 9 + 4 CLI agent + 2 网关 + 3 magpie**（⚠ **散文加总**） | 上轮实测 | A2 的收敛清单 | 不可接 · ⚠⚠⚥ **口径是【散文加总】：6 个分项各有各的口径，且一个都没有探针** ⇒ ⇒ ⚠ **要接上，得先拍板一件事：这 6 个分项【还留不留】** —— ⚠ **若留 ⇒ 6 个分项要各有各的探针**；⚠ **若不留 ⇒ 口径换成「装了探针且接了 CI 的治理面数」**，⚠ **但那与 A2 的收敛清单不是一回事** ⇒ ⇒ ⚠ **需要你点头**（**这一条是本波唯一的待拍板项**）· measured_from 2026-10-25 |
 | **北极星声明一致性**（v2.4 新增） | — | **6 处声明处一致，0 漂移**（`2027-12-31` / `12 周` / `3 条`） ✅ **两台机同数**（6 处声明处 · 0 漂移） | `goal_vision_probe`（§5.17） 〔机检 `vision.site_count=6` `vision.drift_count=0` @Mac-mini〕〔机检 `vision.site_count=6` `vision.drift_count=0` @mbp〕 | **愿景本身没问题**；问题全在读数链路 | 已接 · measured_from 2026-10-25 |
-| **价值轴达成率**（v2.4 新增） | ↑ | **6.95%**（`NOT_PROVEN` **388** / `ACCEPTED` **29**，共 **417** 个有 value 轴的 bet ⇒ ⚠ **§5.107 再订正：412 → 417，**又**腐了一次**）；工程轴 **407 VERIFIED**、运行轴 **407 PROVEN**（⚠ **403 → 407**，也腐了）⚠ **MBP 上工程/运行轴是 409 / 409，value 轴总数是 419** ⇒ ⇒ ⚠⚠ **两台机的 bet 台账不同步（417 vs 419）** | `goal_vision_probe`（**§5.17** ＋ **§5.18**；⚠ **§5.84 实测** `value_axis = {ACCEPTED 29, NOT_PROVEN 383}` · `value_accepted_ratio = 0.0704`） 〔机检 `ledger.value_axis_accepted_count=29` `ledger.value_axis_total_count=417` `ledger.engineering_axis_verified_count=407` `ledger.operational_axis_proven_count=407` @Mac-mini〕〔机检 `ledger.value_axis_accepted_count=29` `ledger.value_axis_total_count=419` `ledger.engineering_axis_verified_count=409` `ledger.operational_axis_proven_count=409` @mbp〕 | **只有价值轴红** —— 工程完成 ≠ 价值达成 | 已接 · measured_from 2026-10-27 |
+| **价值轴达成率**（v2.4 新增） | ↑ | **6.95%**（`NOT_PROVEN` **388** / `ACCEPTED` **29**，共 **417** 个有 value 轴的 bet ⇒ ⚠ **§5.107 再订正：412 → 417，**又**腐了一次**）；工程轴 **407 VERIFIED**、运行轴 **407 PROVEN**（⚠ **403 → 407**，也腐了）⚠ **MBP 上工程/运行轴是 411 / 411，value 轴总数是 419** ⇒ ⇒ ⚠⚠ **两台机的 bet 台账不同步（417 vs 419）** | `goal_vision_probe`（**§5.17** ＋ **§5.18**；⚠ **§5.84 实测** `value_axis = {ACCEPTED 29, NOT_PROVEN 383}` · `value_accepted_ratio = 0.0704`） 〔机检 `ledger.value_axis_accepted_count=29` `ledger.value_axis_total_count=417` `ledger.engineering_axis_verified_count=407` `ledger.operational_axis_proven_count=407` @Mac-mini〕〔机检 `ledger.value_axis_accepted_count=29` `ledger.value_axis_total_count=419` `ledger.engineering_axis_verified_count=411` `ledger.operational_axis_proven_count=411` @mbp〕 | **只有价值轴红** —— 工程完成 ≠ 价值达成 | 已接 · measured_from 2026-10-27 |
 | **闭合标志仪表可用数**（v2.4 新增） | ↑ | **候选 4 个 → 能读真实 schema 的 1 个**（`north_star_meter_v2.py`）；设计文档点名的 `weekly-value-report.py` **schema 对不上** ✅ **两台机同数**（4 个候选 · 1 个 schema 对得上） | `goal_vision_probe`（§5.18） 〔机检 `meter_census.meter_count=4` `meter_census.schema_ok_count=1` @Mac-mini〕〔机检 `meter_census.meter_count=4` `meter_census.schema_ok_count=1` @mbp〕 | **名字是声明，不是事实**；信号事件**从无写入方** | 已接 · measured_from 2026-10-25 |
 
 > ⚠⚠⚠ **本表每一行的读数默认是「mini 实测」（2026-10-23～24 期间）** ——
