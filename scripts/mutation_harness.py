@@ -192,6 +192,14 @@ GUARDS = {
     #   ⚠ ＋ 出处证明在不在快照旁边（⚠ 事后能不能自证）
     # （⚠ 判据 = 发布清单接缝审计的合同测试）
     's5123': ['tests.test_release_manifest_audit'],
+    # ⚠⚠⚥⚠▣⚠▣ **§5.125 的层**：⚠ 「照这份清单发布」出来的那份能不能被加载
+    #   ＋ 清单不许复制（⚠ 从发布器读）＋ 债台账不许复制（⚠ 从逐处登记读）
+    #   ＋ ⚠ 模块名 ↔ 清单路径不是一回事（⚠ 否则兄弟 import 全成假缺口）
+    #   ＋ ⚠ 隔离模拟必须【像真跑一样】（⚠ 兄弟目录要进 sys.path）
+    #   ＋ ⚠ 只跑仓内副本（⚠ 不执行部署态快照里的任何脚本）
+    #   ＋ 清单 ∩ 债台账 ＝ 每次发布都会带出去的债
+    # （⚠ 判据 = 发布清单闭包审计的合同测试）
+    's5125': ['tests.test_release_closure_audit'],
     # ⚠⚠⚥⚠▣⚠▣ **§5.124 的层**：⚠ 「仓里修好的那份」到没到节点上
     #   ＋ 节点清单不许写死 IP（⚠ 从锚点表按域自动发现）
     #   ＋ 部署映射不许复制（⚠ 从下发脚本读）
@@ -827,6 +835,95 @@ S5124_MUTS = {
         'scripts/fleet_worker_drift_audit.py'),
 }
 
+S5125_MUTS = {
+    # ⚠⚠⚥⚠▣ **① 清单被复制一份** ⇒ ⇒ **「唯一真源」这条被破坏**
+    #   ⇒ ⇒ **那份清单会腐，⚠ 而没人知道它什么时候腐的** ⇒ ⇒ **判据必须红**
+    'S5125_01_manifest_copied_instead_of_read': (
+        "    return tuple(_release_manifest_files())\n",
+        "    return ('ops/studio/health.py',)\n",
+        'scripts/release_closure_audit.py'),
+    # ⚠⚠⚥⚠▣ **② 债台账被复制一份** ⇒ ⇒ **登记与实测会分叉**
+    'S5125_02_debt_registry_copied_instead_of_read': (
+        "    return dict(DECLARED_DEBT)\n",
+        "    return {}\n",
+        'scripts/release_closure_audit.py'),
+    # ⚠⚠⚥⚠▣ **③ 模块名 ↔ 清单里的【路径】搞混** ⇒ ⇒ **每个兄弟 import 都变成假缺口**
+    #   ⇒ ⇒ **假红比不判更坏** ⇒ ⇒ **判据必须红**
+    'S5125_03_module_name_matched_against_manifest_paths': (
+        "    manifest_modules = {Path(f).stem for f in manifest if f.endswith('.py')}\n",
+        "    manifest_modules = set(manifest)\n",
+        'scripts/release_closure_audit.py'),
+    # ⚠⚠⚥⚠▣ **④ 清单里已有的依赖也被报成缺口** ⇒ ⇒ **缺口数虚高**
+    'S5125_04_covered_dependencies_also_reported_as_gaps': (
+        "            if dep in manifest_modules:\n                continue\n",
+        "            if False:\n                continue\n",
+        'scripts/release_closure_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑤ 本地依赖判定被拆开** ⇒ ⇒ **标准库 import 也被算成本地依赖**
+    #   ⇒ ⇒ **每个标准库 import 都变成假缺口** ⇒ ⇒ **判据必须红**
+    'S5125_05_standard_library_imports_counted_as_local': (
+        "            root_name = node.module.split('.')[0]\n"
+        "            if root_name in index:\n"
+        "                found.add(root_name)\n",
+        "            root_name = node.module.split('.')[0]\n"
+        "            if True:\n"
+        "                found.add(root_name)\n",
+        'scripts/release_closure_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑥ 缺口恒为零** ⇒ ⇒ **「清单缺依赖」没人报**
+    'S5125_06_closure_gaps_always_empty': (
+        "    return gaps, undetermined\n",
+        "    return [], undetermined\n",
+        'scripts/release_closure_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑦ 「不可判」被折掉** ⇒ ⇒ **读不到的文件被当成「没有缺口」**
+    'S5125_07_undetermined_manifest_files_dropped': (
+        "        if not path.is_file():\n"
+        "            undetermined.append({'file': rel, 'reason': '清单里的文件读不到'})\n"
+        "            continue\n",
+        "        if not path.is_file():\n"
+        "            pass\n"
+        "            continue\n",
+        'scripts/release_closure_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑨ 隔离模拟漏了「兄弟目录进 sys.path」** ⇒ ⇒ **报假缺口**
+    #   ⇒ ⇒ **⚠ 第一版模拟就踩了这个 ⇒ ⇒ 判据必须红**（⚠ 假红比不判更坏）
+    'S5125_08_sibling_directory_not_on_sys_path': (
+        "          \"sys.path.insert(0, sys.argv[1]);\"\n",
+        "          \"pass;\"\n",
+        'scripts/release_closure_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑩ 隔离模拟跑了 `__main__`** ⇒ ⇒ **有副作用**
+    'S5125_09_simulation_runs_main_guard': (
+        "          \"runpy.run_path(sys.argv[2], run_name='__not_main__')\")\n",
+        "          \"runpy.run_path(sys.argv[2], run_name='__main__')\")\n",
+        'scripts/release_closure_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑪ 通道挂掉被当成「加载失败」** ⇒ ⇒ **不可判被折成了结论**
+    'S5125_10_runner_failure_treated_as_load_failure': (
+        "                results.append({'file': rel, 'state': 'UNDETERMINED',\n"
+        "                                'detail': str(exc)[:200]})\n",
+        "                results.append({'file': rel, 'state': 'FAILS',\n"
+        "                                'detail': str(exc)[:200]})\n",
+        'scripts/release_closure_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑫ 隔离副本用完不删** ⇒ ⇒ **留残迹**
+    'S5125_11_simulation_directory_not_removed': (
+        "        shutil.rmtree(workdir, ignore_errors=True)\n",
+        "        pass\n",
+        'scripts/release_closure_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑬ 清单 ∩ 债台账恒为空** ⇒ ⇒ **「每次发布带出去的债」没人报**
+    'S5125_12_debt_overlap_always_empty': (
+        "        rows.append({'file': rel, 'func': func, 'shape': shape, 'count': count})\n",
+        "        pass\n",
+        'scripts/release_closure_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑭ 债的处数被算成 1** ⇒ ⇒ **「带出去的债有几处」这个数是假的**
+    'S5125_13_debt_site_count_flattened_to_one': (
+        "        rows.append({'file': rel, 'func': func, 'shape': shape, 'count': count})\n",
+        "        rows.append({'file': rel, 'func': func, 'shape': shape, 'count': 1})\n",
+        'scripts/release_closure_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑮ 「发布物自洽」恒真** ⇒ ⇒ **「发布出来是坏的」没人认**
+    'S5125_14_release_always_self_consistent': (
+        "        'published_release_self_consistent': (\n"
+        "            not gaps and not failures and not undetermined\n"
+        "            and not load_unknown) if simulate else None,\n",
+        "        'published_release_self_consistent': True,\n",
+        'scripts/release_closure_audit.py'),
+}
+
 S5110_MUTS = {
     # ⚠⚠⚥⚠⚣ **最贵的一条** —— ⚠ **拿「搬运时刻」当「数据时刻」**
     #   ⇒ ⇒ ⚠ **这正是那 2.8 天的假绿形状**：⚠ **搬运侧每 5 分钟重新包一层**
@@ -1332,7 +1429,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5121': 'scripts/candidate_source_audit.py',
              's5122': 'scripts/deploy_tree_audit.py',
              's5123': 'scripts/release_manifest_audit.py',
-             's5124': 'scripts/fleet_worker_drift_audit.py'}
+             's5124': 'scripts/fleet_worker_drift_audit.py',
+             's5125': 'scripts/release_closure_audit.py'}
 
 DEPLOY_MUTS = {
     # ── 汇总层（宿主侧纯函数）────────────────────────────────────────
@@ -2400,7 +2498,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5121': S5121_MUTS,
             's5122': S5122_MUTS,
             's5123': S5123_MUTS,
-            's5124': S5124_MUTS}
+            's5124': S5124_MUTS,
+            's5125': S5125_MUTS}
 
 
 def run_guards(root, modules):
