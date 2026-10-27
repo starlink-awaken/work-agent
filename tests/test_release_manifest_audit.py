@@ -507,6 +507,21 @@ class TestRealRepo(unittest.TestCase):
                     imported.add(alias.name)
         self.assertIn('deploy_tree_audit', imported)
 
+    def test_the_wave_is_registered_in_the_plan_and_agents(self):
+        """⚠⚠⚥⚠▣ **⚠ 这一波必须被【登记】**（⚠ 判据不在文档里 ＝ 没人找得到它）。"""
+        plan = ROOT / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md'
+        self.assertTrue(plan.is_file())
+        with io.open(plan, encoding='utf-8') as fh:
+            text = fh.read()
+        self.assertIn('### 5.123', text)
+        self.assertIn('release_manifest_audit', text)
+        agents = ROOT / 'AGENTS.md'
+        with io.open(agents, encoding='utf-8') as fh:
+            atext = fh.read()
+        self.assertIn('§5.123', atext)
+        self.assertIn('tests/test_release_manifest_audit.py', atext)
+        self.assertIn('tests.test_release_manifest_audit', atext)
+
     def test_the_probe_count_is_unchanged(self):
         """⚠⚠⚥ **⚠ 本波【不新增探针】⇒ ⇒ 探针数仍是 13**。"""
         probes = sorted(p.name for p in (ROOT / 'scripts').glob('*_probe.py'))
