@@ -3015,3 +3015,17 @@ follow-up 1 点名 **`BET-Y2Q4-SH-5.4`: count rows that carry `feedback_id`**。
 VM 101 NFS 客户端实测：挂载 → 写入 200MB（**14.9 MB/s**，USB 桥+HDD 冷数据正常水平）→ 读取 → 清理卸载。
 
 **使用口径**：`backup-hdd` 收纳 vzdump 长代际（纵深池）；`hdd-data` 为冷数据层（14.9MB/s 不适合热负载）。
+
+## 2026-10-27 10:4x · bot-23 热失控远程缓解 + 13T 备份池投入运行
+
+**bot-23 热失控与缓解** `[已验证]`：空载（load 0.00）下 80→83°C 且不降频（平均 2.96GHz 满频，
+hwmon 不暴露风扇转速）→ 远程压 `scaling_max_freq` 至 50%（1.6GHz）→ **温度 82→78/74/78°C**（-4~-8 度）。
+定性与建议：其余 bot 空载 47–75°C，此机空载 80+°C 且频满转 = **散热实效（积灰/风扇/硅脂）**，
+降频只是止血——**需要停机清灰或送修**；降频限制重启后失效（如需长期限制可加 systemd unit，待用户定）。
+`thermal_high_temp` 告警（07:22，81°C）与绝对上限闸（93°C，dry_run）均在正确工作。
+
+**13T 备份池投入运行** `[已验证]`
+- 手动 `vzdump 101 → backup-hdd` **成功**（777M zst，"Backup job finished successfully"）。
+- 新增第二每日作业 `daily-botpool-hdd`（22:00，keep-last=10，vmid 101,102）→ 备份格局：
+  **21:00 staging(400G, 近 3 代, MBP 拉取源) + 22:00 hdd(13T, 长 10 代) + MBP 异机副本 = 三点备份**。
+  现有 21:00 作业未动（MBP 拉取链不受影响）。
