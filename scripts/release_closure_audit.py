@@ -143,7 +143,7 @@ def local_imports(path, index):
     return found
 
 
-def closure_gaps(root, manifest, index):
+def closure_gaps(root, files, index):
     """⇒ 清单的依赖闭包缺口（⚠ **逐个点名**：谁需要谁 · 仓内在哪 · 不在清单里）。
 
     ⚠⚠⚥ **⚠ 判据口径**：⚠ **「清单里有这个模块」就算闭包完整**
@@ -154,10 +154,10 @@ def closure_gaps(root, manifest, index):
     # ⚠⚠⚥ **⚠ 模块名 ↔ 清单里的【路径】不是一回事** ——
     # ⚠ **⚠ 清单里写的是 `ops/studio/studio_config.py`，⚠ 而 import 写的是 `studio_config`**
     # ⚠ **⇒ ⇒ 必须按【basename 去掉 .py】来比**（⚠ 否则 6 个假缺口 ⇒ ⇒ **假红比不判更坏**）
-    manifest_modules = {Path(f).stem for f in manifest if f.endswith('.py')}
+    file_modules = {Path(f).stem for f in files if f.endswith('.py')}
     gaps = []
     undetermined = []
-    for rel in manifest:
+    for rel in files:
         if not rel.endswith('.py'):
             continue
         path = root / rel
@@ -169,7 +169,7 @@ def closure_gaps(root, manifest, index):
             undetermined.append({'file': rel, 'reason': '源码解析不了'})
             continue
         for dep in sorted(deps):
-            if dep in manifest_modules:
+            if dep in file_modules:
                 continue
             # ⚠ 仓内同名模块的候选路径（⚠ 可能不止一个 ⇒ ⇒ 全部点名，不猜）
             gaps.append({

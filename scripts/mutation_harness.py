@@ -210,6 +210,15 @@ GUARDS = {
     #   ＋ 不可判不许折成 0 / False
     # （⚠ 判据 = 节点 worker 副本漂移审计的合同测试）
     's5124': ['tests.test_fleet_worker_drift_audit'],
+    # ⚠⚠⚥⚠▣⚠▣ **§5.126 的层**：⚠ 「清单对得上」不等于「清单够」
+    #   ＋ 两份清单都不许复制（⚠ 都得从源码里读）
+    #   ＋ 差集抓不到【两边一致地缺】⇒ ⇒ 只有闭包那一层抓得住
+    #   ＋ 按【安装单元】算闭包（⚠ 不许拿发布器那份当所有单元的清单）
+    #   ＋ 认不出来的形态 ⇒ 不可判（⚠ 不是猜，⚠ 不是空）
+    #   ＋ ⚠ docstring 里提一句文件名 ≠ 会写那个文件（⚠ §5.65 的坑）
+    #   ＋ 缺口只许缩不许长（⚠ 真仓断言 = CI 上的真闸）
+    # （⚠ 判据 = 发布单元闭包审计的合同测试）
+    's5126': ['tests.test_release_unit_audit'],
 }
 
 
@@ -850,12 +859,12 @@ S5125_MUTS = {
     # ⚠⚠⚥⚠▣ **③ 模块名 ↔ 清单里的【路径】搞混** ⇒ ⇒ **每个兄弟 import 都变成假缺口**
     #   ⇒ ⇒ **假红比不判更坏** ⇒ ⇒ **判据必须红**
     'S5125_03_module_name_matched_against_manifest_paths': (
-        "    manifest_modules = {Path(f).stem for f in manifest if f.endswith('.py')}\n",
-        "    manifest_modules = set(manifest)\n",
+        "    file_modules = {Path(f).stem for f in files if f.endswith('.py')}\n",
+        "    file_modules = set(files)\n",
         'scripts/release_closure_audit.py'),
     # ⚠⚠⚥⚠▣ **④ 清单里已有的依赖也被报成缺口** ⇒ ⇒ **缺口数虚高**
     'S5125_04_covered_dependencies_also_reported_as_gaps': (
-        "            if dep in manifest_modules:\n                continue\n",
+        "            if dep in file_modules:\n                continue\n",
         "            if False:\n                continue\n",
         'scripts/release_closure_audit.py'),
     # ⚠⚠⚥⚠▣ **⑤ 本地依赖判定被拆开** ⇒ ⇒ **标准库 import 也被算成本地依赖**
@@ -1430,7 +1439,162 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5122': 'scripts/deploy_tree_audit.py',
              's5123': 'scripts/release_manifest_audit.py',
              's5124': 'scripts/fleet_worker_drift_audit.py',
-             's5125': 'scripts/release_closure_audit.py'}
+             's5125': 'scripts/release_closure_audit.py',
+             's5126': 'scripts/release_unit_audit.py'}
+
+
+S5126_MUTS = {
+    # ⚠⚠⚥⚠▣ **① 累加语义被破坏** ⇒ ⇒ **嵌在【与 `suffix` 无关】的 `if`
+    #   里的 `required` 赋值走不到** ⇒ ⇒ **那个单元的清单变成【空】**
+    #   ⇒ ⇒ **⇒ 而「空」会被当成「这个单元不需要文件」**
+    'S5126_01_accumulate_semantics_dropped': (
+        "                    state['branches'] += 1\n"
+        "                    walk(st.body)\n"
+        "                    walk(st.orelse)\n",
+        "                    state['branches'] += 1\n"
+        "                    walk(st.body)\n",
+        'scripts/release_unit_audit.py'),
+    # ⚠⚠⚥⚠▣ **② `list(模块级常量)` 这个形态认不出来** ⇒ ⇒ **那份清单
+    #   被折成【空】** ⇒ ⇒ **⇒ 而「gateway 单元要 6 个文件」变成「要 0 个」**
+    'S5126_02_list_of_module_constant_not_recognized': (
+        "    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) \\\n"
+        "            and node.func.id == 'list' and len(node.args) == 1 \\\n"
+        "            and isinstance(node.args[0], ast.Name) \\\n"
+        "            and node.args[0].id in consts:\n",
+        "    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) \\\n"
+        "            and node.func.id == 'nope' and len(node.args) == 1 \\\n"
+        "            and isinstance(node.args[0], ast.Name) \\\n"
+        "            and node.args[0].id in consts:\n",
+        'scripts/release_unit_audit.py'),
+    # ⚠⚠⚥⚠▣ **③ f-string 里的 `suffix` 被替换成空** ⇒ ⇒ **每个单元的
+    #   清单都变成【同一个名字】** ⇒ ⇒ **⇒ 「按单元算」这件事被架空**
+    'S5126_03_suffix_in_fstring_dropped': (
+        "                        parts.append(str(suffix))\n",
+        "                        parts.append('')\n",
+        'scripts/release_unit_audit.py'),
+    # ⚠⚠⚥⚠▣ **④ 认不出来的形态 ⇒ ⇒ 猜一个空清单**（⚠ 本该报【不可判】）
+    #   ⇒ ⇒ **⇒ 不可判被折成「零个文件」⇒ ⇒ **那是最坏的一种折法**
+    #   ⇒ ⇒ **⇒ 而「部分已知」那一支最容易被这样折掉**
+    'S5126_04_unknown_expression_guessed_as_empty': (
+        "                value = _eval_required_expr(st.value, consts, suffix)\n"
+        "                if value is None:\n"
+        "                    state['undetermined'] = True\n"
+        "                    return\n"
+        "                add(value)\n"
+        "            elif isinstance(st, ast.AugAssign) \\\n",
+        "                value = _eval_required_expr(st.value, consts, suffix)\n"
+        "                if value is None:\n"
+        "                    value = []\n"
+        "                add(value)\n"
+        "            elif isinstance(st, ast.AugAssign) \\\n",
+        'scripts/release_unit_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑤ 闭包口径不复用 §5.125 那把尺子** ⇒ ⇒ **自己算一遍**
+    #   ⇒ ⇒ **⇒ 「唯一实现不许复制」这条被破坏** ⇒ ⇒ **两份实现会分叉**
+    'S5126_05_closure_ruler_not_reused': (
+        "            gaps, gap_unknown = closure_gaps(root, files, index)\n",
+        "            gaps, gap_unknown = ((), [])\n",
+        'scripts/release_unit_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑥ 缺口总数折成 0** ⇒ ⇒ **「有缺口」这件事从读数里消失**
+    #   ⇒ ⇒ **⇒ 而真仓断言靠的正是这个数** ⇒ ⇒ **⇒ 缺口只许缩不许长这条断了**
+    'S5126_06_unit_gaps_total_folded_to_zero': (
+        "        'unit_gaps_total': sum(len(u['gaps']) for u in units\n"
+        "                                if u['state'] == 'READ'),\n",
+        "        'unit_gaps_total': 0,\n",
+        'scripts/release_unit_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑦ 差集只算一个方向** ⇒ ⇒ **另一半方向的差异看不见**
+    #   ⇒ ⇒ **⇒ 而【包含关系】那一侧恰好是空的 ⇒ ⇒ **差集看起来永远干净**
+    'S5126_07_difference_loses_one_direction': (
+        "            'in_installer_only': sorted(gateway_set - manifest_set),\n",
+        "            'in_installer_only': [],\n",
+        'scripts/release_unit_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑧ docstring 里提一句文件名 ⇒ ⇒ 被算成「会写」**
+    #   ⇒ ⇒ **⇒ 这就是 §5.65 的坑**（⚠ docstring 在 AST 里也是 `Constant`）
+    #   ⇒ ⇒ **⇒ 「发布器会不会写出处证明」这个判断变假阳**
+    'S5126_08_docstring_counted_as_a_write': (
+        "    docs = _docstring_nodes(tree)\n"
+        "    for node in ast.walk(tree):\n"
+        "        if isinstance(node, ast.Constant) and isinstance(node.value, str):\n"
+        "            if id(node) in docs:\n"
+        "                continue\n"
+        "            if filename in node.value:\n"
+        "                return True\n",
+        "    docs = set()\n"
+        "    for node in ast.walk(tree):\n"
+        "        if isinstance(node, ast.Constant) and isinstance(node.value, str):\n"
+        "            if filename in node.value:\n"
+        "                return True\n",
+        'scripts/release_unit_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑨ 「有缺口的单元」名单折成空** ⇒ ⇒ **缺口从摘要里消失**
+    #   ⇒ ⇒ **⇒ 而 CI 上的真闸（真仓断言）靠的正是这个名单**
+    'S5126_09_units_with_gaps_folded_to_empty': (
+        "        'units_with_gaps': sorted(u['suffix'] for u in units\n"
+        "                                  if u['state'] == 'READ' and u['gaps']),\n",
+        "        'units_with_gaps': [],\n",
+        'scripts/release_unit_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑩ 「读不到」⇒ ⇒ 不计进【不可判】** ⇒ ⇒ **⇒ 而「读不到」
+    #   与「没有单元」长得一模一样** ⇒ ⇒ **⇒ 不可判不许折成 0**
+    #   ⇒ ⇒ **⇒ 而真仓断言靠的正是 `units_undetermined`**
+    'S5126_10_unreadable_installer_not_counted_as_undetermined': (
+        "    else:\n"
+        "        undetermined.append('（安装器的清单读不到）')\n",
+        "    else:\n"
+        "        pass\n",
+        'scripts/release_unit_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑪ 循环 / 异常里藏的 `required` 不报不可判** ⇒ ⇒ **它被静默跳过**
+    #   ⇒ ⇒ **⇒ 「查不了」被折成「没有」**
+    'S5126_11_loop_hidden_required_not_undetermined': (
+        "                if _touches_required(st):\n"
+        "                    state['undetermined'] = True\n"
+        "                    return\n",
+        "                if False:\n"
+        "                    state['undetermined'] = True\n"
+        "                    return\n",
+        'scripts/release_unit_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑫ 文件去重被去掉** ⇒ ⇒ **同一个文件在清单里出现两次**
+    #   ⇒ ⇒ **⇒ 而「清单 ＝ 集合」这个不变量被破坏**
+    'S5126_12_duplicate_files_not_deduplicated': (
+        "    def add(items):\n"
+        "        for item in items:\n"
+        "            if item not in state['files']:\n"
+        "                state['files'].append(item)\n",
+        "    def add(items):\n"
+        "        for item in items:\n"
+        "            state['files'].append(item)\n",
+        'scripts/release_unit_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑬ `units_read` 折成 0** ⇒ ⇒ **「读到了几个单元」这个数消失**
+    #   ⇒ ⇒ **⇒ 而不可判不许折成 0**
+    'S5126_13_units_read_folded_to_zero': (
+        "        'units_read': len([u for u in units if u['state'] == 'READ']),\n",
+        "        'units_read': 0,\n",
+        'scripts/release_unit_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑭ 安装器那份清单被复制一份** ⇒ ⇒ **「唯一真源」这条被破坏**
+    #   ⇒ ⇒ **⇒ 而那份复制品会腐，⚠ 而没人知道它什么时候腐的**
+    'S5126_14_installer_list_copied_instead_of_read': (
+        "    gateway_files = consts.get('GATEWAY_RELEASE_FILES') if consts else None\n",
+        "    gateway_files = ['scripts/model_gateway_probe.py'] if consts else None\n",
+        'scripts/release_unit_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑮ 出处证明只认【模块级】的字面量** ⇒ ⇒ **⇒ 而真仓那个
+    #   字面量在【函数体】里** ⇒ ⇒ **⇒ ⇒ 「会写」被判成「不会写」**
+    #   ⇒ ⇒ **⇒ 而这正是 §5.65 那条教训的另一半**（⚠ 不许过窄，⚠ 也不许过宽）
+    'S5126_15_evidence_only_module_level_literals': (
+        "    docs = _docstring_nodes(tree)\n"
+        "    for node in ast.walk(tree):\n"
+        "        if isinstance(node, ast.Constant) and isinstance(node.value, str):\n"
+        "            if id(node) in docs:\n"
+        "                continue\n"
+        "            if filename in node.value:\n"
+        "                return True\n"
+        "    return False\n",
+        "    docs = _docstring_nodes(tree)\n"
+        "    for node in tree.body:\n"
+        "        if isinstance(node, ast.Assign) \\\n"
+        "                and isinstance(node.value, ast.Constant) \\\n"
+        "                and isinstance(node.value.value, str) \\\n"
+        "                and filename in node.value.value:\n"
+        "            return True\n"
+        "    return False\n",
+        'scripts/release_unit_audit.py'),
+}
 
 DEPLOY_MUTS = {
     # ── 汇总层（宿主侧纯函数）────────────────────────────────────────
@@ -2499,7 +2663,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5122': S5122_MUTS,
             's5123': S5123_MUTS,
             's5124': S5124_MUTS,
-            's5125': S5125_MUTS}
+            's5125': S5125_MUTS,
+            's5126': S5126_MUTS}
 
 
 def run_guards(root, modules):
