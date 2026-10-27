@@ -1454,9 +1454,21 @@ class ReadOnlyTests(Fixture):
         self.assertIn("['crontab', '-l']", src)
 
     def test_sqlite_is_opened_immutably(self):
-        """SQLite 必须以 immutable 只读方式打开 —— 不得生成 -wal/-shm、不得写。"""
+        """SQLite 必须以 immutable 只读方式打开 —— 不得生成 -wal/-shm、不得写。
+
+        ⚠⚠⚥ **§5.120：实现搬到了共享模块**（`scripts/_ro_sqlite.py`）
+        ⇒ ⇒ **断言必须跟着实现走**（⚠ 判据扫的树必须包含实现所在的那棵树）
+        ⇒ ⇒ ⚠ **但「探针确实用的是那份实现」也必须钉住**
+        （⚠ 否则探针可以偷偷换回 `mode=ro` 而没人发现）
+        """
+        shared = (ROOT / 'scripts' / '_ro_sqlite.py').read_text(encoding='utf-8')
+        self.assertIn('mode=ro&immutable=1', shared,
+                      '⚠ 共享实现里必须有 immutable 只读那一档')
         src = SCRIPT.read_text(encoding='utf-8')
-        self.assertIn('mode=ro&immutable=1', src)
+        self.assertIn('import _ro_sqlite', src,
+                      '⚠ 探针必须引共享实现（不许自己再写一份）')
+        self.assertIn('_ro_sqlite.open_ro_wal_aware', src,
+                      '⚠ 探针必须调共享实现')
 
 
 class NormalizeTitleTests(unittest.TestCase):

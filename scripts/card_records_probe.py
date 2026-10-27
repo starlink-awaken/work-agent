@@ -98,6 +98,7 @@ import _declared_vs_measured as _dvm  # noqa: E402  —— §5.85 的唯一真�
 #   ⇒ ⇒ ✅ **⇒ 超时/失败 ⇒ 报「不可判」（⚠ 不是 0、不是「没有卡」）**
 #   ⚠⚠⚥ **信号闹钟不是边界，进程边界才是**（§5.113）⇒ ⇒ **共享实现，唯一一份字节**
 import _bounded_read as _br  # noqa: E402  —— §5.114 的唯一真源
+import _ro_sqlite  # noqa: E402  —— §5.120：WAL 感知只读连接的唯一真源（§5.46 的规矩）
 
 # ⚠ **外部读的超时（秒）**（⚠ **可注入** ⇒ ⇒ **每台机器可各自调**）
 DEFAULT_READ_TIMEOUT = 15
@@ -686,26 +687,18 @@ def _merge_ssot_receipt(out, ssot):
 
 
 def _open_ro_wal_aware(db_path):
-    """**WAL 感知**的只读连接（§5.46）。
+    """**WAL 感知的只读连接** —— ⚠ **实现已搬走**（§5.120）。
 
-    ⚠ **`immutable=1` 看不见 `-wal` 里尚未 checkpoint 的行** ⇒ 读的是**过期镜像**
-      ⇒ **假读数**。预演脚本 `scripts/rehearse_card_migration.py` 早就把这个坑踩过
-      并写下了规则（`open_ro` / `source_connect`），**本探针却一直没跟上**。
+    ⚠⚠⚥ **为什么搬**：⚠ **§5.120 的温度口径审计也要读 SQLite**
+    ⇒ ⇒ **两份实现 = 「第二实现」**（⚠ 推广规则第三百零七版的推论）
+    ⇒ ⇒ ⚠ **规矩是「唯一实现不许复制」** ⇒ ⇒ ✅ **唯一真源在共享模块**
+    ⚠ **`scripts/_ro_sqlite.py::open_ro_wal_aware`**（§5.46 立的规矩：
+    ⚠ **`immutable=1` 看不见 `-wal` 里未 checkpoint 的行** ⇒ 宁可报错也不给过期镜像）
 
-    ⇒ 规则：**先试 WAL 感知的 `mode=ro`**；只有当 `-wal` **确实为空/不存在**时
-      才允许退回 `immutable=1` —— 否则那就是在**读一个过期镜像**，
-      **宁可报错，也不要给出假读数**。
+    ⚠ **本函数保留为一个薄壳** ⇒ ⇒ **调用点不用改**
+    ⇒ ⇒ **但它自己不再持有实现**（⚠ 判据必须跟着实现走）
     """
-    con = sqlite3.connect(f'file:{db_path}?mode=ro', uri=True)
-    try:
-        con.execute('SELECT 1').fetchone()
-    except sqlite3.Error:
-        con.close()
-        wal = Path(str(db_path) + '-wal')
-        if wal.exists() and wal.stat().st_size:
-            raise
-        return sqlite3.connect(f'file:{db_path}?mode=ro&immutable=1', uri=True)
-    return con
+    return _ro_sqlite.open_ro_wal_aware(db_path)
 
 
 def read_ssot(db_path):

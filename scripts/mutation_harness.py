@@ -164,6 +164,11 @@ GUARDS = {
     #   ⚠ ＋ 两种形状都数 ＋ 发布清单受管 ＋ 副本不许分叉
     #   ⚠ （⚠ 判据 = 子进程形状合同测试）
     's5119': ['tests.test_bounded_subprocess_contract'],
+    # ⚠⚠⚥⚠▣⚠▣ **§5.120 的层**：⚠ 「过热线」的口径不止一个
+    #   ⚠ ＋ 死表要认出来 ＋ 不可判不许折成 0 ＋ docstring 不算引用
+    #   ⚠ ＋ 保护链三段 ＋ 轮次聚合（⚠ 不是「最新一行」）
+    #   （⚠ 判据 = 温度口径审计的合同测试）
+    's5120': ['tests.test_thermal_threshold_audit'],
 }
 
 
@@ -402,6 +407,77 @@ S5119_MUTS = {
         "                except Exception:\n"
         "                    pass",
         'scripts/model_gateway_probe.py'),
+}
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.120 的层**：「过热线」的口径不止一个
+#   ⚠⚠⚥ **⚠ 这一层的每一个点都改【被测源码】**（⚠ 改判据没用 ——
+#   ⚠ 判据只报真违规 ⇒ 当前无违规者 ⇒ 不红 ⇒ 0/7 ⇒ 推广规则第三百二十版）
+S5120_MUTS = {
+    # ⚠⚠⚥⚠▣ **① 死配置的判定被摘掉** —— ⚠ `DEFAULT_THRESHOLDS` 变成「活的」
+    #   ⇒ ⇒ ⚠ **它与真实 node type 零交集这件事没人管了**
+    #   ⇒ ⇒ ⚠ **口径枚举会谎报「活」** ⇒ ⇒ **判据必须红**
+    'S5120_01_dead_config_reported_as_live': (
+        "        'live': bool(would_fall_back),\n",
+        "        'live': True,\n",
+        'scripts/thermal_threshold_audit.py'),
+    # ⚠⚠⚥⚠▣ **② 可达兜底被污染** —— ⚠ 不再只认 `DEFAULT_THRESHOLDS` 那一个 `.get()`
+    #   ⇒ ⇒ ⚠ **兜底值被别的 `.get('warning', …)` 顶掉** ⇒ ⇒ **报出来的兜底不是兜底**
+    #   ⇒ ⇒ ⚠ **「表里写 70/80、真正生效的是 80/90」这条会被抹掉** ⇒ ⇒ **判据必须红**
+    'S5120_02_reachable_fallback_polluted': (
+        "        if holder not in receiver:\n            continue\n",
+        "        if False:\n            continue\n",
+        'scripts/thermal_threshold_audit.py'),
+    # ⚠⚠⚥⚠▣ **③ 死表的判定被摘掉** —— ⚠ 没有写方的表也判 LIVE
+    #   ⇒ ⇒ ⚠ **「没有告警记录」又变成「没告警过」** ⇒ ⇒ **判据必须红**
+    'S5120_03_dead_table_reported_as_live': (
+        "                        'DEAD_SEED_ONLY' if seeds else 'DEAD_NO_WRITER'),\n",
+        "                        'DEAD_SEED_ONLY' if seeds else 'LIVE'),\n",
+        'scripts/thermal_threshold_audit.py'),
+    # ⚠⚠⚥⚠▣ **④ 「不可判」被折成 0** —— ⚠ 读不到那张表 ⇒ 阈值 (0, 0)
+    #   ⇒ ⇒ ⚠ **任何温度都变成 critical** ⇒ ⇒ ⚠ **分歧带凭空出现**
+    #   ⇒ ⇒ ⚠ 违反「不可判不许折成 0」⇒ ⇒ **判据必须红**
+    'S5120_04_undetermined_folded_to_zero': (
+        "        if not pairs:\n            return (None, None)\n",
+        "        if not pairs:\n            return (0, 0)\n",
+        'scripts/thermal_threshold_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑤ docstring 被算成引用** —— ⚠ §5.65 的坑
+    #   ⇒ ⇒ ⚠ **提一句表名的笔记文件会变成读者/写方** ⇒ ⇒ **死表会被误判成活的**
+    #   ⇒ ⇒ **判据必须红**
+    'S5120_05_docstring_counts_as_a_reference': (
+        "        if id(node) in doc_ids:\n            continue\n        stmt = node.value.strip()\n",
+        "        if False:\n            continue\n        stmt = node.value.strip()\n",
+        'scripts/thermal_threshold_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑥ 保护链的门控被摘掉** —— ⚠ 找不到 `on_critical` 的比较式
+    #   ⇒ ⇒ ⚠ **critical 那段永远判「不动作」** ⇒ ⇒ ⚠ **门控改了也没人知道**
+    #   ⇒ ⇒ **判据必须红**
+    'S5120_06_critical_gate_undetectable': (
+        "            return {'key': 'on_critical', 'acts_only_when_equals': cmp.value,\n"
+        "                    'comparison': type(node.ops[0]).__name__, 'left': left}\n",
+        "            return None\n",
+        'scripts/thermal_threshold_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑧「活配置里没阈值的 type」被抹掉** —— ⚠ 死配置「活」的两个原因
+    #   ⇒ ⇒ ⚠ **第二个原因（custom_thresholds 总是先走）被摘掉**
+    #   ⇒ ⇒ ⚠ **兜底什么时候会被问到就判不出来了** ⇒ ⇒ **判据必须红**
+    'S5120_08_types_without_config_threshold_dropped': (
+        "    types_without_threshold = [t for t in node_types if t not in thresholds]\n",
+        "    types_without_threshold = []\n",
+        'scripts/thermal_threshold_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑨ 「推不出来」被折成「不动作」** —— ⚠ 源码改了判据不会知道
+    #   ⇒ ⇒ ⚠ **推不出来必须是「不可判」（None），⚠ 不是「不动作」（False）**
+    #   ⇒ ⇒ **判据必须红**
+    #   ⚠⚠⚥ **⚠ 第一版写成了【改那个分支里的表达式】⇒ ⇒ 等价变异**（⚠ 那一行
+    #   ⚠ 在「推不出来」的分支里【根本走不到】⇒ ⇒ **改了也测不出东西**）
+    #   ⚠ **⇒ ⇒ 必须改【分支本身】**（⚠ 推广规则第三百二十版：等价变异不算）
+    'S5120_09_undetermined_warning_stage_folded_to_no_action': (
+        "    if action_gate is None:\n        warning_acts = None\n",
+        "    if action_gate is None:\n        warning_acts = False\n",
+        'scripts/thermal_threshold_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑦ 轮次聚合被换成 min** —— ⚠ 「该节点最大值」变成「该节点最小值」
+    #   ⇒ ⇒ ⚠ **「最新一行 ≠ 节点最大值」那条坑会重新踩进去** ⇒ ⇒ **判据必须红**
+    'S5120_07_round_aggregation_uses_min': (
+        "            'SELECT node_ip, timestamp, MAX(temperature_c) '\n",
+        "            'SELECT node_ip, timestamp, MIN(temperature_c) '\n",
+        'scripts/thermal_threshold_audit.py'),
 }
 
 # ⚠⚠⚥⚠▣ **§5.111 的层**：「生产侧还活着吗」那条判据
@@ -905,7 +981,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5116': 'scripts/plan_coverage_probe.py',
              's5117': 'scripts/plan_coverage_probe.py',
              's5118': 'scripts/plan_coverage_probe.py',
-             's5119': 'tests/test_bounded_subprocess_contract.py'}
+             's5119': 'tests/test_bounded_subprocess_contract.py',
+             's5120': 'scripts/thermal_threshold_audit.py'}
 
 DEPLOY_MUTS = {
     # ── 汇总层（宿主侧纯函数）────────────────────────────────────────
@@ -1968,7 +2045,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5116': S5116_MUTS,
             's5117': S5117_MUTS,
             's5118': S5118_MUTS,
-            's5119': S5119_MUTS}
+            's5119': S5119_MUTS,
+            's5120': S5120_MUTS}
 
 
 def run_guards(root, modules):
