@@ -47,6 +47,7 @@ __all__ = [
     'DEFAULT_TIMEOUT', 'STATUS_OK', 'STATUS_MISSING', 'STATUS_TIMEOUT',
     'STATUS_FAILED', 'PATH_FILE', 'PATH_DIR', 'PATH_OTHER',
     'run_bounded', 'read_text_bounded', 'call_bounded', 'path_kind_bounded',
+    'run_compat',
 ]
 
 # ⚠ **默认超时（秒）** —— ⚠ **不是「够大」，是「够小」**：
@@ -69,13 +70,23 @@ def _python_exe():
     return sys.executable or 'python3'
 
 
-def run_bounded(argv, timeout=DEFAULT_TIMEOUT, cwd=None, env=None, input=None):
+def run_bounded(argv, timeout=DEFAULT_TIMEOUT, cwd=None, env=None, input=None,
+                stdin=None, capture=True):
     """在**子进程**里跑 ``argv``；超时 ⇒ **杀掉它，父进程立刻返回**。
 
     :param input: ⚠ **要喂给子进程 stdin 的文本**（⚠ **远端脚本走的就是这条路**
       —— ⚠ 脚本里有 ``[...]`` ⇒ ⚠ **不能走 argv**（⚠ 远端 zsh 会当 glob 展开））。
       ⚠ **秘密不许走这条路**（⚠ stdin 不在 `ps` 里 ⇒ ⚠ 比 argv 安全 ✓）。
-    :returns: ``{'status', 'stdout', 'stderr', 'returncode'}`` ——
+    :param stdin: ⚠ **子进程的 stdin**（⚠ 例：`subprocess.DEVNULL`）——
+      ⚠ **只在 `input` 缺席时用**（⚠ `input` 与 `stdin` 互斥）。
+    :param capture: ⚠ **要不要把 stdout/stderr 接成管道**（⚠ 默认 `True`）——
+      ⚠ **`False` ⇒ 子进程直接继承本进程的终端**（⚠ **输出不许被悄悄吞掉**）。
+    :returns: ``{'status', 'stdout', 'stderr', 'returncode', 'ran'}`` ——
+      · ⚠⚠⚥⚠▣ **`ran`** —— ⚠ **「子进程真的执行了、并把输出交回来了」**
+        ⇒ ⇒ ⚠ **⚠ `status` 分不清「跑完了但退出码非 0」与「压根没跑起来」**
+        ⇒ ⇒ ⚠ **实测（§5.115）：探针是【先打印报告、再按门禁退出】的**
+        ⇒ ⇒ ⚠ **⇒ 调用方只看 `status` ⇒ ⇒ 报告从来没被看到**
+        ⇒ ⇒ ✅ **⇒ 要判「它跑过了吗」，看 `ran`，别只看 `status`**
       · ``status`` ∈ ``OK`` / ``FAILED`` / ``TIMEOUT``
       · ``returncode`` —— ⚠ **子进程的退出码**（⚠ **`TIMEOUT` 时是 `None`**
         ⇒ ⇒ **调用方不许把它当成 0** ⇒ ⚠ **0 会被读成「跑成功了」**）
@@ -83,12 +94,17 @@ def run_bounded(argv, timeout=DEFAULT_TIMEOUT, cwd=None, env=None, input=None):
     if not timeout or timeout <= 0:
         timeout = DEFAULT_TIMEOUT
     try:
+        # ⚠⚠⚥ **⚠ `stdin` 与 `input` 互斥**（⚠ `subprocess` 也是这个规矩）
+        if stdin is None and input is not None:
+            stdin = subprocess.PIPE
         proc = subprocess.Popen(argv, cwd=cwd, env=env,
-                                stdin=subprocess.PIPE if input is not None else None,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                                stdin=stdin,
+                                stdout=subprocess.PIPE if capture else None,
+                                stderr=subprocess.PIPE if capture else None)
     except (OSError, ValueError):
+        # ⚠⚠⚥ **⚠ 连进程都没起来 ⇒ 「跑过了吗」= 否**（⚠ 没有报告可谈）
         return {'status': STATUS_FAILED, 'stdout': '', 'stderr': '',
-                'returncode': None}
+                'returncode': None, 'ran': False}
     try:
         out, err = proc.communicate(
             input=(input.encode('utf-8') if isinstance(input, str) else input)
@@ -118,18 +134,69 @@ def run_bounded(argv, timeout=DEFAULT_TIMEOUT, cwd=None, env=None, input=None):
                     pipe.close()
             except OSError:
                 pass
+        # ⚠⚠⚥ **⚠ 超时 ⇒ 它被我们杀了 ⇒ 「跑过了吗」= 否**（⚠ 没有报告可谈）
         return {'status': STATUS_TIMEOUT, 'stdout': '', 'stderr': '',
-                'returncode': None}
+                'returncode': None, 'ran': False}
     except (OSError, ValueError):
+        # ⚠⚠⚥ **⚠ 输出没交回来 ⇒ 「跑过了吗」= 否**
         return {'status': STATUS_FAILED, 'stdout': '', 'stderr': '',
-                'returncode': None}
-    text_out = (out or b'').decode('utf-8', 'replace')
-    text_err = (err or b'').decode('utf-8', 'replace')
+                'returncode': None, 'ran': False}
+    # ⚠⚠⚥ **⚠ 没接管道 ⇒ 就没有「输出」这回事**（⚠ 子进程自己写到终端上了）
+    text_out = (out or b'').decode('utf-8', 'replace') if capture else None
+    text_err = (err or b'').decode('utf-8', 'replace') if capture else None
+    # ⚠⚠⚥⚠▣ **⚠ 它跑过了**（⚠ 输出交回来了）⇒ ⇒ **哪怕退出码非 0**
+    #   ⚠ **这是 §5.115 的关键** ⇒ ⇒ **`ran` 与 `status` 分开报**
+    #   ⚠ **「退出码非 0」只说明【它触发了某个门禁】⇒ ⇒ 不说明【它没跑】**
     if proc.returncode != 0:
         return {'status': STATUS_FAILED, 'stdout': text_out, 'stderr': text_err,
-                'returncode': proc.returncode}
+                'returncode': proc.returncode, 'ran': True}
     return {'status': STATUS_OK, 'stdout': text_out, 'stderr': text_err,
-            'returncode': proc.returncode}
+            'returncode': proc.returncode, 'ran': True}
+
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.115：`subprocess.run(timeout=)` 的【等价替代品】**
+#   ⚠⚠⚥ **⚠ 那个形状在 POSIX 上是【陷阱】**：⚠ **超时后它调 `process.wait()`**
+#   ⚠ **（无限等）** ⇒ ⇒ **父进程跟着一起挂死**
+#   ⇒ ⇒ ⚠ **实测（2026-10-27 · MBP）：巡检器挂了 17 分钟没返回**
+#   ⇒ ⇒ ✅ **⇒ 本函数是【唯一】许用的形状**：⚠ **杀完就走、放弃回收**
+#
+# ⚠⚠⚥ **⚠ 但【语义不许跟着变】** ⇒ ⇒ **逐项对齐 `subprocess.run`**：
+#   ⚠ **超时 ⇒ 照抛 `TimeoutExpired`**（⚠ 有 4 处靠它 catch）
+#   ⚠ **进程起不来 ⇒ 照抛 `OSError`**（⚠ `fleet_observe` 靠它分流两种故障）
+#   ⚠ **`check=True` ＋ 非 0 ⇒ 照抛 `CalledProcessError`**
+#   ⚠ **`text=True` ⇒ str；不给 ⇒ bytes**（⚠ **默认不许改成 str**）
+#   ⚠ **`capture_output=False` ⇒ 子进程继承终端**（⚠ **输出不许被吞掉**）
+def run_compat(argv, timeout=DEFAULT_TIMEOUT, cwd=None, env=None, input=None,
+               stdin=None, capture_output=True, text=False, check=False):
+    """⚠⚠⚥ **跑一个子进程并把结果包成 `CompletedProcess`**（⚠ 形状等价 ＋ 语义等价）。
+
+    ⚠ **为什么要有它**：⚠ **`subprocess.run(timeout=)` 是 POSIX 陷阱形状**
+    ⇒ ⇒ ⚠ **但直接换成 `run_bounded` 会改掉一堆语义**（⚠ 异常类型、`bytes`/`str`）
+    ⇒ ⇒ ✅ **⇒ 本函数把两者接起来**：⚠ **接口像 `subprocess.run`，边界是进程边界**
+
+    :returns: `subprocess.CompletedProcess`（⚠ `.returncode` / `.stdout` / `.stderr`）
+    :raises: `subprocess.TimeoutExpired` —— ⚠ **超时**（⚠ 与 `subprocess.run` 同）
+    :raises: `OSError` —— ⚠ **进程压根没起来**（⚠ 与 `subprocess.run` 同）
+    :raises: `subprocess.CalledProcessError` —— ⚠ **仅当 `check=True` 且退出码非 0**
+    """
+    res = run_bounded(argv, timeout=timeout, cwd=cwd, env=env, input=input,
+                      stdin=stdin, capture=capture_output)
+    # ⚠⚠⚥ **⚠ 超时 ⇒ 照抛 `TimeoutExpired`**（⚠ 不许改成「返回 None」）
+    if res['status'] == STATUS_TIMEOUT:
+        raise subprocess.TimeoutExpired(argv, timeout)
+    # ⚠⚠⚥ **⚠ 进程压根没起来 ⇒ 照抛 `OSError`**（⚠ 跟 `subprocess.run` 一样）
+    if not res.get('ran'):
+        raise OSError('子进程跑不起来：%s' % (res.get('stderr') or res['status']))
+    out = res.get('stdout')
+    err = res.get('stderr')
+    if not text:
+        # ⚠⚠⚥ **⚠ `subprocess.run` 不给 `text` ⇒ 给的是 bytes**（⚠ 默认不许改成 str）
+        out = out.encode('utf-8', 'replace') if out is not None else None
+        err = err.encode('utf-8', 'replace') if err is not None else None
+    code = res.get('returncode')
+    if check and code:
+        raise subprocess.CalledProcessError(code, argv, out, err)
+    return subprocess.CompletedProcess(argv, code, out, err)
 
 
 # ⚠⚠⚥ **子进程里的读文件**（⚠ **只读**；⚠ **只认 argv[1] 是路径**）

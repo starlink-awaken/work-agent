@@ -148,14 +148,23 @@ def run_probe(name, scripts_dir, timeout=DEFAULT_TIMEOUT, python=None):
     ⇒ ⇒ ✅ **⇒ 改用共享实现 `scripts/_bounded_read.py`**（⚠ **杀完就走，放弃回收**）
     ⇒ ⇒ ⚠ **⇒ 「探针有界」还不够，**「读探针的那一层」也得有界**
 
+    ⚠⚠⚥⚠▣⚠▣ **§5.115：探针跑过了 ⇒ 它的报告就是真相** ——
+      ⚠ **探针是【先打印报告、再按门禁退出】的**
+      ⇒ ⇒ ⚠ **退出码非 0 ≠ 「它没跑起来」**
+      ⇒ ⇒ ✅ **⇒ 报告解析得出来 ⇒ 报告算数；退出码只当【门禁标志】记下来**
+
     :returns: ``{'probe', 'status', 'verdict', 'drift', 'detail', 'error',
-      'checks', 'other_machine', 'not_mine'}``
+      'checks', 'other_machine', 'not_mine', 'exit_code', 'undecidable'}``
       ⚠ `status` ∈ ``ok`` / ``undecidable``（**探针跑不起来 = 不可判，不是「没事」**）
+      ⚠ `undecidable` —— ⚠ **它跑了，但退出码说「这一层不可判」**
+      ⚠⚠⚥ **⚠ 这两个不许混**：⚠ **「没跑起来」是【探针的错】**
+      ⚠ **「跑了但说不可判」是【机器的错】** ⇒ ⇒ **责任方不一样**（§5.109）
     """
     script = os.path.join(scripts_dir, name + '.py')
     res = {'probe': name, 'status': 'undecidable', 'verdict': None,
            'drift': False, 'detail': '', 'error': '', 'checks': [],
-           'other_machine': [], 'not_mine': []}
+           'other_machine': [], 'not_mine': [], 'exit_code': None,
+           'undecidable': False}
     if not os.path.exists(script):
         res['error'] = 'script_missing'
         return res
@@ -166,21 +175,33 @@ def run_probe(name, scripts_dir, timeout=DEFAULT_TIMEOUT, python=None):
         #   ⚠ **⚠ 这里不许 `wait()` 那个子进程**（⚠ **它可能收不回来**）
         res['error'] = 'timeout'
         return res
-    if run['status'] != _br.STATUS_OK:
+    # ⚠⚠⚥⚠▣⚠▣ **⚠ 判「它跑过了吗」看 `ran`，不看 `status`**（§5.115）——
+    #   ⚠ **`status = FAILED` 有两种**：⚠ **「压根没起来」** 与 ⚠ **「跑完了、退出码非 0」**
+    #   ⇒ ⇒ ⚠ **旧代码把两种混为一谈 ⇒ ⇒ 报告从来没被看到**
+    if not run.get('ran'):
         res['error'] = 'oserror:%s' % (run.get('stderr') or run['status'])
         return res
     proc_stdout = run['stdout']
     proc_code = run['returncode']
-    if proc_code != 0:
-        res['error'] = 'exit_%s' % proc_code
-        return res
+    # ⚠⚠⚥⚠▣⚠▣ **§5.115：先解析报告** ——
+    #   ⚠ **旧行为：`proc_code != 0` ⇒ ⇒ 整份报告被丢掉**
+    #   ⇒ ⇒ ⚠ **那些它【明明读到了】的声明也跟着变成「洞」**
+    #   ⇒ ⇒ ⚠ **⇒ 而这恰好发生在【挂载又挂了】的时候**
     try:
         data = json.loads(proc_stdout)
     except (ValueError, TypeError):
-        res['error'] = 'not_json'
+        # ⚠ **真的没有报告** ⇒ ⇒ 那是「没跑起来」（⚠ 崩了 / 挂了）
+        res['error'] = ('exit_%s_not_json' % proc_code) if proc_code else 'not_json'
         return res
-    dm = data.get('declared_vs_measured') or {}
+    res['exit_code'] = proc_code
     res['status'] = 'ok'
+    # ⚠⚠⚥ **「它说它不可判」要单独记**（⚠ **不许混进「跑起来了」**）
+    #   ⚠ **退出码非 0** ⇒ ⇒ **它触发了某个门禁 / 报了自己的不可判**
+    #   ⇒ ⇒ ⚠ **但它的报告仍然算数** ⇒ ⇒ ⚠ **读得到的那几条照常核**
+    if proc_code != 0:
+        res['undecidable'] = True
+        res['error'] = 'exit_%s' % proc_code
+    dm = data.get('declared_vs_measured') or {}
     res['verdict'] = dm.get('verdict')
     res['detail'] = dm.get('detail') or ''
     res['checks'] = dm.get('checks') or []
@@ -427,6 +448,16 @@ def summarise(rows, universe=None, results=None, node=None):
         'probes_total': len(results),
         'probes_ran': sum(1 for r in results if r.get('status') == 'ok'),
         'probes_failed': sum(1 for r in results if r.get('status') != 'ok'),
+        # ⚠⚠⚥⚠▣ **§5.115：单独数「跑了但说不可判」** ——
+        #   ⚠ **它不是「没跑起来」**（⚠ 那是探针的错）
+        #   ⚠ **它是【机器的错】**（⚠ 那一层读不到）⇒ ⇒ **责任方不一样**（§5.109）
+        'probes_undecidable': sum(1 for r in results
+                                   if r.get('status') == 'ok'
+                                   and r.get('undecidable')),
+        # ⚠⚠⚥⚠▣ **§5.115：点名用**（⚠ **哪几个探针说自己不可判**）
+        'undecidable_probes': [
+            {'probe': r.get('probe'), 'exit_code': r.get('exit_code')}
+            for r in results if r.get('status') == 'ok' and r.get('undecidable')],
         'duplicate_declarations': len((universe or {}).get('duplicates') or []),
         'self_conflicts': len((universe or {}).get('conflicts') or []),
         'declaration_zones': (universe or {}).get('zones') or [],
@@ -488,6 +519,13 @@ def render(summary, rows=None):
                      '文档已承认 **%d** 条（⇒ **机器的错**）'
                      % (len(summary.get('unacknowledged') or []),
                         len(summary.get('acknowledged') or [])))
+    # ⚠⚠⚥⚠▣⚠▣ **§5.115：「跑了但说不可判」必须被单独点名** ——
+    #   ⚠ **混进「探针没跑起来」⇒ ⇒ 责任方就错了**
+    #   ⚠ **读者会以为「探针坏了」⇒ ⇒ 于是去查探针（⇒ 而真因是机器）**
+    for p in summary.get('undecidable_probes') or []:
+        lines.append('  ⚠ **%s：探针跑起来了，但退出码 %s ⇒ 它说「这一层不可判」**'
+                     '（⚠ **不是「探针坏了」** ⇒ ⇒ **责任方是机器**）'
+                     % (p.get('probe'), p.get('exit_code')))
     if summary.get('probes_failed'):
         lines.append('--- ⚠ 探针没跑起来 %d 个 ---'
                      % summary.get('probes_failed', 0))

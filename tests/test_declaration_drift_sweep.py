@@ -26,6 +26,7 @@ import ast
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -490,6 +491,101 @@ class TestExitCodes(unittest.TestCase):
             rc = SWEEP.main(['--list'])
         self.assertEqual(rc, SWEEP.EXIT_OK)
         self.assertIn('plan_coverage_probe', out.getvalue())
+
+
+# ══════════════════════════════════════════════════════════════════════
+# ⚠⚠⚥⚠▣⚠▣ **§5.115：探针跑过了 ⇒ 它的报告就是真相**
+# ══════════════════════════════════════════════════════════════════════
+#
+# ⚠ **探针是【先打印报告、再按门禁退出】的** ⇒ ⇒ **退出码非 0 ≠ 「它没跑起来」**
+# ⇒ ⇒ ⚠ **旧行为**：退出码非 0 ⇒ ⇒ **整份报告被丢掉**
+# ⇒ ⇒ ⚠ **⇒ 那些它【明明读到了】的声明也跟着变成「洞」**
+# ⇒ ⇒ ⚠ **⇒ 而这恰好发生在【挂载又挂了】的时候** ⇒ ⇒ **最需要读数的时候读数没了**
+
+
+class TestProbeReportSurvivesExitCode(unittest.TestCase):
+    """⚠⚠⚥⚠▣ **§5.115：退出码只是【门禁标志】，不是【丢弃报告的借口】**。"""
+
+    def _fake_probe(self, body):
+        import tempfile
+        d = tempfile.mkdtemp(prefix='s5115-')
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        path = os.path.join(d, 'fake_probe.py')
+        with open(path, 'w', encoding='utf-8') as fh:
+            fh.write(body)
+        return d
+
+    REPORT = (
+        'import json\n'
+        'print(json.dumps({"declared_vs_measured": {'
+        '"verdict": "CONSISTENT", "detail": "", "checks": ['
+        '{"path": "alpha.one", "state": "MATCH", "declared": 1, "measured": 1}'
+        '], "other_machine": [], "not_mine": []}}))\n'
+        'raise SystemExit(%d)\n'
+    )
+
+    def test_nonzero_exit_keeps_the_report(self):
+        """⚠⚠⚥⚠▣ **退出码 5（不可判）⇒ 报告照样算数**。"""
+        d = self._fake_probe(self.REPORT % 5)
+        res = SWEEP.run_probe('fake_probe', d)
+        self.assertEqual(res['status'], 'ok',
+                         '⚠⚠⚥ **探针跑过了 ⇒ 它的报告就是真相**')
+        self.assertTrue(res['undecidable'],
+                        '⚠⚠⚥ **「跑了但说不可判」必须被单独记**')
+        self.assertEqual(res['exit_code'], 5)
+        self.assertEqual(len(res['checks']), 1,
+                         '⚠⚠⚥⚠▣ **那些它【明明读到了】的声明不许跟着变成「洞」**')
+        self.assertEqual(res['checks'][0]['state'], 'MATCH')
+
+    def test_zero_exit_is_not_flagged_undecidable(self):
+        d = self._fake_probe(self.REPORT % 0)
+        res = SWEEP.run_probe('fake_probe', d)
+        self.assertEqual(res['status'], 'ok')
+        self.assertFalse(res['undecidable'])
+        self.assertEqual(res['exit_code'], 0)
+
+    def test_a_crash_still_counts_as_not_run(self):
+        """⚠⚠⚥ **真的没有报告 ⇒ 那是「没跑起来」**（⚠ 不许被这次改动带坏）。"""
+        d = self._fake_probe('raise SystemExit(1)\n')
+        res = SWEEP.run_probe('fake_probe', d)
+        self.assertNotEqual(res['status'], 'ok')
+        self.assertIn('not_json', res['error'])
+
+    def test_summary_separates_undecidable_from_failed(self):
+        """⚠⚠⚥⚠▣ **「没跑起来」与「跑了但说不可判」责任方不一样**（§5.109）。"""
+        results = [
+            _result('ok_probe', [_check('alpha.one', 'MATCH', 1, 1)]),
+            dict(_result('slow_probe'), status='ok', undecidable=True,
+                 exit_code=5),
+            _result('dead_probe', [], status='undecidable', error='timeout'),
+        ]
+        s = SWEEP.summarise([], universe={'other': {}}, results=results)
+        self.assertEqual(s['probes_ran'], 2)
+        self.assertEqual(s['probes_failed'], 1)
+        self.assertEqual(s['probes_undecidable'], 1)
+        self.assertEqual(s['undecidable_probes'][0]['probe'], 'slow_probe')
+        self.assertEqual(s['undecidable_probes'][0]['exit_code'], 5)
+
+    def test_render_names_the_undecidable_probe(self):
+        """⚠⚠⚥⚠▣ **「它说不可判」必须被点名**（⚠ 混进「没跑起来」⇒ 责任方就错了）。"""
+        results = [dict(_result('slow_probe'), status='ok', undecidable=True,
+                        exit_code=5)]
+        s = SWEEP.summarise([], universe={'other': {}}, results=results)
+        text = SWEEP.render(s, [])
+        self.assertIn('slow_probe', text)
+        self.assertIn('不可判', text)
+
+    def test_a_reported_path_is_still_evaluated(self):
+        """⚠⚠⚥⚠▣ **探针说不可判 ⇒ 它【读到的那几条】照常核**。"""
+        d = self._fake_probe(self.REPORT % 5)
+        res = SWEEP.run_probe('fake_probe', d)
+        rows = SWEEP.classify_paths(
+            {'mine': {'alpha.one': [1]}, 'other': {}, 'conflicts': []},
+            [res], {'alpha.one': ['fake_probe.py']}, NODE)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['state'], SWEEP.ST_MATCH,
+                         '⚠⚠⚥⚠▣ **读到的那一条必须是 MATCH**'
+                         '（⚠ 旧行为：整条变成「洞」）')
 
 
 if __name__ == '__main__':
