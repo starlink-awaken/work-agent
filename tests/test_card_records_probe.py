@@ -1858,6 +1858,8 @@ class UndecidableCardLayerTests(Fixture):
         self.assertEqual(data['cards_layer_state'], 'UNRESOLVABLE')
         self.assertIsNone(data['cards']['total'],
                           '⚠⚠⚥ **不可判不许折成 0**（⚠ 0 = 「这个仓一张卡都没有」）')
+        self.assertIsNone(data['cards']['exists'],
+                          '⚠⚠⚥ **「读不到」不许被说成「不在」**（⚠ §5.60）')
         self.assertIsNone(data['summary']['visible_cards'])
         self.assertIsNone(data['summary']['review_cards_total'])
 

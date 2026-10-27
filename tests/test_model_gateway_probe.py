@@ -4210,6 +4210,51 @@ class TestUnreadableInventoryIsNotEmpty(unittest.TestCase):
         self.assertNotIn('fs_inventory', out,
                          '⚠⚠⚥ **meta 模式不许带盘点**（⚠ 盘点要 6 秒/目录）')
 
+    def test_storage_counts_are_undecidable_when_a_volume_is_unreadable(self):
+        """⚠⚠⚥⚠▣ **覆盖不全 ⇒ 那三个【声明面指标】不可判**（⚠ 不是 0、不是下限）。
+
+        ⚠⚠⚥ **为什么不能给下限**：⚠ 它们是**声明面里的指标**
+        ⇒ ⇒ ⚠ **拿来跟文档声明比的是【值】** ⇒ ⇒ ⚠ **下限比不过声明值 ⇒ 假红**
+        """
+        data = {
+            'state': 'READ',
+            'model_root': '/vol/app-models',
+            'model_root_state': 'READ',
+            'models': [{'name': 'm1', 'volume': '/Volumes/Model',
+                        'physical': '/Volumes/Model/m1', 'resolves': None,
+                        'resolve_state': 'UNREADABLE'}],
+            'volumes': {'/Volumes/Model': {'models': 1,
+                                            'readable': 'UNREADABLE',
+                                            'members': ['m1']}},
+            'errors': [],
+        }
+        out = PROBE.summarize_storage_dependency(data)
+        self.assertIsNone(out['models_count'],
+                          '⚠⚠⚥ **覆盖不全 ⇒ 那个数不可判**（⚠ 不是 0、不是下限）')
+        self.assertIsNone(out['models_on_external_volume_count'])
+        self.assertIsNone(out['volumes_dirty_count'])
+        self.assertTrue(out['counts_are_lower_bound'])
+
+    def test_probe_storage_uses_the_shared_bounded_runner(self):
+        """⚠⚠⚥⚠▣ **形状判据：`probe_storage` 必须走共享实现**（§5.114）。
+
+        ⚠ **实测（2026-10-27 · MBP）**：⚠ `probe_storage` **45 秒超时**
+        ⇒ ⇒ ⚠ **根因**：⚠ `subprocess.run(timeout=)` 在 POSIX 上调 `process.wait()`
+        ⇒ ⇒ ⚠ **⇒ SSH 客户端卡住 ⇒ 探针卡住 ⇒ 那一轮读数全丢**
+        """
+        import ast
+        source = SCRIPT.read_text(encoding='utf-8')
+        funcs = {n.name: n for n in ast.walk(ast.parse(source))
+                 if isinstance(n, ast.FunctionDef)}
+        calls = [n for n in ast.walk(funcs['probe_storage'])
+                 if isinstance(n, ast.Call)
+                 and isinstance(n.func, ast.Attribute)
+                 and n.func.attr == 'run_bounded']
+        self.assertGreaterEqual(
+            len(calls), 1,
+            '⚠⚠⚥⚠▣ **`probe_storage` 必须走 `_br.run_bounded`** —— ⚠ '
+            '**`subprocess.run(timeout=)` 在 POSIX 上会把调用方一起拖死**')
+
     def test_ownership_uses_the_shared_bounded_runner(self):
         """⚠⚠⚥⚠▣ **形状判据：远端调用必须走共享实现**（§5.114）。"""
         import ast
@@ -5174,9 +5219,32 @@ class TestStorageDependencyLayer(unittest.TestCase):
         """⚠⚠⚠ **子进程必须带硬超时** —— 不带的话，卡死的卷会把探针**整个挂住**。
 
         ⚠ **这是这一层能不能存在的硬前提**（§5.43 同一个坑）。
+
+        ⚠⚠⚥⚠▣ **§5.114：判据改成【不许用那个形状】** ——
+          ⚠ **旧判据查的是文本 `timeout=timeout`**（⚠ `subprocess.run(timeout=)`）
+          ⇒ ⇒ ⚠ **而那个形状在 POSIX 上会把父进程一起挂死**
+          ⇒ ⇒ ⚠ **实测（2026-10-27 · MBP）：`probe_storage` 45 秒超时**
+          ⇒ ⇒ ✅ **⇒ 形状判据按 AST 写**（⚠ **不许用 `subprocess.run(timeout=)`**）
+          ⇒ ⇒ ⚠ **并且要有【替代品】在场**（⚠ `_run_bounded`）
         """
+        import ast
         script = PROBE.STORAGE_SCRIPT
-        self.assertIn('timeout=timeout', script)
+        # ⚠⚠⚥ **判据要看【真实调用】，不是看文本**（⚠ 注释里解释「为什么不用它」
+        #   会把自己弄红 ⇒ ⇒ **按文本判 ⇒ 假红**）⇒ ⇒ **解析脚本体**
+        tree = ast.parse(script)
+        calls = [n for n in ast.walk(tree)
+                 if isinstance(n, ast.Call)
+                 and isinstance(n.func, ast.Attribute)
+                 and n.func.attr == 'run'
+                 and isinstance(n.func.value, ast.Name)
+                 and n.func.value.id == 'subprocess']
+        self.assertEqual(
+            calls, [],
+            '⚠⚠⚥⚠▣ **不许再用 `subprocess.run(timeout=)`** —— ⚠ '
+            '**POSIX 上它超时后 `process.wait()`（无限等）** ⇒ ⇒ '
+            '**子进程卡在不可中断 I/O 里时，远端脚本跟着挂死**')
+        self.assertIn('_run_bounded', script,
+                      '⚠⚠⚥ **替代品必须在场**（⚠ 有界运行器）')
         self.assertIn('TimeoutExpired', script)
 
     def test_child_interpreter_is_passed_in_not_sys_executable(self):

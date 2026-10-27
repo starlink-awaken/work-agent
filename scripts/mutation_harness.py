@@ -133,6 +133,17 @@ GUARDS = {
     #   ⚠ **⇒ CI 上能复现 MBP 那个「`open()` 永不返回」的病灶**）
     #   ⚠⚠⚥ **⇒ 必须带上 `tests.test_memory_layer_probe`**（⚠ **被提到 ≠ 会被执行**）
     's5112': ['tests.test_memory_layer_probe', 'tests.test_declaration_drift_sweep'],
+    # ⚠⚠⚥⚠▣⚠▣ **§5.114 的层**：「不可判不许折成 0」＋「崩掉不许假装读不到」
+    #   ⚠ **判据集合 = 【两个被治过的探针】的合同测试**
+    #   ⚠⚠⚥ **⇒ 必须带上 `tests.test_curation_candidates_probe`**
+    #   ⚠⚠⚥ **⇒ 必须带上 `tests.test_card_records_probe`**
+    #   ⚠ （⚠ **§5.85：被提到 ≠ 会被执行** ⇒ ⇒ **必须真的登记进 GUARDS**）
+    's5113': ['tests.test_curation_candidates_probe',
+              'tests.test_card_records_probe'],
+    # ⚠⚠⚥⚠▣⚠▣ **§5.114 的第二层**：「读不动」不许被说成「一个都没有」
+    #   ⚠ **判据在模型网关的合同测试里**（⚠ **它自带 chmod 000 夹具**
+    #   ⚠ **⇒ CI 上能复现「列不出来」⇒ 不需要真机**）
+    's5114': ['tests.test_model_gateway_probe'],
 }
 
 
@@ -328,6 +339,142 @@ S5112_MUTS = {
 }
 
 
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.114 的层**：「不可判不许折成 0」＋「崩掉不许假装读不到」
+#   ⚠ **这一层测的是【本波最贵的那条纪律】** ——
+#   ⚠ **「读不动」不许顺着任何一层折成 0**（⚠ 0 会被读成「一个都没有」）
+S5113_MUTS = {
+    # ⚠⚠⚥⚠▣ **超时的域被折成「0 个文件」** ——
+    #   ⇒ ⇒ ⚠ **0 会被读成「这个域一个文件都没有」** ⇒ ⇒ ⚠ **那是最贵的假绿**
+    #   ⇒ ⇒ ⚠ **这不是等价变异**：⚠ **`None` 变成 `0`**
+    'S5113_01_curation_timed_out_domain_becomes_zero': (
+        "    return None, None\n",
+        "    return 0, {}\n",
+        'scripts/curation_candidates_probe.py'),
+    # ⚠⚠⚥⚠▣ **不可判时判定不被抑制** ——
+    #   ⇒ ⇒ ⚠ **半个域读到了 ⇒ 会被判成「真的没燃料」** ⇒ ⇒ ⚠ **假红**
+    'S5113_02_curation_verdict_not_suppressed_when_undecidable': (
+        "    if summary.get('layer_state') == 'UNRESOLVABLE':",
+        "    if False:",
+        'scripts/curation_candidates_probe.py'),
+    # ⚠⚠⚥⚠▣ **覆盖度标志被抹掉** ——
+    #   ⇒ ⇒ ⚠ **那个数不再自称【下限】** ⇒ ⇒ ⚠ **读者会把它当成完整的数**
+    'S5113_03_curation_coverage_flag_cleared': (
+        "        'counts_are_lower_bound': bool(unresolved),",
+        "        'counts_are_lower_bound': False,",
+        'scripts/curation_candidates_probe.py'),
+    # ⚠⚠⚥⚠▣ **覆盖不全时比率不被置空** ——
+    #   ⇒ ⇒ ⚠ **半个域算出的比率会被当成事实**（⚠ 「看起来像事实」是最难拆的假绿）
+    'S5113_04_curation_ratio_kept_when_included_set_incomplete': (
+        "        if cov.get('included_is_lower_bound'):\n"
+        "            summary['self_reference_ratio_by_window'][key] = None",
+        "        if False:\n"
+        "            summary['self_reference_ratio_by_window'][key] = None",
+        'scripts/curation_candidates_probe.py'),
+    # ⚠⚠⚥⚠▣ **退出码 5（不可判）那条路被去掉** ——
+    #   ⇒ ⇒ ⚠ **不可判不再优先于 `--fail-on-*`** ⇒ ⇒ ⚠ **会误判红**
+    'S5113_05_curation_undecidable_exit_code_removed': (
+        "    if report['summary'].get('layer_state') == 'UNRESOLVABLE':",
+        "    if False:",
+        'scripts/curation_candidates_probe.py'),
+    # ⚠⚠⚥⚠▣ **卡片层不可判时，`total` 被折成 0** ——
+    #   ⇒ ⇒ ⚠ **0 = 「这个仓一张卡都没有」** ⇒ ⇒ ⚠ **假绿**
+    'S5113_06_card_layer_total_folded_to_zero': (
+        "        'total': None,",
+        "        'total': 0,",
+        'scripts/card_records_probe.py'),
+    # ⚠⚠⚥⚠▣⚠▣ **⚠ 最贵的一条** —— **裁决可达数被折成 0** ——
+    #   ⇒ ⇒ ⚠ **那是【声明面里的一个指标】** ⇒ ⇒ ⚠ **0 会被拿去跟文档声明比**
+    #   ⇒ ⇒ ⚠ **⇒ MISMATCH ⇒ 假红** ⇒ ⇒ ⚠ **跨层传染**（§5.60 的最后一层）
+    'S5113_07_card_reachable_count_folded_to_zero': (
+        "        out['reachable_count'] = None",
+        "        out['reachable_count'] = 0",
+        'scripts/card_records_probe.py'),
+    # ⚠⚠⚥⚠▣ **卡片层不可判时派生数不再置 `None`** ——
+    #   ⇒ ⇒ ⚠ **那些数在说谎**（⚠ 「可见卡片 = 0 张」）
+    'S5113_08_card_derived_numbers_not_nulled': (
+        "    if cards_unresolved:\n"
+        "        for _key in CARDS_DERIVED_SUMMARY_KEYS:",
+        "    if False:\n"
+        "        for _key in CARDS_DERIVED_SUMMARY_KEYS:",
+        'scripts/card_records_probe.py'),
+    # ⚠⚠⚥⚠▣ **卡片层不可判时 `exists` 被折成 False** ——
+    #   ⇒ ⇒ ⚠ **「读不到」被说成「不在」** ⇒ ⇒ ⚠ **假绿**
+    'S5113_09_card_exists_folded_to_false': (
+        "        'exists': None,",
+        "        'exists': False,",
+        'scripts/card_records_probe.py'),
+    # ⚠⚠⚥⚠▣ **空回顾闸的「不可判」抑制被去掉** ——
+    #   ⇒ ⇒ ⚠ **「读不到」被当成「0 件事」** ⇒ ⇒ ⚠ **假红**
+    'S5113_10_card_empty_review_gate_not_suppressed': (
+        "        if card_layer_undecidable:\n"
+        "            # ⚠⚠⚥⚠▣ **⚠ 这里原本会判红** ⇒ ⇒ **读不到被当成了「0 件事」**",
+        "        if False:\n"
+        "            # ⚠⚠⚥⚠▣ **⚠ 这里原本会判红** ⇒ ⇒ **读不到被当成了「0 件事」**",
+        'scripts/card_records_probe.py'),
+}
+
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.114 的第二层**：「读不动」不许被说成「一个都没有」
+#   ⚠ **这一层测的是【远端盘点那条假绿】** ——
+#   ⚠ **实测（MBP）**：`os.listdir` 抛 `InterruptedError` ⇒ ⚠ **旧代码静默吞掉**
+#   ⇒ ⇒ ⚠ **盘点返回 `[]` ⇒ 「模型库里有 0 个目录」** ⇒ ⇒ ⚠ **假绿**
+S5114_MUTS = {
+    # ⚠⚠⚥⚠▣ **列不出来的目录被静默吞掉** ——
+    #   ⇒ ⇒ ⚠ **盘点变成空清单** ⇒ ⇒ ⚠ **「库里什么都没有」= 假绿**
+    'S5114_01_unreadable_dir_swallowed_in_remote_scan': (
+        "            unreadable.append({\"dir\": current, \"error\": type(exc).__name__})",
+        "            pass",
+        'scripts/model_gateway_probe.py'),
+    # ⚠⚠⚥⚠▣ **本地侧把「不可判的盘点」当成空清单** ——
+    #   ⇒ ⇒ ⚠ **候选数变成 0** ⇒ ⇒ ⚠ **「盘上一个候选都没有」= 假绿**
+    'S5114_02_undecidable_inventory_treated_as_empty': (
+        "    inventory = ownership.get('fs_inventory')\n"
+        "    fs_readable = inventory is not None",
+        "    inventory = ownership.get('fs_inventory') or []\n"
+        "    fs_readable = True",
+        'scripts/model_gateway_probe.py'),
+    # ⚠⚠⚥⚠▣ **存在性不可判的落点被算进桶里** ——
+    #   ⇒ ⇒ ⚠ **进桶 = 声称「实物不在」** ⇒ ⇒ ⚠ **假绿**
+    'S5114_03_unresolved_existence_counted_into_a_bucket': (
+        "        if any(e.get('exists') is None for e in entries):\n"
+        "            exists_unresolved += 1\n"
+        "            continue",
+        "        if False:\n"
+        "            exists_unresolved += 1\n"
+        "            continue",
+        'scripts/model_gateway_probe.py'),
+    # ⚠⚠⚥⚠▣ **meta 模式又带上了盘点** ——
+    #   ⇒ ⇒ ⚠ **元数据被 6 秒/目录的盘点拖死** ⇒ ⇒ ⚠ **两者一起丢**
+    'S5114_04_meta_mode_scans_again': (
+        "if MODE == \"meta\":",
+        "if False:",
+        'scripts/model_gateway_probe.py'),
+    # ⚠⚠⚥⚠▣ **远端脚本的子进程又用回 `subprocess.run(timeout=)`** ——
+    #   ⇒ ⇒ ⚠ **POSIX 上它超时后调 `process.wait()`（无限等）**
+    #   ⇒ ⇒ ⚠ **子进程卡在【不可中断】的 I/O 里时，远端脚本跟着挂死**
+    #   ⇒ ⇒ ⚠ **实测（MBP）：`probe_storage` 45 秒超时** ⇒ ⇒ ⚠ **那一轮读数全丢**
+    'S5114_05_remote_child_back_to_subprocess_run_timeout': (
+        "    out_s, err_s = _run_bounded([PY, \"-c\", _CHILD, root], timeout)",
+        "    out_s, err_s = subprocess.run([PY, \"-c\", _CHILD, root],\n"
+        "                                 capture_output=True, text=True,\n"
+        "                                 timeout=timeout)",
+        'scripts/model_gateway_probe.py'),
+    # ⚠⚠⚥⚠▣ **存储层计数不看覆盖度** ——
+    #   ⇒ ⇒ ⚠ **有卷读不动时给出的是【下限】** ⇒ ⇒ ⚠ **它是【声明面指标】**
+    #   ⇒ ⇒ ⚠ **下限跟声明值比 ⇒ MISMATCH ⇒ 假红**
+    'S5114_06_storage_counts_ignore_coverage': (
+        "    out['models_count'] = len(models) if _complete else None",
+        "    out['models_count'] = len(models)",
+        'scripts/model_gateway_probe.py'),
+    # ⚠⚠⚥⚠▣ **本地侧 `probe_storage` 又用回 `subprocess.run(timeout=)`** ——
+    #   ⇒ ⇒ ⚠ **SSH 客户端卡住 ⇒ 探针卡住**
+    'S5114_07_probe_storage_back_to_subprocess_run_timeout': (
+        "    run = _br.run_bounded(cmd, timeout=timeout, input=script)",
+        "    run = {'status': 'OK', 'stdout': '', 'stderr': '', 'returncode': 0}",
+        'scripts/model_gateway_probe.py'),
+}
+
 PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              'retract': 'scripts/plan_coverage_probe.py',
              'sheet': 'scripts/plan_coverage_probe.py',
@@ -349,7 +496,9 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5109': 'scripts/_declared_vs_measured.py',
              's5110': 'scripts/planning_probe.py',
              's5111': 'scripts/plan_coverage_probe.py',
-             's5112': 'scripts/_bounded_read.py'}
+             's5112': 'scripts/_bounded_read.py',
+             's5113': 'scripts/_bounded_read.py',
+             's5114': 'scripts/model_gateway_probe.py'}
 
 DEPLOY_MUTS = {
     # ── 汇总层（宿主侧纯函数）────────────────────────────────────────
@@ -1405,7 +1554,9 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5109': S5109_MUTS,
             's5110': S5110_MUTS,
             's5111': S5111_MUTS,
-            's5112': S5112_MUTS}
+            's5112': S5112_MUTS,
+            's5113': S5113_MUTS,
+            's5114': S5114_MUTS}
 
 
 def run_guards(root, modules):

@@ -734,10 +734,18 @@ def main(argv=None):
     #   ⇒ ⇒ ⚠ **不是「没问题」，是「下不了结论」** ⇒ ⇒ 读的人必须能分开这两件事
     if report['summary'].get('layer_state') == 'UNRESOLVABLE':
         unres = report['summary'].get('unresolved_domains') or []
-        print('本层不可判: %d/%d 个域读不到（%s）⇒ ⇒ 判定被抑制'
-              '（⚠ 不完整的数据不许判红，也不许判绿）'
-              % (len(unres), report['summary'].get('total_domains', 0),
-                 '、'.join(unres) or '-'), file=sys.stderr)
+        detail = report['summary'].get('unresolved_detail') or {}
+        if 'registry' in detail:
+            # ⚠⚠⚥ **注册表读不到 ⇒ 整层不可判**（⚠ **不是「没有域」**）
+            #   ⚠ **域数是 0** ⇒ ⇒ ⚠ **「0/0 个域读不到」这句话会读着别扭**
+            print('本层不可判: **域注册表读不到** ⇒ ⇒ 整层不可判'
+                  '（⚠ 不是「没有域」）⇒ ⇒ 判定被抑制'
+                  '（⚠ 不完整的数据不许判红，也不许判绿）', file=sys.stderr)
+        else:
+            print('本层不可判: %d/%d 个域读不到（%s）⇒ ⇒ 判定被抑制'
+                  '（⚠ 不完整的数据不许判红，也不许判绿）'
+                  % (len(unres), report['summary'].get('total_domains', 0),
+                     '、'.join(unres) or '-'), file=sys.stderr)
         return 5
 
     if args.fail_on_unit_exposure:

@@ -3702,8 +3702,52 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 TIMEOUT = float(sys.argv[2]) if len(sys.argv) > 2 else 8.0
+
+
+def _run_bounded(argv, timeout):
+    """跑一个子进程，**到点就杀，杀完不回收**。
+
+    ⚠⚠⚥⚠▣ **⚠ 这里原本是 `subprocess.run(..., timeout=)`** ——
+      ⚠ **POSIX 上它在超时后调 `process.wait()`（无限等）**
+      ⇒ ⇒ ⚠ **子进程卡在【不可中断】的 I/O 里时，父进程跟着一起挂死**
+      ⇒ ⇒ ⚠ **实测（2026-10-27 · MBP）：`/Volumes/Model` 的 readdir 就是这种**
+      ⇒ ⇒ ⚠ **⇒ 远端脚本自己挂死** ⇒ ⇒ ⚠ **⇒ SSH 调用一直等到 120 秒上限**
+      ⇒ ⇒ ✅ **⇒ 改成【轮询 + 到点就杀 + 杀完不回收】**
+        （⚠ **杀完不回收**是故意的：⚠ **它可能收不回来** ⇒ ⇒ **等它就是再挂一次**）
+
+    ⚠ **⚠ 这是一份【第二实现】**（⚠ 仓里的 `scripts/_bounded_read.py` 是第一份）
+      ⇒ ⇒ ⚠ **⚠ 为什么不能直接用它**：⚠ **远端脚本必须自包含**
+      （⚠ 它跑在对机上 ⇒ ⚠ **那个仓不一定存在**）⇒ ⇒ ⚠ **只能自带**
+      ⇒ ⇒ ⚠ **两份实现不许分叉** ⇒ ⇒ ⚠ **判据必须【两个都钉住】**
+    """
+    try:
+        proc = subprocess.Popen(argv, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE)
+    except Exception:
+        return None, None
+    deadline = time.time() + timeout
+    while True:
+        try:
+            # ⚠⚠⚥ **⚠ 轮询间隔不许比【预算】粗** ——
+            #   ⚠ **粗过预算 ⇒ 那个预算形同虚设**（⚠ 实测：`timeout=0.001`
+            #   ⚠ **却用了 0.2 秒的轮询** ⇒ ⇒ **子进程早跑完了还在等**）
+            _wait = max(0.0005, min(0.2, deadline - time.time()))
+            out, err = proc.communicate(timeout=_wait)
+            return out, err
+        except subprocess.TimeoutExpired:
+            if time.time() >= deadline:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+                try:
+                    proc.wait(timeout=0.5)
+                except Exception:
+                    pass
+                return None, None
 # ⚠⚠⚠ **必须自己展开 `~`**（§5.78 实测踩到）：
 #   远端走 `ssh host python - <args>` ⇒ **远端 shell 会把 `~` 展开**
 #   ⇒ 而本地走 `[python, '-', <args>]` ⇒ **没有 shell ⇒ `~` 不展开**
@@ -3805,15 +3849,13 @@ def list_dir(root, timeout):
     ⚠⚠ **超时不是「不可判」** —— §5.43 实测：卡死的卷上 `stat`/`df` 正常、
       但 `ls` 挂死 ⇒ ⇒ **列不出来 = 那个卷读不动** ⇒ 报 `UNREADABLE`。
     """
-    try:
-        proc = subprocess.run([PY, "-c", _CHILD, root],
-                              capture_output=True, text=True, timeout=timeout)
-    except subprocess.TimeoutExpired:
+    # ⚠⚠⚥⚠▣ **⚠ 改用有界运行器**（⚠ `subprocess.run(timeout=)` 会把父进程一起挂死）
+    out_s, err_s = _run_bounded([PY, "-c", _CHILD, root], timeout)
+    if out_s is None:
+        # ⚠ **超时 = 那个卷读不动**（§5.43 的形态）⇒ ⇒ **可判定的事实**
         return "UNREADABLE", None
-    except Exception as exc:
-        return "UNDECIDED", type(exc).__name__
     try:
-        payload = json.loads((proc.stdout or "").strip().splitlines()[-1])
+        payload = json.loads((out_s or "").strip().splitlines()[-1])
     except Exception:
         return "UNDECIDED", "parse"
     if isinstance(payload, dict) and payload.get("ok"):
@@ -4260,9 +4302,16 @@ def summarize_storage_dependency(data, route=None):
     #   ⚠ **列表型判据写不进 `路径=值`** ⇒ ⇒ **折成计数** ⇒ ⇒ **才可机检**
     #   ⚠⚠⚠ **只在 READ 路径上给** —— 不可判时**不许**出现 0
     #   （⚠ **0 会被读成「一个都没有」** ⇒ 那是「读不到」被说成了「不存在」）
-    out['models_count'] = len(models)
-    out['models_on_external_volume_count'] = len(on_external)
-    out['volumes_dirty_count'] = len(dirty)
+    # ⚠⚠⚥⚠▣ **⚠ 覆盖不全 ⇒ 这三个数【不可判】**（§5.114）——
+    #   ⚠ **有卷读不动 ⇒ 「模型总数」只是一个【下限】**
+    #   ⚠ ⇒ ⇒ ⚠ **而它们是【声明面里的指标】**（⚠ 拿来跟文档声明比的是【值】）
+    #   ⚠ ⇒ ⇒ ⚠ **下限跟声明值比 ⇒ MISMATCH ⇒ 假红**
+    #   ⚠ ⇒ ⇒ ✅ **⇒ 覆盖不全 ⇒ 给 `None`**（⚠ **不可判**，⚠ **不是 0、不是下限**）
+    _complete = not (unreadable or missing)
+    out['models_count'] = len(models) if _complete else None
+    out['models_on_external_volume_count'] = len(on_external) if _complete else None
+    out['volumes_dirty_count'] = len(dirty) if _complete else None
+    out['counts_are_lower_bound'] = not _complete
     out['unreadable_volumes_count'] = len(unreadable)
     out['verdict'] = 'OK'
     bits = []
@@ -4827,14 +4876,19 @@ def probe_storage(ssh_alias=None, settings_rel=OMLX_APP_SETTINGS_REL,
     """
     script = _build_storage_script(ssh_alias)
     cmd = _storage_cmd(ssh_alias, settings_rel)
-    try:
-        proc = subprocess.run(cmd, input=script, capture_output=True,
-                              text=True, timeout=timeout)
-    except (OSError, subprocess.SubprocessError) as exc:
-        return {'state': 'READ_ERROR', 'detail': '跑不动：%s' % type(exc).__name__,
+    # ⚠⚠⚥⚠▣ **⚠ 这里原本用 `subprocess.run(timeout=)`** ——
+    #   ⚠ **POSIX 上它超时后调 `process.wait()`（无限等）**
+    #   ⇒ ⇒ ⚠ **SSH 客户端卡住 ⇒ 探针卡住** ⇒ ⇒ ⚠ **那一轮读数全丢**
+    #   ⇒ ⇒ ✅ **⇒ 走共享实现**（⚠ **杀完就走，放弃回收**）
+    run = _br.run_bounded(cmd, timeout=timeout, input=script)
+    if run['status'] != _br.STATUS_OK:
+        return {'state': 'READ_ERROR',
+                'detail': ('超时（%ds）' % timeout
+                           if run['status'] == _br.STATUS_TIMEOUT
+                           else '跑不动：%s' % run['status']),
                 'verdict': 'UNDECIDED'}
-    out = (proc.stdout or '').strip()
-    if proc.returncode != 0 or not out:
+    out = (run['stdout'] or '').strip()
+    if run['returncode'] != 0 or not out:
         return {'state': 'READ_ERROR',
                 'detail': (proc.stderr or '').strip()[:200] or '无输出',
                 'verdict': 'UNDECIDED'}

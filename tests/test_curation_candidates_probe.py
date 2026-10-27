@@ -595,6 +595,24 @@ class UndecidableLayerTests(Fixture):
         self.assertEqual(payload['verdict'], 'UNRESOLVABLE')
         self.assertIn('不可判', err.getvalue())
 
+    def test_scan_domain_reports_timeout_as_undecidable_not_zero(self):
+        """⚠⚠⚥ **⚠ 判据不许把被测函数整个换掉**（⚠ 那就成等价变异了）。
+
+        ⚠⚠⚥ **本仓踩过的坑**：⚠ 上一版判据用 monkeypatch 把 `scan_domain`
+        整个换成「返回 `(None, None)`」⇒ ⇒ **变异改的就是那个函数**
+        ⇒ ⇒ ⚠ **判据在替被测代码说话** ⇒ ⇒ ⚠ **变异打不中**（实测 MISSED）
+        ⇒ ⇒ ✅ **⇒ 只换【有界读那一层】**（⚠ **被测函数本身必须是真的**）
+        """
+        original = PROBE._br.call_bounded
+        PROBE._br.call_bounded = lambda *a, **kw: (
+            PROBE._br.STATUS_TIMEOUT, None)
+        self.addCleanup(setattr, PROBE._br, 'call_bounded', original)
+        total, matched = PROBE.scan_domain(
+            str(self.root / 'x'), (7,), ('docx',), time.time())
+        self.assertIsNone(total,
+                          '⚠⚠⚥ **超时 ⇒ 不可判（⚠ 不是「0 个文件」）**')
+        self.assertIsNone(matched)
+
     def test_missing_registry_is_undecidable_not_a_crash(self):
         """⚠ **「读不到」不许再让探针崩掉** ⇒ ⇒ 照常产出一份说清楚了的报告。"""
         missing = str(self.root / '_control' / 'nope.yaml')
