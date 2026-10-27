@@ -891,7 +891,24 @@ class TestRealRepo(unittest.TestCase):
                         flags.add(arg.value)
         self.assertEqual(flags, set())
 
+    def test_the_wave_is_registered_in_the_plan_and_agents(self):
+        """⚠⚠⚥⚠▣ **⚠ 这一波必须被【登记】**（⚠ 判据不在文档里 ＝ 没人找得到它）。
 
+        ⚠⚠⚥ **⚠ 只钉【被 git 跟踪】的文件**（⚠ 方案文档 ＋ AGENTS.md）
+        ⇒ ⇒ **不许钉 `reports/` 下的东西**（⚠ 那是本机产物 ⇒ ⇒ CI 上压根没有）
+        """
+        plan = ROOT / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md'
+        self.assertTrue(plan.is_file())
+        with io.open(plan, encoding='utf-8') as fh:
+            text = fh.read()
+        self.assertIn('### 5.130', text)
+        self.assertIn('model_residency_audit', text)
+        agents = ROOT / 'AGENTS.md'
+        with io.open(agents, encoding='utf-8') as fh:
+            atext = fh.read()
+        self.assertIn('§5.130', atext)
+        self.assertIn('tests/test_model_residency_audit.py', atext)
+        self.assertIn('tests.test_model_residency_audit', atext)
 
     def test_main_returns_zero(self):
         """⚠⚠⚥ **⚠ 只产读数、不判红 ⇒ ⇒ 退出码恒 0**。"""
