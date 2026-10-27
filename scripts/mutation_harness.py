@@ -231,6 +231,8 @@ GUARDS = {
     's5128': ['tests.test_backup_scope_audit'],
     # ⚠ ⚠ §5.129：恢复演练回执对账（⚠ 判据 = 恢复演练回执对账的合同测试）
     's5129': ['tests.test_restore_drill_audit'],
+    # ⚠ ⚠ §5.130：模型常驻的记账方对账（⚠ 判据 = 模型常驻记账方对账的合同测试）
+    's5130': ['tests.test_model_residency_audit'],
 }
 
 
@@ -1455,7 +1457,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5126': 'scripts/release_unit_audit.py',
              's5127': 'scripts/backup_release_audit.py',
              's5128': 'scripts/backup_scope_audit.py',
-             's5129': 'scripts/restore_drill_audit.py'}
+             's5129': 'scripts/restore_drill_audit.py',
+             's5130': 'scripts/model_residency_audit.py'}
 
 
 S5126_MUTS = {
@@ -1914,6 +1917,134 @@ S5129_MUTS = {
         "            continue\n",
         "        pass\n",
         'scripts/restore_drill_audit.py'),
+}
+
+S5130_MUTS = {
+    # ⚠⚠⚥⚠▣ **① 面的判定顺序被换掉** ⇒ ⇒ **⇒ `/v1/models/status` 被 `/v1/models`
+    #   吃掉** ⇒ ⇒ **⇒ 「能判常驻的那个面」被读成「清单面」**
+    #   ⇒ ⇒ ⇒ 而那正是本波那个洞本身（⚠ 「模型常驻」明明有面可判）
+    'S5130_01_face_matched_by_prefix': (
+        "        if path.endswith(suffix):\n",
+        "        if path.startswith(suffix):\n",
+        'scripts/model_residency_audit.py'),
+    # ⚠⚠⚥⚠▣ **② 常驻面那个后缀改坏** ⇒ ⇒ **⇒ 常驻面永远认不出来**
+    #   ⇒ ⇒ ⇒ 「health 查的不是能判常驻的面」这个读数【整个消失】
+    'S5130_02_resident_face_never_matches': (
+        "    ('resident', '/v1/models/status'),\n",
+        "    ('resident-never', '/v1/models/status-never'),\n",
+        'scripts/model_residency_audit.py'),
+    # ⚠⚠⚥⚠▣ **③ 「退出码看没看见 service」被判死** ⇒ ⇒ **⇒ health 的退出码
+    #   与后端死活无关** 这个读数【永远是「没看见」】
+    'S5130_03_exit_service_check_dropped': (
+        "            out['exit_sees_service'] = 'service' in keys or 'service' in names\n",
+        "            out['exit_sees_service'] = False\n",
+        'scripts/model_residency_audit.py'),
+    # ⚠⚠⚥⚠▣ **④ 下标键不收了** ⇒ ⇒ **⇒ `result['node']` 里的键看不见**
+    #   ⇒ ⇒ ⇒ 「退出码只看磁盘」这个读数【空了】
+    'S5130_04_exit_subscript_keys_dropped': (
+        "                keys.add(sub.slice.value)\n",
+        "                pass\n",
+        'scripts/model_residency_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑤ 非零退出码恒空** ⇒ ⇒ **⇒ 「失败落不到退出码上」这个读数
+    #   【永远是「没有非零退出码」】** ⇒ ⇒ ⇒ 而那正是本波那个洞
+    'S5130_05_nonzero_exit_codes_always_empty': (
+        "    out['nonzero_exit_codes'] = sorted(c for c in codes if c != 0)\n",
+        "    out['nonzero_exit_codes'] = []\n",
+        'scripts/model_residency_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑥ `SystemExit(main())` 那个形状不认** ⇒ ⇒ **⇒ 退出码来自
+    #   main 返回值的脚本** ⇒ ⇒ **⇒ 会被判成「没有失败出口」**
+    'S5130_06_system_exit_main_not_counted': (
+        "    if uses_main_exit:\n        codes |= main_returns\n",
+        "    if False:\n        codes |= main_returns\n",
+        'scripts/model_residency_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑦ 无界等待恒假** ⇒ ⇒ **⇒ 钥匙串要授权时会挂住** 这个读数消失
+    'S5130_07_unbounded_subprocess_never': (
+        "                    unbounded = True\n",
+        "                    unbounded = False\n",
+        'scripts/model_residency_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑧ 保活名单读不出来** ⇒ ⇒ **⇒ 「它保的是哪几个模型」没了**
+    #   ⇒ ⇒ ⇒ 而【哪些模型的 last_access 被保活污染】就判不出来了
+    'S5130_08_keeper_models_not_extracted': (
+        "                out['models'] = sorted(set(values))\n",
+        "                out['models'] = []\n",
+        'scripts/model_residency_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑨ 对端的端点抓不到** ⇒ ⇒ **⇒ 「保活打的是哪个服务」没了**
+    #   ⇒ ⇒ ⇒ 而「两个记账方不在同一个服务上」就判不出来了
+    'S5130_09_keeper_endpoint_not_collected': (
+        "                urls.append(parsed)\n",
+        "                pass\n",
+        'scripts/model_residency_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑩ 孤儿判定反了** ⇒ ⇒ **⇒ 「那个保活脚本不在仓内」会被读成
+    #   「它在仓内」** ⇒ ⇒ ⇒ 而那正是本波那个洞本身
+    'S5130_10_orphan_repo_check_inverted': (
+        "    out['orphan']['not_in_repo'] = keeper_name not in repo_basenames(root)\n",
+        "    out['orphan']['not_in_repo'] = keeper_name in repo_basenames(root)\n",
+        'scripts/model_residency_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑪ 「不在发布清单」恒真** ⇒ ⇒ **⇒ 那条读数【没有信息量】**
+    #   ⇒ ⇒ ⇒ 而仓外孤儿正是靠它才说得清
+    'S5130_11_orphan_manifest_always_true': (
+        "        out['orphan']['not_in_release_manifest'] = keeper_name not in [\n",
+        "        out['orphan']['not_in_release_manifest'] = True or not [\n",
+        'scripts/model_residency_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑫ 「同一个服务吗」恒真** ⇒ ⇒ **⇒ 接缝那个读数【永远是「同一个」】**
+    #   ⇒ ⇒ ⇒ 而「两个记账方连在不同服务上」正是本波那个洞
+    'S5130_12_seam_same_service_always_true': (
+        "                         else health_ep['port'] == keeper_ep['port']),\n",
+        "                         else True),\n",
+        'scripts/model_residency_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑬ 「health 查的是常驻面吗」恒假** ⇒ ⇒ **⇒ 「没人去判那个面」
+    #   这个读数【永远是「不是」】**
+    'S5130_13_health_face_is_resident_inverted': (
+        "                                    else health_ep['face'] == 'resident'),\n",
+        "                                    else health_ep['face'] != 'resident'),\n",
+        'scripts/model_residency_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑭ 保活模型与非保活模型混进同一桶** ⇒ ⇒ **⇒ 「两类模型的
+    #   last_access 不可比」这个读数【整个消失】** ⇒ ⇒ ⇒ 而那正是本波的危害
+    'S5130_14_last_access_groups_merged': (
+        "            out['other_loaded_last_access'][mid] = m.get('last_access')\n",
+        "            out['keeper_last_access'][mid] = m.get('last_access')\n",
+        'scripts/model_residency_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑮ 按全名匹配而不按 basename** ⇒ ⇒ **⇒ `omlx/Qwen…` 对不上
+    #   `Qwen…`** ⇒ ⇒ ⇒ 【⇒ 保活污染了哪些模型】就判不出来
+    'S5130_15_keeper_side_basename_reduction_dropped': (
+        "        keeper_basenames.add(name.rsplit('/', 1)[-1])\n",
+        "        keeper_basenames.add(name)\n",
+        'scripts/model_residency_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑲ 状态面那侧的 basename 归约被换掉** ⇒ ⇒ **⇒ 带命名空间前缀的
+    #   id 认不出来** ⇒ ⇒ ⇒ **⇒ 保活污染了哪些模型就判不出来**
+    'S5130_19_status_side_basename_reduction_dropped': (
+        "        if mid.rsplit('/', 1)[-1] in keeper_basenames:\n",
+        "        if mid in keeper_basenames:\n",
+        'scripts/model_residency_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑳ 两个面的差集被算成空** ⇒ ⇒ **⇒ 「两个面连模型集都不一样」
+    #   这个读数【整个消失】** ⇒ ⇒ ⇒ 而那正是本波最硬的那条
+    'S5130_20_face_diff_always_empty': (
+        "    out['only_in_resident'] = sorted(res - cat)\n",
+        "    out['only_in_resident'] = []\n",
+        'scripts/model_residency_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉑ 差集里的模型路径不报** ⇒ ⇒ **⇒ 「它住在仓内声明的模型根下」
+    #   这件事就看不见了** ⇒ ⇒ ⇒ 而那正是那条接缝
+    'S5130_21_resident_only_paths_dropped': (
+        "            out['resident_only_paths'][mid] = paths[mid]\n",
+        "            pass\n",
+        'scripts/model_residency_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑯ 备份白名单认错模块** ⇒ ⇒ **⇒ 别的 `home / '…'` 列表被当白名单**
+    #   ⇒ ⇒ ⇒ 而「不在备份白名单」那个读数就是假的
+    'S5130_16_whitelist_module_mismatch': (
+        "        if not imports_tar:\n            continue\n",
+        "        if False:\n            continue\n",
+        'scripts/model_residency_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑰ 发布清单认不出** ⇒ ⇒ **⇒ 「不在发布清单」恒不可判**
+    'S5130_17_manifest_anchor_dropped': (
+        "            if anchor_rel in candidate:\n                return candidate\n",
+        "            if False:\n                return candidate\n",
+        'scripts/model_residency_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑱ 两个健康脚本时随便挑一个** ⇒ ⇒ **⇒ 「认不出」被折成
+    #   「随便挑一个」** ⇒ ⇒ ⇒ 而那正是「不可判不许折成猜」那个纪律
+    'S5130_18_health_script_ambiguity_ignored': (
+        "    return found[0] if len(found) == 1 else None\n",
+        "    return found[0] if found else None\n",
+        'scripts/model_residency_audit.py'),
 }
 
 DEPLOY_MUTS = {
@@ -2987,7 +3118,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5126': S5126_MUTS,
             's5127': S5127_MUTS,
             's5128': S5128_MUTS,
-            's5129': S5129_MUTS}
+            's5129': S5129_MUTS,
+            's5130': S5130_MUTS}
 
 
 def run_guards(root, modules):
