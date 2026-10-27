@@ -192,6 +192,16 @@ GUARDS = {
     #   ⚠ ＋ 出处证明在不在快照旁边（⚠ 事后能不能自证）
     # （⚠ 判据 = 发布清单接缝审计的合同测试）
     's5123': ['tests.test_release_manifest_audit'],
+    # ⚠⚠⚥⚠▣⚠▣ **§5.124 的层**：⚠ 「仓里修好的那份」到没到节点上
+    #   ＋ 节点清单不许写死 IP（⚠ 从锚点表按域自动发现）
+    #   ＋ 部署映射不许复制（⚠ 从下发脚本读）
+    #   ＋ ⚠「按单元名认机器」是错的（⚠ 按【单元文件内容】认）
+    #   ＋ 「是不是同一个」不可判时 ⇒ 不许去比代码
+    #   ＋ 节点上那份用【仓内同一把尺子】扫禁形
+    #   ＋ 三态分开（读到 / 那个文件没有 / 连不上）
+    #   ＋ 不可判不许折成 0 / False
+    # （⚠ 判据 = 节点 worker 副本漂移审计的合同测试）
+    's5124': ['tests.test_fleet_worker_drift_audit'],
 }
 
 
@@ -729,6 +739,94 @@ S5123_MUTS = {
         'scripts/release_manifest_audit.py'),
 }
 
+S5124_MUTS = {
+    # ⚠⚠⚥⚠▣ **① 域过滤被摘掉** ⇒ ⇒ **别的域的机器被算进这一轮的清单**
+    #   ⇒ ⇒ **「实验网这一批」的边界没了** ⇒ ⇒ **判据必须红**
+    'S5124_01_domain_filter_removed': (
+        "        if anchor.get('domain') != domain:\n            continue\n",
+        "        if False:\n            continue\n",
+        'scripts/fleet_worker_drift_audit.py'),
+    # ⚠⚠⚥⚠▣ **② 端点读不到就给它一个假 IP** ⇒ ⇒ **一个不存在的节点进了清单**
+    #   ⇒ ⇒ **那一台会报「连不上」⇒ ⇒ 不可判被塞进了计数** ⇒ ⇒ **判据必须红**
+    'S5124_02_missing_endpoint_gets_a_fake_ip': (
+        "        primary = endpoints.get('primary')\n",
+        "        primary = endpoints.get('primary') or '0.0.0.0'\n",
+        'scripts/fleet_worker_drift_audit.py'),
+    # ⚠⚠⚥⚠▣ **③ 锚点表读不到 ⇒ 报「零个节点」** ⇒ ⇒ **不可判被折成 0**
+    #   ⇒ ⇒ **「没查到」会被读成「一个都没有」** ⇒ ⇒ **判据必须红**
+    'S5124_03_undetermined_node_count_folded_to_zero': (
+        "        'nodes_total': len(results) if anchors is not None else None,\n",
+        "        'nodes_total': len(results),\n",
+        'scripts/fleet_worker_drift_audit.py'),
+    # ⚠⚠⚥⚠▣ **④ 单元内容认不出来 ⇒ 永远当成「就是仓里那个」**
+    #   ⇒ ⇒ **⚠「单元名撞形」那个洞被重新打开** ⇒ ⇒ **判据必须红**
+    'S5124_04_same_worker_always_true': (
+        "            entry['same_worker'] = entry['unit_matches_repo']\n",
+        "            entry['same_worker'] = True\n",
+        'scripts/fleet_worker_drift_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑤ 不是同一个也去比代码** ⇒ ⇒ **「跑着另一套东西」被当成落后**
+    #   ⇒ ⇒ **两个问题被合成一个** ⇒ ⇒ **判据必须红**
+    'S5124_05_other_program_compared_as_stale': (
+        "            entry['app_matches_repo'] = None\n",
+        "            entry['app_matches_repo'] = False\n",
+        'scripts/fleet_worker_drift_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑥ 节点上的禁形被折掉** ⇒ ⇒ **节点上跑的那份的债又没人看见了**
+    #   ⇒ ⇒ **这正是这一波要治的病** ⇒ ⇒ **判据必须红**
+    'S5124_06_node_only_traps_dropped': (
+        "        extra = {k: v for k, v in node_counts.items()\n"
+        "                 if v > repo_counts.get(k, 0)}\n",
+        "        extra = {}\n",
+        'scripts/fleet_worker_drift_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑦ 「在不在跑」的不可判被折成 False**
+    #   ⇒ ⇒ **「读不到」会被读成「没在跑」** ⇒ ⇒ **判据必须红**
+    'S5124_07_undetermined_liveness_folded_to_false': (
+        "        elif entry['same_worker'] is None:\n"
+        "            # ⚠⚠⚥ **⚠ 单元读不到 ⇒ ⇒ 「是不是仓里那个」不可判**\n"
+        "            # ⚠ **⇒ ⇒ 「在不在跑」也不可判（⚠ 不是 False）**\n"
+        "            entry['worker_live'] = None\n",
+        "        elif entry['same_worker'] is None:\n"
+        "            entry['worker_live'] = False\n",
+        'scripts/fleet_worker_drift_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑧ 远端命令没成功被当成读到了** ⇒ ⇒ **半截读数被当成完整读数**
+    #   ⇒ ⇒ **判据必须红**
+    'S5124_08_failed_remote_treated_as_read': (
+        "    if proc.returncode != 0:\n",
+        "    if False:\n",
+        'scripts/fleet_worker_drift_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑨ 部署映射读不到 ⇒ 报「有」** ⇒ ⇒ **「不知道下发到哪」被读成「知道」**
+    #   ⇒ ⇒ **判据必须红**
+    'S5124_09_missing_deploy_map_reported_as_present': (
+        "        'deploy_map_present': bool(mapping and mapping['files']),\n",
+        "        'deploy_map_present': True,\n",
+        'scripts/fleet_worker_drift_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑩ 节点上那个单元的路径写死** ⇒ ⇒ **回到「静态假定」**
+    #   ⇒ ⇒ **⚠ 在跑另一个程序的节点上会静默判错** ⇒ ⇒ **判据必须红**
+    'S5124_10_unit_node_path_hardcoded': (
+        "    unit_node_path = unit_file['node_path'] if unit_file else None\n",
+        "    unit_node_path = '/etc/systemd/system/worker.service'\n",
+        'scripts/fleet_worker_drift_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑪ 单元名写死** ⇒ ⇒ **⚠ 单元名在舰队里撞形 ⇒ ⇒ 会认错机器**
+    'S5124_11_unit_name_hardcoded': (
+        "    unit_name = Path(unit_node_path).name if unit_node_path else None\n",
+        "    unit_name = 'worker.service'\n",
+        'scripts/fleet_worker_drift_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑫ 占位符漏替换** ⇒ ⇒ **远端去读一个叫 `__UNIT_PATH__` 的文件**
+    #   ⇒ ⇒ **单元永远读不到** ⇒ ⇒ **「不可判」被制造出来** ⇒ ⇒ **判据必须红**
+    'S5124_12_unit_path_placeholder_not_substituted': (
+        "    snippet = snippet.replace(\n"
+        "        '__UNIT_PATH__', unit_node_path or '/nonexistent')\n",
+        "",
+        'scripts/fleet_worker_drift_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑭ 单元读不到 ⇒ 「是不是同一个」折成 False**
+    #   ⇒ ⇒ **「查不了」被折成「不是」** ⇒ ⇒ **判据必须红**
+    'S5124_13_unreadable_unit_folded_to_not_same': (
+        "            entry['unit_matches_repo'] = None\n"
+        "            entry['same_worker'] = None\n",
+        "            entry['unit_matches_repo'] = None\n"
+        "            entry['same_worker'] = False\n",
+        'scripts/fleet_worker_drift_audit.py'),
+}
+
 S5110_MUTS = {
     # ⚠⚠⚥⚠⚣ **最贵的一条** —— ⚠ **拿「搬运时刻」当「数据时刻」**
     #   ⇒ ⇒ ⚠ **这正是那 2.8 天的假绿形状**：⚠ **搬运侧每 5 分钟重新包一层**
@@ -1233,7 +1331,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5120': 'scripts/thermal_threshold_audit.py',
              's5121': 'scripts/candidate_source_audit.py',
              's5122': 'scripts/deploy_tree_audit.py',
-             's5123': 'scripts/release_manifest_audit.py'}
+             's5123': 'scripts/release_manifest_audit.py',
+             's5124': 'scripts/fleet_worker_drift_audit.py'}
 
 DEPLOY_MUTS = {
     # ── 汇总层（宿主侧纯函数）────────────────────────────────────────
@@ -2300,7 +2399,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5120': S5120_MUTS,
             's5121': S5121_MUTS,
             's5122': S5122_MUTS,
-            's5123': S5123_MUTS}
+            's5123': S5123_MUTS,
+            's5124': S5124_MUTS}
 
 
 def run_guards(root, modules):
