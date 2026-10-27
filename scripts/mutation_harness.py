@@ -169,6 +169,13 @@ GUARDS = {
     #   ⚠ ＋ 保护链三段 ＋ 轮次聚合（⚠ 不是「最新一行」）
     #   （⚠ 判据 = 温度口径审计的合同测试）
     's5120': ['tests.test_thermal_threshold_audit'],
+    # ⚠⚠⚥⚠▣⚠▣ **§5.121 的层**：⚠ 「候选」这两个字到底保证了什么
+    #   ⚠ ＋ 基线归属四类（活文件 · 别的阶段的候选 · 失联 · 查不了）
+    #   ⚠ ＋ 「纯新增」的声明可以被现实推翻
+    #   ⚠ ＋ 「会覆盖」只取决于目标路径现在有没有东西
+    #   ⚠ ＋ `source_base_sha` 是【字段名】⇒ 同名不同义要跨阶段判
+    #   （⚠ 判据 = 候选链基线归属审计的合同测试）
+    's5121': ['tests.test_candidate_source_audit'],
 }
 
 
@@ -478,6 +485,70 @@ S5120_MUTS = {
         "            'SELECT node_ip, timestamp, MAX(temperature_c) '\n",
         "            'SELECT node_ip, timestamp, MIN(temperature_c) '\n",
         'scripts/thermal_threshold_audit.py'),
+}
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.121 的层**：「候选」这两个字到底保证了什么
+#   ⚠⚠⚥ **⚠ 每一个点都改【被测源码】**（⚠ 改判据没用 —— ⚠ 判据只报真违规
+#   ⚠ ⇒ 当前无违规者 ⇒ 不红 ⇒ 0/10 ⇒ 推广规则第三百二十版）
+S5121_MUTS = {
+    # ⚠⚠⚥⚠▣ **① 「基线其实是同链候选」被摘掉** ⇒ ⇒ **自我引用的基线没人认**
+    'S5121_01_sibling_candidate_class_removed': (
+        "            elif base in index:\n                baseline_class = CLASS_SIBLING\n",
+        "            elif False:\n                baseline_class = CLASS_SIBLING\n",
+        'scripts/candidate_source_audit.py'),
+    # ⚠⚠⚥⚠▣ **② 「基线是活文件」被摘掉** ⇒ ⇒ **真的基线被当成失联**
+    'S5121_02_live_file_class_removed': (
+        "            elif source_present and _sha256(source_root / path) == base:\n",
+        "            elif source_present and False:\n",
+        'scripts/candidate_source_audit.py'),
+    # ⚠⚠⚥⚠▣ **③ 「查不了」被折成「失联」** ⇒ ⇒ **两者被混成一类**
+    'S5121_03_undetermined_folded_to_unresolved': (
+        "                baseline_class = CLASS_UNDETERMINED\n",
+        "                baseline_class = CLASS_UNRESOLVED\n",
+        'scripts/candidate_source_audit.py'),
+    # ⚠⚠⚥⚠▣ **④ 「查不了」被算进「不是活文件」** ⇒ ⇒ **不可判折成了结论**
+    'S5121_04_undetermined_counted_as_not_live': (
+        "    summary['baseline_is_not_live_file'] = (\n"
+        "        summary['baseline_sibling_candidate'] + summary['baseline_unresolved'])\n",
+        "    summary['baseline_is_not_live_file'] = (\n"
+        "        summary['baseline_sibling_candidate'] + summary['baseline_unresolved']\n"
+        "        + summary['baseline_undetermined'])\n",
+        'scripts/candidate_source_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑤ 「会覆盖」不看目标路径** ⇒ ⇒ **拿基线分类去推它**
+    #   ⇒ ⇒ **目标不存在的那几个会被误报成「会覆盖」** ⇒ ⇒ **判据必须红**
+    'S5121_05_overwrite_ignores_the_target_path': (
+        "            if target_state == 'EXISTS':\n                overwrite_risk = True\n",
+        "            if baseline_class != CLASS_NULL:\n                overwrite_risk = True\n",
+        'scripts/candidate_source_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑥ 「纯新增」的声明被推翻这条旗标被摘掉** ⇒ ⇒ **假声明没人报**
+    'S5121_06_false_new_claim_not_flagged': (
+        "                'declared_absent_but_exists': (\n"
+        "                    baseline_class == CLASS_NULL and target_state == 'EXISTS'),\n",
+        "                'declared_absent_but_exists': False,\n",
+        'scripts/candidate_source_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑦ 「覆盖了但没记下被覆盖的是什么」被摘掉**
+    #   ⇒ ⇒ **最尖锐的那一条没人报了** ⇒ ⇒ **判据必须红**
+    'S5121_07_overwrite_without_live_baseline_not_flagged': (
+        "            elif overwrite_risk is True and baseline_class != CLASS_LIVE:\n"
+        "                overwrite_without_live_baseline = True\n",
+        "            elif overwrite_risk is True:\n"
+        "                overwrite_without_live_baseline = True\n",
+        'scripts/candidate_source_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑧ 「同名不同义」被摘掉** ⇒ ⇒ **同一个字段名指向不同仓没人认**
+    'S5121_08_field_meaning_drift_not_flagged': (
+        "    field_means_different_repos = len(resolved_sets) > 1\n",
+        "    field_means_different_repos = False\n",
+        'scripts/candidate_source_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑨ 阶段清单被截断** ⇒ ⇒ **新阶段被漏掉**（⚠ 写死清单的老毛病）
+    'S5121_09_stage_discovery_truncated': (
+        "    for path in sorted(base.rglob('candidate-manifest.json')):\n",
+        "    for path in sorted(base.rglob('candidate-manifest.json'))[:3]:\n",
+        'scripts/candidate_source_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑩ 「不适用」被折成「不自洽」** ⇒ ⇒ **patch 型阶段被误报**
+    'S5121_10_not_applicable_folded_to_inconsistent': (
+        "            bundle_ok = (bundle_sha == pin) if bundle_applicable else None\n",
+        "            bundle_ok = (bundle_sha == pin)\n",
+        'scripts/candidate_source_audit.py'),
 }
 
 # ⚠⚠⚥⚠▣ **§5.111 的层**：「生产侧还活着吗」那条判据
@@ -982,7 +1053,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5117': 'scripts/plan_coverage_probe.py',
              's5118': 'scripts/plan_coverage_probe.py',
              's5119': 'tests/test_bounded_subprocess_contract.py',
-             's5120': 'scripts/thermal_threshold_audit.py'}
+             's5120': 'scripts/thermal_threshold_audit.py',
+             's5121': 'scripts/candidate_source_audit.py'}
 
 DEPLOY_MUTS = {
     # ── 汇总层（宿主侧纯函数）────────────────────────────────────────
@@ -2046,7 +2118,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5117': S5117_MUTS,
             's5118': S5118_MUTS,
             's5119': S5119_MUTS,
-            's5120': S5120_MUTS}
+            's5120': S5120_MUTS,
+            's5121': S5121_MUTS}
 
 
 def run_guards(root, modules):
