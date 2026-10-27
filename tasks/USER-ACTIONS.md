@@ -2497,6 +2497,22 @@
   > ⇒ ⇒ ⚠⚠⚥ **⇒ 「读不动 ≠ 一个都没有」现在是推广规则第二百九十三版**（⚠ **空清单 = 最贵的假绿**）
   > ⇒ ⇒ ⚠ **⇒ 机器级修法仍然要你定**（⚠ **它随时可能再挂** ⇒ ⇒ 这次是探针侧挡住了）
 
+- [ ] **61. ⚠⚠⚥ 发布链路产物里还剩 6 处 POSIX 陷阱形状（`ops/` 5 处 ＋ `services/` 1 处）**（2026-10-27，**§5.115 ④**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.115 ④）
+  > **实测（2026-10-27 · AST 扫描 · `measured_from 2026-10-27`）**：`scripts/` ＋ `tests/` 已归零
+  > ⇒ ⇒ ⚠ **84 处 / 24 个文件**（⚠ **70 处 `subprocess.run(timeout=)` ＋ 12 处无界 `subprocess.run` ＋ 2 处 `Popen().communicate(timeout=)`**）
+  > ⇒ ⇒ ⚠ **范围外还剩 6 处 / 4 个文件**：`ops/native-fleet/n4-c2/files/scripts/fleet_native.py`（1）·
+  > `ops/studio/benchmark-native-route.py`（3）· `ops/studio/health.py`（1）· `services/lb-worker/app.py`（1）
+  > **为什么本波不迁**：⚠ **这四类都是【发布链路产物】** ——
+  > ⇒ ⇒ ⚠ **`ops/native-fleet/**/files/scripts/` 是要【下发到节点】的舰队发布候选**（⚠ 改它要走发布链）
+  > ⇒ ⇒ ⚠ **`services/lb-worker/` 是零第三方依赖的独立服务**（⚠ 自带 `worker.service` ⇒ 跨树依赖会打断部署）
+  > ⇒ ⇒ ⚠ **给它们加对 `scripts/_bounded_read.py` 的跨树依赖 ⇒ ⇒ 会打断部署链**
+  > ⇒ ⇒ ✅ **⇒ 仓内与探针侧已治**（⚠ 探针层 ＋ CI 判据）⇒ ⇒ **发布级的债登记在这里**
+  > **怎么防它悄悄变大**：⚠ **`tests/test_bounded_subprocess_contract.py` 逐个文件点名**
+  > ⇒ ⇒ ⚠ **新增一个就炸 · 修掉一个也要改登记** ⇒ ⇒ ⚠ **⇒ 债只许缩不许长**
+  > **要你定的**：⚠ **要不要给这些产物也带上有界读**（⚠ **发布器/pin 链本身还有 `#48` 未闭环**）
+  > ⇒ ⇒ ⚠ **⇒ 建议与 `#48` 一起做**（⚠ **那才是发布链的入口**）
+  > ⇒ ⇒ ⚠ **本波未代改**（⚠ **只读探针，不动运行时、不动发布链**）
+
 - [ ] **59. `~/.kems-pilot/evidence/` 里躺着一个脚本 —— 它让「evidence 份数」差 1**（2026-10-26，**§5.108 ⑤ ②**，详见 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` §5.108 ⑤ ②）
   > **实测（mini，2026-10-26）**：`~/.kems-pilot/evidence/` 共 **89** 个条目
   > ⇒ ⚠ **88** 个 `*.json`（真 evidence 产物）＋ ⚠ **`kems-s8-coldstart.py`**
