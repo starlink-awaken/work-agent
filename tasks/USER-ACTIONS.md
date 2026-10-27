@@ -177,6 +177,7 @@
   >   ⇒ ⇒ ⚠ **「修复落 omostation 仓」那三件不在本波授权范围**，且**第 1 件（假新鲜）现在已经是实物事实**。
   >
   > **✅ 2026-10-26 第 1 件「回灌 SSOT」已完成（用户点头，Agent 建议①先回灌不改代码）：** 备份 `/tmp/cards.db.bak-pre-migrate-20261026` 后执行 `cmd_migrate`：**Imported 392 / skipped 17**，与 §5.37 预演逐项一致（纯新增 0 冲突）。验收 [已验证]：SSOT 2→394 行 · 孤儿 392→**0** · **裁决链 UNREACHABLE → REACHABLE（周回顾 10/10 可见，覆盖率 1.0）** —— 环 I「走一次真实裁决」的第一步解锁。card_history 392 行全是导入行（探针判据正确区分：**裁决回执 = 0**）。三缺陷按预演保留（假新鲜/假绿/域边界，修复落 omostation 仓）。**剩三件未做**：补发布侧调度 · 补创建侧调度 · 修 `cmd_generate` 不清陈旧。
+  > **✅ 2026-10-28 ②③「补两侧调度」完成（用户拍板两侧都开）：** mini crontab +2 条（05:20 `cards generate` 发布侧 ＋ 05:50 `mof-enforce` 创建侧，日志 `~/.local/log/cards-daily.log`，改前 crontab 备份 `/tmp/cron_b2.txt`）。两侧冒烟实测 [已验证]：generate 视图 **394→396**；mof-enforce 造 **2 张** DEBT-ENFORCE 新卡落库（当前存量违规 9 个，同日同资产幂等去重）。探针复核：**两侧调度均被检出 · SSOT 与 md 视图一致（0 孤儿）**。⚠ mof-enforce CLI 带「已弃用请用 cockpit」警告但功能完好。**④ 修 cmd_generate 不清陈旧仍未做**（落 omostation 仓）。
   > **实测结论 `[已验证]`**：`~/Documents/@驾驶舱/CARDS/` 有 **408** 张卡片 md，
   > 最新 mtime 停在 **2026-09-17**（停更 **35 天**）；而每张卡头都自报
   > 「SSOT 在 `data/cards/cards.db`」—— 那个库**只有 2 行** ⇒ **392 张孤儿记录**
