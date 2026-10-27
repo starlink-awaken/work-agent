@@ -58,7 +58,7 @@
 | **§4.2** | **（mini 读数；MBP 侧 359 个 cell；`measured_from 2026-10-24`）**  **§5.22** —— `agent_cells` / `persistent_roles` = **`UNREADABLE`（不是 0）**；「真在跑的 agent cell」= **0**（写方 3 个全是冒烟 ⇒ 剔冒烟后 0，**真 0 不是未知**）；读方 3 个 cell ＋ 2 条 role **全是冒烟产物**；写方 `memory-network/` 是**单元测试写进生产状态目录的** |   读数产物**过期**（机制活着，读数死了）＋ **看着有东西、实际是 0**（§5.22） | 〔机检 `agent_cell.non_smoke_cells=0` @Mac-mini〕〔机检 `agent_cell.non_smoke_cells=0` @mbp〕 |
 | **§4.3** | **（`measured_from 2026-10-27`）**  **§5.20 / §5.24 / §5.87 / §5.113** —— 台账 **70** 条（mini **66** / MBP **65** 可解析）：mini 存在 **38**（57.6%）/ MBP **62**（94.0%）；声明 44.2 GB ⇒ mini 实测 5.7 GB、⚠ **MBP 76.4 GB（超声明 73%）**；⚠ **两个世界**：mini **1102** 篇 / ✅ **MBP 43,270 篇**（⚠ 只覆盖 2/3 处 ⇒ **下限**）；✅ **§5.87**：注册 **4** · **有燃料 mini 2 / MBP 4**；⚠ **索引覆盖率** mini **3**/**1**/**1**/**0** · MBP **3**/**2**/**2**/**0**（声明/存在/读得到/不可判） |   台账**跨机失真**（采样机＝MBP）＋ **单位域边界未闭** ＋ ⚠ **「两端交集 = 0」已不成立**（mini 端 **2** 个入口两头都有燃料）＋ ⚠⚠ **MBP 侧只有摄入层不可判**（⚠ **数据侧**：`~/Documents` readdir 挂住 ⇒ 目录**不可读**；✅ **§5.113 后索引层与台账层都已恢复可核**） | 〔机检 `memory.inventory_paths_present=38` `memory.fuel_documents=1102` `memory.recall_registered_entries=4` `memory.recall_fueled_entries=2` `memory.indexes_declared=3` `memory.indexes_existing=1` `memory.indexes_readable=1` `memory.indexes_unresolved=0` `memory.entity_doc_links=0` @Mac-mini〕〔机检 `memory.inventory_paths_present=62` `memory.fuel_documents=43270` `memory.recall_registered_entries=4` `memory.recall_fueled_entries=4` `memory.indexes_declared=3` `memory.indexes_existing=2` `memory.indexes_readable=2` `memory.indexes_unresolved=0` `memory.entity_doc_links=0` @mbp〕 |
 | **§4.4** | **（mini 与 MBP **判定不同**；`measured_from 2026-10-25`）**  **§5.16 / §5.60 / §5.98 / §5.100** —— 能力表 mini **5 处** / MBP **6 处**（omlx 后端表只在 MBP 读得到）；声明 **23** 台、mini **16** 台只在一处出现；⚠ **差集总数 mini 22**（⚠ **§5.98 的 24 是降级读数 ⇒ §5.100 订正**）；MBP 侧按既有声明 **16 / 22**（⚠ **本机不可判，等对机 opt-in 复测**）；授权面 **12** 可测 / **11** 不测；声明矛盾 **0** 处；⚠ **探针自己的病**（`tomllib` / `PyYAML` 没选中 ⇒ 整层读不到 ⇒ 差集少报 ⇒ **已修**） |   「能用」≠「已授权」；**差集才是真缺口**；⚠⚠ **「读不到」有两种**：**尺子问题**（`NO_TOMLLIB` / `NO_PYYAML`）≠ **数据问题**（`UNREADABLE`）—— **混为一谈 ⇒ 静默降级**（推广规则第一百一十版） | 〔机检 `compute_capability.declared_assets=23` `compute_capability.authorised_assets=12` `compute_capability.unauthorised_assets=11` `compute_capability.one_place_assets=16` `compute_capability.coverage_gap_total=22` @Mac-mini〕〔机检 `compute_capability.declared_assets=23` `compute_capability.authorised_assets=12` `compute_capability.unauthorised_assets=11` `compute_capability.one_place_assets=16` `compute_capability.coverage_gap_total=22` @mbp〕 |
-| **§4.5** | **（mini/MBP 扫 10,000 / 8,084 个代码文件 —— 两机都零命中；`measured_from 2026-10-24`）**  **§5.14 / §5.28** —— 执行池 **4** 台全在听（⚠ **这是 MBP 的读数**：mini 无路由）；**工单总数实测真的是 0**（从未被 POST 过）；派工目标里 **0** 个 bot；⚠ **派工端早就在跑**（`scripts/daily_jobs.sh` ＋ MBP launchd）⇒ **缺的不是派工端，是目标与 bot 的身份**；身份 `PAIRED` 但舰队 4 台 ⇒ **worker token 缺口 2**；协议层拒收 `unit-restricted`/`home-private` ⇒ **bot 池只能接 `public`**；⚠ **bot-05 实测是 PBS 宿主**（已移出执行池） |   算力买了，**派工端不缺、接线缺**；⚠ **接 bot 进目标清单的真实前置**（token 配对 / **散热（bot-02/03/04）** / `data_class` 边界 / **目标是写死常量** / 派工端必须在 MBP）｜⚠ **2026-10-23 复算订正（§5.35）**：**「bot-05 登录」这一条不是前置**（MBP 的 um870 公钥 **5 台全通**），bot-05 拒连的真因是**它压根没装 worker**（`/opt/lb-worker/` 不存在）且它**是 PVE/PBS 宿主**；bot-02/03/04 空载 **74–81 °C**（**bot-02 已越 80 °C 告警线**）｜⚠ **2026-10-23 二次订正（§5.39）**：bot-05 **实测是 PBS 宿主**（跑 `proxmox-backup-api`/`proxmox-backup-proxy`、监听 **:8007**、**无 `/opt/lb-worker/`**）⇒ **已从执行池移出**，登记为 `type: infra`；⚠ 它此前登记成 `bot` ⇒ **物理保护闸会把它当可牺牲的执行池第一个断电** —— 备份服务器比执行池先死 | 〔机检 `bot_pool.bots_declared=4` `bot_pool.jobs_bots_observed=0` `bot_pool.dispatch_targets=0` `dispatch.fleet_token_gap=2` @mbp〕 |
+| **§4.5** | **（mini/MBP 扫 10,000 / 8,084 个代码文件 —— 两机都零命中；`measured_from 2026-10-24`）**  **§5.14 / §5.28** —— 执行池 **4** 台全在听（⚠ **这是 MBP 的读数**：mini 无路由）；**工单总数实测真的是 0**（从未被 POST 过）；派工目标里 **0** 个 bot；⚠ **派工端早就在跑**（`scripts/daily_jobs.sh` ＋ MBP launchd）⇒ **缺的不是派工端，是目标与 bot 的身份**；身份 `PAIRED` 但舰队 4 台 ⇒ **worker token 缺口 2**；协议层拒收 `unit-restricted`/`home-private` ⇒ **bot 池只能接 `public`**；⚠ **bot-05 实测是 PBS 宿主**（已移出执行池） |   算力买了，**派工端不缺、接线缺**；⚠ **接 bot 进目标清单的真实前置**（token 配对 / **散热（bot-02/03/04）** / `data_class` 边界 / **目标是写死常量** / 派工端必须在 MBP）｜⚠ **2026-10-23 复算订正（§5.35）**：**「bot-05 登录」这一条不是前置**（MBP 的 um870 公钥 **5 台全通**），bot-05 拒连的真因是**它压根没装 worker**（`/opt/lb-worker/` 不存在）且它**是 PVE/PBS 宿主**；bot-02/03/04 **最近一轮 74–78 °C**（⚠ **§5.120 订正**：⚠ 原写的「空载 74–81 °C」是 **2026-10-23** 的旧读数；⚠ **实测历史最高 82 / 81 / 79 °C**、⚠ **bot-02 已越 80 °C 告警线** · `measured_from 2026-10-27` · MBP）｜⚠ **2026-10-23 二次订正（§5.39）**：bot-05 **实测是 PBS 宿主**（跑 `proxmox-backup-api`/`proxmox-backup-proxy`、监听 **:8007**、**无 `/opt/lb-worker/`**）⇒ **已从执行池移出**，登记为 `type: infra`；⚠ 它此前登记成 `bot` ⇒ **物理保护闸会把它当可牺牲的执行池第一个断电** —— 备份服务器比执行池先死 | 〔机检 `bot_pool.bots_declared=4` `bot_pool.jobs_bots_observed=0` `bot_pool.dispatch_targets=0` `dispatch.fleet_token_gap=2` @mbp〕 |
 | **§4.6** | **（卡片 SSOT：mini **394** 行；✅ **MBP 侧 36 行可核**（⚠ 当天 readdir 挂过 ⇒ 已改有界）；`measured_from 2026-10-27`）**  **§5.11 / §5.23 / §5.60** —— 可见卡 **408** / 唯一 id **392**（7 个重复）；最新 mtime **39 天前**（⚠ **停更还在继续**）；✅ **SSOT mini 回灌 392 张 ⇒ 孤儿 392 → 0**；⚠ **两侧无调度**；✅ **周回顾 10 张卡·裁决写方 **12** 张·选中 10/10 都看得到**（交集 = 10 ⇒ 覆盖率 **1.0**）⇒ **裁决这一步现在能成**；⚠ **回执链仍断**（`changed_by` 未署名）；⚠ **代价已算清**（§5.34：三处假读数 ＋ 丢 6 字段） |   ✅ **燃料进库了**（孤儿 392 → 0）⚠ **但回执链仍断**（`changed_by` 未署名）⇒ ⇒ **「读的不是同一批」已修，「写方看不见」也已修** | 〔机检 `card_records.adjudication_reachable=12` @Mac-mini〕〔机检 `card_records.adjudication_reachable=0` @mbp〕 |
 | **§4.7** | **（mini 入口层 `SCHEDULED_OK`；`measured_from 2026-10-26`）**  **§5.7 / §5.26 / §5.104 / §5.105** —— 候选 **108** 条、**文档燃料 0**；单位域 505 / 家庭域 13 **已排除**；⚠ **规划层仍坏**：**日历是 md 表**；三读数**只有台账活**（活 **1** / 静态 **2**、**可比对 0**）；⚠ **日历未到的 Y1Q2–Y1Q4 = 355 条已记 done**（时间作弊）；✅ **台账机读出口已修**；入口页**已接真调度**（`com.omostation.agent-brief-materialize` · 1800 s）⇒ **年龄 0.02 天**；✅ **生产侧已恢复且在产**（§5.110/§5.111）· ⚠ **MBP 不可判**（**不存在** revision 血统） |   规则会让**主环自转**；⚠ **日历表自带「唯一验收问题」列，而三个读数没有一个在回答它** | 〔机检 `planning.premature_done_bets=355` `planning.live_readings=1` `planning.static_readings=2` `planning.producer_frozen=0` @Mac-mini〕〔机检 `planning.premature_done_bets=355` `planning.live_readings=1` `planning.static_readings=2` `planning.producer_frozen=不可判` @mbp〕 |
 | **§4.8** | **（mini：产出 8 / 本人裁决 0；MBP 是 391 / 0；`measured_from 2026-10-26`）**  **§5.17 / §5.18 / §5.21 / §5.25** —— 北极星 **6** 处声明一致（0 漂移）；环 I **NOT_ESTABLISHED**（产出 8 → 本人裁决 0 → 改进 0）；候选仪表 **4** 个，只 **1** 个读真 schema；权威口径「合格个人 episode」= **0** / 门槛 **30**；⚠ **「合格」按规范链 12 段 —— 台账里一段都没有**（`CANONICAL_CHAIN_EMPTY`）⇒ **「决策 3 条」按规范链 = 0 条**；value 轴 **388** 未证 / **29** 已证（mini **417** / MBP **420**）⚠ **§5.107 又腐**（412→417 · 403→407） |   **判据在，读数链路断**；⚠ **数一下 `event_type` 会得到「本人裁决 2 次」这个错误结论**；⚠ **「合格」有两个都对的口径**（legacy 3 条 vs 规范链 0 条）—— **差别不在数，在定义** | 〔机检 `closure.curation_output_count=8` `ledger.value_axis_total_count=417` `ledger.value_axis_accepted_count=29` `episodes.target_count=30` `meter_census.schema_ok_count=1` @Mac-mini〕〔机检 `closure.curation_output_count=391` `ledger.value_axis_total_count=420` `ledger.value_axis_accepted_count=29` `episodes.target_count=30` `meter_census.schema_ok_count=1` @mbp〕 |
@@ -400,7 +400,7 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
   - W1 里的用法：知识策展链的**重活**（解析/批处理/只读抽样）放 bot 池，**推理**放 Studio/Y7000P，**编排**在 mini 的 Broker，**派工**在 MBP。
     ⚠ **【§5.28 补充】**「重活放 bot 池」**只在资料是 `public` 时成立** ——
     协议层**拒收** `unit-restricted` / `home-private`（守第 2 条不变量）。
-- **附带风险**：bot-02/03/04 **空载仍 73–75 °C**（2026-10-22「散热维护已结束」但热问题未解）。派工前需先做物理处置决策（**需你批准**，本方案不擅自动）。
+- **附带风险**：bot-02/03/04 **最近一轮 74–78 °C**（⚠ **§5.120 已订正**：⚠ 原写的「空载 73–75 °C」**既无出处又偏低** —— ⚠ **实测历史最高 82 / 81 / 79 °C** · `measured_from 2026-10-27` · MBP）（2026-10-22「散热维护已结束」但热问题未解）。派工前需先做物理处置决策（**需你批准**，本方案不擅自动）。
 
 ### 4.6 任务：两本账合流
 
@@ -2848,7 +2848,7 @@ ImportError: cannot import name 'UTC' from 'datetime'
 | # | 前置 | 为什么是硬前置 |
 |---|---|---|
 | **1** | **造 5 个 bot token** ＋ 与 bot 上 `/opt/lb-worker/app.py` **配对** | `.secrets/` 现在只有 2 个 worker token，且是 VM 的；配对要 **SSH 进 bot** —— 而**通道断**（`Permission denied (publickey,password)`，#22） |
-| **2** | **bot-05 登录通道** ＋ **bot-02/03/04 物理散热** | bot-05 worker `:8080` **端口拒连**（`REFUSED` ＝ 主机在、端口无服务）；bot-02/03/04 **空载仍 73–75 °C** ⇒ **派工前必须先做物理处置**（需你批准） |
+| **2** | **bot-05 登录通道** ＋ **bot-02/03/04 物理散热** | bot-05 worker `:8080` **端口拒连**（`REFUSED` ＝ 主机在、端口无服务）；bot-02/03/04 **最近一轮 74–78 °C**（⚠ **§5.120 已订正**：⚠ 原写的「73–75」**无出处且偏低**）⇒ **派工前必须先做物理处置**（需你批准） |
 | **3** | **`data_class` 边界** | 协议层**拒收** `unit-restricted` / `home-private` ⇒ bot 池实际只能接 `public`（及合规 `internal`） |
 | **4** | **目标/token 是写死常量** | 加 bot 是**改代码**（`W101=`/`W102=` ＋ `T101=`/`T102=`），**不是改配置** ⇒ 每次加机器都要动 `daily_jobs.sh` |
 | **5** | **派工端必须落在 MBP** | mini 到 `192.168.77.0/24` **全失败**（结构性约束，不是故障） |
@@ -14167,6 +14167,161 @@ NameError: name 'PROBE' is not defined
   ⇒ ⇒ ✅ **⇒ 凡是「打包出去的那份」，清单必须也在判据里**
   ⚠ **⚠ 推论**：⚠ **AST 判据看不见【字符串里嵌的】实现** ⇒ ⇒ **远端脚本那份实现从来没人管过形状**
 
+### 5.120 「过热线」的口径不止一个 —— 而「已越告警线」≠「保护已介入」（2026-10-27）
+
+⚠⚠⚥⚠▣ **这一波问的是「过热线」这个数，到底有几个** ——
+
+⚠ **机器一直在记温度**（⚠ `thermal_history` **29,265** 行 · `measured_from 2026-10-27` · MBP）
+⚠ **⇒ 而「过热线」在仓内与库里被声明了 4 处，每处一个数**
+⚠ **⇒ ⇒ 而只有 1 处真的被运行时读到**
+⚠ **⇒ ⇒ ⚠ 同一个温度，按不同口径会得到不同结论**
+⚠ **⇒ ⇒ ⚠ 所以「过热线」不是一个数**（⚠ 推广规则第三百零一版）
+
+#### ① ⚠⚠⚥ 取证：四个口径，只有一个活着
+
+| # | 口径 | 位置 | 活? | 为什么 |
+|---|---|---|---|---|
+| ⚠ **1** | ⚠ `thermal.thresholds` | ⚠ `ops_config.json` | ✅ **活** | ⚠ 引擎每周期按 node type 取它并喂给 `set_threshold` |
+| ⚠ **2** | ⚠ `DEFAULT_THRESHOLDS` | ⚠ `thermal_alert.py` | ❌ **死** | ⚠ 键 = `server`/`workstation`/`mini` ⇒ 与真实 node type `bot`/`host`/`infra`/`vm` **零交集**；⚠ 且运行时总是先走 `custom_thresholds` |
+| ⚠ **3** | ⚠ `cooling_config` 表 | ⚠ `ops.db` | ❌ **死** | ⚠ 写方**只有** schema 的一次性种子（`INSERT OR IGNORE`）⇒ ⇒ **零代码读它** |
+| ⚠ **4** | ⚠ `thermal.absolute.shutdown_c` | ⚠ `ops_config.json` | ✅ 活（⚠ **动作**口径） | ⚠ 物理绝对闸；⚠ 但 `dry_run=true` ⇒ 只演练 |
+
+⚠⚠⚥⚠▣ **⚠ 口径要分两类** ——
+⚠ **「告警口径」**（回答「这算不算过热」）⇒ ⚠ **3 处**；
+⚠ **「动作口径」**（回答「会不会真的处置」）⇒ ⚠ **1 处**。
+⇒ ⇒ ⚠ **拿动作口径去比告警口径 ＝ 拿两个问题当一个答**。
+
+⚠⚠⚥⚠▣ **⚠ 口径②里还藏着一个更细的真相** ——
+⚠ 那张表里写着 `mini: 70/80` ⇒ ⚠ **读起来像「mini 的线是 70/80」**
+⚠ **⇒ 而那不是生效的数**：⚠ 表里**没有**真实 node type 的键
+⇒ ⇒ **真正被用到的，是 `.get(<type>, {}).get('warning', 80)` 里那个硬编码的 80/90**
+⇒ ⇒ ⚠ **⇒ 「表里写的逐类型值一个都没生效」**
+⇒ ⇒ ⚠ **⚠ 而这是【AST 判据】才能看见的**（⚠ 按文本看那张表，会以为它管着三档）
+
+#### ② ⚠⚠⚥ 洞①：同一个温度，不同结论 —— 而「分歧带」是可机检的
+
+⚠ **实测（2026-10-27 · `measured_from 2026-10-27` · MBP）** ——
+
+| node type | ⚠ 活口径 | ⚠ 死表口径 | ⚠ **分歧带**（⚠ 各口径给出不同结论的温度区间） |
+|---|---|---|---|
+| ⚠ `bot` | ⚠ 80/90 | ⚠ 75/85 | ⚠ **[76, 80] ＋ [86, 90]** |
+| ⚠ `infra` | ⚠ 80/90 | ⚠ 75/85 | ⚠ **[76, 80] ＋ [86, 90]** |
+| ⚠ `host` | ⚠ 85/95 | ⚠ 85/95 | ⚠ **[81, 85] ＋ [91, 95]**（⚠ 这一段是**死配置的兜底**造成的，⚠ 不是死表） |
+| ⚠ `vm` | ⚠ 80/90 | ⚠ 80/90 | ⚠ **（无）** |
+
+⚠⚠⚥⚠▣ **⚠ 这不是散文里的断言，是一个能复现的数** ——
+⚠ `python3 scripts/thermal_threshold_audit.py --node-type bot` ⇒ ⇒ ⚠ **逐口径列出分歧温度区间**
+⇒ ⇒ ⚠ **同一个 86 °C：⚠ 活口径说 `warning` · ⚠ 已死的 `cooling_config` 说 `critical`**
+
+⚠ **⇒ ⇒ ⚠ 而实测最高温离那道缝只有 3 度** ——
+⚠ 实测最高 **83 °C**（⚠ `192.168.77.25` · `type: infra` · `2026-10-25 09:52:06`）
+⇒ ⇒ ⚠ **距分歧带上沿（86 °C）只有 3 °C**
+⇒ ⇒ ⚠ **⇒ 这不是「理论上的不一致」，是「再来 3 度就分岔」**
+
+⚠⚠⚥⚠▣ **⚠ 而 bot 的散热处置正压在这道缝上** ⇒ ⇒ ⚠ **§4.5 与 USER-ACTIONS 写的「73–75 °C」把风险说小了**（⚠ 见 ⑦）
+
+#### ③ ⚠⚠⚥ 洞②：两张死表 —— 「没有告警记录」证明不了没告警
+
+⚠ **告警有三个出口** ——
+⚠ `thermal_history.status`（⚠ **活** · ⚠ 写方 = `models.insert_thermal`）
+⚠ `alerts_log`（⚠ **活** · ⚠ 写方 = `models.create_alert`，⚠ 带 cooldown）
+⚠ `thermal_alert_log`（⚠ **死表** · ⚠ **零写方** —— ⚠ 连 schema 里都只有 `CREATE TABLE`）
+
+⚠ **实测（2026-10-27 · MBP）**：⚠ `thermal_history` = **normal 29,052 / warning 213 / critical 0**
+⚠ `alerts_log` 的 `thermal_high_temp` = **warning 92 / critical 0**
+⚠ `thermal_alert_log` = **0 行**（⚠ 且**永远** 0 行 —— ⚠ 零写方）
+⚠ `cooling_config` = **8 行**（⚠ 但 `last_updated` 停在 **2026-10-22 07:25:43** ⇒ ⇒ **从没更新过**）
+
+⚠⚠⚥⚠▣ **⚠ ⇒ 「查 `thermal_alert_log` 是空的」⇒ 什么也证明不了**（⚠ 那张表从来就没有过内容）
+⚠⚠⚥⚠▣ **⚠ ⇒ 而 `critical` 从未出现过** ⇒ ⇒ ⚠ **⇒ 「已越 80 告警线」这件事只发生过 `warning` 那一档**
+
+#### ④ ⚠⚠⚥ 洞③：保护是三段的 —— 「已越 80 告警线」≠「保护已介入」
+
+| 段 | ⚠ 触发 | ⚠ 实测行为 |
+|---|---|---|
+| ⚠ `warning` | ⚠ `> 80` | ⚠ **只记录** —— ⚠ `process_thermal_data` 里那一支只有 `create_alert`，⚠ **没有任何动作** |
+| ⚠ `critical` | ⚠ `> 90` | ⚠ **不动作** —— ⚠ `_thermal_critical_action` 受 `thermal.on_critical='notify'` 门控（⚠ 只有 `'sleep'` 才动作） |
+| ⚠ `absolute` | ⚠ `≥ 93`（⚠ `infra`） | ⚠ **只演练** —— ⚠ `absolute.enabled=true` 但 ⚠ **`dry_run=true`** ⇒ 不真关机 |
+
+⚠⚠⚥⚠▣ **⚠ 而实测最高 83 °C ⇒ ⇒ 90 °C 那条动作线与 93 °C 那个物理闸从未触发过**
+⇒ ⇒ ⚠ **⇒ 「已越 80 告警线」≠「保护已介入」**
+⇒ ⇒ ⚠ **⇒ 这条正好压着 #22「bot 散热处置（待你批准）」那个决定**
+
+#### ⑤ ⚠⚠⚥ 洞④：机器一直在记，没人读
+
+⚠ **实测（2026-10-27 · AST 扫 `scripts/` ＋ `ops/` ＋ `services/`）** ——
+⚠ `thermal_history`：**有写方、零读方**（⚠ 全仓没有任何代码 `SELECT` 它）
+⚠ `alerts_log`：⚠ 读方只有写入方自己（⚠ `create_alert` 查 cooldown）⇒ ⇒ **引擎外零消费者**
+⚠ `latest_dashboard.json`：⚠ **仓内零读方**（⚠ 消费者在仓外 —— SwiftBar）
+⇒ ⇒ ⚠ **⇒ 这条链的末端在仓外 ⇒ ⇒ 仓内没有任何判据看得见「今天到底热不热」**
+
+#### ⑥ ⚠⚠⚥ 判据与护栏
+
+⚠ **新增**：`scripts/thermal_threshold_audit.py`（⚠ **只读** · ⚠ **不是探针** ⇒ ⇒ **探针数仍是 13** · ⚠ **不加 `--fail-on-*` 面** ⇒ ⇒ **门禁面仍是 41**）
+⚠ **新增**：合同测试 `tests/test_thermal_threshold_audit.py` **58 项**（⚠ **hermetic** · ⚠ **真仓断言 11 项**）
+⚠ **新增**：共享实现 `scripts/_ro_sqlite.py`（⚠ **WAL 感知只读连接的唯一真源** —— ⚠ `card_records_probe` 那份已搬过来 ⇒ ⇒ **「唯一实现不许复制」**）
+⚠ **变异层**：新增 `s5120` 层（⚠ **9 点 · 9/9 全被抓住**）⇒ ⇒ ⚠ **二十八层 → 二十九层 · 306 点 → 315 点**
+
+⚠⚠⚥⚠▣ **⚠ 变异层有两轮 MISSED —— ⚠ 揭出的都是「判据自己的形状」** ——
+
+⚠ **第一轮（7 点）：⚠ 只抓住 6/7** —— ⚠ 那个 MISSED 揭出的是「**弱夹具**」
+⚠ ⚠ 夹具里那段 docstring 原本写的是「运维笔记（夹具）。⚠ 这里提到 cooling_config …」
+⇒ ⇒ ⚠ **它不以 SQL 动词开头** ⇒ ⇒ **即使去掉 docstring 过滤也不会被当成 SQL**
+⇒ ⇒ ⚠ **判据看着在，⚠ 但它咬不住任何东西**
+⇒ ⇒ ✅ **⇒ 夹具里的 docstring 必须是【货真价实的 SQL】**（⚠ §5.119 同一个教训的第二个形状）
+
+⚠ **第二轮（9 点）：⚠ 新加的那个点第一版是【等价变异】** ——
+⚠ ⚠ 它改的是「判据算对了之后要用的那一行」，⚠ 而那一行在「推不出来」的分支里**根本走不到**
+⇒ ⇒ ⚠ **改了也测不出东西**
+⇒ ⇒ ✅ **⇒ 变异要改【分支本身】，⚠ 不是改【分支里的表达式】**（⚠ 推广规则第三百二十版：等价变异不算）
+
+⚠⚠⚥⚠▣ **⚠ 本波抓到的三个自修 bug**（⚠ 都是「假绿」的形状）——
+① ⚠ **连接先关了、值后取** ⇒ ⇒ **第三口径静默退化成「不可判」** ⇒ ⇒ **分歧带整个消失** ⇒ ⇒ **假绿**
+② ⚠ **注入的 root 不生效**（⚠ 「本仓常量优先」）⇒ ⇒ **夹具测的其实是本仓** ⇒ ⇒ **判据会测一个假的东西**
+③ ⚠⚠⚥ **⚠ 判据自己把两段保护链【写死】成「不动作」** ⇒ ⇒ **源码改了判据不会知道**
+⇒ ⇒ ✅ **⇒ 改成【推导】**（⚠ 从源码的 severity 判据与 `on_critical` 比较式里推）
+⇒ ⇒ ✅ **⇒ 而且「推不出来」必须是「不可判」（None），⚠ 不是「不动作」（False）**
+⚠⚠⚥ **⚠ 而这里还藏着一个断言级的坑**：⚠ **`assertFalse(None)` 也是「通过」**
+⇒ ⇒ ⚠ **⇒ 「不可判」会被悄悄放过** ⇒ ⇒ ✅ **⇒ 断言要写成 `assertIs(..., False)`**
+
+#### ⑦ ⚠⚠⚥ 订正：文档里的 bot 温度有四个口径 —— 而「73–75 °C」没有出处
+
+⚠ **实测（2026-10-27 · MBP · `ops.db` `thermal_history` · ⚠ 按轮次取该节点所有传感器最大值）** ——
+⚠ **历史最高**：⚠ bot-01 **70** · bot-02 **82** · bot-03 **81** · bot-04 **79** · bot-05 **83**
+⚠ **最近一轮**（`2026-10-27 11:23:35`）：⚠ bot-01 **55** · bot-02 **74** · bot-03 **78** · bot-04 **76** · bot-05 **76**
+⚠⚠⚥ **⚠ 而库不记负载态 ⇒ ⇒ 那是「那一轮」而不是「空载」**（⚠ 原文档写「空载」⇒ ⇒ **口径本身就不精确**）
+
+⚠⚠⚥⚠▣ **⚠ 文档里写着四个口径** ——
+⚠ ① §4.5（⚠ 方案 §0.1 那行）：⚠ **74–81 °C**
+⚠ ② §5.x：⚠ **51 / 77 / 77 / 73 / 64 °C**（⚠ 「先前那次 81 °C 是峰值」）
+⚠ ③ §5.28 与 USER-ACTIONS **#22**：⚠ **73–75 °C**
+⚠ ④ 实测：⚠ **74–78 °C**（最近一轮）· ⚠ **79–83 °C**（历史最高）
+
+⚠⚠⚥⚠▣ **⚠ ③「73–75」既不等于 ①「74–81」，也不等于 ② 的任何一个数，也不等于任何一轮的实测**
+⇒ ⇒ ⚠ **⇒ 无出处** ⇒ ⇒ ⚠ **⇒ 而且它是四个里最低的 ⇒ ⇒ ⚠ ⇒ 低估风险**
+⇒ ⇒ ⚠ **⇒ 而这一条正压着「bot-02/03/04 物理散热处置（需你批准）」那个待批决定**
+⇒ ⇒ ✅ **⇒ 本波已把 ③ 与 ① 改成【带时刻 ＋ 带来源】的写法**（⚠ 全文四处已订正）
+
+#### ⑧ ⚠⚠⚥ 本波没有做的（不擅自改运行时）
+
+⚠ **死配置 `DEFAULT_THRESHOLDS`**（⚠ 删它 ＝ 改运行时 ⇒ ⇒ **需你点头**）
+⚠ **两张死表**（⚠ `thermal_alert_log` / `cooling_config` ⇒ ⚠ 改 schema ＝ 机器级 ⇒ ⇒ **需你点头**）
+⚠ **`ops_config.json` 的阈值**（⚠ 改它 ＝ 改运行时 ⇒ ⇒ **需你点头**）
+⚠ **部署态旧 release 快照**（⚠ 重建 ＝ 写 `~/.local/share/` ⇒ ⇒ **需你点头** —— ⚠ 已登记在 **#61 第 3 问**）
+
+#### ⑨ ⚠⚠⚥ 本波立的推广规则
+
+- ⚠ **推广规则第三百零八版：一个数有几个口径，必须能机检 —— 而口径要先分「告警」与「动作」两类**
+  ⇒ ⇒ ⚠ **「同一个温度，不同结论」不是散文里的断言，是一条能复现的数**
+  ⇒ ⇒ ⚠ **分歧带（各口径给出不同结论的温度区间）必须被算出来，而不是被描述出来**
+  ⇒ ⇒ ✅ **⇒ 判据的形状是「逐口径判定 ＋ 区间」，不是「取一个代表值」**
+  ⚠ **⚠ 推论**：⚠ **拿动作口径去比告警口径 ＝ 拿两个问题当一个答** ⇒ ⇒ **两类口径不许混在一张表里比**
+- ⚠ **推广规则第三百零九版：查「有没有告警过」之前，先问「我查的是哪张表」—— 而「有写方」不等于「有活口径」**
+  ⇒ ⇒ ⚠ **一张零写方的表永远是 0 行 ⇒ ⇒ 「查它是空的」什么也证明不了**
+  ⇒ ⇒ ⚠ **一张只有一次性种子写方的表会**冻结**在某个时刻 ⇒ ⇒ 它是快照，不是配置**
+  ⇒ ⇒ ✅ **⇒ 判「这张表活不活」要问三件事：⚠ 有没有运行时写方 · 有没有读者 · 行数是不是还在变**
+  ⚠ **⚠ 推论**：⚠ **「已越线」与「保护已介入」是两个问题** ⇒ ⇒ **越线只证明【记录】了，不证明【动作】了**
+
 ## 6. 只开 5 个 bet（蓝图的防复发条款）
 
 
@@ -14487,7 +14642,7 @@ NameError: name 'PROBE' is not defined
      而 `cmd_update` 查不到 id 就 `Card not found` 返回 1 ⇒ **裁决这一步现在必然失败**。
      ⇒ **不回灌 SSOT，「走一次真实裁决」这件事连第一步都迈不出去**（哪怕裁决人、回执、署名全都齐了）。
    - **② 给 bot 池接一个派工目标**（先接 1 台、只跑只读任务）
-     → **B5** ＋ **#22 / #32**（⚠ **物理处置先行** —— bot-02/03/04 空载仍 73–75 °C）；
+     → **B5** ＋ **#22 / #32**（⚠ **物理处置先行** —— bot-02/03/04 最近一轮 74–78 °C（⚠ **§5.120 已订正**））；
      ⚠ **§5.28 查清了这一件的落点**：**派工端早就在跑**（`scripts/daily_jobs.sh` ＋ MBP 的 launchd），
      缺的不是派工端，是**目标与 bot 的身份**（**#32**：造 worker token ＋ 与 bot 上
      `/opt/lb-worker/app.py` 配对 —— 而**目标是写死常量 ⇒ 加 bot 是改代码不是改配置**）。
@@ -14807,7 +14962,7 @@ NameError: name 'PROBE' is not defined
 大脑侧 —— 11 门禁 8 红、`agent_cells`/`persistent_roles` = 0、`semantic_lifecycle` EMPTY、`latest_run_id` null、bet 台账 438/441 与 544/534 两口径、Agent Brief 停更于 2026-09-21、MOS 生产后端为 opt-in（`live_backends.py:5-6`）、`model_router.py` 为 Stub、omo 22 处 Phase 12 WIP、Workspace 43 dirty 且本地落后 origin/main 114 提交、accepted Parser Spec 存在于 origin/main。
 舰队侧 —— mini 38 LaunchAgent + 812 bin 脚本 + 9 调度器、crontab 30+ 条、local-ops 12 plist 中 11 个未装 + 备份脚本副本漂移 + `test-all` 7 new_red、work-agent `AGENTS.md` 四处幽灵契约 ＋ `.secrets/bot-passwords.txt` 格式声明不符、bot 池与 NAS 的自相矛盾登记、密钥暴露面 Zhipu GLM 3 把 + GitHub token 1 把共 145 处 Tier1。
 记忆侧 —— `~/Documents` 60 G / 305,534 文件 / 16,405 目录；`@学习进化` 223,152→438（0.20%）、`@个人` 31,514→15（0.05%）；**221,311 个 .docx 全在 `_storage`**；`@工作文档/卫健委` **16 GB** 在 Documents 内；KOS 索引 `kos_entities=37 / relations=0 / entity_docs=0`；`KOS_L4_ROOT` 默认 `~/Documents`（`_default_workspace_config.py:26`）、cockpit `L4_DOCUMENTS_ROOT=/Users/xiamingxing/Documents`（`~/.claude.json:1226`）；`memory-rbac.yaml` 对 `data_class` **零命中**；四个记忆 MCP 并列、funes 与 Workspace 零集成；`funes-push.sh` 目标 `xiamingxing/funes-memory`、其闸 `funes-secret-check` 对 `data_class` **零命中**；`EVAL_CASES` **实测 15 条**；`memory-recall` skill frontmatter `status: active` + `lifecycle: history` + `type: ssot` 三者矛盾且未注册；偏好副本本机 5 份、`brain_preferences` 0 行；`memory_bridge.py:25,64-65` 硬编码心智。
-算力侧 —— mini 23 G 已用 / 空闲 **135 MiB** / swap **4.6 G**、swapouts 795,869；mini oMLX 声明 33 条、8081–8194 仅 `:8090` 在听、18 个残留 pid（`mistral-medium-128b.pid`=71719 已属 `codex app-server-daemon`）；Studio oMLX 43 模型目录 **RSS 94 MB**、63 G/64 G 已用、load 0.87；MBP load 11.97；bot ×5 合计 20 核/80 GiB **load 0.00–0.16**、bot-02/03/04 空载 73–75 °C；VM101/102 `/health` 200、mem 400/365 MB；云 8/9 可达且近零负载、gcp 仍 CONNECT_TIMEOUT；**aetherforge 双实例共用同一 `AETHERFORGE_API_KEY` 且 `OMLX_MODE` 不同、magpie 三实例且 mini→Studio 嵌套**；bot 端 `lb-task/0.1` 扩展与 `data_class` 守卫**已部署但零工单**（`/opt/lb-worker/` 只有 `app.py`）；**mini 直连 `192.168.77.0/24` 全失败、MBP 经 en8 全通**；mini 磁盘 81%（含 26 GB webdav 备份在内置盘）、MBP 86%、Lex 冷备与源同机；14 TB `sda2` 为 12.7 T NTFS 未挂载不在 fstab、第二张未到货；PBS `bot-05-pbs` 有存储无作业；`~/.local/state` **在 MBP 实测 8.5 G、mini 仅 272 K**；`assets.json` 23 条中 5 台 bot 不在表内、8 条 specs 空、**全表 control/billing/backup = UNKNOWN**、TTL 全表过期；PVE API Token 已 401 失效；`daily-jobs` FAILED_TASKS=2、`monitor` exit 1。
+算力侧 —— mini 23 G 已用 / 空闲 **135 MiB** / swap **4.6 G**、swapouts 795,869；mini oMLX 声明 33 条、8081–8194 仅 `:8090` 在听、18 个残留 pid（`mistral-medium-128b.pid`=71719 已属 `codex app-server-daemon`）；Studio oMLX 43 模型目录 **RSS 94 MB**、63 G/64 G 已用、load 0.87；MBP load 11.97；bot ×5 合计 20 核/80 GiB **load 0.00–0.16**、bot-02/03/04 最近一轮 74–78 °C（⚠ **§5.120 已订正**）；VM101/102 `/health` 200、mem 400/365 MB；云 8/9 可达且近零负载、gcp 仍 CONNECT_TIMEOUT；**aetherforge 双实例共用同一 `AETHERFORGE_API_KEY` 且 `OMLX_MODE` 不同、magpie 三实例且 mini→Studio 嵌套**；bot 端 `lb-task/0.1` 扩展与 `data_class` 守卫**已部署但零工单**（`/opt/lb-worker/` 只有 `app.py`）；**mini 直连 `192.168.77.0/24` 全失败、MBP 经 en8 全通**；mini 磁盘 81%（含 26 GB webdav 备份在内置盘）、MBP 86%、Lex 冷备与源同机；14 TB `sda2` 为 12.7 T NTFS 未挂载不在 fstab、第二张未到货；PBS `bot-05-pbs` 有存储无作业；`~/.local/state` **在 MBP 实测 8.5 G、mini 仅 272 K**；`assets.json` 23 条中 5 台 bot 不在表内、8 条 specs 空、**全表 control/billing/backup = UNKNOWN**、TTL 全表过期；PVE API Token 已 401 失效；`daily-jobs` FAILED_TASKS=2、`monitor` exit 1。
 >
 > **2026-10-23 只读复算（§5.35 · 本机与 MBP）**：**mini**（`100.64.110.118` · `hw.memsize` = **24 GB**）swap **6.8 GB**（上一轮记 4.6 GB ⇒ **涨了**）· **两个 splash 仍驻留**（`qwen3.6-35b-a3b-splash` 20.95 GB ＋ `swift-1.5-qwen3.8-27b-splash` 17.38 GB ＝ **38.3 GB**，**超过 mini 物理内存**）· `lms ps` 显示两者 **IDLE、TTL 29m / 13m** ⇒ **刚被重新加载过** · `omlx-server` mini PID **76615**（`:8000` 在听）；**MBP**（`100.68.80.44` · **128 GB**）swap **24.8 GB / 26 GB**（此前**没有这一项**）· `:8000` PID **8967**。
 > ⚠ ⇒ `.omo/STATE.md` 里那条 W0-7 执行记录**与实物逐项对不上**（详见 §5.35）⇒ **转述不进方案**（除非本机复算过），而复算**推翻了转述**。
