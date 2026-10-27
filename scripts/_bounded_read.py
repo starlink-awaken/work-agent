@@ -72,10 +72,10 @@ def _python_exe():
 def run_bounded(argv, timeout=DEFAULT_TIMEOUT, cwd=None, env=None):
     """在**子进程**里跑 ``argv``；超时 ⇒ **杀掉它，父进程立刻返回**。
 
-    :returns: ``(status, stdout_text)`` ——
-      · ``OK``      —— 退出码 0，stdout 是结果
-      · ``FAILED``  —— 退出码非 0（stderr 是原因）
-      · ``TIMEOUT`` —— **超时**（⚠ **子进程已被放弃** ⇒ ⇒ **父进程还能往下走**）
+    :returns: ``{'status', 'stdout', 'stderr', 'returncode'}`` ——
+      · ``status`` ∈ ``OK`` / ``FAILED`` / ``TIMEOUT``
+      · ``returncode`` —— ⚠ **子进程的退出码**（⚠ **`TIMEOUT` 时是 `None`**
+        ⇒ ⇒ **调用方不许把它当成 0** ⇒ ⚠ **0 会被读成「跑成功了」**）
     """
     if not timeout or timeout <= 0:
         timeout = DEFAULT_TIMEOUT
@@ -83,7 +83,8 @@ def run_bounded(argv, timeout=DEFAULT_TIMEOUT, cwd=None, env=None):
         proc = subprocess.Popen(argv, cwd=cwd, env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except (OSError, ValueError):
-        return STATUS_FAILED, ''
+        return {'status': STATUS_FAILED, 'stdout': '', 'stderr': '',
+                'returncode': None}
     try:
         out, err = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -96,6 +97,10 @@ def run_bounded(argv, timeout=DEFAULT_TIMEOUT, cwd=None, env=None):
         # ⚠⚠⚥ **⚠ 但可以「给一小段回收时间」** ——
         #   ⚠ **正常情况（`SIGKILL` 打得动）它马上就死** ⇒ ⇒ **回收掉 ⇒ 不留僵尸**
         #   ⚠ **⚠ 收不回来就放弃**（⚠ **它会被 init 收养**）⇒ ⇒ **父进程照样立刻返回**
+        #   ⚠⚠⚥ **⚠ 这正是 `subprocess.run(timeout=)` 做不到的那一处** ——
+        #   ⚠ **它在 POSIX 上超时后调 `process.wait()`（无限等）**
+        #   ⚠ **⇒ 探针卡在不可中断 I/O 里时，它跟着一起挂死**
+        #   ⚠ **⇒ 实测（2026-10-27 · MBP）：巡检器挂了 17 分钟没返回**
         try:
             proc.wait(timeout=1)
         except subprocess.TimeoutExpired:
@@ -106,12 +111,18 @@ def run_bounded(argv, timeout=DEFAULT_TIMEOUT, cwd=None, env=None):
                     pipe.close()
             except OSError:
                 pass
-        return STATUS_TIMEOUT, ''
+        return {'status': STATUS_TIMEOUT, 'stdout': '', 'stderr': '',
+                'returncode': None}
     except (OSError, ValueError):
-        return STATUS_FAILED, ''
+        return {'status': STATUS_FAILED, 'stdout': '', 'stderr': '',
+                'returncode': None}
+    text_out = (out or b'').decode('utf-8', 'replace')
+    text_err = (err or b'').decode('utf-8', 'replace')
     if proc.returncode != 0:
-        return STATUS_FAILED, (err or b'').decode('utf-8', 'replace')
-    return STATUS_OK, (out or b'').decode('utf-8', 'replace')
+        return {'status': STATUS_FAILED, 'stdout': text_out, 'stderr': text_err,
+                'returncode': proc.returncode}
+    return {'status': STATUS_OK, 'stdout': text_out, 'stderr': text_err,
+            'returncode': proc.returncode}
 
 
 # ⚠⚠⚥ **子进程里的读文件**（⚠ **只读**；⚠ **只认 argv[1] 是路径**）
@@ -144,11 +155,11 @@ def read_text_bounded(path, timeout=DEFAULT_TIMEOUT, limit=None):
     """
     argv = [_python_exe(), '-c', _CHILD_READ, str(path),
             str(-1 if limit is None else int(limit))]
-    status, out = run_bounded(argv, timeout=timeout)
-    if status != STATUS_OK:
-        return status, None
+    res = run_bounded(argv, timeout=timeout)
+    if res['status'] != STATUS_OK:
+        return res['status'], None
     try:
-        envelope = json.loads(out)
+        envelope = json.loads(res['stdout'])
     except (ValueError, TypeError):
         return STATUS_FAILED, None
     if not isinstance(envelope, dict):
@@ -195,11 +206,11 @@ def call_bounded(module_path, func_name, args=(), timeout=DEFAULT_TIMEOUT):
     """
     argv = [_python_exe(), '-c', _CHILD_CALL, str(module_path), str(func_name),
             json.dumps(list(args))]
-    status, out = run_bounded(argv, timeout=timeout)
-    if status != STATUS_OK:
-        return status, None
+    res = run_bounded(argv, timeout=timeout)
+    if res['status'] != STATUS_OK:
+        return res['status'], None
     try:
-        envelope = json.loads(out)
+        envelope = json.loads(res['stdout'])
     except (ValueError, TypeError):
         return STATUS_FAILED, None
     if not isinstance(envelope, dict):
@@ -232,11 +243,11 @@ def path_kind_bounded(path, timeout=DEFAULT_TIMEOUT):
     （⚠ **折成 `False` 就是把「读不到」说成「不在」**）。
     """
     argv = [_python_exe(), '-c', _CHILD_PATH_KIND, str(path)]
-    status, out = run_bounded(argv, timeout=timeout)
-    if status != STATUS_OK:
-        return status, None
+    res = run_bounded(argv, timeout=timeout)
+    if res['status'] != STATUS_OK:
+        return res['status'], None
     try:
-        envelope = json.loads(out)
+        envelope = json.loads(res['stdout'])
     except (ValueError, TypeError):
         return STATUS_FAILED, None
     if not isinstance(envelope, dict):

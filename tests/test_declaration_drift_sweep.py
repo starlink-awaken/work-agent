@@ -22,11 +22,13 @@
 """
 from __future__ import annotations
 
+import ast
 import io
 import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -492,3 +494,74 @@ class TestExitCodes(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+# ══════════════════════════════════════════════════════════════════════
+# ⚠⚠⚥⚠▣⚠▣ **§5.113：巡检器跑探针这一层也必须有界**
+# ══════════════════════════════════════════════════════════════════════
+#
+# ⚠ **实测（2026-10-27 · MBP）**：`curation_candidates_probe` 卡在
+# ⚠ `~/Documents` 的 readdir 上 ⇒ ⇒ ⚠ **`subprocess.run(timeout=)` 杀不掉它**
+# ⇒ ⇒ ⚠ **POSIX 上 `subprocess.run` 超时后调 `process.wait()`（无限等）**
+# ⇒ ⇒ ⚠⚠⚥ **⇒ 巡检器自己跟着挂死**（⚠ **实测挂了 17 分钟没返回**）
+# ⇒ ⇒ ✅ **⇒ 改用共享实现 `scripts/_bounded_read.py`**（⚠ **杀完就走，放弃回收**）
+
+HAS_FIFO = hasattr(os, 'mkfifo')
+
+
+class BoundedRunnerContract(unittest.TestCase):
+    """**「读探针的那一层」也得有界**（§5.113）。"""
+
+    def test_the_sweep_uses_the_shared_bounded_runner(self):
+        """⚠⚠⚥⚠▣⚠▣ **⚠ 这条判据在 CI 上【只能靠形状】** ——
+        ⚠ **「不可中断的 I/O」在 CI 上造不出来**（⚠ **`SIGKILL` 打得动 FIFO 读**）
+        ⇒ ⇒ ⚠ **⇒ 只能钉住【不许用那个形状】**（⚠ **而那个形状已被实测证伪**）。
+
+        ⚠ **实测**：⚠ **`subprocess.run(timeout=)` 在 POSIX 上超时后
+        ⚠ `process.wait()`（无限等）** ⇒ ⇒ ⚠ **探针卡死 ⇒ 巡检器一起挂死**
+        （⚠ **实测 17 分钟**）⇒ ⇒ ⚠ **所以它不许再出现**。
+        """
+        with open(os.path.join(SCRIPTS, 'declaration_drift_sweep.py'),
+                  encoding='utf-8') as handle:
+            source = handle.read()
+        self.assertIn('_br.run_bounded(',
+                      source,
+                      '⚠⚠⚥ **巡检器跑探针必须走共享实现** —— ⚠ '
+                      '**`subprocess.run(timeout=)` 会把巡检器一起拖死**'
+                      '（⚠ 实测 17 分钟）')
+        # ⚠⚠⚥ **判据要看【真实调用】，不是看文本** ——
+        #   ⚠ **注释里写着 `subprocess.run(timeout=)` 是【解释为什么不用它】**
+        #   ⇒ ⇒ ⚠ **按文本判 ⇒ 那条解释自己会把判据弄红** ⇒ ⇒ ⚠ **那就假红了**
+        #   ⇒ ⇒ ✅ **⇒ 用 AST 只数【真的调用】**
+        calls = [node for node in ast.walk(ast.parse(source))
+                 if isinstance(node, ast.Call)
+                 and isinstance(node.func, ast.Attribute)
+                 and node.func.attr == 'run'
+                 and isinstance(node.func.value, ast.Name)
+                 and node.func.value.id == 'subprocess']
+        self.assertEqual(calls, [],
+                         '⚠⚠⚥⚠▣ **不许再用 `subprocess.run(timeout=)`** —— ⚠ '
+                         '**POSIX 上它超时后 `process.wait()`（无限等）** ⇒ ⇒ '
+                         '**探针卡在不可中断 I/O 里时，巡检器跟着挂死**'
+                         '（⚠ 实测 17 分钟）')
+
+    @unittest.skipUnless(HAS_FIFO, '⚠ 没有 FIFO ⇒ 造不出「会挂住的探针」')
+    def test_a_hanging_probe_comes_back_as_undecidable(self):
+        """⚠⚠⚥⚠▣ **探针卡死 ⇒ 巡检器必须【有界地返回】，并报「不可判」** ——
+        ⚠ **不许把「探针没跑起来」说成「没事」**（⚠ §5.60）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            fifo = os.path.join(tmp, 'hang.fifo')
+            os.mkfifo(fifo)
+            probe = os.path.join(tmp, 'hangprobe.py')
+            with open(probe, 'w', encoding='utf-8') as handle:
+                handle.write('import os, sys\n'
+                             'fd = os.open(%r, os.O_RDONLY)\n'
+                             'os.close(fd)\n' % fifo)
+            started = time.time()
+            res = SWEEP.run_probe('hangprobe', tmp, timeout=2)
+            elapsed = time.time() - started
+            self.assertEqual(res['status'], 'undecidable')
+            self.assertEqual(res['error'], 'timeout')
+            self.assertLess(elapsed, 30,
+                            '⚠ **巡检器不许被一个卡死的探针拖住** ⇒ ⇒ '
+                            '**它必须自己回来**')

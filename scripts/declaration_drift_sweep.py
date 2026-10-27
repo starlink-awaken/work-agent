@@ -50,6 +50,11 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _provenance import machine_node, provenance  # noqa: E402
+# ⚠⚠⚥⚠▣⚠▣ **§5.113：跑探针这一层也必须有界** ——
+#   ⚠ **实测（2026-10-27 · MBP）**：`subprocess.run(timeout=)` 在 POSIX 上
+#   ⚠ **超时后调 `process.wait()`（无限等）** ⇒ ⇒ ⚠ **探针卡在不可中断 I/O 里时，
+#   ⚠ **巡检器自己跟着挂死**（⚠ **实测挂了 17 分钟**）⇒ ⇒ ✅ **⇒ 改用共享实现**
+import _bounded_read as _br  # noqa: E402  —— §5.113 的唯一真源
 from _declared_vs_measured import (  # noqa: E402  —— §5.84 的唯一真源
     dedupe_declarations,
     declared_metric_claim_map,
@@ -135,6 +140,14 @@ def run_probe(name, scripts_dir, timeout=DEFAULT_TIMEOUT, python=None):
     ⚠⚠⚥ **只取它自己的结论，不自己重算**（§4.9：没有读数总线）
     ⇒ ⇒ **判定逻辑仍然只有一份**（共享实现那份）。
 
+    ⚠⚠⚥⚠▣⚠▣ **§5.113：这一层也必须有界** ——
+    ⚠ **实测（2026-10-27 · MBP）**：⚠ `curation_candidates_probe` 卡在
+    ⚠ `~/Documents` 的 readdir 上 ⇒ ⇒ ⚠ **`subprocess.run(timeout=)` 杀不掉它**
+    ⇒ ⇒ ⚠ **POSIX 上 `subprocess.run` 超时后调 `process.wait()`（无限等）**
+    ⇒ ⇒ ⚠⚠⚥ **⇒ 巡检器自己跟着挂死**（⚠ **实测挂了 17 分钟没返回**）
+    ⇒ ⇒ ✅ **⇒ 改用共享实现 `scripts/_bounded_read.py`**（⚠ **杀完就走，放弃回收**）
+    ⇒ ⇒ ⚠ **⇒ 「探针有界」还不够，**「读探针的那一层」也得有界**
+
     :returns: ``{'probe', 'status', 'verdict', 'drift', 'detail', 'error',
       'checks', 'other_machine', 'not_mine'}``
       ⚠ `status` ∈ ``ok`` / ``undecidable``（**探针跑不起来 = 不可判，不是「没事」**）
@@ -147,20 +160,22 @@ def run_probe(name, scripts_dir, timeout=DEFAULT_TIMEOUT, python=None):
         res['error'] = 'script_missing'
         return res
     exe = python or sys.executable
-    try:
-        proc = subprocess.run([exe, script, '--json'], capture_output=True,
-                              text=True, timeout=timeout)
-    except subprocess.TimeoutExpired:
+    run = _br.run_bounded([exe, script, '--json'], timeout=timeout)
+    if run['status'] == _br.STATUS_TIMEOUT:
+        # ⚠⚠⚥ **探针卡死了 ⇒ 报「不可判」，不许把整轮拖死**
+        #   ⚠ **⚠ 这里不许 `wait()` 那个子进程**（⚠ **它可能收不回来**）
         res['error'] = 'timeout'
         return res
-    except OSError as exc:
-        res['error'] = 'oserror:%s' % exc
+    if run['status'] != _br.STATUS_OK:
+        res['error'] = 'oserror:%s' % (run.get('stderr') or run['status'])
         return res
-    if proc.returncode != 0:
-        res['error'] = 'exit_%d' % proc.returncode
+    proc_stdout = run['stdout']
+    proc_code = run['returncode']
+    if proc_code != 0:
+        res['error'] = 'exit_%s' % proc_code
         return res
     try:
-        data = json.loads(proc.stdout)
+        data = json.loads(proc_stdout)
     except (ValueError, TypeError):
         res['error'] = 'not_json'
         return res

@@ -132,7 +132,7 @@ GUARDS = {
     #   ⚠ **判据在探针的合同测试里**（⚠ **它自带 FIFO 夹具**
     #   ⚠ **⇒ CI 上能复现 MBP 那个「`open()` 永不返回」的病灶**）
     #   ⚠⚠⚥ **⇒ 必须带上 `tests.test_memory_layer_probe`**（⚠ **被提到 ≠ 会被执行**）
-    's5112': ['tests.test_memory_layer_probe'],
+    's5112': ['tests.test_memory_layer_probe', 'tests.test_declaration_drift_sweep'],
 }
 
 
@@ -234,8 +234,10 @@ S5112_MUTS = {
     #   ⇒ ⇒ ⚠ **「挂住」与「出了故障」是两回事** ⇒ ⇒ ⚠ **报错了就分不出来**
     #   ⇒ ⇒ ⚠ **这不是等价变异**：⚠ **状态值变了 ⇒ ⇒ 断言看得到**
     'S5112_01_timeout_reported_as_failure': (
-        "        return STATUS_TIMEOUT, ''",
-        "        return STATUS_FAILED, ''",
+        "        return {'status': STATUS_TIMEOUT, 'stdout': '', 'stderr': '',\n"
+        "                'returncode': None}",
+        "        return {'status': STATUS_FAILED, 'stdout': '', 'stderr': '',\n"
+        "                'returncode': None}",
         'scripts/_bounded_read.py'),
     # ⚠⚠⚥⚠▣ **「读不到 / 挂住」时把结果折成空字符串** ——
     #   ⇒ ⇒ ⚠ **空字符串会被下游当成「读到了，内容是空的」**
@@ -243,14 +245,14 @@ S5112_MUTS = {
     'S5112_02_missing_or_timeout_folded_into_empty_text': (
         "    argv = [_python_exe(), '-c', _CHILD_READ, str(path),\n"
         "            str(-1 if limit is None else int(limit))]\n"
-        "    status, out = run_bounded(argv, timeout=timeout)\n"
-        "    if status != STATUS_OK:\n"
-        "        return status, None",
+        "    res = run_bounded(argv, timeout=timeout)\n"
+        "    if res['status'] != STATUS_OK:\n"
+        "        return res['status'], None",
         "    argv = [_python_exe(), '-c', _CHILD_READ, str(path),\n"
         "            str(-1 if limit is None else int(limit))]\n"
-        "    status, out = run_bounded(argv, timeout=timeout)\n"
-        "    if status != STATUS_OK:\n"
-        "        return status, ''",
+        "    res = run_bounded(argv, timeout=timeout)\n"
+        "    if res['status'] != STATUS_OK:\n"
+        "        return res['status'], ''",
         'scripts/_bounded_read.py'),
     # ⚠⚠⚥⚠▣⚠▣ **⚠ 最贵的一条** —— **「不可判」被折成「不在」** ——
     #   ⇒ ⇒ ⚠ **路径解析不出来 ⇒ 谈「文件存不存在」是没有意义的**
@@ -304,6 +306,19 @@ S5112_MUTS = {
         'scripts/memory_layer_probe.py'),
     # ⚠⚠⚥⚠▣ **读不到时把「不知道」折成 0** ——
     #   ⇒ ⇒ ⚠ **0 会被读成「一个都没有」**（⚠ §5.60）
+    # ⚠⚠⚥⚠▣⚠▣ **巡检器不许用 `subprocess.run(timeout=)`** ——
+    #   ⇒ ⇒ ⚠ **POSIX 上它在超时后调 `process.wait()`（无限等）**
+    #   ⇒ ⇒ ⚠ **探针卡在【不可中断】的 I/O 里时，它跟着一起挂死**
+    #   ⇒ ⇒ ⚠ **实测（2026-10-27 · MBP）：巡检器挂了 17 分钟没返回**
+    #   ⇒ ⇒ ✅ **⇒ 只能用共享实现那个「杀完就走、放弃回收」的形状**
+    #   ⇒ ⇒ ⚠ **⚠ 这条判据在 CI 上【只能靠形状】**（⚠ **不可中断 I/O 造不出来**）
+    'S5112_11_sweep_uses_subprocess_run_timeout_again': (
+        "    run = _br.run_bounded([exe, script, '--json'], timeout=timeout)",
+        "    proc = subprocess.run([exe, script, '--json'], capture_output=True,\n"
+        "                          text=True, timeout=timeout)\n"
+        "    run = {'status': 'OK', 'stdout': proc.stdout, 'stderr': proc.stderr,\n"
+        "            'returncode': proc.returncode}",
+        'scripts/declaration_drift_sweep.py'),
     'S5112_10_entity_doc_links_folded_to_zero_when_unreadable': (
         "        'entity_doc_links': (sum(r['reading'].get('entity_doc_links') or 0\n"
         "                                 for r in readable) if readable else None),",
