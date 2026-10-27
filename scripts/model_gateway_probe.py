@@ -71,6 +71,14 @@ from urllib.parse import urlsplit
 #      只用 OS 三字段的话，mini 与 MBP 上**逐字相同** ⇒ 跨机配对会把两机认成一机。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _provenance import provenance  # noqa: E402  —— 读数出处的唯一真源
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.114：外部读必须有界** ——
+#   ⚠ **实测（2026-10-27 · MBP · `/Volumes/Model`）**：
+#   ⚠ `os.listdir` ⇒ **6 秒后抛 `InterruptedError [Errno 4]`**
+#   ⇒ ⇒ ⚠ **45 个模型目录 × 6 秒 ≈ 240 秒** ⇒ ⇒ ⚠ **整个探针被拖死**
+#   ⇒ ⇒ ✅ **⇒ 远端盘点自带【截止时间】＋ 本地侧有界地等它**
+#   ⚠⚠⚥ **共享实现，唯一一份字节**（§5.113）
+import _bounded_read as _br  # noqa: E402  —— §5.114 的唯一真源
 from _provenance import measured_from, machine_id  # noqa: E402  —— §5.62 键名只许是时间戳
 
 DEFAULT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -491,11 +499,22 @@ print(json.dumps({
 
 
 MODEL_STORE_SCRIPT = r'''
-import json, os, subprocess, sys
+import json, os, subprocess, sys, time
+
+# ⚠⚠⚥⚠▣ **模式**（⚠ **元数据与盘点必须能分开跑**）——
+#   ⚠ `meta` —— 只读 `lms ls` ＋ 索引路径存在性（⚠ 实测 0.1 秒）
+#   ⚠ `scan` —— 只做**文件系统盘点**（⚠ 实测 MBP 上要 240 秒 ⇒ 必须有截止时间）
+#   ⚠ `both` —— 两者都做（⚠ 保留旧行为；⚠ 截止时间照样生效）
+MODE = (sys.argv[1] if len(sys.argv) > 1 else "both")
 
 LMS = os.path.expanduser(__LMS__)
 SETTINGS = os.path.expanduser(__SETTINGS__)
 SCAN_DEPTH = int(__DEPTH__)
+# ⚠ **盘点的截止时间（秒）**（⚠ 由本地侧注入 ⇒ ⇒ **每台机器可各自调**）
+try:
+    DEADLINE_SECONDS = float(sys.argv[3]) if len(sys.argv) > 3 else 45.0
+except (IndexError, ValueError):
+    DEADLINE_SECONDS = 45.0
 
 
 def strip_device_prefix(path):
@@ -547,24 +566,41 @@ def _dir_bytes(path):
     return total
 
 
-def scan_library(root, max_depth):
+def scan_library(root, max_depth, deadline=None):
     """**只读盘点**：模型库里的每一个模型目录 ＋ 它的递归字节和。
 
     ⚠⚠ **只报事实，不做匹配** —— 「哪个目录是哪个模型」由探针侧的
     **确定性 token 规则**去对（§5.65）；这里只负责把「**盘上到底有什么**」摆出来。
     ⇒ 这就是推广规则第一百二十八版的落点：
-    **判「实物在不在」必须落到文件系统**，不能停在索引。
+    **判「实物在不像」必须落到文件系统**，不能停在索引。
     ⚠ 深度有界（默认 3 层）⇒ 不会顺着软链或深目录跑飞。
+
+    ⚠⚠⚥⚠▣ **§5.114：盘点必须自带【截止时间】** ——
+      ⚠ **实测（2026-10-27 · MBP · `/Volumes/Model`）**：
+      ⚠ `os.listdir` **6 秒后抛 `InterruptedError`** ⇒ ⇒ ⚠ **每个目录 6 秒**
+      ⇒ ⇒ ⚠ **45 个模型目录 ≈ 240 秒** ⇒ ⇒ ⚠ **整个探针被拖死**
+      ⇒ ⇒ ✅ **⇒ 到了截止时间就停 ⇒ ⇒ 报「不可判」（⚠ 不是「空盘点」）**
+      ⚠⚠⚥ **空盘点 = 「库里什么都没有」** ⇒ ⇒ ⚠ **那是最贵的一种假绿**
     """
     out = []
     if not root or not os.path.isdir(root):
-        return out
+        return out, "OK"
+    unreadable = []
     stack = [(root, 0)]
     while stack:
+        # ⚠⚠⚥ **⚠ 截止时间就在【每一轮循环】的开头查** ——
+        #   ⚠ **一次 `os.listdir` 就能吃掉 6 秒** ⇒ ⇒ ⚠ **查得晚 ⇒ 白跑一轮**
+        if deadline is not None and time.time() > deadline:
+            return out, "TIMEOUT"
         current, depth = stack.pop()
         try:
             entries = os.listdir(current)
-        except OSError:
+        except OSError as exc:
+            # ⚠⚠⚥⚠▣ **⚠⚠⚠ 这里原本是 `continue`（静默吞掉）** ——
+            #   ⚠ **实测（MBP）：`os.listdir` 抛 `InterruptedError [Errno 4]`**
+            #   ⇒ ⇒ ⚠ **旧行为：盘点返回 `[]` ⇒ 「模型库里有 0 个目录」**
+            #   ⇒ ⇒ ⚠ **那是假绿** ⇒ ⇒ ✅ **⇒ 列不出来必须被记下来**
+            unreadable.append({"dir": current, "error": type(exc).__name__})
             continue
         for name in entries:
             if name.startswith("."):
@@ -577,8 +613,55 @@ def scan_library(root, max_depth):
                             "bytes": _dir_bytes(full)})
             elif depth + 1 < max_depth and not os.path.islink(full):
                 stack.append((full, depth + 1))
-    return out
+    # ⚠⚠⚥⚠▣ **根目录列不出来 ⇒ 整份盘点【不可判】**（⚠ **不是「空清单」**）
+    if unreadable and not out:
+        return out, "UNREADABLE"
+    # ⚠⚠⚥⚠▣ **有子目录列不出来 ⇒ 盘点是【下限】**（⚠ 必须说清覆盖了多少）
+    if unreadable:
+        return out, "PARTIAL"
+    return out, "OK"
 
+
+def _run_scan(dl):
+    """跑盘点 ⇒ **(inventory, state)**。
+
+    ⚠⚠⚥⚠▣ **state 的取值就是这一层的诚实度**：
+      · `OK`        ⇒ 整份盘点读到了
+      · `PARTIAL`   ⇒ 有子目录列不出来 ⇒ **盘点是【下限】**
+      · `UNREADABLE`⇒ **根目录列不出来** ⇒ **整份盘点不可判**（⚠ 不是空清单）
+      · `TIMEOUT`   ⇒ 到了截止时间 ⇒ **不可判**
+    """
+    deadline = time.time() + DEADLINE_SECONDS
+    try:
+        inventory, state = scan_library(dl, SCAN_DEPTH, deadline)
+    except Exception as exc:
+        return None, "ERROR:%s" % type(exc).__name__
+    if state in ("TIMEOUT", "UNREADABLE") or state.startswith("ERROR"):
+        return None, state
+    return inventory, state
+
+
+if MODE == "scan":
+    # ⚠⚠⚥⚠▣ **盘点单独一次调用**（⚠ 本地侧给它自己的超时 ⇒ ⇒ **超时可判**）
+    _dl = sys.argv[2] if len(sys.argv) > 2 else ""
+    _inv, _state = _run_scan(_dl)
+    if _state == "OK":
+        print(json.dumps({"state": "READ", "fs_inventory": _inv,
+                          "fs_inventory_state": "READ"}, ensure_ascii=False))
+    elif _state == "PARTIAL":
+        # ⚠⚠⚥⚠▣ **部分列不出来 ⇒ 盘点是【下限】**（⚠ **不是「完整的 0」**）
+        print(json.dumps({"state": "READ", "fs_inventory": _inv,
+                          "fs_inventory_state": "PARTIAL",
+                          "fs_inventory_detail": "有子目录列不出来 ⇒ 盘点是下限"},
+                         ensure_ascii=False))
+    else:
+        # ⚠⚠⚥⚠▣ **⚠ 不可判 ≠ 空清单**（⚠ **空清单 = 「库里什么都没有」= 最贵的假绿**）
+        print(json.dumps({"state": "UNRESOLVABLE",
+                          "detail": "盘点不可判（%s）⇒ **不是空清单**" % _state,
+                          "fs_inventory": None,
+                          "fs_inventory_state": "UNRESOLVABLE"},
+                         ensure_ascii=False))
+    raise SystemExit(0)
 
 try:
     with open(SETTINGS, encoding="utf-8") as fh:
@@ -628,20 +711,66 @@ for m in models:
         full = os.path.join(dl, rel)
     else:
         full = ""
-    exists = bool(full) and os.path.exists(full)
+    # ⚠⚠⚥⚠▣ **⚠ `os.path.exists` 在【任何】OSError 上都返回 False** ——
+    #   ⚠ **「读不到」被说成「不在」** ⇒ ⇒ ⚠ **那会让整桶判成「索引失效」**
+    #   ⇒ ⇒ ✅ **⇒ 改用 `os.stat` ＋ 分开报错** ⇒ ⇒ **不可判的那条单独计数**
+    exists = None
+    exists_state = "UNREADABLE"
+    if not full:
+        exists = False
+        exists_state = "MISSING"
+    else:
+        try:
+            os.stat(full)
+            exists = True
+            exists_state = "READ"
+        except FileNotFoundError:
+            exists = False
+            exists_state = "MISSING"
+        except OSError as exc:
+            exists = None
+            exists_state = "UNREADABLE:%s" % type(exc).__name__
     out.setdefault(key, []).append({
         "path": p, "rel_path": rel, "device": device, "exists": exists,
+        "exists_state": exists_state,
         "remote_only": bool(device), "size_bytes": m.get("sizeBytes"),
         "type": m.get("type"),
     })
-print(json.dumps({"state": "READ", "downloads_folder": dl,
-                  "models": out,
-                  "fs_inventory": scan_library(dl, SCAN_DEPTH)},
-                 ensure_ascii=False))
+if MODE == "meta":
+    # ⚠⚠⚥⚠▣ **⚠ meta 模式【不许带盘点】** ——
+    #   ⚠ **实测（MBP）**：`lms ls` **0.1 秒**，盘点 **每个目录 6 秒**
+    #   ⇒ ⇒ ⚠ **带盘点 ⇒ 元数据也被拖慢** ⇒ ⇒ ⚠ **两者一起丢**
+    print(json.dumps({"state": "READ", "downloads_folder": dl, "models": out},
+                     ensure_ascii=False))
+    raise SystemExit(0)
+
+# ⚠⚠⚥⚠▣ **盘点也要有截止时间**（⚠ `both` 模式下同样生效）
+_inventory, _scan_state = _run_scan(dl)
+if _scan_state == "OK":
+    print(json.dumps({"state": "READ", "downloads_folder": dl,
+                      "models": out,
+                      "fs_inventory": _inventory,
+                      "fs_inventory_state": "READ"},
+                     ensure_ascii=False))
+elif _scan_state == "PARTIAL":
+    print(json.dumps({"state": "READ", "downloads_folder": dl,
+                      "models": out,
+                      "fs_inventory": _inventory,
+                      "fs_inventory_state": "PARTIAL",
+                      "fs_inventory_detail": "有子目录列不出来 ⇒ 盘点是下限"},
+                     ensure_ascii=False))
+else:
+    # ⚠⚠⚥ **⚠ 不可判 ≠ 空盘点**（⚠ **空盘点 = 「库里什么都没有」= 最贵的假绿**）
+    print(json.dumps({"state": "READ", "downloads_folder": dl,
+                      "models": out,
+                      "fs_inventory": None,
+                      "fs_inventory_state": "UNRESOLVABLE",
+                      "fs_inventory_detail": "盘点不可判（%s）" % _scan_state},
+                     ensure_ascii=False))
 '''
 
 
-def read_model_ownership(ssh_alias=None, timeout=240):
+def read_model_ownership(ssh_alias=None, timeout=240, scan_timeout=45):
     """**模型归属层**（§5.50）：每个落点引用的模型，**实物在哪台机器、文件在不在**。
 
     ⚠⚠⚠ **必须跑在对机上** —— §5.41 实测：**本机的 `lms` 会跨机命中 MBP 的 LM Studio**
@@ -656,7 +785,14 @@ def read_model_ownership(ssh_alias=None, timeout=240):
     ① **设备前缀必须剥掉**再解析（否则 LM Link 条目**必然**判「不存在」）；
     ② **索引路径解析不到 ≠ 机器上没有**（§5.64 实测：12 条里有 4 条索引指不到，
     其中 3 条实物在**别的目录**下）⇒ ⇒ **必须同时做一次只读的文件系统盘点**
-    （`fs_inventory`）⇒ **判据落到文件系统**（推广规则第一百二十八版）。
+    ⇒ **判据落到文件系统**（推广规则第一百二十八版）。
+
+    ⚠⚠⚥⚠▣ **§5.114：元数据与盘点【必须分成两次调用】** ——
+      ⚠ **实测（2026-10-27 · MBP · `/Volumes/Model`）**：
+      ⚠ `lms ls --json` ⇒ **0.1 秒 / 45 个模型**；⚠ `os.listdir` ⇒ **每个目录 6 秒**
+      ⇒ ⇒ ⚠ **盘点 240 秒，元数据 0.1 秒** ⇒ ⇒ ⚠ **绑在一起 ⇒ 两者一起丢**
+      ⇒ ⇒ ✅ **⇒ `meta` 一次（有界）＋ `scan` 一次（有界）**
+      ⇒ ⇒ ✅ **⇒ 盘点超时 ⇒ 只有盘点不可判（⚠ 元数据与桶照旧）**
     """
     script = (MODEL_STORE_SCRIPT
               .replace('__LMS__', repr(LMS_BIN))
@@ -666,21 +802,53 @@ def read_model_ownership(ssh_alias=None, timeout=240):
         return {'state': 'UNDECIDED',
                 'detail': '**没有对机就不判** —— 本机的 `lms` 会跨机命中别的机器'
                           '（§5.41），拿到的清单不是本机的'}
-    cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
-           ssh_alias, pick_remote_python(ssh_alias), '-']
-    try:
-        proc = subprocess.run(cmd, input=script, capture_output=True,
-                              text=True, timeout=timeout)
-    except (OSError, subprocess.SubprocessError) as exc:
-        return {'state': 'ERROR', 'error': str(exc)[:120]}
-    out = (proc.stdout or '').strip()
+    base = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
+            ssh_alias, pick_remote_python(ssh_alias), '-']
+    # ① 元数据（⚠ **实测 0.1 秒** ⇒ ⇒ **不该和盘点绑在一起**）
+    meta = _br.run_bounded(base + ['meta'], timeout=timeout, input=script)
+    if meta['status'] != _br.STATUS_OK:
+        return {'state': 'ERROR',
+                'error': ('超时（%ds）' % timeout
+                          if meta['status'] == _br.STATUS_TIMEOUT
+                          else (meta['stderr'] or meta['status'])[:160])}
+    out = (meta['stdout'] or '').strip()
     if not out:
         return {'state': 'ERROR',
-                'error': (proc.stderr or '').strip()[:160] or '无输出'}
+                'error': (meta['stderr'] or '').strip()[:160] or '无输出'}
     try:
-        return json.loads(out.splitlines()[-1])
+        payload = json.loads(out.splitlines()[-1])
     except ValueError:
         return {'state': 'ERROR', 'error': '解析失败'}
+    if not isinstance(payload, dict) or payload.get('state') != 'READ':
+        return payload if isinstance(payload, dict) else {
+            'state': 'ERROR', 'error': '不是对象'}
+    # ② 盘点（⚠ **单独有界** ⇒ ⇒ **超时只让盘点不可判**）
+    dl = payload.get('downloads_folder') or ''
+    scan = _br.run_bounded(base + ['scan', dl, str(int(scan_timeout))],
+                           timeout=scan_timeout + 20, input=script)
+    inventory = None
+    scan_state = 'UNRESOLVABLE'
+    scan_detail = ''
+    if scan['status'] == _br.STATUS_OK and (scan['stdout'] or '').strip():
+        try:
+            sp = json.loads(scan['stdout'].strip().splitlines()[-1])
+        except ValueError:
+            sp = {}
+        if isinstance(sp, dict) and sp.get('state') == 'READ':
+            inventory = sp.get('fs_inventory')
+            scan_state = (sp.get('fs_inventory_state')
+                          or ('READ' if inventory is not None else 'UNRESOLVABLE'))
+            scan_detail = sp.get('fs_inventory_detail') or ''
+        else:
+            scan_detail = (sp or {}).get('detail') or '盘点不可判'
+    else:
+        scan_detail = ('盘点超时（%ds）' % scan_timeout
+                       if scan['status'] == _br.STATUS_TIMEOUT
+                       else (scan['stderr'] or scan['status'])[:120])
+    payload['fs_inventory'] = inventory
+    payload['fs_inventory_state'] = scan_state
+    payload['fs_inventory_detail'] = scan_detail
+    return payload
 
 
 def _is_loopback_url(url):
@@ -763,10 +931,13 @@ def audit_model_ownership(route, ownership):
         'by_bucket': {}, 'total': 0, 'examples': [],
         'downloads_folder': None,
         # ⚠⚠ **文件系统盘点**（§5.65）—— 判据落到文件系统的落点
-        'fs_inventory_count': 0,
-        'candidate_matched': 0,
-        'candidate_ambiguous': 0,
-        'candidate_shared_paths': 0,
+        # ⚠⚠⚥⚠▣ **§5.114：这几个数在「盘点读不到」时是【未知】**
+        #   ⚠ **0 会被读成「盘上一个候选都没有」** ⇒ ⇒ ⚠ **那是最贵的假绿**
+        'fs_inventory_count': None,
+        'candidate_matched': None,
+        'candidate_ambiguous': None,
+        'candidate_shared_paths': None,
+        'fs_inventory_state': 'UNRESOLVABLE',
     }
     if not ownership or ownership.get('state') != 'READ':
         out['detail'] = ('模型归属读不到 ⇒ **不可判**（不是「没有模型」）'
@@ -776,9 +947,15 @@ def audit_model_ownership(route, ownership):
             out['detail'] = '模型归属读数失败：%s' % ownership.get('error')
         return out
     models = ownership.get('models') or {}
-    inventory = ownership.get('fs_inventory') or []
+    # ⚠⚠⚥⚠▣ **§5.114：盘点不可判 ⇒ 这一层不可判**（⚠ **不是「0 个候选」**）
+    inventory = ownership.get('fs_inventory')
+    fs_readable = inventory is not None
     out['downloads_folder'] = ownership.get('downloads_folder')
-    out['fs_inventory_count'] = len(inventory)
+    out['fs_inventory_count'] = len(inventory) if fs_readable else None
+    out['fs_inventory_state'] = (ownership.get('fs_inventory_state')
+                                  or ('READ' if fs_readable else 'UNRESOLVABLE'))
+    # ⚠⚠⚥⚠▣ **覆盖不全 ⇒ 那个数是【下限】** ⇒ ⇒ **必须说清**
+    out['fs_inventory_is_lower_bound'] = (out['fs_inventory_state'] == 'PARTIAL')
     # ⚠⚠⚠ **只判「用 LM Studio 的模型库」的后端**（§5.50）——
     #   `omlx_app` 的模型在**它自己的软链目录**里、`ollama` 在 **Ollama 的 pull 清单**里
     #   ⇒ 用 LM Studio 的清单去判它们 ⇒ **必然判 ABSENT** ⇒ **那是新的假红**。
@@ -795,6 +972,8 @@ def audit_model_ownership(route, ownership):
     skipped_remote_backend = 0
     candidate_matched = 0
     candidate_ambiguous = 0
+    fs_unresolved = 0
+    exists_unresolved = 0
     candidate_paths = {}
     for pl in (route.get('placements_detail') or []):
         mid = pl.get('backend_model_id')
@@ -811,8 +990,14 @@ def audit_model_ownership(route, ownership):
         if not _is_loopback_url(bases.get(bid)):
             skipped_remote_backend += 1
             continue
-        out['total'] += 1
         entries = models.get(mid) or []
+        # ⚠⚠⚥⚠▣ **索引路径的存在性【不可判】⇒ 这一条落点【不可判】** ——
+        #   ⚠ **不许进任何桶**（⚠ 进桶 = 声称「实物不在」⇒ ⇒ **假绿**）
+        #   ⚠ **也不许算进 `total`**（⚠ `total` = 「判过的条数」）
+        if any(e.get('exists') is None for e in entries):
+            exists_unresolved += 1
+            continue
+        out['total'] += 1
         if not entries:
             bucket = 'NOT_INDEXED'
         elif any(e.get('exists') for e in entries):
@@ -826,13 +1011,17 @@ def audit_model_ownership(route, ownership):
         #   这才是「实物在不在」的落点 ⇒ **不能停在索引**（推广规则第一百二十八版）。
         candidates = []
         if bucket in ('INDEX_STALE', 'NOT_INDEXED'):
-            candidates = match_fs_candidates(mid, inventory)
-            if candidates:
-                candidate_matched += 1
-            if len(candidates) > 1:
-                candidate_ambiguous += 1
-            for cand in candidates:
-                candidate_paths.setdefault(cand.get('path'), []).append(mid)
+            if fs_readable:
+                candidates = match_fs_candidates(mid, inventory)
+                if candidates:
+                    candidate_matched += 1
+                if len(candidates) > 1:
+                    candidate_ambiguous += 1
+                for cand in candidates:
+                    candidate_paths.setdefault(cand.get('path'), []).append(mid)
+            else:
+                # ⚠⚠⚥⚠▣ **盘点读不到 ⇒ 这一格【不可判】**（⚠ 不是「0 个候选」）
+                fs_unresolved += 1
         if bucket != 'LOCAL_PRESENT' and len(examples) < 12:
             examples.append({
                 'placement_id': pl.get('placement_id'),
@@ -851,15 +1040,19 @@ def audit_model_ownership(route, ownership):
     out['examples'] = examples
     out['skipped_other_kind'] = skipped_other_kind
     out['skipped_remote_backend'] = skipped_remote_backend
-    out['candidate_matched'] = candidate_matched
-    out['candidate_ambiguous'] = candidate_ambiguous
+    # ⚠⚠⚥⚠▣ **盘点不可判 ⇒ 这几个数是【未知】**（⚠ **不许折成 0**）
+    out['candidate_matched'] = candidate_matched if fs_readable else None
+    out['candidate_ambiguous'] = candidate_ambiguous if fs_readable else None
+    out['fs_candidates_unresolved'] = fs_unresolved
+    out['exists_unresolved'] = exists_unresolved
     # ⚠⚠⚠ **多个落点指向同一个候选目录** —— 这是**新的一层**：
     #   它意味着路由表**声明了同一个实物两次**（§5.64 实测：`google/gemma-4-e2b`
     #   与 `gemma-4-e2b-it-mlx-8bit` 指向同一个 5.9 GB 目录）⇒ 必须报出来。
     shared = {p: mids for p, mids in candidate_paths.items() if len(mids) > 1}
-    out['candidate_shared_paths'] = len(shared)
-    out['candidate_shared_detail'] = [
+    out['candidate_shared_paths'] = len(shared) if fs_readable else None
+    out['candidate_shared_detail'] = ([
         {'path': p, 'models': sorted(set(mids))} for p, mids in sorted(shared.items())]
+        if fs_readable else None)
     out['detail'] = ('%d 条落点（**本机** LM Studio 系后端）的模型归属：%s'
                      % (out['total'],
                         ' · '.join('%s %d' % (k, v)
@@ -868,6 +1061,16 @@ def audit_model_ownership(route, ownership):
     if candidate_matched:
         out['detail'] += ('（**另有 %d 条在文件系统上找到了候选目录** ⇒ '
                           '**索引指不到 ≠ 机器上没有**）' % candidate_matched)
+    if not fs_readable:
+        out['detail'] += ('（⚠ **文件系统盘点不可判**（%s）⇒ ⇒ '
+                          '**候选匹配不可判** —— ⚠ 不是「盘上一个候选都没有」）'
+                          % (ownership.get('fs_inventory_detail') or '读不到'))
+    elif out.get('fs_inventory_state') == 'PARTIAL':
+        out['detail'] += ('（⚠ **盘点只覆盖了一部分** ⇒ ⇒ **目录数是【下限】**）')
+    if exists_unresolved:
+        out['detail'] += ('（⚠ **另有 %d 条落点的索引路径【存在性不可判】** ⇒ '
+                          '**它们不进任何桶** —— ⚠ 不是「实物不在」）'
+                          % exists_unresolved)
     if skipped_other_kind:
         out['detail'] += ('（另有 %d 条其它 kind 的落点**不可判**'
                           '—— 它们的模型不在这份清单里）' % skipped_other_kind)
@@ -5304,7 +5507,8 @@ def config_drift(local, peer, registry):
 
 # ── 汇总 ───────────────────────────────────────────────────────────
 
-def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120, plan_path=None):
+def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120, plan_path=None,
+          scan_timeout=45):
     local = collect_host(None, timeout)
     peer_rec = None
     if peer:
@@ -5380,9 +5584,10 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120, plan_path=None):
     # 模型归属层（§5.50）—— 落点引用的模型**实物在哪台机器、文件在不在**
     # ⚠ **只报告、不拦** ⇒ 不进 `drift` ⇒ **不改任何退出码**。
     # ⚠ **必须对机** ⇒ 没有对机就是「不可判」，不是「没有模型」。
-    model_ownership = read_model_ownership(peer) if peer else {
+    model_ownership = (read_model_ownership(peer, scan_timeout=scan_timeout)
+                      if peer else {
         'state': 'UNDECIDED',
-        'detail': '没测对机 ⇒ 模型归属**不可判**（且本机的 `lms` 会跨机命中别的机器）'}
+        'detail': '没测对机 ⇒ 模型归属**不可判**（且本机的 `lms` 会跨机命中别的机器）'})
     ownership_audit = audit_model_ownership(route, model_ownership)
 
     # ── 上下文承诺层（§5.73）──────────────────────────────────────
@@ -6088,11 +6293,14 @@ def render(data):
                          ' · **索引里压根没有 %d**（⚠ **同样不等于机器上没有**）'
                          % (b.get('LOCAL_PRESENT', 0), b.get('REMOTE_ONLY', 0),
                             b.get('INDEX_STALE', 0), b.get('NOT_INDEXED', 0)))
-            cm = mo.get('candidate_matched') or 0
-            if cm:
+            cm = mo.get('candidate_matched')
+            if cm is None:
+                lines.append('    · ⚠ **文件系统盘点不可判** ⇒ **候选匹配不可判**'
+                             '（⚠ 不是「盘上一个候选都没有」）')
+            elif cm:
                 lines.append('    · ⚠⚠ **但文件系统盘点在盘上找到了 %d 条的候选目录**'
-                             '（库里有 %d 个模型目录）⇒ **索引指不到 ≠ 机器上没有**'
-                             % (cm, mo.get('fs_inventory_count') or 0))
+                             '（库里有 %s 个模型目录）⇒ **索引指不到 ≠ 机器上没有**'
+                             % (cm, mo.get('fs_inventory_count')))
                 shared = mo.get('candidate_shared_detail') or []
                 if shared:
                     lines.append('    · ⚠⚠⚠ **另有 %d 个候选目录被多个落点同时指向**'
@@ -6139,6 +6347,10 @@ def main(argv=None):
     ap.add_argument('--peer', default=None,
                     help='对机别名（如 mbp）—— 经它采集同一份只读脚本')
     ap.add_argument('--timeout', type=int, default=120)
+    # ⚠⚠⚥⚠▣ **§5.114：远端盘点的截止时间（秒）**（⚠ **可注入** ⇒ ⇒ 每台机器各自调）
+    ap.add_argument('--scan-timeout', type=int, default=45,
+                    help='远端文件系统盘点的截止时间（秒）—— ⚠ 到了就报【不可判】'
+                         '（⚠ 不是「空盘点」）')
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--fail-on-config-drift', action='store_true',
                     help='声明与实测自相矛盾时退出码 2（CI 用）')

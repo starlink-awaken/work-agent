@@ -69,9 +69,12 @@ def _python_exe():
     return sys.executable or 'python3'
 
 
-def run_bounded(argv, timeout=DEFAULT_TIMEOUT, cwd=None, env=None):
+def run_bounded(argv, timeout=DEFAULT_TIMEOUT, cwd=None, env=None, input=None):
     """在**子进程**里跑 ``argv``；超时 ⇒ **杀掉它，父进程立刻返回**。
 
+    :param input: ⚠ **要喂给子进程 stdin 的文本**（⚠ **远端脚本走的就是这条路**
+      —— ⚠ 脚本里有 ``[...]`` ⇒ ⚠ **不能走 argv**（⚠ 远端 zsh 会当 glob 展开））。
+      ⚠ **秘密不许走这条路**（⚠ stdin 不在 `ps` 里 ⇒ ⚠ 比 argv 安全 ✓）。
     :returns: ``{'status', 'stdout', 'stderr', 'returncode'}`` ——
       · ``status`` ∈ ``OK`` / ``FAILED`` / ``TIMEOUT``
       · ``returncode`` —— ⚠ **子进程的退出码**（⚠ **`TIMEOUT` 时是 `None`**
@@ -81,12 +84,16 @@ def run_bounded(argv, timeout=DEFAULT_TIMEOUT, cwd=None, env=None):
         timeout = DEFAULT_TIMEOUT
     try:
         proc = subprocess.Popen(argv, cwd=cwd, env=env,
+                                stdin=subprocess.PIPE if input is not None else None,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except (OSError, ValueError):
         return {'status': STATUS_FAILED, 'stdout': '', 'stderr': '',
                 'returncode': None}
     try:
-        out, err = proc.communicate(timeout=timeout)
+        out, err = proc.communicate(
+            input=(input.encode('utf-8') if isinstance(input, str) else input)
+            if input is not None else None,
+            timeout=timeout)
     except subprocess.TimeoutExpired:
         # ⚠⚠⚥ **杀完就走，绝不 `wait()` / `communicate()`** ——
         #   ⚠ **子进程可能卡在不可中断的 I/O 里 ⇒ 等它就是再挂一次**

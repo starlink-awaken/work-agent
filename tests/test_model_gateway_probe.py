@@ -116,11 +116,12 @@ def collected(host='mini', key=None, key_state='READ', keychain_state='READ',
 
 
 class Fixture(unittest.TestCase):
-    #: `read_route_table` 是从本夹具显式恢复的底层读表入口；
-    #: `read_model_ownership` 不被 `audit()` 直接调用，只有测试真身时才需要恢复。
+    #: ⚠⚠⚥ **§5.114：这里原来留着 `read_model_ownership`** ⇒ ⇒ ⚠ **它会被
+    #: `audit(peer='mbp')` 直接调用** ⇒ ⇒ ⚠ **每个用例都真连一次 MBP**
+    #: ⇒ ⇒ ⚠ **这既是「碰真机器」（夹具注释自己写着不许），也是「慢」**
+    #: ⇒ ⇒ ✅ **⇒ 它现在被【默认 mock】**（⚠ 测真身的用例显式恢复）
     UNMOCKED_SSH_ENTRY_POINTS = frozenset({
         'read_route_table',
-        'read_model_ownership',
     })
 
     #: 底层远端读取器与拼装器不直接进 `audit()`；
@@ -141,6 +142,7 @@ class Fixture(unittest.TestCase):
         'probe_storage',
         'read_backend_diagnostics',
         'read_model_availability',
+        'read_model_ownership',
         'read_request_metrics',
         'read_route_table',
         'read_version_compat',
@@ -231,10 +233,17 @@ class Fixture(unittest.TestCase):
                                                    ensure_ascii=False))
 
     def restore_real(self, name):
-        """把某个函数恢复成**真实实现**（默认 mock 挡住了要测真身的用例）。"""
-        original = getattr(PROBE, name)
-        setattr(PROBE, name, original)
-        return original
+        """把某个函数恢复成**真实实现**（默认 mock 挡住了要测真身的用例）。
+
+        ⚠⚠⚥ **⚠ 旧实现是死代码**：⚠ `getattr(PROBE, name)` 拿到的**就是 mock**
+        ⇒ ⇒ ⚠ **装回去等于什么都没做** ⇒ ⇒ ⚠ **而且全仓没有任何用例调它**
+        ⇒ ⇒ ✅ **⇒ 从【mock 之前】的快照里取真身**
+        """
+        real = self._ssh_entry_points_before_test.get(name)
+        if real is None:
+            self.fail('没有记录 %s 的真实实现（⚠ mock 之前就抓下来）' % name)
+        setattr(PROBE, name, real)
+        return real
 
     def mock_collect(self, local=None, peer=None):
         """把 `collect_host` 换成固定结果（不发网络请求）。"""
@@ -615,6 +624,8 @@ class TestModelOwnership(unittest.TestCase):
 
     def test_no_peer_is_undecided_not_empty(self):
         """⚠⚠ **没有对机 ⇒ 不可判** —— 本机的 `lms` 会跨机命中别的机器（§5.41）。"""
+        # ⚠⚠⚥ **本类不是那个 hermetic 夹具** ⇒ ⇒ **这里拿到的是【真身】**
+        #   ⇒ ⇒ **不需要恢复**（⚠ 恢复那套只存在于带夹具的用例里）
         out = PROBE.read_model_ownership(None)
         self.assertEqual(out['state'], 'UNDECIDED')
 
@@ -4060,6 +4071,159 @@ class TestDeployDriftLayer(unittest.TestCase):
                          'PR107_physical_memory_budget',
                          'PR107_kv_cache_in_budget'):
             self.assertIn(expected, names)
+
+
+# ══════════════════════════════════════════════════════════════════════
+# ⚠⚠⚥⚠▣⚠▣ **§5.114：盘点读不到 ≠ 库里什么都没有**
+# ══════════════════════════════════════════════════════════════════════
+#
+# ⚠ **实测（2026-10-27 · MBP · `/Volumes/Model/LMStudio`）**：
+# ⚠ `os.listdir` ⇒ **6 秒后抛 `InterruptedError [Errno 4]`**
+# ⚠ ⚠ **旧代码 `except OSError: continue` 把它静默吞掉**
+# ⇒ ⇒ ⚠ **盘点返回 `[]` ⇒ 「模型库里有 0 个目录」** ⇒ ⇒ ⚠ **假绿**
+# ⇒ ⇒ ✅ **⇒ 列不出来必须报「不可判」（⚠ 不是空清单）**
+
+HAS_FIFO = hasattr(os, 'mkfifo')
+
+
+class TestUnreadableInventoryIsNotEmpty(unittest.TestCase):
+    """⚠⚠⚥⚠▣ **盘点不可判 ⇒ 不许说成「一个都没有」**（§5.114）。"""
+
+    @staticmethod
+    def route(mids=('m1',), backend_kind='lm_studio',
+              base_url='http://127.0.0.1:1234'):
+        # ⚠⚠⚥ **⚠ 必须带 `backend_list`**（⚠ 否则落点被当成「其它 kind」跳过
+        #   ⇒ ⇒ **那条落点根本走不到判据** ⇒ ⇒ **测试会假绿**）
+        return {
+            'state': 'READ',
+            'backend_list': [{'id': 'b1', 'node_id': 'n1',
+                              'base_url': base_url, 'kind': backend_kind}],
+            'placements_detail': [
+                {'placement_id': 'p1', 'model_id': mid, 'backend_id': 'b1',
+                 'backend_model_id': mid, 'base_url': base_url,
+                 'node_id': 'n1', 'backend_known': True} for mid in mids]}
+
+    def test_none_inventory_is_undecidable_not_zero(self):
+        """⚠⚠⚥ **盘点是 `None` ⇒ 候选匹配【不可判】**（⚠ 不是「0 个候选」）。"""
+        out = PROBE.audit_model_ownership(self.route(), {
+            'state': 'READ', 'downloads_folder': '/vol/LMStudio',
+            'models': {'m1': [{'path': 'p/m1', 'exists': False,
+                               'remote_only': False}]},
+            'fs_inventory': None,
+            'fs_inventory_state': 'UNRESOLVABLE'})
+        self.assertIsNone(out['fs_inventory_count'],
+                          '⚠⚠⚥ **不可判不许折成 0**（⚠ 0 = 「盘上一个候选都没有」）')
+        self.assertIsNone(out['candidate_matched'])
+        self.assertIsNone(out['candidate_shared_paths'])
+        self.assertIn('不可判', out['detail'])
+
+    def test_empty_inventory_is_a_readable_zero(self):
+        """⚠⚠⚥ **「确实读到、确实是空」仍然是 0**（⚠ 不许也置空）。
+
+        ⚠ **「已知的 0」与「未知」必须分开**（§5.60）。
+        """
+        out = PROBE.audit_model_ownership(self.route(), {
+            'state': 'READ', 'downloads_folder': '/vol/LMStudio',
+            'models': {'m1': [{'path': 'p/m1', 'exists': False,
+                               'remote_only': False}]},
+            'fs_inventory': [],
+            'fs_inventory_state': 'READ'})
+        self.assertEqual(out['fs_inventory_count'], 0,
+                         '⚠ **已知的 0 就是 0**（⚠ 不许也置空）')
+        self.assertEqual(out['candidate_matched'], 0)
+
+    def test_unresolved_existence_keeps_a_placement_out_of_every_bucket(self):
+        """⚠⚠⚥⚠▣ **索引路径的存在性【不可判】⇒ 那条落点不进任何桶**。
+
+        ⚠ **进了桶 = 声称「实物不在」** ⇒ ⇒ ⚠ **那是假绿**。
+        """
+        out = PROBE.audit_model_ownership(self.route(), {
+            'state': 'READ', 'downloads_folder': '/vol/LMStudio',
+            'models': {'m1': [{'path': 'p/m1', 'exists': None,
+                               'exists_state': 'UNREADABLE',
+                               'remote_only': False}]},
+            'fs_inventory': [], 'fs_inventory_state': 'READ'})
+        self.assertEqual(out['by_bucket'], {},
+                         '⚠⚠⚥ **不可判的落点不许进任何桶**')
+        self.assertEqual(out['total'], 0)
+        self.assertEqual(out['exists_unresolved'], 1)
+        self.assertIn('不可判', out['detail'])
+
+    def test_remote_scan_reports_unreadable_not_an_empty_list(self):
+        """⚠⚠⚥⚠▣ **远端脚本：根目录列不出来 ⇒ 报「不可判」，不是空清单**。
+
+        ⚠ **用 chmod 000 制造「列不出来」**（⚠ CI 上可复现 ⇒ 不用真机）。
+        """
+        if hasattr(os, 'geteuid') and os.geteuid() == 0:
+            self.skipTest('⚠ root 能列任何目录 ⇒ 造不出「列不出来」')
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            blocked = os.path.join(tmp, 'blocked')
+            os.mkdir(blocked)
+            os.chmod(blocked, 0o000)
+            try:
+                script = (PROBE.MODEL_STORE_SCRIPT
+                          .replace('__LMS__', repr('/bin/true'))
+                          .replace('__SETTINGS__', repr('/dev/null'))
+                          .replace('__DEPTH__', repr(PROBE.LMS_SCAN_DEPTH)))
+                proc = subprocess.run(
+                    [PROBE.pick_local_python(), '-', 'scan', blocked, '10'],
+                    input=script, capture_output=True, text=True, timeout=60)
+            finally:
+                os.chmod(blocked, 0o700)
+        self.assertEqual(proc.returncode, 0, proc.stderr[:300])
+        out = json.loads(proc.stdout.strip().splitlines()[-1])
+        self.assertIsNone(out['fs_inventory'],
+                          '⚠⚠⚥ **不可判 ≠ 空清单**（⚠ 空清单 = 「库里什么都没有」）')
+        self.assertNotEqual(out.get('fs_inventory_state'), 'READ')
+        self.assertIn('不是空清单', out.get('detail', ''))
+
+    def test_remote_meta_mode_does_not_scan(self):
+        """⚠⚠⚥⚠▣ **元数据与盘点必须能分开跑**（§5.114）。
+
+        ⚠ **实测（MBP）**：`lms ls` **0.1 秒**，盘点 **每个目录 6 秒**
+        ⇒ ⇒ ⚠ **绑在一起 ⇒ 两者一起丢** ⇒ ⇒ ✅ **⇒ `meta` 不许带盘点**
+        """
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            store = os.path.join(tmp, 'LMStudio')
+            os.makedirs(store)
+            settings = os.path.join(tmp, 'settings.json')
+            with open(settings, 'w', encoding='utf-8') as handle:
+                json.dump({'downloadsFolder': store}, handle)
+            fake = os.path.join(tmp, 'lms')
+            with open(fake, 'w', encoding='utf-8') as handle:
+                handle.write('#!/bin/sh\necho \'[]\'\n')
+            os.chmod(fake, 0o755)
+            script = (PROBE.MODEL_STORE_SCRIPT
+                      .replace('__LMS__', repr(fake))
+                      .replace('__SETTINGS__', repr(settings))
+                      .replace('__DEPTH__', repr(PROBE.LMS_SCAN_DEPTH)))
+            proc = subprocess.run(
+                [PROBE.pick_local_python(), '-', 'meta'],
+                input=script, capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr[:300])
+        out = json.loads(proc.stdout.strip().splitlines()[-1])
+        self.assertEqual(out['state'], 'READ')
+        self.assertNotIn('fs_inventory', out,
+                         '⚠⚠⚥ **meta 模式不许带盘点**（⚠ 盘点要 6 秒/目录）')
+
+    def test_ownership_uses_the_shared_bounded_runner(self):
+        """⚠⚠⚥⚠▣ **形状判据：远端调用必须走共享实现**（§5.114）。"""
+        import ast
+        source = SCRIPT.read_text(encoding='utf-8')
+        funcs = {n.name: n for n in ast.walk(ast.parse(source))
+                 if isinstance(n, ast.FunctionDef)}
+        calls = [n for n in ast.walk(funcs['read_model_ownership'])
+                 if isinstance(n, ast.Call)
+                 and isinstance(n.func, ast.Attribute)
+                 and n.func.attr == 'run_bounded']
+        self.assertGreaterEqual(
+            len(calls), 2,
+            '⚠⚠⚥⚠▣ **元数据与盘点必须是【两次】有界调用** —— ⚠ '
+            '**`subprocess.run(timeout=)` 在 POSIX 上会 `process.wait()`（无限等）**')
 
 
 if __name__ == '__main__':
