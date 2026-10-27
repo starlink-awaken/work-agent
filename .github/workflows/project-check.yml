@@ -67,6 +67,11 @@ jobs:
       #   ⇒ ⇒ **CI 上恒绿**（⚠ 它只读源码 ⇒ 不需要真机）
       - name: Validate bounded subprocess shape contracts (AST shape; no host access)
         run: python3 -B -m unittest discover -s tests -p test_bounded_subprocess_contract.py -v
+      # ⚠⚠⚥ §5.115：**模块卫生**（⚠ 「当属性根用的标准库名却没 import」）
+      #   ⚠ **本波被 CI 抓到一次**（⚠ `scripts/project_check.py` ⇒ `NameError: sys`）
+      #   ⚠ ⚠ **而本地 2159 项合同测试全绿也没抓到** ⇒ ⇒ ⚠ **这条把它变成【本地也看得见】**
+      - name: Validate module hygiene contracts (AST; no host access)
+        run: python3 -B -m unittest discover -s tests -p test_module_hygiene_contract.py -v
       - name: Validate card migration rehearsal contracts (hermetic sandbox; no production DB)
         run: python3 -B -m unittest discover -s tests -p test_rehearse_card_migration.py -v
       - name: Validate bot dispatch probe contracts (offline, no host access)
