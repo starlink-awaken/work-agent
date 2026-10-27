@@ -184,6 +184,14 @@ GUARDS = {
     #   ⚠ ＋ 一跳可达（⚠ 静态口径）＋ 两类挂死形状分开报
     # （⚠ 判据 = 部署态快照审计的合同测试）
     's5122': ['tests.test_deploy_tree_audit'],
+    # ⚠⚠⚥⚠▣⚠▣ **§5.123 的层**：⚠ 「被判过的那份发布」与「实际发布出去的那棵树」之间没有接缝
+    #   ⚠ ＋ 清单不许复制（⚠ 必须从发布器里读）
+    #   ⚠ ＋ 文件集对账分【三个桶】（⚠ 合成一个差集会把两个问题混成一个）
+    #   ⚠ ＋ 正在被 launchd 执行的入口在不在清单里（⚠ 最尖锐的一条）
+    #   ⚠ ＋ 「它是不是这份清单产出的」要问 git
+    #   ⚠ ＋ 出处证明在不在快照旁边（⚠ 事后能不能自证）
+    # （⚠ 判据 = 发布清单接缝审计的合同测试）
+    's5123': ['tests.test_release_manifest_audit'],
 }
 
 
@@ -644,6 +652,81 @@ S5122_MUTS = {
         "                arg_resolved = str(Path(arg).resolve())\n",
         "                arg_resolved = arg\n",
         'scripts/deploy_tree_audit.py'),
+}
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.123 的层**：「被判过的那份发布」与「实际发布出去的那棵树」之间没有接缝
+S5123_MUTS = {
+    # ⚠⚠⚥⚠▣ **① 清单被复制一份** ⇒ ⇒ **「唯一真源」这条被破坏**
+    #   ⇒ ⇒ **那份清单会腐，⚠ 而没人知道它什么时候腐的** ⇒ ⇒ **判据必须红**
+    'S5123_01_manifest_copied_instead_of_read': (
+        "    return tuple(_release_manifest_files())\n",
+        "    return ('ops/studio/health.py', 'ops/studio/snapshot.py')\n",
+        'scripts/release_manifest_audit.py'),
+    # ⚠⚠⚥⚠▣ **② 「清单不覆盖正在被跑的入口」被摘掉** ⇒ ⇒ **最尖锐那条没人报**
+    'S5123_02_entry_coverage_folded_to_covered': (
+        "        'manifest_covers_scheduled_entries': (\n"
+        "            not any(e['entry'] not in set(man) for e in entries)\n"
+        "            if entries else None),\n",
+        "        'manifest_covers_scheduled_entries': (\n"
+        "            True if entries else None),\n",
+        'scripts/release_manifest_audit.py'),
+    # ⚠⚠⚥⚠▣ **③ 清单外的入口不再被点名** ⇒ ⇒ **只给一个布尔，⚠ 没人知道是哪个**
+    'S5123_03_uncovered_entries_not_named': (
+        "        'scheduled_entries_missing_from_manifest': sorted(\n"
+        "            e['entry'] for e in entries if e['entry'] not in set(man)),\n",
+        "        'scheduled_entries_missing_from_manifest': [],\n",
+        'scripts/release_manifest_audit.py'),
+    # ⚠⚠⚥⚠▣ **④ 三个桶被合成一个方向** ⇒ ⇒ **「清单不覆盖实际在跑的东西」这一半不见了**
+    'S5123_04_buckets_collapsed_to_one_direction': (
+        "        'snapshot_only': sorted(snap - man),\n",
+        "        'snapshot_only': [],\n",
+        'scripts/release_manifest_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑤ 「那笔 commit 上没有发布器」被判成「有」**
+    #   ⇒ ⇒ **「它不可能是这份清单产出的」没人认** ⇒ ⇒ **判据必须红**
+    'S5123_05_publisher_always_existed': (
+        "    return out.returncode == 0\n",
+        "    return True\n",
+        'scripts/release_manifest_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑥ 「是不是清单产出的」恒真** ⇒ ⇒ **那份外来快照被当成合规发布**
+    'S5123_06_produced_by_manifest_always_true': (
+        "            produced_by_manifest = bool(\n"
+        "                builder_there and not buckets['manifest_only']\n"
+        "                and not buckets['snapshot_only'])\n",
+        "            produced_by_manifest = True\n",
+        'scripts/release_manifest_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑦ 「自带出处证明」恒真** ⇒ ⇒ **「事后无法自证」没人认**
+    'S5123_07_self_provable_always_true': (
+        "            'self_provable': bool(evidence['manifest_files_in_snapshot']\n"
+        "                                  or evidence['staged_manifest_present']),\n",
+        "            'self_provable': True,\n",
+        'scripts/release_manifest_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑧ staging 里的清单不算出处证明** ⇒ ⇒ **那一半的证据被摘掉**
+    'S5123_08_staged_manifest_not_counted': (
+        "        out['staged_manifest_present'] = bool(found)\n",
+        "        out['staged_manifest_present'] = False\n",
+        'scripts/release_manifest_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑨ 目录名不是 sha 也被当成 commit** ⇒ ⇒ **不可判被折成了结论**
+    'S5123_09_non_sha_dir_name_treated_as_commit': (
+        "        commit = name if _dta._SHA_NAME_RE.match(name) else None\n",
+        "        commit = name\n",
+        'scripts/release_manifest_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑩ 入口拿绝对路径去比清单** ⇒ ⇒ **相对路径那层换算没了**
+    #   ⇒ ⇒ **入口永远「不在清单里」** ⇒ ⇒ **判据必须红**
+    'S5123_10_entry_compared_by_absolute_path': (
+        "                rel = Path(arg).resolve().relative_to(snap_root.resolve())\n",
+        "                rel = Path(arg).resolve()\n",
+        'scripts/release_manifest_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑪ 快照根不存在也报「在」** ⇒ ⇒ **不可判被折成了结论**
+    'S5123_11_missing_releases_root_reported_as_present': (
+        "    releases_present = Path(releases_root).expanduser().is_dir()\n",
+        "    releases_present = True\n",
+        'scripts/release_manifest_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑫ 文件集一致恒真** ⇒ ⇒ **「清单与快照不是一个东西」没人认**
+    'S5123_12_file_set_always_equals_manifest': (
+        "            'file_set_equals_manifest': (\n"
+        "                not buckets['manifest_only'] and not buckets['snapshot_only']),\n",
+        "            'file_set_equals_manifest': True,\n",
+        'scripts/release_manifest_audit.py'),
 }
 
 S5110_MUTS = {
@@ -1149,7 +1232,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5119': 'tests/test_bounded_subprocess_contract.py',
              's5120': 'scripts/thermal_threshold_audit.py',
              's5121': 'scripts/candidate_source_audit.py',
-             's5122': 'scripts/deploy_tree_audit.py'}
+             's5122': 'scripts/deploy_tree_audit.py',
+             's5123': 'scripts/release_manifest_audit.py'}
 
 DEPLOY_MUTS = {
     # ── 汇总层（宿主侧纯函数）────────────────────────────────────────
@@ -2215,7 +2299,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5119': S5119_MUTS,
             's5120': S5120_MUTS,
             's5121': S5121_MUTS,
-            's5122': S5122_MUTS}
+            's5122': S5122_MUTS,
+            's5123': S5123_MUTS}
 
 
 def run_guards(root, modules):
