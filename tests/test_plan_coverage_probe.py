@@ -3767,6 +3767,319 @@ class ForeignSectionRefTests(Fixture):
             self.assertIn(name, PROBE.FOREIGN_SECTION_SOURCES)
 
 
+# §5.118 的夹具（⚠ 放在独立文件里 ⇒ ⇒ 不依赖嵌套引号的转义）
+_PROBE_FIXTURE = '"""探针说明。\n\n这里提一句 --fail-on-docstring —— docstring 不是定义点。\n"""\nimport argparse\n\n\ndef main(argv=None):\n    ap = argparse.ArgumentParser()\n    ap.add_argument(\'--fail-on-real\', action=\'store_true\')\n    ap.add_argument(\'--json\', action=\'store_true\')\n    args = ap.parse_args(argv)\n    return 0\n'
+_SWEEP_FIXTURE = '"""巡检器。"""\n\n\ndef main(argv=None):\n    argv = list(argv or [])\n    argv.append(\'--fail-on-real\')\n    return 0\n'
+_SWEEP_RUN_BOUNDED_FIXTURE = '"""巡检器。"""\n\nimport sys\n\n\ndef run_bounded(argv, timeout=None):\n    return 0\n\n\ndef main(argv=None):\n    run_bounded([sys.executable, \'x_probe.py\', \'--fail-on-real\'])\n    return 0\n'
+_PROBE_WITH_DECOY_FIXTURE = "import argparse\n\n\ndef helper(x):\n    return x\n\n\ndef main(argv=None):\n    ap = argparse.ArgumentParser()\n    ap.add_argument('--fail-on-real', action='store_true')\n    helper('--fail-on-decoy')\n    return 0\n"
+_SWEEP_DOC_IS_FLAG_FIXTURE = '"--fail-on-docstring"\n\n\ndef main(argv=None):\n    return 0\n'
+_SWEEP_DOC_ONLY_FIXTURE = '"""巡检器。\n\n这里提过 --fail-on-docstring —— 但没真传。\n"""\n\n\ndef main(argv=None):\n    return 0\n'
+
+
+class OptInFacesTests(unittest.TestCase):
+    """§5.118：绿灯的边界必须可见 —— 探针的门禁面不许悄悄长出来。
+
+    这一波测的是【探针自己的门禁面】——
+      日常巡检跑的是 `[探针, --json]`（没有任何 `--fail-on-*`）
+      ⇒ ⇒ 探针自己的门禁面【一个都不被日常巡检调用】
+      ⇒ ⇒ 「漂 0」那个绿灯，覆盖的只是【声明 vs 实测】那一层
+
+    要守住的不变量——
+      ① 面从源码推导（不许手写一份清单 ⇒ 那份清单会腐）
+      ② 「唯一面」与「调用组合」是两个数（`--mode` 变体不是新面）
+      ③ 形状判据必须用 AST（docstring 里提一句旗标不算）
+      ④ 巡检器真传了哪些旗标 —— 从【调用点】推导（不是从文本扫）
+      ⑤ 读不到 ≠ 零个面（不可判不许折成 0）
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls._fixtures = os.path.join(tempfile.gettempdir(), 'wa68_fixtures')
+        os.makedirs(cls._fixtures, exist_ok=True)
+
+    def _fixture(self, name, text):
+        path = os.path.join(self._fixtures, name)
+        with io.open(path, 'w', encoding='utf-8') as fh:
+            fh.write(text)
+        return path
+
+    def _facet(self):
+        """加载 runner 模块（唯一实现 ⇒ 不许复制一份扫源码的逻辑）。"""
+        import importlib.util
+        path = os.path.join(str(ROOT), 'scripts', 'opt_in_faces.py')
+        spec = importlib.util.spec_from_file_location('opt_in_faces', path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def _temp_repo(self, probe_src=None, sweep_src=None, inventory=None):
+        """造一个临时仓 —— 判据必须能被测「新增一个面会怎样」。"""
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        scripts = os.path.join(tmp, 'scripts')
+        docs = os.path.join(tmp, 'docs')
+        os.makedirs(scripts)
+        os.makedirs(docs)
+        probe_src = _PROBE_FIXTURE if probe_src is None else probe_src
+        with io.open(os.path.join(scripts, 'x_probe.py'), 'w',
+                     encoding='utf-8') as fh:
+            fh.write(probe_src)
+        sweep_src = '' if sweep_src is None else sweep_src
+        with io.open(os.path.join(scripts, 'declaration_drift_sweep.py'), 'w',
+                     encoding='utf-8') as fh:
+            fh.write(sweep_src)
+        if inventory is not None:
+            with io.open(os.path.join(docs, 'OPT-IN-FACES.md'), 'w',
+                         encoding='utf-8') as fh:
+                fh.write(inventory)
+        return tmp
+
+    # ── ① 面从源码推导（AST） ──
+    def test_faces_are_derived_from_source_not_hardcoded(self):
+        """面必须从源码推出来（手写一份 ⇒ 会腐）。"""
+        faces = self._facet()
+        tmp = self._temp_repo()
+        got = faces.unique_faces(tmp)
+        self.assertEqual(got, [('x_probe', '--fail-on-real')])
+
+    def test_docstring_mention_is_not_a_face(self):
+        """docstring 里提一句旗标不算面（§5.65 的坑）。
+
+        文本扫会把 `--fail-on-docstring` 算进去
+        ⇒ ⇒ 判据自己会变红 ⇒ ⇒ 形状判据必须用 AST 的定义点
+        """
+        faces = self._facet()
+        tmp = self._temp_repo()
+        got = faces.faces_of(os.path.join(tmp, 'scripts', 'x_probe.py'))
+        self.assertEqual(got, ['--fail-on-real'])
+        self.assertNotIn('--fail-on-docstring', got)
+
+    def test_a_flag_outside_a_definition_point_is_not_a_face(self):
+        """⚠⚠⚥ **旗标只有【定义点】才算面** —— ⚠ **别处提到不算**。
+
+        ⚠ **「`helper('--fail-on-decoy')` 里的那个字面量不是声明**
+        ⇒ ⇒ ⚠ **⇒ 把它算成面 ⇒ ⇒ 清单会多出一张不存在的面**
+        ⇒ ⇒ ⚠ **⇒ 而「多算」比「少算」更坏**（⚠ **假红方向**）
+        """
+        faces = self._facet()
+        tmp = self._temp_repo(probe_src=_PROBE_WITH_DECOY_FIXTURE)
+        got = faces.faces_of(os.path.join(tmp, 'scripts', 'x_probe.py'))
+        self.assertEqual(got, ['--fail-on-real'])
+        self.assertNotIn('--fail-on-decoy', got)
+
+    def test_mode_variant_is_not_a_new_face(self):
+        """「唯一面」按【探针 × 旗标】唯一化（`--mode` 变体不是新面）。"""
+        faces = self._facet()
+        tmp = self._temp_repo()
+        combos = faces.all_faces(tmp)
+        unique = faces.unique_faces(tmp)
+        self.assertEqual(len(unique), 1)
+        self.assertEqual(len(combos), 1)
+
+    def test_extra_combo_only_counts_when_the_probe_exists(self):
+        """mode 组合只在【那个探针真的存在】时才算。
+
+        否则临时仓里会凭空多出几个面 ⇒ ⇒ 测试会被噪声绊倒
+        """
+        faces = self._facet()
+        tmp = self._temp_repo()
+        names = [n for n, _ in faces.all_faces(tmp)]
+        for probe, _extra in faces.EXTRA_COMBOS:
+            self.assertNotIn(probe, names)
+
+    # ── ② 巡检器真传了哪些旗标（调用点） ──
+    def test_sweep_called_flags_come_from_call_arguments(self):
+        """从【调用点】取（只认传给这些函数的实参里的字符串字面量）。"""
+        faces = self._facet()
+        tmp = self._temp_repo(sweep_src=_SWEEP_RUN_BOUNDED_FIXTURE)
+        got = faces.called_flags(
+            os.path.join(tmp, 'scripts', 'declaration_drift_sweep.py'))
+        self.assertEqual(got, {'--fail-on-real'})
+
+    def test_wide_scan_finds_a_flag_appended_to_argv(self):
+        """宽口径要认「先 `argv.append(...)` 再传」的形态。
+
+        紧口径（只认进程启动函数的实参）看不见这种写法
+        ⇒ ⇒ 若判据只用紧口径 ⇒ ⇒ 会把「调了」说成「没调」
+        ⇒ ⇒ 那是假红方向 ⇒ ⇒ 判「没被调用」必须用宽口径
+        """
+        faces = self._facet()
+        tmp = self._temp_repo(sweep_src=_SWEEP_FIXTURE)
+        got = faces.wired_flags(
+            os.path.join(tmp, 'scripts', 'declaration_drift_sweep.py'))
+        self.assertEqual(got, {'--fail-on-real'})
+
+    def test_wide_scan_still_ignores_docstring_mention(self):
+        """宽口径也必须排除 docstring（⚠ 否则还是假绿）。"""
+        faces = self._facet()
+        tmp = self._temp_repo(sweep_src=_SWEEP_DOC_ONLY_FIXTURE)
+        got = faces.wired_flags(
+            os.path.join(tmp, 'scripts', 'declaration_drift_sweep.py'))
+        self.assertEqual(got, set())
+
+    def test_wide_scan_ignores_a_docstring_that_is_exactly_a_flag(self):
+        """⚠⚠⚥ **docstring【整段】就是那个旗标时，也必须被排除**。
+
+        ⚠ **这一项是【唯一】能区分「排除了 docstring」与「没排除」的形态** ——
+        ⚠ **docstring 若是「整段文字 + 中间含旗标」**，
+        ⚠ **那它本来就以别的字开头 ⇒ ⇒ `startswith` 已经挡住了**
+        ⇒ ⇒ ⚠ **⇒ 那样的夹具【测不出任何东西】**（⚠ 等价变异）
+        ⇒ ⇒ ⚠ **⇒ 夹具必须挑【能区分】的那个**
+        """
+        faces = self._facet()
+        tmp = self._temp_repo(sweep_src=_SWEEP_DOC_IS_FLAG_FIXTURE)
+        got = faces.wired_flags(
+            os.path.join(tmp, 'scripts', 'declaration_drift_sweep.py'))
+        self.assertEqual(got, set())
+
+    def test_docstring_only_mention_is_not_a_called_flag(self):
+        """文本扫会撞上 docstring 里的一句提及 ⇒ ⇒ 那是假绿。
+
+        判据说「巡检器跑了这个面」⇒ 实际没跑 ⇒ ⇒ 这是最坏的一种错
+        """
+        faces = self._facet()
+        tmp = self._temp_repo(sweep_src=_SWEEP_DOC_ONLY_FIXTURE)
+        got = faces.called_flags(
+            os.path.join(tmp, 'scripts', 'declaration_drift_sweep.py'))
+        self.assertEqual(got, set())
+
+    def test_real_sweep_calls_no_fail_on_flag_at_all(self):
+        """真仓断言 —— 巡检器一个门禁面都不调。
+
+        这就是「绿灯的边界」那个事实本身 ⇒ ⇒ 它必须被钉住
+        ⇒ ⇒ 将来有人给巡检器加了 `--fail-on-x` ⇒ ⇒ 这条断言红
+        ⇒ ⇒ （而那正是我们要的：那时「漂 0」的含义就变了，必须重写文档）
+        """
+        faces = self._facet()
+        sweep_path = os.path.join(str(ROOT), 'scripts',
+                                  'declaration_drift_sweep.py')
+        self.assertTrue(os.path.exists(sweep_path))
+        self.assertEqual(faces.called_flags(sweep_path), set())
+
+    # ── ③ 判据 audit_opt_in_faces ──
+    def _audit(self, root):
+        return PROBE.audit_opt_in_faces(root)
+
+    def test_unregistered_face_is_reported(self):
+        """源码里有、清单里没有 ⇒ 报出来（面不许悄悄长出来）。"""
+        tmp = self._temp_repo(inventory='| 探针 | 面 | mini | MBP | 归类 |\n')
+        rep = self._audit(tmp)
+        self.assertEqual(len(rep['unregistered_faces']), 1)
+        self.assertEqual(rep['unregistered_faces'][0],
+                         ['x_probe', '--fail-on-real'])
+
+    def test_registered_face_is_not_reported(self):
+        """登记了的就不报（否则清单一改就变红）。"""
+        inv = ('| 探针 | 面 | mini | MBP | 归类 |\n'
+               '|---|---|---:|---:|---|\n'
+               '| `x_probe` | `--fail-on-real` | 0 | 0 | 绿 |\n')
+        tmp = self._temp_repo(inventory=inv)
+        rep = self._audit(tmp)
+        self.assertEqual(rep['unregistered_faces'], [])
+        self.assertEqual(rep['registered_count'], 1)
+        self.assertEqual(rep['face_count'], 1)
+
+    def test_faces_not_run_by_sweep_are_reported(self):
+        """「日常巡检不调用的面」要报出来（那就是绿灯的边界）。"""
+        tmp = self._temp_repo(sweep_src='')
+        rep = self._audit(tmp)
+        self.assertEqual(len(rep['faces_not_run_by_sweep']), 1)
+        self.assertEqual(rep['sweep_face_flags'], [])
+
+    def test_face_called_by_sweep_is_not_in_not_run(self):
+        """巡检器真传了的那个面 ⇒ 不算「不被调用」。
+
+        ⚠ **这里用的是宽口径**（⚠ `argv.append` 形态紧口径看不见）
+        ⇒ ⇒ ⚠ **判据宁可多报「可能被调用」，也不要把「调了」说成「没调」**
+        """
+        tmp = self._temp_repo(sweep_src=_SWEEP_FIXTURE)
+        rep = self._audit(tmp)
+        self.assertEqual(rep['faces_not_run_by_sweep'], [])
+        self.assertEqual(rep['sweep_face_flags_possible'], ['--fail-on-real'])
+
+    def test_missing_inventory_is_not_treated_as_zero_faces(self):
+        """读不到 ≠ 零个面（不可判不许折成 0）。
+
+        清单文档读不到 ⇒ ⇒ `readable=False` ⇒ ⇒ 不判红
+        """
+        tmp = self._temp_repo()
+        rep = self._audit(tmp)
+        self.assertFalse(rep['readable'])
+        self.assertFalse(rep['inventory_readable'])
+
+    def test_missing_sweep_is_not_treated_as_zero_called_faces(self):
+        """巡检器读不到 ⇒ ⇒ 不许说「它一个面都没调」（那也是假绿）。"""
+        tmp = self._temp_repo()
+        os.remove(os.path.join(tmp, 'scripts', 'declaration_drift_sweep.py'))
+        rep = self._audit(tmp)
+        self.assertFalse(rep['sweep_readable'])
+
+    # ── ④ 接进 audit() / summary / 渲染 ──
+    def test_the_audit_carries_the_readings(self):
+        report = PROBE.audit(str(ROOT))
+        self.assertIn('opt_in_faces', report)
+        self.assertIn('opt_in_face_count', report['summary'])
+        self.assertIn('opt_in_faces_unregistered', report['summary'])
+        self.assertIn('opt_in_faces_not_run_by_sweep', report['summary'])
+        faces = report['opt_in_faces']
+        self.assertEqual(report['summary']['opt_in_face_count'],
+                         faces['face_count'])
+        self.assertEqual(report['summary']['opt_in_faces_unregistered'],
+                         len(faces['unregistered_faces']))
+        self.assertEqual(report['summary']['opt_in_faces_not_run_by_sweep'],
+                         len(faces['faces_not_run_by_sweep']))
+
+    def test_the_render_shows_the_green_light_boundary(self):
+        """判据不许只活在没人看的那个出口里（§5.88 的题眼）。"""
+        report = PROBE.audit(str(ROOT))
+        text = PROBE.render(report)
+        self.assertIn('门禁面', text)
+        self.assertIn('绿灯边界', text)
+
+    # ── ⑤ 真仓断言（那才是 CI 上的真闸）──
+    def test_the_real_repo_has_every_face_registered(self):
+        """真仓断言 —— 面不许悄悄长出来。
+
+        源码里的每一个 `--fail-on-*` 都必须在 `docs/OPT-IN-FACES.md` 里登记
+        ⇒ ⇒ 新增一个面而忘了登记 ⇒ ⇒ CI 红
+        """
+        rep = PROBE.audit_opt_in_faces(str(ROOT))
+        self.assertTrue(
+            rep['readable'],
+            '清单或巡检器读不到 ⇒ ⇒ 这条断言等于没写')
+        self.assertEqual(
+            rep['unregistered_faces'], [],
+            '有门禁面没登记 ⇒ ⇒ 「绿灯的边界」在变，而没人知道 '
+            '⇒ ⇒ 把它登记进 docs/OPT-IN-FACES.md')
+        self.assertGreater(
+            rep['face_count'], 0,
+            '判据空转 ⇒ ⇒ 一个面都没看见 ⇒ 这条断言等于没写')
+
+    def test_the_real_inventory_row_count_matches_the_face_count(self):
+        """清单的行数必须等于源码里的面数（两个数混成一个是 §5.102 的老毛病）。
+
+        「唯一面 41」与「调用组合 49」是两个数 ——
+          ⇒ ⇒ 清单按【探针 × 旗标】唯一化 ⇒ ⇒ 行数必须等于【唯一面】
+        """
+        rep = PROBE.audit_opt_in_faces(str(ROOT))
+        self.assertEqual(rep['registered_count'], rep['face_count'])
+
+    def test_the_real_sweep_runs_zero_faces(self):
+        """真仓断言 —— 「绿灯的边界」这个事实本身。
+
+        实测：日常巡检一个 `--fail-on-*` 都不传
+        ⇒ ⇒ 全部 41 个面在日常巡检里都是静默的
+        """
+        rep = PROBE.audit_opt_in_faces(str(ROOT))
+        self.assertEqual(
+            rep['sweep_face_flags'], [],
+            '巡检器开始调门禁面了 ⇒ ⇒ 「漂 0」的含义变了 '
+            '⇒ ⇒ 必须重写 docs/OPT-IN-FACES.md 的结论段')
+        self.assertEqual(
+            len(rep['faces_not_run_by_sweep']), rep['face_count'],
+            '有面被日常巡检调用了 ⇒ ⇒ 同上 ⇒ 必须重写结论段')
+
+
 class SubsectionIntegrityTests(unittest.TestCase):
     """⚠⚠⚥⚠▣ **§5.117：小节号的三个口径 ＋ 指向能不能落地**。
 

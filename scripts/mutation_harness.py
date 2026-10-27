@@ -157,6 +157,9 @@ GUARDS = {
     # ⚠⚠⚥⚠▣ **§5.117 的层**：⚠ 小节号三个口径 ＋ 指向能不能落地
     #   ⚠ ＋ ⚠ 复用形态的「层级」判据（⚠ 判据 = 方案自审探针的合同测试）
     's5117': ['tests.test_plan_coverage_probe'],
+    # ⚠⚠⚥⚠▣ **§5.118 的层**：⚠ 绿灯的边界必须可见
+    #   ⚠ 探针的门禁面不许悄悄长出来（⚠ 判据 = 方案自审探针的合同测试）
+    's5118': ['tests.test_plan_coverage_probe'],
 }
 
 
@@ -243,6 +246,85 @@ S5117_MUTS = {
         "    return {'readable': True, 'reused_markers': reused,\n"
         "            'dangling_pointers': dangling, 'ambiguous_pointers': ambiguous,\n"
         "            'pointer_count': 0}",
+        'scripts/plan_coverage_probe.py'),
+}
+
+
+# ⚠⚠⚥⚠▣ **§5.118 的层**：「绿灯的边界必须可见」
+#   ⚠ **这一层测的是【门禁面】** —— ⚠ **探针自己的 `--fail-on-*`**
+#   ⇒ ⇒ ⚠ **⇒ 而日常巡检一个都不调**（⚠ 那就是绿灯的边界）
+#   ⚠⚠⚥⚠▣ **⚠ 这一层的靶子分两处** ——
+#   ⚠ **① `scripts/opt_in_faces.py`**（⚠ 面的推导 ＋ 旗标的推导）
+#   ⚠ **② `scripts/plan_coverage_probe.py`**（⚠ 判据的接线 ＋ 口径）
+S5118_MUTS = {
+    # ⚠⚠⚥⚠▣ **【面】的定义点不看 `add_argument`** —— ⚠ **于是面一个都推不出来**
+    #   ⇒ ⇒ ⚠ **「清单」变成空表 ⇒ ⇒ 「绿灯的边界」变成「没有边界」**
+    'S5118_01_face_definition_point_ignored': (
+        "        if name != 'add_argument':\n            continue",
+        "        if name != 'never_matches_anything':\n            continue",
+        'scripts/opt_in_faces.py'),
+    # ⚠⚠⚥⚠▣ **【旗标】的定义点不看 `add_argument`** —— ⚠ **同上的后果**
+    'S5118_02_flag_definition_point_ignored': (
+        "        if name != 'add_argument':\n            continue",
+        "        if name != 'never_matches_anything':\n            continue",
+        'scripts/opt_in_faces.py'),
+    # ⚠⚠⚥⚠▣ **docstring 里的提及被算成面** —— ⚠ **判据自己会变红**
+    #   ⇒ ⇒ ⚠ **§5.65 的坑**（⚠ 文本扫 vs AST）
+    'S5118_03_face_definition_point_too_loose': (
+        "        if name != 'add_argument':\n            continue",
+        "        if False:\n            continue",
+        'scripts/opt_in_faces.py'),
+    # ⚠⚠⚥⚠▣ **docstring 里的提及被算成「巡检器调了」** —— ⚠ **最坏的假绿**
+    #   ⇒ ⇒ ⚠ **判据说「巡检器跑了这个面」⇒ ⚠ 实际没跑**
+    'S5118_04_docstring_mention_counted_as_called_flag': (
+        "    for node in ast.walk(tree):\n"
+        "        if not isinstance(node, ast.Call):\n"
+        "            continue\n"
+        "        func = node.func\n"
+        "        name = getattr(func, 'attr', None) or getattr(func, 'id', None)\n"
+        "        if name not in func_names:\n"
+        "            continue",
+        "    for node in ast.walk(tree):\n"
+        "        if not isinstance(node, ast.Call):\n"
+        "            continue\n"
+        "        func = node.func\n"
+        "        name = getattr(func, 'attr', None) or getattr(func, 'id', None)\n"
+        "        if False:\n"
+        "            continue",
+        'scripts/opt_in_faces.py'),
+    # ⚠⚠⚥⚠▣ **宽口径不排除 docstring** —— ⚠ **假绿复发**
+    #   ⇒ ⇒ ⚠ **判「没被调用」就会把「只在文档里提过的」说成「没调」⇒ ⇒ 假红**
+    'S5118_05_wide_scan_keeps_docstring_mentions': (
+        "        if id(node) in doc_ids:\n            continue",
+        "        if False:\n            continue",
+        'scripts/opt_in_faces.py'),
+    # ⚠⚠⚥⚠▣ **「没被调用」用回紧口径** —— ⚠ **假红方向**
+    #   ⇒ ⇒ ⚠ **把「调了」说成「没调」**（⚠ `argv.append` 那种形态）
+    'S5118_06_not_run_uses_narrow_scope_instead_of_wide': (
+        "    not_run = [list(f) for f in faces if f[1] not in sweep_possible]",
+        "    not_run = [list(f) for f in faces if f[1] not in sweep_flags]",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠⚠⚥⚠▣ **未登记的面不报** —— ⚠ **面可以悄悄长出来**
+    'S5118_07_unregistered_faces_not_reported': (
+        "    unregistered = [list(f) for f in faces if f not in registered]",
+        "    unregistered = []",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠⚠⚥⚠▣ **读不到清单时按「零个面」处理** —— ⚠ **不可判折成 0**
+    #   ⇒ ⇒ ⚠ **§5.60 的老坑**（⚠ 读不到 ≠ 没有）
+    'S5118_08_unreadable_inventory_treated_as_zero_faces': (
+        "        'readable': bool(sweep_readable and inv_readable),",
+        "        'readable': bool(inv_readable) or True,",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠⚠⚥⚠▣ **读数不接进 audit()** —— ⚠ **判据活在没人调用的函数里**
+    'S5118_09_audit_drops_the_reading': (
+        "    out['opt_in_faces'] = audit_opt_in_faces(root)",
+        "    pass  # ⚠ 变异：读数不接进 audit()",
+        'scripts/plan_coverage_probe.py'),
+    # ⚠⚠⚥⚠▣ **summary 里的数写死成 0** —— ⚠ **报告与 audit 说的不是一回事**
+    'S5118_10_summary_hardcodes_zero': (
+        "        'opt_in_face_count': (\n"
+        "            (out.get('opt_in_faces') or {}).get('face_count')),",
+        "        'opt_in_face_count': 0,",
         'scripts/plan_coverage_probe.py'),
 }
 
@@ -745,7 +827,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5114': 'scripts/model_gateway_probe.py',
              's5115': 'scripts/_bounded_read.py',
              's5116': 'scripts/plan_coverage_probe.py',
-             's5117': 'scripts/plan_coverage_probe.py'}
+             's5117': 'scripts/plan_coverage_probe.py',
+             's5118': 'scripts/plan_coverage_probe.py'}
 
 DEPLOY_MUTS = {
     # ── 汇总层（宿主侧纯函数）────────────────────────────────────────
@@ -1806,7 +1889,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5114': S5114_MUTS,
             's5115': S5115_MUTS,
             's5116': S5116_MUTS,
-            's5117': S5117_MUTS}
+            's5117': S5117_MUTS,
+            's5118': S5118_MUTS}
 
 
 def run_guards(root, modules):

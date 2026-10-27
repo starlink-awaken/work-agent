@@ -2220,6 +2220,8 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
     out['foreign_section_refs'] = audit_foreign_section_refs(plan_text or '')
     # ⚠⚠⚥⚠▣ **§5.117：小节号复用与指向落空**（⚠ 只读数、不判红）
     out['subsection_integrity'] = audit_subsection_integrity(plan_text or '')
+    # ⚠⚠⚥⚠▣ **§5.118：门禁面全景**（⚠ 只读数、不判红）
+    out['opt_in_faces'] = audit_opt_in_faces(root)
     out['documents'] = [
         {'path': plan_doc, 'exists': plan_text is not None},
         {'path': agents_doc, 'exists': agents_text is not None},
@@ -2575,6 +2577,13 @@ def audit(root, plan_doc=PLAN_DOC, agents_doc=AGENTS_DOC,
             (out.get('subsection_integrity') or {}).get('ambiguous_pointers') or []),
         'section_pointer_count': (
             (out.get('subsection_integrity') or {}).get('pointer_count')),
+        # ⚠⚠⚥⚠▣ **§5.118：门禁面**（⚠ 「绿灯的边界」就写在这三个数里）
+        'opt_in_face_count': (
+            (out.get('opt_in_faces') or {}).get('face_count')),
+        'opt_in_faces_unregistered': len(
+            (out.get('opt_in_faces') or {}).get('unregistered_faces') or []),
+        'opt_in_faces_not_run_by_sweep': len(
+            (out.get('opt_in_faces') or {}).get('faces_not_run_by_sweep') or []),
         # ⚠⚠⚥⚠§ **§5.112 的三个读数**（⚠ **只报数、不判红** —— 遵守「不再加门禁」）
         #   ⚠⚠⚥ **⚠ 必须放在【这个 dict】里** ⇒ ⇒ ⚠ **上面 `out['summary'][...]`
         #   的那几行会被【这里整个重建 summary】覆盖掉** ⇒ ⇒ ⚠ **白写**
@@ -2688,6 +2697,82 @@ def _subsection_suffix_kind(m):
     if len(suffix) >= 2 and suffix[1] in '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮':
         return 'nested', '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮'.index(suffix[1]) + 1
     return 'circle', 1
+
+
+# ⚠⚠⚥⚠▣ **§5.118：门禁面不许悄悄长出来** ——
+#   ⚠ **面清单从【探针源码】推导**（⚠ **不许手写一份 ⇒ 那会腐**）
+#   ⚠ **「唯一实现」在 `scripts/opt_in_faces.py`**（⚠ 与 runner 共用一份）
+#   ⚠ **登记清单在 `docs/OPT-IN-FACES.md`**（⚠ 人读的表 ＋ 机器读的来源）
+INVENTORY_ROW_RE = re.compile(
+    r'^\|\s*`([a-z_]+_probe)`\s*\|\s*`(--fail-on-[a-z-]+)`\s*\|')
+
+
+def audit_opt_in_faces(root, inventory_rel='docs/OPT-IN-FACES.md'):
+    """⚠⚠⚥⚠▣ **§5.118：探针的「门禁面」全景** —— ⚠ **只产读数、不判红**。
+
+    ⚠⚠⚥⚠▣⚠▣ **这一面回答的是「绿灯的边界」** ——
+      ⚠ **日常巡检跑的是 `[探针, --json]`**（⚠ **没有任何 `--fail-on-*`**）
+      ⇒ ⇒ ⚠ **⇒ 探针自己的门禁面【一个都不被日常巡检调用】**
+      ⇒ ⇒ ⚠⚠⚥ **⇒ 它们红了也没人看见**（⚠ 实测 2026-10-27：⚠ **15 个面两机都红**）
+
+    ⚠ **两条读数** ——
+      ① **未登记的面**（⚠ 源码里有、清单里没有）⇒ ⇒ **面不许悄悄长出来**
+      ② **日常巡检不调用的面**（⚠ ⇒ **绿灯的边界**）
+
+    ⚠ **⚠ 读不到 ≠ 零个面** —— ⚠ **源码读不到 ⇒ `readable=False` ⇒ **不判红**。
+    """
+    empty = {'readable': False, 'face_count': 0, 'registered_count': 0,
+             'unregistered_faces': [], 'faces_not_run_by_sweep': [],
+             'sweep_face_flags': [], 'sweep_face_flags_possible': []}
+    try:
+        import opt_in_faces as _faces  # ⚠ 唯一实现（§5.118）
+        faces = _faces.unique_faces(root)
+    except Exception as exc:  # ⚠⚠⚥ **不许把异常吞成「零个面」**
+        out = dict(empty)
+        out['error'] = 'faces_source_unreadable:%s' % exc
+        return out
+    # ⚠ **巡检器实际传的旗标** ⇒ ⇒ **它调了哪些面**
+    #   ⚠⚠⚥⚠▣ **⚠ 必须从【调用点】推导**（⚠ AST）——
+    #   ⚠ **按文本扫会撞上 docstring 里的一句提及**
+    #   ⇒ ⇒ ⚠ **⇒ 那是假绿**（⚠ 判据说「巡检器跑了这个面」⇒ ⚠ 实际没跑）
+    sweep_flags = set()
+    sweep_path = os.path.join(root, 'scripts', 'declaration_drift_sweep.py')
+    sweep_readable = os.path.exists(sweep_path)
+    # ⚠⚠⚥⚠▣ **⚠ 两个口径必须分开**（⚠ §5.117 的老规矩：一个数有好几个口径 ⇒ 它不是数）
+    #   ⚠ **紧口径**：⚠ 只认「进程启动函数的实参」⇒ ⇒ **确证被调用**
+    #   ⚠ **宽口径**：⚠ 源码里任何一个非 docstring 的旗标字面量⇒ ⇒ **可能被调用**
+    #   ⚠⚠⚥ **⇒ 判「没被调用」必须用【宽口径】**（⚠ 宁可多报「可能被调用」）
+    #   ⇒ ⇒ ⚠ **也不要把「调了」说成「没调」**（⚠ **假绿优先堵**）
+    sweep_possible = set()
+    if sweep_readable:
+        sweep_flags = _faces.called_flags(sweep_path)
+        sweep_possible = _faces.wired_flags(sweep_path)
+    # ⚠ **已登记的**（人读的清单文档）
+    registered = set()
+    inv_path = os.path.join(root, inventory_rel)
+    inv_readable = os.path.exists(inv_path)
+    if inv_readable:
+        try:
+            with open(inv_path, encoding='utf-8') as fh:
+                for line in fh:
+                    m = INVENTORY_ROW_RE.match(line)
+                    if m:
+                        registered.add((m.group(1), m.group(2)))
+        except OSError:
+            inv_readable = False
+    unregistered = [list(f) for f in faces if f not in registered]
+    not_run = [list(f) for f in faces if f[1] not in sweep_possible]
+    return {
+        'readable': bool(sweep_readable and inv_readable),
+        'face_count': len(faces),
+        'registered_count': len(registered),
+        'unregistered_faces': unregistered,
+        'faces_not_run_by_sweep': not_run,
+        'sweep_face_flags': sorted(sweep_flags),
+        'sweep_face_flags_possible': sorted(sweep_possible),
+        'inventory_readable': inv_readable,
+        'sweep_readable': sweep_readable,
+    }
 
 
 def audit_subsection_integrity(text):
@@ -3465,6 +3550,16 @@ def render(data):
         for u in foreign.get('unannotated') or []:
             lines.append(f"    ✗ 第 {u['line']} 行的 §{u['number']} **没带来源标注**"
                          f" ⇒ ⇒ **「同名」会被读成「同一个东西」**")
+    # ⚠⚠⚥⚠▣ **§5.118：门禁面全景**（⚠ 只报数、不判红）
+    faces = data.get('opt_in_faces') or {}
+    if faces.get('readable'):
+        lines.append(f"    · 门禁面: **{faces.get('face_count')}** 个"
+                     f"（⚠ 从探针源码推导）⇒ 未登记 **{len(faces.get('unregistered_faces') or []) }**"
+                     f" ⇒ ⚠ **日常巡检调用的 {len(faces.get('sweep_face_flags') or [])}**"
+                     f" ⇒ ⇒ ⚠ **绿灯边界: {len(faces.get('faces_not_run_by_sweep') or [])} 个面没人跑**")
+        for u in faces.get('unregistered_faces') or []:
+            lines.append(f"    ✗ `{u[0]}` 的 `{u[1]}` **没登记**"
+                         f" ⇒ ⇒ **面不许悄悄长出来**")
     # ⚠⚠⚥⚠▣ **§5.117：小节号复用与指向落空**（⚠ 只报数、不判红）
     integrity = data.get('subsection_integrity') or {}
     if integrity.get('readable'):
