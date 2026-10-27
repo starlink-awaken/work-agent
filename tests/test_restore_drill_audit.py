@@ -415,12 +415,16 @@ class TestRealRepo(unittest.TestCase):
         self.assertTrue(defaults)
         self.assertEqual(defaults[0]['literal'], 'NOT_RUN')
 
-    def test_the_repo_digest_receipt_says_restore_verified(self):
-        """⚠⚠⚥⚠▣ **⚠ 真仓那份说【已验证】** —— ⚠ 而它冻结在 10-19 且已过 TTL"""
-        path = ROOT / 'reports' / 'local' / 'ops-inputs' / 'second-host-backup.json'
-        self.assertTrue(path.is_file())
-        payload = json.loads(path.read_text(encoding='utf-8'))
-        self.assertEqual(payload['status'], 'CONFIGURATION_RESTORE_VERIFIED')
+    def test_the_repo_digest_declares_the_repo_local_receipt_path(self):
+        """⚠⚠⚥⚠▣ **⚠ 仓内事实**：⚠ 仓内 ops 汇总的输入表里确实写着【仓内那份回执】的路径
+        ⇒ ⇒ 【它是接上缝的】⇒ ⇒ 而 ②（mini 那份）不在里面
+
+        ⚠⚠⚥ **⚠ 这条断言【不许读 `reports/` 下的文件】** —— ⚠ 那是【本机产物】
+        （⚠ `.gitignore` 的 `reports/*` ⇒ ⇒ CI runner 上压根没有）⇒ ⇒ **那不是仓内事实**
+        ⇒ ⇒ ⇒ 【⇒ CI 抓到的正是这一条（⚠ runner / mini / MBP 三处同一失败）】
+        """
+        src = (ROOT / 'scripts' / 'ops_digest.py').read_text(encoding='utf-8')
+        self.assertIn('reports/local/ops-inputs/second-host-backup.json', src)
 
     def test_the_probe_count_is_unchanged(self):
         """⚠⚠⚥ **⚠ 本波【不新增探针】⇒ ⇒ 探针数仍是 13**。"""
