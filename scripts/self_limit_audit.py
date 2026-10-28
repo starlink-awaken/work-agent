@@ -153,7 +153,10 @@ def _load_json(text):
 def _parse_ast(text):
     """⚠ 解析源码 —— ⚠ 源文件 docstring 里可能带**非法转义** ⇒ ⇒ **警告要压掉**。"""
     with warnings.catch_warnings():
+        # ⚠⚠⚥ **两台机的解释器版本不同 ⇒ 同一种非法转义在 3.9 是 DeprecationWarning、**
+        # ⚠ **在 3.12+ 是 SyntaxWarning** ⇒ ⇒ **两种都要压**（⚠ 否则两台机输出不一样）
         warnings.simplefilter('ignore', SyntaxWarning)
+        warnings.simplefilter('ignore', DeprecationWarning)
         try:
             return ast.parse(text)
         except SyntaxError:
