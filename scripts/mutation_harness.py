@@ -243,6 +243,8 @@ GUARDS = {
     's5135': ['tests.test_ci_scope_audit'],
     # ⚠ ⚠ §5.136：CI 闸可达性（⚠ 判据 = CI 闸可达性的合同测试）
     's5136': ['tests.test_ci_gate_reachability_audit'],
+    # ⚠ ⚠ §5.137：推广规则登记面（⚠ 判据 = 推广规则登记面体检的合同测试）
+    's5137': ['tests.test_rule_registry_scope_audit'],
 }
 
 
@@ -2081,7 +2083,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5133': 'scripts/section_pointer_audit.py',
              's5134': 'scripts/section_number_registry.py',
              's5135': 'scripts/ci_scope_audit.py',
-             's5136': 'scripts/ci_gate_reachability_audit.py'}
+             's5136': 'scripts/ci_gate_reachability_audit.py',
+             's5137': 'scripts/rule_registry_scope_audit.py'}
 
 
 S5126_MUTS = {
@@ -4027,6 +4030,179 @@ S5136_MUTS = {
         'scripts/ci_gate_reachability_audit.py'),
 }
 
+
+# ⚠⚠⚥⚠▣ ⚠ **§5.137：推广规则登记面** —— ⚠ 判据 = 推广规则登记面体检的合同测试
+#
+# ⚠⚠⚥⚠▣ **⚠ 这一层测的是【三个口径】＋【规模与危害分家】** ——
+#   ⇒ ⇒ ⚠ **口径混了 ⇒ ⇒ 体检覆盖面就成了假数**
+#   ⇒ ⇒ ⚠ **规模与危害折成一个 ⇒ ⇒ 「无害」被藏起来**
+#   ⇒ ⇒ ⚠ **同号同话被当成同号两说 ⇒ ⇒ 两层体检都看不见的那个洞被漏掉**
+S5137_MUTS = {
+# ⚠⚠⚥⚠▣ **① 定义点口径被换成「带标题的号」口径**
+    #   ⇒ ⇒ **两个口径看起来一样 ⇒ ⇒ 逃逸号永远是 0**
+    'S5137_01_canon_caliber_becomes_titled_caliber': (
+        "        CALIBER_CANON: len(canon),",
+        "        CALIBER_CANON: len(titled),",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **② 「带标题的号」口径被换成定义点口径**
+    #   ⇒ ⇒ **覆盖面被算成 100% ⇒ ⇒ 而逃逸的号一个都看不见**
+    'S5137_02_titled_number_becomes_canon_count': (
+        "        CALIBER_TITLED_NUMBER: len(titled),",
+        "        CALIBER_TITLED_NUMBER: len(canon),",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **③ 「出现次数」口径被折成「号数」**
+    #   ⇒ ⇒ **一个号讲了两遍这件事在口径层就被抹平了**
+    'S5137_03_occurrence_caliber_becomes_number_caliber': (
+        "        CALIBER_TITLED_OCCURRENCE: sum(len(v) for v in titled.values()),",
+        "        CALIBER_TITLED_OCCURRENCE: len(titled),",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **④ 差集被改成交集**
+    #   ⇒ ⇒ **「逃逸的号」变成「两边都有的号」⇒ ⇒ 体检覆盖面反过来算**
+    'S5137_04_escaped_becomes_intersection': (
+        "    escaped = sorted(set(titled) - set(canon))",
+        "    escaped = sorted(set(titled) & set(canon))",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑤ 逃逸号的个数被换成「定义点 − 逃逸号」**
+    #   ⇒ ⇒ **总数还是自洽的 ⇒ ⇒ 而数本身是错的**
+    'S5137_05_escaped_count_becomes_canon_minus_escaped': (
+        "        'escaped_numbers': len(escaped),",
+        "        'escaped_numbers': len(canon) - len(escaped),",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑥ 交集被改成并集**
+    #   ⇒ ⇒ **「体检看得见的号」被算成全部 ⇒ ⇒ 覆盖率恒为 100%**
+    'S5137_06_checked_becomes_union': (
+        "    checked_numbers = len(set(canon) & set(titled))",
+        "    checked_numbers = len(set(canon) | set(titled))",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑦ 覆盖率被倒过来算**
+    #   ⇒ ⇒ **「体检看得见的比例」变成「看不见的比例」⇒ ⇒ 而数还是那个数**
+    'S5137_07_coverage_ratio_inverted': (
+        "        'coverage_ratio': (float(checked_numbers) / total_numbers) if total_numbers else 0.0,",
+        "        'coverage_ratio': (float(total_numbers) / checked_numbers) if checked_numbers else 0.0,",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑧ 口径差的符号被翻过来**
+    #   ⇒ ⇒ **「差 110 个」变成「差 −110 个」⇒ ⇒ 读起来像「多了 110 个」**
+    'S5137_08_caliber_gap_sign_flipped': (
+        "        'caliber_gap': total_numbers - len(canon),",
+        "        'caliber_gap': len(canon) - total_numbers,",
+        'scripts/rule_registry_scope_audit.py'),
+# ⚠⚠⚥⚠▣ **⑨ 号空间空洞被翻成「被提过的号」**
+    #   ⇒ ⇒ **空洞清单变成「谁被提过」⇒ ⇒ 形态读数被折反**
+    'S5137_09_holes_become_mentioned': (
+        "        holes = [n for n in range(lo, hi + 1) if n not in mentioned]",
+        "        holes = [n for n in range(lo, hi + 1) if n in mentioned]",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑩ 号空间的上界被撑大一号**
+    #   ⇒ ⇒ **末尾多出一个假空洞 ⇒ ⇒ 而空洞总数还是自洽的**
+    'S5137_10_number_space_max_extended': (
+        "        lo, hi = min(mentioned), max(mentioned)",
+        "        lo, hi = min(mentioned), max(mentioned) + 1",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑪ 空洞个数被多算一个**
+    #   ⇒ ⇒ **清单与个数对不上 ⇒ ⇒ 而两个数都在报**
+    'S5137_11_hole_count_off_by_one': (
+        "    out['scale']['number_space_holes'] = len(holes)",
+        "    out['scale']['number_space_holes'] = len(holes) + 1",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑫ 号空间的下界被挪高一号**
+    #   ⇒ ⇒ **「号从几开始」错了 ⇒ ⇒ 空洞的区间也跟着错**
+    'S5137_12_number_space_min_off_by_one': (
+        "    out['scale']['number_space_min'] = min(mentioned) if mentioned else None",
+        "    out['scale']['number_space_min'] = min(mentioned) + 1 if mentioned else None",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑬ 「同号同话」被放宽成「同一个号出现过就报」**
+    #   ⇒ ⇒ **同号两说被混进同号同话 ⇒ ⇒ 两个病被折成一个**
+    'S5137_13_same_title_accepts_any_norm_count': (
+        "        if len(norms) == 1:",
+        "        if len(norms) >= 1:",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑭ 「至少两次出现」被改成「至少三次」**
+    #   ⇒ ⇒ **同一个号讲两遍这件事被放过 ⇒ ⇒ 危害面少报**
+    'S5137_14_same_title_needs_three_occurrences': (
+        "        if len(items) < 2:",
+        "        if len(items) < 3:",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑮ 标题归一后的去重被摘掉**
+    #   ⇒ ⇒ **同一个标题被数成两个 ⇒ ⇒ 「同话」再也认不出来**
+    'S5137_15_norm_dedup_dropped': (
+        "            if norm not in norms:",
+        "            if True:",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑯ 「同号两说」那个数被写死成 0**
+    #   ⇒ ⇒ **§5.112 那层体检的结果被丢掉 ⇒ ⇒ 两层之间的接缝看不见**
+    'S5137_16_different_title_count_zeroed': (
+        "            _pcp.audit_rule_registry(text).get('rule_title_conflicts') or []),",
+        "            []),",
+        'scripts/rule_registry_scope_audit.py'),
+# ⚠⚠⚥⚠▣ **⑰ 发布面的正则被改成【只认两位数】**
+    #   ⇒ ⇒ **「推广规则定义点 N 个」那个声明面整个消失 ⇒ ⇒ 没人知道它腐了**
+    'S5137_17_published_face_regex_narrowed': (
+        "PUBLISHED_DEF_COUNT_RE = re.compile(r'推广规则定义点\\s*\\**\\s*(\\d+)')",
+        "PUBLISHED_DEF_COUNT_RE = re.compile(r'推广规则定义点\\s*\\**\\s*(\\d\\d+)')",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑱ 表格行被认成散文行**
+    #   ⇒ ⇒ **声明面与引用面被折成一个 ⇒ ⇒ 「声明」这个词就不成立了**
+    'S5137_18_table_row_detection_flipped': (
+        "            'is_table_row': line.lstrip().startswith('|'),",
+        "            'is_table_row': line.lstrip().startswith('-'),",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑲ 散文引用被算进声明面**
+    #   ⇒ ⇒ **「声明面 1 处」变成 2 处 ⇒ ⇒ 而其中一处是引用**
+    'S5137_19_declaration_faces_include_prose': (
+        "    decl = [f for f in faces if f['is_table_row']]",
+        "    decl = faces",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑳ 实测定义点数被换成另一个口径**
+    #   ⇒ ⇒ **声明面与实测的对比变成【两个口径在比】⇒ ⇒ 「对得上」是假的**
+    'S5137_20_live_definition_count_uses_titled_caliber': (
+        "        'live_definition_count': live_canon,",
+        "        'live_definition_count': len(titled),",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉑ 声明与实测的比较被反过来**
+    #   ⇒ ⇒ **对不上的被说成对得上 ⇒ ⇒ 那是纯假绿**
+    'S5137_21_declaration_match_inverted': (
+        "            bool(decl) and decl[0]['declared'] == live_canon),",
+        "            bool(decl) and decl[0]['declared'] != live_canon),",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉒ 章节数被换成行数**
+    #   ⇒ ⇒ **同一行的另一个数永远「对不上」⇒ ⇒ 真腐被假腐盖住**
+    'S5137_22_live_section_count_becomes_line_count': (
+        "    live_section = _pcp.audit_structure(text).get('section_count')",
+        "    live_section = len(text.split('\\n'))",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉓ 腐判定的比较被反过来**
+    #   ⇒ ⇒ **腐的报成没腐 ⇒ ⇒ 而没腐的报成腐 ⇒ ⇒ 两个都错**
+    'S5137_23_stale_section_check_inverted': (
+        "        if f['declared_section_count'] != live_section:",
+        "        if f['declared_section_count'] == live_section:",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉔ 报告里的实测值被挪了一号**
+    #   ⇒ ⇒ **报出来的数与实测的数差 1 ⇒ ⇒ 而两边都在报**
+    'S5137_24_stale_live_value_off_by_one': (
+        "                'live': live_section,",
+        "                'live': live_section + 1,",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉕ 「读不到」被折成「干净」**
+    #   ⇒ ⇒ **不可判被说成没有洞 ⇒ ⇒ 那是纯假绿**
+    'S5137_25_unreadable_verdict_becomes_clean': (
+        "        'verdict': 'UNREADABLE',",
+        "        'verdict': 'CLEAN',",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉖ 「读到了」被恒判成真**
+    #   ⇒ ⇒ **文档读不到时也报数 ⇒ ⇒ 假读数比不报更坏**
+    'S5137_26_readable_always_true': (
+        "        'readable': bool(text),",
+        "        'readable': True,",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉗ 下一行前瞻被翻成上一行**
+    #   ⇒ ⇒ **「标题在下一行」那个形状认不出来 ⇒ ⇒ 规范定义点失去标题**
+    'S5137_27_next_line_lookahead_flipped': (
+        "        nxt = lines[idx] if idx < len(lines) else ''",
+        "        nxt = lines[idx - 1] if idx > 0 else ''",
+        'scripts/rule_registry_scope_audit.py'),
+}
+
+
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
             'anchor': ANCHOR_MUTS, 'shared': SHARED_MUTS,
@@ -4065,7 +4241,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5133': S5133_MUTS,
             's5134': S5134_MUTS,
             's5135': S5135_MUTS,
-            's5136': S5136_MUTS}
+            's5136': S5136_MUTS,
+            's5137': S5137_MUTS}
 
 
 def run_guards(root, modules):
