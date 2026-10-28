@@ -239,6 +239,8 @@ GUARDS = {
     's5133': ['tests.test_section_pointer_audit'],
     # ⚠ ⚠ §5.134：号归属台账（⚠ 判据 = 号归属台账的合同测试）
     's5134': ['tests.test_section_number_registry'],
+    # ⚠ ⚠ §5.135：CI 作用域体检（⚠ 判据 = CI 作用域体检的合同测试）
+    's5135': ['tests.test_ci_scope_audit'],
 }
 
 
@@ -1889,6 +1891,149 @@ S5134_MUTS = {
         "                        'archived': False})\n",
         'scripts/section_number_registry.py'),
 }
+
+
+S5135_MUTS = {
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **㉗ 「真探针」的口径被改坏** ⇒ ⇒ **普通脚本被说成探针**
+    'S5135_27_real_probe_shape_broken': (
+        "        entry['is_probe'] = probe.endswith('_probe')",
+        "        entry['is_probe'] = probe.endswith('_pro')",
+        'scripts/ci_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **① 假树哨兵被摘掉** ⇒ ⇒ **假树全被判成真树** ⇒ ⇒ **那个形态直接消失**
+    'S5135_01_fake_sentinel_dropped': (
+        "FAKE_SENTINELS = ('/nonexistent', '/dev/null', '/tmp/wa-no-such')",
+        'FAKE_SENTINELS = ()',
+        'scripts/ci_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **② 探针名的形状被改坏** ⇒ ⇒ **一道闸都认不出来**
+    'S5135_02_probe_shape_broken': (
+        "PROBE_INVOCATION_RE = re.compile(r'scripts[/]([A-Za-z0-9_]+)[.]py\\b')",
+        "PROBE_INVOCATION_RE = re.compile(r'ZZZ([A-Za-z0-9_]+)ZZZ')",
+        'scripts/ci_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **③ 「含 `/`」这条被摘掉** ⇒ ⇒ **仓内相对路径全被漏掉**
+    'S5135_03_path_like_slash_dropped': (
+        "PATH_LIKE_RE = re.compile(r'/|^[~.]')",
+        "PATH_LIKE_RE = re.compile(r'^[~.]')",
+        'scripts/ci_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **④ `search` 被改成 `match`** ⇒ ⇒ **锚到开头 ⇒ ⇒ 仓内相对路径漏掉**
+    'S5135_04_path_like_search_to_match': (
+        '        if not PATH_LIKE_RE.search(value):',
+        '        if not PATH_LIKE_RE.match(value):',
+        'scripts/ci_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **⑤ 折叠写法（`run: >-`）不再拼接** ⇒ ⇒ **那几行命令读不全**
+    'S5135_05_folded_run_block_dropped': (
+        "            if rest and rest not in ('>', '>-', '|', '|-', '>-', '>'):",
+        '            if True:',
+        'scripts/ci_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **⑥ 「真假混」被折成「真树」** ⇒ ⇒ **最危险的那个形状被藏起来**
+    'S5135_06_mixed_folded_into_real': (
+        '    if fake and real:\n        bucket = GATE_MIXED',
+        '    if fake and real:\n        bucket = GATE_REAL',
+        'scripts/ci_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **⑦ 「真假混」被折成「假树」** ⇒ ⇒ **同上**
+    'S5135_07_mixed_folded_into_fake': (
+        '    if fake and real:\n        bucket = GATE_MIXED',
+        '    if fake and real:\n        bucket = GATE_FAKE',
+        'scripts/ci_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **⑧ 「没有路径参数」那个闸被折成「假树」** ⇒ ⇒ **读仓的闸说成读假树**
+    'S5135_08_no_path_gate_folded_into_fake': (
+        "        #   ⇒ ⇒ **仓库内的判据（⚠ 如 `plan_coverage_probe`）读的就是【真树】**\n"
+        "        bucket = GATE_REAL",
+        "        #   ⇒ ⇒ **仓库内的判据（⚠ 如 `plan_coverage_probe`）读的就是【真树】**\n"
+        "        bucket = GATE_FAKE",
+        'scripts/ci_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **⑨ `fake_only` 恒假** ⇒ ⇒ **「只量假树的闸」这个形态被洗掉**
+    'S5135_09_fake_only_always_false': (
+        "        entry['fake_only'] = (GATE_FAKE in entry['buckets']",
+        "        entry['fake_only'] = (False and GATE_FAKE in entry['buckets']",
+        'scripts/ci_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **⑩ `fake_only` 恒真** ⇒ ⇒ **每个探针都被说成只量假树**
+    'S5135_10_fake_only_always_true': (
+        "        entry['fake_only'] = (GATE_FAKE in entry['buckets']\n"
+        "                              and not entry['real_tree_gate']\n"
+        "                              and GATE_MIXED not in entry['buckets'])",
+        "        entry['fake_only'] = True",
+        'scripts/ci_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **⑪ `fake_only` 不再看 mixed** ⇒ ⇒ **两个桶重叠** ⇒ ⇒ **「三桶不许折」破了**
+    'S5135_11_fake_only_ignores_mixed': (
+        "                              and GATE_MIXED not in entry['buckets'])",
+        '                              and True)',
+        'scripts/ci_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **⑫ 「旗标齐全」这条被摘掉** ⇒ ⇒ **没钉住形状的也算钉住了**
+    'S5135_12_pinned_flag_check_dropped': (
+        '            if flags and not all(flag in block for flag in flags):\n                continue',
+        '            if False:\n                continue',
+        'scripts/ci_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **⑬ 「这个函数在跑那个探针」这条被摘掉** ⇒ ⇒ **跨文件假阳**
+    'S5135_13_pinned_probe_check_dropped': (
+        '            if probe not in block and name != canonical:\n                continue',
+        '            if False:\n                continue',
+        'scripts/ci_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **⑭ 「含假树哨兵」这条被摘掉** ⇒ ⇒ **别的形状也被算成钉住**
+    'S5135_14_pinned_sentinel_check_dropped': (
+        "            if '/nonexistent' not in block:\n                continue",
+        '            if False:\n                continue',
+        'scripts/ci_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **⑮ 「只对假树闸求钉住者」这条被摘掉** ⇒ ⇒ **真树闸也开始求** ⇒ ⇒ 噪声
+    'S5135_15_pinned_scope_condition_dropped': (
+        "            if GATE_FAKE in entry['buckets'] else [])",
+        '            if True else [])',
+        'scripts/ci_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **⑯ 测试函数块的边界认不出来** ⇒ ⇒ **「钉住者」一个都报不出来**
+    'S5135_16_test_function_boundary_broken': (
+        "        if line.startswith('def test_') or line.startswith('    def test_'):",
+        '        if False:',
+        'scripts/ci_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **⑰ 「CI 那组旗标」被摘掉** ⇒ ⇒ **「旗标齐全」那条退化成空条件** ⇒ ⇒ 假绿
+    'S5135_17_ci_shape_flags_dropped': (
+        "    return sorted(set(re.findall(r'--(fail-on-[a-z-]+)', command)))",
+        '    return []',
+        'scripts/ci_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **⑱ 桶的计数不累加** ⇒ ⇒ **规模对不上**
+    'S5135_18_bucket_count_not_accumulated': (
+        "        counts[info['bucket']] += 1",
+        "        counts[info['bucket']] = 1",
+        'scripts/ci_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **⑲ 稳定读数被写死成 False** ⇒ ⇒ **结论被洗掉**
+    'S5135_19_stable_reading_hardcoded_false': (
+        "        'a_gate_runs_only_on_a_fake_tree_exists': bool(fake_only),",
+        "        'a_gate_runs_only_on_a_fake_tree_exists': False,",
+        'scripts/ci_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **⑳ 稳定读数被写死成 True** ⇒ ⇒ **假绿**
+    'S5135_20_stable_reading_hardcoded_true': (
+        "        'a_fake_shape_is_pinned_by_a_contract_test_exists': bool(pinned),",
+        "        'a_fake_shape_is_pinned_by_a_contract_test_exists': True,",
+        'scripts/ci_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **㉑ 判决被写死** ⇒ ⇒ **读不出来时也说是读到了**
+    'S5135_21_verdict_hardcoded': (
+        "    out['verdict'] = 'READ'",
+        "    out['verdict'] = 'UNVERIFIABLE'",
+        'scripts/ci_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **㉒ 读数的出处被抹掉** ⇒ ⇒ **读数没有时刻 ＋ 没有机器**
+    'S5135_22_provenance_dropped': (
+        "    out['provenance'] = provenance(now)\n    return out\n\n\n# ─────",
+        "    out['provenance'] = {}\n    return out\n\n\n# ─────",
+        'scripts/ci_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **㉓ 路径分类恒真** ⇒ ⇒ **真树被判成假树**
+    'S5135_23_classify_path_always_true': (
+        '    for sentinel in FAKE_SENTINELS:\n        if sentinel in value:\n            return True\n    return False',
+        '    for sentinel in FAKE_SENTINELS:\n        if sentinel in value:\n            return True\n    return True',
+        'scripts/ci_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **㉔ 路径分类恒假** ⇒ ⇒ **假树被判成真树**
+    'S5135_24_classify_path_always_false': (
+        '    for sentinel in FAKE_SENTINELS:\n        if sentinel in value:\n            return True\n    return False',
+        '    for sentinel in FAKE_SENTINELS:\n        if sentinel in value:\n            return False\n    return False',
+        'scripts/ci_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **㉕ 工作流读不到被判成【读到了】** ⇒ ⇒ **读不到 ≠ 读到了**
+    'S5135_25_unreadable_workflow_folded_into_read': (
+        "    if text is None:\n        out['verdict'] = 'UNVERIFIABLE'",
+        "    if text is None:\n        out['verdict'] = 'READ'",
+        'scripts/ci_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **㉖ 「被闸住的探针数」被写死** ⇒ ⇒ **规模被藏起来**
+    'S5135_26_probe_gate_count_wrong': (
+        "        'probes_gated': len(probe_gates),",
+        "        'probes_gated': 0,",
+        'scripts/ci_scope_audit.py'),
+}
 PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              'retract': 'scripts/plan_coverage_probe.py',
              'sheet': 'scripts/plan_coverage_probe.py',
@@ -1932,7 +2077,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5131': 'scripts/resident_tick_audit.py',
              's5132': 'scripts/action_page_coverage_audit.py',
              's5133': 'scripts/section_pointer_audit.py',
-             's5134': 'scripts/section_number_registry.py'}
+             's5134': 'scripts/section_number_registry.py',
+             's5135': 'scripts/ci_scope_audit.py'}
 
 
 S5126_MUTS = {
@@ -3724,7 +3870,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5131': S5131_MUTS,
             's5132': S5132_MUTS,
             's5133': S5133_MUTS,
-            's5134': S5134_MUTS}
+            's5134': S5134_MUTS,
+            's5135': S5135_MUTS}
 
 
 def run_guards(root, modules):
