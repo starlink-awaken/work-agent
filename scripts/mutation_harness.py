@@ -251,6 +251,8 @@ GUARDS = {
     's5139': ['tests.test_pending_item_audit'],
     # ⚠ ⚠ §5.140：证据索引（⚠ 判据 = 证据索引体检的合同测试）
     's5140': ['tests.test_evidence_index_audit'],
+    # ⚠ ⚠ §5.141：方案不变量（⚠ 判据 = 方案不变量体检的合同测试）
+    's5141': ['tests.test_invariant_audit'],
 }
 
 
@@ -2093,7 +2095,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5137': 'scripts/rule_registry_scope_audit.py',
              's5138': 'scripts/self_limit_audit.py',
              's5139': 'scripts/pending_item_audit.py',
-             's5140': 'scripts/evidence_index_audit.py'}
+             's5140': 'scripts/evidence_index_audit.py',
+             's5141': 'scripts/invariant_audit.py'}
 
 
 S5126_MUTS = {
@@ -4741,6 +4744,190 @@ S5140_MUTS = {
 }
 
 
+S5141_MUTS = {
+# ⚠⚠⚥⚠▣ **① §3.1 读不到被当成「找到了」**
+#   ⇒ ⇒ **不可判被折成「一条不变量都没有」** ⇒ ⇒ **那个 0 会被当成「真的没有」**
+    'S5141_01_section_missing_treated_as_found': (
+        "    if not invariants:",
+        "    if False:",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **② 待点头那条的正文吃掉了后面的条目**
+#   ⇒ ⇒ **别的条目的锚点混进来** ⇒ ⇒ **锚点多重** ⇒ ⇒ **假不可判**
+    'S5141_02_pending_body_bleeds_into_later_items': (
+        "                    'body': tail, 'pending': True})",
+        "                    'body': body[pend.end():], 'pending': True})",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **③ 「不只读」被当成「只读」**
+#   ⇒ ⇒ **声明面多了一条没声明只读的工具** ⇒ ⇒ **那个数是【假的】**
+    'S5141_03_negated_readonly_accepted': (
+        "            ok = ('只读' in row) and not NEGATION_RE.search(row)",
+        "            ok = ('只读' in row)",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **④ 严格口径被放宽成宽松**
+#   ⇒ ⇒ **「独立 token」这个口径就没了** ⇒ ⇒ **差出来的那些看不出来**
+    'S5141_04_strict_marker_widened': (
+        "            ok = bool(READONLY_MARK_RE.search(row))",
+        "            ok = ('只读' in row) and not NEGATION_RE.search(row)",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **⑤ 并集退化成严格集**
+#   ⇒ ⇒ **声明面漏掉的那些根本没扫** ⇒ ⇒ **那个数就是【下界】⇒ ⇒ 而文档没这么说**
+    'S5141_05_union_degrades_to_strict': (
+        "    declared = list(strict_list)\n    for rel in loose_list:\n        if rel not in declared:\n            declared.append(rel)",
+        "    declared = list(strict_list)",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **⑥ 自指剔除被去掉**
+#   ⇒ ⇒ **「登记本判据进 AGENTS.md」这件事本身会改变读数** ⇒ ⇒ **那不是读数**
+    'S5141_06_self_exclusion_removed': (
+        "            if os.path.basename(rel) == SELF_BASENAME:\n                continue",
+        "            if False:\n                continue",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **⑦ `.replace` 的签名判定放宽**
+#   ⇒ ⇒ **`str.replace`（2 个位置参数）被当成写** ⇒ ⇒ **文本操作全变写能力**
+    'S5141_07_replace_signature_widened': (
+        "            elif f.attr == 'replace' and len(node.args) == 1:",
+        "            elif f.attr == 'replace' and len(node.args) >= 1:",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **⑧ `.replace` 的签名判定收窄**
+#   ⇒ ⇒ **`Path.replace`（1 个位置参数）不再是写** ⇒ ⇒ **真写能力漏掉**
+    'S5141_08_replace_signature_narrowed': (
+        "            elif f.attr == 'replace' and len(node.args) == 1:",
+        "            elif f.attr == 'replace' and len(node.args) == 2:",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **⑨ 临时目录不传递**
+#   ⇒ ⇒ **副本被当成业务状态** ⇒ ⇒ **形态当危害** ⇒ ⇒ **假红**
+    'S5141_09_temp_not_propagated': (
+        "            if _base_names(value) & temps:\n                temps.add(name)\n                changed = True",
+        "            if False:\n                temps.add(name)\n                changed = True",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **⑩ 临时名收不到（⚠ `ast.walk(call)` 看不到父节点的 Assign）**
+#   ⇒ ⇒ **直接由 tempfile 造出来的名字也认不出** ⇒ ⇒ **副本又变业务状态**
+    'S5141_10_direct_temp_names_not_collected': (
+        "                if isinstance(tgt, ast.Name) and isinstance(node.value, ast.Call) \\\n                        and _is_temp_call(node.value):\n                    direct.add(tgt.id)",
+        "                if False:\n                    direct.add(tgt.id)",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **⑪ 复制类的写目标取错（⚠ 来源当成目的地）**
+#   ⇒ ⇒ **副本被当成业务状态** ⇒ ⇒ **假红**
+    'S5141_11_copy_target_is_the_source': (
+        "                if f.attr in ('copy', 'copy2', 'copyfile', 'copytree', 'move'):\n                    target = node.args[1] if len(node.args) >= 2 else base\n                else:\n                    target = node.args[0] if node.args else base",
+        "                target = node.args[0] if node.args else base",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **⑫ 业务状态与副本不分**
+#   ⇒ ⇒ **形态当危害** ⇒ ⇒ **声明里写着的纪律被当成破**
+    'S5141_12_temporary_collapsed_into_business': (
+        "        kind = 'TEMPORARY' if (names & temps) else 'BUSINESS'",
+        "        kind = 'BUSINESS'",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **⑬ 开放模式判定漏掉 `a`**
+#   ⇒ ⇒ **追加写不算写** ⇒ ⇒ **真写能力漏掉**
+    'S5141_13_append_mode_ignored': (
+        "    if any(c in mode for c in ('w', 'a', 'x', '+')):",
+        "    if any(c in mode for c in ('w', 'x', '+')):",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **⑭ `open(mode=…)` 的关键字写法不看**
+#   ⇒ ⇒ **另一种写法的写能力漏掉**
+    'S5141_14_keyword_mode_ignored': (
+        "    for kw in node.keywords:\n        if kw.arg == 'mode' and isinstance(kw.value, ast.Constant):\n            mode = kw.value.value",
+        "    for kw in node.keywords:\n        if False:\n            mode = kw.value.value",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **⑮ 越域域名单被写死**
+#   ⇒ ⇒ **口径不跟着文件走** ⇒ ⇒ **换个域名单就判错**
+    'S5141_15_out_of_scope_domains_hardcoded': (
+        "    out_of_scope = [d for d in (coverage.get('out_of_scope_domains') or [])\n                    if isinstance(d, str)]",
+        "    out_of_scope = ['work_lab']",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **⑯ 缺「采集授权」字段被折成「没破」**
+#   ⇒ ⇒ **不可判被折成 INTACT** ⇒ ⇒ **假绿**
+    'S5141_16_missing_authorization_collapsed_to_intact': (
+        "    if missing:\n        return _verdict(UNJUDGEABLE, BUCKET_REPO,\n                        '⚠ %d 条记录没有把「登记态」与「采集授权」分成两个字段 ⇒ ⇒ 不可判'",
+        "    if False:\n        return _verdict(UNJUDGEABLE, BUCKET_REPO,\n                        '⚠ %d 条记录没有把「登记态」与「采集授权」分成两个字段 ⇒ ⇒ 不可判'",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **⑰ 两份台账的合并检查去掉**
+#   ⇒ ⇒ **「合成一份」那条不变量没人看** ⇒ ⇒ **假绿**
+    'S5141_17_merged_ledger_check_removed': (
+        "    if merged:",
+        "    if False:",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **⑱ 锚点只搜正文不搜标题**
+#   ⇒ ⇒ **锚点写在标题里的那条认不出来** ⇒ ⇒ **假不可判**
+    'S5141_18_anchor_searched_in_body_only': (
+        "        haystack = inv['title'] + '\\n' + inv['body']",
+        "        haystack = inv['body']",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **⑲ 锚点失配被折成「守住」**
+#   ⇒ ⇒ **判据失配 ⇒ ⇒ 报「没问题」** ⇒ ⇒ **假绿**（⚠ 最坏的一种）
+    'S5141_19_anchor_miss_collapsed_to_intact': (
+        "        if not matched:\n            v = _verdict(UNJUDGEABLE, BUCKET_REPO,",
+        "        if not matched:\n            v = _verdict(INTACT, BUCKET_REPO,",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **⑳ 锚点多重那条分支不可达**
+#   ⇒ ⇒ **认不出是哪条 ⇒ ⇒ 硬选第一条** ⇒ ⇒ **判错**
+    'S5141_20_multiple_anchor_branch_unreachable': (
+        "        elif len(matched) > 1:",
+        "        elif len(matched) > 99:",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **㉑ 判定面不算「不可判」**
+#   ⇒ ⇒ **不可判被折成零** ⇒ ⇒ **假绿**
+    'S5141_21_unjudgeable_not_counted': (
+        "    unjudge = [r for r in rows if r['state'] == UNJUDGEABLE]",
+        "    unjudge = []",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **㉒ 危害面与规模面折成一个**
+#   ⇒ ⇒ **形态当危害**（⚠ 推广规则第三百零二号）⇒ ⇒ **两个数不许折**的纪律破
+    'S5141_22_harm_face_collapses_into_scale': (
+        "        'business_write_sites': sum(len(r['business_writes']) for r in cap_rows),",
+        "        'business_write_sites': sum(len(r['temporary_writes']) for r in cap_rows),",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **㉓ 跨仓那条被算成仓内可判**
+#   ⇒ ⇒ **本仓判不了的被算成判得了** ⇒ ⇒ **假绿**
+    'S5141_23_cross_repo_bucket_widened': (
+        "    return _verdict(UNJUDGEABLE, BUCKET_CROSS,",
+        "    return _verdict(UNJUDGEABLE, BUCKET_REPO,",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **㉔ verdict 不看危害面**
+#   ⇒ ⇒ **破了也报「没破」** ⇒ ⇒ **假绿**
+    'S5141_24_verdict_ignores_the_harm_face': (
+        "    if violated:\n        out['verdict'] = 'VIOLATED'",
+        "    if False:\n        out['verdict'] = 'VIOLATED'",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **㉕ 「本仓会写 port-registry」那条检查去掉**
+#   ⇒ ⇒ **并入了没人看** ⇒ ⇒ **假绿**
+    'S5141_25_port_registry_writer_check_removed': (
+        "    if writers:",
+        "    if False:",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **㉖ 「只引用不内嵌」那条关系检查去掉**
+#   ⇒ ⇒ **并入了没人看** ⇒ ⇒ **假绿**
+    'S5141_26_reference_only_relationship_check_removed': (
+        "        if rel != 'reference-only':",
+        "        if False:",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **㉗ 「本仓没有 home-agent 副本」那条检查去掉**
+#   ⇒ ⇒ **两仓被并成一份没人看** ⇒ ⇒ **假绿**
+    'S5141_27_home_agent_vendoring_check_removed': (
+        "    if vendored:",
+        "    if False:",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **㉘ 家庭域记录的寻址锚点检查去掉**
+#   ⇒ ⇒ **分不出「登记」与「内嵌」也没人看** ⇒ ⇒ **假绿**
+    'S5141_28_addressing_anchor_check_removed': (
+        "    if missing:\n        return _verdict(UNJUDGEABLE, BUCKET_REPO,\n                        '⚠ %d 条家庭域记录没有寻址锚点",
+        "    if False:\n        return _verdict(UNJUDGEABLE, BUCKET_REPO,\n                        '⚠ %d 条家庭域记录没有寻址锚点",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **㉙ 端口索引自己的「不复制」声明检查去掉**
+#   ⇒ ⇒ **声明面没了没人看** ⇒ ⇒ **假绿**
+    'S5141_29_scope_note_check_removed': (
+        "    if not any(w in note for w in ('不覆盖', '不复制', '不替代')):",
+        "    if False:",
+        'scripts/invariant_audit.py'),
+# ⚠⚠⚥⚠▣ **㉚ 摘要里的两个数对调**
+#   ⇒ ⇒ **结构化字段对、⚠ 摘要对** ⇒ ⇒ **摘要那一行骗人**（⚠ §5.139 同款坑）
+    'S5141_30_summary_numbers_swapped': (
+        "           out['write_capability']['business_write_sites'],\n           out['write_capability']['temporary_write_sites']))",
+        "           out['write_capability']['temporary_write_sites'],\n           out['write_capability']['business_write_sites']))",
+        'scripts/invariant_audit.py'),
+}
+
+
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
             'anchor': ANCHOR_MUTS, 'shared': SHARED_MUTS,
@@ -4783,7 +4970,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5137': S5137_MUTS,
             's5138': S5138_MUTS,
             's5139': S5139_MUTS,
-    's5140': S5140_MUTS}
+    's5140': S5140_MUTS,
+    's5141': S5141_MUTS}
 
 
 def run_guards(root, modules):
