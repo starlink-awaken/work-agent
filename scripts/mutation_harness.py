@@ -247,6 +247,8 @@ GUARDS = {
     's5137': ['tests.test_rule_registry_scope_audit'],
     # ⚠ ⚠ §5.138：方案自限条款（⚠ 判据 = 方案自限条款体检的合同测试）
     's5138': ['tests.test_self_limit_audit'],
+    # ⚠ ⚠ §5.139：待核清单（⚠ 判据 = 待核清单体检的合同测试）
+    's5139': ['tests.test_pending_item_audit'],
 }
 
 
@@ -2087,7 +2089,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5135': 'scripts/ci_scope_audit.py',
              's5136': 'scripts/ci_gate_reachability_audit.py',
              's5137': 'scripts/rule_registry_scope_audit.py',
-             's5138': 'scripts/self_limit_audit.py'}
+             's5138': 'scripts/self_limit_audit.py',
+             's5139': 'scripts/pending_item_audit.py'}
 
 
 S5126_MUTS = {
@@ -4378,6 +4381,228 @@ S5138_MUTS = {
 }
 
 
+S5139_MUTS = {
+# ⚠⚠⚥⚠▣ **① 「方案文档读不到」被折成「没有待核项」**
+    #   ⇒ ⇒ **不可判 ≠ 没有洞** 这条纪律没了
+    'S5139_01_unreadable_plan_becomes_no_pending_items': (
+        "    if not text:\n        out['detail'] = '⚠ **方案文档读不到** ⇒ ⇒ **不可判 ≠ 没有待核项**'",
+        "    if not text:\n        out['detail'] = '⚠ **没有待核项**'",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **② 待核段读不到被当成「找到了」**
+    #   ⇒ ⇒ **形状变了也不报** ⇒ ⇒ 清单悄悄变成空的
+    'S5139_02_missing_pending_block_is_treated_as_found': (
+        "    if not pending['block_found']:",
+        "    if False:",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **③ 条目的分隔符被换**
+    #   ⇒ ⇒ **切法一变 ⇒ ⇒ 条数全错** ⇒ ⇒ 规模面直接塌
+    'S5139_03_item_separator_changed': (
+        "    out['items'] = [p.strip() for p in m.group(1).split(ITEM_SEPARATOR)",
+        "    out['items'] = [p.strip() for p in m.group(1).split('，')",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **④ 待核段本身没被排除出搜索面**
+    #   ⇒ ⇒ **每一条都「命中自己」** ⇒ ⇒ 依赖面全是假命中
+    'S5139_04_pending_block_not_excluded_from_search': (
+        "    return text[:m.start()] + text[m.end():]",
+        "    return text",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑤ 强指纹不再被收集**
+    #   ⇒ ⇒ **全部落成【不可判】** ⇒ ⇒ 可判面归零（⚠ 看着像「没毛病」）
+    'S5139_05_strong_targets_never_collected': (
+        "        if value and value not in out:\n            out.append(value)\n    return out\n\n\ndef extract_weak",
+        "        if False:\n            out.append(value)\n    return out\n\n\ndef extract_weak",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑥ 弱指纹不再被收集**
+    #   ⇒ ⇒ **共现窗口永远不成立** ⇒ ⇒ 依赖面归零
+    'S5139_06_weak_targets_never_collected': (
+        "        value = m.group(0).strip()\n        if value and value not in out:\n            out.append(value)",
+        "        value = m.group(0).strip()\n        if False:\n            out.append(value)",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑦ 路径里的 `:行号` 不再被剥掉**
+    #   ⇒ ⇒ **`docs/x.md:10` 在仓里找不到** ⇒ ⇒ 桶 A 的实证失效
+    'S5139_07_line_number_suffix_not_stripped': (
+        "    v = re.sub(r':\\d+$', '', v)",
+        "    v = v",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑧ 桶 A 的【实证】被删**
+    #   ⇒ ⇒ **桶 A 变成没人给的口头分类** ⇒ ⇒ 假绿
+    'S5139_08_repo_bucket_evidence_check_removed': (
+        "    if any(r in (repo_files or []) for r in rels):\n        buckets.append('A_repo_judgeable')",
+        "    if False:\n        buckets.append('A_repo_judgeable')",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑨ 桶 F（未定位的仓外路径）永不报**
+    #   ⇒ ⇒ **有些待核项连「桶」都没有** ⇒ ⇒ 「不知道就不分」
+    'S5139_09_unlocated_bucket_never_reported': (
+        "    if strong and not buckets:",
+        "    if False:",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑩ 桶 E（连核什么都定位不到）永不报**
+    #   ⇒ ⇒ **「永远待核」的那一条被藏起来**
+    'S5139_10_no_target_bucket_never_reported': (
+        "    if not strong and not extract_weak(item_text):\n        buckets.append('E_no_target')",
+        "    if False:\n        buckets.append('E_no_target')",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑪ 诚实限定词恒为空**
+    #   ⇒ ⇒ **每处引用都被说成「那处没有诚实限定」** ⇒ ⇒ 危害面虚高
+    'S5139_11_caveats_always_empty': (
+        "            'caveats': [c for c in CAVEAT_TERMS if c in line],",
+        "            'caveats': [],",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑫ 共现不再要求「同一行有那个数」**
+    #   ⇒ ⇒ **只要提到那个对象就算依赖** ⇒ ⇒ 依赖面虚高
+    'S5139_12_co_occurrence_drops_the_number_requirement': (
+        "        if not any(w in line for w in weak):\n            continue",
+        "        if False:\n            continue",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑬ 共现不再要求那个数**
+    #   ⇒ ⇒ **「提到对象」被当成「在用它的数」** ⇒ ⇒ 假命中
+    'S5139_13_dependency_drops_the_number_entirely': (
+        "        co = find_co_occurrences(surfaces, strong, weak)",
+        "        co = find_co_occurrences(surfaces, strong, [])",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑭ 测试夹具被算成生产脚本**
+    #   ⇒ ⇒ **夹具里的提及被说成「有机器在核」** ⇒ ⇒ 缺口面被洗白
+    'S5139_14_test_fixtures_counted_as_production_scripts': (
+        "        mentioned_scripts = [f for f in mentioned if f.startswith('scripts/')]",
+        "        mentioned_scripts = list(mentioned)",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑮ 测试里的提及被抹掉**
+    #   ⇒ ⇒ **「只有夹具提到」这件事看不见了** ⇒ ⇒ 缺口面被洗白
+    'S5139_15_test_mentions_erased': (
+        "        mentioned_tests = [f for f in mentioned if f.startswith('tests/')]",
+        "        mentioned_tests = []",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑯ 依赖被折成「没被引用」**
+    #   ⇒ ⇒ **危害面归零** ⇒ ⇒ 看着像「没有待核的数在被用」
+    'S5139_16_dependent_becomes_unreferenced': (
+        "        elif co:\n            state = DEPENDENT",
+        "        elif False:\n            state = DEPENDENT",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑰ 「没有诚实限定」的条件被反转**
+    #   ⇒ ⇒ **带了限定的反被说成没带** ⇒ ⇒ 危害面指错人
+    'S5139_17_without_caveat_condition_inverted': (
+        "    without_caveat = [i for i in dependent\n                      if any(not c['caveats'] for c in i['co_occurrences'])]",
+        "    without_caveat = [i for i in dependent\n                      if any(c['caveats'] for c in i['co_occurrences'])]",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑱ 缺口面的口径放宽成「整个判据源码」**
+    #   ⇒ ⇒ **测试里的提及也被算成「有人在核」** ⇒ ⇒ 缺口面缩小
+    'S5139_18_gap_caliber_widened_to_whole_code_surface': (
+        "    unwatched = [i for i in unreferenced\n                 if code_readable and not i['mentioned_in_scripts']]",
+        "    unwatched = [i for i in unreferenced\n                 if code_readable and not i['mentioned_in_code']]",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑲ 判据源码面被恒判成可读**
+    #   ⇒ ⇒ **读不到源码时也报「0 条没人管」** ⇒ ⇒ 假读数比不报更坏
+    'S5139_19_code_surface_always_readable': (
+        "    code_readable = code_texts is not None",
+        "    code_readable = True",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑳ 结论面的「有依赖」分支被删**
+    #   ⇒ ⇒ **有依赖也报成「部分不可判」** ⇒ ⇒ 结论面失真
+    'S5139_20_verdict_dependency_branch_removed': (
+        "    if dependent:\n        out['verdict'] = 'DEPENDENT_FOUND'",
+        "    if False:\n        out['verdict'] = 'DEPENDENT_FOUND'",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉑ 可判数把不可判的也算进去**
+    #   ⇒ ⇒ **「不可判 ≠ 零」在规模面被抹平**
+    'S5139_21_judgeable_count_includes_unjudgeable': (
+        "        'judgeable': len(dependent) + len(unreferenced),",
+        "        'judgeable': len(items),",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉒ 危害面数被换成总条数**
+    #   ⇒ ⇒ **「有几条被当事实用」被说成「有几条待核项」** ⇒ ⇒ 两面混淆
+    'S5139_22_harm_count_becomes_total_items': (
+        "        'dependent': len(dependent),",
+        "        'dependent': len(items),",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉓ 危害面不点名**
+    #   ⇒ ⇒ **光给数不点名 ⇒ ⇒ 处置时不知道该看哪几行**
+    'S5139_23_harm_rows_erased': (
+        "        'rows': [i['index'] for i in dependent],",
+        "        'rows': [],",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉔ 桶计数被换成「出现过就算一次」**
+    #   ⇒ ⇒ **桶计数与逐条口径分叉** ⇒ ⇒ 两处数对不上
+    'S5139_24_bucket_counts_become_flags': (
+        "            buckets[b] = buckets.get(b, 0) + 1",
+        "            buckets[b] = 1",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉕ 待核段被恒判成「找到了」**
+    #   ⇒ ⇒ **形状变了也不报** ⇒ ⇒ 清单悄悄变成空的
+    'S5139_25_block_found_always_true': (
+        "    out['block_found'] = True",
+        "    out['block_found'] = False",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉖ 分隔符被换成一个不是分隔符的东西**
+    #   ⇒ ⇒ **切法变了 ⇒ ⇒ 条数全错**
+    'S5139_26_item_separator_constant_changed': (
+        "ITEM_SEPARATOR = '；'",
+        "ITEM_SEPARATOR = '，'",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉗ 「自陈不可读」那个桶的词表被清空**
+    #   ⇒ ⇒ **自陈不可读的那一条被说成普通项** ⇒ ⇒ 危害面失真
+    'S5139_28_self_unreadable_keywords_cleared': (
+        "    'D_self_unreadable': ('不可读', '不可判', '无法', '读不到'),",
+        "    'D_self_unreadable': (),",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉘ launchd label 不再算强指纹**
+    #   ⇒ ⇒ **机器上真实存在的那个名字被降级成弱指纹** ⇒ ⇒ 依赖面漏报
+    'S5139_29_launchd_label_not_a_strong_target': (
+        "    r'`([^`]+)`|\\b([0-9a-f]{10,})\\b|\\b(com\\.[A-Za-z0-9_.\\-]+)')",
+        "    r'`([^`]+)`|\\b([0-9a-f]{10,})\\b')",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉚ 本审计自己那一节没被剔出声明面**
+    #   ⇒ ⇒ **报告自己的引文被算成「有人在当事实用」** ⇒ ⇒ 读数随本节写法变
+    'S5139_30_self_reference_section_not_excluded': (
+        "    return base.replace(section, '', 1)",
+        "    return base",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉛ 剔的范围被放宽**
+    #   ⇒ ⇒ **别的节的引用被一起剔掉** ⇒ ⇒ 依赖面漏报
+    'S5139_31_self_reference_carve_out_widened': (
+        "    start_pat = r'^###\\s+' + re.escape(SELF_SECTION_NUM) + r'\\b'",
+        "    start_pat = r'^###\\s+'",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉜ 代码面的共现不按【生产脚本 / 测试夹具】分开**
+    #   ⇒ ⇒ **夹具抄下的原句被算成「有人在核」** ⇒ ⇒ 那个数被自己撑起来
+    'S5139_32_code_co_occurrences_not_split': (
+        "        code_co_scripts = [c for c in code_co\n"
+        "                           if c['locator'].startswith('scripts/')]",
+        "        code_co_scripts = list(code_co)",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉝ 「在核面」恒报零**
+    #   ⇒ ⇒ **一个真的在核的也看不出来** ⇒ ⇒ 那个 0 变成「恒零」（⚠ 假绿）
+    'S5139_33_watched_by_number_always_zero': (
+        "    watched = [i for i in items if i['code_co_occurrences_scripts']]",
+        "    watched = []",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉞ 读不到源码时行号清单报成空清单**
+    #   ⇒ ⇒ **`[]` 会被读成「一条都没有」** ⇒ ⇒ **不可判被折成零** ⇒ ⇒ 假绿
+    'S5139_34_gap_rows_reported_as_empty_when_unreadable': (
+        "        'rows': ([i['index'] for i in unwatched]\n"
+        "                 if code_readable else None),",
+        "        'rows': [i['index'] for i in unwatched],",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉟ 在核面的行号清单报成空清单**
+    #   ⇒ ⇒ **同款**：⚠ 不可判被折成零
+    'S5139_35_watched_rows_reported_as_empty_when_unreadable': (
+        "        'watched_by_number_rows': ([i['index'] for i in watched]\n"
+        "                             if code_readable else None),",
+        "        'watched_by_number_rows': [i['index'] for i in watched],",
+        'scripts/pending_item_audit.py'),
+    # ⚠⚠⚥⚠▣ **㊱ 摘要里的占位符错位**
+    #   ⇒ ⇒ **「判据源码面0」**（⚠ 那是「在核面」的数）⇒ ⇒ **两个数对调了位置**
+    #   ⇒ ⇒ **结构化字段全对，⚠ 人读的那一句却是错的** ⇒ ⇒ **假绿**
+    'S5139_36_detail_summary_placeholders_swapped': (
+        "           (str(len(unwatched)) if code_readable else '不可判'),\n"
+        "           '可读' if code_readable else '**读不到 ⇒ 不可判**',\n"
+        "           (str(len(watched)) if code_readable else '不可判')))",
+        "           (str(len(unwatched)) if code_readable else '不可判'),\n"
+        "           (str(len(watched)) if code_readable else '不可判'),\n"
+        "           '可读' if code_readable else '**读不到 ⇒ 不可判**'))",
+        'scripts/pending_item_audit.py'),
+}
+
+
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
             'anchor': ANCHOR_MUTS, 'shared': SHARED_MUTS,
@@ -4418,7 +4643,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5135': S5135_MUTS,
             's5136': S5136_MUTS,
             's5137': S5137_MUTS,
-            's5138': S5138_MUTS}
+            's5138': S5138_MUTS,
+            's5139': S5139_MUTS}
 
 
 def run_guards(root, modules):
