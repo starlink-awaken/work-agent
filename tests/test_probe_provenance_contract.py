@@ -121,12 +121,18 @@ class EveryProbeReadingMustCarryItsProvenance(unittest.TestCase):
 
 
 class MeasuredFromMustBeATimestamp(unittest.TestCase):
-    """**`measured_from` 只许是时间戳**（§5.62 实测：4 处装的是主机名）。
+    r"""**`measured_from` 只许是时间戳**（§5.62 实测：4 处装的是主机名）。
 
     ⚠⚠⚠ **同名不同义是最难查的一种**：
     同一个键名在**文档机检**里是**日期**（`MEASURED_FROM_RE` 要
     `measured_from` 后头跟 `\d{4}-\d{2}-\d{2}`）⇒
     谁按时间戳消费，谁就拿到一个主机名 ⇒ **还不报错**。
+
+    ⚠⚠⚥⚠§ **⚠ 这个 docstring 必须是【raw】的** ——
+      ⇒ ⇒ ⚠ **非 raw 的 `\d` 是非法转义**（⚠ 3.9 报 `DeprecationWarning` ·
+      ⚠ 3.12+ 报 `SyntaxWarning` ⇒ ⇒ **两台机的告警【不是同一类】**）
+      ⇒ ⇒ ⚠ **⇒ 同一份源码在两台机上给出两种告警** ⇒ ⇒ **那是噪音，⚠ 也是信号**
+      ⇒ ⇒ ✅ **修法**：⚠ **前面加一个 `r`**（⚠ 与 §5.138 那条同款）
     """
 
     def setUp(self):
@@ -285,3 +291,60 @@ class MemoryLayerHostMustExposeTheRealMachineIdentity(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class MeasuredFromMustAcceptBothShapes(unittest.TestCase):
+    """⚠⚠⚥⚠§ **⚠ `--now` 给的是【字符串】，⚠ 而 `provenance(now=…)` 收的是【时刻对象】** ——
+
+    ⚠⚠⚥⚠§ **⚠ §5.140 实测：三份审计脚本的 `--now` 全是坏的** ——
+      ⇒ ⇒ ⚠ **CLI 拿到的就是字符串** ⇒ ⇒ **直传 ⇒ ⇒ 崩在 `astimezone`**
+      ⇒ ⇒ ⚠ **而那三个 `--now` 从来没被人跑过** ⇒ ⇒ **一个坏掉的接口可以一直躺着**
+    ⇒ ⇒ ✅ **修法**：⚠ **解析放在 `_provenance` 这一份真源里**
+      （⚠ **「唯一实现不许复制」** ⇒ ⇒ **不许三个脚本各写一份解析**）
+    """
+
+    def setUp(self):
+        self.mod = _load_provenance_module()
+
+    def test_measured_from_accepts_an_iso_string(self):
+        """⚠ **ISO 8601 字符串 ⇒ 照样得出那个时间戳**。"""
+        self.assertEqual(self.mod.measured_from('2026-01-02T03:04:05Z'),
+                         '2026-01-02T03:04:05Z')
+
+    def test_measured_from_still_accepts_a_datetime(self):
+        """⚠⚠⚥ **时刻对象那条路不许被改坏**（⚠ 既有调用方都在用）。"""
+        moment = dt.datetime(2026, 1, 2, 3, 4, 5, tzinfo=dt.timezone.utc)
+        self.assertEqual(self.mod.measured_from(moment),
+                         '2026-01-02T03:04:05Z')
+
+    def test_measured_from_rejects_an_unparseable_string(self):
+        """⚠⚠⚥ **给了一个解析不了的字符串 ⇒ ⇒ 直接报错** ——
+        ⚠ **静默改成「现在」比红更危险**（⚠ §5.52：⚠ 静默零比红更危险）。"""
+        with self.assertRaises(ValueError):
+            self.mod.measured_from('不是时刻')
+
+    def test_the_audit_scripts_accept_a_now_string(self):
+        """⚠⚠⚥⚠§ **⚠ 本波自踩**：⚠ **三份审计脚本的 `--now` 全是坏的** ——
+        ⚠ **CLI 给的是字符串 ⇒ ⇒ 直传 ⇒ ⇒ 崩在 `astimezone`**。"""
+        import contextlib
+        import importlib.util
+        import io
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'scripts').mkdir()
+            plan = root / 'plan.md'
+            plan.write_text('## 1. x\n', encoding='utf-8')
+            for name in ('self_limit_audit', 'pending_item_audit',
+                         'evidence_index_audit'):
+                spec = importlib.util.spec_from_file_location(
+                    name, str(PROBE_DIR / (name + '.py')))
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    module.main(['--root', str(root), '--plan', str(plan),
+                                 '--now', '2026-01-02T03:04:05Z', '--json'])
+                data = json.loads(buf.getvalue())
+                self.assertEqual(data['provenance']['measured_from'],
+                                 '2026-01-02T03:04:05Z', name)

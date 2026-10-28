@@ -83,14 +83,47 @@ def machine_id() -> str:
     return '%s-%s-%s-%s' % (node or 'unknown-host', system, release, machine)
 
 
+def parse_moment(value):
+    """⚠ **ISO 8601 字符串 ⇒ 时刻对象**（⚠ 读数注入用）。
+
+    ⚠⚠⚥⚠§ **⚠ 这一段是从 §5.140 的自踩里长出来的** ——
+      ⇒ ⇒ ⚠ **`measured_from(now=…)` 收的是【时刻对象】，⚠ 不是【字符串】**
+      ⇒ ⇒ ⚠ 而 CLI 的 `--now` 给的**就是字符串** ⇒ ⇒ **直传 ⇒ ⇒ 崩在 `astimezone`**
+      ⇒ ⇒ ⚠ **⇒ ⇒ 所以解析放在【这一份真源】里**，⚠ 三份审计脚本共用
+      （⚠ **「唯一实现不许复制」** ⇒ ⇒ **不许三个脚本各写一份**）
+
+    ⚠⚠⚥ **Python 3.9 的 `fromisoformat` 不认 `Z`** ⇒ ⇒ **先换成 `+00:00`**
+      （⚠ §5.52 那条纪律：⚠ **同一段解析在两台机上必须给出同一个答案**）
+    ⚠ ⚠ **解析不了就返回 `None`**（⚠ 调用方自己决定是「用现在」还是「大声报错」）
+    """
+    if value is None or isinstance(value, _dt.datetime):
+        return value
+    text = str(value).strip()
+    if text.endswith('Z'):
+        text = text[:-1] + '+00:00'
+    try:
+        return _dt.datetime.fromisoformat(text)
+    except ValueError:
+        return None
+
+
 def measured_from(now=None) -> str:
     """**测量时刻**（ISO 8601，UTC，秒级 ＋ `Z`）。
 
     ⚠⚠⚠ **它只许是时间戳**（§5.62 实测的病）：
     本仓一度有 4 处把**主机名**塞进这个键 ⇒ 而同一个键名在文档机检里是**日期**
     ⇒ **同名不同义** ⇒ 谁按时间戳消费谁就拿到一个主机名。
+
+    ⚠⚠⚥⚠§ **⚠ `now` 现在【两种都收】**（⚠ 时刻对象 · ⚠ ISO 字符串）
+      ⇒ ⇒ ⚠ **给了一个解析不了的字符串 ⇒ ⇒ 直接报错**
+      （⚠ **静默改成「现在」比红更危险** —— ⚠ §5.52：⚠ 静默零比红更危险）
     """
-    moment = now or _dt.datetime.now(_dt.timezone.utc)
+    moment = parse_moment(now)
+    if moment is None and now is not None:
+        raise ValueError('⚠ **测量时刻解析不了**：%r' % (now,))
+    moment = moment or _dt.datetime.now(_dt.timezone.utc)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=_dt.timezone.utc)
     return moment.astimezone(_dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
 

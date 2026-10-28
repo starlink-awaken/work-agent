@@ -249,6 +249,8 @@ GUARDS = {
     's5138': ['tests.test_self_limit_audit'],
     # ⚠ ⚠ §5.139：待核清单（⚠ 判据 = 待核清单体检的合同测试）
     's5139': ['tests.test_pending_item_audit'],
+    # ⚠ ⚠ §5.140：证据索引（⚠ 判据 = 证据索引体检的合同测试）
+    's5140': ['tests.test_evidence_index_audit'],
 }
 
 
@@ -2090,7 +2092,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5136': 'scripts/ci_gate_reachability_audit.py',
              's5137': 'scripts/rule_registry_scope_audit.py',
              's5138': 'scripts/self_limit_audit.py',
-             's5139': 'scripts/pending_item_audit.py'}
+             's5139': 'scripts/pending_item_audit.py',
+             's5140': 'scripts/evidence_index_audit.py'}
 
 
 S5126_MUTS = {
@@ -4602,6 +4605,141 @@ S5139_MUTS = {
         'scripts/pending_item_audit.py'),
 }
 
+S5140_MUTS = {
+# ⚠⚠⚥⚠▣ **① §11 读不到被当成「找到了」**
+#   ⇒ ⇒ **不可判被折成「有索引」** ⇒ ⇒ **那 0 行会被当成「真的没有」**
+    'S5140_01_index_section_always_found': (
+        "out['index'] = {'section_found': bool(section), 'rows_total': 0}",
+        "out['index'] = {'section_found': True, 'rows_total': 0}",
+        'scripts/evidence_index_audit.py'),
+# ⚠⚠⚥⚠▣ **② 表头被当成数据行**
+#   ⇒ ⇒ **每读一次表，就多一行假数据**
+    'S5140_02_header_row_counted_as_data': (
+        "    if rows and rows[0]['conclusion'] == TABLE_HEADER_CELL:\n        rows = rows[1:]",
+        "    if rows:\n        rows = rows[1:]",
+        'scripts/evidence_index_audit.py'),
+# ⚠⚠⚥⚠▣ **③ 行号后缀不被洗掉**
+#   ⇒ ⇒ **`scripts/x.py:12` 找不着** ⇒ ⇒ **可达面塌成空**
+    'S5140_03_line_suffix_not_stripped': (
+        "LINE_SUFFIX_RE = re.compile(r'[:：]\\d[\\d\\-–]*(?:[/,]\\d[\\d\\-–]*)*$')",
+        "LINE_SUFFIX_RE = re.compile(r'$^')",
+        'scripts/evidence_index_audit.py'),
+# ⚠⚠⚥⚠▣ **④ 尾斜杠目录被洗成光杆名**
+#   ⇒ ⇒ **一条指向目录的引用被丢掉** ⇒ ⇒ **可达面漏报**
+    'S5140_04_directory_shape_checked_after_strip': (
+        "    if ('/' not in c) and not c.endswith(KNOWN_EXTS):",
+        "    if ('/' not in c.rstrip('/')) and not c.endswith(KNOWN_EXTS):",
+        'scripts/evidence_index_audit.py'),
+# ⚠⚠⚥⚠▣ **⑤ 带参数的那一条被当成一个路径**
+#   ⇒ ⇒ **`scripts/x.py --mode liveness` 找不着** ⇒ ⇒ **被误报成「落空」**
+    'S5140_05_command_with_flags_treated_as_one_path': (
+        "    if ' ' in t or '\\t' in t:",
+        "    if False:",
+        'scripts/evidence_index_audit.py'),
+# ⚠⚠⚥⚠▣ **⑥ 机器上的路径被当成本仓路径**
+#   ⇒ ⇒ **`~/.config/…` 被算成「首段同名 ⇒ 落空」** ⇒ ⇒ **假阳性**
+    'S5140_06_machine_path_not_recognized': (
+        "    if t.startswith(('~', '/')):",
+        "    if False:",
+        'scripts/evidence_index_audit.py'),
+# ⚠⚠⚥⚠▣ **⑦ 模式被当成可解析的路径**
+#   ⇒ ⇒ **`tests/unit/x_*.py` 变成「打不开」** ⇒ ⇒ **模式不是路径**
+    'S5140_07_glob_treated_as_resolvable': (
+        "    if '*' in t:",
+        "    if False:",
+        'scripts/evidence_index_audit.py'),
+# ⚠⚠⚥⚠▣ **⑧ 存在性判定被抹掉**
+#   ⇒ ⇒ **所有路径都变成「打不开」** ⇒ ⇒ **危害面被撑爆**
+    'S5140_08_existence_check_removed': (
+        "                if p in files or p in dirs:",
+        "                if False:",
+        'scripts/evidence_index_audit.py'),
+# ⚠⚠⚥⚠▣ **⑨ 首段判据被放宽**
+#   ⇒ ⇒ **别的仓的路径全被算成「看着像本仓却打不开」** ⇒ ⇒ **假阳性**
+    'S5140_09_top_level_check_widened': (
+        "                elif p.split('/')[0] in top:",
+        "                elif True:",
+        'scripts/evidence_index_audit.py'),
+# ⚠⚠⚥⚠▣ **⑩ 节号不再校验存不存在**
+#   ⇒ ⇒ **指向幽灵号的行也算「指路」** ⇒ ⇒ **连线面被洗绿**
+    'S5140_10_section_pointer_existence_not_checked': (
+        "                                   + SECTION_REF_RE.findall(src))\n                       if x in heads})",
+        "                                   + SECTION_REF_RE.findall(src))\n                       if True})",
+        'scripts/evidence_index_audit.py'),
+# ⚠⚠⚥⚠▣ **⑪ 标题的号后面要求有空白**
+#   ⇒ ⇒ **光杆标题 `## 6.` 的号丢了** ⇒ ⇒ **指向它的引用变成落空**
+    'S5140_11_bare_heading_number_dropped': (
+        "HEADING_NUM_RE = re.compile(r'^#{2,4}\\s*(\\d+(?:\\.\\d+)*)', re.M)",
+        "HEADING_NUM_RE = re.compile(r'^#{2,4}\\s*(\\d+(?:\\.\\d+)*)\\s', re.M)",
+        'scripts/evidence_index_audit.py'),
+# ⚠⚠⚥⚠▣ **⑫ 危害面恒为零**
+#   ⇒ ⇒ **「一个都打不开」被报成「零」** ⇒ ⇒ **假绿**
+    'S5140_12_harm_face_always_zero': (
+        "    harm = [r for r in per_row if r['unreachable']]",
+        "    harm = []",
+        'scripts/evidence_index_audit.py'),
+# ⚠⚠⚥⚠▣ **⑬ 危害面被报成总行数**
+#   ⇒ ⇒ **规模面被折进危害面** ⇒ ⇒ **两个面不许折成一个数**
+    'S5140_13_harm_count_becomes_total_rows': (
+        "        'unreachable_rows': len(harm),",
+        "        'unreachable_rows': len(per_row),",
+        'scripts/evidence_index_audit.py'),
+# ⚠⚠⚥⚠▣ **⑭ 可达面被报成「有路径指路」**
+#   ⇒ ⇒ **「本仓打得开」被换成「有个路径形状」** ⇒ ⇒ **覆盖面被吹大**
+    'S5140_14_reachable_count_becomes_path_count': (
+        "        'rows_with_reachable': len(with_reach),",
+        "        'rows_with_reachable': len(with_path),",
+        'scripts/evidence_index_audit.py'),
+# ⚠⚠⚥⚠▣ **⑮ 不可判面恒为零**
+#   ⇒ ⇒ **「本仓复核不了」被报成「零」** ⇒ ⇒ **不可判 ≠ 零**
+    'S5140_15_unjudgeable_face_always_zero': (
+        "    off_repo = [r for r in per_row\n                if not r['reachable'] and not r['unreachable']\n                and (r['foreign'] or r['machine'])]",
+        "    off_repo = []",
+        'scripts/evidence_index_audit.py'),
+# ⚠⚠⚥⚠▣ **⑯ 连线面恒为零**
+#   ⇒ ⇒ **「按号找节落空」被报成「零」** ⇒ ⇒ **假绿**
+    'S5140_16_links_face_always_zero': (
+        "    no_section = [r for r in per_row if not r['section_pointers']]",
+        "    no_section = []",
+        'scripts/evidence_index_audit.py'),
+# ⚠⚠⚥⚠▣ **⑰ 摘要里的占位符错位**
+#   ⇒ ⇒ **结构化字段全对，⚠ 人读那一句是错的** ⇒ ⇒ **假绿**
+    'S5140_17_detail_summary_placeholders_swapped': (
+        "           len(with_reach), len(harm), len(off_repo), len(no_locator)))",
+        "           len(harm), len(with_reach), len(off_repo), len(no_locator)))",
+        'scripts/evidence_index_audit.py'),
+# ⚠⚠⚥⚠▣ **⑱ 「部分可达」被折进「打不开」**
+#   ⇒ ⇒ **两问被折成一问** ⇒ ⇒ **那几行的真相没了**
+    'S5140_18_partially_reachable_erased': (
+        "    partial = [r for r in harm if r['reachable']]",
+        "    partial = []",
+        'scripts/evidence_index_audit.py'),
+# ⚠⚠⚥⚠▣ **⑲ §11 那一节越界吃下一节**
+#   ⇒ ⇒ **别的节的表格行被算进索引** ⇒ ⇒ **行数与落空数全错**
+    'S5140_19_index_section_runs_into_the_next_one': (
+        "    m = re.search(r'^##\\s', rest, re.M)\n    return rest[:m.start()] if m else rest",
+        "    return rest",
+        'scripts/evidence_index_audit.py'),
+# ⚠⚠⚥⚠▣ **⑳ 结论面不看危害面**
+#   ⇒ ⇒ **有落空也报「全部可追溯」** ⇒ ⇒ **假绿**
+    'S5140_20_verdict_ignores_the_harm_face': (
+        "    if harm:\n        out['verdict'] = 'UNREACHABLE_FOUND'",
+        "    if False:\n        out['verdict'] = 'UNREACHABLE_FOUND'",
+        'scripts/evidence_index_audit.py'),
+# ⚠⚠⚥⚠▣ **㉑ 逐行状态被拍死**
+#   ⇒ ⇒ **每一行都报「可达」** ⇒ ⇒ **状态面全错**
+    'S5140_21_row_state_hardcoded': (
+        "        if reachable:\n            state = 'REACHABLE'",
+        "        if True:\n            state = 'REACHABLE'",
+        'scripts/evidence_index_audit.py'),
+# ⚠⚠⚥⚠▣ **㉒ 「两样都没有」恒为零**
+#   ⇒ ⇒ **那些纯叙述的行被抹掉** ⇒ ⇒ **机器指不到的被报成零**
+    'S5140_22_neither_face_always_zero': (
+        "    neither = [r for r in per_row if not r['section_pointers'] and not _has_path(r)]",
+        "    neither = []",
+        'scripts/evidence_index_audit.py'),
+}
+
 
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
@@ -4644,7 +4782,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5136': S5136_MUTS,
             's5137': S5137_MUTS,
             's5138': S5138_MUTS,
-            's5139': S5139_MUTS}
+            's5139': S5139_MUTS,
+    's5140': S5140_MUTS}
 
 
 def run_guards(root, modules):
