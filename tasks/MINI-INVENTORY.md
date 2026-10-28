@@ -27,7 +27,11 @@
 
 | mini | 型号/年份 | CPU/内存 | 磁盘 | 当前系统 | 远程登录 | 规划角色 | 试点候选 |
 |---|---|---|---|---|---|---|---|
-| bot-06 | Intel Mac mini（具体型号待现场盘点） | 4C / 15Gi | 207G | Debian 13.7.0 trixie，kernel 6.12.107，machine-id `7b500810438c44b0a60eeef4e49801e9`（2026-10-28 实测） | 192.168.77.26，仅密钥 | 扩展池（待分配） | — |
+| bot-06 | 2012 Mac mini (i5-3210M / Ivy Bridge) | 4C/4T / 15Gi | 207G | Debian 13.7.0 trixie，kernel 6.12.107，machine-id `7b500810438c44b0a60eeef4e49801e9`（2026-10-28 实测） | 192.168.77.26，仅密钥 | 扩展池（待分配） | — |
+| bot-07 | 2012 Mac mini (i5-3210M / Ivy Bridge) | 4C/4T / 15Gi | 221G | Debian 13.7.0 trixie，kernel 6.12.107，machine-id `85d162b1183047dea58f9ea03fbdf02a`（2026-10-28 实测） | 192.168.77.27，仅密钥 | 扩展池（待分配） | — |
+| bot-08 | 2012 Mac mini (i5-3210M / Ivy Bridge) | 4C/4T / 15Gi | 207G | Debian 13.7.0 trixie，kernel 6.12.107，machine-id `25e8c3e7ed464fdfaf435b64a3fd6daa`（2026-10-28 实测） | 192.168.77.28，仅密钥 | 扩展池（待分配） | — |
+
+> ⚠️ **卖家宣称 i9 与实物不符**：三台实测均为 i5-3210M（Ivy Bridge 2012，与老 fleet 同代），无 i9——可与卖家交涉。对本舰队定位无影响：同规格横向扩容，非单机性能升级。
 
 **root 恢复口令（2026-10-28 起每台独立）：** bot-06 / 07 / 08 三条已追加至 `.secrets/bot-passwords.txt`（600，不入 git），对应三份 `preseed/bot-06/07/08.seed` 已同步同一口令。
 **网关注意：** 本批 seed 网关 = **192.168.77.1（CPE）**——B4 已撤 MBP NAT(77.2)，老 seed 勿再使用。
