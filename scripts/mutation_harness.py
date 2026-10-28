@@ -245,6 +245,8 @@ GUARDS = {
     's5136': ['tests.test_ci_gate_reachability_audit'],
     # ⚠ ⚠ §5.137：推广规则登记面（⚠ 判据 = 推广规则登记面体检的合同测试）
     's5137': ['tests.test_rule_registry_scope_audit'],
+    # ⚠ ⚠ §5.138：方案自限条款（⚠ 判据 = 方案自限条款体检的合同测试）
+    's5138': ['tests.test_self_limit_audit'],
 }
 
 
@@ -2084,7 +2086,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5134': 'scripts/section_number_registry.py',
              's5135': 'scripts/ci_scope_audit.py',
              's5136': 'scripts/ci_gate_reachability_audit.py',
-             's5137': 'scripts/rule_registry_scope_audit.py'}
+             's5137': 'scripts/rule_registry_scope_audit.py',
+             's5138': 'scripts/self_limit_audit.py'}
 
 
 S5126_MUTS = {
@@ -4203,6 +4206,178 @@ S5137_MUTS = {
 }
 
 
+S5138_MUTS = {
+# ⚠⚠⚥⚠▣ **① 三态里「不可判」被折成「没破」**
+    #   ⇒ ⇒ **「不可判 ≠ 零」这条纪律没了** ⇒ ⇒ 不可判的禁令全被报成清白
+    'S5138_01_unjudgeable_becomes_intact_in_worst': (
+        "    if UNJUDGEABLE in states:\n        return UNJUDGEABLE",
+        "    if UNJUDGEABLE in states:\n        return INTACT",
+        'scripts/self_limit_audit.py'),
+    # ⚠⚠⚥⚠▣ **② 「破了」被折成「不可判」**
+    #   ⇒ ⇒ **真被破的那条被藏进不可判里** ⇒ ⇒ 危害面报不出来
+    'S5138_02_violated_becomes_unjudgeable_in_worst': (
+        "    if VIOLATED in states:\n        return VIOLATED",
+        "    if VIOLATED in states:\n        return UNJUDGEABLE",
+        'scripts/self_limit_audit.py'),
+    # ⚠⚠⚥⚠▣ **③ 上界论证被删（存在 ≠ 新增的那一条）**
+    #   ⇒ ⇒ **命中 > 0 也报「没破」** ⇒ ⇒ 假绿
+    'S5138_03_absent_drops_the_existence_check': (
+        "    if hits:\n        return (UNJUDGEABLE,",
+        "    if False:\n        return (UNJUDGEABLE,",
+        'scripts/self_limit_audit.py'),
+    # ⚠⚠⚥⚠▣ **④ 基线类的上界论证被折成「不可判」**
+    #   ⇒ ⇒ **命中 0 也不报「没破」** ⇒ ⇒ 可判面被无故收窄
+    'S5138_04_baseline_zero_hits_becomes_unjudgeable': (
+        "    if not hits:\n        return (INTACT,",
+        "    if not hits:\n        return (UNJUDGEABLE,",
+        'scripts/self_limit_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑤ 跨仓项被折成「没破」**
+    #   ⇒ ⇒ **「读不到 ≠ 没破」这条纪律没了**
+    'S5138_05_cross_repo_becomes_intact': (
+        "    return (UNJUDGEABLE,\n            '⚠ 「%s」在本仓命中 %d 个%s ⇒ ⇒ 但**并进去的那个仓**本仓读不到 '",
+        "    return (INTACT,\n            '⚠ 「%s」在本仓命中 %d 个%s ⇒ ⇒ 但**并进去的那个仓**本仓读不到 '",
+        'scripts/self_limit_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑥ 「不合并」的顶层键碰撞检查被删**
+    #   ⇒ ⇒ **真的合并成一份也报不出来** ⇒ ⇒ 危害面漏报
+    'S5138_06_pair_top_key_collision_check_removed': (
+        "    if shared:\n        return (VIOLATED,",
+        "    if False:\n        return (VIOLATED,",
+        'scripts/self_limit_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑦ 「不合并」的记录串味检查被删**
+    #   ⇒ ⇒ **串味式合并报不出来** ⇒ ⇒ 形状判据只剩一半
+    'S5138_07_pair_record_smell_check_removed': (
+        "            if isinstance(item, dict) and (set(item) & b_top):",
+        "            if False:",
+        'scripts/self_limit_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑧ 「有一份读不到」被折成「没破」**
+    #   ⇒ ⇒ **读不到 ≠ 没有 ⇒ 这条纪律被破坏**
+    'S5138_08_pair_missing_file_becomes_intact': (
+        "    if not a_paths or not b_paths:\n        return (UNJUDGEABLE,",
+        "    if not a_paths or not b_paths:\n        return (INTACT,",
+        'scripts/self_limit_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑨ bet 上限读不到时被折成「没超」**
+    #   ⇒ ⇒ **上限不明也报没超** ⇒ ⇒ 假绿
+    'S5138_09_bet_cap_without_declared_cap_becomes_intact': (
+        "    if cap is None:\n        return (UNJUDGEABLE,",
+        "    if cap is None:\n        return (INTACT,",
+        'scripts/self_limit_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑩ bet 行数超上限时不判破**
+    #   ⇒ ⇒ **上限被破了也报不出来** ⇒ ⇒ 危害面漏报
+    'S5138_10_bet_rows_over_cap_not_violated': (
+        "    if rows > cap:\n        return (VIOLATED,",
+        "    if False:\n        return (VIOLATED,",
+        'scripts/self_limit_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑪ 「生产脚本里有没有比过」用错口径**
+    #   ⇒ ⇒ **测试里的夹具断言被算成闸** ⇒ ⇒ 假绿
+    'S5138_11_script_gate_flag_uses_the_test_caliber': (
+        "        'cap_enforced_in_scripts': bool(comps_scripts),",
+        "        'cap_enforced_in_scripts': bool(comps_tests),",
+        'scripts/self_limit_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑫ 「测试里有没有比过」用错口径**
+    #   ⇒ ⇒ **两个口径被折成一个** ⇒ ⇒ 「提到 ≠ 会判红」的分层没了
+    'S5138_12_test_gate_flag_uses_the_script_caliber': (
+        "        'cap_enforced_in_tests': bool(comps_tests),",
+        "        'cap_enforced_in_tests': bool(comps_scripts),",
+        'scripts/self_limit_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑬ AST 形状里「要和【一个数】比」这条要求被去掉**
+    #   ⇒ ⇒ **提到就当有人守着** ⇒ ⇒ 假绿
+    'S5138_13_ast_numeric_requirement_removed': (
+        "            if not has_num:\n                continue",
+        "            if False:\n                continue",
+        'scripts/self_limit_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑭ 桶判定顺序被换（仓内实物优先于授权 / 物理类）**
+    #   ⇒ ⇒ **要人拍板的那一条被说成机器能判** ⇒ ⇒ 分类错位
+    'S5138_14_bucket_precedence_swapped': (
+        "    if any(m in full for m in BUCKET_C_MARKERS):\n        bucket = BUCKET_HUMAN\n    elif keys:",
+        "    if keys:\n        bucket = BUCKET_REPO\n    elif any(m in full for m in BUCKET_C_MARKERS):\n        bucket = BUCKET_HUMAN\n    elif False:",
+        'scripts/self_limit_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑮ 桶 B 被折成桶 A**
+    #   ⇒ ⇒ **机器级状态被说成仓内可判** ⇒ ⇒ 「本来就拦不了」那一面消失
+    'S5138_15_machine_bucket_becomes_repo_bucket': (
+        "    elif any(m in full for m in BUCKET_B_MARKERS):\n        bucket = BUCKET_MACHINE",
+        "    elif any(m in full for m in BUCKET_B_MARKERS):\n        bucket = BUCKET_REPO",
+        'scripts/self_limit_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑯ 否定项的切分被去掉**
+    #   ⇒ ⇒ **一行里五个否定项被当成一个** ⇒ ⇒ 「一行五词」那条看不出轻重
+    'S5138_16_conjunct_split_removed': (
+        "    parts = [p.strip() for p in CONJUNCT_SPLIT_RE.split(name) if p.strip()]",
+        "    parts = [name]",
+        'scripts/self_limit_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑰ 行状态被折成「任一项能判就算整行能判」**
+    #   ⇒ ⇒ **不可判的否定项被吞掉** ⇒ ⇒ 假绿
+    'S5138_17_row_state_becomes_any_intact': (
+        "    state = _worst([c['state'] for c in conjuncts])",
+        "    state = INTACT if any(c['state'] == INTACT for c in conjuncts) else _worst([c['state'] for c in conjuncts])",
+        'scripts/self_limit_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑱ 「堵在哪」这个分类被抹平**
+    #   ⇒ ⇒ **缺基线 / 跨仓 / 人拍板分不出来** ⇒ ⇒ 缺口面的子类全丢
+    'S5138_18_reason_class_flattened': (
+        "    klass = _worst_class([c['klass'] for c in conjuncts])",
+        "    klass = 'no_caliber'",
+        'scripts/self_limit_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑲ 缺口面把「提到」当成「有人拦」**
+    #   ⇒ ⇒ **只要文件里出现过那个键就算有闸** ⇒ ⇒ 假绿
+    'S5138_19_gap_counts_mention_as_enforcement': (
+        "    unenforced = [r for r in intact if not r['compared_in_scripts']]",
+        "    unenforced = [r for r in intact if not r['mentioned_by']]",
+        'scripts/self_limit_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑳ 否定项级的缺口面条件被反转**
+    #   ⇒ ⇒ **有人拦的反而被报成没人拦** ⇒ ⇒ 缺口面反着报
+    'S5138_20_unenforced_conjunct_condition_inverted': (
+        "        if c['state'] == INTACT and not r['compared_in_scripts']]",
+        "        if c['state'] == INTACT and r['compared_in_scripts']]",
+        'scripts/self_limit_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉑ 「缺基线卡住」这个子类被换掉**
+    #   ⇒ ⇒ **缺基线的与没口径的混成一类** ⇒ ⇒ 处置建议跟着错
+    'S5138_21_blocked_on_baseline_class_changed': (
+        "    blocked = [r for r in unjudge if r['reason_class'] == 'missing_baseline']",
+        "    blocked = [r for r in unjudge if r['reason_class'] == 'no_caliber']",
+        'scripts/self_limit_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉒ 负向指标被恒判成「能判」**
+    #   ⇒ ⇒ **五条都说能判** ⇒ ⇒ 「不可判 ≠ 零」这条纪律没了
+    'S5138_22_negative_metric_always_judgeable': (
+        "                          'judgeable': state != UNJUDGEABLE,",
+        "                          'judgeable': True,",
+        'scripts/self_limit_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉓ 负向指标的不可判被折成「没破」**
+    #   ⇒ ⇒ **不可判的那几条读起来像零** ⇒ ⇒ 假绿
+    'S5138_23_negative_metric_unjudgeable_becomes_intact': (
+        "                          'state': state, 'reason': why})",
+        "                          'state': INTACT if state == UNJUDGEABLE else state,\n                          'reason': why})",
+        'scripts/self_limit_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉔ §7 的负向指标块恒判成「找到了」**
+    #   ⇒ ⇒ **读不到也报找到** ⇒ ⇒ 假绿
+    'S5138_24_negative_block_always_found': (
+        "        'block_found': plan_state.get('negative_block_found'),",
+        "        'block_found': True,",
+        'scripts/self_limit_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉕ 词表外的否定项被折成「没破」**
+    #   ⇒ ⇒ **没有口径的那部分被报成清白** ⇒ ⇒ 假绿
+    'S5138_25_conjunct_without_key_becomes_intact': (
+        "                'text': part, 'keys': [], 'state': UNJUDGEABLE,",
+        "                'text': part, 'keys': [], 'state': INTACT,",
+        'scripts/self_limit_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉖ 「读到」被恒判成真**
+    #   ⇒ ⇒ **方案文档读不到也报读到了** ⇒ ⇒ 假读数比不报更坏
+    'S5138_26_readable_always_true': (
+        "        'readable': bool(text),",
+        "        'readable': True,",
+        'scripts/self_limit_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉗ 三态结论被折成两态**
+    #   ⇒ ⇒ **有不可判的也报「全清」** ⇒ ⇒ 结论面假绿
+    'S5138_27_verdict_collapses_to_two_states': (
+        "    if violated:\n        out['verdict'] = 'VIOLATED'\n    elif unjudge:",
+        "    if violated:\n        out['verdict'] = 'VIOLATED'\n    elif False:",
+        'scripts/self_limit_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉘ 「没破」把不可判的也算进去**
+    #   ⇒ ⇒ **危害面被稀释** ⇒ ⇒ 15 条不可判被报成清白
+    'S5138_28_intact_counts_unjudgeable_rows': (
+        "    intact = [r for r in rows if r['state'] == INTACT]",
+        "    intact = [r for r in rows if r['state'] != VIOLATED]",
+        'scripts/self_limit_audit.py'),
+}
+
+
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
             'anchor': ANCHOR_MUTS, 'shared': SHARED_MUTS,
@@ -4242,7 +4417,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5134': S5134_MUTS,
             's5135': S5135_MUTS,
             's5136': S5136_MUTS,
-            's5137': S5137_MUTS}
+            's5137': S5137_MUTS,
+            's5138': S5138_MUTS}
 
 
 def run_guards(root, modules):
