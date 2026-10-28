@@ -126,6 +126,8 @@ jobs:
         run: python3 -B -m unittest discover -s tests -p test_action_page_coverage_audit.py -v
       - name: Validate section pointer audit contracts (offline, no machine state)
         run: python3 -B -m unittest discover -s tests -p test_section_pointer_audit.py -v
+      - name: Validate section number registry contracts (offline, no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_section_number_registry.py -v
       - name: Validate compute capability declaration self-consistency (offline, no network)
         run: >-
           python3 scripts/compute_capability_probe.py

@@ -237,6 +237,8 @@ GUARDS = {
     's5131': ['tests.test_resident_tick_audit'],
     's5132': ['tests.test_action_page_coverage_audit'],
     's5133': ['tests.test_section_pointer_audit'],
+    # ⚠ ⚠ §5.134：号归属台账（⚠ 判据 = 号归属台账的合同测试）
+    's5134': ['tests.test_section_number_registry'],
 }
 
 
@@ -1744,6 +1746,149 @@ S5133_MUTS = {
         'scripts/section_pointer_audit.py'),
 }
 
+
+S5134_MUTS = {
+    # ⚠⚠⚥⚠▣ ⚠ **① 掩码被摘掉** ⇒ ⇒ 反引号里的字面量进了号空间 ⇒ ⇒ 占位号混进「本仓无主」
+    'S5134_01_backtick_mask_dropped': (
+        '        out.append(guard._mask_backtick_section_refs(line))\n',
+        '        out.append(line)\n',
+        'scripts/section_number_registry.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **② 上游那份「本文档拥有哪些号」被无视** ⇒ ⇒ 主人全错
+    'S5134_02_own_numbers_ignored': (
+        '        own = own_numbers(guard, texts[rel], all_numbers)\n',
+        '        own = set()\n',
+        'scripts/section_number_registry.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **③ 归档件不算主人** ⇒ ⇒ 凭空多出一批【假的「本仓无主」】
+    'S5134_03_archived_document_owns_nothing': (
+        '    for rel in sorted(texts):\n',
+        '    for rel in live:\n',
+        'scripts/section_number_registry.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **④ 「本文件自己的号」这个判断被摘掉** ⇒ ⇒ 本文档自己的号被当成歧义
+    'S5134_04_self_local_check_dropped': (
+        '                if number in own_sets[rel]:\n',
+        '                if False:\n',
+        'scripts/section_number_registry.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **⑤ 【顺序】那条** ⇒ ⇒ 「指错了」被降级 ⇒ ⇒ 已证信号被冲掉
+    'S5134_05_misnamed_downgraded_to_no_owner': (
+        '                    else:\n                        cls = CLASS_MISNAMED\n',
+        '                    else:\n                        cls = CLASS_NO_OWNER\n',
+        'scripts/section_number_registry.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **⑥ 「已证洞」被折成「本仓判不了」** ⇒ ⇒ 洞被洗掉
+    'S5134_06_misnamed_folded_into_unresolved': (
+        '                        cls = CLASS_MISNAMED\n',
+        '                        cls = CLASS_UNRESOLVED\n',
+        'scripts/section_number_registry.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **⑦ 「本仓无主」被折成「多主人没指名」** ⇒ ⇒ 本仓无主被隐藏
+    'S5134_07_no_owner_folded_into_bare_shared': (
+        '                elif not owner_list:\n                    cls = CLASS_NO_OWNER\n',
+        '                elif not owner_list:\n                    cls = CLASS_BARE_SHARED\n',
+        'scripts/section_number_registry.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **⑧ 「多主人没指名」被折成「唯一主人」** ⇒ ⇒ **歧义被隐藏（假绿）**
+    'S5134_08_bare_shared_folded_into_bare_unique': (
+        '                    cls = CLASS_BARE_SHARED\n',
+        '                    cls = CLASS_BARE_UNIQUE\n',
+        'scripts/section_number_registry.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **⑨ 「唯一主人」被折成「多主人没指名」** ⇒ ⇒ 规模被夸大
+    'S5134_09_bare_unique_folded_into_bare_shared': (
+        '                elif len(owner_list) == 1:\n                    cls = CLASS_BARE_UNIQUE\n',
+        '                elif len(owner_list) == 1:\n                    cls = CLASS_BARE_SHARED\n',
+        'scripts/section_number_registry.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **⑩ 「指名且指对了」被折成「指错了」** ⇒ ⇒ 假阳
+    'S5134_10_resolved_folded_into_misnamed': (
+        '                    if resolved in owner_list:\n                        cls = CLASS_RESOLVED\n',
+        '                    if resolved in owner_list:\n                        cls = CLASS_MISNAMED\n',
+        'scripts/section_number_registry.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **⑪ 「那份文件就是这个号的主人」这个判断被摘掉** ⇒ ⇒ 指名的一律判成指错
+    'S5134_11_resolved_membership_dropped': (
+        '                    if resolved in owner_list:\n',
+        '                    if True:\n',
+        'scripts/section_number_registry.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **⑫ 【跨仓同名】那条** ⇒ ⇒ 「路径限定」这个必要条件被摘掉
+    'S5134_12_qualified_requirement_dropped': (
+        '                elif resolved is not None and qualified:\n',
+        '                elif resolved is not None:\n',
+        'scripts/section_number_registry.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **⑬ 「路径限定」被写死成 True** ⇒ ⇒ 裸文件名被当成钉死了是哪一份
+    'S5134_13_qualified_always_true': (
+        "    qualified = '/' in token\n",
+        '    qualified = True\n',
+        'scripts/section_number_registry.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **⑭ 「路径限定」被写死成 False** ⇒ ⇒ 连路径限定名也判不了
+    'S5134_14_qualified_always_false': (
+        "    qualified = '/' in token\n",
+        '    qualified = False\n',
+        'scripts/section_number_registry.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **⑮ 路径优先被摘掉** ⇒ ⇒ 带目录的名字解析不到
+    'S5134_15_path_priority_dropped': (
+        '    if token in by_rel:\n        return token, qualified\n',
+        '    if False:\n        return token, qualified\n',
+        'scripts/section_number_registry.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **⑯ 【基名不唯一】那条** ⇒ ⇒ 不唯一时也取第一个 ⇒ ⇒ 瞎猜
+    'S5134_16_ambiguous_basename_takes_first': (
+        '    if len(hits) == 1:\n        return hits[0], qualified\n',
+        '    if hits:\n        return hits[0], qualified\n',
+        'scripts/section_number_registry.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **⑰ 归档目录段判定放宽成子串匹配** ⇒ ⇒ 「archival-说明」被误判成历史件
+    'S5134_17_archive_segment_match_loosened': (
+        '        if part.lower() == ARCHIVE_SEGMENT:\n',
+        '        if ARCHIVE_SEGMENT in part.lower():\n',
+        'scripts/section_number_registry.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **⑱ 历史件的文件名标记被摘掉**
+    'S5134_18_historical_marker_dropped': (
+        '    return HISTORICAL_MARKER in parts[-1].upper()\n',
+        '    return False\n',
+        'scripts/section_number_registry.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **⑲ 归档件被当成现行文档扫** ⇒ ⇒ 历史件的引用混进危害面
+    'S5134_19_archived_treated_as_live': (
+        '    live = [rel for rel in sorted(texts) if not is_archived(rel)]\n',
+        '    live = sorted(texts)\n',
+        'scripts/section_number_registry.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **⑳ 桶的计数不累加** ⇒ ⇒ 三桶加起来与总数对不上
+    'S5134_20_bucket_counter_not_accumulated': (
+        '            buckets[BUCKET_ONE_OWNER] += 1\n',
+        '            buckets[BUCKET_ONE_OWNER] = 1\n',
+        'scripts/section_number_registry.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **㉑ 「本仓无主」那个桶不累加** ⇒ ⇒ 规模被隐藏
+    'S5134_21_no_owner_bucket_not_accumulated': (
+        '            buckets[BUCKET_NO_OWNER] += 1\n',
+        '            buckets[BUCKET_NO_OWNER] = 1\n',
+        'scripts/section_number_registry.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **㉒ 稳定读数被写死成 False** ⇒ ⇒ **结论被洗掉**
+    'S5134_22_stable_reading_hardcoded_false': (
+        "        'same_number_multiple_owners_exists': buckets[BUCKET_MANY_OWNERS] > 0,\n",
+        "        'same_number_multiple_owners_exists': False,\n",
+        'scripts/section_number_registry.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **㉓ 「引用总数」少算一个** ⇒ ⇒ 完整性断言破
+    'S5134_23_references_scanned_undercounted': (
+        "            'references_scanned': sum(counts.values()),\n",
+        "            'references_scanned': sum(counts.values()) - 1,\n",
+        'scripts/section_number_registry.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **㉔ 「靠裸文件名判成已解析」这个附注不累加** ⇒ ⇒ 诚实附注被洗掉
+    'S5134_24_bare_name_counter_not_accumulated': (
+        '                        bare_name_resolved += 1\n',
+        '                        bare_name_resolved = 0\n',
+        'scripts/section_number_registry.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **㉕ 「整行别处写了来源形状」这个附注不累加** ⇒ ⇒ 诚实附注被洗掉
+    'S5134_25_shared_elsewhere_not_accumulated': (
+        '                        shared_elsewhere += 1\n',
+        '                        shared_elsewhere = 0\n',
+        'scripts/section_number_registry.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **㉖ 逐号两面里「可疑引用数」被写死成 0** ⇒ ⇒ 危害面被隐藏
+    'S5134_26_suspect_refs_hardcoded_zero': (
+        "            'suspect_refs': sum(1 for c in classes\n                                if c in PROVEN_DEFECTS + NEEDS_ADJUDICATION),\n",
+        "            'suspect_refs': 0,\n",
+        'scripts/section_number_registry.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **㉗ 逐号两面的「主人个数」被写死成 1** ⇒ ⇒ 结构面被隐藏
+    'S5134_27_number_face_owner_count_hardcoded': (
+        "            'owners': len(owners.get(number, [])),\n",
+        "            'owners': 1,\n",
+        'scripts/section_number_registry.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **㉘ 归档主人那个旗标被写死成 False** ⇒ ⇒ 归档件的影响被隐藏
+    'S5134_28_archived_owner_flag_hardcoded_false': (
+        "                        'archived': is_archived(owner_list[0])})\n",
+        "                        'archived': False})\n",
+        'scripts/section_number_registry.py'),
+}
 PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              'retract': 'scripts/plan_coverage_probe.py',
              'sheet': 'scripts/plan_coverage_probe.py',
@@ -1786,7 +1931,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5130': 'scripts/model_residency_audit.py',
              's5131': 'scripts/resident_tick_audit.py',
              's5132': 'scripts/action_page_coverage_audit.py',
-             's5133': 'scripts/section_pointer_audit.py'}
+             's5133': 'scripts/section_pointer_audit.py',
+             's5134': 'scripts/section_number_registry.py'}
 
 
 S5126_MUTS = {
@@ -3577,7 +3723,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5130': S5130_MUTS,
             's5131': S5131_MUTS,
             's5132': S5132_MUTS,
-            's5133': S5133_MUTS}
+            's5133': S5133_MUTS,
+            's5134': S5134_MUTS}
 
 
 def run_guards(root, modules):
