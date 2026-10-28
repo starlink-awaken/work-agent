@@ -1,118 +1,222 @@
 {
-    "engine": {
-        "name": "localbrain-ops",
-        "version": "0.3.0",
-        "update_interval_sec": 300,
-        "log_file": "/tmp/localbrain-engine.log",
-        "alert_cooldown_sec": 600
+  "engine": {
+    "name": "localbrain-ops",
+    "version": "0.3.0",
+    "update_interval_sec": 300,
+    "log_file": "/tmp/localbrain-engine.log",
+    "alert_cooldown_sec": 600
+  },
+  "state": {
+    "dir": "~/.localbrain/ops"
+  },
+  "nodes": [
+    {
+      "ip": "192.168.77.10",
+      "hostname": "exec-host-01",
+      "type": "host",
+      "role": "pending",
+      "os_version": "Debian/Proxmox VE 9.2",
+      "cpu_cores": 4,
+      "memory_gb": 32,
+      "ssh_user": "root",
+      "key_path": "~/.ssh/id_ed25519_um870",
+      "notes": "虚拟化宿主机；⚠ 显示名 UM870-PVE 是旧登记的 name 列，**不是 hostname** —— 实测 hostname 是 exec-host-01",
+      "machine_id": "63003340f2224efb8434fb92fcbed265",
+      "machine_id_measured_at": "2026-10-23",
+      "asset_ref": "um870"
     },
-    "state": {
-        "dir": "~/.localbrain/ops"
+    {
+      "ip": "192.168.77.11",
+      "hostname": "vm-code-01",
+      "type": "vm",
+      "role": "pending",
+      "os_version": "Debian 13",
+      "cpu_cores": 6,
+      "memory_gb": 12,
+      "ssh_user": "root",
+      "key_path": "~/.ssh/id_ed25519_um870",
+      "notes": "代码沙盒 + Worker 节点",
+      "machine_id": "ffacb2d975fc4586bdd5e7877aabfcf0",
+      "machine_id_measured_at": "2026-10-23",
+      "asset_ref": "um870-vm101"
     },
-    "nodes": [
-        {
-            "ip": "192.168.77.10",
-            "hostname": "exec-host-01",
-            "type": "host",
-            "role": "pending",
-            "os_version": "Debian/Proxmox VE 9.2",
-            "cpu_cores": 4,
-            "memory_gb": 32,
-            "ssh_user": "root",
-            "key_path": "~/.ssh/id_ed25519_um870",
-            "notes": "虚拟化宿主机；⚠ 显示名 UM870-PVE 是旧登记的 name 列，**不是 hostname** —— 实测 hostname 是 exec-host-01",
-            "machine_id": "63003340f2224efb8434fb92fcbed265",
-            "machine_id_measured_at": "2026-10-23",
-            "asset_ref": "um870"
-        },
-        {
-            "ip": "192.168.77.11",
-            "hostname": "vm-code-01",
-            "type": "vm",
-            "role": "pending",
-            "os_version": "Debian 13",
-            "cpu_cores": 6,
-            "memory_gb": 12,
-            "ssh_user": "root",
-            "key_path": "~/.ssh/id_ed25519_um870",
-            "notes": "代码沙盒 + Worker 节点",
-            "machine_id": "ffacb2d975fc4586bdd5e7877aabfcf0",
-            "machine_id_measured_at": "2026-10-23",
-            "asset_ref": "um870-vm101"
-        },
-        {
-            "ip": "192.168.77.12",
-            "hostname": "vm-browser-01",
-            "type": "vm",
-            "role": "pending",
-            "os_version": "Debian 13",
-            "cpu_cores": 4,
-            "memory_gb": 8,
-            "ssh_user": "root",
-            "key_path": "~/.ssh/id_ed25519_um870",
-            "notes": "浏览器自动化节点",
-            "machine_id": "8e4919e7178f4daa830a9621610bcf9f",
-            "machine_id_measured_at": "2026-10-23",
-            "asset_ref": "um870-vm102"
-        },
-        {
-            "ip": "192.168.77.25",
-            "hostname": "bot-05",
-            "type": "infra",
-            "role": "pbs",
-            "os_version": "Debian 13",
-            "cpu_cores": 4,
-            "memory_gb": 16,
-            "ssh_user": "root",
-            "key_path": "~/.ssh/id_ed25519_um870",
-            "notes": "Proxmox Backup Server 宿主（跑 proxmox-backup-api / proxmox-backup-proxy，监听 :8007）；**不是 worker** —— 2026-10-23 经 MBP 只读实测：/opt/lb-worker/ 不存在、无 :8080",
-            "machine_id": "da1a4197f5c14fcebb7e31680e98d111",
-            "machine_id_measured_at": "2026-10-23",
-            "asset_ref": "intel-mini-05"
-        }
-    ],
-    "bots_fleet": [
-        {"ip": "192.168.77.21", "hostname": "bot-01", "type": "bot", "role": "idle", "cpu_cores": 4, "memory_gb": 16, "os_version": "Debian 13", "machine_id": "8fab20ecaa1f423e85e68cf1319c5f08", "machine_id_measured_at": "2026-10-23", "asset_ref": "intel-mini-01"},
-        {"ip": "192.168.77.22", "hostname": "bot-02", "type": "bot", "role": "idle", "cpu_cores": 4, "memory_gb": 16, "os_version": "Debian 13", "machine_id": "99bb80bb7cbd4ad1b9fe74847afd1802", "machine_id_measured_at": "2026-10-23", "asset_ref": "intel-mini-02"},
-        {"ip": "192.168.77.23", "hostname": "bot-03", "type": "bot", "role": "idle", "cpu_cores": 4, "memory_gb": 16, "os_version": "Debian 13", "machine_id": "f0bdb31f7cf24468a0a9b24a866aa691", "machine_id_measured_at": "2026-10-23", "asset_ref": "intel-mini-03"},
-        {"ip": "192.168.77.24", "hostname": "bot-04", "type": "bot", "role": "idle", "cpu_cores": 4, "memory_gb": 16, "os_version": "Debian 13", "machine_id": "e3881f39727b43ff900ee6cdedca8514", "machine_id_measured_at": "2026-10-23", "asset_ref": "intel-mini-04", "notes": "2026-10-23 经 MBP 只读实测：Macmini5,2 / i5-2520M 4C / 15.6GiB / 根分区 207G，原台账写「待盘点、待装」，已订正为实机已验证"}
-    ],
-    "monitoring_thresholds": {
-        "ping_timeout_ms": 1000,
-        "disk_usage_critical_pct": 85,
-        "disk_usage_warning_pct": 75,
-        "cpu_load_critical": 0.90,
-        "service_down_alert": true,
-        "backup_stale_hours": 48,
-        "heartbeat_timeout_sec": 900
+    {
+      "ip": "192.168.77.12",
+      "hostname": "vm-browser-01",
+      "type": "vm",
+      "role": "pending",
+      "os_version": "Debian 13",
+      "cpu_cores": 4,
+      "memory_gb": 8,
+      "ssh_user": "root",
+      "key_path": "~/.ssh/id_ed25519_um870",
+      "notes": "浏览器自动化节点",
+      "machine_id": "8e4919e7178f4daa830a9621610bcf9f",
+      "machine_id_measured_at": "2026-10-23",
+      "asset_ref": "um870-vm102"
     },
-    "thermal": {
-        "enabled": true,
-        "on_critical": "notify",
-        "idle_sleep_enabled": false,
-        "thresholds": {
-            "host": {"warning": 85, "critical": 95},
-            "vm": {"warning": 80, "critical": 90},
-            "bot": {"warning": 80, "critical": 90},
-            "infra": {"warning": 80, "critical": 90}
-        },
-        "absolute": {
-            "enabled": true,
-            "shutdown_c": {"host": 98, "vm": 93, "bot": 93, "infra": 93},
-            "sensor_sanity_max_c": 125,
-            "host_recheck_wait_sec": 20,
-            "dry_run": true
-        }
-    },
-    "alerts": {
-        "bark_base_url": "",
-        "push_groups": ["critical", "warning"],
-        "cooldown_seconds": 600
-    },
-    "swiftbar": {
-        "plugin_name": "LocalBrain Ops",
-        "menu_show_status": true,
-        "menu_show_nodes": true,
-        "menu_show_alerts": true
+    {
+      "ip": "192.168.77.25",
+      "hostname": "bot-05",
+      "type": "infra",
+      "role": "pbs",
+      "os_version": "Debian 13",
+      "cpu_cores": 4,
+      "memory_gb": 16,
+      "ssh_user": "root",
+      "key_path": "~/.ssh/id_ed25519_um870",
+      "notes": "Proxmox Backup Server 宿主（跑 proxmox-backup-api / proxmox-backup-proxy，监听 :8007）；**不是 worker** —— 2026-10-23 经 MBP 只读实测：/opt/lb-worker/ 不存在、无 :8080",
+      "machine_id": "da1a4197f5c14fcebb7e31680e98d111",
+      "machine_id_measured_at": "2026-10-23",
+      "asset_ref": "intel-mini-05"
     }
+  ],
+  "bots_fleet": [
+    {
+      "ip": "192.168.77.21",
+      "hostname": "bot-01",
+      "type": "bot",
+      "role": "idle",
+      "cpu_cores": 4,
+      "memory_gb": 16,
+      "os_version": "Debian 13",
+      "machine_id": "8fab20ecaa1f423e85e68cf1319c5f08",
+      "machine_id_measured_at": "2026-10-23",
+      "asset_ref": "intel-mini-01"
+    },
+    {
+      "ip": "192.168.77.22",
+      "hostname": "bot-02",
+      "type": "bot",
+      "role": "idle",
+      "cpu_cores": 4,
+      "memory_gb": 16,
+      "os_version": "Debian 13",
+      "machine_id": "99bb80bb7cbd4ad1b9fe74847afd1802",
+      "machine_id_measured_at": "2026-10-23",
+      "asset_ref": "intel-mini-02"
+    },
+    {
+      "ip": "192.168.77.23",
+      "hostname": "bot-03",
+      "type": "bot",
+      "role": "idle",
+      "cpu_cores": 4,
+      "memory_gb": 16,
+      "os_version": "Debian 13",
+      "machine_id": "f0bdb31f7cf24468a0a9b24a866aa691",
+      "machine_id_measured_at": "2026-10-23",
+      "asset_ref": "intel-mini-03"
+    },
+    {
+      "ip": "192.168.77.24",
+      "hostname": "bot-04",
+      "type": "bot",
+      "role": "idle",
+      "cpu_cores": 4,
+      "memory_gb": 16,
+      "os_version": "Debian 13",
+      "machine_id": "e3881f39727b43ff900ee6cdedca8514",
+      "machine_id_measured_at": "2026-10-23",
+      "asset_ref": "intel-mini-04",
+      "notes": "2026-10-23 经 MBP 只读实测：Macmini5,2 / i5-2520M 4C / 15.6GiB / 根分区 207G，原台账写「待盘点、待装」，已订正为实机已验证"
+    },
+    {
+      "ip": "192.168.77.26",
+      "hostname": "bot-06",
+      "type": "bot",
+      "role": "idle",
+      "cpu_cores": 4,
+      "memory_gb": 15,
+      "os_version": "Debian 13",
+      "machine_id": "7b500810438c44b0a60eeef4e49801e9",
+      "machine_id_measured_at": "2026-10-28",
+      "asset_ref": "intel-mini-06",
+      "notes": "2026-10-28 U盘13.7.0全新安装验收：4C/15Gi/根分区207G；apt相关初始化暂缓（CPE下行0故障），清单在机内 /etc/bot-init-pending；CPU 实测 i5-3210M（Ivy Bridge 2012，与老 fleet 同代，卖家宣称 i9 与实物不符）"
+    },
+    {
+      "ip": "192.168.77.27",
+      "hostname": "bot-07",
+      "type": "bot",
+      "role": "idle",
+      "cpu_cores": 4,
+      "memory_gb": 15,
+      "os_version": "Debian 13",
+      "machine_id": "85d162b1183047dea58f9ea03fbdf02a",
+      "machine_id_measured_at": "2026-10-28",
+      "asset_ref": "intel-mini-07",
+      "notes": "2026-10-28 U盘13.7.0全新安装验收：4C/15Gi/根分区221G；apt相关初始化暂缓（CPE下行0故障），清单在机内 /etc/bot-init-pending；CPU 实测 i5-3210M（Ivy Bridge 2012，与老 fleet 同代，卖家宣称 i9 与实物不符）"
+    },
+    {
+      "ip": "192.168.77.28",
+      "hostname": "bot-08",
+      "type": "bot",
+      "role": "idle",
+      "cpu_cores": 4,
+      "memory_gb": 15,
+      "os_version": "Debian 13",
+      "machine_id": "25e8c3e7ed464fdfaf435b64a3fd6daa",
+      "machine_id_measured_at": "2026-10-28",
+      "asset_ref": "intel-mini-08",
+      "notes": "2026-10-28 U盘13.7.0全新安装验收：4C/15Gi/根分区207G；apt相关初始化暂缓（CPE下行0故障），清单在机内 /etc/bot-init-pending；CPU 实测 i5-3210M（Ivy Bridge 2012，与老 fleet 同代，卖家宣称 i9 与实物不符）"
+    }
+  ],
+  "monitoring_thresholds": {
+    "ping_timeout_ms": 1000,
+    "disk_usage_critical_pct": 85,
+    "disk_usage_warning_pct": 75,
+    "cpu_load_critical": 0.9,
+    "service_down_alert": true,
+    "backup_stale_hours": 48,
+    "heartbeat_timeout_sec": 900
+  },
+  "thermal": {
+    "enabled": true,
+    "on_critical": "notify",
+    "idle_sleep_enabled": false,
+    "thresholds": {
+      "host": {
+        "warning": 85,
+        "critical": 95
+      },
+      "vm": {
+        "warning": 80,
+        "critical": 90
+      },
+      "bot": {
+        "warning": 80,
+        "critical": 90
+      },
+      "infra": {
+        "warning": 80,
+        "critical": 90
+      }
+    },
+    "absolute": {
+      "enabled": true,
+      "shutdown_c": {
+        "host": 98,
+        "vm": 93,
+        "bot": 93,
+        "infra": 93
+      },
+      "sensor_sanity_max_c": 125,
+      "host_recheck_wait_sec": 20,
+      "dry_run": true
+    }
+  },
+  "alerts": {
+    "bark_base_url": "",
+    "push_groups": [
+      "critical",
+      "warning"
+    ],
+    "cooldown_seconds": 600
+  },
+  "swiftbar": {
+    "plugin_name": "LocalBrain Ops",
+    "menu_show_status": true,
+    "menu_show_nodes": true,
+    "menu_show_alerts": true
+  }
 }
