@@ -236,6 +236,7 @@ GUARDS = {
     # ⚠ ⚠ §5.131：大脑常驻族的四面对账（⚠ 判据 = 常驻族四面对账的合同测试）
     's5131': ['tests.test_resident_tick_audit'],
     's5132': ['tests.test_action_page_coverage_audit'],
+    's5133': ['tests.test_section_pointer_audit'],
 }
 
 
@@ -1565,6 +1566,184 @@ S5132_MUTS = {
         'scripts/action_page_coverage_audit.py'),
 }
 
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.133 的层**：「外来章节号」那条规则【扩展到外部文件】
+#   ⚠ **守卫只读方案文档自己** ⇒ ⇒ **用户入口文件从来没被扫过**
+#   ⇒ ⇒ **这一层测的是【三个桶不许折】＋【入口文档不许定义号】
+#   ＋【不可判不许折成 0】** —— ⚠ 判据 = 章节锚点审计的合同测试
+#   ⇒ ⇒ ⚠ **一层一个文件** —— ⚠ **影子文档法 ＋ 三桶 ＋ 逐行对齐 ＋ 不可判**
+S5133_MUTS = {
+    # ⚠⚠⚥⚠▣ **① 入口文档的掩码被摘掉** ⇒ ⇒ 外来号被「洗成」本方案的号 ⇒ ⇒ **假绿**
+    'S5133_01_entry_heading_mask_removed': (
+        "    return text.replace('#', ' ')\n",
+        "    return text\n",
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **② 掩码改成【不等长】** ⇒ ⇒ 行号全错 ⇒ ⇒ 报出来的位置是假的
+    'S5133_02_entry_mask_not_length_preserving': (
+        "    return text.replace('#', ' ')\n",
+        "    return text.replace('#', '')\n",
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **③ 「不许夹汉字」这条被摘掉** ⇒ ⇒ 那个来源名配到的是【另一句】的号
+    'S5133_03_cjk_gap_rule_dropped': (
+        "        if guard.CJK_IDEOGRAPH_RE.search(gap):\n            continue\n",
+        "        if False:\n            continue\n",
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **④ 「间隔不许超上限」这条被摘掉** ⇒ ⇒ 同上 ⇒ ⇒ **配到别的句子的号**
+    'S5133_04_gap_limit_dropped': (
+        "        if len(gap) > guard.FOREIGN_SOURCE_MAX_GAP:\n            continue\n",
+        "        if False:\n            continue\n",
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑤ 「取最近的」变成「取第一个」** ⇒ ⇒ 同一行两处同号 ⇒ 归错桶
+    'S5133_05_nearest_source_becomes_first': (
+        "        if best is None or match.start() > best[0]:\n",
+        "        if best is None:\n",
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑥ 间隔算成【空】** ⇒ ⇒ 汉字规则与上限规则同时失效
+    'S5133_06_gap_collapsed_to_empty': (
+        "        gap = before[match.end():]\n",
+        "        gap = ''\n",
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑦ 「守卫认得」这个判断被摘掉** ⇒ ⇒ 合规的那批被重新分桶
+    'S5133_07_guard_annotated_ignored': (
+        "        if item['guard_annotated']:\n",
+        "        if False:\n",
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑧ 「判据认不出」被折成「合规」** ⇒ ⇒ **假绿**
+    'S5133_08_unregistered_folded_into_annotated': (
+        "                item['bucket'] = BUCKET_UNREGISTERED\n",
+        "                item['bucket'] = BUCKET_ANNOTATED\n",
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑨ 「候选」被折成「判据认不出」** ⇒ ⇒ **洞被洗掉**
+    'S5133_09_candidate_folded_into_unregistered': (
+        "                item['bucket'] = BUCKET_CANDIDATE\n",
+        "                item['bucket'] = BUCKET_UNREGISTERED\n",
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑩ 「候选」被折成「合规」** ⇒ ⇒ **洞被洗成没问题**
+    'S5133_10_candidate_folded_into_annotated': (
+        "                item['bucket'] = BUCKET_CANDIDATE\n",
+        "                item['bucket'] = BUCKET_ANNOTATED\n",
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑪ 逐行对齐的游标被摘掉** ⇒ ⇒ 同一行两处同号 ⇒ 位置配错
+    'S5133_11_alignment_cursor_dropped': (
+        "                    used = index + 1\n",
+        "                    used = 0\n",
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑫ 「只取入口文档那几行」这个过滤被摘掉** ⇒ ⇒ 方案文档自己的读数混进来
+    'S5133_12_entry_line_filter_dropped': (
+        "        if not isinstance(line, int) or line <= offset:\n            continue",
+        "        if False:\n            continue",
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑬ 行号回退被摘掉** ⇒ ⇒ 报出来的行号是影子文档的行号 ⇒ ⇒ 位置是假的
+    'S5133_13_line_offset_dropped': (
+        "        by_line.setdefault(line - offset, []).append(ref)\n",
+        "        by_line.setdefault(line, []).append(ref)\n",
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑭ 号空间被问错**（⚠ **守卫自己的号被当成外来号**）⇒ ⇒ 假红
+    'S5133_14_own_numbers_inverted': (
+        "    return set(unique) - foreign\n",
+        "    return foreign\n",
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑮ 号空间的探针被摘掉** ⇒ ⇒ 「问守卫」变成「什么都说不是自己的」
+    'S5133_15_own_probe_empty': (
+        "    probe = '\\n'.join('§%s' % number for number in unique)\n",
+        "    probe = ''\n",
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑯ 「来源名」的形状被放宽**（⚠ 扩展名白名单被拆掉）
+    'S5133_16_source_shape_extension_closed_set_dropped': (
+        r"    r'[\w.-]+\.(?:md|markdown|txt|py|sh|json|ya?ml|toml|ini|cfg|conf|log|fw|plist)'",
+        r"    r'[\w.-]+\.[A-Za-z0-9]+'",
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑰ 「不可判」被折成「空列表」** ⇒ ⇒ **读不到 ≠ 一个都没有**
+    'S5133_17_undecidable_folded_into_empty_list': (
+        "            record['foreign_refs'] = None\n",
+        "            record['foreign_refs'] = []\n",
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑱ 读不到的入口文件被算成「读到了」** ⇒ ⇒ 覆盖面被虚报
+    'S5133_18_unreadable_counted_as_readable': (
+        "        'entry_files_readable': len(rels) - undecidable,\n",
+        "        'entry_files_readable': len(rels),\n",
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑲ 「洞存在」这个稳定读数被写死成 False** ⇒ ⇒ **结论被洗掉**
+    'S5133_19_blind_spot_reading_hardcoded_false': (
+        "        'blind_spot_exists': entry_foreign_total > 0,\n",
+        "        'blind_spot_exists': False,\n",
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑳ 「守卫那份清单落后」这个稳定读数被写死成 False**
+    'S5133_20_stale_source_list_reading_hardcoded_false': (
+        "        'guard_source_list_is_stale': buckets[BUCKET_UNREGISTERED] > 0,\n",
+        "        'guard_source_list_is_stale': False,\n",
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉑ 桶的计数不累加** ⇒ ⇒ 三桶加起来与总数对不上
+    'S5133_21_bucket_counter_not_accumulated': (
+        "            buckets[bucket] += 1\n",
+        "            buckets[bucket] = 1\n",
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉒ 入口文件的读数总数被写死成 0** ⇒ ⇒ 洞的大小被洗掉
+    'S5133_22_entry_foreign_total_hardcoded_zero': (
+        "        entry_foreign_total += len(refs)\n",
+        "        entry_foreign_total += 0\n",
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉓ 局部指向的「不可判」被改成「可判」** ⇒ ⇒ 假绿
+    'S5133_23_local_pointer_claimed_decidable': (
+        "        'local_pointer_decidable': False,\n",
+        "        'local_pointer_decidable': True,\n",
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉔ 局部指向的个数不数** ⇒ ⇒ 「读不到」冒充「没有」
+    'S5133_24_local_pointer_count_dropped': (
+        "        local_count += len(guard.LOCAL_POINTER_RE.findall(raw))\n",
+        "        local_count += 0\n",
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉕ 指向的落空过滤被摘掉** ⇒ ⇒ 方案文档自己的落空混进入口文件
+    'S5133_25_pointer_line_filter_dropped': ([
+        ("        if isinstance(line, int) and line > offset:\n"
+         "            copy = dict(item)\n"
+         "            copy['file'] = entry_rel\n"
+         "            copy['line'] = line - offset\n"
+         "            dangling.append(copy)\n",
+         "        if isinstance(line, int) and line > 0:\n"
+         "            copy = dict(item)\n"
+         "            copy['file'] = entry_rel\n"
+         "            copy['line'] = line - offset\n"
+         "            dangling.append(copy)\n"),
+        ("        if isinstance(line, int) and line > offset:\n"
+         "            copy = dict(item)\n"
+         "            copy['file'] = entry_rel\n"
+         "            copy['line'] = line - offset\n"
+         "            ambiguous.append(copy)\n",
+         "        if isinstance(line, int) and line > 0:\n"
+         "            copy = dict(item)\n"
+         "            copy['file'] = entry_rel\n"
+         "            copy['line'] = line - offset\n"
+         "            ambiguous.append(copy)\n")],
+        None,
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉖ 上下文窗口的左边界被摘掉** ⇒ ⇒ 窗口退化成「行首」⇒ ⇒ 看错
+    'S5133_26_context_window_left_edge_dropped': (
+        "    left = max(0, start - width)\n",
+        "    left = 0\n",
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉗ 上下文窗口的右边界被摘掉** ⇒ ⇒ 同上
+    'S5133_27_context_window_right_edge_dropped': (
+        "    right = min(len(text), end + width)\n",
+        "    right = len(text)\n",
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉘ 省略号被摘掉** ⇒ ⇒ 窗口看不出被截断了
+    'S5133_28_context_window_ellipsis_dropped': (
+        "    prefix = '…' if left > 0 else ''\n",
+        "    prefix = ''\n",
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉙ 读不到方案文档时不判不可判** ⇒ ⇒ **空文档当空计划**
+    'S5133_29_missing_plan_not_unverifiable': (
+        "    if plan_text is None:\n        out['verdict'] = 'UNVERIFIABLE'\n",
+        "    if False:\n        out['verdict'] = 'UNVERIFIABLE'\n",
+        'scripts/section_pointer_audit.py'),
+    # ⚠⚠⚥⚠▣ **㉚ 默认入口文档被摘掉** ⇒ ⇒ **入口文件根本不在审计范围里**
+    'S5133_30_default_entry_docs_dropped': (
+        "    for name in ROOT_ENTRY_DOCS:\n        docs.append(name)\n",
+        "    for name in ():\n        docs.append(name)\n",
+        'scripts/section_pointer_audit.py'),
+}
+
 PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              'retract': 'scripts/plan_coverage_probe.py',
              'sheet': 'scripts/plan_coverage_probe.py',
@@ -1606,7 +1785,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5129': 'scripts/restore_drill_audit.py',
              's5130': 'scripts/model_residency_audit.py',
              's5131': 'scripts/resident_tick_audit.py',
-             's5132': 'scripts/action_page_coverage_audit.py'}
+             's5132': 'scripts/action_page_coverage_audit.py',
+             's5133': 'scripts/section_pointer_audit.py'}
 
 
 S5126_MUTS = {
@@ -3396,7 +3576,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5129': S5129_MUTS,
             's5130': S5130_MUTS,
             's5131': S5131_MUTS,
-            's5132': S5132_MUTS}
+            's5132': S5132_MUTS,
+            's5133': S5133_MUTS}
 
 
 def run_guards(root, modules):
