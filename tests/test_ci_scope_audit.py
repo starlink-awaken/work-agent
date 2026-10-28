@@ -219,7 +219,7 @@ class TestClassifyInvocation(unittest.TestCase):
 
     def test_the_probe_name_is_found(self):
         info = CSA.classify_invocation('python3 scripts/goal_vision_probe.py')
-        self.assertEqual(info['probes'], ['goal_vision_probe'])
+        self.assertEqual(info['scripts'], ['goal_vision_probe'])
 
 
 # ─────────────────────────────────────────── 钉住者
@@ -286,11 +286,11 @@ class _NoFakePinRule(object):
     """
 
     def test_a_probe_without_a_fake_gate_has_no_fake_pin(self):
-        for probe, entry in self.data['probe_gates'].items():
+        for script, entry in self.data['script_gates'].items():
             if CSA.GATE_FAKE not in entry['buckets']:
                 self.assertEqual(
                     entry['fake_shape_pinned_by'], [],
-                    '⚠ 探针 %s 没有假树闸 ⇒ ⇒ 不许有假树钉住者' % probe)
+                    '⚠ 脚本 %s 没有假树闸 ⇒ ⇒ 不许有假树钉住者' % script)
 
     def test_the_probe_caliber_is_explicit(self):
         """⚠⚠⚥ **⚠ 「探针」这个词不许含糊** —— ⚠ CI 里跑的脚本【不全是探针】。
@@ -303,10 +303,10 @@ class _NoFakePinRule(object):
         self.assertGreaterEqual(
             counts['probe_scripts_gated_that_are_real_probes'], 1)
         self.assertEqual(counts['probe_scripts_gated'],
-                         counts['probes_gated'])
-        for probe, entry in self.data['probe_gates'].items():
-            self.assertEqual(entry['is_probe'], probe.endswith('_probe'),
-                             '⚠ 探针 %s 的「是不是真探针」口径不许含糊' % probe)
+                         counts['scripts_gated'])
+        for script, entry in self.data['script_gates'].items():
+            self.assertEqual(entry['is_probe'], script.endswith('_probe'),
+                             '⚠ 脚本 %s 的「是不是真探针」口径不许含糊' % script)
 
 
 class TestAuditOnFixture(_NoFakePinRule, unittest.TestCase):
@@ -347,7 +347,7 @@ class TestAuditOnFixture(_NoFakePinRule, unittest.TestCase):
                          & set(self.data['mixed_gates']), set())
 
     def test_the_pinned_shape_is_reported(self):
-        gates = self.data['probe_gates']
+        gates = self.data['script_gates']
         self.assertEqual(len(gates['goal_vision_probe']['fake_shape_pinned_by']),
                          1)
 
@@ -361,7 +361,7 @@ class TestAuditOnFixture(_NoFakePinRule, unittest.TestCase):
 
     def test_the_reading_is_json_serialisable(self):
         text = json.dumps(self.data, ensure_ascii=False, sort_keys=True)
-        self.assertIn('probe_gates', text)
+        self.assertIn('script_gates', text)
 
 
 # ─────────────────────────────────────────── 真仓断言（CI 上的真闸）
@@ -401,7 +401,7 @@ class TestUnreadableWorkflow(unittest.TestCase):
         """⚠⚠⚥ **⚠ 「读不到」≠「没有闸」** —— ⚠ 但两者都不许折成「有闸」。"""
         data = self._audit_empty()
         self.assertEqual(data['steps'], [])
-        self.assertEqual(data['probe_gates'], {})
+        self.assertEqual(data['script_gates'], {})
 
 
 class TestRealRepo(_NoFakePinRule, unittest.TestCase):
@@ -425,14 +425,14 @@ class TestRealRepo(_NoFakePinRule, unittest.TestCase):
 
     def test_the_goal_vision_fake_shape_is_pinned(self):
         """⚠⚠⚥ **⚠ CI 那个形状【确实】被钉着**（⚠ 钉的是「空树上不误炸」）。"""
-        gates = self.data['probe_gates']['goal_vision_probe']
+        gates = self.data['script_gates']['goal_vision_probe']
         pins = gates['fake_shape_pinned_by']
         self.assertEqual(len(pins), 1)
         self.assertIn('test_ci_shape_all_gates_exit_zero', pins[0]['function'])
 
     def test_the_compute_capability_fake_shape_is_not_pinned(self):
         """⚠⚠⚥ **⚠ 而那一条【连形状都没被钉】**（⚠ CI 里跑着，⚠ 没人钉）。"""
-        gates = self.data['probe_gates']['compute_capability_probe']
+        gates = self.data['script_gates']['compute_capability_probe']
         self.assertEqual(gates['fake_shape_pinned_by'], [])
 
     def test_the_buckets_sum_to_the_gate_steps(self):
@@ -441,8 +441,8 @@ class TestRealRepo(_NoFakePinRule, unittest.TestCase):
                          + counts['gate_on_mixed'], counts['gate_steps'])
 
     def test_every_probe_has_at_least_one_gate(self):
-        self.assertEqual(self.data['counts']['probes_gated'],
-                         len(self.data['probe_gates']))
+        self.assertEqual(self.data['counts']['scripts_gated'],
+                         len(self.data['script_gates']))
 
     def test_the_provenance_is_present(self):
         prov = self.data['provenance']
@@ -451,7 +451,7 @@ class TestRealRepo(_NoFakePinRule, unittest.TestCase):
 
     def test_the_reading_is_json_serialisable(self):
         text = json.dumps(self.data, ensure_ascii=False, sort_keys=True)
-        self.assertIn('probe_gates', text)
+        self.assertIn('script_gates', text)
 
 
 # ─────────────────────────────────────────── 家规

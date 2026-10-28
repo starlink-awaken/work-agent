@@ -162,7 +162,7 @@ def classify_invocation(command):
         # ⚠⚠⚥ **⚠ 没有路径参数 ⇒ ⇒ 它按自己的默认路径读**
         #   ⇒ ⇒ **仓库内的判据（⚠ 如 `plan_coverage_probe`）读的就是【真树】**
         bucket = GATE_REAL
-    return {'probes': probes, 'bucket': bucket, 'fake_paths': fake,
+    return {'scripts': probes, 'bucket': bucket, 'fake_paths': fake,
             'real_paths': real, 'command': command.strip()[:220]}
 
 
@@ -192,7 +192,7 @@ def ci_shape_flags(command):
     return sorted(set(re.findall(r'--(fail-on-[a-z-]+)', command)))
 
 
-def fake_shape_pinned_by_tests(root, probe, flags):
+def fake_shape_pinned_by_tests(root, script, flags):
     """⚠ 哪个合同测试把【喂假树那个形状】钉死了（⚠ 文本扫 `tests/`）。
 
     ⚠⚠⚥ **⚠ 认「钉住了 CI 那个形状」的充分条件**（⚠ 三条全中才算）——
@@ -215,7 +215,7 @@ def fake_shape_pinned_by_tests(root, probe, flags):
         text, status = _read(Path(path))
         if text is None:
             continue
-        if probe + '.py' not in text:
+        if script + '.py' not in text:
             continue
         if '/nonexistent' not in text:
             continue
@@ -233,8 +233,8 @@ def fake_shape_pinned_by_tests(root, probe, flags):
             #   ⚠ ⚠ **实测踩过**：⚠ `test_ci_shape_all_gates_exit_zero` 用的是
             #   ⚠ `str(SCRIPT)` 这个**模块级常量** ⇒ ⇒ **函数块里没有探针名**
             #   ⇒ ⇒ ⚠ 只按 ① 判 ⇒ ⇒ **把真钉住者漏掉**（⚠ 假阴）
-            canonical = ('test_' + probe + '.py')
-            if probe not in block and name != canonical:
+            canonical = ('test_' + script + '.py')
+            if script not in block and name != canonical:
                 continue
             if flags and not all(flag in block for flag in flags):
                 continue
@@ -253,7 +253,7 @@ def audit(root=ROOT, now=None):
         'workflow': {'path': WORKFLOW_REL, 'readable': text is not None,
                      'status': status},
         'steps': [],
-        'probe_gates': {},
+        'script_gates': {},
     }
     if text is None:
         out['verdict'] = 'UNVERIFIABLE'
@@ -271,17 +271,17 @@ def audit(root=ROOT, now=None):
     out['steps'] = gate_steps
 
     # ── 每个探针：它有几道 CI 闸？闸分别量的是哪棵树？──────────────
-    probe_gates = {}
+    script_gates = {}
     for info in gate_steps:
-        for probe in info['probes']:
-            entry = probe_gates.setdefault(probe, {'buckets': [],
+        for script in info['scripts']:
+            entry = script_gates.setdefault(script, {'buckets': [],
                                                    'fake_only': False,
                                                    'real_tree_gate': False,
                                                    'command': info['command']})
             entry['buckets'].append(info['bucket'])
             if info['bucket'] == GATE_REAL:
                 entry['real_tree_gate'] = True
-    for probe, entry in probe_gates.items():
+    for script, entry in script_gates.items():
         # ⚠⚠⚥⚠▣ **⚠ `fake_only` 的口径** ——
         #   ⚠ **「只量过假树」** ⇒ ⇒ **必须【一道真树闸都没有】**
         #   ⚠ ⇒ ⇒ **⚠ 而「真假混」那道闸【也含真树】** ⇒ ⇒ **它不算 fake_only**
@@ -295,20 +295,20 @@ def audit(root=ROOT, now=None):
         #   ⇒ ⇒ **⚠ 而 `project_check` / `declaration_drift_sweep` /
         #   `fleet_observe` 是【普通脚本】**（⚠ 实测：⚠ 8 个里只有 5 个是真探针）
         #   ⇒ ⇒ **⇒⇒⇒ 读数名不许把它们统称「探针」**（⚠ 口径写进数据里）
-        entry['is_probe'] = probe.endswith('_probe')
+        entry['is_probe'] = script.endswith('_probe')
         entry['buckets'] = sorted(set(entry['buckets']))
         # ⚠⚠⚥ **⚠ 只对【假树闸】求「钉住者」** ——
         #   ⚠ 「真树闸」压根没有「假树形状」这回事 ⇒ ⇒ 求它是【无意义】的
         entry['fake_shape_pinned_by'] = (
             fake_shape_pinned_by_tests(
-                root, probe, ci_shape_flags(entry.get('command', '')))
+                root, script, ci_shape_flags(entry.get('command', '')))
             if GATE_FAKE in entry['buckets'] else [])
-    out['probe_gates'] = probe_gates
+    out['script_gates'] = script_gates
 
-    fake_only = sorted(p for p, e in probe_gates.items() if e['fake_only'])
-    mixed = sorted(p for p, e in probe_gates.items()
+    fake_only = sorted(p for p, e in script_gates.items() if e['fake_only'])
+    mixed = sorted(p for p, e in script_gates.items()
                    if GATE_MIXED in e['buckets'])
-    pinned = sorted(p for p, e in probe_gates.items()
+    pinned = sorted(p for p, e in script_gates.items()
                     if e['fake_shape_pinned_by'])
 
     counts = {GATE_REAL: 0, GATE_FAKE: 0, GATE_MIXED: 0}
@@ -318,11 +318,11 @@ def audit(root=ROOT, now=None):
     out['counts'] = {
         'run_blocks': len(blocks),
         'gate_steps': len(gate_steps),
-        'probes_gated': len(probe_gates),
+        'scripts_gated': len(script_gates),
         # ⚠⚠⚥ **⚠ 口径：⚠ 「CI 里跑的脚本」≠「家规探针」**
-        'probe_scripts_gated': len(probe_gates),
+        'probe_scripts_gated': len(script_gates),
         'probe_scripts_gated_that_are_real_probes': sum(
-            1 for entry in probe_gates.values() if entry.get('is_probe')),
+            1 for entry in script_gates.values() if entry.get('is_probe')),
         'gate_on_real_tree': counts[GATE_REAL],
         'gate_on_fake_tree': counts[GATE_FAKE],
         'gate_on_mixed': counts[GATE_MIXED],
@@ -341,10 +341,13 @@ def audit(root=ROOT, now=None):
     }
     out['verdict'] = 'READ'
     out['detail'] = (
-        '工作流 %d 个 run 块 · %d 个判据步骤 · 探针 %d 个 · '
-        '量真树 %d · ⚠量假树 %d · ⚠真假混 %d · ⚠只在假树上量过的探针 %d 个'
-        % (len(blocks), len(gate_steps), len(probe_gates), counts[GATE_REAL],
-           counts[GATE_FAKE], counts[GATE_MIXED], len(fake_only)))
+        '工作流 %d 个 run 块 · %d 个判据步骤 · ⚠CI 里跑的脚本 %d 个'
+        '（⚠ 其中家规探针 %d 个）· '
+        '量真树 %d · ⚠量假树 %d · ⚠真假混 %d · ⚠只在假树上量过的脚本 %d 个'
+        % (len(blocks), len(gate_steps), len(script_gates),
+           sum(1 for e in script_gates.values() if e.get('is_probe')),
+           counts[GATE_REAL], counts[GATE_FAKE], counts[GATE_MIXED],
+           len(fake_only)))
     out['provenance'] = provenance(now)
     return out
 
@@ -372,7 +375,7 @@ def render(data):
     lines.append('--- CI 里的判据步骤（⚠ 量的是哪棵树）---')
     for index, info in enumerate(data.get('steps') or [], 1):
         lines.append('  %d. [%s] %s' % (index, info['bucket'],
-                                         ', '.join(info['probes'])))
+                                         ', '.join(info['scripts'])))
         for item in info['fake_paths']:
             lines.append('       ⚠ 假树参数：--%s %s' % (item['flag'],
                                                         item['value']))
@@ -386,7 +389,7 @@ def render(data):
     if not fake_only:
         lines.append('  （无）')
     for probe in fake_only:
-        pins = (data.get('probe_gates') or {}).get(probe, {})
+        pins = (data.get('script_gates') or {}).get(probe, {})
         pinned = pins.get('fake_shape_pinned_by') or []
         lines.append('  ⚠ `%s.py` —— ⚠ CI 只喂了假树' % probe)
         lines.append('       ⇒ ⇒ ⚠ 而它的【假树形状】被合同测试钉着（⚠ %d 处）' %

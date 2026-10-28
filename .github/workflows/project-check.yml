@@ -130,6 +130,8 @@ jobs:
         run: python3 -B -m unittest discover -s tests -p test_section_number_registry.py -v
       - name: Validate CI scope audit contracts (offline, no machine state)
         run: python3 -B -m unittest discover -s tests -p test_ci_scope_audit.py -v
+      - name: Validate CI gate reachability contracts (offline, no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_ci_gate_reachability_audit.py -v
       - name: Validate compute capability declaration self-consistency (offline, no network)
         run: >-
           python3 scripts/compute_capability_probe.py

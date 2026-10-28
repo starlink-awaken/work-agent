@@ -241,6 +241,8 @@ GUARDS = {
     's5134': ['tests.test_section_number_registry'],
     # ⚠ ⚠ §5.135：CI 作用域体检（⚠ 判据 = CI 作用域体检的合同测试）
     's5135': ['tests.test_ci_scope_audit'],
+    # ⚠ ⚠ §5.136：CI 闸可达性（⚠ 判据 = CI 闸可达性的合同测试）
+    's5136': ['tests.test_ci_gate_reachability_audit'],
 }
 
 
@@ -1896,8 +1898,8 @@ S5134_MUTS = {
 S5135_MUTS = {
     # ⚠⚠⚥⚠▣ ⚠⚠⚥ **㉗ 「真探针」的口径被改坏** ⇒ ⇒ **普通脚本被说成探针**
     'S5135_27_real_probe_shape_broken': (
-        "        entry['is_probe'] = probe.endswith('_probe')",
-        "        entry['is_probe'] = probe.endswith('_pro')",
+        "        entry['is_probe'] = script.endswith('_probe')",
+        "        entry['is_probe'] = script.endswith('_pro')",
         'scripts/ci_scope_audit.py'),
     # ⚠⚠⚥⚠▣ ⚠ **① 假树哨兵被摘掉** ⇒ ⇒ **假树全被判成真树** ⇒ ⇒ **那个形态直接消失**
     'S5135_01_fake_sentinel_dropped': (
@@ -1965,7 +1967,7 @@ S5135_MUTS = {
         'scripts/ci_scope_audit.py'),
     # ⚠⚠⚥⚠▣ ⚠⚠⚥ **⑬ 「这个函数在跑那个探针」这条被摘掉** ⇒ ⇒ **跨文件假阳**
     'S5135_13_pinned_probe_check_dropped': (
-        '            if probe not in block and name != canonical:\n                continue',
+        '            if script not in block and name != canonical:\n                continue',
         '            if False:\n                continue',
         'scripts/ci_scope_audit.py'),
     # ⚠⚠⚥⚠▣ ⚠ **⑭ 「含假树哨兵」这条被摘掉** ⇒ ⇒ **别的形状也被算成钉住**
@@ -2030,8 +2032,8 @@ S5135_MUTS = {
         'scripts/ci_scope_audit.py'),
     # ⚠⚠⚥⚠▣ ⚠ **㉖ 「被闸住的探针数」被写死** ⇒ ⇒ **规模被藏起来**
     'S5135_26_probe_gate_count_wrong': (
-        "        'probes_gated': len(probe_gates),",
-        "        'probes_gated': 0,",
+        "        'scripts_gated': len(script_gates),",
+        "        'scripts_gated': 0,",
         'scripts/ci_scope_audit.py'),
 }
 PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
@@ -2078,7 +2080,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5132': 'scripts/action_page_coverage_audit.py',
              's5133': 'scripts/section_pointer_audit.py',
              's5134': 'scripts/section_number_registry.py',
-             's5135': 'scripts/ci_scope_audit.py'}
+             's5135': 'scripts/ci_scope_audit.py',
+             's5136': 'scripts/ci_gate_reachability_audit.py'}
 
 
 S5126_MUTS = {
@@ -3834,6 +3837,196 @@ S5109_MUTS = {
         'scripts/declaration_drift_sweep.py'),
 }
 
+# ⚠⚠⚥⚠▣⚠▣ **§5.136 的层**：**CI 闸可达性** —— ⚠ **那道闸【能红吗】**
+#   ⚠ **判据集合 = `tests.test_ci_gate_reachability_audit`**
+#   ⇒ ⇒ ⚠ **L1（哪棵树）引 §5.135 · ⚠ L2（有没有面 / 踩不踩得到）本层 ·
+#   ⇒ ⇒ ⚠ L3（这次红过吗）本层报【不可判】**
+S5136_MUTS = {
+    # ⚠⚠⚥⚠▣ ⚠ **① 旗标口径的归一被摘掉** ⇒ ⇒ **两个来源的形状对不上**
+    #   ⇒ ⇒ **交集永远是空** ⇒ ⇒ **一道闸都被说成「没有面」**
+    'S5136_01_flag_normalization_dropped': (
+        "    return sorted({'--' + str(item).lstrip('-') for item in (flags or [])})",
+        "    return sorted(set(str(item) for item in (flags or [])))",
+        'scripts/ci_gate_reachability_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **② 交集被改成并集** ⇒ ⇒ **「命令点了个不存在的面」也变成有效面**
+    'S5136_02_intersection_becomes_union': (
+        "    effective = (sorted(set(invoked) & set(declared))",
+        "    effective = (sorted(set(invoked) | set(declared))",
+        'scripts/ci_gate_reachability_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **③ 「全部旗标」被窄化成「面旗标」** ⇒ ⇒ **`--list` 整个看不见**
+    #   ⇒ ⇒ **那道恒绿的闸被判成「判不出来」**
+    'S5136_03_all_flags_narrowed_to_faces': (
+        "    invoked_bools = sorted(f for f in invoked_flags(command) if f in bools)",
+        "    invoked_bools = sorted(f for f in invoked if f in bools)",
+        'scripts/ci_gate_reachability_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **④ `and` 形态的分支认不出来** ⇒ ⇒ **探针点判红面那个形状整个漏掉**
+    'S5136_04_and_shape_branch_missed': (
+        "        if not _mentions_flag(node.test, attr):",
+        "        if not (isinstance(node.test, ast.Attribute)\n"
+        "                and isinstance(node.test.value, ast.Name)\n"
+        "                and node.test.value.id == 'args'\n"
+        "                and node.test.attr == attr):",
+        'scripts/ci_gate_reachability_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **⑤ 分支永远判不出来** ⇒ ⇒ **恒绿那个桶永远空**
+    'S5136_05_branch_always_unresolved': (
+        "    if tree is None:\n        return None\n    for node in ast.walk(tree):\n"
+        "        if not isinstance(node, ast.If):\n            continue\n"
+        "        if not _mentions_flag(node.test, attr):",
+        "    if True:\n        return None\n    for node in ast.walk(tree):\n"
+        "        if not isinstance(node, ast.If):\n            continue\n"
+        "        if not _mentions_flag(node.test, attr):",
+        'scripts/ci_gate_reachability_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **⑥ 「能不能返回非 0」被恒判成「不能」**
+    #   ⇒ ⇒ **靠退出码判红的闸被判成「判不出来」**
+    'S5136_06_can_exit_nonzero_always_no': (
+        "            if any(_possible_nonzero(item, consts) for item in returns):\n"
+        "                return 'yes', 'NONZERO_RETURN'",
+        "            if False:\n"
+        "                return 'yes', 'NONZERO_RETURN'",
+        'scripts/ci_gate_reachability_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **⑦ 「能不能返回非 0」被恒判成「能」**
+    #   ⇒ ⇒ **那道永远返回 0 的闸被说成「是一道闸」**（⚠ 假绿）
+    'S5136_07_can_exit_nonzero_always_yes': (
+        "    return 'no', 'ALL_ZERO'",
+        "    return 'yes', 'ALL_ZERO'",
+        'scripts/ci_gate_reachability_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **⑧ 假树闸被折成真树闸** ⇒ ⇒ **「那个面踩不到」这件事消失**
+    'S5136_08_fake_tree_folded_into_real': (
+        "                bucket = (BUCKET_FACE_FAKE if tree_bucket == _csa.GATE_FAKE\n"
+        "                          else BUCKET_FACE_REAL)",
+        "                bucket = BUCKET_FACE_REAL",
+        'scripts/ci_gate_reachability_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **⑨ 真树闸被折成假树闸** ⇒ ⇒ **「CI 上真有一道闸」这件事消失**
+    'S5136_09_real_tree_folded_into_fake': (
+        "                bucket = (BUCKET_FACE_FAKE if tree_bucket == _csa.GATE_FAKE\n"
+        "                          else BUCKET_FACE_REAL)",
+        "                bucket = BUCKET_FACE_FAKE",
+        'scripts/ci_gate_reachability_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **⑩ 恒绿优先于退出码的次序被换掉**
+    #   ⇒ ⇒ **那道恒绿的清单闸被说成「靠退出码判红」**
+    'S5136_10_constant_green_priority_swapped': (
+        "            elif faces['invocation_constant_green'] is True:\n"
+        "                bucket = BUCKET_NO_FACE_CONSTANT\n"
+        "            elif faces['script_can_exit_nonzero'] == 'yes':\n"
+        "                bucket = BUCKET_NO_FACE_EXIT",
+        "            elif faces['script_can_exit_nonzero'] == 'yes':\n"
+        "                bucket = BUCKET_NO_FACE_EXIT\n"
+        "            elif faces['invocation_constant_green'] is True:\n"
+        "                bucket = BUCKET_NO_FACE_CONSTANT",
+        'scripts/ci_gate_reachability_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **⑪ 离线与活体判反**
+    'S5136_11_offline_and_live_swapped': (
+        "        if value in OFFLINE_MODES:\n            return 'offline'\n"
+        "        if value in LIVE_MODES:\n            return 'live'",
+        "        if value in OFFLINE_MODES:\n            return 'live'\n"
+        "        if value in LIVE_MODES:\n            return 'offline'",
+        'scripts/ci_gate_reachability_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **⑫ `--mode` 的默认值不读源码** ⇒ ⇒ **默认值那一面判不出来**
+    'S5136_12_mode_default_not_read': (
+        "    default = _mode_default(tree)\n    if default in OFFLINE_MODES:",
+        "    default = None\n    if default in OFFLINE_MODES:",
+        'scripts/ci_gate_reachability_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **⑬ 活体口径恒判「不可判」** ⇒ ⇒ **「CI 没有一道活体闸」变成瞎话**
+    'S5136_13_mode_scope_always_unverifiable': (
+        "        if value in OFFLINE_MODES:\n            return 'offline'\n"
+        "        if value in LIVE_MODES:\n            return 'live'\n"
+        "        return 'unverifiable'",
+        "        return 'unverifiable'",
+        'scripts/ci_gate_reachability_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **⑭ L3：假树闸被说成「不可判」** ⇒ ⇒ **「那个面踩不到」被掩盖**
+    'S5136_14_l3_fake_tree_reported_as_unknown': (
+        "            if tree_bucket == _csa.GATE_FAKE:\n"
+        "                red_history = RED_HISTORY_NOT_REACHABLE",
+        "            if tree_bucket == _csa.GATE_FAKE:\n"
+        "                red_history = RED_HISTORY_UNKNOWN",
+        'scripts/ci_gate_reachability_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **⑮ L3：真树闸被说成「那个面踩不到」**
+    #   ⇒ ⇒ **「不可判」被折成「不能红」**（⚠ 那正是本波不许犯的错）
+    'S5136_15_l3_real_tree_reported_as_not_reachable': (
+        "            else:\n                red_history = RED_HISTORY_UNKNOWN",
+        "            else:\n                red_history = RED_HISTORY_NOT_REACHABLE",
+        'scripts/ci_gate_reachability_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **⑯ 「活体闸」那个数被写死成 0**
+    #   ⇒ ⇒ **本波最刺的那个读数变成硬编码**（⚠ 假读数比不报更坏）
+    'S5136_16_live_gate_count_hardcoded_zero': (
+        "        'steps_face_real_and_live': sum(\n            1 for row in rows\n"
+        "            if row['bucket'] == BUCKET_FACE_REAL and row['mode_scope'] == 'live'),",
+        "        'steps_face_real_and_live': 0,",
+        'scripts/ci_gate_reachability_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **⑰ 「真树闸」那个数被写死成 0**
+    'S5136_17_real_tree_gate_count_hardcoded_zero': (
+        "        'steps_face_on_real_tree': sum(\n"
+        "            1 for row in rows if row['bucket'] == BUCKET_FACE_REAL),",
+        "        'steps_face_on_real_tree': 0,",
+        'scripts/ci_gate_reachability_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **⑱ 源码里声明的面恒为空** ⇒ ⇒ **每道闸都被说成「没有面」**
+    'S5136_18_declared_faces_always_empty': (
+        "        declared = normalize_flags(_oif.faces_of(script_path(root, script)))",
+        "        declared = []",
+        'scripts/ci_gate_reachability_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **⑲ 源码读不到被折成「没有面」** ⇒ ⇒ **「读不到 ≠ 空」被违反**
+    'S5136_19_missing_source_treated_as_empty': (
+        "    if tree is None:\n        declared = None\n    else:\n"
+        "        declared = normalize_flags(_oif.faces_of(script_path(root, script)))",
+        "    if tree is None:\n        declared = []\n    else:\n"
+        "        declared = normalize_flags(_oif.faces_of(script_path(root, script)))",
+        'scripts/ci_gate_reachability_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **⑳ 「判不出来」被折成「恒绿」**
+    #   ⇒ ⇒ **「读不到 ≠ 绿」被违反**（⚠ 假绿）
+    'S5136_20_unknown_branch_folded_into_green': (
+        "    if red_flags:\n        constant_green = False\n"
+        "    elif green_flags and not unknown_flags:\n        constant_green = True\n"
+        "    else:\n        constant_green = None",
+        "    if red_flags:\n        constant_green = False\n"
+        "    else:\n        constant_green = True",
+        'scripts/ci_gate_reachability_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **㉑ 非 0 的分支被当成恒绿** ⇒ ⇒ **那道能红的闸被说成「恒绿」**
+    'S5136_21_nonzero_branch_treated_as_green': (
+        "        if value != 0:\n            return False",
+        "        if value != 0:\n            return True",
+        'scripts/ci_gate_reachability_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **㉒ L1 改成自己重算的那一份** ⇒ ⇒ **「引它」这件事被破坏**
+    'S5136_22_l1_scope_not_borrowed': (
+        "        'l1_scope': {\n            'detail': scope.get('detail'),\n"
+        "            'counts': scope.get('counts'),\n        },",
+        "        'l1_scope': {\n            'detail': '⚠ 判据自己重算的那一份',\n"
+        "            'counts': {},\n        },",
+        'scripts/ci_gate_reachability_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **㉓ §5.135 ⑧ 那个读数名被改回去**
+    #   ⇒ ⇒ **「探针 8 个」那个错名又回来了**（⚠ 那是本波要订正的）
+    'S5136_23_l1_probe_label_reverted': (
+        "        '工作流 %d 个 run 块 · %d 个判据步骤 · ⚠CI 里跑的脚本 %d 个'",
+        "        '工作流 %d 个 run 块 · %d 个判据步骤 · 探针 %d 个'",
+        'scripts/ci_scope_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **㉔ 工作流读不到被折成「读到了」**
+    #   ⇒ ⇒ **「读不到 ≠ 0 ≠ 空 ≠ 不在」被违反**
+    'S5136_24_unreadable_workflow_folded_into_read': (
+        "    if scope.get('verdict') == 'UNVERIFIABLE':",
+        "    if False:",
+        'scripts/ci_gate_reachability_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **㉕ 「有面那个数」的口径被换成「点了旗标那个数」**
+    #   ⇒ ⇒ **两个口径对不上 ⇒ ⇒ 而总数还是自洽的 ⇒ ⇒ 没人看得见**
+    'S5136_25_effective_count_uses_invoked': (
+        "        'steps_with_effective_face': sum(\n"
+        "            1 for row in rows if row['faces']['effective_faces']),",
+        "        'steps_with_effective_face': sum(\n"
+        "            1 for row in rows if row['faces']['invoked_faces']),",
+        'scripts/ci_gate_reachability_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠⚠⚥ **㉖ 「那个面踩不踩得到」恒判「踩得到」**
+    #   ⇒ ⇒ **喂假树的那两道闸被说成「CI 上踩得到」**
+    'S5136_26_face_reachable_always_yes': (
+        "                'face_reachable_on_ci': ('no' if tree_bucket == _csa.GATE_FAKE\n"
+        "                                         else 'yes'),",
+        "                'face_reachable_on_ci': 'yes',",
+        'scripts/ci_gate_reachability_audit.py'),
+    # ⚠⚠⚥⚠▣ ⚠ **㉗ 「判不出来」那个桶被折进「靠退出码」**
+    #   ⇒ ⇒ **永远返回 0 的闸被说成「是一道闸」**
+    'S5136_27_unverifiable_folded_into_exit': (
+        "            else:\n                bucket = BUCKET_UNVERIFIABLE",
+        "            else:\n                bucket = BUCKET_NO_FACE_EXIT",
+        'scripts/ci_gate_reachability_audit.py'),
+}
+
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
             'anchor': ANCHOR_MUTS, 'shared': SHARED_MUTS,
@@ -3871,7 +4064,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5132': S5132_MUTS,
             's5133': S5133_MUTS,
             's5134': S5134_MUTS,
-            's5135': S5135_MUTS}
+            's5135': S5135_MUTS,
+            's5136': S5136_MUTS}
 
 
 def run_guards(root, modules):
