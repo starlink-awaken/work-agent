@@ -420,7 +420,13 @@ S5119_MUTS = {
     # ⚠⚠⚥⚠▣ **② 独立服务那份退回 `subprocess.run(timeout=)`**
     #   ⇒ ⇒ ⚠ **⇒ 逐处登记判据必须红**
     'S5119_02_lbworker_reverts_to_subprocess_run': (
-        "        proc = _run_bounded(full_cmd, timeout, capture_output=True, text=True)",
+        # ⚠ **第二十三轮锚点更新**：lb-task/0.2 P1 给 `_run_bounded` 加了 `on_start` 钩子
+        #   （取消语义要拿到子进程句柄）⇒ 原锚点已不存在 ⇒ **变异点会选不中**
+        #   ⇒ **逐处登记判据会报 POINT_COUNT**（= 变异没生效）。
+        #   ⇒ 锚点改为**当下的真实源码形态**；变异**意图不变**
+        #   （把有界执行换回 `subprocess.run(timeout=)` ⇒ 契约判据必须红）。
+        "        proc = _run_bounded(full_cmd, timeout, capture_output=True, text=True,\n"
+        "                            on_start=_register if GUARD_CANCEL else None)",
         "        proc = subprocess.run(full_cmd, capture_output=True, text=True,"
         " timeout=timeout)",
         'services/lb-worker/app.py'),
