@@ -279,6 +279,51 @@
         "boot_at": "2026-10-22T16:47:24",
         "role_note": "PBS 备份宿主（type: infra / role: pbs），不是 worker —— 见 ops_config.json 与方案 §5.39"
       }
+    },
+    {
+      "anchor_id": "bot-06",
+      "asset_id": "intel-mini-06",
+      "fleet_name": "bot-06",
+      "hostname": "bot-06",
+      "domain": "work_lab",
+      "endpoints": {"primary": "192.168.77.26", "primary_kind": "unit_lab", "others": []},
+      "identity": {"kind": "machine_id", "value": "7b500810438c44b0a60eeef4e49801e9"},
+      "measured": {
+        "via": "2026-10-28 U 盘 Debian 13.7.0 全新安装验收（与 ops_config.json 同源登记）",
+        "cpu": "Intel(R) Core(TM) i5-3210M（实测；卖家宣称 i9 与实物不符）",
+        "cpu_cores": 4, "memory_gib": 15, "storage_gib": 207,
+        "role_note": "执行池 bot（type: bot / role: idle）—— 2026-10-28 新装机，WoL S3 可用"
+      }
+    },
+    {
+      "anchor_id": "bot-07",
+      "asset_id": "intel-mini-07",
+      "fleet_name": "bot-07",
+      "hostname": "bot-07",
+      "domain": "work_lab",
+      "endpoints": {"primary": "192.168.77.27", "primary_kind": "unit_lab", "others": []},
+      "identity": {"kind": "machine_id", "value": "85d162b1183047dea58f9ea03fbdf02a"},
+      "measured": {
+        "via": "2026-10-28 U 盘 Debian 13.7.0 全新安装验收（与 ops_config.json 同源登记）",
+        "cpu": "Intel(R) Core(TM) i5-3210M（实测；卖家宣称 i9 与实物不符）",
+        "cpu_cores": 4, "memory_gib": 15, "storage_gib": 221,
+        "role_note": "执行池 bot（type: bot / role: idle）—— WoL S3 唤醒慢（60-90s+）但可用，见 tasks/PROGRESS.md 2026-10-29"
+      }
+    },
+    {
+      "anchor_id": "bot-08",
+      "asset_id": "intel-mini-08",
+      "fleet_name": "bot-08",
+      "hostname": "bot-08",
+      "domain": "work_lab",
+      "endpoints": {"primary": "192.168.77.28", "primary_kind": "unit_lab", "others": []},
+      "identity": {"kind": "machine_id", "value": "25e8c3e7ed464fdfaf435b64a3fd6daa"},
+      "measured": {
+        "via": "2026-10-28 U 盘 Debian 13.7.0 全新安装验收（与 ops_config.json 同源登记）",
+        "cpu": "Intel(R) Core(TM) i5-3210M（实测；卖家宣称 i9 与实物不符）",
+        "cpu_cores": 4, "memory_gib": 15, "storage_gib": 207,
+        "role_note": "执行池 bot（type: bot / role: idle）—— 2026-10-28 新装机，WoL S3 可用"
+      }
     }
   ],
   "not_anchored": [

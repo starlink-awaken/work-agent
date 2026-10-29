@@ -34,7 +34,7 @@ SSH_ALLOWLIST = frozenset({
 })
 ASSET_IDS = frozenset({'mini', 'y7000p', 'embp2014', 'um870', 'nas',
                        'um870-vm101', 'um870-vm102'} | set(SSH_ALLOWLIST) |
-                      {f'intel-mini-{i:02d}' for i in range(1, 6)})
+                      {f'intel-mini-{i:02d}' for i in range(1, 9)})
 # No variable input is interpolated into the remote shell program.
 FACT_COMMAND = r'''LC_ALL=C
 export LC_ALL
@@ -85,7 +85,7 @@ def registry_errors(data: Any) -> list[str]:
     if any(not isinstance(i, str) for i in ids):
         return ['asset IDs must be strings']
     if len(ids) != len(set(ids)) or set(ids) != ASSET_IDS:
-        errors.append('expected exactly the 23 unique registered asset IDs')
+        errors.append('expected exactly the registered asset IDs')
     aliases = []
     for a in assets:
         aid = a.get('asset_id', '')
@@ -433,7 +433,7 @@ def main() -> int:
         print('REGISTRY_INVALID: ' + '; '.join(errors), file=sys.stderr)
         return 2
     if not args.collect:
-        print('REGISTRY_OK: 23 assets; no connections made')
+        print(f'REGISTRY_OK: {len(json.load(open("config/assets.json"))["assets"])} assets; no connections made')
         return 0
     metadata = source_metadata()
     endpoints = ssh_endpoints(args.ssh_config)

@@ -1,557 +1,629 @@
 {
-  "schema_version": "work-agent.assets/v1",
-  "updated_at": "2026-10-23",
-  "purpose": "资产事实与只读观测注册，不是正式Broker任务状态或生产Writer",
-  "authority_roots": {
-    "work-agent": "repository root",
-    "local-ops": "~/local-ops",
-    "local:ssh-config-alias": "~/.ssh/config; endpoint and login metadata remain local-only"
+ "schema_version": "work-agent.assets/v1",
+ "updated_at": "2026-10-29",
+ "purpose": "资产事实与只读观测注册，不是正式Broker任务状态或生产Writer",
+ "authority_roots": {
+  "work-agent": "repository root",
+  "local-ops": "~/local-ops",
+  "local:ssh-config-alias": "~/.ssh/config; endpoint and login metadata remain local-only"
+ },
+ "coverage": {
+  "in_scope_domains": [
+   "home",
+   "cloud"
+  ],
+  "out_of_scope_domains": [
+   "work_lab"
+  ],
+  "out_of_scope_note": "单位实验网（work_lab）不纳入本注册表的观测与采集范围；其可达性、在线状态与授权由单位域自己的台账与巡检回执裁决，登记在本表仅为跨线寻址与消歧，不代表当前在线状态。",
+  "out_of_scope_registry": "reports/UM870_AUDIT.md",
+  "reconciliation": "两域物理隔离，不做自动同步；单位域事实回写只经各自 SSOT 人工裁决后登记，避免双源漂移。",
+  "boundary_doc": "docs/DOC-LAYERS.md"
+ },
+ "observation_ttl_hours": 24,
+ "assets": [
+  {
+   "asset_id": "mini",
+   "kind": "physical",
+   "domain": "home",
+   "role": "常驻备用门面、共享代理、Studio配置异机副本",
+   "ssh_alias": null,
+   "authority_path": "local-ops/config/aictl/services.macmini.yaml",
+   "observed_specs": {
+    "model": "Mac16,11",
+    "cpu": "Apple M4 Pro",
+    "memory_gib": 24,
+    "cpu_count": 12,
+    "os": "macOS 27.0",
+    "root_available_gib": 101
+   },
+   "observed_at": "2026-10-19T14:26:09Z",
+   "reachability": "LOCAL_VERIFIED",
+   "control": "UNKNOWN",
+   "billing": "UNKNOWN",
+   "backup": "UNKNOWN",
+   "allowed_actions": [
+    "read_system_facts"
+   ],
+   "collection_policy": "authorized_read_only"
   },
-  "coverage": {
-    "in_scope_domains": [
-      "home",
-      "cloud"
-    ],
-    "out_of_scope_domains": [
-      "work_lab"
-    ],
-    "out_of_scope_note": "单位实验网（work_lab）不纳入本注册表的观测与采集范围；其可达性、在线状态与授权由单位域自己的台账与巡检回执裁决，登记在本表仅为跨线寻址与消歧，不代表当前在线状态。",
-    "out_of_scope_registry": "reports/UM870_AUDIT.md",
-    "reconciliation": "两域物理隔离，不做自动同步；单位域事实回写只经各自 SSOT 人工裁决后登记，避免双源漂移。",
-    "boundary_doc": "docs/DOC-LAYERS.md"
+  {
+   "asset_id": "mbp",
+   "kind": "physical",
+   "domain": "home",
+   "role": "现有主控、交互开发与推理服务",
+   "ssh_alias": "mbp",
+   "authority_path": "local-ops/config/aictl/services.yaml",
+   "observed_specs": {
+    "model": "Mac17,6",
+    "cpu": "Apple M5 Max",
+    "memory_gib": 128,
+    "cpu_count": 18,
+    "os": "macOS 27.0.1",
+    "root_available_gib": 324
+   },
+   "observed_at": "2026-10-19T14:26:09Z",
+   "reachability": "SSH_VERIFIED",
+   "control": "UNKNOWN",
+   "billing": "UNKNOWN",
+   "backup": "UNKNOWN",
+   "allowed_actions": [
+    "read_system_facts"
+   ],
+   "collection_policy": "authorized_read_only"
   },
-  "observation_ttl_hours": 24,
-  "assets": [
-    {
-      "asset_id": "mini",
-      "kind": "physical",
-      "domain": "home",
-      "role": "常驻备用门面、共享代理、Studio配置异机副本",
-      "ssh_alias": null,
-      "authority_path": "local-ops/config/aictl/services.macmini.yaml",
-      "observed_specs": {
-        "model": "Mac16,11",
-        "cpu": "Apple M4 Pro",
-        "memory_gib": 24,
-        "cpu_count": 12,
-        "os": "macOS 27.0",
-        "root_available_gib": 101
-      },
-      "observed_at": "2026-10-19T14:26:09Z",
-      "reachability": "LOCAL_VERIFIED",
-      "control": "UNKNOWN",
-      "billing": "UNKNOWN",
-      "backup": "UNKNOWN",
-      "allowed_actions": [
-        "read_system_facts"
-      ],
-      "collection_policy": "authorized_read_only"
-    },
-    {
-      "asset_id": "mbp",
-      "kind": "physical",
-      "domain": "home",
-      "role": "现有主控、交互开发与推理服务",
-      "ssh_alias": "mbp",
-      "authority_path": "local-ops/config/aictl/services.yaml",
-      "observed_specs": {
-        "model": "Mac17,6",
-        "cpu": "Apple M5 Max",
-        "memory_gib": 128,
-        "cpu_count": 18,
-        "os": "macOS 27.0.1",
-        "root_available_gib": 324
-      },
-      "observed_at": "2026-10-19T14:26:09Z",
-      "reachability": "SSH_VERIFIED",
-      "control": "UNKNOWN",
-      "billing": "UNKNOWN",
-      "backup": "UNKNOWN",
-      "allowed_actions": [
-        "read_system_facts"
-      ],
-      "collection_policy": "authorized_read_only"
-    },
-    {
-      "asset_id": "studio",
-      "kind": "physical",
-      "domain": "home",
-      "role": "shadow物理推理节点，生产接入待正式omlxc/AetherForge准入",
-      "ssh_alias": "studio",
-      "authority_path": "config/studio.json",
-      "observed_specs": {
-        "model": "Mac17,14",
-        "cpu": "Apple M5 Max",
-        "memory_gib": 64,
-        "cpu_count": 18,
-        "os": "macOS 27.0",
-        "root_available_gib": 809
-      },
-      "observed_at": "2026-10-20T11:18:53Z",
-      "reachability": "SSH_VERIFIED",
-      "control": "UNKNOWN",
-      "billing": "UNKNOWN",
-      "backup": "UNKNOWN",
-      "allowed_actions": [
-        "read_system_facts"
-      ],
-      "collection_policy": "authorized_read_only"
-    },
-    {
-      "asset_id": "y7000p",
-      "kind": "physical",
-      "domain": "home",
-      "role": "游戏、开发与GPU实验；SSH 已实测可达，但**未授权常态化采集**（allowed_actions 仍为空）",
-      "ssh_alias": "y7000p",
-      "authority_path": "local-ops/maintenance/2026-10-11-y7000p-management.md",
-      "observed_specs": {
-        "cpu": "Intel i7-14700HX",
-        "gpu": "RTX 4070 Laptop",
-        "vram_mib": 8188,
-        "gpu_memory_used_mib": 1482,
-        "memory_gib": 48,
-        "os": "Windows 11 build 26300",
-        "lm_studio_port": 1234,
-        "ollama": "未运行"
-      },
-      "observed_at": "2026-10-22",
-      "reachability": "SSH_VERIFIED",
-      "control": "UNKNOWN",
-      "billing": "UNKNOWN",
-      "backup": "UNKNOWN",
-      "allowed_actions": [],
-      "collection_policy": "skip_pending_authorization"
-    },
-    {
-      "asset_id": "embp2014",
-      "kind": "physical",
-      "domain": "home",
-      "role": "办公机，交互可用性优先",
-      "ssh_alias": "embp2014",
-      "authority_path": "local-ops/maintenance/2026-10-11-embp2014-onboarding.md",
-      "observed_specs": {},
-      "observed_at": null,
-      "reachability": "UNKNOWN",
-      "control": "UNKNOWN",
-      "billing": "UNKNOWN",
-      "backup": "UNKNOWN",
-      "allowed_actions": [],
-      "collection_policy": "skip_pending_authorization"
-    },
-    {
-      "asset_id": "um870",
-      "kind": "physical",
-      "domain": "work_lab",
-      "role": "实验虚拟化宿主，单位实验域隔离；本表不覆盖单位域可达性，单位域 SSOT 见 authority_path",
-      "ssh_alias": null,
-      "authority_path": "reports/UM870_AUDIT.md",
-      "observed_specs": {
-        "cpu": "AMD Ryzen 7 8745H",
-        "physical_cores": 8,
-        "logical_cpus": 16,
-        "memory_gib": 29,
-        "os": "PVE 9.2.2"
-      },
-      "observed_at": "2026-10-16T00:10:00+08:00",
-      "reachability": "UNKNOWN",
-      "control": "UNKNOWN",
-      "billing": "UNKNOWN",
-      "backup": "UNKNOWN",
-      "allowed_actions": [],
-      "collection_policy": "skip_pending_authorization"
-    },
-    {
-      "asset_id": "intel-mini-01",
-      "kind": "physical",
-      "domain": "work_lab",
-      "role": "单位实验网 Intel mini 第 1 台 ＝ bot 池的 bot-01（逐机身份 2026-10-23 经 MBP 只读实测确认：machine-id / DMI / 内存 / 磁盘）；⚠ **物理域是 work_lab 不是 home** —— 原写 home 是把「家庭域待接入候选」这个**计划态**当成了事实态；锚点见 config/machine-anchors.json 的 anchor_id=intel-mini-01",
-      "ssh_alias": null,
-      "authority_path": "scripts/ops_engine/config/ops_config.json",
-      "observed_specs": {
-        "machine_id": "8fab20ecaa1f423e85e68cf1319c5f08",
-        "fleet_name": "bot-01",
-        "dmi_product": "Macmini5,1",
-        "cpu": "Intel(R) Core(TM) i5-2415M CPU @ 2.30GHz",
-        "cpu_cores": 4,
-        "memory_gib": 15,
-        "storage_gib": 207,
-        "os": "Debian 13"
-      },
-      "observed_at": "2026-10-23",
-      "reachability": "UNKNOWN",
-      "control": "UNKNOWN",
-      "billing": "UNKNOWN",
-      "backup": "UNKNOWN",
-      "allowed_actions": [],
-      "collection_policy": "skip_pending_authorization"
-    },
-    {
-      "asset_id": "intel-mini-02",
-      "kind": "physical",
-      "domain": "work_lab",
-      "role": "单位实验网 Intel mini 第 2 台 ＝ bot 池的 bot-02（逐机身份 2026-10-23 经 MBP 只读实测确认：machine-id / DMI / 内存 / 磁盘）；⚠ **物理域是 work_lab 不是 home** —— 原写 home 是把「家庭域待接入候选」这个**计划态**当成了事实态；锚点见 config/machine-anchors.json 的 anchor_id=intel-mini-02",
-      "ssh_alias": null,
-      "authority_path": "scripts/ops_engine/config/ops_config.json",
-      "observed_specs": {
-        "machine_id": "99bb80bb7cbd4ad1b9fe74847afd1802",
-        "fleet_name": "bot-02",
-        "dmi_product": "Macmini5,2",
-        "cpu": "Intel(R) Core(TM) i5-2520M CPU @ 2.50GHz",
-        "cpu_cores": 4,
-        "memory_gib": 16,
-        "storage_gib": 207,
-        "os": "Debian 13"
-      },
-      "observed_at": "2026-10-23",
-      "reachability": "UNKNOWN",
-      "control": "UNKNOWN",
-      "billing": "UNKNOWN",
-      "backup": "UNKNOWN",
-      "allowed_actions": [],
-      "collection_policy": "skip_pending_authorization"
-    },
-    {
-      "asset_id": "intel-mini-03",
-      "kind": "physical",
-      "domain": "work_lab",
-      "role": "单位实验网 Intel mini 第 3 台 ＝ bot 池的 bot-03（逐机身份 2026-10-23 经 MBP 只读实测确认：machine-id / DMI / 内存 / 磁盘）；⚠ **物理域是 work_lab 不是 home** —— 原写 home 是把「家庭域待接入候选」这个**计划态**当成了事实态；锚点见 config/machine-anchors.json 的 anchor_id=intel-mini-03",
-      "ssh_alias": null,
-      "authority_path": "scripts/ops_engine/config/ops_config.json",
-      "observed_specs": {
-        "machine_id": "f0bdb31f7cf24468a0a9b24a866aa691",
-        "fleet_name": "bot-03",
-        "dmi_product": "Macmini5,2",
-        "cpu": "Intel(R) Core(TM) i5-2520M CPU @ 2.50GHz",
-        "cpu_cores": 4,
-        "memory_gib": 16,
-        "storage_gib": 312,
-        "os": "Debian 13"
-      },
-      "observed_at": "2026-10-23",
-      "reachability": "UNKNOWN",
-      "control": "UNKNOWN",
-      "billing": "UNKNOWN",
-      "backup": "UNKNOWN",
-      "allowed_actions": [],
-      "collection_policy": "skip_pending_authorization"
-    },
-    {
-      "asset_id": "intel-mini-04",
-      "kind": "physical",
-      "domain": "work_lab",
-      "role": "单位实验网 Intel mini 第 4 台 ＝ bot 池的 bot-04（逐机身份 2026-10-23 经 MBP 只读实测确认：machine-id / DMI / 内存 / 磁盘）；⚠ **物理域是 work_lab 不是 home** —— 原写 home 是把「家庭域待接入候选」这个**计划态**当成了事实态；锚点见 config/machine-anchors.json 的 anchor_id=intel-mini-04",
-      "ssh_alias": null,
-      "authority_path": "scripts/ops_engine/config/ops_config.json",
-      "observed_specs": {
-        "machine_id": "e3881f39727b43ff900ee6cdedca8514",
-        "fleet_name": "bot-04",
-        "dmi_product": "Macmini5,2",
-        "cpu": "Intel(R) Core(TM) i5-2520M CPU @ 2.50GHz",
-        "cpu_cores": 4,
-        "memory_gib": 16,
-        "storage_gib": 207,
-        "os": "Debian 13"
-      },
-      "observed_at": "2026-10-23",
-      "reachability": "UNKNOWN",
-      "control": "UNKNOWN",
-      "billing": "UNKNOWN",
-      "backup": "UNKNOWN",
-      "allowed_actions": [],
-      "collection_policy": "skip_pending_authorization"
-    },
-    {
-      "asset_id": "intel-mini-05",
-      "kind": "physical",
-      "domain": "work_lab",
-      "role": "单位实验网 Intel mini 第 5 台 ＝ bot 池的 bot-05（逐机身份 2026-10-23 经 MBP 只读实测确认：machine-id / DMI / 内存 / 磁盘）；⚠ **物理域是 work_lab 不是 home** —— 原写 home 是把「家庭域待接入候选」这个**计划态**当成了事实态；锚点见 config/machine-anchors.json 的 anchor_id=intel-mini-05",
-      "ssh_alias": null,
-      "authority_path": "scripts/ops_engine/config/ops_config.json",
-      "observed_specs": {
-        "machine_id": "da1a4197f5c14fcebb7e31680e98d111",
-        "fleet_name": "bot-05",
-        "dmi_product": "Macmini5,2",
-        "cpu": "Intel(R) Core(TM) i5-2520M CPU @ 2.50GHz",
-        "cpu_cores": 4,
-        "memory_gib": 16,
-        "storage_gib": 221,
-        "os": "Debian 13"
-      },
-      "observed_at": "2026-10-23",
-      "reachability": "UNKNOWN",
-      "control": "UNKNOWN",
-      "billing": "UNKNOWN",
-      "backup": "UNKNOWN",
-      "allowed_actions": [],
-      "collection_policy": "skip_pending_authorization"
-    },
-    {
-      "asset_id": "nas",
-      "kind": "physical",
-      "domain": "home",
-      "role": "归档与独立备份候选；**只能 Web/SMB**，不能直接 rsync；容量不可读",
-      "ssh_alias": null,
-      "authority_path": "reports/HOME-INVENTORY-20261020.md",
-      "observed_specs": {
-        "model": "小米 NAS minasc74188",
-        "services": "80/443(nginx 1.24.0)/5000(管理API)/445(SMB)",
-        "ssh": "未开放",
-        "management": "仅 Web / SMB；不能直接 rsync 作备份目标",
-        "capacity": "无法读取（HTTP 451，容量与备份现状待核）"
-      },
-      "observed_at": "2026-10-22",
-      "reachability": "HTTP_VERIFIED",
-      "control": "UNKNOWN",
-      "billing": "UNKNOWN",
-      "backup": "UNKNOWN",
-      "allowed_actions": [],
-      "collection_policy": "skip_pending_authorization"
-    },
-    {
-      "asset_id": "tencent-sh",
-      "kind": "cloud",
-      "domain": "cloud",
-      "role": "已登记云节点；实际业务与账单待对账",
-      "ssh_alias": "tencent-sh",
-      "authority_path": "local:ssh-config-alias/tencent-sh",
-      "observed_specs": {
-        "vcpu": 2,
-        "memory_kib": 2010368,
-        "os": "Rocky Linux 9.4",
-        "root_available_kib": 45414056
-      },
-      "observed_at": "2026-10-19T14:28:21Z",
-      "reachability": "SSH_VERIFIED",
-      "control": "UNKNOWN",
-      "billing": "UNKNOWN",
-      "backup": "UNKNOWN",
-      "allowed_actions": [
-        "read_system_facts"
-      ],
-      "collection_policy": "authorized_read_only"
-    },
-    {
-      "asset_id": "tencent-sv",
-      "kind": "cloud",
-      "domain": "cloud",
-      "role": "已登记云节点；实际业务与账单待对账",
-      "ssh_alias": "tencent-sv",
-      "authority_path": "local:ssh-config-alias/tencent-sv",
-      "observed_specs": {
-        "vcpu": 2,
-        "memory_kib": 3808756,
-        "os": "Rocky Linux 9.4",
-        "root_available_kib": 54687772
-      },
-      "observed_at": "2026-10-19T14:28:21Z",
-      "reachability": "SSH_VERIFIED",
-      "control": "UNKNOWN",
-      "billing": "UNKNOWN",
-      "backup": "UNKNOWN",
-      "allowed_actions": [
-        "read_system_facts"
-      ],
-      "collection_policy": "authorized_read_only"
-    },
-    {
-      "asset_id": "gcp",
-      "kind": "cloud",
-      "domain": "cloud",
-      "role": "已登记云节点；实际业务与账单待对账",
-      "ssh_alias": "gcp",
-      "authority_path": "local:ssh-config-alias/gcp",
-      "observed_specs": {},
-      "observed_at": "2026-10-19T14:28:21Z",
-      "reachability": "CONNECT_TIMEOUT",
-      "control": "UNKNOWN",
-      "billing": "UNKNOWN",
-      "backup": "UNKNOWN",
-      "allowed_actions": [
-        "read_system_facts"
-      ],
-      "collection_policy": "authorized_read_only"
-    },
-    {
-      "asset_id": "aly",
-      "kind": "cloud",
-      "domain": "cloud",
-      "role": "已登记云节点；实际业务与账单待对账",
-      "ssh_alias": "aly",
-      "authority_path": "local:ssh-config-alias/aly",
-      "observed_specs": {
-        "vcpu": 2,
-        "memory_kib": 1787492,
-        "os": "CentOS Linux 8",
-        "root_available_kib": 37543084
-      },
-      "observed_at": "2026-10-19T14:28:21Z",
-      "reachability": "SSH_VERIFIED",
-      "control": "UNKNOWN",
-      "billing": "UNKNOWN",
-      "backup": "UNKNOWN",
-      "allowed_actions": [
-        "read_system_facts"
-      ],
-      "collection_policy": "authorized_read_only"
-    },
-    {
-      "asset_id": "bj-aly",
-      "kind": "cloud",
-      "domain": "cloud",
-      "role": "已登记云节点；实际业务与账单待对账",
-      "ssh_alias": "bj-aly",
-      "authority_path": "local:ssh-config-alias/bj-aly",
-      "observed_specs": {
-        "vcpu": 2,
-        "memory_kib": 1749728,
-        "os": "Rocky Linux 9.4",
-        "root_available_kib": 37910048
-      },
-      "observed_at": "2026-10-19T14:28:21Z",
-      "reachability": "SSH_VERIFIED",
-      "control": "UNKNOWN",
-      "billing": "UNKNOWN",
-      "backup": "UNKNOWN",
-      "allowed_actions": [
-        "read_system_facts"
-      ],
-      "collection_policy": "authorized_read_only"
-    },
-    {
-      "asset_id": "bd-bj",
-      "kind": "cloud",
-      "domain": "cloud",
-      "role": "已登记云节点；实际业务与账单待对账",
-      "ssh_alias": "bd-bj",
-      "authority_path": "local:ssh-config-alias/bd-bj",
-      "observed_specs": {
-        "vcpu": 2,
-        "memory_kib": 2014596,
-        "os": "Rocky Linux 9.4",
-        "root_available_kib": 33821436
-      },
-      "observed_at": "2026-10-19T14:28:21Z",
-      "reachability": "SSH_VERIFIED",
-      "control": "UNKNOWN",
-      "billing": "UNKNOWN",
-      "backup": "UNKNOWN",
-      "allowed_actions": [
-        "read_system_facts"
-      ],
-      "collection_policy": "authorized_read_only"
-    },
-    {
-      "asset_id": "bwg2",
-      "kind": "cloud",
-      "domain": "cloud",
-      "role": "已登记云节点；实际业务与账单待对账",
-      "ssh_alias": "bwg2",
-      "authority_path": "local:ssh-config-alias/bwg2",
-      "observed_specs": {
-        "vcpu": 2,
-        "memory_kib": 1043712,
-        "os": "AlmaLinux 9.7",
-        "root_available_kib": 14241340
-      },
-      "observed_at": "2026-10-19T14:28:21Z",
-      "reachability": "SSH_VERIFIED",
-      "control": "UNKNOWN",
-      "billing": "UNKNOWN",
-      "backup": "UNKNOWN",
-      "allowed_actions": [
-        "read_system_facts"
-      ],
-      "collection_policy": "authorized_read_only"
-    },
-    {
-      "asset_id": "bwg3",
-      "kind": "cloud",
-      "domain": "cloud",
-      "role": "已登记云节点；实际业务与账单待对账",
-      "ssh_alias": "bwg3",
-      "authority_path": "local:ssh-config-alias/bwg3",
-      "observed_specs": {
-        "vcpu": 2,
-        "memory_kib": 1043704,
-        "os": "AlmaLinux 9.8",
-        "root_available_kib": 16437624
-      },
-      "observed_at": "2026-10-19T14:28:21Z",
-      "reachability": "SSH_VERIFIED",
-      "control": "UNKNOWN",
-      "billing": "UNKNOWN",
-      "backup": "UNKNOWN",
-      "allowed_actions": [
-        "read_system_facts"
-      ],
-      "collection_policy": "authorized_read_only"
-    },
-    {
-      "asset_id": "hk-vm",
-      "kind": "cloud",
-      "domain": "cloud",
-      "role": "历史代理LB/AI备用；实际地域与业务待核",
-      "ssh_alias": "hk-vm",
-      "authority_path": "local:ssh-config-alias/hk-vm",
-      "observed_specs": {
-        "vcpu": 1,
-        "memory_kib": 983736,
-        "os": "Debian 12",
-        "root_available_kib": 17503544
-      },
-      "observed_at": "2026-10-19T14:28:21Z",
-      "reachability": "SSH_VERIFIED",
-      "control": "UNKNOWN",
-      "billing": "UNKNOWN",
-      "backup": "UNKNOWN",
-      "allowed_actions": [
-        "read_system_facts"
-      ],
-      "collection_policy": "authorized_read_only"
-    },
-    {
-      "asset_id": "um870-vm101",
-      "kind": "vm",
-      "domain": "work_lab",
-      "role": "实验执行虚拟机，父宿主um870；单位实验域隔离；本表不覆盖单位域可达性，单位域 SSOT 见 authority_path",
-      "ssh_alias": null,
-      "authority_path": "reports/UM870_AUDIT.md",
-      "observed_specs": {
-        "parent_asset_id": "um870",
-        "vcpu": 6,
-        "memory_gib": 12,
-        "disk_gib": 64,
-        "os": "Debian 13.7"
-      },
-      "observed_at": "2026-10-17",
-      "reachability": "UNKNOWN",
-      "control": "UNKNOWN",
-      "billing": "UNKNOWN",
-      "backup": "UNKNOWN",
-      "allowed_actions": [],
-      "collection_policy": "skip_pending_authorization"
-    },
-    {
-      "asset_id": "um870-vm102",
-      "kind": "vm",
-      "domain": "work_lab",
-      "role": "实验执行虚拟机，父宿主um870；单位实验域隔离；本表不覆盖单位域可达性，单位域 SSOT 见 authority_path",
-      "ssh_alias": null,
-      "authority_path": "reports/UM870_AUDIT.md",
-      "observed_specs": {
-        "parent_asset_id": "um870",
-        "vcpu": 4,
-        "memory_gib": 8,
-        "disk_gib": 48,
-        "os": "Debian 13.7"
-      },
-      "observed_at": "2026-10-17",
-      "reachability": "UNKNOWN",
-      "control": "UNKNOWN",
-      "billing": "UNKNOWN",
-      "backup": "UNKNOWN",
-      "allowed_actions": [],
-      "collection_policy": "skip_pending_authorization"
-    }
-  ]
+  {
+   "asset_id": "studio",
+   "kind": "physical",
+   "domain": "home",
+   "role": "shadow物理推理节点，生产接入待正式omlxc/AetherForge准入",
+   "ssh_alias": "studio",
+   "authority_path": "config/studio.json",
+   "observed_specs": {
+    "model": "Mac17,14",
+    "cpu": "Apple M5 Max",
+    "memory_gib": 64,
+    "cpu_count": 18,
+    "os": "macOS 27.0",
+    "root_available_gib": 809
+   },
+   "observed_at": "2026-10-20T11:18:53Z",
+   "reachability": "SSH_VERIFIED",
+   "control": "UNKNOWN",
+   "billing": "UNKNOWN",
+   "backup": "UNKNOWN",
+   "allowed_actions": [
+    "read_system_facts"
+   ],
+   "collection_policy": "authorized_read_only"
+  },
+  {
+   "asset_id": "y7000p",
+   "kind": "physical",
+   "domain": "home",
+   "role": "游戏、开发与GPU实验；SSH 已实测可达，但**未授权常态化采集**（allowed_actions 仍为空）",
+   "ssh_alias": "y7000p",
+   "authority_path": "local-ops/maintenance/2026-10-11-y7000p-management.md",
+   "observed_specs": {
+    "cpu": "Intel i7-14700HX",
+    "gpu": "RTX 4070 Laptop",
+    "vram_mib": 8188,
+    "gpu_memory_used_mib": 1482,
+    "memory_gib": 48,
+    "os": "Windows 11 build 26300",
+    "lm_studio_port": 1234,
+    "ollama": "未运行"
+   },
+   "observed_at": "2026-10-22",
+   "reachability": "SSH_VERIFIED",
+   "control": "UNKNOWN",
+   "billing": "UNKNOWN",
+   "backup": "UNKNOWN",
+   "allowed_actions": [],
+   "collection_policy": "skip_pending_authorization"
+  },
+  {
+   "asset_id": "embp2014",
+   "kind": "physical",
+   "domain": "home",
+   "role": "办公机，交互可用性优先",
+   "ssh_alias": "embp2014",
+   "authority_path": "local-ops/maintenance/2026-10-11-embp2014-onboarding.md",
+   "observed_specs": {},
+   "observed_at": null,
+   "reachability": "UNKNOWN",
+   "control": "UNKNOWN",
+   "billing": "UNKNOWN",
+   "backup": "UNKNOWN",
+   "allowed_actions": [],
+   "collection_policy": "skip_pending_authorization"
+  },
+  {
+   "asset_id": "um870",
+   "kind": "physical",
+   "domain": "work_lab",
+   "role": "实验虚拟化宿主，单位实验域隔离；本表不覆盖单位域可达性，单位域 SSOT 见 authority_path",
+   "ssh_alias": null,
+   "authority_path": "reports/UM870_AUDIT.md",
+   "observed_specs": {
+    "cpu": "AMD Ryzen 7 8745H",
+    "physical_cores": 8,
+    "logical_cpus": 16,
+    "memory_gib": 29,
+    "os": "PVE 9.2.2"
+   },
+   "observed_at": "2026-10-16T00:10:00+08:00",
+   "reachability": "UNKNOWN",
+   "control": "UNKNOWN",
+   "billing": "UNKNOWN",
+   "backup": "UNKNOWN",
+   "allowed_actions": [],
+   "collection_policy": "skip_pending_authorization"
+  },
+  {
+   "asset_id": "intel-mini-01",
+   "kind": "physical",
+   "domain": "work_lab",
+   "role": "单位实验网 Intel mini 第 1 台 ＝ bot 池的 bot-01（逐机身份 2026-10-23 经 MBP 只读实测确认：machine-id / DMI / 内存 / 磁盘）；⚠ **物理域是 work_lab 不是 home** —— 原写 home 是把「家庭域待接入候选」这个**计划态**当成了事实态；锚点见 config/machine-anchors.json 的 anchor_id=intel-mini-01",
+   "ssh_alias": null,
+   "authority_path": "scripts/ops_engine/config/ops_config.json",
+   "observed_specs": {
+    "machine_id": "8fab20ecaa1f423e85e68cf1319c5f08",
+    "fleet_name": "bot-01",
+    "dmi_product": "Macmini5,1",
+    "cpu": "Intel(R) Core(TM) i5-2415M CPU @ 2.30GHz",
+    "cpu_cores": 4,
+    "memory_gib": 15,
+    "storage_gib": 207,
+    "os": "Debian 13"
+   },
+   "observed_at": "2026-10-23",
+   "reachability": "UNKNOWN",
+   "control": "UNKNOWN",
+   "billing": "UNKNOWN",
+   "backup": "UNKNOWN",
+   "allowed_actions": [],
+   "collection_policy": "skip_pending_authorization"
+  },
+  {
+   "asset_id": "intel-mini-02",
+   "kind": "physical",
+   "domain": "work_lab",
+   "role": "单位实验网 Intel mini 第 2 台 ＝ bot 池的 bot-02（逐机身份 2026-10-23 经 MBP 只读实测确认：machine-id / DMI / 内存 / 磁盘）；⚠ **物理域是 work_lab 不是 home** —— 原写 home 是把「家庭域待接入候选」这个**计划态**当成了事实态；锚点见 config/machine-anchors.json 的 anchor_id=intel-mini-02",
+   "ssh_alias": null,
+   "authority_path": "scripts/ops_engine/config/ops_config.json",
+   "observed_specs": {
+    "machine_id": "99bb80bb7cbd4ad1b9fe74847afd1802",
+    "fleet_name": "bot-02",
+    "dmi_product": "Macmini5,2",
+    "cpu": "Intel(R) Core(TM) i5-2520M CPU @ 2.50GHz",
+    "cpu_cores": 4,
+    "memory_gib": 16,
+    "storage_gib": 207,
+    "os": "Debian 13"
+   },
+   "observed_at": "2026-10-23",
+   "reachability": "UNKNOWN",
+   "control": "UNKNOWN",
+   "billing": "UNKNOWN",
+   "backup": "UNKNOWN",
+   "allowed_actions": [],
+   "collection_policy": "skip_pending_authorization"
+  },
+  {
+   "asset_id": "intel-mini-03",
+   "kind": "physical",
+   "domain": "work_lab",
+   "role": "单位实验网 Intel mini 第 3 台 ＝ bot 池的 bot-03（逐机身份 2026-10-23 经 MBP 只读实测确认：machine-id / DMI / 内存 / 磁盘）；⚠ **物理域是 work_lab 不是 home** —— 原写 home 是把「家庭域待接入候选」这个**计划态**当成了事实态；锚点见 config/machine-anchors.json 的 anchor_id=intel-mini-03",
+   "ssh_alias": null,
+   "authority_path": "scripts/ops_engine/config/ops_config.json",
+   "observed_specs": {
+    "machine_id": "f0bdb31f7cf24468a0a9b24a866aa691",
+    "fleet_name": "bot-03",
+    "dmi_product": "Macmini5,2",
+    "cpu": "Intel(R) Core(TM) i5-2520M CPU @ 2.50GHz",
+    "cpu_cores": 4,
+    "memory_gib": 16,
+    "storage_gib": 312,
+    "os": "Debian 13"
+   },
+   "observed_at": "2026-10-23",
+   "reachability": "UNKNOWN",
+   "control": "UNKNOWN",
+   "billing": "UNKNOWN",
+   "backup": "UNKNOWN",
+   "allowed_actions": [],
+   "collection_policy": "skip_pending_authorization"
+  },
+  {
+   "asset_id": "intel-mini-04",
+   "kind": "physical",
+   "domain": "work_lab",
+   "role": "单位实验网 Intel mini 第 4 台 ＝ bot 池的 bot-04（逐机身份 2026-10-23 经 MBP 只读实测确认：machine-id / DMI / 内存 / 磁盘）；⚠ **物理域是 work_lab 不是 home** —— 原写 home 是把「家庭域待接入候选」这个**计划态**当成了事实态；锚点见 config/machine-anchors.json 的 anchor_id=intel-mini-04",
+   "ssh_alias": null,
+   "authority_path": "scripts/ops_engine/config/ops_config.json",
+   "observed_specs": {
+    "machine_id": "e3881f39727b43ff900ee6cdedca8514",
+    "fleet_name": "bot-04",
+    "dmi_product": "Macmini5,2",
+    "cpu": "Intel(R) Core(TM) i5-2520M CPU @ 2.50GHz",
+    "cpu_cores": 4,
+    "memory_gib": 16,
+    "storage_gib": 207,
+    "os": "Debian 13"
+   },
+   "observed_at": "2026-10-23",
+   "reachability": "UNKNOWN",
+   "control": "UNKNOWN",
+   "billing": "UNKNOWN",
+   "backup": "UNKNOWN",
+   "allowed_actions": [],
+   "collection_policy": "skip_pending_authorization"
+  },
+  {
+   "asset_id": "intel-mini-05",
+   "kind": "physical",
+   "domain": "work_lab",
+   "role": "单位实验网 Intel mini 第 5 台 ＝ bot 池的 bot-05（逐机身份 2026-10-23 经 MBP 只读实测确认：machine-id / DMI / 内存 / 磁盘）；⚠ **物理域是 work_lab 不是 home** —— 原写 home 是把「家庭域待接入候选」这个**计划态**当成了事实态；锚点见 config/machine-anchors.json 的 anchor_id=intel-mini-05",
+   "ssh_alias": null,
+   "authority_path": "scripts/ops_engine/config/ops_config.json",
+   "observed_specs": {
+    "machine_id": "da1a4197f5c14fcebb7e31680e98d111",
+    "fleet_name": "bot-05",
+    "dmi_product": "Macmini5,2",
+    "cpu": "Intel(R) Core(TM) i5-2520M CPU @ 2.50GHz",
+    "cpu_cores": 4,
+    "memory_gib": 16,
+    "storage_gib": 221,
+    "os": "Debian 13"
+   },
+   "observed_at": "2026-10-23",
+   "reachability": "UNKNOWN",
+   "control": "UNKNOWN",
+   "billing": "UNKNOWN",
+   "backup": "UNKNOWN",
+   "allowed_actions": [],
+   "collection_policy": "skip_pending_authorization"
+  },
+  {
+   "asset_id": "nas",
+   "kind": "physical",
+   "domain": "home",
+   "role": "归档与独立备份候选；**只能 Web/SMB**，不能直接 rsync；容量不可读",
+   "ssh_alias": null,
+   "authority_path": "reports/HOME-INVENTORY-20261020.md",
+   "observed_specs": {
+    "model": "小米 NAS minasc74188",
+    "services": "80/443(nginx 1.24.0)/5000(管理API)/445(SMB)",
+    "ssh": "未开放",
+    "management": "仅 Web / SMB；不能直接 rsync 作备份目标",
+    "capacity": "无法读取（HTTP 451，容量与备份现状待核）"
+   },
+   "observed_at": "2026-10-22",
+   "reachability": "HTTP_VERIFIED",
+   "control": "UNKNOWN",
+   "billing": "UNKNOWN",
+   "backup": "UNKNOWN",
+   "allowed_actions": [],
+   "collection_policy": "skip_pending_authorization"
+  },
+  {
+   "asset_id": "tencent-sh",
+   "kind": "cloud",
+   "domain": "cloud",
+   "role": "已登记云节点；实际业务与账单待对账",
+   "ssh_alias": "tencent-sh",
+   "authority_path": "local:ssh-config-alias/tencent-sh",
+   "observed_specs": {
+    "vcpu": 2,
+    "memory_kib": 2010368,
+    "os": "Rocky Linux 9.4",
+    "root_available_kib": 45414056
+   },
+   "observed_at": "2026-10-19T14:28:21Z",
+   "reachability": "SSH_VERIFIED",
+   "control": "UNKNOWN",
+   "billing": "UNKNOWN",
+   "backup": "UNKNOWN",
+   "allowed_actions": [
+    "read_system_facts"
+   ],
+   "collection_policy": "authorized_read_only"
+  },
+  {
+   "asset_id": "tencent-sv",
+   "kind": "cloud",
+   "domain": "cloud",
+   "role": "已登记云节点；实际业务与账单待对账",
+   "ssh_alias": "tencent-sv",
+   "authority_path": "local:ssh-config-alias/tencent-sv",
+   "observed_specs": {
+    "vcpu": 2,
+    "memory_kib": 3808756,
+    "os": "Rocky Linux 9.4",
+    "root_available_kib": 54687772
+   },
+   "observed_at": "2026-10-19T14:28:21Z",
+   "reachability": "SSH_VERIFIED",
+   "control": "UNKNOWN",
+   "billing": "UNKNOWN",
+   "backup": "UNKNOWN",
+   "allowed_actions": [
+    "read_system_facts"
+   ],
+   "collection_policy": "authorized_read_only"
+  },
+  {
+   "asset_id": "gcp",
+   "kind": "cloud",
+   "domain": "cloud",
+   "role": "已登记云节点；实际业务与账单待对账",
+   "ssh_alias": "gcp",
+   "authority_path": "local:ssh-config-alias/gcp",
+   "observed_specs": {},
+   "observed_at": "2026-10-19T14:28:21Z",
+   "reachability": "CONNECT_TIMEOUT",
+   "control": "UNKNOWN",
+   "billing": "UNKNOWN",
+   "backup": "UNKNOWN",
+   "allowed_actions": [
+    "read_system_facts"
+   ],
+   "collection_policy": "authorized_read_only"
+  },
+  {
+   "asset_id": "aly",
+   "kind": "cloud",
+   "domain": "cloud",
+   "role": "已登记云节点；实际业务与账单待对账",
+   "ssh_alias": "aly",
+   "authority_path": "local:ssh-config-alias/aly",
+   "observed_specs": {
+    "vcpu": 2,
+    "memory_kib": 1787492,
+    "os": "CentOS Linux 8",
+    "root_available_kib": 37543084
+   },
+   "observed_at": "2026-10-19T14:28:21Z",
+   "reachability": "SSH_VERIFIED",
+   "control": "UNKNOWN",
+   "billing": "UNKNOWN",
+   "backup": "UNKNOWN",
+   "allowed_actions": [
+    "read_system_facts"
+   ],
+   "collection_policy": "authorized_read_only"
+  },
+  {
+   "asset_id": "bj-aly",
+   "kind": "cloud",
+   "domain": "cloud",
+   "role": "已登记云节点；实际业务与账单待对账",
+   "ssh_alias": "bj-aly",
+   "authority_path": "local:ssh-config-alias/bj-aly",
+   "observed_specs": {
+    "vcpu": 2,
+    "memory_kib": 1749728,
+    "os": "Rocky Linux 9.4",
+    "root_available_kib": 37910048
+   },
+   "observed_at": "2026-10-19T14:28:21Z",
+   "reachability": "SSH_VERIFIED",
+   "control": "UNKNOWN",
+   "billing": "UNKNOWN",
+   "backup": "UNKNOWN",
+   "allowed_actions": [
+    "read_system_facts"
+   ],
+   "collection_policy": "authorized_read_only"
+  },
+  {
+   "asset_id": "bd-bj",
+   "kind": "cloud",
+   "domain": "cloud",
+   "role": "已登记云节点；实际业务与账单待对账",
+   "ssh_alias": "bd-bj",
+   "authority_path": "local:ssh-config-alias/bd-bj",
+   "observed_specs": {
+    "vcpu": 2,
+    "memory_kib": 2014596,
+    "os": "Rocky Linux 9.4",
+    "root_available_kib": 33821436
+   },
+   "observed_at": "2026-10-19T14:28:21Z",
+   "reachability": "SSH_VERIFIED",
+   "control": "UNKNOWN",
+   "billing": "UNKNOWN",
+   "backup": "UNKNOWN",
+   "allowed_actions": [
+    "read_system_facts"
+   ],
+   "collection_policy": "authorized_read_only"
+  },
+  {
+   "asset_id": "bwg2",
+   "kind": "cloud",
+   "domain": "cloud",
+   "role": "已登记云节点；实际业务与账单待对账",
+   "ssh_alias": "bwg2",
+   "authority_path": "local:ssh-config-alias/bwg2",
+   "observed_specs": {
+    "vcpu": 2,
+    "memory_kib": 1043712,
+    "os": "AlmaLinux 9.7",
+    "root_available_kib": 14241340
+   },
+   "observed_at": "2026-10-19T14:28:21Z",
+   "reachability": "SSH_VERIFIED",
+   "control": "UNKNOWN",
+   "billing": "UNKNOWN",
+   "backup": "UNKNOWN",
+   "allowed_actions": [
+    "read_system_facts"
+   ],
+   "collection_policy": "authorized_read_only"
+  },
+  {
+   "asset_id": "bwg3",
+   "kind": "cloud",
+   "domain": "cloud",
+   "role": "已登记云节点；实际业务与账单待对账",
+   "ssh_alias": "bwg3",
+   "authority_path": "local:ssh-config-alias/bwg3",
+   "observed_specs": {
+    "vcpu": 2,
+    "memory_kib": 1043704,
+    "os": "AlmaLinux 9.8",
+    "root_available_kib": 16437624
+   },
+   "observed_at": "2026-10-19T14:28:21Z",
+   "reachability": "SSH_VERIFIED",
+   "control": "UNKNOWN",
+   "billing": "UNKNOWN",
+   "backup": "UNKNOWN",
+   "allowed_actions": [
+    "read_system_facts"
+   ],
+   "collection_policy": "authorized_read_only"
+  },
+  {
+   "asset_id": "hk-vm",
+   "kind": "cloud",
+   "domain": "cloud",
+   "role": "历史代理LB/AI备用；实际地域与业务待核",
+   "ssh_alias": "hk-vm",
+   "authority_path": "local:ssh-config-alias/hk-vm",
+   "observed_specs": {
+    "vcpu": 1,
+    "memory_kib": 983736,
+    "os": "Debian 12",
+    "root_available_kib": 17503544
+   },
+   "observed_at": "2026-10-19T14:28:21Z",
+   "reachability": "SSH_VERIFIED",
+   "control": "UNKNOWN",
+   "billing": "UNKNOWN",
+   "backup": "UNKNOWN",
+   "allowed_actions": [
+    "read_system_facts"
+   ],
+   "collection_policy": "authorized_read_only"
+  },
+  {
+   "asset_id": "um870-vm101",
+   "kind": "vm",
+   "domain": "work_lab",
+   "role": "实验执行虚拟机，父宿主um870；单位实验域隔离；本表不覆盖单位域可达性，单位域 SSOT 见 authority_path",
+   "ssh_alias": null,
+   "authority_path": "reports/UM870_AUDIT.md",
+   "observed_specs": {
+    "parent_asset_id": "um870",
+    "vcpu": 6,
+    "memory_gib": 12,
+    "disk_gib": 64,
+    "os": "Debian 13.7"
+   },
+   "observed_at": "2026-10-17",
+   "reachability": "UNKNOWN",
+   "control": "UNKNOWN",
+   "billing": "UNKNOWN",
+   "backup": "UNKNOWN",
+   "allowed_actions": [],
+   "collection_policy": "skip_pending_authorization"
+  },
+  {
+   "asset_id": "um870-vm102",
+   "kind": "vm",
+   "domain": "work_lab",
+   "role": "实验执行虚拟机，父宿主um870；单位实验域隔离；本表不覆盖单位域可达性，单位域 SSOT 见 authority_path",
+   "ssh_alias": null,
+   "authority_path": "reports/UM870_AUDIT.md",
+   "observed_specs": {
+    "parent_asset_id": "um870",
+    "vcpu": 4,
+    "memory_gib": 8,
+    "disk_gib": 48,
+    "os": "Debian 13.7"
+   },
+   "observed_at": "2026-10-17",
+   "reachability": "UNKNOWN",
+   "control": "UNKNOWN",
+   "billing": "UNKNOWN",
+   "backup": "UNKNOWN",
+   "allowed_actions": [],
+   "collection_policy": "skip_pending_authorization"
+  },
+  {
+   "asset_id": "intel-mini-06",
+   "kind": "physical",
+   "domain": "work_lab",
+   "role": "单位实验网 Intel mini 第 6 台 ＝ bot 池的 bot-06（2026-10-28 U 盘 Debian 13.7.0 全新安装验收：i5-3210M 4C/15Gi/207G，卖家宣称 i9 与实物不符；machine-id 实测登记）；锚点见 config/machine-anchors.json 的 anchor_id=intel-mini-06",
+   "ssh_alias": null,
+   "authority_path": "scripts/ops_engine/config/ops_config.json",
+   "observed_specs": {
+    "machine_id": "7b500810438c44b0a60eeef4e49801e9",
+    "fleet_name": "bot-06",
+    "cpu": "Intel(R) Core(TM) i5-3210M CPU @ 2.50GHz（实测）",
+    "cpu_cores": 4,
+    "memory_gib": 15,
+    "storage_gib": 207,
+    "os": "Debian 13"
+   },
+   "observed_at": "2026-10-28",
+   "reachability": "UNKNOWN",
+   "control": "UNKNOWN",
+   "billing": "UNKNOWN",
+   "backup": "UNKNOWN",
+   "allowed_actions": [],
+   "collection_policy": "skip_pending_authorization"
+  },
+  {
+   "asset_id": "intel-mini-07",
+   "kind": "physical",
+   "domain": "work_lab",
+   "role": "单位实验网 Intel mini 第 7 台 ＝ bot 池的 bot-07（2026-10-28 U 盘 Debian 13.7.0 全新安装验收：i5-3210M 4C/15Gi/221G，卖家宣称 i9 与实物不符；machine-id 实测登记）；锚点见 config/machine-anchors.json 的 anchor_id=intel-mini-07",
+   "ssh_alias": null,
+   "authority_path": "scripts/ops_engine/config/ops_config.json",
+   "observed_specs": {
+    "machine_id": "85d162b1183047dea58f9ea03fbdf02a",
+    "fleet_name": "bot-07",
+    "cpu": "Intel(R) Core(TM) i5-3210M CPU @ 2.50GHz（实测）",
+    "cpu_cores": 4,
+    "memory_gib": 15,
+    "storage_gib": 221,
+    "os": "Debian 13"
+   },
+   "observed_at": "2026-10-28",
+   "reachability": "UNKNOWN",
+   "control": "UNKNOWN",
+   "billing": "UNKNOWN",
+   "backup": "UNKNOWN",
+   "allowed_actions": [],
+   "collection_policy": "skip_pending_authorization"
+  },
+  {
+   "asset_id": "intel-mini-08",
+   "kind": "physical",
+   "domain": "work_lab",
+   "role": "单位实验网 Intel mini 第 8 台 ＝ bot 池的 bot-08（2026-10-28 U 盘 Debian 13.7.0 全新安装验收：i5-3210M 4C/15Gi/207G，卖家宣称 i9 与实物不符；machine-id 实测登记）；锚点见 config/machine-anchors.json 的 anchor_id=intel-mini-08",
+   "ssh_alias": null,
+   "authority_path": "scripts/ops_engine/config/ops_config.json",
+   "observed_specs": {
+    "machine_id": "25e8c3e7ed464fdfaf435b64a3fd6daa",
+    "fleet_name": "bot-08",
+    "cpu": "Intel(R) Core(TM) i5-3210M CPU @ 2.50GHz（实测）",
+    "cpu_cores": 4,
+    "memory_gib": 15,
+    "storage_gib": 207,
+    "os": "Debian 13"
+   },
+   "observed_at": "2026-10-28",
+   "reachability": "UNKNOWN",
+   "control": "UNKNOWN",
+   "billing": "UNKNOWN",
+   "backup": "UNKNOWN",
+   "allowed_actions": [],
+   "collection_policy": "skip_pending_authorization"
+  }
+ ]
 }
