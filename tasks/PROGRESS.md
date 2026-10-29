@@ -3114,3 +3114,24 @@ ops_config 注册 ✓。
 - **bot-06/08 的"上线又掉"现象解释**：挂起态（灯亮但 ping 不通）——魔术包一发就回，非故障。
 - ethtool 静态二进制已部署至 bot-06/07/28 三台（`/usr/local/sbin/ethtool`，来源 UM870 同版本），
   `wol-arm.service` 三台均已 active（开机自动武装 `wol g`）。
+
+## 2026-10-29 上午 · 卡片链首个完整调度日全绿 ＋ 环 I 裁决链机器侧就绪
+
+### 卡片系统（#18/#20 改造后的第一个自动运行日）[已验证]
+
+| 环节 | 今晨读数 |
+|---|---|
+| 05:20 发布侧 generate | 视图 **398** 卡（昨 396 → 今晨 +2 新卡同步） |
+| 05:30 孤儿清理 | **孤儿 0**（视图与 SSOT 一致） |
+| 05:50 创建侧 mof-enforce | 造 2 张 DEBT 卡（幂等去重正常） |
+| SSOT | 398 行 · **auto 回执 4 条**（#20 回执改造在**生产生效**：`changed_by` 署名落库） |
+
+- kems 三条（04:35/45/50）同晨正常（R1-R8 全评估）。
+- 昨晨 cards 未跑已定案：cron 装于 10-28 06:29，**今晨才是首个调度日，一次通过**。
+
+### 环 I 裁决链（#27 机器侧）[已验证]
+
+- cockpit dashboard 起于 **8091**（8090 被 magpie-webdav rclone 占用）；`PERSONAL_SIGNAL_DIR` 已配 `~/Documents/@驾驶舱/SIGNALS`
+- 三道坑排掉：端口冲突 / env 注入 / **item-id 是 base64 相对路径**（CLI help 一行小字）
+- **episode_127ae8669c70 已创建**（真实素材：morning-briefing 层违规卡），Pending confirmation
+- **剩 ③confirm ④draft ⑤feedback 三步只能用户本人走**（裁决人证）—— 已记 todo 待用户执行
