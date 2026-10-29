@@ -16834,7 +16834,7 @@ NameError: name 'PROBE' is not defined
 ⚠ **⑧-1 双机（⚠ `measured_from` / `machine_id` / `machine_node` 各自带上）**
 - ⚠ **mini**：`measured_from 2026-10-29T14:36:11Z` · `machine_id Mac-mini-Darwin-27.0.0-arm64` · `machine_node Mac-mini`（⚠ `python3` ＝ **3.15.2**）
 - ⚠ **MBP**：`measured_from 2026-10-29T14:37:06Z` · `machine_id mbp-Darwin-27.0.0-arm64` · `machine_node mbp`（⚠ MBP 的 `python3` ＝ **3.9.6** ⇒ ⇒ ⚠ **代码按 3.9 兼容写的**）
-- ⚠ **静态段**：⚠ **41 个面 · 两机逐字相同**（⚠ 它只由源码决定 ⇒ ⇒ **机器无关** ⇒ ⇒ **这是可跨机对账的那一份**）
+- ⚠ **静态段**：⚠ **41 个面 · 两机逐字相同**（⚠ 实测：⚠ 两机各自算出 `semantics` ⇒ ⇒ **序列化后逐字一致，差异 0 处**）⇒ ⇒ **它只由源码决定 ⇒ ⇒ **机器无关** ⇒ ⇒ **这是可跨机对账的那一份**
 - ⚠ **机器段**：⚠ **两机各 49 次调用** ⇒ ⇒ **在册红 mini 24 / mbp 21**（⚠ **刻意不同** ⇒ ⇒ **说明基线必须分机器存**）
 
 ⚠ **⑧-2 变异层 `s5143`**
@@ -16843,12 +16843,13 @@ NameError: name 'PROBE' is not defined
   - ⚠ **① 第 ⑧ 个变异打在一段【死代码】上** ⇒ ⇒ 「`if not codes: return None`」在原写法下永远走不到 ⇒ ⇒ **等价变异** ⇒ ⇒ 已把那条早退改掉，**让「不可判」只有一条可达路径**
   - ⚠ **② 第 ⑪ 个变异在【夹具里没有对应形状】** ⇒ ⇒ 「语义行读不出来 ⇒ 那一行不算数」这个形状，⚠ 夹具里根本没有 ⇒ ⇒ **打不动** ⇒ ⇒ 已补一条夹具（⚠ 一段读不出来 ⇒ ⇒ 整栏不可判）
 - ⚠ **MBP（Python 3.9.6）**：**24 / 24** 全被抓住（⚠ 同款）
+- ⚠ **判定面**：⚠ 两机都 **CONSISTENT**（⚠ 推导 41 · 死旗标 0 · 不可判 0 · 基线漂 0 · 漏 0 · 多 0 · 人工表对不上 0 处）
 
 ⚠ **⑧-3 合同测试 ＋ 全量 ＋ CI**
 - ⚠ **合同测试 `tests.test_gate_semantics_audit`**：⚠ **mini 48 项 OK**（⚠ 守卫口径＝静态计数 48 ＝ unittest 实执行 48）· ⚠ **MBP 48 项 OK**
 - ⚠ **全量**：⚠ **mini 3484 项 OK（skipped=7）**（⚠ ＝ #92 那轮 3436 ＋ 本波新增 48）
-- ⚠ **守卫**：`python3 scripts/plan_coverage_probe.py --fail-on-plan-drift` ⇒ ⇒ **exit 0**
-- ⚠ **CI**：⚠ **两跑绿**（⚠ run 块 68 → **69**）
+- ⚠ **守卫**：`python3 scripts/plan_coverage_probe.py --fail-on-plan-drift` ⇒ ⇒ **mini exit 0** · ⚠ **MBP exit 0**
+- ⚠ **CI**：⚠ **首个 run `40895036265` success**（⚠ run 块 68 → **69**）· ⚠ **本波三笔上 main ⇒ ⇒ 三个 run 的号见 commit 消息**
 - ⚠ **两个机检项没动**：⚠ **探针数仍 13**（⚠ 文件名不是 `*_probe.py`）· ⚠ **门禁面仍 41**（⚠ 不加 `--fail-on-*`）
 
 ⚠ **⑧-4 收尾**
