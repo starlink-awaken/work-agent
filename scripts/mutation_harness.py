@@ -255,6 +255,8 @@ GUARDS = {
     's5141': ['tests.test_invariant_audit'],
     # ⚠ ⚠ §5.142：数据分级体检（⚠ 判据 = 数据分级体检的合同测试）
     's5142': ['tests.test_data_class_audit'],
+    # ⚠ ⚠ §5.143：门禁面退出码语义体检（⚠ 判据 = 语义体检的合同测试）
+    's5143': ['tests.test_gate_semantics_audit'],
 }
 
 
@@ -2105,7 +2107,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5139': 'scripts/pending_item_audit.py',
              's5140': 'scripts/evidence_index_audit.py',
              's5141': 'scripts/invariant_audit.py',
-             's5142': 'scripts/data_class_audit.py'}
+             's5142': 'scripts/data_class_audit.py',
+             's5143': 'scripts/gate_semantics_audit.py'}
 
 
 S5126_MUTS = {
@@ -5055,6 +5058,183 @@ S5142_MUTS = {
         'scripts/data_class_audit.py'),
 }
 
+
+S5143_MUTS = {
+# ⚠⚠⚥⚠▣ **① 负面命中被当成正面** ⇒ ⇒ `if not args.flag:` 那条路被算成【它守着的】
+    'S5143_01_negated_mention_counted_as_positive': (
+        "            if negated:\n"
+        "                negative += 1\n"
+        "            else:\n"
+        "                positive += 1",
+        "            if negated:\n"
+        "                positive += 1\n"
+        "            else:\n"
+        "                negative += 1",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **② `not` 不再翻转语义** ⇒ ⇒ 负面命中被当成正面命中
+    'S5143_02_not_does_not_flip_the_negation': (
+        "            walk(node.operand, not negated)",
+        "            walk(node.operand, negated)",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **③ `orelse` 那一侧不再算作【不在守卫里】** ⇒ ⇒ **`elif` 的码被算给上一条旗标**
+    'S5143_03_orelse_side_treated_as_guarded': (
+        "            if not in_orelse:\n"
+        "                out.append(parent)",
+        "            if True:\n"
+        "                out.append(parent)",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **④ `orelse` 那一侧永远判不出来** ⇒ ⇒ **同一个错**（⚠ 换一种写法）
+    'S5143_04_orelse_side_never_detected': (
+        "            in_orelse = any(stmt is cur for stmt in parent.orelse)",
+        "            in_orelse = False",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑤ 红码与非红码【装反了】** ⇒ ⇒ 每个面都变成「守不住任何码」
+    'S5143_05_red_and_free_swapped': (
+        "        if owners:\n"
+        "            for flag in owners:\n"
+        "                red[flag].add(code)\n"
+        "        else:\n"
+        "            free.add(code)",
+        "        if owners:\n"
+        "            for flag in owners:\n"
+        "                free.add(code)\n"
+        "        else:\n"
+        "            free.add(code)",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑥ 推不出的码被当成 0** ⇒ ⇒ **不可判被折成「有红码」**（⚠ 假绿）
+    'S5143_06_unknown_code_becomes_zero': (
+        "        return node.value\n"
+        "    return None",
+        "        return node.value\n"
+        "    return 0",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑦ 语义栏按整格扫数字** ⇒ ⇒ **正文里的数字被当成码**（⚠ 「读数被当成 0」）
+    'S5143_07_semantics_cell_scanned_as_one_segment': (
+        "    segments = [seg for seg in re.split(r'[·・]', text or '') if seg.strip()]",
+        "    segments = [text or '']",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑧ 段首没有码时返回空集合** ⇒ ⇒ **判不出来被折成「一个码都没有」**
+    'S5143_08_unjudgeable_semantics_becomes_empty': (
+        "    if not codes:\n"
+        "        return None",
+        "    if not codes:\n"
+        "        return []",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑨ 单元格里读不出码时被当成 0** ⇒ ⇒ **「读不到」被折成「绿」**
+    'S5143_09_unreadable_cell_becomes_zero': (
+        "        return int(raw)\n"
+        "    except ValueError:\n"
+        "        return None",
+        "        return int(raw)\n"
+        "    except ValueError:\n"
+        "        return 0",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑩ 人工表的【观测码】那一段不解析** ⇒ ⇒ 交叉验证形同虚设
+    'S5143_10_observed_rows_not_parsed': (
+        "        match = _pcp.INVENTORY_ROW_RE.match(line)\n"
+        "        if match:",
+        "        match = _pcp.INVENTORY_ROW_RE.match(line)\n"
+        "        if False:",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑪ 语义行解析不出来时被当成空集合** ⇒ ⇒ **人工表那一栏形同虚设**
+    'S5143_11_semantics_rows_become_empty': (
+        "        codes = _semantics_codes(cells[2])\n"
+        "        if codes is None:\n"
+        "            continue",
+        "        codes = _semantics_codes(cells[2])\n"
+        "        if codes is None:\n"
+        "            codes = []",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑫ 人工表里的码不再与源码对账** ⇒ ⇒ **表腐了没人知道**
+    'S5143_12_manual_universe_never_checked': (
+        "            if missing or extra:\n"
+        "                manual_state = 'MISMATCH'",
+        "            if False:\n"
+        "                manual_state = 'MISMATCH'",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑬ 观测码不再要求落在【红码 ∪ 非红码】里** ⇒ ⇒ 对不上也没人知道
+    'S5143_13_observed_code_crosscheck_removed': (
+        "            if code not in allowed:\n"
+        "                inventory_mismatch.append({",
+        "            if False:\n"
+        "                inventory_mismatch.append({",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑭ 源码摘要变了也不报漂** ⇒ ⇒ **「红码没变」被当成「面还是那个面」**
+    'S5143_14_probe_digest_change_not_detected': (
+        "    if digest is not None and entry.get('probe_sha256') not in (None, digest):\n"
+        "        return BASELINE_DRIFT",
+        "    if False:\n"
+        "        return BASELINE_DRIFT",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑮ 基线红码的对账被反过来** ⇒ ⇒ **漂了反而报「对得上」**
+    'S5143_15_baseline_red_codes_comparison_inverted': (
+        "    if sorted(entry.get('red_codes') or []) != sorted(derived_codes):\n"
+        "        return BASELINE_DRIFT",
+        "    if sorted(entry.get('red_codes') or []) == sorted(derived_codes):\n"
+        "        return BASELINE_DRIFT",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑯ 「漂了」这个条件被去掉** ⇒ ⇒ **基线腐了没人知道**
+    'S5143_16_drifted_condition_removed': (
+        "    if (baseline is not None\n"
+        "            and (counts['baseline_drift'] or counts['baseline_missing']\n"
+        "                 or baseline_out['faces_extra'])):\n"
+        "        conditions.append('DRIFTED')",
+        "    if False:\n"
+        "        conditions.append('DRIFTED')",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑰ 「不可判」这个条件被去掉** ⇒ ⇒ **推不出的面被折成「没问题」**
+    'S5143_17_unjudgeable_condition_removed': (
+        "    if counts['unjudgeable']:\n"
+        "        conditions.append('UNJUDGEABLE')",
+        "    if False:\n"
+        "        conditions.append('UNJUDGEABLE')",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑱ 「在册红」被换成「非零」** ⇒ ⇒ **「没跑起来」被当成红**（⚠ 形态当危害）
+    'S5143_19_accepted_red_becomes_nonzero': (
+        "        if code in (entry.get('red_codes') or []):\n"
+        "            out.append(key)",
+        "        if code not in (0, None):\n"
+        "            out.append(key)",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑲ 「新出现的红」被算成「此刻红」** ⇒ ⇒ **在册红完全失效**
+    'S5143_20_new_red_becomes_now_red': (
+        "        out['new_red'] = sorted(set(now_red) - set(known))",
+        "        out['new_red'] = sorted(set(now_red))",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑳ 「已经不红」算反了** ⇒ ⇒ **基线该收窄的时候反而不报**
+    'S5143_21_no_longer_red_computation_swapped': (
+        "        out['no_longer_red'] = sorted(set(known) - set(now_red))",
+        "        out['no_longer_red'] = sorted(set(now_red) - set(known))",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **㉑ 观测快照里【取不出旗标】** ⇒ ⇒ 「在册红」根本认不出是哪个面
+    'S5143_22_flag_not_extracted_from_observed_args': (
+        "            if arg.startswith('--fail-on-'):\n"
+        "                flag = arg\n"
+        "                break",
+        "            if False:\n"
+        "                flag = arg\n"
+        "                break",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **㉒ 机器段不写进基线** ⇒ ⇒ **「在册红」无处可查**
+    'S5143_23_observed_segment_dropped_from_baseline': (
+        "        'observed': observed,",
+        "        'observed': {},",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **㉓ 非红码不写进基线** ⇒ ⇒ **「没跑起来」在基线里没有定义**
+    'S5143_24_non_red_codes_dropped_from_baseline': (
+        "                'non_red_codes': info.get('non_red_codes') or [],",
+        "                'non_red_codes': [],",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **㉔ 「这个码没有定义」不再报** ⇒ ⇒ **观测到野码也没人知道**
+    'S5143_25_unknown_code_check_removed': (
+        "        allowed = set(entry.get('red_codes') or [])\n"
+        "        allowed |= set(entry.get('non_red_codes') or [])\n"
+        "        if code not in allowed and code != 0:",
+        "        allowed = set(entry.get('red_codes') or [])\n"
+        "        if False:",
+        'scripts/gate_semantics_audit.py'),
+}
+
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
             'anchor': ANCHOR_MUTS, 'shared': SHARED_MUTS,
@@ -5099,7 +5279,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5139': S5139_MUTS,
     's5140': S5140_MUTS,
     's5141': S5141_MUTS,
-    's5142': S5142_MUTS}
+    's5142': S5142_MUTS,
+    's5143': S5143_MUTS}
 
 
 def run_guards(root, modules):

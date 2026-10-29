@@ -142,6 +142,10 @@ jobs:
         run: python3 -B -m unittest discover -s tests -p test_invariant_audit.py -v
       - name: Validate data-class audit contracts (offline, no machine state)
         run: python3 -B -m unittest discover -s tests -p test_data_class_audit.py -v
+      # ⚠⚠⚥ §5.143：**门禁面的退出码语义**（⚠ 「红」＝ 哪个退出码 ⇒ ⇒ 纯 AST 推导）
+      #   ⚠ **CI 上恒绿**（⚠ 它只读源码 ＋ 只读仓内文档 ⇒ 不需要真机）
+      - name: Validate gate semantics audit contracts (offline, no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_gate_semantics_audit.py -v
       - name: Validate rule-registry scope audit contracts (offline, no machine state)
         run: python3 -B -m unittest discover -s tests -p test_rule_registry_scope_audit.py -v
       - name: Validate compute capability declaration self-consistency (offline, no network)

@@ -35,6 +35,13 @@ try:
 except ImportError:  # pragma: no cover - ⚠ 直接跑脚本时的兜底
     br = None
 
+try:
+    # ⚠⚠⚥ §5.143：**读数必须带出处** —— ⚠ 此前这份【机器段快照】只有主机名
+    #   ⇒ ⇒ **基线拿不到 measured_from / machine_id** ⇒ ⇒ **只能写死 ⇒ ⇒ 那是不诚实的**
+    from _provenance import provenance
+except ImportError:  # pragma: no cover - ⚠ 直接跑脚本时的兜底
+    provenance = None
+
 DEFAULT_TIMEOUT = 75
 # ⚠⚠⚥⚠▣ **少数面只在特定 mode 下才有意义** ⇒ ⇒ ⚠ **这些组合单独登记**
 EXTRA_COMBOS = (
@@ -259,6 +266,8 @@ def main(argv=None):
 
     payload = {
         'machine': os.uname().nodename if hasattr(os, 'uname') else 'unknown',
+        # ⚠ §5.143：**出处**（⚠ 测量时刻 ＋ 机器身份 ＋ 机器区分位）
+        'provenance': (provenance() if provenance is not None else None),
         'face_count': len(results),
         'nonzero': [r for r in results if r['exit_code'] not in (0, None)],
         'results': results,
