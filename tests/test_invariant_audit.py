@@ -599,6 +599,25 @@ class InvariantSixTests(FixtureCase):
         self.assertEqual(row['state'], AUDIT.UNJUDGEABLE)
         self.assertIn('不可判 ≠ 没破', row['reason'])
 
+    def test_an_effective_one_goes_to_the_new_criterion(self):
+        """⚠⚠⚥ **点头之后 ⇒ ⇒ 那一条不再走「待点头」那条路** ⇒ ⇒ 交给 §5.142 那份判据。"""
+        pending_block = (
+            '> **建议新增第 6 条（需你点头才生效）**：\n'
+            '> **「知识摄入与索引必须带 data_class；单位域资料默认不进个人检索层。」**\n'
+            '> 说明：这**不是推翻**第 ② 条。\n\n'
+        )
+        self.assertIn(pending_block, FIXTURE_SECTION_31)
+        plan = FIXTURE_SECTION_31.replace(
+            pending_block,
+            '6. **知识摄入与索引必须带 data_class；单位域资料默认不进个人检索层。**'
+            ' —— 别的。\n\n')
+        out = self.build(plan=plan)
+        row = self.row(out, 6)
+        self.assertNotEqual(row['bucket'], AUDIT.BUCKET_PENDING)
+        self.assertIsNotNone(row['parts'])
+        self.assertIn('cross_repo', row['parts'])
+        self.assertIn('machine', row['parts'])
+
 
 class FaceTests(FixtureCase):
     """⚠ **四个面** —— ⚠ 不许折成一个数。"""
@@ -723,7 +742,11 @@ class RealRepoTests(unittest.TestCase):
     def test_the_plan_really_has_invariants(self):
         invs = AUDIT.parse_invariants(self.text)
         self.assertGreaterEqual(len(invs), 5)
-        self.assertEqual(len([i for i in invs if i['pending']]), 1)
+        # ⚠⚠⚥ **带 `data_class` 的那条不许再是「待点头」** ⇒ ⇒ **点头之后它就是既有不变量**
+        #   ⇒ ⇒ ⚠ 钉【关系】不钉【绝对数】⇒ ⇒ ⚠ 以后再加待点头的不变量不许红
+        for inv in invs:
+            if 'data_class' in ((inv.get('title') or '') + (inv.get('body') or '')):
+                self.assertFalse(inv['pending'])
 
     def test_every_real_invariant_matches_exactly_one_anchor(self):
         for inv in AUDIT.parse_invariants(self.text):

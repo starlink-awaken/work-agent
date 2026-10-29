@@ -381,9 +381,15 @@ def _records(assets):
     return None
 
 
-def _verdict(state, bucket, reason, evidence=None):
+def _verdict(state, bucket, reason, evidence=None, parts=None):
+    """⚠ **一条判定**（⚠ 三态 ＋ 桶 ＋ 证据 ＋ **可拆的分半**）。
+
+    ⚠⚠⚥ **`parts` 是给「一条不变量有多半」准备的** ——
+      ⇒ ⇒ **一行只有一个状态** ⇒ ⇒ **有一半判不了 ⇒ ⇒ 那半必须被单独点名**
+      ⇒ ⇒ **不许把「一半不可判」折成「守住」**（⚠ 那是假绿）
+    """
     return {'state': state, 'bucket': bucket, 'reason': reason,
-            'evidence': list(evidence or [])}
+            'evidence': list(evidence or []), 'parts': parts}
 
 
 def check_assets_split(root):
@@ -614,14 +620,67 @@ def check_ports(root):
                     ['%s:external_registries' % PORTS_REL])
 
 
-def check_data_class(root):
-    """⚠ **不变量 ⑥「知识摄入与索引必须带 data_class」** —— ⚠ **待点头，⚠ 未生效**。"""
-    return _verdict(UNJUDGEABLE, BUCKET_PENDING,
-                    '⚠ 这条还等着点头 ⇒ ⇒ 还没生效 ⇒ ⇒ **不可判 ≠ 没破**（⚠ 它不是「破了」）',
-                    ['§3.1 建议新增第 6 条'])
+def check_data_class(root, plan_text=None, invariants=None, machine_params=None,
+                     pending=False):
+    """⚠ **不变量 ⑥「知识摄入与索引必须带 data_class」** —— ⚠ §5.142 那份判据。
+
+    ⚠⚠⚥ **这一条有三半，⚠ 桶不一样** ——
+      ⇒ ⇒ **本仓那半**（投递面 · 执行面 · 索引面）⇒ ⇒ **本仓判得了**
+      ⇒ ⇒ **机器那一半**（个人检索层的摄入根覆盖）⇒ ⇒ **机器级**（⚠ 两机读数可能不同）
+      ⇒ ⇒ **仓外那半**（记忆 RBAC · 回灌器 · 出境闸）⇒ ⇒ **本仓判不了**
+
+    ⚠⚠⚥ **⚠ 唯一实现不许复制** ⇒ ⇒ **这里引 §5.142 那份**（⚠ 不重写判定）
+      ⇒ ⇒ ⚠ **延迟导入**（⚠ 那边反过来引本模块的解析器 ⇒ ⇒ 顶层会成环）
+    """
+    if pending:
+        # ⚠⚠⚥ **还等着点头的那一条【没生效】** ⇒ ⇒ **不可判 ≠ 没破**
+        #   ⇒ ⇒ ⚠ 它不是「破了」，⚠ 也不是「守住了」
+        return _verdict(UNJUDGEABLE, BUCKET_PENDING,
+                        '⚠ 这条还等着点头 ⇒ ⇒ 还没生效 ⇒ ⇒ **不可判 ≠ 没破**（⚠ 它不是「破了」）',
+                        ['§3.1 建议新增第 6 条'])
+    import data_class_audit as _dca          # noqa: PLC0415 —— 延迟导入（避免成环）
+    out = _dca.audit(root=root, plan_text=plan_text, invariants=invariants,
+                     **(machine_params or {}))
+    verdicts = out.get('verdicts') or {}
+    repo = verdicts.get('repo_only') or {}
+    cross = out.get('cross_repo') or {}
+    machine = out.get('machine') or {}
+    cross_rows = cross.get('rows') or []
+    state = verdicts.get('state') or UNJUDGEABLE
+    parts = {
+        'repo': {
+            'state': repo.get('state', UNJUDGEABLE),
+            'note': '⚠ 本仓那半（投递面 · 执行面 · 索引面）',
+            'intact': repo.get('intact', 0), 'violated': repo.get('violated', 0),
+            'unjudgeable': repo.get('unjudgeable', 0),
+        },
+        'machine': {
+            'state': (VIOLATED if machine.get('unit_exposed') else
+                      (UNJUDGEABLE if machine.get('unit_exposed') is None else INTACT)),
+            'unit_exposed': machine.get('unit_exposed'),
+            'note': '⚠ 机器那一半（个人检索层的摄入根覆盖）⇒ ⇒ **机器级读数**',
+        },
+        'cross_repo': {
+            'state': UNJUDGEABLE if cross_rows else INTACT,
+            'count': len(cross_rows),
+            'surfaces': [r.get('surface') for r in cross_rows],
+            'note': '⚠ 仓外那半 ⇒ ⇒ **本仓判不了** ⇒ ⇒ **不可判 ≠ 没破**',
+        },
+    }
+    reason = ('⚠ 本仓那半：守住 %d · 破了 %d · 不可判 %d；'
+              '⚠ 机器那一半：%s；⚠ 仓外那半 %d 条 ⇒ ⇒ **不可判 ≠ 没破**'
+              % (repo.get('intact', 0), repo.get('violated', 0),
+                 repo.get('unjudgeable', 0),
+                 ('破了' if machine.get('unit_exposed') else
+                  ('不可判' if machine.get('unit_exposed') is None else '守住')),
+                 len(cross_rows)))
+    evidence = ['⚠ §5.142：`python3 scripts/data_class_audit.py --json`']
+    evidence += ['⚠ 仓外：%s' % s for s in parts['cross_repo']['surfaces'][:8]]
+    return _verdict(state, BUCKET_REPO, reason, evidence, parts=parts)
 
 
-def _dispatch(anchor, root, cap_rows):
+def _dispatch(anchor, root, cap_rows, plan_text=None, invariants=None,
+               machine_params=None, pending=False):
     """⚠ 锚点 → 那条不变量的判据（⚠ 一个锚点一个判据，⚠ 不许复用一个）。"""
     if anchor == 'assets':
         return check_assets_split(root)
@@ -634,11 +693,12 @@ def _dispatch(anchor, root, cap_rows):
     if anchor == 'port_registry':
         return check_ports(root)
     if anchor == 'data_class':
-        return check_data_class(root)
+        return check_data_class(root, plan_text=plan_text, invariants=invariants,
+                                machine_params=machine_params, pending=pending)
     return None
 
 
-def audit(text, root):
+def audit(text, root, machine_params=None):
     """⚠ **四个面**（⚠ 声明 / 可判 / 判定 / 写能力）—— ⚠ 不许折成一个数。"""
     out = {'readable': bool(text), 'section_found': False,
            'invariants': [], 'detail': ''}
@@ -685,13 +745,22 @@ def audit(text, root):
                          '⚠ 判据失配：⚠ 锚点多重（%s）⇒ ⇒ 认不出是哪条 ⇒ ⇒ 不可判'
                          % '、'.join(matched))
         else:
-            v = _dispatch(matched[0], root, cap_rows)
+            v = _dispatch(matched[0], root, cap_rows,
+                          plan_text=text, invariants=invariants,
+                          machine_params=machine_params,
+                          pending=bool(inv.get('pending')))
             if v is None:
                 v = _verdict(UNJUDGEABLE, BUCKET_REPO,
                              '⚠ 锚点 %s 没有挂判据 ⇒ ⇒ 不可判' % matched[0])
+        parts = v.get('parts') or None
+        partial = bool(parts) and any(
+            p.get('state') == UNJUDGEABLE for p in parts.values())
+        machine_dependent = bool(parts) and 'machine' in parts
         row = {'number': inv['number'], 'title': inv['title'], 'pending': inv['pending'],
                'anchors': matched, 'state': v['state'], 'bucket': v['bucket'],
-               'reason': v['reason'], 'evidence': v['evidence']}
+               'reason': v['reason'], 'evidence': v['evidence'],
+               'parts': parts, 'partial': partial,
+               'machine_dependent': machine_dependent}
         rows.append(row)
 
     buckets = {}
@@ -716,6 +785,11 @@ def audit(text, root):
         'repo_judgeable': len([r for r in rows if r['bucket'] == BUCKET_REPO]),
         'note': '⚠ **可判面** ＝ 「谁有能力判」；⚠ **本仓判不了的那些不许算进「没破」**',
     }
+    partial_rows = [r for r in rows if r.get('partial')]
+    stable_rows = [r for r in rows if not r.get('machine_dependent')]
+    stable_intact = [r for r in stable_rows if r['state'] == INTACT]
+    stable_violated = [r for r in stable_rows if r['state'] == VIOLATED]
+    stable_unjudge = [r for r in stable_rows if r['state'] == UNJUDGEABLE]
     out['verdicts'] = {
         'intact': len(intact),
         'violated': len(violated),
@@ -723,8 +797,21 @@ def audit(text, root):
         'intact_rows': [r['number'] for r in intact],
         'violated_rows': [r['number'] for r in violated],
         'unjudgeable_rows': [r['number'] for r in unjudge],
+        'partially_unjudgeable': len(partial_rows),
+        'partially_unjudgeable_rows': [r['number'] for r in partial_rows],
+        'repo_only': {
+            'intact': len(stable_intact),
+            'violated': len(stable_violated),
+            'unjudgeable': len(stable_unjudge),
+            'intact_rows': [r['number'] for r in stable_intact],
+            'violated_rows': [r['number'] for r in stable_violated],
+            'unjudgeable_rows': [r['number'] for r in stable_unjudge],
+            'note': '⚠ **仓内确定性那一份**（⚠ 机器级那几条被剔掉 ⇒ ⇒ '
+                    '两台机上这几个数必须逐字相同 ⇒ ⇒ 否则是判据漂了）',
+        },
         'note': '⚠ **判定面** ＝ 逐条 `INTACT` / `VIOLATED` / `UNJUDGEABLE`；'
-                '⚠ **不可判 ≠ 零 ≠ 没破**（⚠ 读不到就报 `UNJUDGEABLE` ＋ 理由）',
+                '⚠ **不可判 ≠ 零 ≠ 没破**（⚠ 读不到就报 `UNJUDGEABLE` ＋ 理由）；'
+                '⚠ **部分不可判的行单列**（⚠ 不许把整行读成「守住」）',
     }
     out['write_capability'] = {
         'declared': len(cap_rows),

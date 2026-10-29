@@ -253,6 +253,8 @@ GUARDS = {
     's5140': ['tests.test_evidence_index_audit'],
     # ⚠ ⚠ §5.141：方案不变量（⚠ 判据 = 方案不变量体检的合同测试）
     's5141': ['tests.test_invariant_audit'],
+    # ⚠ ⚠ §5.142：数据分级体检（⚠ 判据 = 数据分级体检的合同测试）
+    's5142': ['tests.test_data_class_audit'],
 }
 
 
@@ -2102,7 +2104,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5138': 'scripts/self_limit_audit.py',
              's5139': 'scripts/pending_item_audit.py',
              's5140': 'scripts/evidence_index_audit.py',
-             's5141': 'scripts/invariant_audit.py'}
+             's5141': 'scripts/invariant_audit.py',
+             's5142': 'scripts/data_class_audit.py'}
 
 
 S5126_MUTS = {
@@ -4934,6 +4937,124 @@ S5141_MUTS = {
 }
 
 
+
+S5142_MUTS = {
+# ⚠⚠⚥⚠▣ **① 协议那节的结束锚匹配到起点** ⇒ ⇒ **切出空段** ⇒ ⇒ 词表读成「没有」
+    'S5142_01_slicer_end_anchor_matches_the_start': (
+        "        r'^##\\s+(?!%s\\.)[0-9]+\\.' % re.escape(number))",
+        "        r'^##\\s+%s\\.' % re.escape(number))",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **② 分级表的行过滤被去掉** ⇒ ⇒ 抽出来的不是分级表 ⇒ ⇒ 词表是垃圾
+    'S5142_02_taxonomy_row_filter_dropped': (
+        "        if not TAXONOMY_ROW_RE.match(line):\n            continue",
+        "        if False:\n            continue",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **③ 放行与拒收读反** ⇒ ⇒ 拒收类变成放行类 ⇒ ⇒ 红线判定整个倒过来
+    'S5142_03_allow_and_refuse_words_swapped': (
+        "        if STRATEGY_REFUSE in strategy:\n            forbidden.append(name)",
+        "        if STRATEGY_ALLOW in strategy:\n            forbidden.append(name)",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **④ 必填键判定失效** ⇒ ⇒ 锚点立不住 ⇒ ⇒ 判据说「没有站点」
+    'S5142_04_required_marker_ignored': (
+        "        if REQUIRED_MARK in comment and key not in required:",
+        "        if False and key not in required:",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑤ 锚点用了被审的那个键** ⇒ ⇒ **判据自证** ⇒ ⇒ 构造上就循环了
+    'S5142_05_anchor_is_the_audited_key': (
+        "    required = [k for k in envelope['required'] if k != CLASS_KEY]\n"
+        "    anchor = required[0] if required else None",
+        "    required = [k for k in envelope['required']]\n"
+        "    anchor = CLASS_KEY if CLASS_KEY in envelope['required'] else None",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑥ 信封形状判定放宽** ⇒ ⇒ 「长得像信封」的东西混进来 ⇒ ⇒ 站点数变了
+    'S5142_06_envelope_shape_filter_widened': (
+        "                if not [k for k in others if k in kset]:\n                    continue",
+        "                if False:\n                    continue",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑦ 声明 vs 实到把【载体】也算进去** ⇒ ⇒ 载体没声明 ⇒ ⇒ 假不可判
+    'S5142_07_carrier_counted_in_declaration_reconciliation': (
+        "    sites = [s for s in ctx['sites'] if not s['dynamic']]\n"
+        "    declared = ctx['declared']",
+        "    sites = [s for s in ctx['sites']]\n"
+        "    declared = ctx['declared']",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑧ 动态站点不被上游守卫兜住** ⇒ ⇒ 判不了却报「在词表内」
+    'S5142_08_dynamic_site_not_covered_by_the_guard': (
+        "            if guard and guard['guarded']:\n                guarded.append(",
+        "            if False:\n                guarded.append(",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑨ 执行面定位不退回 basename** ⇒ ⇒ **登记的是部署路径** ⇒ ⇒ 仓里找不到
+    'S5142_09_worker_lookup_does_not_fall_back': (
+        "        base_name = impl_rel.rsplit('/', 1)[-1]\n"
+        "        hits = sorted(str(p.relative_to(base)) for p in base.glob('**/' + base_name)\n"
+        "                      if p.is_file())",
+        "        base_name = impl_rel.rsplit('/', 1)[-1]\n        hits = []",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑩ 拒收集合的差集算反** ⇒ ⇒ 交集被当成差集 ⇒ ⇒ 拒收类没盖住也报守住
+    'S5142_10_forbidden_difference_computed_as_intersection': (
+        "        missing = sorted(need - set(value))",
+        "        missing = sorted(need & set(value))",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑪ 分级集合对账反了** ⇒ ⇒ 对不上反被当成对得上
+    'S5142_11_partition_comparison_inverted': (
+        "        if have != need:",
+        "        if have == need:",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑫ 执行面的归属判断认不出** ⇒ ⇒ 缺失到底拒不收没人知道
+    'S5142_12_membership_guard_not_recognised': (
+        "        if not names & {ALLOWED_CONST, FORBIDDEN_CONST}:",
+        "        if True:",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑬ 仓外那半被折成【守住】** ⇒ ⇒ **不可判 ≠ 没破**被破了
+    'S5142_13_cross_repo_collapsed_to_intact': (
+        "        rows.append(_check(c['surface'], '跨仓面', c['state'], c['reason'],",
+        "        rows.append(_check(c['surface'], '跨仓面', INTACT, c['reason'],",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑭ 跨仓清单的正则吃不掉括号前的加粗标记** ⇒ ⇒ 「0 条」冒充「没问题」
+    'S5142_14_cross_repo_regex_rejects_bold_markers': (
+        "CROSS_SECTION_RE = re.compile(r'仓外那半[^（(]{0,4}[（(]([^）)]*)[）)]')",
+        "CROSS_SECTION_RE = re.compile(r'仓外那半[（(]([^）)]*)[）)]')",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑮ 机器级读数混进仓内确定性读数** ⇒ ⇒ 两机对账造出假差异
+    'S5142_15_machine_reading_mixed_into_the_repo_reading': (
+        "    stable = [r for r in rows if not r.get('machine_dependent')]",
+        "    stable = [r for r in rows]",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑯ 聚合态被【守住】盖住** ⇒ ⇒ 有一条破了也报整体还行
+    'S5142_16_aggregate_state_hides_the_broken_one': (
+        "    if VIOLATED in states:\n        return VIOLATED",
+        "    if False:\n        return VIOLATED",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑰ 词表读不出拒收类** ⇒ ⇒ 空集交出来 ⇒ ⇒ 「没破」是假的
+    'S5142_18_empty_forbidden_set_makes_the_curation_check_green': (
+        "    if not forbidden:\n"
+        "        # ⚠⚠⚥ **词表立不住 ⇒ ⇒ 空集 ⇒ ⇒ 「交集为空」⇒ ⇒ 假绿**\n"
+        "        return _check('curation_default', '索引面', UNJUDGEABLE,",
+        "    if False:\n"
+        "        return _check('curation_default', '索引面', UNJUDGEABLE,",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑲ 声明只认注释变成认所有行** ⇒ ⇒ 代码里的赋值被当成声明
+    'S5142_19_declaration_reads_code_lines_too': (
+        "    for line in _comment_lines(text, is_python):",
+        "    for line in text.split('\\n'):",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑳ shell 里的 heredoc 没解析** ⇒ ⇒ 投递面那个站点凭空消失
+    'S5142_20_shell_heredoc_not_parsed': (
+        "HEREDOC_RE = re.compile(r\"<<\\s*'PY'\\s*\\n(.*?)\\nPY\\b\", re.S)",
+        "HEREDOC_RE = re.compile(r\"<<\\s*'ZZ'\\s*\\n(.*?)\\nZZ\\b\", re.S)",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **㉑ 索引面产出的分级判定反转** ⇒ ⇒ 词表外的分级被当成词表内的
+    'S5142_21_index_output_taxonomy_membership_inverted': (
+        "    bad = sorted(v for v in produced if v not in classes)",
+        "    bad = sorted(v for v in produced if v in classes)",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **㉒ `.get()` 与下标分不出来** ⇒ ⇒ **下标取值被当成拒收** ⇒ ⇒ 假绿
+    'S5142_22_get_and_subscript_not_distinguished': (
+        "'from_get': left.id in from_get,",
+        "'from_get': True,",
+        'scripts/data_class_audit.py'),
+}
+
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
             'anchor': ANCHOR_MUTS, 'shared': SHARED_MUTS,
@@ -4977,7 +5098,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5138': S5138_MUTS,
             's5139': S5139_MUTS,
     's5140': S5140_MUTS,
-    's5141': S5141_MUTS}
+    's5141': S5141_MUTS,
+    's5142': S5142_MUTS}
 
 
 def run_guards(root, modules):
