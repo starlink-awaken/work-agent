@@ -16849,7 +16849,7 @@ NameError: name 'PROBE' is not defined
 - ⚠ **合同测试 `tests.test_gate_semantics_audit`**：⚠ **mini 48 项 OK**（⚠ 守卫口径＝静态计数 48 ＝ unittest 实执行 48）· ⚠ **MBP 48 项 OK**
 - ⚠ **全量**：⚠ **mini 3484 项 OK（skipped=7）**（⚠ ＝ #92 那轮 3436 ＋ 本波新增 48）
 - ⚠ **守卫**：`python3 scripts/plan_coverage_probe.py --fail-on-plan-drift` ⇒ ⇒ **mini exit 0** · ⚠ **MBP exit 0**
-- ⚠ **CI**：⚠ **首个 run `40895036265` success**（⚠ run 块 68 → **69**）· ⚠ **本波三笔上 main ⇒ ⇒ 三个 run 的号见 commit 消息**
+- ⚠ **CI**：⚠ **两跑绿** —— ⚠ **`40895036265`**（⚠ `b45c5f9` ＋ `7c72848`）· ⚠ **`40895915263`**（⚠ `a29314f`）⇒ ⇒ **success**（⚠ run 块 68 → **69**）· ⚠ **⚠ 第三笔（⚠ 补本行的那笔）自己的 run 号见它的 commit 消息**
 - ⚠ **两个机检项没动**：⚠ **探针数仍 13**（⚠ 文件名不是 `*_probe.py`）· ⚠ **门禁面仍 41**（⚠ 不加 `--fail-on-*`）
 
 ⚠ **⑧-4 收尾**
