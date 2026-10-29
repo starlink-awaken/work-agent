@@ -3072,3 +3072,15 @@ chrony NTP=77.11 继承）——**网关改为 192.168.77.1（CPE）**：B4 撤 
 
 **附：排障记录** `bot_sleep.sh bot-06` 首跑报"未知别名"= 别名表只认 01~05（已扩容）；S5 测试时 ethtool 推送
 因机器已关机失败（顺序错误：应先部署再关机，本轮已修正顺序）。
+
+## 2026-10-29 09:3x · bot-07/08 验收登记完成（物理关机为用户管理态）
+
+**bot-07 (77.27)** `[已验证]`：SSH 密钥 ✓、Debian 13.7.0 trixie / kernel 6.12.107、4C/15Gi/221G、
+machine-id `85d162b1183047dea58f9ea03fbdf02a`；手动 init 完成（identity/阿里源/journald/待补清单标记）；
+ops_config 注册 ✓、引擎纳管 ✓（13:27 快照在线 53°C）。
+**bot-08 (77.28)** `[已验证]`：同上流程，4C/15Gi/207G、machine-id `25e8c3e7ed464fdfaf435b64a3fd6daa`、
+ops_config 注册 ✓。
+当前两台物理关机（用户机柜管理），通电即达在线；**遗留唯一待办 = /etc/bot-init-pending 清单**
+（chrony/unattended-upgrades/apt upgrade，依赖 CPE 下行修复）。
+**WoL 口径补充（07/08）**：ethtool 武装未部署（机器关机窗口错过）——S3 挂起唤醒不依赖它
+（bot-01 无武装亦验证通过），下次通电后补验一轮 S3 唤醒即可。
