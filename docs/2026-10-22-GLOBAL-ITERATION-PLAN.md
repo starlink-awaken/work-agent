@@ -17114,8 +17114,8 @@ NameError: name 'PROBE' is not defined
 - ⚠ **本波重跑的 12 个受影响变异层**：⚠ **锚点失配 0 处**（⚠ `POINT_COUNT` 0 · ⚠ `MISSED` 0 · ⚠ `INVALID` 0 · ⚠ `CRASH`（假抓住）0）⇒ ⇒ **改读法没有让任何旧变异点失效**
 - ⚠ **全量**：⚠ **3671 项 OK**（⚠ `skipped=7` · ⚠ **failures = 0**）⚠ ＝ §5.149 那轮 **3658** ＋ 本波新增 **13**
 - ⚠ **守卫**：`python3 scripts/plan_coverage_probe.py --fail-on-plan-drift` ⇒ ⇒ **exit 0**（⚠ §5.x 章节号唯一 · ⚠ 推广规则同号两说 0 · ⚠ 悬挂引用 0 · ⚠ 测试项数声明对不上 0 · ⚠ 探针数声明对不上 0 · ⚠ 门禁面 41 · ⚠ §9 行动页 CONSISTENT）
-- ⚠ **MBP 侧**：⚠ **PLACEHOLDER_MBP**
-- ⚠ **CI**：⚠ **PLACEHOLDER_CI**
+- ⚠ **MBP 侧**（⚠ `Python 3.9.6` · ⚠ `measured_from 2026-10-30T21:53Z` · 机器 `mbp`）：⚠ 合同测试 `tests.test_planning_probe` ⇒ ⇒ **107 项 OK** · ⚠ `tests.test_release_unit_audit` ＋ `tests.test_release_closure_audit` ⇒ ⇒ **79 项 OK** · ⚠ 守卫 `plan_coverage_probe --fail-on-plan-drift` ⇒ ⇒ **exit 0**（⚠ 走 bundle ⇒ `wa100-verify` ⇒ worktree `/tmp/wa100-mbp-01`）⚠ ⇒ ⇒ **双机口径一致**：⚠ mini 与 MBP 的这 **107** 项断言（⚠ **同一份代码**）全绿 ⇒ ⇒ **不是只在 mini 上绿**
+- ⚠ **CI**：⚠ **一跑绿** —— ⚠ **`41066900021`**（⚠ `6f4bb28`）⇒ ⇒ **success**（⚠ run 块仍 **71**）· ⚠ **⚠ 后面那几笔自己的 run 号见它们的 commit 消息**· ⚠ **⚠ 本波前三笔是一起推的 ⇒ ⇒ GitHub 把它们并成了 1 个 run**（⚠ 所以本波的 run 数比笔数少 ⇒ ⇒ 这是实测事实，不是缺跑）
 - ⚠ **两个机检项没动**：⚠ **探针数仍 13** · ⚠ **门禁面仍 41** · ⚠ **CI 的 run 块仍 71**
 
 ⚠ **⑦ 收尾**
