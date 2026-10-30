@@ -16916,7 +16916,7 @@ NameError: name 'PROBE' is not defined
   - ⚠ **全量**：⚠ **3561 项 OK（skipped=7）**（⚠ ＝ #93 那轮 3484 ＋ 本波新增 **77**）
   - ⚠ **守卫**：`python3 scripts/plan_coverage_probe.py --fail-on-plan-drift` ⇒ ⇒ **mini exit 0**
   - ⚠ **仓内检查**：`python3 scripts/project_check.py` ⇒ ⇒ **exit 0**
-  - ⚠ **CI**：⚠ **一跑绿** —— ⚠ **`41026638003`**（⚠ `42b7207` ＋ `ab5f1d6`）⇒ ⇒ **success**（⚠ run 块 69 → **70**）
+  - ⚠ **CI**：⚠ **两跑绿** —— ⚠ **`41026638003`**（⚠ `42b7207` ＋ `ab5f1d6`）· ⚠ **`41027276320`**（⚠ `fc3ff5f`）⇒ ⇒ **success**（⚠ run 块 69 → **70**）· ⚠ **⚠ 第三笔（⚠ 补本行的那笔）自己的 run 号见它的 commit 消息**
   - ⚠⚠⚥ **MBP 那一半（⚠ Python 3.9.6）**：⚠ **合同测试 77 项 OK** · ⚠ **变异层 28 / 28 全被抓住**（⚠ 0 个等价变异 · ⚠ 0 个崩溃型）· ⚠ **读数与 mini 逐项一致**（⚠ `measured_from 2026-10-30T08:28:29Z` · `machine_id mbp-Darwin-27.0.0-arm64` · `machine_node mbp` ⇒ ⇒ **裁决 `DRIFT`**）
   - ⚠ **⚠ MBP 的全量本波没跑**（⚠ 已知 MBP 本地全量红 **22** 条 ⇒ ⇒ **#77**）⇒ ⇒ ⚠ **不宣称 MBP 全量绿**
 
