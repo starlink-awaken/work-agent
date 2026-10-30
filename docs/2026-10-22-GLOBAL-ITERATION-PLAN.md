@@ -17266,8 +17266,8 @@ NameError: name 'PROBE' is not defined
 - ⚠ 声明面读数（⚠ mini）：⚠ **64** 条声明 · **64** 条认领 · **12** 个认领探针 · 没人认领 **0** · 双认领 **0** · ⚠ 面 ③ `bot_pool.bots_declared` **INTACT**（⚠ 声明 7 = 实测 7）
 - ⚠⚠⚥ **面 ③ 的靶心自检**：⚠ 拿 `origin/main` 那份旧文档跑 ⇒ ⇒ **DRIFT**（⚠ 声明 4 / 实测 7 · ⚠ 漂在 Mac-mini 与 mbp）⇒ ⇒ **这类腐从今天起 CI 会响**
 - ⚠ 在册红总账：⚠ **45** 条（⚠ Mac-mini **24** / mbp **21**）· ⚠ 声明漂移类 **13** 条（⚠ 快照时间 2026-10-29 ⇒ ⚠ **必腐** ⇒ ⇒ **「现在红不红」只能靠实测**）
-- ⚠ CI：⚠ **run 块 73**（⚠ 72 ⇒ 73）· ⚠ **PLACEHOLDER_CI**
-- ⚠ MBP 侧（⚠ `Python 3.9.6` · ⚠ `measured_from 2026-10-30T16:50:00Z` · 机器 `mbp`）：⚠ **PLACEHOLDER_MBP**
+- ⚠ CI：⚠ **run 块 73**（⚠ 72 ⇒ 73）· ⚠ **一跑绿 41088483683**（⚠ `08378f5`）⇒ ⇒ **success**（⚠ 新步骤「Validate declared surface audit contracts (§5.152)」⇒ ⇒ **18 项 OK**）· ⚠ **CI 上的跳过面仍是 10**（⚠ 本波新增的步骤 **0** 跳过 ⇒ ⇒ §5.151 那条「CI = 10」**仍然成立**）· ⚠ **⚠ 后面那几笔自己的 run 号见它们的 commit 消息**
+- ⚠ MBP 侧（⚠ `Python 3.9.6` · ⚠ `measured_from 2026-10-30T16:55:00Z` · 机器 `mbp`）：⚠ 合同测试 `tests.test_declared_surface_audit` ⇒ ⇒ **18 项 OK** · ⚠ **审计读数与 mini 逐项一致**（⚠ **64** 条声明 · **64** 条认领 · **12** 个认领探针 · 没人认领 **0** · 双认领 **0** · 面 ③ `bot_pool.bots_declared` **INTACT**）· ⚠ **`bot_dispatch_probe` 的声明面 exit 0**（⚠ 同一台机上那条真腐已不存在）· ⚠ 守卫 **exit 0** · ⚠⚠⚥ **全量 3709 项 ⇒ 3 failures ＋ 8 errors** ⇒ ⇒ **与 #98 登记的既有 11 项红逐项一致** ⇒ ⇒ **本波没有新增红**（⚠ skipped=**18** · ⚠ mini 是 7）⇒ ⇒ **那 11 项仍归 #98**
 
 ⚠ **⑥ 收尾**
 - ⚠ **⚠ 本波没有动任何运行时文件**（⚠ `ops/studio/benchmark-native-route.py` **一个字都没改**）
