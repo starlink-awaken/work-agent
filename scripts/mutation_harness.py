@@ -271,6 +271,8 @@ GUARDS = {
     's5149': ['tests.test_accepted_red_link_audit'],
     # ⚠ ⚠ §5.154：红的归因（⚠ 判据 = 红的归因体检的合同测试）
     's5150': ['tests.test_red_attribution_audit'],
+    # ⚠ ⚠ §5.155：声明腐的稳定性（⚠ 判据 = 声明腐稳定性体检的合同测试）
+    's5151': ['tests.test_declaration_stability_audit'],
 }
 
 
@@ -2129,7 +2131,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5147': 'scripts/_skip_surface.py',
              's5148': 'scripts/declared_surface_audit.py',
              's5149': 'scripts/accepted_red_link_audit.py',
-             's5150': 'scripts/red_attribution_audit.py'}
+             's5150': 'scripts/red_attribution_audit.py',
+             's5151': 'scripts/declaration_stability_audit.py'}
 
 
 S5126_MUTS = {
@@ -5892,6 +5895,63 @@ S5147_MUTS = {
 }
 
 
+# ⚠⚠⚥⚠⚣ **§5.155 的层**：声明腐的【稳定性】—— 追一次就稳 / 追完立刻又腐
+#   ⚠ **这一层测的是【两类形态能不能分开】** —— ⚠ **不是「有没有不一致」**
+#   ⇒ ⇒ ⚠ **分不开 ⇒ 处置就错**（⚠ 「改声明」vs「该不该进声明面」⇒ ⇒ **两件相反的事**）
+S5151_MUTS = {
+
+# ⚠⚠⚥⚠⚣ **⚠ 「声明 ≠ 实测」被折成空** ⇒ ⇒ 声明腐判不出来
+    'S5151_01_mismatch_folded_into_empty': (
+        "        if state == MISMATCH_STATE:\n            out['mismatches'][path] = chk.get('measured')\n",
+        "        if False:\n            out['mismatches'][path] = chk.get('measured')\n",
+        'scripts/declaration_stability_audit.py'),
+# ⚠⚠⚥⚠⚣ **⚠ 「两次读实测值相同」被当成「在动」** ⇒ ⇒ 稳的那类被误判成会再腐
+    'S5151_02_same_value_treated_as_moving': (
+        "            kind = STABLE_DRIFT if mv_e == mv_l else MOVING_DRIFT\n",
+        "            kind = MOVING_DRIFT\n",
+        'scripts/declaration_stability_audit.py'),
+# ⚠⚠⚥⚠⚣ **⚠ 「两次读实测值不同」被当成「稳」** ⇒ ⇒ 会再腐的那类被误判成追一次就稳
+    'S5151_03_different_value_treated_as_stable': (
+        "            kind = STABLE_DRIFT if mv_e == mv_l else MOVING_DRIFT\n",
+        "            kind = STABLE_DRIFT\n",
+        'scripts/declaration_stability_audit.py'),
+# ⚠⚠⚥⚠⚣ **⚠ 两台机的读数被允许互比** ⇒ ⇒ 「配置是机器相对的」被误说成「在动」
+    'S5151_04_cross_machine_compared': (
+        "    if not out['same_machine']:\n",
+        "    if False:\n",
+        'scripts/declaration_stability_audit.py'),
+# ⚠⚠⚥⚠⚣ **⚠ 「归别的探针管」被算成声明腐** ⇒ ⇒ 形态被猜
+    'S5151_05_unknown_metric_counted_as_mismatch': (
+        "        if state == MISMATCH_STATE:\n",
+        "        if state != UNKNOWN_STATE and state != UNREADABLE_STATE:\n",
+        'scripts/declaration_stability_audit.py'),
+# ⚠⚠⚥⚠⚣ **⚠ 「读不到」被算成声明腐** ⇒ ⇒ 读不到 ≠ 0 被折
+    'S5151_06_unreadable_counted_as_mismatch': (
+        "        if state == MISMATCH_STATE:\n",
+        "        if state in (MISMATCH_STATE, UNREADABLE_STATE):\n",
+        'scripts/declaration_stability_audit.py'),
+# ⚠⚠⚥⚠⚣ **⚠ 「只有第一次读是 MISMATCH」被当成会再腐** ⇒ ⇒ 「它自己追上来了」被说成在动
+    'S5151_07_only_earlier_treated_as_moving': (
+        "        elif in_e:\n            kind = STABLE_DRIFT\n",
+        "        elif in_e:\n            kind = MOVING_DRIFT\n",
+        'scripts/declaration_stability_audit.py'),
+# ⚠⚠⚥⚠⚣ **⚠ 形态对但名单被丢掉** ⇒ ⇒ 「哪一条是哪一类」不知道
+    'S5151_08_items_dropped': (
+        "        out['items'].append({'path': path, 'kind': kind, 'note': note,\n",
+        "        out['items'].append({'path': path, 'kind': kind, 'note': '',\n",
+        'scripts/declaration_stability_audit.py'),
+# ⚠⚠⚥⚠⚣ **⚠ 「读不到节点」被说成「不是同一台机」** ⇒ ⇒ 不知道被说成知道
+    'S5151_09_unknown_node_reported_as_other_machine': (
+        "        if not (e['node'] and l['node']):\n",
+        "        if False:\n",
+        'scripts/declaration_stability_audit.py'),
+# ⚠⚠⚥⚠⚣ **⚠ 读不到观测产物被折成「全好」** ⇒ ⇒ 静悄悄的假绿
+    'S5151_10_unreadable_file_folded_into_ok': (
+        "    if err_e or err_l:\n",
+        "    if False:\n",
+        'scripts/declaration_stability_audit.py')}
+
+
 S5150_MUTS = {
 
 # ⚠⚠⚥⚠▣ **⚠ 「声明与实测不一致」被折成空** ⇒ ⇒ 声明腐判不出来
@@ -6108,7 +6168,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
     's5147': S5147_MUTS,
     's5148': S5148_MUTS,
     's5149': S5149_MUTS,
-    's5150': S5150_MUTS}
+    's5150': S5150_MUTS,
+    's5151': S5151_MUTS}
 
 
 def run_guards(root, modules):
