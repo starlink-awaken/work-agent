@@ -265,6 +265,8 @@ GUARDS = {
     's5146': ['tests.test_planning_probe'],
     # ⚠ ⚠ §5.151：断言可达性（⚠ 判据 = 断言可达性体检的合同测试）
     's5147': ['tests.test_skip_surface_audit'],
+    # ⚠ ⚠ §5.152：声明面体检（⚠ 判据 = 声明面体检的合同测试）
+    's5148': ['tests.test_declared_surface_audit'],
 }
 
 
@@ -2120,7 +2122,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5144': 'scripts/domain_boundary_audit.py',
              's5145': 'scripts/declared_count_audit.py',
              's5146': 'scripts/_plist_reader.py',
-             's5147': 'scripts/_skip_surface.py'}
+             's5147': 'scripts/_skip_surface.py',
+             's5148': 'scripts/declared_surface_audit.py'}
 
 
 S5126_MUTS = {
@@ -3461,7 +3464,7 @@ S586_MUTS = {
         None,
         'docs/2026-10-22-GLOBAL-ITERATION-PLAN.md'),
     'S13_plan_bot_contract_removed': (
-        "〔机检 `bot_pool.idle_declared_bots=4` @Mac-mini〕",
+        "〔机检 `bot_pool.idle_declared_bots=7` @Mac-mini〕",
         "（本波接上的声明已撤）",
         'docs/2026-10-22-GLOBAL-ITERATION-PLAN.md'),
 }
@@ -5883,6 +5886,62 @@ S5147_MUTS = {
 }
 
 
+S5148_MUTS = {
+
+# ⚠⚠⚥⚠▣ **同一个路径的多处声明被「后写的盖掉先写的」⇒ ⇒ 声明面自相矛盾检不出来**
+    'S5148_01_later_declaration_overwrites_earlier': (
+        "        slot = out.setdefault(claim['path'], {})\n"
+        "        slot.setdefault(claim['machine'], []).append(claim['value'])\n",
+        "        out[claim['path']] = {claim['machine']: [claim['value']]}\n",
+        'scripts/declared_surface_audit.py'),
+# ⚠⚠⚥⚠▣ **「不可判」这个声明值被当成漂 ⇒ ⇒ 合法的「这台机读不到」被误判成腐**
+    'S5148_02_undecidable_value_counted_as_drift': (
+        "            if value != UNDECIDABLE_VALUE and value != measured:\n",
+        "            if value != measured:\n",
+        'scripts/declared_surface_audit.py'),
+# ⚠⚠⚥⚠▣ **实测读不到被折成「一致」⇒ ⇒ 假绿（⚠ 读不到 ≠ 一致，§5.60）**
+    'S5148_03_unmeasurable_folded_into_intact': (
+        "    if measured is None:\n        return 'UNJUDGEABLE', detail\n",
+        "    if measured is None:\n        return 'INTACT', detail\n",
+        'scripts/declared_surface_audit.py'),
+# ⚠⚠⚥⚠▣ **漂移被折成「一致」⇒ ⇒ 那条真腐就被放过**
+    'S5148_04_drift_folded_into_intact': (
+        "    if detail['drift_machines']:\n        return 'DRIFT', detail\n",
+        "    if detail['drift_machines']:\n        return 'INTACT', detail\n",
+        'scripts/declared_surface_audit.py'),
+# ⚠⚠⚥⚠▣ **登记项里那个「谁算」的函数被忽略 ⇒ ⇒ 一条都算不出来 ⇒ ⇒ 那面没人守**
+    'S5148_05_registered_function_ignored': (
+        "    fn = getattr(mod, func_name, None)\n",
+        "    fn = None\n",
+        'scripts/declared_surface_audit.py'),
+# ⚠⚠⚥⚠▣ **「没人认领」的声明被折成空 ⇒ ⇒ 拼错的路径没人看见**
+    'S5148_06_unclaimed_reported_as_empty': (
+        "    unclaimed = sorted(declared_paths - claimed)\n",
+        "    unclaimed = []\n",
+        'scripts/declared_surface_audit.py'),
+# ⚠⚠⚥⚠▣ **「被两个探针认领」被折成没有 ⇒ ⇒ 静默错配没人看见**
+    'S5148_07_double_claim_reported_as_none': (
+        "    double_claimed = sorted(p for p, owners in claim_map.items() if len(owners) > 1)\n",
+        "    double_claimed = sorted(p for p, owners in claim_map.items() if len(owners) > 99)\n",
+        'scripts/declared_surface_audit.py'),
+# ⚠⚠⚥⚠▣ **在册红的「声明漂移类」不算 ⇒ ⇒ 那条真腐（在册红里）就看不见了**
+    'S5148_08_accepted_red_declaration_class_dropped': (
+        "        drift = [f for f in faces if '--fail-on-declaration-drift' in f]\n",
+        "        drift = []\n",
+        'scripts/declared_surface_audit.py'),
+# ⚠⚠⚥⚠▣ **认领探针数被折成 0 ⇒ ⇒ 归属面看着像「没人管」**
+    'S5148_09_claimer_count_reported_as_zero': (
+        "            'claimer_probes': claimers,\n",
+        "            'claimer_probes': 0,\n",
+        'scripts/declared_surface_audit.py'),
+# ⚠⚠⚥⚠▣ **实测读不到被折成 0 ⇒ ⇒ 假红（⚠ 读不到 ≠ 0，§5.60）**
+    'S5148_10_unmeasurable_folded_into_zero': (
+        "        return (None, err) if err else (value, None)\n",
+        "        return (0, None) if err else (value, None)\n",
+        'scripts/declared_surface_audit.py'),
+}
+
+
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
             'anchor': ANCHOR_MUTS, 'shared': SHARED_MUTS,
@@ -5932,7 +5991,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
     's5144': S5144_MUTS,
     's5145': S5145_MUTS,
     's5146': S5146_MUTS,
-    's5147': S5147_MUTS}
+    's5147': S5147_MUTS,
+    's5148': S5148_MUTS}
 
 
 def run_guards(root, modules):

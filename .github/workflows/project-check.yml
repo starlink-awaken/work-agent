@@ -21,6 +21,11 @@ jobs:
         run: python3 -B -m unittest discover -s tests -p test_studio_maintenance.py -v
       - name: Validate assertion reachability contracts (§5.151)
         run: python3 -B -m unittest discover -s tests -p test_skip_surface_audit.py -v
+      # ⚠⚠⚥ §5.152：**声明漂移在 CI 上必须【机器无关】**
+      #   ⚠ 声明是逐机器的 ⇒ ⇒ CI 上没有「本机」⇒ ⇒ 探针自己的声明面在 CI 上恒「不可判」
+      #   ⇒ ⇒ **把它接进 CI 只会是假绿** ⇒ ⇒ **这一层做的是机器无关的核算**
+      - name: Validate declared surface audit contracts (§5.152)
+        run: python3 -B -m unittest discover -s tests -p test_declared_surface_audit.py -v
       - name: Validate Ops Engine contracts (offline, no hosts)
         run: python3 -B -m unittest discover -s tests -p test_ops_engine.py -v
       - name: Validate reports source registration
