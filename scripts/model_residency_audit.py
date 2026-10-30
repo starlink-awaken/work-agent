@@ -57,6 +57,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import _plist_reader as _pr  # noqa: E402  —— §5.150 launchd plist 读法的唯一真源
+
 from _provenance import provenance  # noqa: E402  —— 读数出处的唯一真源
 from _bounded_read import run_compat  # noqa: E402  —— 共享实现唯一一份字节
 
@@ -418,7 +420,7 @@ def keeper_profile(source):
 # ══════════════════════════════════════════════════════════════
 
 REMOTE_SCRIPT = r'''
-import json, os, plistlib, sys, urllib.request
+import json, os, sys, urllib.request
 
 script_path, keeper_plist, health_plist, status_url, catalog_url = sys.argv[1:6]
 out = {}
@@ -432,15 +434,16 @@ except Exception as exc:
     out['keeper_error'] = type(exc).__name__
 
 for key, path in (('keeper_plist', keeper_plist), ('health_plist', health_plist)):
-    try:
-        with open(path, 'rb') as fh:
-            d = plistlib.load(fh)
+    # ⚠⚠⚥⚠▣ **§5.150：读法走共享那份**（⚠ 唯一真源）
+    read = _pr.read_plist(path)
+    d = read.get('data')
+    if read.get('state') == 'OK' and isinstance(d, dict):
         out[key] = {'read': True, 'label': d.get('Label'),
                     'program_arguments': d.get('ProgramArguments'),
                     'start_interval': d.get('StartInterval'),
                     'env': d.get('EnvironmentVariables') or {}}
-    except Exception as exc:
-        out[key] = {'read': False, 'error': type(exc).__name__}
+    else:
+        out[key] = {'read': False, 'error': read.get('error') or 'READ_ERROR'}
 
 try:
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))

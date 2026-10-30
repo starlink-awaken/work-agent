@@ -261,6 +261,8 @@ GUARDS = {
     's5144': ['tests.test_domain_boundary_audit'],
     # ⚠ §5.146：散文条数声明体检（⚠ 判据 = 条数声明体检的合同测试）
     's5145': ['tests.test_declared_count_audit'],
+    # ⚠ ⚠ §5.150：launchd plist 的读法（⚠ 判据 = 规划链探针的合同测试）
+    's5146': ['tests.test_planning_probe'],
 }
 
 
@@ -2114,7 +2116,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5142': 'scripts/data_class_audit.py',
              's5143': 'scripts/gate_semantics_audit.py',
              's5144': 'scripts/domain_boundary_audit.py',
-             's5145': 'scripts/declared_count_audit.py'}
+             's5145': 'scripts/declared_count_audit.py',
+             's5146': 'scripts/_plist_reader.py'}
 
 
 S5126_MUTS = {
@@ -3708,9 +3711,10 @@ S5103_MUTS = {
 
 S5104_MUTS = {
     'S5104_01_launchd_command_not_parsed': (
-        "    except (OSError, ValueError):\n        return None, None",
-        "    except (OSError, ValueError):\n        return None, None\n"
-        "    return None, None  # ⚠ S5104 变异：plist 的 ProgramArguments 不解析",
+        "    read = _pr.read_plist(plist_path)\n    if read.get('state') != 'OK':\n"
+        "        return None, None",
+        "    read = _pr.read_plist(plist_path)\n    if True:\n"
+        "        return None, None  # ⚠ S5104 变异：plist 的 ProgramArguments 不解析",
         'scripts/planning_probe.py'),
     'S5104_02_launchd_semantic_filter_drops_all': (
         "        if not (launchd_writes or launchd_refs):",
@@ -5736,6 +5740,81 @@ S5145_MUTS = {
         'scripts/declared_count_audit.py'),
 }
 
+
+S5146_MUTS = {
+
+# ⚠⚠⚥⚠▣ **XML 声明那处【缺引号】的写法不被补 ⇒ ⇒ expat 读不动 ⇒ ⇒ 整条读数链崩**
+    'S5146_01_xml_declaration_normalisation_disabled': (
+        "_XML_DECL_RE = re.compile(\n    rb'^<\\?xml\\s+version=([0-9]+(?:\\.[0-9]+)*)\\s+encoding=([A-Za-z0-9_.\\-]+)\\s*\\?>$')\n#: ⚠ **② DOCTYPE**（⚠ PUBLIC 的两个标识符不加引号）\n_DOCTYPE_RE = re.compile(rb'^<!DOCTYPE\\s+(\\S+)\\s+(PUBLIC|SYSTEM)\\s+(.*)$')\n#: ⚠ **③ `<plist>` 的版本属性**（⚠ 属性值缺引号）\n_PLIST_OPEN_RE = re.compile(rb'^<plist\\s+version=([0-9]+(?:\\.[0-9]+)*)\\s*>$')",
+        '_XML_DECL_RE = re.compile(\n    rb\'^<\\?xml\\s+version="([0-9]+(?:\\.[0-9]+)*)"\\s+encoding="([A-Za-z0-9_.\\-]+)"\\s*\\?>$\')\n#: ⚠ **② DOCTYPE**（⚠ PUBLIC 的两个标识符不加引号）\n_DOCTYPE_RE = re.compile(rb\'^<!DOCTYPE\\s+(\\S+)\\s+(PUBLIC|SYSTEM)\\s+(.*)$\')\n#: ⚠ **③ `<plist>` 的版本属性**（⚠ 属性值缺引号）\n_PLIST_OPEN_RE = re.compile(rb\'^<plist\\s+version=([0-9]+(?:\\.[0-9]+)*)\\s*>$\')',
+        'scripts/_plist_reader.py'),
+# ⚠⚠⚥⚠▣ **DOCTYPE 的标识符【不加引号】那处不被补 ⇒ ⇒ expat 读不动**
+    'S5146_02_doctype_normalisation_disabled': (
+        '    return _normalise_doctype(line)',
+        '    return line',
+        'scripts/_plist_reader.py'),
+# ⚠⚠⚥⚠▣ **<plist> 标签的版本属性【缺引号】那处不被补 ⇒ ⇒ expat 读不动**
+    'S5146_03_plist_open_tag_normalisation_disabled': (
+        "_PLIST_OPEN_RE = re.compile(rb'^<plist\\s+version=([0-9]+(?:\\.[0-9]+)*)\\s*>$')",
+        '_PLIST_OPEN_RE = re.compile(rb\'^<plist\\s+version="([0-9]+(?:\\.[0-9]+)*)"\\s*>$\')',
+        'scripts/_plist_reader.py'),
+# ⚠⚠⚥⚠▣ **二进制闸被摘掉 ⇒ ⇒ 二进制那一件也被报成【被补过】⇒ ⇒ 归一化会碰二进制**
+    'S5146_04_binary_guard_removed': (
+        "    if not blob.startswith(b'<?xml'):\n        return blob, 0",
+        "    if not blob.startswith(b'<?xml'):\n        return blob, 1",
+        'scripts/_plist_reader.py'),
+# ⚠⚠⚥⚠▣ **归一化整个没接上 ⇒ ⇒ 宽松口径形同虚设 ⇒ ⇒ expat 读不动**
+    'S5146_05_normalisation_not_wired': (
+        '    fixed, repaired = normalise_apple_lenient(raw)',
+        '    fixed, repaired = raw, 0',
+        'scripts/_plist_reader.py'),
+# ⚠⚠⚥⚠▣ **⚠ 兜底收窄成 ValueError ⇒ ⇒ expat 的错【逃出去】⇒ ⇒ 整条读数链崩（⚠ 崩溃型）**
+    'S5146_06_broad_except_narrowed': (
+        '    except Exception as exc:',
+        '    except ValueError as exc:',
+        'scripts/_plist_reader.py'),
+# ⚠⚠⚥⚠▣ **三态被折成两态 ⇒ ⇒ 「那一件不在」被报成「那一件坏掉」**
+    'S5146_07_missing_folded_into_unreadable': (
+        "    except FileNotFoundError:\n        return {'state': 'MISSING', 'path': target}",
+        "    except FileNotFoundError:\n        return {'state': 'UNREADABLE', 'path': target}",
+        'scripts/_plist_reader.py'),
+# ⚠⚠⚥⚠▣ **三态被折成两态 ⇒ ⇒ 「那一件坏掉」被报成「那一件不在」⇒ ⇒ 坏件静默消失**
+    'S5146_08_unreadable_folded_into_missing': (
+        "    except Exception as exc:\n        return {'state': 'UNREADABLE', 'path': target,\n                'error': type(exc).__name__, 'repaired': repaired}",
+        "    except Exception as exc:\n        return {'state': 'MISSING', 'path': target,\n                'error': type(exc).__name__, 'repaired': repaired}",
+        'scripts/_plist_reader.py'),
+# ⚠⚠⚥⚠▣ **「这一件被补过」看不见 ⇒ ⇒ 归一化成了静默行为**
+    'S5146_09_repaired_count_cleared': (
+        '        if new != line:\n            count += 1',
+        '        if new != line:\n            count += 0',
+        'scripts/_plist_reader.py'),
+# ⚠⚠⚥⚠▣ **⚠「读不到」被折成「空的」⇒ ⇒ 调用方把两件事当成一件**
+    'S5146_10_none_folded_into_empty_list': (
+        '    if not isinstance(data, dict):\n        return None',
+        '    if not isinstance(data, dict):\n        return []',
+        'scripts/_plist_reader.py'),
+# ⚠⚠⚥⚠▣ **⚠「空的 ProgramArguments」被当成「有」⇒ ⇒ 那一条 launchd 被说成写了命令**
+    'S5146_11_empty_args_treated_as_present': (
+        '    if not isinstance(args, list) or not args:\n        return None',
+        '    if not isinstance(args, list) :\n        return None',
+        'scripts/_plist_reader.py'),
+# ⚠⚠⚥⚠▣ **⚠ 归一化写回盘上 ⇒ ⇒ 盘上那一件被改掉了（⚠ 越权改实物）**
+    'S5146_12_reader_writes_to_disk': (
+        '    fixed, repaired = normalise_apple_lenient(raw)',
+        "    fixed, repaired = normalise_apple_lenient(raw)\n    with open(target, 'wb') as _w:\n        _w.write(fixed)",
+        'scripts/_plist_reader.py'),
+# ⚠⚠⚥⚠▣ **三态被折 ⇒ ⇒ 读到了的那一件被报成「不在」**
+    'S5146_13_ok_folded_into_missing': (
+        "    return {'state': 'OK', 'path': target, 'data': data, 'repaired': repaired}",
+        "    return {'state': 'MISSING', 'path': target, 'data': data, 'repaired': repaired}",
+        'scripts/_plist_reader.py'),
+# ⚠⚠⚥⚠▣ **⚠ public 标识符与 system 标识符被拆错 ⇒ ⇒ 补出来的 DOCTYPE 是错的**
+    'S5146_14_doctype_public_identifier_split_wrong': (
+        "    public = b' '.join(parts[:-1])",
+        "    public = b' '.join(parts[1:])",
+        'scripts/_plist_reader.py'),
+}
+
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
             'anchor': ANCHOR_MUTS, 'shared': SHARED_MUTS,
@@ -5783,7 +5862,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
     's5142': S5142_MUTS,
     's5143': S5143_MUTS,
     's5144': S5144_MUTS,
-    's5145': S5145_MUTS}
+    's5145': S5145_MUTS,
+    's5146': S5146_MUTS}
 
 
 def run_guards(root, modules):

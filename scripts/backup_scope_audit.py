@@ -29,7 +29,6 @@ import argparse
 import ast
 import json
 import os
-import plistlib
 import re
 import stat
 import sys
@@ -37,6 +36,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import _plist_reader as _pr  # noqa: E402  —— §5.150 launchd plist 读法的唯一真源
 sys.path.insert(0, str(ROOT / 'tests'))
 
 from _provenance import provenance  # noqa: E402  —— 读数出处的唯一真源
@@ -119,11 +120,11 @@ def find_snapshot_jobs(launchd_dir):
         return None
     jobs = []
     for entry in entries:
-        try:
-            with open(entry, 'rb') as handle:
-                data = plistlib.load(handle)
-        except Exception:
+        # ⚠⚠⚥⚠▣ **§5.150：读法走共享那份**（⚠ 唯一真源 ⇒ ⇒ 读不动就跳过这一件）
+        read = _pr.read_plist(entry)
+        if read.get('state') != 'OK':
             continue
+        data = read.get('data')
         if not isinstance(data, dict):
             continue
         arguments = data.get('ProgramArguments') or []

@@ -48,13 +48,14 @@ import argparse
 import datetime as dt
 import json
 import os
-import plistlib
 import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import _plist_reader as _pr  # noqa: E402  —— §5.150 launchd plist 读法的唯一真源
 
 from _provenance import provenance  # noqa: E402  —— 读数出处的唯一真源
 from _bounded_read import run_compat  # noqa: E402  —— 共享实现唯一一份字节
@@ -254,13 +255,13 @@ def read_plist(path):
 
     ⚠ status ∈ `OK` / `MISSING` / `FAILED` ⇒ ⇒ **三态不许折**。
     """
-    try:
-        with open(str(path), 'rb') as handle:
-            return plistlib.load(handle), 'OK'
-    except FileNotFoundError:
+    # ⚠⚠⚥⚠▣ **§5.150：读法走共享那份**（⚠ 唯一真源 ⇒ ⇒ 三态不许折）
+    read = _pr.read_plist(path)
+    if read.get('state') == 'OK':
+        return read.get('data'), 'OK'
+    if read.get('state') == 'MISSING':
         return None, 'MISSING'
-    except Exception:
-        return None, 'FAILED'
+    return None, 'FAILED'
 
 
 def script_of(argv):
