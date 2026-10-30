@@ -211,6 +211,8 @@
 | `~/Project/fleet-ops/` | mini | 是 | 多机运维单一事实源仓（2026-10-23 装）：`inventory/hosts.toml` 唯一清单 ＋ Ansible/SwiftBar/看板全部生成；**独立于本仓**，本仓只登记不维护 |
 | `~/.local/state/fleet-ops/state.json` | mini | 是 | fleet-ops 5 分钟周期采集产物（`com.fleetops.cycle`）：22 台主机 up/down/水位/告警；**只读引用**，写者唯一属 fleet-ops |
 | `scripts/cards_prune_orphans.py` | 双机 | 是 | **卡片视图孤儿清理**（#18④，2026-10-28）：只删「带 `cards generate` 生成标记且 SSOT 已无对应行」的 md（手写卡/README 永不删）；干跑默认，`--apply` 真删并留名册 `_pruned-orphans.txt`；mini cron 05:30（generate 后）
+| `scripts/kems_reflux_candidates.py` | 双机 | 是 | **kems 周审回灌候选清单生成器**（方案 B，2026-10-30 拍板）：扫 `~/.kems-pilot/domains/*/instances.yaml`，滤敏感域（`work-*`）与已裁决（`reflux/_adjudicated.txt`）→ `~/.kems-pilot/reflux/weekly-<ISO周>.md`（上限 30）；**零写入 `~/Documents`**（accept 落 `_knowledge/` 的写方是下一步，未实现）；mini cron 周一 06:10 |
+| `~/.kems-pilot/reflux/` | mini | 是 | 周审清单与已裁决名单（append-only `_adjudicated.txt`）；**人逐条裁决的唯一入口**（方案 B：机器只出候选，accept 才回流） |
 <!-- contract-table:end -->
 
 ## 常用命令
