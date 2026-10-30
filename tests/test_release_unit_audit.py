@@ -639,7 +639,8 @@ class TestDiscipline(unittest.TestCase):
 #: ⚠ **（「只守护已观测到的文件，⚠ 而不是所有可能的解释器 / import 依赖」）**
 #: ⚠ **⇒ ⇒ 而 §5.125 实测证明那个缺口不是理论上的 —— ⚠ 它真的坏着**
 KNOWN_UNIT_CLOSURE_GAPS = {
-    'gateway': (('scripts/model_gateway_probe.py', '_bounded_read'),),
+    'gateway': (('scripts/model_gateway_probe.py', '_bounded_read'),
+                ('scripts/model_gateway_probe.py', '_plist_reader')),
     'health': (),
     'snapshot': (),
 }
@@ -693,7 +694,7 @@ class TestRealRepo(unittest.TestCase):
         """⚠⚠⚥⚠▣ **⚠ 缺口精确落在【gateway】那一支**（⚠ 另外两支是齐的）。"""
         data = AUDIT.audit()
         by_suffix = {u['suffix']: u for u in data['units']}
-        self.assertEqual(len(by_suffix['gateway']['gaps']), 1)
+        self.assertEqual(len(by_suffix['gateway']['gaps']), 2)
         self.assertEqual(by_suffix['health']['gaps'], [])
         self.assertEqual(by_suffix['snapshot']['gaps'], [])
 

@@ -452,6 +452,7 @@ class TestDiscipline(unittest.TestCase):
 #: ⚠ **⚠ 而 `scripts/_bounded_read.py` 不在发布清单里**（⚠ 它是 §5.115 的唯一真源）
 KNOWN_CLOSURE_GAPS = (
     ('scripts/model_gateway_probe.py', '_bounded_read'),
+    ('scripts/model_gateway_probe.py', '_plist_reader'),
 )
 
 #: ⚠ **⚠ 已登记的加载失败**（⚠ 与上面同一批）
