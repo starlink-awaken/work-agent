@@ -5444,7 +5444,6 @@ S5145_MUTS = {
         "        if is_historical(unit['text']):\n"
         "            continue\n"
         "        # ⚠⚠⚥ **过程记录区也不参与对账**（⚠ §5.x 小节记的是【当时】的数）\n"
-        "        # ⚠ **⚠ 理由与「历史叙述」分开**（⚠ 一个是【文字说的】· 一个是【位置说的】）\n"
         "        if unit['line'] in proc_lines:\n"
         "            continue\n"
         "        found = claims_in(unit, root)",
@@ -5558,8 +5557,8 @@ S5145_MUTS = {
         'scripts/declared_count_audit.py'),
 # ⚠⚠⚥⚠▣ **㉓ 退出码不再恒 0** ⇒ ⇒ 只产读数变成了会红
     'S5145_23_the_exit_code_is_not_zero': (
-        "    return 0",
-        "    return 2",
+        "        print(text_report(result))\n    return 0",
+        "        print(text_report(result))\n    return 2",
         'scripts/declared_count_audit.py'),
 # ⚠⚠⚥⚠▣ **㉔ 资产总数取错了键** ⇒ ⇒ 实物读不到
     'S5145_24_asset_total_reads_the_wrong_key': (
@@ -5680,6 +5679,60 @@ S5145_MUTS = {
         "        assets = data.get('assets')",
         "    if kind == 'assets_len':\n"
         "        assets = data.get('items')",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊸ **射程闸被关掉** ⇒ ⇒ 射程外的册不再被拒判**
+    'S5145_43_the_scope_gate_is_disabled': (
+        "    if scope != 'IN':",
+        "    if False:",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊹ **锚点的主语闸被关掉** ⇒ ⇒ 「N 项资产静态检查」又被认领**
+    'S5145_44_the_anchor_subject_gate_is_disabled': (
+        "     'context': ('资产注册表', 'assets.json'),",
+        "     'context': (),",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊺ **射程外的册被当成在射程内** ⇒ ⇒ 台账里的旧值又进对账面**
+    'S5145_45_a_non_surface_is_treated_as_unknown': (
+        "            return ('OUT', why)",
+        "            return ('UNKNOWN', why)",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊻ **未登记的册被当成在射程内** ⇒ ⇒ 漏登记的一册照样被对账**
+    'S5145_46_an_unregistered_document_is_treated_as_in_scope': (
+        "    return ('UNKNOWN', '这一册没有登记在任何一张清单里 ⇒ ⇒ 不可判（⚠ 未登记 ≠ 没坏）')",
+        "    return ('IN', '这一册没有登记在任何一张清单里 ⇒ ⇒ 不可判（⚠ 未登记 ≠ 没坏）')",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊼ **射程体检也开始报判定** ⇒ ⇒ 射程外的册被报出假红**
+    'S5145_47_the_survey_judges_out_of_scope_documents': (
+        "            if scope == 'IN':",
+        "            if True:",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊽ **拒判被报成【正常】** ⇒ ⇒ 射程外与读不到混成一个形状**
+    'S5145_48_the_refusal_is_reported_as_ok': (
+        "        base['doc'] = {'path': rel_str(rel), 'state': 'OUT_OF_SCOPE',",
+        "        base['doc'] = {'path': rel_str(rel), 'state': 'OK',",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊾ **「`nodes` N 项」这个形状失配** ⇒ ⇒ 同上**
+    'S5145_49_nodes_shape_broken': (
+        "     'pattern': r'`nodes`\\s*\\**\\s*(?P<num>\\d+|[一二三四五六七八九十]+)\\s*\\**\\s*项',",
+        "     'pattern': r'`node`\\s*\\**\\s*(?P<num>\\d+|[一二三四五六七八九十]+)\\s*\\**\\s*项',",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊿ **节点条数的实物读错键** ⇒ ⇒ 实物直接读成 bot 池**
+    'S5145_50_nodes_len_reads_the_wrong_key': (
+        "    if kind == 'nodes_len':\n"
+        "        nodes = data.get('nodes')\n"
+        "        return len(nodes) if isinstance(nodes, list) else None",
+        "    if kind == 'nodes_len':\n"
+        "        nodes = data.get('bots_fleet')\n"
+        "        return len(nodes) if isinstance(nodes, list) else None",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **51 **字段名主语的闸被拧死** ⇒ ⇒ 「`nodes` N 项」再也认领不到**
+    'S5145_51_the_field_subject_gate_is_dead': (
+        "     'context': ('ops_config.json', 'ops_config'),",
+        "     'context': ('ops_config.jsonXXX',),",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **52 **在册声明面一律认不出来** ⇒ ⇒ 射程闸把在册的都当射程外**
+    'S5145_52_declared_surfaces_are_never_matched': (
+        "        if tuple(known) == rel:\n            return ('IN', why)",
+        "        if False:\n            return ('IN', why)",
         'scripts/declared_count_audit.py'),
 }
 

@@ -114,6 +114,7 @@ SOURCE_DOC = (
     '`config/assets.json`（**5** 条，**2** 条 `observed_specs` 为空、**1** 条 `observed_at` 为 null）\n\n'
     '`config/ports.json`（**4**）\n\n'
     '**7** 台 bot 已登记在 `ops_config.json` 的 `bots_fleet`\n\n'
+    '`ops_config.json` 的 `nodes` **3** 项\n\n'
     '`config/assets.json` **5** 条里那批机器\n\n'
     '| 用例数 | 台账门禁补了 3 → 8 条 |\n'
 )
@@ -146,13 +147,17 @@ class DeclaredCountFixture(unittest.TestCase):
         self.addCleanup(DCA._CACHE.clear)
 
     def build(self, doc=None, assets=None, anchors=None, ports=None, ops=None,
-              omit=()):
+              omit=(), extra_docs=None):
         """⚠ **搭一套假仓** ⇒ ⇒ 返回仓根。"""
         repo = os.path.join(self.base, 'repo')
         os.makedirs(os.path.join(repo, 'docs'))
         with io.open(os.path.join(repo, 'docs', 'DOC-LAYERS.md'), 'w',
                      encoding='utf-8') as fh:
             fh.write(SAMPLE_DOC if doc is None else doc)
+
+        # ⚠⚠⚥ **§5.149：可以再摆几册**（⚠ 用来验「射程」与「射程外」）
+        for rel, text in (extra_docs or {}).items():
+            self.write_doc(repo, rel, text)
 
         def write_json(rel, data):
             if tuple(rel) in omit:
@@ -192,6 +197,17 @@ class DeclaredCountFixture(unittest.TestCase):
         repo = self.build(**kwargs)
         self.repo = repo
         return DCA.audit(repo)
+
+    @staticmethod
+    def write_doc(repo, rel, text):
+        """⚠ **在假仓里摆一册**（⚠ `rel` ＝ 相对仓根的路径分段）。"""
+        path = os.path.join(repo, *rel)
+        parent = os.path.dirname(path)
+        if parent and not os.path.isdir(parent):
+            os.makedirs(parent)
+        with io.open(path, 'w', encoding='utf-8') as fh:
+            fh.write(text)
+        return path
 
 
 class TestDocLoading(DeclaredCountFixture):
@@ -830,7 +846,7 @@ class TestSourceAnchorFamily(DeclaredCountFixture):
     def _reading(self, **kwargs):
         kw = {'doc': SOURCE_DOC, 'assets': registry_doc(SOURCE_ASSETS),
               'ports': {'ports': [{'name': 'p%d' % i} for i in range(4)]},
-              'ops': {'nodes': [{'hostname': 'n1'}],
+              'ops': {'nodes': [{'hostname': 'n%d' % i} for i in range(3)],
                       'bots_fleet': [{'hostname': 'b%d' % i} for i in range(7)]}}
         kw.update(kwargs)
         return self.run_audit(**kw)
@@ -840,6 +856,15 @@ class TestSourceAnchorFamily(DeclaredCountFixture):
         reading = self._reading()
         keys = set(r['key'] for r in face_of(reading, 'anchored')['rows'])
         self.assertEqual(keys, set(a['key'] for a in DCA.SOURCE_ANCHORS))
+
+    def test_the_node_count_is_claimed_from_the_field_name(self):
+        """⚠⚠⚥ **§5.149：以【字段名】为主语的形状也要能被认领**（⚠ `AGENTS.md` 那处真腐就是这么抓到的）。"""
+        reading = self._reading()
+        row = row_of(face_of(reading, 'anchored'), 'nodes_inline')
+        self.assertIsNotNone(row, '⚠ 「`nodes` N 项」这个形状没有被认领')
+        self.assertEqual(row['declared'], [3])
+        self.assertEqual(row['physical'], 3)
+        self.assertEqual(row['state'], DCA.STATE_INTACT)
 
     def test_each_row_carries_its_declared_and_physical_numbers(self):
         """⚠ **每行都要说清【声明几 · 实物几】**（⚠ 不然没法复核）。"""
@@ -878,6 +903,203 @@ class TestSourceAnchorFamily(DeclaredCountFixture):
         self.assertIsNotNone(row)
         self.assertEqual(row['state'], DCA.STATE_UNJUDGEABLE)
         self.assertIsNone(row['physical'])
+
+
+# ⚠⚠⚥⚠▣ **§5.149：判据的【射程】必须显式登记**（⚠ 不在册的一册 ⇒ ⇒ 拒判）
+
+#: ⚠ **一册【在射程外】的假文档**（⚠ 里面【确有】一条腐声明 ⇒ ⇒ 用来证明「拒判」不是「判完说没事」）
+NON_SURFACE_DOC = (
+    '# 过程日志\n\n'
+    '`config/assets.json` 登记 **3** 项资产。\n'
+)
+
+#: ⚠ **一册【未登记】的假文档**（⚠ 同样的形状 ⇒ ⇒ 区别只在「有没有登记」）
+UNREGISTERED_DOC = (
+    '# 没登记的册\n\n'
+    '`config/assets.json` 登记 **4** 项资产。\n'
+)
+
+#: ⚠ **一个没有主语的条数声明**（⚠ §5.149：它说的是【检查项数】，⚠ 不是资产条数）
+NO_SUBJECT_DOC = (
+    '# 检查项\n\n'
+    '来源检查和 **23** 项资产静态检查已接 CI。\n'
+)
+
+
+class TestScopeRegistry(DeclaredCountFixture):
+    """⚠⚠⚥⚠▣ **§5.149：判据的射程必须显式登记**（⚠ 不在册的一册 ⇒ ⇒ 拒判）。"""
+
+    def test_the_default_document_is_a_declared_surface(self):
+        """⚠ **判据不许默认就拒判自己**（⚠ 默认文档必须在射程内）。"""
+        self.assertEqual(DCA.scope_of(DCA.DEFAULT_DOC_REL)[0], 'IN')
+
+    def test_a_declared_surface_is_judged(self):
+        """⚠ **在册声明面 ⇒ ⇒ 正常对账**。"""
+        reading = self.run_audit()
+        self.assertEqual(reading['doc']['scope'], 'IN')
+        self.assertEqual(reading['doc']['state'], 'OK')
+        self.assertTrue(face_of(reading, 'anchored')['rows'])
+
+    def test_the_two_lists_never_overlap(self):
+        """⚠ **同一册不许同时在两张清单里**（⚠ 否则「在不在射程内」是随机的）。"""
+        ins = set(tuple(r) for r, _ in DCA.DECLARED_SURFACES)
+        outs = set(tuple(r) for r, _ in DCA.NON_SURFACES)
+        self.assertEqual(ins & outs, set())
+
+    def test_every_non_surface_states_its_reason(self):
+        """⚠ **「为什么不在射程内」不许是空的**（⚠ 理由必须写在案）。"""
+        for rel, why in DCA.NON_SURFACES:
+            self.assertTrue(why.strip(), '⚠ 射程外的一册没有写理由：%s' % (rel,))
+
+    def test_an_unregistered_document_is_refused(self):
+        """⚠⚠⚥ **未登记的一册 ⇒ ⇒ 拒判**（⚠ 不是「判完说没事」）。"""
+        repo = self.build(extra_docs={('docs', 'UNKNOWN.md'): UNREGISTERED_DOC})
+        reading = DCA.audit(repo, ('docs', 'UNKNOWN.md'))
+        self.assertEqual(reading['doc']['state'], 'OUT_OF_SCOPE')
+        self.assertEqual(reading['doc']['scope'], 'UNKNOWN')
+        self.assertEqual(reading['faces'], [])
+        self.assertEqual(reading['verdict'], DCA.STATE_UNJUDGEABLE)
+
+    def test_a_non_surface_is_refused_with_its_reason(self):
+        """⚠ **在册的射程外 ⇒ ⇒ 拒判 ＋ 理由带出来**。"""
+        repo = self.build(extra_docs={('tasks', 'PROGRESS.md'): NON_SURFACE_DOC})
+        reading = DCA.audit(repo, ('tasks', 'PROGRESS.md'))
+        self.assertEqual(reading['doc']['state'], 'OUT_OF_SCOPE')
+        self.assertEqual(reading['doc']['scope'], 'OUT')
+        self.assertTrue(reading['doc']['scope_why'].strip())
+
+    def test_a_refused_document_is_never_judged(self):
+        """⚠⚠⚥⚠▣ **拒判 ⇒ ⇒ 一行判定都不许出**（⚠ 里面有腐声明也不报）。"""
+        repo = self.build(extra_docs={('tasks', 'PROGRESS.md'): NON_SURFACE_DOC})
+        reading = DCA.audit(repo, ('tasks', 'PROGRESS.md'))
+        self.assertEqual(reading['faces'], [])
+        self.assertEqual(reading['summary']['anchored_rows'], 0)
+        self.assertEqual(reading['summary']['drift'], 0)
+        self.assertEqual(reading['summary']['broken'], 0)
+
+
+class TestAnchorSubject(DeclaredCountFixture):
+    """⚠⚠⚥⚠▣ **§5.149：锚点必须自带【主语】**（⚠ 「N 项资产」太泛 ⇒ ⇒ 会越权认领）。"""
+
+    def _reading(self, doc):
+        DCA._CACHE.clear()
+        self.addCleanup(DCA._CACHE.clear)
+        repo = self.build(doc=doc)
+        return DCA.audit(repo)
+
+    def test_a_count_claim_without_the_registry_is_not_claimed(self):
+        """⚠⚠⚥ **「23 项资产静态检查」不是说资产条数**（⚠ 不许被认领）。"""
+        reading = self._reading(NO_SUBJECT_DOC)
+        face = face_of(reading, 'anchored')
+        keys = set(r['key'] for r in face['rows'])
+        self.assertNotIn('asset_total', keys)
+
+    def test_a_count_claim_with_the_registry_is_claimed(self):
+        """⚠ **有主语的照旧认领**（⚠ 主语闸不许把真声明也吃掉）。"""
+        reading = self._reading(SAMPLE_DOC)
+        row = row_of(face_of(reading, 'anchored'), 'asset_total')
+        self.assertIsNotNone(row)
+        self.assertEqual(row['state'], DCA.STATE_INTACT)
+
+    def test_the_subject_gate_does_not_swallow_the_live_claim(self):
+        """⚠⚠⚥⚠▣ **两种形状并存 ⇒ ⇒ 只认领有主语的那个**（⚠ 否则会误判【自相矛盾】）。"""
+        doc = ('# 检查项与现状\n\n'
+               '来源检查和 **23** 项资产静态检查已接 CI。\n\n'
+               '`config/assets.json` 登记 **9** 项资产。\n')
+        reading = self._reading(doc)
+        row = row_of(face_of(reading, 'anchored'), 'asset_total')
+        self.assertIsNotNone(row)
+        self.assertEqual(row['declared'], [9])
+        self.assertEqual(row['state'], DCA.STATE_INTACT)
+
+
+class TestSurvey(DeclaredCountFixture):
+    """⚠⚠⚥⚠▣ **§5.149：射程体检**（⚠ 只报不判 ⇒ ⇒ 漏登记的一册看得见）。"""
+
+    def _survey(self):
+        repo = self.build(extra_docs={
+            ('tasks', 'PROGRESS.md'): NON_SURFACE_DOC,
+            ('docs', 'UNKNOWN.md'): UNREGISTERED_DOC,
+            ('docs', 'EMPTY.md'): '# 没有条数声明的一册\n',
+        })
+        return repo, DCA.survey(repo)
+
+    def test_survey_reports_every_document_with_claims(self):
+        """⚠ **有认领的册都要报出来**（⚠ 射程内外的都要）。"""
+        repo, rows = self._survey()
+        docs = set(r['doc'] for r in rows)
+        self.assertIn('docs/DOC-LAYERS.md', docs)
+        self.assertIn('tasks/PROGRESS.md', docs)
+        self.assertIn('docs/UNKNOWN.md', docs)
+
+    def test_survey_ignores_documents_without_claims(self):
+        """⚠ **没有认领的册不进射程体检**（⚠ 没有要声明的东西）。"""
+        repo, rows = self._survey()
+        docs = set(r['doc'] for r in rows)
+        self.assertNotIn('docs/EMPTY.md', docs)
+
+    def test_survey_does_not_judge_out_of_scope_documents(self):
+        """⚠⚠⚥⚠▣ **射程外的册不许被报判定**（⚠ 那些数当时是真的 ⇒ ⇒ 报出来就是造假红）。"""
+        repo, rows = self._survey()
+        by_doc = dict((r['doc'], r) for r in rows)
+        for name in ('tasks/PROGRESS.md', 'docs/UNKNOWN.md'):
+            self.assertIsNone(by_doc[name]['rows'])
+            self.assertIsNone(by_doc[name]['states'])
+
+    def test_survey_reports_the_scope_of_every_document(self):
+        """⚠ **每一册都要报出【在不在射程内】**（⚠ 这是「漏登记」的抓手）。"""
+        repo, rows = self._survey()
+        by_doc = dict((r['doc'], r) for r in rows)
+        self.assertEqual(by_doc['docs/DOC-LAYERS.md']['scope'], 'IN')
+        self.assertEqual(by_doc['tasks/PROGRESS.md']['scope'], 'OUT')
+        self.assertEqual(by_doc['docs/UNKNOWN.md']['scope'], 'UNKNOWN')
+
+
+class TestRealRepoScope(unittest.TestCase):
+    """⚠⚠⚥⚠▣ **真仓：每一册声明面都要被走到**（⚠ §5.149：⇒ ⇒ 这就是 CI 上的真闸）。"""
+
+    def _reading(self, rel):
+        DCA._CACHE.clear()
+        self.addCleanup(DCA._CACHE.clear)
+        return DCA.audit(str(ROOT), rel)
+
+    def test_every_declared_surface_is_judged_and_green(self):
+        """⚠⚠⚥ **三个在册声明面都要走到 ＋ 面 ① 全绿**（⚠ 漂 / 破一个都不许）。"""
+        for rel, _why in DCA.DECLARED_SURFACES:
+            reading = self._reading(rel)
+            self.assertEqual(reading['doc']['scope'], 'IN')
+            self.assertEqual(reading['doc']['state'], 'OK')
+            for row in face_of(reading, 'anchored')['rows']:
+                self.assertNotIn(row['state'], (DCA.STATE_DRIFT, DCA.STATE_BROKEN),
+                                 '⚠ 声明面 %s 上有假红：%s'
+                                 % ('/'.join(rel), row['detail']))
+                self.assertNotEqual(row['physical'], 0)
+
+    def test_every_non_surface_is_refused(self):
+        """⚠ **射程外的册必须拒判**（⚠ 不许拿今天的实物去比【当时】的数）。"""
+        for rel, why in DCA.NON_SURFACES:
+            reading = self._reading(rel)
+            self.assertEqual(reading['doc']['state'], 'OUT_OF_SCOPE')
+            self.assertEqual(reading['doc']['scope'], 'OUT')
+            self.assertTrue(reading['doc']['scope_why'].strip())
+            self.assertEqual(reading['faces'], [])
+
+    def test_the_agent_ledger_bot_pool_row_is_judged(self):
+        """⚠⚠⚥⚠▣ **§5.149 实测抓到的那处真腐**（⚠ bot 池写着 **4** · 实物 **7**）⇒ ⇒ 现在必须被判。"""
+        reading = self._reading(('AGENTS.md',))
+        row = row_of(face_of(reading, 'anchored'), 'bots_fleet_len')
+        self.assertIsNotNone(row,
+                             '⚠ AGENTS.md 的 bot 池条数没有被认领 ⇒ ⇒ 那处真腐又会静默')
+        self.assertEqual(row['state'], DCA.STATE_INTACT)
+        self.assertEqual(row['declared'], [row['physical']])
+
+    def test_no_document_with_claims_is_left_unregistered(self):
+        """⚠⚠⚥⚠▣ **有认领的册必须被登记**（⚠ 漏登记 ⇒ ⇒ 那一册的声明没人对账）。"""
+        rows = DCA.survey(str(ROOT))
+        registered = set(DCA.rel_str(rel) for rel, _ in DCA.DECLARED_SURFACES)
+        registered |= set(DCA.rel_str(rel) for rel, _ in DCA.NON_SURFACES)
+        missing = [r['doc'] for r in rows if r['doc'] not in registered]
+        self.assertEqual(missing, [], '⚠ 有认领的册没有登记射程：%s' % missing)
 
 
 if __name__ == '__main__':

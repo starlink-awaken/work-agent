@@ -57,6 +57,12 @@ STATE_PRIORITY = (STATE_BROKEN, STATE_UNJUDGEABLE, STATE_DRIFT, STATE_INTACT)
 ANCHORS = (
     {'key': 'asset_total', 'kind': 'assets_len',
      'pattern': r'(?:登记|是)?\s*\**(?P<num>\d+|[一二三四五六七八九十]+)\s*\**\s*项资产',
+     # ⚠⚠⚥⚠▣ **⚠ §5.149：这一条必须自带【主语】** —— ⚠ 「N 项资产」这个形状太泛：
+     #   ⚠ 实测：「**23 项资产静态检查**」说的是【检查项数】、
+     #        「**未访问未授权的 11 项资产**」说的是【work_lab 那一族】
+     #   ⇒ ⇒ 若不要求主语 ⇒ ⇒ 它会认领【根本不是资产条数的数】
+     #   ⇒ ⇒ 拿错实物去对账 ⇒ ⇒ **假红 / 假破**（⚠ §5.147「锚点必须自带主语」的漏网一条）
+     'context': ('资产注册表', 'assets.json'),
      'desc': '资产注册表登记的总条数'},
     {'key': 'work_lab_total', 'kind': 'work_lab_count',
      'pattern': (r'(?:单位实验网[）)]?的?|单位域|其中\s*`work_lab`|`work_lab`)'
@@ -109,6 +115,16 @@ SOURCE_ANCHORS = (
     {'key': 'bots_fleet_len', 'kind': 'bots_fleet_len',
      'pattern': r'(?P<num>\d+|[一二三四五六七八九十]+)\s*\**\s*台\s*bot\s*已登记在\s*`ops_config\.json`',
      'desc': 'Ops Engine 的 bot 池登记条数'},
+    # ⚠⚠⚥⚠▣ **§5.149：这个是【字段名】主语**（⚠ 主语自带 ⇒ ⇒ 零越权认领）
+    #   ⚠ 实测：`AGENTS.md` 的运维清单那一行写着「`nodes` **4** 项 ＋ `bots_fleet` **4** 项」
+    #   ⇒ ⇒ 而 bot 池实物是 **7** ⇒ ⇒ **那是一处真腐**（⚠ 判据当时够不着 ⇒ ⇒ 只报不判）
+    #   ⚠⚠⚥ **⚠ 而 bot 池那个量【不许再开第二个锚点】** —— ⚠ 它与 `bots_fleet_len`
+    #     是**同一个量** ⇒ ⇒ 两个锚点＝两份实现 ⇒ ⇒ 违反「唯一实现不许复制」
+    #     ⇒ ⇒ **⇒ 改文档去说那个认得的形状**（⚠ 形状是实现细节 · 量不许分叉）
+    {'key': 'nodes_inline', 'kind': 'nodes_len',
+     'pattern': r'`nodes`\s*\**\s*(?P<num>\d+|[一二三四五六七八九十]+)\s*\**\s*项',
+     'context': ('ops_config.json', 'ops_config'),
+     'desc': 'Ops Engine 节点清单里的节点条数（⚠ 以【字段名】为主语）'},
 )
 
 #: ⚠ **全部锚点**（⚠ 既有那张 ＋ 新增这一张）
@@ -125,10 +141,66 @@ SOURCE_FILES = {
     'assets_specs_empty': ('config', 'assets.json'),
     'assets_observed_null': ('config', 'assets.json'),
     'bots_fleet_len': ('scripts', 'ops_engine', 'config', 'ops_config.json'),
+    'nodes_len': ('scripts', 'ops_engine', 'config', 'ops_config.json'),
 }
 
 #: ⚠ **默认文档**（⚠ 相对路径分段）
 DEFAULT_DOC_REL = ('docs', 'DOC-LAYERS.md')
+
+#: ⚠⚠⚥⚠▣ **在册声明面**（⚠ §5.149：判据的【射程】必须显式登记）
+#:
+#: ⚠ **为什么要有这一张表** ——
+#:   ⚠ §5.147/§5.148 的判据**只有一册默认文档 ＋ 手工 `--doc` 任意指定**
+#:   ⇒ ⇒ **「射程」是隐式的** ⇒ ⇒ 手工指错一册 ⇒ ⇒ 判据**不会说「我不判这一册」**
+#:   ⇒ ⇒ 它会拿【别的实物】去对账 ⇒ ⇒ **假红 / 假破**
+#:   ⇒ ⇒ 实测：`.omo/STATE.md` 上的两句根本不是资产条数 ⇒ ⇒ 直接判成【自相矛盾】
+#:   ⇒ ⇒ ⇒ **所以「哪些册在射程内」必须是一册【在册清单】**
+#:
+#: ⚠ **每一项＝（相对路径分段 · 它是哪一面声明面）**
+DECLARED_SURFACES = (
+    (('docs', 'DOC-LAYERS.md'),
+     '在册文档（资产 / 端口 / 锚点的现况）'),
+    (('docs', '2026-10-22-GLOBAL-ITERATION-PLAN.md'),
+     '方案文档（「现状」列 ＋ §5.x 过程记录区）'),
+    (('AGENTS.md',),
+     '运行契约登记（路径归属 ＋ 登记条数）'),
+)
+
+#: ⚠⚠⚥ **在册的【射程外】文档**（⚠ §5.149：逐册写明理由 ⇒ ⇒ 「为什么不在射程内」不许是隐式的）
+#:
+#: ⚠⚠⚥ **⚠ 登记在案 ≠ 判它腐** —— ⚠ 这些册里的数**当时确实是真的**
+#:   ⇒ ⇒ 拿今天的实物去比 ⇒ ⇒ **假红**（⚠ 假红比不判更坏）
+NON_SURFACES = (
+    (('tasks', 'PROGRESS.md'),
+     '过程日志（⚠ 记的是【当时】的数 ⇒ ⇒ 不参与对账）'),
+    (('tasks', 'USER-ACTIONS.md'),
+     '行动台账（⚠ 含完成记录 ⇒ ⇒ 会引用旧值 ⇒ ⇒ 不参与对账）'),
+    (('.omo', 'STATE.md'),
+     '另一会话的运行时状态（⚠ 本仓不维护 ⇒ ⇒ 它的数是【当时的】）'),
+)
+
+
+def rel_str(rel):
+    """⚠ **相对路径分段 ⇒ 人读的一段**（⚠ 相对路径分段 ⇒ ⇒ **不是 Python 源文件路径字面量**）。"""
+    return '/'.join(rel)
+
+
+def scope_of(rel):
+    """⚠ **这一册在射程内吗**（⚠ §5.149）。
+
+    ⚠ **三态，不许折成两态** ——
+      ⚠ `('IN', 说明)`：⚠ **在射程内** ⇒ ⇒ 它的声明**参与对账**
+      ⚠ `('OUT', 理由)`：⚠ **在册的射程外** ⇒ ⇒ 它的数**当时是真的** ⇒ ⇒ 不参与对账
+      ⚠ `('UNKNOWN', 说明)`：⚠ **压根没登记** ⇒ ⇒ ⇒ **不可判**（⚠ 不是「没坏」）
+    """
+    rel = tuple(rel)
+    for known, why in DECLARED_SURFACES:
+        if tuple(known) == rel:
+            return ('IN', why)
+    for known, why in NON_SURFACES:
+        if tuple(known) == rel:
+            return ('OUT', why)
+    return ('UNKNOWN', '这一册没有登记在任何一张清单里 ⇒ ⇒ 不可判（⚠ 未登记 ≠ 没坏）')
 
 #: ⚠ **历史叙述的标记**（⚠ 命中 ⇒ ⇒ 那一段是【过去的事】⇒ ⇒ 不参与对账）
 #: ⚠ **⚠ 刻意收窄**（⚠ 「旧」「前」两个字太宽 ⇒ ⇒ 会把现役声明也吃掉）
@@ -218,6 +290,9 @@ def physical_count(kind, root, group=None):
         if not isinstance(nodes, list) or not isinstance(fleet, list):
             return None
         return len(nodes) + len(fleet)
+    if kind == 'nodes_len':
+        nodes = data.get('nodes')
+        return len(nodes) if isinstance(nodes, list) else None
     return None
 
 
@@ -470,11 +545,52 @@ def face_process_record(units, proc_lines):
             'rows': rows}
 
 
+def _collect_claims(root, text):
+    """⚠ **把一份文档里的声明收集起来**（⚠ §5.149）。
+
+    ⚠ **历史叙述 ＋ 过程记录区不参与对账**（⚠ 两个理由分开：⚠ 一个是【文字说的】· 一个是【位置说的】）。
+
+    ⚠⚠⚥ **⚠ `audit()` 与 `survey()` 共用这一份** ⇒ ⇒ **不许复制口径**
+      （⚠ 「唯一实现不许复制」）⇒ ⇒ 改这里 ⇒ ⇒ 两处一起变。
+    """
+    units = units_of(text)
+    proc_lines = process_record_lines(text)
+    claims = []
+    claimed_ids = set()
+    for unit in units:
+        # ⚠⚠⚥ **历史叙述不参与对账**（⚠ 即使它长着【现役声明的形状】）
+        # ⚠ **⚠ 不许先收声明再判历史** ⇒ ⇒ 那会让历史叙述污染实物对账
+        if is_historical(unit['text']):
+            continue
+        # ⚠⚠⚥ **过程记录区也不参与对账**（⚠ §5.x 小节记的是【当时】的数）
+        if unit['line'] in proc_lines:
+            continue
+        found = claims_in(unit, root)
+        if found:
+            claimed_ids.add(id(unit))
+        claims.extend(found)
+    return units, proc_lines, claims, claimed_ids
+
+
 def audit(root, doc_rel=None):
     """⚠ **一次对账** ⇒ ⇒ 返回完整读数（⚠ 带出处 ⇒ ⇒ 谁在什么时刻读的）。"""
     root = str(root)
     rel = tuple(doc_rel or DEFAULT_DOC_REL)
     base = {'schema': 'work-agent.declared-count/v1', 'provenance': provenance()}
+    # ⚠⚠⚥⚠▣ **⚠ §5.149：射程闸在【读之前】** —— ⚠ 不在射程内的一册
+    #   ⇒ ⇒ **不许拿实物去对账** ⇒ ⇒ 【拒判】
+    #   ⇒ ⇒ ⚠ **拒判 ≠ 没坏**（⚠ 「不在射程内」与「没腐」是两件事）
+    scope, scope_why = scope_of(rel)
+    if scope != 'IN':
+        base['verdict'] = STATE_UNJUDGEABLE
+        base['doc'] = {'path': rel_str(rel), 'state': 'OUT_OF_SCOPE',
+                       'scope': scope, 'scope_why': scope_why,
+                       'units': 0, 'claims': 0}
+        base['faces'] = []
+        base['summary'] = {'claims': 0, 'anchored_rows': 0, 'drift': 0, 'broken': 0,
+                           'unjudgeable': 0, 'unanchored': 0, 'historical': 0,
+                           'process_record': 0}
+        return base
     path = os.path.join(root, *rel)
     try:
         with io.open(path, encoding='utf-8') as fh:
@@ -487,35 +603,21 @@ def audit(root, doc_rel=None):
         state = None
     if state is not None:
         base['verdict'] = STATE_UNJUDGEABLE
-        base['doc'] = {'path': '/'.join(rel), 'state': state}
+        base['doc'] = {'path': rel_str(rel), 'state': state,
+                       'scope': scope, 'scope_why': scope_why}
         base['faces'] = []
         base['summary'] = {'claims': 0, 'anchored_rows': 0, 'drift': 0, 'broken': 0,
                            'unjudgeable': 0, 'unanchored': 0, 'historical': 0,
                            'process_record': 0}
         return base
-    units = units_of(text)
-    proc_lines = process_record_lines(text)
-    claims = []
-    claimed_ids = set()
-    for unit in units:
-        # ⚠⚠⚥ **历史叙述不参与对账**（⚠ 即使它长着【现役声明的形状】）
-        # ⚠ **⚠ 不许先收声明再判历史** ⇒ ⇒ 那会让历史叙述污染实物对账
-        if is_historical(unit['text']):
-            continue
-        # ⚠⚠⚥ **过程记录区也不参与对账**（⚠ §5.x 小节记的是【当时】的数）
-        # ⚠ **⚠ 理由与「历史叙述」分开**（⚠ 一个是【文字说的】· 一个是【位置说的】）
-        if unit['line'] in proc_lines:
-            continue
-        found = claims_in(unit, root)
-        if found:
-            claimed_ids.add(id(unit))
-        claims.extend(found)
+    units, proc_lines, claims, claimed_ids = _collect_claims(root, text)
     faces = [face_anchored(claims, root),
               face_unanchored(units, claimed_ids, proc_lines),
               face_historical(units),
               face_process_record(units, proc_lines)]
     base['verdict'] = worst_state([f['state'] for f in faces])
-    base['doc'] = {'path': '/'.join(rel), 'state': 'OK', 'units': len(units),
+    base['doc'] = {'path': rel_str(rel), 'state': 'OK', 'scope': scope,
+                   'scope_why': scope_why, 'units': len(units),
                    'claims': len(claims)}
     base['faces'] = faces
     anchored = faces[0]['rows']
@@ -532,6 +634,45 @@ def audit(root, doc_rel=None):
     return base
 
 
+def survey(root):
+    """⚠ **射程体检**：只读扫全仓的 Markdown ⇒ ⇒ 报【每一册的认领数 ＋ 在不在射程内】。
+
+    ⚠⚠⚥ **只报不判**（⚠ 不出退出码 · ⚠ 不判红）⇒ ⇒ 与本判据的口径一致。
+    ⚠ **它回答的是**：「哪些册里长着【锚点认领得到的条数声明】」＋「它们在不在射程内」
+    ⇒ ⇒ ⇒ **漏登记的一册 ⇒ ⇒ 看得见**（⚠ 「声明面清单会不会不全」的自检）
+
+    ⚠⚠⚥ **⚠ 射程外的册【不许报判定】** —— ⚠ 那些册里的数**当时确实是真的**
+      ⇒ ⇒ 报出「漂 / 破」⇒ ⇒ 那就是在造假红 ⇒ ⇒ ⇒ **只报【有几处认领】＋【在不在射程内】**
+    """
+    root = str(root)
+    skip = ('.git', 'node_modules', '__pycache__', '.venv')
+    out = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in skip)
+        for fn in sorted(filenames):
+            if not fn.endswith('.md'):
+                continue
+            path = os.path.join(dirpath, fn)
+            rel = tuple(os.path.relpath(path, root).split(os.sep))
+            try:
+                with io.open(path, encoding='utf-8') as fh:
+                    text = fh.read()
+            except (OSError, UnicodeDecodeError):
+                continue
+            _units, _proc, claims, _ids = _collect_claims(root, text)
+            if not claims:
+                continue
+            scope, why = scope_of(rel)
+            item = {'doc': rel_str(rel), 'claims': len(claims),
+                    'scope': scope, 'why': why, 'rows': None, 'states': None}
+            if scope == 'IN':
+                rows = face_anchored(claims, root)['rows']
+                item['rows'] = len(rows)
+                item['states'] = sorted(set(r['state'] for r in rows))
+            out.append(item)
+    return out
+
+
 def text_report(result):
     """⚠ 人读的摘要（⚠ 只报读数 ⇒ ⇒ **不判红**）。"""
     prov = result.get('provenance') or {}
@@ -543,6 +684,13 @@ def text_report(result):
     doc = result.get('doc') or {}
     lines.append('文档：%s（%s · %s 个判定单位）'
                  % (doc.get('path'), doc.get('state'), doc.get('units')))
+    if doc.get('scope'):
+        why = doc.get('scope_why')
+        if doc.get('scope') == 'IN':
+            lines.append('射程：IN —— %s' % why)
+        else:
+            lines.append('射程：%s —— %s（⚠ 不在射程内 ⇒ ⇒ 拒判 · ⚠ 拒判 ≠ 没坏）'
+                         % (doc.get('scope'), why))
     for face in result.get('faces') or []:
         lines.append('面 %s：%s — %s'
                      % (face['face'], face['state'], face.get('detail', '')))
@@ -555,12 +703,32 @@ def text_report(result):
     return '\n'.join(lines)
 
 
+def survey_report(rows):
+    """⚠ 人读的射程体检摘要（⚠ 只报读数 ⇒ ⇒ **不判红**）。"""
+    lines = ['声明面射程体检（只读 · 只产读数 · 不判红）']
+    for item in rows:
+        lines.append('· %s —— 认领 %s 处 · 射程 %s —— %s'
+                     % (item['doc'], item['claims'], item['scope'], item['why']))
+    return '\n'.join(lines)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description='散文的条数声明体检（只读 · 不判红）')
     parser.add_argument('--root', default=str(ROOT), help='仓根')
     parser.add_argument('--doc', default='/'.join(DEFAULT_DOC_REL), help='文档（相对仓根）')
+    parser.add_argument('--survey', action='store_true',
+                        help='扫全仓：报每一册的认领数与射程（只报不判）')
     parser.add_argument('--json', action='store_true', help='输出 JSON')
     args = parser.parse_args(argv)
+    if args.survey:
+        rows = survey(args.root)
+        if args.json:
+            print(json.dumps({'schema': 'work-agent.declared-count-survey/v1',
+                              'provenance': provenance(), 'docs': rows},
+                             ensure_ascii=False, indent=2, sort_keys=True))
+        else:
+            print(survey_report(rows))
+        return 0
     doc_rel = tuple(p for p in args.doc.split('/') if p) if args.doc else None
     result = audit(args.root, doc_rel)
     if args.json:
