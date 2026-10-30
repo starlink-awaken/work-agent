@@ -1,0 +1,660 @@
+# -*- coding: utf-8 -*-
+"""**散文的条数声明**体检 —— 合同测试（§5.146）
+
+⚠⚠⚥⚠▣ **这一波问的是「文档里那些『N 项 / N 条』的声明，还算数吗」** ——
+⚠ USER-ACTIONS **#92**：⚠ `docs/DOC-LAYERS.md` 的「登记 **23** 项资产」腐了很久
+⇒ ⇒ 而**没有任何判据盯着它** ⇒ ⇒ **散文里的条数声明没有机器校核**
+
+⚠⚠⚥⚠▣ **⚠ hermetic**：⚠ 夹具自带假文档 ＋ 假注册表 ＋ 假锚点表 ＋ 假端口表 ＋ 假节点表
+⇒ ⇒ **不读真仓、不读机器状态** ⇒ ⇒ **两台机跑出来的数必须一样**
+⚠⚠⚥⚠▣ **⚠ 夹具必须【真的像它要抓的那个形状】** ——
+  ① **声明数 ≠ 实物数**（⚠ 声明腐了 ⇒ ⇒ 判**漂**，⚠ 漂 ≠ 破）
+  ② **同一个量被说了两个数**（⚠ 文档自相矛盾 ⇒ ⇒ 判**破**）
+  ③ **实物读不到**（⚠ 读不到 ≠ 0 ⇒ ⇒ 判**不可判**）
+  ④ **像条数声明却没人认领**（⚠ 不可判 ≠ 没坏）
+  ⑤ **历史叙述**（⚠ 带「曾 / 原先」⇒ ⇒ 不参与对账）
+"""
+from __future__ import annotations
+
+import ast
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / 'scripts' / 'declared_count_audit.py'
+
+sys.path.insert(0, str(ROOT / 'scripts'))
+
+from _provenance import provenance  # noqa: E402  —— 读数的出处唯一真源
+
+
+def load_module():
+    spec = importlib.util.spec_from_file_location('declared_count_audit', SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+DCA = load_module()
+
+
+# ─────────────────────────────────────────── 夹具（⚠ 必须像真的）
+
+def asset(aid, domain):
+    """⚠ **一条资产**（⚠ 形状照抄真注册表的那两个被读的键）。"""
+    return {'asset_id': aid, 'domain': domain}
+
+
+def registry_doc(assets):
+    """⚠ **假注册表**（⚠ `coverage` 段照抄真注册表的键名）。"""
+    return {
+        'schema_version': 'work-agent.assets/v1',
+        'assets': list(assets),
+        'coverage': {'in_scope_domains': ['home', 'cloud'],
+                     'out_of_scope_domains': ['work_lab']},
+    }
+
+
+#: ⚠ **假文档**（⚠ 六种被认领的量各来一处 ＋ 一处像声明却没人认领 ＋ 一处历史叙述）
+SAMPLE_DOC = (
+    '# 层级边界\n\n'
+    '`config/assets.json` 登记 **9** 项资产，其中 `work_lab` **7** 项。\n\n'
+    '| 载体 | 状态 |\n|---|---|\n'
+    '| 机器锚点表 | 已生效（2026-10-23，**6** 条锚点） |\n'
+    '| 跨线端口索引 | 已生效（补登记：3 → **8** 条） |\n'
+    '| 节点清单 | 其节点清单在配置里（**5** 项：**PVE 宿主**） |\n'
+    '| 某一族 | `um870` 3 项 |\n'
+    '| 另一个族 | `intel-mini` 四项 |\n'
+    '| 没人认领的 | `config/assets.json` 的 **12** 项说法 |\n'
+    '| 旧账 | 2026-10-20 前的 3 条曾缺 |\n'
+)
+
+
+def face_of(result, name):
+    """⚠ 取某一个面。"""
+    for face in result.get('faces') or []:
+        if face['face'] == name:
+            return face
+    return None
+
+
+def row_of(face, key, group=None):
+    """⚠ 取某一个面里的某一行（⚠ 按键 ＋ 族名）。"""
+    for row in (face or {}).get('rows') or []:
+        if row['key'] == key and (row['group'] or '') == (group or ''):
+            return row
+    return None
+
+
+class DeclaredCountFixture(unittest.TestCase):
+    """⚠ **夹具基类**（⚠ 每个用例一套假仓 ⇒ ⇒ 用例之间互不污染）。"""
+
+    def setUp(self):
+        self.base = tempfile.mkdtemp(prefix='wa96-')
+        self.addCleanup(shutil.rmtree, self.base, True)
+        # ⚠⚠⚥ **缓存是模块级的** ⇒ ⇒ 夹具之间必须清（⚠ 否则会读到上一个用例的文件）
+        DCA._CACHE.clear()
+        self.addCleanup(DCA._CACHE.clear)
+
+    def build(self, doc=None, assets=None, anchors=None, ports=None, ops=None,
+              omit=()):
+        """⚠ **搭一套假仓** ⇒ ⇒ 返回仓根。"""
+        repo = os.path.join(self.base, 'repo')
+        os.makedirs(os.path.join(repo, 'docs'))
+        with io.open(os.path.join(repo, 'docs', 'DOC-LAYERS.md'), 'w',
+                     encoding='utf-8') as fh:
+            fh.write(SAMPLE_DOC if doc is None else doc)
+
+        def write_json(rel, data):
+            if tuple(rel) in omit:
+                return
+            path = os.path.join(repo, *rel)
+            parent = os.path.dirname(path)
+            if parent and not os.path.isdir(parent):
+                os.makedirs(parent)
+            with io.open(path, 'w', encoding='utf-8') as fh:
+                fh.write(json.dumps(data, ensure_ascii=False))
+
+        write_json(('config', 'assets.json'), assets if assets is not None else
+                   registry_doc([asset('alpha', 'home'),
+                                 asset('beta', 'home'),
+                                 asset('um870-a', 'work_lab'),
+                                 asset('um870-b', 'work_lab'),
+                                 asset('um870-c', 'work_lab'),
+                                 asset('intel-mini-01', 'work_lab'),
+                                 asset('intel-mini-02', 'work_lab'),
+                                 asset('intel-mini-03', 'work_lab'),
+                                 asset('intel-mini-04', 'work_lab')]))
+        write_json(('config', 'machine-anchors.json'),
+                   anchors if anchors is not None else
+                   {'anchors': [{'anchor_id': 'a%d' % i} for i in range(6)]})
+        write_json(('config', 'ports.json'),
+                   ports if ports is not None else
+                   {'ports': [{'name': 'p%d' % i} for i in range(8)]})
+        write_json(('scripts', 'ops_engine', 'config', 'ops_config.json'),
+                   ops if ops is not None else
+                   {'nodes': [{'hostname': 'n1'}, {'hostname': 'n2'}],
+                    'bots_fleet': [{'hostname': 'b1'}, {'hostname': 'b2'},
+                                   {'hostname': 'b3'}]})
+        return repo
+
+    def run_audit(self, **kwargs):
+        """⚠ **搭仓 ＋ 跑判据** ⇒ ⇒ 返回完整读数。"""
+        repo = self.build(**kwargs)
+        self.repo = repo
+        return DCA.audit(repo)
+
+
+class TestDocLoading(DeclaredCountFixture):
+    """⚠ **读不到文档 ⇒ ⇒ 什么都判不了**（⚠ 读不到 ≠ 没漂 ≠ 没问题）。"""
+
+    def test_a_missing_document_is_unjudgeable(self):
+        """⚠ **文档不在 ⇒ ⇒ 整体【不可判】**。"""
+        repo = self.build()
+        os.remove(os.path.join(repo, 'docs', 'DOC-LAYERS.md'))
+        result = DCA.audit(repo)
+        self.assertEqual(result['verdict'], DCA.STATE_UNJUDGEABLE)
+        self.assertEqual(result['doc']['state'], 'DOC_MISSING')
+        self.assertEqual(result['faces'], [])
+
+    def test_an_unreadable_document_is_unjudgeable(self):
+        """⚠ **文档是目录 ⇒ ⇒ 不可判**（⚠ 读不到 ≠ 缺 ⇒ ⇒ 理由要分开）。"""
+        repo = self.build()
+        os.remove(os.path.join(repo, 'docs', 'DOC-LAYERS.md'))
+        os.makedirs(os.path.join(repo, 'docs', 'DOC-LAYERS.md'))
+        result = DCA.audit(repo)
+        self.assertEqual(result['doc']['state'], 'DOC_UNREADABLE')
+        self.assertEqual(result['verdict'], DCA.STATE_UNJUDGEABLE)
+
+
+class TestAnchoredFace(DeclaredCountFixture):
+    """⚠ **面 ①：认领了的声明逐条对账**（⚠ 声明数 vs 实物数）。"""
+
+    def test_a_matching_claim_is_intact(self):
+        """⚠ **声明 ＝ 实物 ⇒ ⇒ INTACT**。"""
+        result = self.run_audit()
+        face = face_of(result, 'anchored')
+        self.assertEqual(face['state'], DCA.STATE_INTACT)
+        row = row_of(face, 'asset_total')
+        self.assertEqual(row['declared'], [9])
+        self.assertEqual(row['physical'], 9)
+
+    def test_a_stale_claim_is_drift_not_broken(self):
+        """⚠⚠⚥ **声明 ≠ 实物 ⇒ ⇒ 判【漂】**（⚠ 漂 ≠ 破：⚠ 声明腐了不是契约被破）。"""
+        doc = SAMPLE_DOC.replace('登记 **9** 项资产', '登记 **2** 项资产')
+        result = self.run_audit(doc=doc)
+        face = face_of(result, 'anchored')
+        row = row_of(face, 'asset_total')
+        self.assertEqual(row['state'], DCA.STATE_DRIFT)
+        self.assertEqual(row['declared'], [2])
+        self.assertEqual(row['physical'], 9)
+
+    def test_the_same_quantity_with_two_numbers_is_broken(self):
+        """⚠⚠⚥ **同一个量被说了两个数 ⇒ ⇒ 判【破】**（⚠ 文档自相矛盾）。"""
+        doc = SAMPLE_DOC + '\n| 再说一遍 | `config/assets.json` 登记 **2** 项资产 |\n'
+        result = self.run_audit(doc=doc)
+        face = face_of(result, 'anchored')
+        row = row_of(face, 'asset_total')
+        self.assertEqual(row['state'], DCA.STATE_BROKEN)
+        self.assertEqual(row['declared'], [2, 9])
+
+    def test_an_unreadable_source_is_unjudgeable(self):
+        """⚠⚠⚥ **实物读不到 ⇒ ⇒ 不可判**（⚠ 读不到 ≠ 0 ≠ 没漂）。"""
+        result = self.run_audit(omit=(('config', 'assets.json'),))
+        face = face_of(result, 'anchored')
+        row = row_of(face, 'asset_total')
+        self.assertEqual(row['state'], DCA.STATE_UNJUDGEABLE)
+        self.assertIsNone(row['physical'])
+
+    def test_the_physical_count_is_read_from_the_file(self):
+        """⚠⚠⚥ **实物条数必须从【文件】推**（⚠ 不许写死 ⇒ ⇒ 改文件读数就得变）。"""
+        assets = registry_doc([asset('alpha', 'home')])
+        result = self.run_audit(assets=assets)
+        face = face_of(result, 'anchored')
+        row = row_of(face, 'asset_total')
+        self.assertEqual(row['physical'], 1)
+        self.assertEqual(row['state'], DCA.STATE_DRIFT)
+
+    def test_a_chinese_numeral_claim_is_understood(self):
+        """⚠ **中文数字也算数**（⚠ 文档里写的是「二项」）。"""
+        result = self.run_audit()
+        face = face_of(result, 'anchored')
+        row = row_of(face, 'group_count', 'intel-mini')
+        self.assertEqual(row['declared'], [4])
+        self.assertEqual(row['physical'], 4)
+
+    def test_every_declared_quantity_matches_the_physical_one(self):
+        """⚠⚠⚥ **逐量对账**（⚠ 面 ① 的核心 ⇒ 声明数 ＝ 实物数）。"""
+        result = self.run_audit()
+        pairs = {}
+        for row in face_of(result, 'anchored')['rows']:
+            pairs[(row['key'], row['group'])] = (row['declared'], row['physical'])
+        self.assertEqual(pairs, {
+            ('asset_total', None): ([9], 9),
+            ('work_lab_total', None): ([7], 7),
+            ('group_count', 'um870'): ([3], 3),
+            ('group_count', 'intel-mini'): ([4], 4),
+            ('anchor_total', None): ([6], 6),
+            ('port_total', None): ([8], 8),
+            ('ops_node_total', None): ([5], 5),
+        })
+
+    def test_the_row_says_where_the_claim_sits(self):
+        """⚠ **每一行都要说清【它在哪一行】**（⚠ 不然没法复核）。"""
+        result = self.run_audit()
+        face = face_of(result, 'anchored')
+        row = row_of(face, 'asset_total')
+        self.assertTrue(row['lines'])
+        self.assertTrue(all(isinstance(n, int) for n in row['lines']))
+
+
+class TestAggregation(DeclaredCountFixture):
+    """⚠⚠⚥ **面级优先序**（⚠ 破了 > 不可判 > 漂 > 守住 ⇒ ⇒ 不许折成一个数）。"""
+
+    def test_a_broken_face_beats_an_unjudgeable_one(self):
+        """⚠⚠⚥ **破 > 不可判**（⚠ 优先序不许被换掉）。"""
+        doc = SAMPLE_DOC + '\n| 再说一遍 | `config/assets.json` 登记 **2** 项资产 |\n'
+        result = self.run_audit(doc=doc)
+        self.assertEqual(face_of(result, 'anchored')['state'], DCA.STATE_BROKEN)
+        self.assertEqual(face_of(result, 'unanchored')['state'],
+                         DCA.STATE_UNJUDGEABLE)
+        self.assertEqual(result['verdict'], DCA.STATE_BROKEN)
+
+    def test_an_unjudgeable_face_beats_a_drift_one(self):
+        """⚠⚠⚥ **不可判 > 漂**（⚠ 不可判不许被折成「没漂」）。"""
+        doc = SAMPLE_DOC.replace('登记 **9** 项资产', '登记 **2** 项资产')
+        result = self.run_audit(doc=doc)
+        self.assertEqual(face_of(result, 'anchored')['state'], DCA.STATE_DRIFT)
+        self.assertEqual(result['verdict'], DCA.STATE_UNJUDGEABLE)
+
+
+class TestUnanchoredFace(DeclaredCountFixture):
+    """⚠ **面 ②：像条数声明却没人认领**（⚠ **不可判 ≠ 没坏**）。"""
+
+    def test_an_unclaimed_count_claim_is_unjudgeable(self):
+        """⚠⚠⚥ **没人认领 ⇒ ⇒ 判【不可判】**（⚠ **不是「没问题」**）。"""
+        result = self.run_audit()
+        face = face_of(result, 'unanchored')
+        self.assertEqual(face['state'], DCA.STATE_UNJUDGEABLE)
+        self.assertEqual(len(face['rows']), 1)
+
+    def test_the_unclaimed_row_quotes_the_original_text(self):
+        """⚠⚠⚥ **必须报原文**（⚠ 不然没法人工处置）。"""
+        result = self.run_audit()
+        row = face_of(result, 'unanchored')['rows'][0]
+        self.assertIn('12', row['text'])
+        self.assertIn('config/assets.json', row['text'])
+        self.assertIsInstance(row['line'], int)
+
+    def test_a_bold_count_claim_is_still_a_count_claim(self):
+        """⚠⚠⚥⚠▣ **加粗不许把声明变成「不是声明」**（⚠ 那会让它静默漏网）。"""
+        doc = '| 没人认领的 | `config/assets.json` 的 **12** 项说法 |\n'
+        result = self.run_audit(doc=doc)
+        face = face_of(result, 'unanchored')
+        self.assertEqual(len(face['rows']), 1)
+
+    def test_a_fully_claimed_document_has_no_unanchored_row(self):
+        """⚠ **全被认领 ⇒ ⇒ 这一面 INTACT**（⚠ 空集也是读数）。"""
+        doc = '`config/assets.json` 登记 **9** 项资产，其中 `work_lab` **7** 项。\n'
+        result = self.run_audit(doc=doc)
+        face = face_of(result, 'unanchored')
+        self.assertEqual(face['state'], DCA.STATE_INTACT)
+        self.assertEqual(face['rows'], [])
+
+    def test_a_narrative_count_without_a_repo_path_is_not_a_declared_count(self):
+        """⚠⚠⚥ **「读到一条结论时，问三句」不是在说【仓库里某个东西有几条】**。"""
+        doc = '读到一条结论时，问三句：三条线不合并代码。\n'
+        result = self.run_audit(doc=doc)
+        self.assertEqual(face_of(result, 'unanchored')['rows'], [])
+
+    def test_a_repo_path_without_a_count_token_is_not_a_declared_count(self):
+        """⚠ **只谈路径、不谈条数 ⇒ ⇒ 不是条数声明**。"""
+        doc = '登记处落在 `config/assets.json` 里。\n'
+        result = self.run_audit(doc=doc)
+        self.assertEqual(face_of(result, 'unanchored')['rows'], [])
+
+    def test_an_absolute_path_is_not_a_repo_relative_path(self):
+        """⚠⚠⚥ **绝对路径不算【仓内相对路径】**（⚠ 否则系统路径会涌进来）。"""
+        doc = '`/etc/hosts` 里有 3 条记录。\n'
+        result = self.run_audit(doc=doc)
+        self.assertEqual(face_of(result, 'unanchored')['rows'], [])
+
+    def test_a_home_relative_path_is_not_a_repo_relative_path(self):
+        """⚠⚠⚥ **`~/` 开头也不算【仓内相对路径】**。"""
+        doc = '`~/.config/thing` 里有 3 条记录。\n'
+        result = self.run_audit(doc=doc)
+        self.assertEqual(face_of(result, 'unanchored')['rows'], [])
+
+
+class TestHistoricalFace(DeclaredCountFixture):
+    """⚠ **面 ③：历史叙述**（⚠ 不参与对账 ⇒ ⇒ 但要报数）。"""
+
+    def test_a_historical_narrative_is_reported(self):
+        """⚠ **历史叙述也要被看见**（⚠ 不然就成了盲区）。"""
+        result = self.run_audit()
+        face = face_of(result, 'historical')
+        self.assertEqual(len(face['rows']), 1)
+        self.assertIn('3 条', face['rows'][0]['text'])
+
+    def test_a_historical_narrative_does_not_enter_the_anchored_face(self):
+        """⚠⚠⚥ **历史叙述不许进对账面**（⚠ 否则它会把实物数算歪）。"""
+        result = self.run_audit()
+        historical_lines = set(row['line'] for row in
+                               face_of(result, 'historical')['rows'])
+        self.assertTrue(historical_lines)
+        for row in face_of(result, 'anchored')['rows']:
+            self.assertFalse(historical_lines.intersection(row['lines']))
+
+    def test_a_historical_claim_shape_does_not_enter_the_anchored_face(self):
+        """⚠⚠⚥ **历史叙述即使长着【现役声明的形状】也不许进对账面**。"""
+        doc = '| 旧口径 | 曾有 **9** 项资产（`config/assets.json`） |\n'
+        result = self.run_audit(doc=doc)
+        self.assertIsNone(row_of(face_of(result, 'anchored'), 'asset_total'))
+        self.assertEqual(len(face_of(result, 'historical')['rows']), 1)
+
+    def test_a_date_alone_does_not_make_a_claim_historical(self):
+        """⚠⚠⚥ **日期常是【测量日】⇒ ⇒ 日期不算历史标记**。"""
+        doc = '| 机器锚点表 | 已生效（2026-10-23，**6** 条锚点） |\n'
+        result = self.run_audit(doc=doc)
+        row = row_of(face_of(result, 'anchored'), 'anchor_total')
+        self.assertIsNotNone(row)
+        self.assertEqual(row['state'], DCA.STATE_INTACT)
+        self.assertEqual(face_of(result, 'historical')['rows'], [])
+
+    def test_the_markers_are_deliberately_narrow(self):
+        """⚠⚠⚥ **「旧」一个字不够**（⚠ 太宽会把现役声明一起吃掉）。"""
+        doc = '| 旧口径 | `config/assets.json` 的旧的 3 条说法 |\n'
+        result = self.run_audit(doc=doc)
+        self.assertEqual(face_of(result, 'historical')['rows'], [])
+        self.assertEqual(len(face_of(result, 'unanchored')['rows']), 1)
+
+
+class TestGranularity(DeclaredCountFixture):
+    """⚠⚠⚥ **判定单位的粒度**（⚠ 表格按单元格 · 散文按句）。"""
+
+    def test_a_table_cell_is_judged_on_its_own(self):
+        """⚠⚠⚥ **同一行里：一格是旧口径、一格是现役声明**。"""
+        doc = ('| 口径 | 旧说法 | 现说法 |\n|---|---|---|\n'
+               '| 一行 | 曾有 3 条 | `config/assets.json` 登记 **9** 项资产 |\n')
+        result = self.run_audit(doc=doc)
+        row = row_of(face_of(result, 'anchored'), 'asset_total')
+        self.assertIsNotNone(row)
+        self.assertEqual(row['state'], DCA.STATE_INTACT)
+        self.assertEqual(row['declared'], [9])
+
+    def test_a_sentence_is_judged_on_its_own(self):
+        """⚠⚠⚥ **同一行里两句：一句历史、一句现役**。"""
+        doc = '曾有 3 条口径。`config/assets.json` 登记 **9** 项资产。\n'
+        result = self.run_audit(doc=doc)
+        row = row_of(face_of(result, 'anchored'), 'asset_total')
+        self.assertIsNotNone(row)
+        self.assertEqual(row['state'], DCA.STATE_INTACT)
+        self.assertEqual(row['declared'], [9])
+        self.assertEqual(len(face_of(result, 'historical')['rows']), 1)
+
+    def test_the_line_is_split_into_two_units(self):
+        """⚠ **粒度到句**（⚠ 按行切 ⇒ 历史标记会吃掉同行的现役声明 ⇒ 假红）。"""
+        doc = '曾有 3 条口径。`config/assets.json` 登记 **9** 项资产。\n'
+        result = self.run_audit(doc=doc)
+        self.assertEqual(result['doc']['units'], 2)
+
+
+class TestReading(unittest.TestCase):
+    """⚠ **读数本身也要合规**（⚠ 出处 · 退出码 · JSON 形状）。"""
+
+    def test_the_reading_carries_its_provenance(self):
+        """⚠⚠⚥ **读数必须带出处**（⚠ measured_from · machine_id · machine_node）。"""
+        prov = provenance()
+        for key in ('measured_from', 'machine_id', 'machine_node'):
+            self.assertTrue(prov.get(key), '⚠ 出处缺 %s' % key)
+
+    def test_main_prints_the_reading_and_exits_zero(self):
+        """⚠⚠⚥ **只产读数 ⇒ ⇒ 退出码恒 0**（⚠ 遵守「不再加门禁」）。"""
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = DCA.main(['--root', str(ROOT), '--json'])
+        self.assertEqual(code, 0)
+        payload = json.loads(buffer.getvalue())
+        self.assertEqual(payload['schema'], 'work-agent.declared-count/v1')
+        self.assertIn(payload['verdict'],
+                      (DCA.STATE_INTACT, DCA.STATE_DRIFT, DCA.STATE_BROKEN,
+                       DCA.STATE_UNJUDGEABLE))
+
+    def test_main_exits_zero_even_when_the_document_is_missing(self):
+        """⚠⚠⚥ **读不到文档也是 0**（⚠ **不可判 ≠ 判红**）。"""
+        base = tempfile.mkdtemp(prefix='wa96-empty-')
+        self.addCleanup(shutil.rmtree, base, True)
+        DCA._CACHE.clear()
+        self.addCleanup(DCA._CACHE.clear)
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = DCA.main(['--root', base, '--json'])
+        self.assertEqual(code, 0)
+        payload = json.loads(buffer.getvalue())
+        self.assertEqual(payload['verdict'], DCA.STATE_UNJUDGEABLE)
+        self.assertEqual(payload['doc']['state'], 'DOC_MISSING')
+
+
+class TestRealRepo(unittest.TestCase):
+    """⚠⚠⚥ **真仓断言** —— ⚠ 只钉【与机器无关】的那部分。"""
+
+    def _reading(self):
+        DCA._CACHE.clear()
+        self.addCleanup(DCA._CACHE.clear)
+        return DCA.audit(str(ROOT))
+
+    def test_the_real_document_loads(self):
+        reading = self._reading()
+        self.assertEqual(reading['doc']['state'], 'OK')
+        self.assertEqual(reading['doc']['path'], 'docs/DOC-LAYERS.md')
+
+    def test_all_three_faces_are_present(self):
+        reading = self._reading()
+        self.assertEqual([f['face'] for f in reading['faces']],
+                         ['anchored', 'unanchored', 'historical'])
+
+    def test_the_anchored_face_is_intact(self):
+        """⚠⚠⚥ **这才是 #92 的保证**（⚠ 声明数 ＝ 实物数）。"""
+        reading = self._reading()
+        self.assertEqual(face_of(reading, 'anchored')['state'], DCA.STATE_INTACT)
+
+    def test_every_anchor_key_is_still_claimed(self):
+        """⚠⚠⚥⚠▣ **锚点失配会让声明【静默消失】**（⚠ 本波真踩到过）。
+
+        ⚠ **⇒ ⇒ 每个锚点键都必须还认领得到** ⇒ ⇒ 否则这一面就有一个洞。
+        """
+        reading = self._reading()
+        keys = set(row['key'] for row in face_of(reading, 'anchored')['rows'])
+        self.assertEqual(keys, set(a['key'] for a in DCA.ANCHORS))
+
+    def test_the_anchor_rows_carry_their_numbers(self):
+        """⚠ **每行都要说清【声明几 · 实物几】**（⚠ 不然没法复核）。"""
+        reading = self._reading()
+        for row in face_of(reading, 'anchored')['rows']:
+            self.assertEqual(len(row['declared']), 1)
+            self.assertEqual(row['declared'][0], row['physical'])
+            self.assertTrue(row['lines'])
+
+    def test_the_unrecognised_shapes_are_still_reported(self):
+        """⚠⚠⚥ **面 ② 在真仓上不是空的**（⚠ 空白 ⇒ 可能是判据瞎了）。"""
+        reading = self._reading()
+        face = face_of(reading, 'unanchored')
+        self.assertEqual(face['state'], DCA.STATE_UNJUDGEABLE)
+        self.assertTrue(face['rows'])
+        for row in face['rows']:
+            self.assertIsInstance(row['line'], int)
+            self.assertTrue(row['text'].strip())
+
+    def test_the_verdict_follows_the_worst_face(self):
+        reading = self._reading()
+        self.assertEqual(reading['verdict'],
+                         DCA.worst_state([f['state'] for f in reading['faces']]))
+
+
+class TestHouseRules(unittest.TestCase):
+    """⚠⚠⚥⚠▣ **⚠ 本仓的规矩** —— ⚠ 判据本身也得合规。"""
+
+    def _source(self):
+        with io.open(str(SCRIPT), encoding='utf-8') as fh:
+            return fh.read()
+
+    def _tree(self):
+        return ast.parse(self._source())
+
+    def test_the_probe_count_is_unchanged(self):
+        """⚠⚠⚥ **⚠ 本波【不新增探针】⇒ ⇒ 探针数仍是 13**。"""
+        probes = sorted(p.name for p in (ROOT / 'scripts').glob('*_probe.py'))
+        self.assertEqual(len(probes), 13)
+
+    def test_the_audit_script_is_not_a_probe(self):
+        self.assertFalse(SCRIPT.name.endswith('_probe.py'))
+
+    def test_the_script_does_not_use_the_subprocess_run_family(self):
+        """⚠⚠⚥⚠▣ **⚠ §5.115**：⚠ 不许用那三个形状（⚠ 连夹具里也不许）。"""
+        bad = []
+        for node in ast.walk(self._tree()):
+            if not isinstance(node, ast.Call):
+                continue
+            name = getattr(node.func, 'attr', None) or getattr(node.func, 'id', None)
+            if name in ('run', 'check_output', 'check_call', 'Popen'):
+                bad.append(name)
+        self.assertEqual(bad, [])
+
+    def test_this_test_file_does_not_use_the_subprocess_run_family(self):
+        """⚠⚠⚥ **⚠ 合同测试自己也一样**（⚠ §5.115 扫的是 `scripts/` ＋ `tests/`）。"""
+        with io.open(str(ROOT / 'tests' / 'test_declared_count_audit.py'),
+                     encoding='utf-8') as fh:
+            tree = ast.parse(fh.read())
+        bad = []
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            name = getattr(node.func, 'attr', None) or getattr(node.func, 'id', None)
+            if name in ('run', 'check_output', 'check_call', 'Popen'):
+                bad.append(name)
+        self.assertEqual(bad, [])
+
+    def test_no_fail_on_flags_are_added(self):
+        """⚠⚠⚥ **⚠ 门禁面不变 41**（⚠ 遵守「不再加门禁」）。"""
+        bad = []
+        for node in ast.walk(self._tree()):
+            if not isinstance(node, ast.Call):
+                continue
+            if getattr(node.func, 'attr', None) != 'add_argument':
+                continue
+            for arg in node.args:
+                if (isinstance(arg, ast.Constant) and isinstance(arg.value, str)
+                        and arg.value.startswith('--fail-on')):
+                    bad.append(arg.value)
+        self.assertEqual(bad, [])
+
+    def test_the_script_has_no_python_source_path_literal(self):
+        """⚠⚠⚥ **⚠ 脚本源码里不许出现任何 Python 源文件路径字面量**。"""
+        bad = []
+        for node in ast.walk(self._tree()):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                if node.value.endswith('.py') and '/' in node.value:
+                    bad.append(node.value)
+        self.assertEqual(bad, [])
+
+    def test_the_script_is_read_only(self):
+        """⚠⚠⚥ **⚠ 只读** —— ⚠ 不许有写模式、不许删文件、不许建目录。"""
+        bad = []
+        for node in ast.walk(self._tree()):
+            if not isinstance(node, ast.Call):
+                continue
+            name = getattr(node.func, 'attr', None) or getattr(node.func, 'id', None)
+            if name in ('remove', 'unlink', 'rmtree', 'makedirs', 'mkdir'):
+                bad.append(name)
+            if getattr(node.func, 'id', None) == 'open':
+                mode = None
+                if len(node.args) > 1 and isinstance(node.args[1], ast.Constant):
+                    mode = node.args[1].value
+                for kw in node.keywords:
+                    if kw.arg == 'mode' and isinstance(kw.value, ast.Constant):
+                        mode = kw.value.value
+                if isinstance(mode, str) and any(c in mode for c in 'wxa+'):
+                    bad.append('open(%s)' % mode)
+        self.assertEqual(bad, [])
+
+    def test_the_script_runs_on_python39(self):
+        """⚠⚠⚥ **⚠ MBP 的 `python3` 是 3.9**（⚠ 仓内代码必须兼容）。"""
+        ast.parse(self._source(), feature_version=(3, 9))
+
+    def test_the_script_reuses_the_shared_implementations(self):
+        """⚠⚠⚥ **⚠ 唯一实现不许复制** —— ⚠ 中文数字与出处都引上游。"""
+        source = self._source()
+        self.assertIn('import plan_coverage_probe', source)
+        self.assertIn('from _provenance import', source)
+
+    def test_the_wave_is_registered_in_the_plan(self):
+        """⚠⚠⚥⚠▣ **⚠ 这一波必须被【登记】**（⚠ 判据不在文档里 ＝ 没这回事）。"""
+        plan = ROOT / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md'
+        with io.open(str(plan), encoding='utf-8') as fh:
+            text = fh.read()
+        self.assertIn('5.146', text)
+        self.assertIn('declared_count_audit.py', text)
+
+    def test_the_rules_are_registered_in_the_plan(self):
+        """⚠ **三条推广规则**（⚠ 号不许撞车 ⇒ ⇒ 378 / 379 / 380）。"""
+        plan = ROOT / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md'
+        with io.open(str(plan), encoding='utf-8') as fh:
+            text = fh.read()
+        for number in ('第三百七十八', '第三百七十九', '第三百八十'):
+            self.assertIn(number, text)
+
+    def test_the_audit_is_registered_in_agents(self):
+        agents = ROOT / 'AGENTS.md'
+        with io.open(str(agents), encoding='utf-8') as fh:
+            text = fh.read()
+        self.assertIn('scripts/declared_count_audit.py', text)
+        self.assertIn('tests/test_declared_count_audit.py', text)
+
+    def test_the_user_actions_entry_exists(self):
+        actions = ROOT / 'tasks' / 'USER-ACTIONS.md'
+        with io.open(str(actions), encoding='utf-8') as fh:
+            text = fh.read()
+        self.assertRegex(text, r'(?m)^- \[.\] \*\*92\. ')
+
+    def test_the_action_page_is_consistent(self):
+        """⚠⚠⚥ **§9 声明行**：⚠ 漏项 0 · ⚠ 幽灵 0 · ⚠ 已完成的不许还挂在页上。
+
+        ⚠ **引探针那份实现**（⚠ 不复制声明行的取法 ⇒ ⇒ 只有一个真相）。
+        """
+        import plan_coverage_probe
+        plan = ROOT / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md'
+        actions = ROOT / 'tasks' / 'USER-ACTIONS.md'
+        with io.open(str(plan), encoding='utf-8') as fh:
+            plan_text = fh.read()
+        with io.open(str(actions), encoding='utf-8') as fh:
+            ua_text = fh.read()
+        page = plan_coverage_probe.audit_action_page(
+            plan_text, ua_text, plan.name, 10)
+        self.assertEqual(page['missing'], [], '⚠ §9 漏了待办条目')
+        self.assertEqual(page['ghost'], [], '⚠ §9 引用了不存在的条目')
+        self.assertEqual(page['done_listed'], [], '⚠ §9 还挂着已完成的条目')
+
+    def test_the_ci_workflow_runs_this_contract_test(self):
+        workflow = ROOT / '.github' / 'workflows' / 'project-check.yml'
+        with io.open(str(workflow), encoding='utf-8') as fh:
+            text = fh.read()
+        self.assertIn('test_declared_count_audit.py', text)
+
+    def test_the_mutation_layer_is_registered(self):
+        harness = ROOT / 'scripts' / 'mutation_harness.py'
+        with io.open(str(harness), encoding='utf-8') as fh:
+            text = fh.read()
+        self.assertIn('S5145_MUTS', text)
+        self.assertIn("'s5145'", text)
+
+
+if __name__ == '__main__':
+    unittest.main()

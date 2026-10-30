@@ -150,6 +150,10 @@ jobs:
       #   ⚠ **CI 上恒绿**（⚠ 跨仓那一半在 CI 上是【不可判】⇒ ⇒ 只产读数、不判红）
       - name: Validate domain boundary audit contracts (offline, no machine state)
         run: python3 -B -m unittest discover -s tests -p test_domain_boundary_audit.py -v
+      # ⚠⚠⚥ §5.146：**散文里的条数声明**（⚠ 「N 项 / N 条」还算数吗 ⇒ ⇒ 声明数 vs 实物数）
+      #   ⚠ **CI 上恒绿**（⚠ 它只读仓内文档 ＋ 仓内注册表 ⇒ 不需要真机）
+      - name: Validate declared count audit contracts (offline, no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_declared_count_audit.py -v
       - name: Validate rule-registry scope audit contracts (offline, no machine state)
         run: python3 -B -m unittest discover -s tests -p test_rule_registry_scope_audit.py -v
       - name: Validate compute capability declaration self-consistency (offline, no network)

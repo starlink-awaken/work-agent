@@ -259,6 +259,8 @@ GUARDS = {
     's5143': ['tests.test_gate_semantics_audit'],
     # ⚠ ⚠ §5.144：两域边界对账体检（⚠ 判据 = 边界对账的合同测试）
     's5144': ['tests.test_domain_boundary_audit'],
+    # ⚠ §5.146：散文条数声明体检（⚠ 判据 = 条数声明体检的合同测试）
+    's5145': ['tests.test_declared_count_audit'],
 }
 
 
@@ -2111,7 +2113,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5141': 'scripts/invariant_audit.py',
              's5142': 'scripts/data_class_audit.py',
              's5143': 'scripts/gate_semantics_audit.py',
-             's5144': 'scripts/domain_boundary_audit.py'}
+             's5144': 'scripts/domain_boundary_audit.py',
+             's5145': 'scripts/declared_count_audit.py'}
 
 
 S5126_MUTS = {
@@ -5400,6 +5403,164 @@ S5144_MUTS = {
         'scripts/domain_boundary_audit.py'),
 }
 
+S5145_MUTS = {
+
+# ⚠⚠⚥⚠▣ **① 面级优先序被换掉** ⇒ ⇒ 「破」不再压过「不可判」
+    'S5145_01_state_priority_swapped': (
+        "STATE_PRIORITY = (STATE_BROKEN, STATE_UNJUDGEABLE, STATE_DRIFT, STATE_INTACT)",
+        "STATE_PRIORITY = (STATE_UNJUDGEABLE, STATE_BROKEN, STATE_DRIFT, STATE_INTACT)",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **② 取最坏的那个变成恒真** ⇒ ⇒ 四态被折成一个
+    'S5145_02_worst_state_always_returns_first': (
+        "        if state in states:",
+        "        if True:",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **③ 实物读不到被当成 0** ⇒ ⇒ 「读不到 ≠ 0」这条被抹掉
+    'S5145_03_unreadable_source_treated_as_zero': (
+        "    if not isinstance(data, dict):\n        return None",
+        "    if not isinstance(data, dict):\n        return 0",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **④ 实物读不到被判成【守住】** ⇒ ⇒ 不可判被折成没坏
+    'S5145_04_unreadable_source_treated_as_intact': (
+        "            state = STATE_UNJUDGEABLE",
+        "            state = STATE_INTACT",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑤ 同量两个数被判成【漂】** ⇒ ⇒ 自相矛盾不再是破
+    'S5145_05_two_numbers_treated_as_drift': (
+        "            state = STATE_BROKEN",
+        "            state = STATE_DRIFT",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑥ 声明腐了被判成【守住】** ⇒ ⇒ 漂被折成没漂
+    'S5145_06_stale_claim_treated_as_intact': (
+        "            state = STATE_DRIFT",
+        "            state = STATE_INTACT",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑦ 历史叙述又进对账面了** ⇒ ⇒ 过去的声明污染实物对账
+    'S5145_07_historical_units_enter_the_anchored_face': (
+        "        if is_historical(unit['text']):\n"
+        "            continue\n"
+        "        found = claims_in(unit)",
+        "        if False:\n"
+        "            continue\n"
+        "        found = claims_in(unit)",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑧ 历史标记被忽略** ⇒ ⇒ 过去的声明被当成现役声明
+    'S5145_08_historical_markers_are_ignored': (
+        "    return any(marker in text for marker in HISTORICAL_MARKERS)",
+        "    return False",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑨ 历史标记变宽** ⇒ ⇒ 「旧」一个字就能吃掉现役声明
+    'S5145_09_historical_markers_are_too_wide': (
+        "HISTORICAL_MARKERS = ('曾', '原先', '改前', '旧版', '前的', '前连续')",
+        "HISTORICAL_MARKERS = ('曾', '原先', '改前', '旧版', '前的', '前连续', '旧')",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑩ 没人认领被判成【守住】** ⇒ ⇒ 不可判被折成没坏
+    'S5145_10_unanchored_rows_treated_as_intact': (
+        "    state = STATE_INTACT if not rows else STATE_UNJUDGEABLE",
+        "    state = STATE_INTACT",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑪ 【仓内相对路径】的过滤被摘掉** ⇒ ⇒ 叙事也进对账面
+    'S5145_11_repo_path_filter_is_dropped': (
+        "    for token in REPO_PATH_RE.findall(text):\n"
+        "        inner = token.strip('`')\n"
+        "        if inner.startswith('/') or inner.startswith('~/'):\n"
+        "            continue\n"
+        "        return True\n"
+        "    return False",
+        "    return True",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑫ 绝对路径被当成仓内相对路径** ⇒ ⇒ 系统路径涌进来
+    'S5145_12_absolute_paths_count_as_repo_paths': (
+        "        if inner.startswith('/') or inner.startswith('~/'):",
+        "        if False:",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑬ 中文数字不再被读懂** ⇒ ⇒ 「二项」这种声明静默消失
+    'S5145_13_chinese_numerals_are_not_understood': (
+        "            num = _pcp.cn_to_int(m.group('num'))",
+        "            num = int(m.group('num')) if m.group('num').isdigit() else None",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑭ 不观测域的条数不再按域挑** ⇒ ⇒ 全部资产都被算进去
+    'S5145_14_out_of_scope_count_ignores_the_domain': (
+        "        return sum(1 for a in assets\n"
+        "                   if isinstance(a, dict) and a.get('domain') in out_set)",
+        "        return sum(1 for a in assets if isinstance(a, dict))",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑮ 某一族的条数不再按前缀挑** ⇒ ⇒ 族这个维度没了
+    'S5145_15_group_count_ignores_the_prefix': (
+        "        return sum(1 for a in assets\n"
+        "                   if isinstance(a, dict) and isinstance(a.get('asset_id'), str)\n"
+        "                   and a['asset_id'].startswith(group))",
+        "        return sum(1 for a in assets if isinstance(a, dict))",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑯ 锚点表取错了键** ⇒ ⇒ 实物读不到
+    'S5145_16_anchor_table_reads_the_wrong_key': (
+        "        anchors = data.get('anchors')",
+        "        anchors = data.get('anchor')",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑰ 节点清单不再加上 bot 舰队** ⇒ ⇒ 实物少算
+    'S5145_17_ops_nodes_excludes_the_fleet': (
+        "        return len(nodes) + len(fleet)",
+        "        return len(nodes)",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑱ 端口索引取错了键** ⇒ ⇒ 实物读不到
+    'S5145_18_ports_read_the_wrong_key': (
+        "        ports = data.get('ports')",
+        "        ports = data.get('port')",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑲ 表格不再按单元格切** ⇒ ⇒ 历史标记会吃掉同行的现役声明
+    'S5145_19_table_cells_are_not_split': (
+        "        if stripped.startswith('|') and stripped.endswith('|'):\n"
+        "            for idx, cell in enumerate(stripped.strip('|').split('|')):\n"
+        "                cell = cell.strip()\n"
+        "                if cell:\n"
+        "                    out.append({'line': lineno, 'cell': idx, 'text': cell})\n"
+        "            continue",
+        "        if stripped.startswith('|') and stripped.endswith('|'):\n"
+        "            out.append({'line': lineno, 'cell': None, 'text': stripped})\n"
+        "            continue",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑳ 散文不再按句切** ⇒ ⇒ 同一行里的历史叙述吃掉现役声明
+    'S5145_20_sentences_are_not_split': (
+        "        for sentence in re.split(r'[。；;]', stripped):\n"
+        "            sentence = sentence.strip()\n"
+        "            if sentence:\n"
+        "                out.append({'line': lineno, 'cell': None, 'text': sentence})",
+        "        if stripped:\n"
+        "            out.append({'line': lineno, 'cell': None, 'text': stripped})",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉑ 加粗不再被当成条数形状** ⇒ ⇒ 加粗的声明静默漏网
+    'S5145_21_bold_numbers_are_not_count_tokens': (
+        "COUNT_TOKEN_RE = re.compile(\n"
+        "    r'\\**\\s*\\d+\\s*\\**\\s*[项条]|\\**\\s*[一二三四五六七八九十]+\\s*\\**\\s*[项条]')",
+        "COUNT_TOKEN_RE = re.compile(\n"
+        "    r'\\d+\\s*[项条]|[一二三四五六七八九十]+\\s*[项条]')",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉒ 文档不在的理由被改写** ⇒ ⇒ 「读不到」与「不在」分不开
+    'S5145_22_missing_document_not_reported_as_missing': (
+        "        state = 'DOC_MISSING'",
+        "        state = 'DOC_OK'",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉓ 退出码不再恒 0** ⇒ ⇒ 只产读数变成了会红
+    'S5145_23_the_exit_code_is_not_zero': (
+        "    return 0",
+        "    return 2",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉔ 资产总数取错了键** ⇒ ⇒ 实物读不到
+    'S5145_24_asset_total_reads_the_wrong_key': (
+        "    if kind == 'assets_len':\n"
+        "        assets = data.get('assets')\n"
+        "        return len(assets) if isinstance(assets, list) else None",
+        "    if kind == 'assets_len':\n"
+        "        assets = data.get('asset')\n"
+        "        return len(assets) if isinstance(assets, list) else None",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉕ 已认领的单位又被报成【没人认领】** ⇒ ⇒ 面 ② 变成噪声堆
+    'S5145_25_claimed_units_are_reported_as_unanchored': (
+        "        if found:\n            claimed_ids.add(id(unit))",
+        "        if found:\n            pass",
+        'scripts/declared_count_audit.py'),
+}
+
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
             'anchor': ANCHOR_MUTS, 'shared': SHARED_MUTS,
@@ -5446,7 +5607,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
     's5141': S5141_MUTS,
     's5142': S5142_MUTS,
     's5143': S5143_MUTS,
-    's5144': S5144_MUTS}
+    's5144': S5144_MUTS,
+    's5145': S5145_MUTS}
 
 
 def run_guards(root, modules):
