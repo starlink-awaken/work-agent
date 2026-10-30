@@ -257,6 +257,8 @@ GUARDS = {
     's5142': ['tests.test_data_class_audit'],
     # ⚠ ⚠ §5.143：门禁面退出码语义体检（⚠ 判据 = 语义体检的合同测试）
     's5143': ['tests.test_gate_semantics_audit'],
+    # ⚠ ⚠ §5.144：两域边界对账体检（⚠ 判据 = 边界对账的合同测试）
+    's5144': ['tests.test_domain_boundary_audit'],
 }
 
 
@@ -2108,7 +2110,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5140': 'scripts/evidence_index_audit.py',
              's5141': 'scripts/invariant_audit.py',
              's5142': 'scripts/data_class_audit.py',
-             's5143': 'scripts/gate_semantics_audit.py'}
+             's5143': 'scripts/gate_semantics_audit.py',
+             's5144': 'scripts/domain_boundary_audit.py'}
 
 
 S5126_MUTS = {
@@ -5235,6 +5238,168 @@ S5143_MUTS = {
         'scripts/gate_semantics_audit.py'),
 }
 
+S5144_MUTS = {
+
+# ⚠⚠⚥⚠▣ **① 面级优先序被换掉** ⇒ ⇒ 「破」不再压过「不可判」
+    'S5144_01_state_priority_swapped': (
+        "STATE_PRIORITY = (STATE_BROKEN, STATE_UNJUDGEABLE, STATE_DRIFT, STATE_INTACT)",
+        "STATE_PRIORITY = (STATE_UNJUDGEABLE, STATE_BROKEN, STATE_DRIFT, STATE_INTACT)",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **② 取最坏的那个变成恒真** ⇒ ⇒ 四态被折成一个
+    'S5144_02_worst_state_always_returns_first': (
+        "    for state in STATE_PRIORITY:\n"
+        "        if state in states:\n"
+        "            return state",
+        "    for state in STATE_PRIORITY:\n"
+        "        if True:\n"
+        "            return state",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **③ 越域集合不再按域挑** ⇒ ⇒ 在域资产被当成越域
+    'S5144_03_out_of_scope_assets_ignore_the_domain': (
+        "    return [a for a in assets_of(data)\n"
+        "            if isinstance(a, dict) and a.get('domain') in out_set]",
+        "    return [a for a in assets_of(data)\n"
+        "            if isinstance(a, dict)]",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **④ 域集合里的非字符串被放行** ⇒ ⇒ 域集合不再可比
+    'S5144_04_domain_names_allow_non_strings': (
+        "        return [v for v in value if isinstance(v, str)]",
+        "        return list(value)",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **⑤ 两域集合的交集被换成并集** ⇒ ⇒ 「不相交」恒假
+    'S5144_05_scope_disjoint_turned_into_union': (
+        "    overlap = sorted(set(in_dom) & set(out_dom))",
+        "    overlap = sorted(set(in_dom) | set(out_dom))",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **⑥ 越域域为空不再算破** ⇒ ⇒ 「边界没声明」被放过
+    'S5144_06_empty_out_of_scope_domains_not_broken': (
+        "        STATE_BROKEN if not out_dom else STATE_INTACT,",
+        "        STATE_INTACT,",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **⑦ 越域台账「不许指向注册表自己」的判定被摘掉**
+    'S5144_07_out_of_scope_registry_may_be_the_registry_itself': (
+        "    if registry.strip() == self_rel:",
+        "    if False:",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **⑧ 越域台账「必须解析得到一个文件」的判定被摘掉**
+    'S5144_08_out_of_scope_registry_need_not_exist': (
+        "    elif not resolved['path'] or not os.path.isfile(resolved['path']):",
+        "    elif not resolved['path']:",
+        'scripts/domain_boundary_audit.py'),
+
+# ⚠⚠⚥⚠▣ **⑨ 观测时刻「不在」不再算破**
+    'S5144_09_missing_observed_at_not_broken': (
+        "        if not isinstance(observed, str) or not observed.strip():",
+        "        if False:",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **⑩ 观测时刻「解析不了」不再算破**
+    'S5144_10_unparsable_observed_at_not_broken': (
+        "        elif not parse_moment_value(observed):",
+        "        elif False:",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **⑪ 坏时刻被当成好时刻** ⇒ ⇒ 「时刻可解析」这一格失效
+    'S5144_11_bad_moment_accepted': (
+        "    except ValueError:\n"
+        "        return False",
+        "    except ValueError:\n"
+        "        return True",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **⑫ 权威出处「空串」不再算缺**（⚠ ⚠ **不许整条判掉** —— ⚠ 那样会崩 ⇒ ⇒ **崩溃型不算抓住**）
+    'S5144_12_empty_authority_path_not_broken': (
+        "        if not isinstance(pointer, str) or not pointer.strip():",
+        "        if not isinstance(pointer, str):",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **⑬ 权威出处「不许是注册表自己」的判定被摘掉**
+    'S5144_13_authority_may_be_the_registry_itself': (
+        "        if pointer.strip() == registry_rel_string():",
+        "        if False:",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **⑭ 回执面的越域集合为空不再算「不可判」**
+    'S5144_14_receipt_empty_out_of_scope_set_unjudgeable_removed': (
+        "    if not out_assets:\n"
+        "        conds.append(condition('RECEIPT_NO_OUT_OF_SCOPE_ASSET', STATE_UNJUDGEABLE,",
+        "    if False:\n"
+        "        conds.append(condition('RECEIPT_NO_OUT_OF_SCOPE_ASSET', STATE_UNJUDGEABLE,",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **⑮ 尺子「够不着」的早退被摘掉** ⇒ ⇒ 假绿回来了
+    'S5144_15_ruler_unreachable_early_return_removed': (
+        "    if not ruler_reaches_assets(data):",
+        "    if False:",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **⑯ 尺子的全局否决被算到越域资产头上**
+    'S5144_16_bare_ruler_errors_attributed_to_out_of_scope_assets': (
+        "        hits = [e for e in errors if e.startswith(prefix)]",
+        "        hits = list(errors)",
+        'scripts/domain_boundary_audit.py'),
+
+# ⚠⚠⚥⚠▣ **⑰ 回执的权威文件「必须存在」的判定被摘掉**
+    'S5144_17_receipt_authority_file_need_not_exist': (
+        "        if not resolved['path'] or not os.path.isfile(resolved['path']):",
+        "        if not resolved['path']:",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **⑱ 两域「不共用一份台账」的判定被换成并集** ⇒ ⇒ 恒判共用
+    'S5144_18_domain_separation_turned_into_union': (
+        "    shared = sorted(set(out_ptrs) & set(in_ptrs))",
+        "    shared = sorted(set(out_ptrs) | set(in_ptrs))",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **⑲ 台账「声明了却不在」不再算破** ⇒ ⇒ 漂与破混成一类
+    'S5144_19_unreadable_ledger_not_broken': (
+        "        if text is None:\n"
+        "            broken_ledger.append(aid)",
+        "        if False:\n"
+        "            broken_ledger.append(aid)",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **⑳ 台账「点不到它」不再算漂**
+    'S5144_20_ledger_not_naming_the_asset_not_drift': (
+        "        if not token_present(text, aid):\n"
+        "            unnamed.append(aid)",
+        "        if False:\n"
+        "            unnamed.append(aid)",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **㉑ 域级台账「覆盖全部越域资产」的判定被摘掉**
+    'S5144_21_unit_ledger_coverage_check_removed': (
+        "                    if not token_present(text, aid):\n"
+        "                        coverage_missing.append(aid)",
+        "                    if False:\n"
+        "                        coverage_missing.append(aid)",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **㉒ token 边界被摘掉** ⇒ ⇒ 「macmini」会当成点名了「mini」
+    'S5144_22_token_boundary_removed': (
+        "        pat = re.compile(r'(?<![0-9A-Za-z_-])' + re.escape(token) + r'(?![0-9A-Za-z_-])',",
+        "        pat = re.compile(re.escape(token),",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **㉓ token 的大小写不敏感被摘掉** ⇒ ⇒ 「NAS」≠「nas」
+    'S5144_24_token_case_insensitivity_removed': (
+        "                         re.IGNORECASE)",
+        "                         0)",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **㉔ 仓根落点的「目录必须存在」被摘掉** ⇒ ⇒ 「仓不在本机」被误报成「台账不存在」
+    'S5144_23_repo_root_existence_check_removed': (
+        "        if candidate and os.path.isdir(candidate):",
+        "        if candidate:",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **㉕ 寻址型指针不再被单独判** ⇒ ⇒ 寻址条目被当台账
+    'S5144_25_addressing_pointer_not_treated_separately': (
+        "    if resolved['kind'] == 'addressing':",
+        "    if False:",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **㉖ 裁决不再取最坏的面** ⇒ ⇒ 四态被折成一个
+    'S5144_26_verdict_not_the_worst_face': (
+        "    base['verdict'] = worst_state([f['state'] for f in faces])",
+        "    base['verdict'] = STATE_INTACT",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **㉗ 缺哪些仓根不再被点名** ⇒ ⇒ 「真机跑那条路」那条提示消失
+    'S5144_27_missing_repo_roots_not_named': (
+        "            if repo_root_for(head, roots, repo_roots, root) is None:",
+        "            if False:",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **㉘ 汇总计数被清零** ⇒ ⇒ 「几面各是什么态」失去意义
+    'S5144_28_summary_counts_cleared': (
+        "        states[face['state']] = states.get(face['state'], 0) + 1",
+        "        states[face['state']] = 0",
+        'scripts/domain_boundary_audit.py'),
+}
+
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
             'anchor': ANCHOR_MUTS, 'shared': SHARED_MUTS,
@@ -5280,7 +5445,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
     's5140': S5140_MUTS,
     's5141': S5141_MUTS,
     's5142': S5142_MUTS,
-    's5143': S5143_MUTS}
+    's5143': S5143_MUTS,
+    's5144': S5144_MUTS}
 
 
 def run_guards(root, modules):

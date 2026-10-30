@@ -289,6 +289,16 @@ def ruler_reaches_assets(data):
     return any(e.startswith(prefix) for e in errors)
 
 
+def join_names(items, sep=', '):
+    """\u26a0 **\u628a\u540d\u5b57\u62fc\u6210\u4e00\u53e5\u8bdd**\uff08\u26a0 \u540d\u5b57\u53ef\u80fd\u4e0d\u662f\u5b57\u7b26\u4e32 \u21d2 \u21d2 \u4e0d\u8bb8\u8ba9\u5224\u636e\u81ea\u5df1\u5d29**\u3002
+
+    \u26a0\u26a0\u26a5 **\u4e3a\u4ec0\u4e48\u9700\u8981\u8fd9\u4e00\u884c** \u2014\u2014
+      \u26a0 \u6ce8\u518c\u8868\u91cc\u7684\u201c\u57df\u540d\u201d\u672c\u6765\u5c31\u53ef\u80fd\u4e0d\u662f\u5b57\u7b26\u4e32\uff08\u26a0 \u6ce8\u518c\u8868\u662f\u5916\u90e8\u8f93\u5165\uff09
+      \u21d2 \u21d2 \u26a0 **\u5224\u636e\u5d29\u4e86\u5c31\u6ca1\u8bfb\u6570\u4e86** \u21d2 \u21d2 \u8fdd\u53cd\u4e86\u5224\u636e\u7684\u804c\u8d23\uff08\u26a0 \u62a5\u8bfb\u6570\uff0c\u4e0d\u662f\u5d29\uff09
+    """
+    return sep.join(str(item) for item in items)
+
+
 def condition(name, state, detail, assets=None):
     """⚠ **一条判定**（⚠ 形状统一 ⇒ ⇒ 每个面都能被同样的读法消费）。"""
     return {'name': name, 'state': state, 'detail': detail,
@@ -347,13 +357,13 @@ def face_scope(data, root, roots, repo_roots):
     conds.append(condition(
         'SCOPE_DOMAIN_SETS_DISJOINT',
         STATE_BROKEN if overlap else STATE_INTACT,
-        '两域集合相交：%s' % ', '.join(overlap) if overlap
-        else '在域 %s ／ 越域 %s（不交）' % ('/'.join(in_dom), '/'.join(out_dom))))
+        '两域集合相交：%s' % join_names(overlap) if overlap
+        else '在域 %s ／ 越域 %s（不交）' % (join_names(in_dom, '/'), join_names(out_dom, '/'))))
     conds.append(condition(
         'SCOPE_OUT_OF_SCOPE_DOMAIN_DECLARED',
         STATE_BROKEN if not out_dom else STATE_INTACT,
         '越域域集合为空 ⇒ 两域边界没有被声明 ⇒ 家庭域事实上接管了全部资产'
-        if not out_dom else '越域域已声明：%s' % '/'.join(out_dom)))
+        if not out_dom else '越域域已声明：%s' % join_names(out_dom, '/')))
     declared = set(in_dom) | set(out_dom)
     undeclared = []
     for asset in assets_of(data):
@@ -457,25 +467,25 @@ def face_receipt(data, out_assets, root, roots, repo_roots):
             no_file.append(aid)
     conds.append(condition('RECEIPT_OBSERVED_AT_PRESENT',
                             STATE_BROKEN if no_obs else STATE_INTACT,
-                            '这些越域资产没有观测时刻：%s' % ', '.join(no_obs) if no_obs
+                            '这些越域资产没有观测时刻：%s' % join_names(no_obs) if no_obs
                             else '每条越域资产都带 `observed_at`（%d 条）' % len(out_assets),
                             no_obs))
     conds.append(condition('RECEIPT_OBSERVED_AT_PARSEABLE',
                             STATE_BROKEN if bad_obs else STATE_INTACT,
-                            '这些越域资产的观测时刻解析不了：%s' % ', '.join(bad_obs) if bad_obs
+                            '这些越域资产的观测时刻解析不了：%s' % join_names(bad_obs) if bad_obs
                             else '每条观测时刻都解析得了', bad_obs))
     conds.append(condition('RECEIPT_AUTHORITY_PRESENT',
                             STATE_BROKEN if no_auth else STATE_INTACT,
-                            '这些越域资产没有权威出处：%s' % ', '.join(no_auth) if no_auth
+                            '这些越域资产没有权威出处：%s' % join_names(no_auth) if no_auth
                             else '每条越域资产都带 `authority_path`', no_auth))
     conds.append(condition('RECEIPT_AUTHORITY_NOT_SELF',
                             STATE_BROKEN if self_auth else STATE_INTACT,
-                            '这些越域资产把注册表自己当权威：%s' % ', '.join(self_auth) if self_auth
+                            '这些越域资产把注册表自己当权威：%s' % join_names(self_auth) if self_auth
                             else '没有越域资产指向注册表自己', self_auth))
     conds.append(condition('RECEIPT_AUTHORITY_RESOLVES',
                             STATE_BROKEN if no_file else (STATE_UNJUDGEABLE if unresolved else STATE_INTACT),
-                            '这些越域资产的权威文件不存在：%s' % ', '.join(no_file) if no_file
-                            else ('这些越域资产的权威解析不到：%s' % ', '.join(unresolved)
+                            '这些越域资产的权威文件不存在：%s' % join_names(no_file) if no_file
+                            else ('这些越域资产的权威解析不到：%s' % join_names(unresolved)
                                   if unresolved else '每条越域资产的权威都解析得到'),
                             no_file + unresolved))
     return face_block(FACE_RECEIPT, bucket, conds)
@@ -537,15 +547,15 @@ def face_arbitration(data, out_assets, in_assets, root, roots, repo_roots):
     conds.append(condition(
         'ARBITRATION_LEDGER_READABLE',
         STATE_BROKEN if broken_ledger else (STATE_UNJUDGEABLE if unreadable else STATE_INTACT),
-        '这些资产的权威台账读不到（⚠ 声明了却不在）：%s' % ', '.join(broken_ledger) if broken_ledger
+        '这些资产的权威台账读不到（⚠ 声明了却不在）：%s' % join_names(broken_ledger) if broken_ledger
         else ('这些资产的权威台账在本机读不到（⚠ 跨仓 ⇒ 要 `--repo-root`）：%s'
-              % ', '.join(unreadable) if unreadable
+              % join_names(unreadable) if unreadable
               else '参与本面的权威台账都读到了（⚠ 寻址型指针 %d 条不参与）' % len(skipped)),
         broken_ledger + unreadable))
     conds.append(condition(
         'ARBITRATION_LEDGER_NAMES_ASSET',
         STATE_DRIFT if unnamed else STATE_INTACT,
-        '这些资产的台账没逐条点名它（⚠ 漂 ≠ 破）：%s' % ', '.join(unnamed) if unnamed
+        '这些资产的台账没逐条点名它（⚠ 漂 ≠ 破）：%s' % join_names(unnamed) if unnamed
         else '每条资产的台账都点名了它', unnamed))
     registry = coverage_of(data).get('out_of_scope_registry')
     coverage_missing, coverage_unreadable = [], False
@@ -569,7 +579,7 @@ def face_arbitration(data, out_assets, in_assets, root, roots, repo_roots):
         'ARBITRATION_UNIT_LEDGER_COVERAGE',
         STATE_UNJUDGEABLE if coverage_unreadable else (STATE_DRIFT if coverage_missing else STATE_INTACT),
         '域级越域台账读不到 ⇒ 不可判' if coverage_unreadable
-        else ('域级越域台账没覆盖全部越域资产（⚠ 指针太粗 ⇒ 漂）：%s' % ', '.join(coverage_missing)
+        else ('域级越域台账没覆盖全部越域资产（⚠ 指针太粗 ⇒ 漂）：%s' % join_names(coverage_missing)
               if coverage_missing else '域级越域台账覆盖了全部越域资产'),
         coverage_missing))
     return face_block(FACE_ARBITRATION, bucket, conds)

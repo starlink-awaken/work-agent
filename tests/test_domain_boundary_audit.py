@@ -215,6 +215,21 @@ class TestRegistryLoading(DomainBoundaryFixture):
         result = DBA.audit(repo)
         self.assertEqual(result['registry']['state'], 'REGISTRY_NOT_OBJECT')
 
+    def test_a_malformed_registry_does_not_crash_the_criterion(self):
+        """⚠⚠⚥ **畸形注册表不许让判据崩**（⚠ 判据崩了 ⇒ ⇒ 就什么也报不出来了）。
+
+        ⚠ 夹具故意给一条**没有 `asset_id`** 的资产 ＋ 一条**域不是字符串**的资产
+        ⇒ ⇒ 这两种形状都真实出现过（⚠ 拼名字时会炸）。
+        """
+        assets = healthy_assets()
+        del assets[0]['asset_id']
+        assets[1]['domain'] = 7
+        result = self.run_audit(assets=assets)
+        self.assertIn(result['verdict'],
+                      (DBA.STATE_INTACT, DBA.STATE_BROKEN,
+                       DBA.STATE_UNJUDGEABLE, DBA.STATE_DRIFT))
+        self.assertEqual(len(result['faces']), 4)
+
     def test_unreadable_registry_is_unjudgeable(self):
         """⚠ **注册表读不到（⚠ 这里是目录）⇒ ⇒ 不可判**。"""
         repo = os.path.join(self.base, 'repo')
@@ -292,7 +307,8 @@ class TestAuthorizationFace(DomainBoundaryFixture):
 
     def test_this_face_reuses_the_existing_ruler(self):
         """⚠⚠⚥ **本面【引】尺子，不复制尺子的判据**（⚠ 复制 ⇒ 两份会漂）。"""
-        source = io.open(str(SCRIPT), encoding='utf-8').read()
+        with io.open(str(SCRIPT), encoding='utf-8') as fh:
+            source = fh.read()
         self.assertIn('registry_errors', source)
         self.assertNotIn('not authorized for collection', source)
 
@@ -340,6 +356,14 @@ class TestScopeFace(DomainBoundaryFixture):
         self.assertEqual(face['state'], DBA.STATE_BROKEN)
         self.assertEqual(cond_of(face, 'SCOPE_ASSET_DOMAIN_DECLARED')['assets'],
                          ['alpha-host'])
+
+    def test_a_non_string_domain_name_is_not_a_domain(self):
+        """⚠⚠⚥ **域名不是字符串 ⇒ ⇒ 不算已声明的域**（⚠ 「写了个值」≠「声明了一个域」）。"""
+        result = self.run_audit(out_scope=[7])
+        face = face_of(result, DBA.FACE_SCOPE)
+        self.assertEqual(face['state'], DBA.STATE_BROKEN)
+        self.assertEqual(cond_of(face, 'SCOPE_OUT_OF_SCOPE_DOMAIN_DECLARED')['state'],
+                         DBA.STATE_BROKEN)
 
     def test_missing_out_of_scope_registry_declaration_is_broken(self):
         """⚠ **越域台账没声明 ⇒ ⇒ 破**（⚠ 各归各的就无从对账）。"""
@@ -438,6 +462,16 @@ class TestReceiptFace(DomainBoundaryFixture):
         self.assertEqual(cond_of(face, 'RECEIPT_AUTHORITY_PRESENT')['assets'],
                          ['unit-a'])
 
+    def test_empty_authority_path_is_broken(self):
+        """⚠⚠⚥ **权威出处是空串 ⇒ ⇒ 也是缺**（⚠ 空 ≠ 有）。"""
+        assets = healthy_assets()
+        assets[2]['authority_path'] = ''
+        result = self.run_audit(assets=assets)
+        face = face_of(result, DBA.FACE_RECEIPT)
+        self.assertEqual(face['state'], DBA.STATE_BROKEN)
+        self.assertEqual(cond_of(face, 'RECEIPT_AUTHORITY_PRESENT')['assets'],
+                         ['unit-a'])
+
     def test_authority_pointing_to_the_registry_itself_is_broken(self):
         """⚠ **越域资产把注册表自己当权威 ⇒ ⇒ 破**（⚠ 没有自己的台账）。"""
         assets = healthy_assets()
@@ -504,6 +538,9 @@ class TestArbitrationFace(DomainBoundaryFixture):
         self.assertEqual(face['state'], DBA.STATE_DRIFT)
         self.assertEqual(cond_of(face, 'ARBITRATION_LEDGER_NAMES_ASSET')['assets'],
                          ['unit-b'])
+        cov = cond_of(face, 'ARBITRATION_UNIT_LEDGER_COVERAGE')
+        self.assertEqual(cov['state'], DBA.STATE_DRIFT)
+        self.assertEqual(cov['assets'], ['unit-b'])
 
     def test_ledger_file_missing_is_broken(self):
         """⚠ **台账声明了却不在 ⇒ ⇒ 破**（⚠ 读不到 ≠ 漂）。"""
