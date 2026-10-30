@@ -20,6 +20,37 @@ SCRIPT = Path(__file__).resolve().parents[1] / 'ops/studio/benchmark-native-rout
 PYTHON_311 = sys.version_info >= (3, 11)
 PY311_REASON = 'benchmark-native-route 需要 Python 3.11+（依赖 asyncio.timeout）'
 
+# ⚠⚠⚥⚠▣ **§5.151：⚠ 这里有两处版本要求、⚠ 口径【不一样】⇒ ⇒ 不许共用一个常量**
+#   ⚠ `PureContracts` 只依赖 `asyncio.timeout` ⇒ ⇒ **3.11+ 即可**（⚠ 标准库的事实）
+#   ⚠ `NativeFixtures` 要走 `load_native` ⇒ ⇒ **被测脚本硬要求【严格】3.13**（⚠ `PYTHON_3_13_REQUIRED`）
+#   ⇒ ⇒ **后者从被测脚本的源码推导**（⚠ 唯一实现不许复制 ⇒ ⇒ 不许在这里手写版本号）
+#   ⇒ ⇒ ⚠ **原来共用 `PYTHON_311` ⇒ ⇒ 在 3.11 / 3.12 / 3.15 上它不会跳过、而是硬炸**
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+
+from _skip_surface import runner_python_requirement  # noqa: E402  —— 版本要求的唯一真源
+
+RUNNER_REQUIRED_PYTHON = runner_python_requirement(Path(__file__).resolve().parents[1])
+PYTHON_EXACT = bool(RUNNER_REQUIRED_PYTHON) \
+    and sys.version_info[:2] == RUNNER_REQUIRED_PYTHON
+NATIVE_WORKSPACE = os.environ.get('STUDIO_BENCH_WORKSPACE')
+
+
+def _native_prereq_missing():
+    """⚠ **跳过理由要说清【缺哪一个前提】**（⚠ 不许只写一句『没选中』）。
+
+    ⚠ **为什么**：⚠ 原来的理由是 `native fixture not selected` ⇒ ⇒ **看不出是版本不对、
+    ⚠ 还是 workspace 没给** ⇒ ⇒ 照着 AGENTS.md 那条命令跑的人只会看到一个
+    ⚠ `NATIVE_IMPORT_OR_API_CONTRACT_FAILED` ⇒ ⇒ **真因被吞了 ⇒ ⇒ 人只会以为自己没配好**。
+    """
+    missing = []
+    if not PYTHON_EXACT:
+        version = '.'.join(str(part) for part in (RUNNER_REQUIRED_PYTHON or ()))
+        missing.append('严格 Python %s（被测脚本 `load_native` 的硬要求）' % version)
+    if not NATIVE_WORKSPACE:
+        missing.append('环境变量 STUDIO_BENCH_WORKSPACE 指向真实 workspace')
+    return 'native fixture not selected（缺：%s）' % '、'.join(missing)
+
+
 
 def load_runner():
     spec = importlib.util.spec_from_file_location('studio_native_benchmark', SCRIPT)
@@ -207,8 +238,7 @@ class PureContracts(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('public-fixture', json.dumps(primary.evidence))
 
 
-@unittest.skipUnless(SCRIPT.is_file() and os.environ.get('STUDIO_BENCH_WORKSPACE'), 'native fixture not selected')
-@unittest.skipUnless(PYTHON_311, PY311_REASON)
+@unittest.skipUnless(PYTHON_EXACT and NATIVE_WORKSPACE, _native_prereq_missing())
 class NativeFixtures(unittest.IsolatedAsyncioTestCase):
     @classmethod
     def setUpClass(cls):

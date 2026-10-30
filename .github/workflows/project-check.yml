@@ -19,6 +19,8 @@ jobs:
         run: python3 -B -m unittest discover -s tests -p test_mutation_harness.py -v
       - name: Validate Studio maintenance contracts (mocked)
         run: python3 -B -m unittest discover -s tests -p test_studio_maintenance.py -v
+      - name: Validate assertion reachability contracts (§5.151)
+        run: python3 -B -m unittest discover -s tests -p test_skip_surface_audit.py -v
       - name: Validate Ops Engine contracts (offline, no hosts)
         run: python3 -B -m unittest discover -s tests -p test_ops_engine.py -v
       - name: Validate reports source registration

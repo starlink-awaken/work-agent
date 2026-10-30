@@ -263,6 +263,8 @@ GUARDS = {
     's5145': ['tests.test_declared_count_audit'],
     # ⚠ ⚠ §5.150：launchd plist 的读法（⚠ 判据 = 规划链探针的合同测试）
     's5146': ['tests.test_planning_probe'],
+    # ⚠ ⚠ §5.151：断言可达性（⚠ 判据 = 断言可达性体检的合同测试）
+    's5147': ['tests.test_skip_surface_audit'],
 }
 
 
@@ -2117,7 +2119,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5143': 'scripts/gate_semantics_audit.py',
              's5144': 'scripts/domain_boundary_audit.py',
              's5145': 'scripts/declared_count_audit.py',
-             's5146': 'scripts/_plist_reader.py'}
+             's5146': 'scripts/_plist_reader.py',
+             's5147': 'scripts/_skip_surface.py'}
 
 
 S5126_MUTS = {
@@ -5815,6 +5818,71 @@ S5146_MUTS = {
         'scripts/_plist_reader.py'),
 }
 
+S5147_MUTS = {
+
+# ⚠⚠⚥⚠▣ **有默认值的 `os.environ.get('X', 默认)` 也被算成「必须有 X」⇒ ⇒ 【够用】的面被误判成不可达**
+    'S5147_01_defaulted_get_counted_as_required': (
+        "                    and len(node.args) == 1\n",
+        "                    and len(node.args) >= 1\n",
+        'scripts/_skip_surface.py'),
+# ⚠⚠⚥⚠▣ **下标式 `os.environ['X']` 不被认出 ⇒ ⇒ 那一类面【整个漏掉】**
+    'S5147_02_subscript_env_access_not_detected': (
+        "                    and isinstance(node.slice, ast.Constant)\n",
+        "                    and isinstance(node.slice, ast.Constant) and False\n",
+        'scripts/_skip_surface.py'),
+# ⚠⚠⚥⚠▣ **别名式装饰器不解析 ⇒ ⇒ `@requires_yaml` 那类面【整个漏掉】⇒ ⇒ 枚举不全**
+    'S5147_03_alias_decorator_not_resolved': (
+        "        expr = dec\n        if isinstance(expr, ast.Name) and consts:\n            expr = _resolve(expr, consts)\n",
+        "        expr = dec\n",
+        'scripts/_skip_surface.py'),
+# ⚠⚠⚥⚠▣ **条件里藏的名字不解析 ⇒ ⇒ 环境变量藏在 `B` 后面就看不见 ⇒ ⇒ 漏报不可达**
+    'S5147_04_names_inside_the_condition_not_resolved': (
+        "        if isinstance(node, ast.Name):\n            if node.id in consts and node.id not in seen:\n                seen.add(node.id)\n                stack.append(consts[node.id])\n            continue\n",
+        "        if isinstance(node, ast.Name):\n            continue\n",
+        'scripts/_skip_surface.py'),
+# ⚠⚠⚥⚠▣ **「CI 上恒跳过」被折成「不可判」⇒ ⇒ 那把刀被收起来 ⇒ ⇒ 没人知道闸上有洞**
+    'S5147_05_unreachable_folded_into_unknown': (
+        "        item['ci_state'] = 'CI_UNREACHABLE' if (face['env_vars'] and missing) else 'UNKNOWN'\n",
+        "        item['ci_state'] = 'UNKNOWN'\n",
+        'scripts/_skip_surface.py'),
+# ⚠⚠⚥⚠▣ **「CI 上缺哪个环境变量」算成空 ⇒ ⇒ 没有任何面被判不可达**
+    'S5147_06_missing_env_computed_as_empty': (
+        "        missing = [name for name in face['env_vars'] if name not in ci_env]\n",
+        "        missing = []\n",
+        'scripts/_skip_surface.py'),
+# ⚠⚠⚥⚠▣ **工作流里显式设的环境变量不收 ⇒ ⇒ 「CI 设了什么」永远是空 ⇒ ⇒ 面全被判不可达**
+    'S5147_07_workflow_env_vars_not_collected': (
+        "                        names.add(match.group(1))\n",
+        "                        pass\n",
+        'scripts/_skip_surface.py'),
+# ⚠⚠⚥⚠▣ **版本要求推不出来 ⇒ ⇒ 被测脚本的硬要求变成「没有要求」⇒ ⇒ 门槛漂了没人知道**
+    'S5147_08_runner_version_requirement_not_derived': (
+        "                    return tuple(el.value for el in comp.elts)\n",
+        "                    return None\n",
+        'scripts/_skip_surface.py'),
+# ⚠⚠⚥⚠▣ **只扫类不扫方法 ⇒ ⇒ 一半的面【整个漏掉】⇒ ⇒ 登记的数对不上**
+    'S5147_09_methods_not_scanned': (
+        "            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):\n",
+        "            if not isinstance(node, ast.ClassDef):\n",
+        'scripts/_skip_surface.py'),
+# ⚠⚠⚥⚠▣ **版本门槛不被标出 ⇒ ⇒ 「这个面卡在版本上」这件事看不见**
+    'S5147_10_version_gate_not_flagged': (
+        "        if isinstance(node, ast.Attribute) and node.attr == 'version_info':\n            return True\n",
+        "        if False:\n            return True\n",
+        'scripts/_skip_surface.py'),
+# ⚠⚠⚥⚠▣ **跳过理由不被捕获 ⇒ ⇒ 报告里只剩「有个面跳了」⇒ ⇒ 说不清为什么跳**
+    'S5147_11_skip_reason_not_captured': (
+        "        reason_text = reason.value if (isinstance(reason, ast.Constant)\n                                       and isinstance(reason.value, str)) else ''\n",
+        "        reason_text = ''\n",
+        'scripts/_skip_surface.py'),
+# ⚠⚠⚥⚠▣ **CLI 扫不到面 ⇒ ⇒ 摘要里的数是 0 ⇒ ⇒ 「闸上有几个洞」看不见**
+    'S5147_12_cli_scans_no_faces': (
+        "    faces = scan_faces(root)\n",
+        "    faces = []\n",
+        'scripts/skip_surface_audit.py'),
+}
+
+
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
             'anchor': ANCHOR_MUTS, 'shared': SHARED_MUTS,
@@ -5863,7 +5931,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
     's5143': S5143_MUTS,
     's5144': S5144_MUTS,
     's5145': S5145_MUTS,
-    's5146': S5146_MUTS}
+    's5146': S5146_MUTS,
+    's5147': S5147_MUTS}
 
 
 def run_guards(root, modules):
