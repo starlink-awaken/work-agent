@@ -17187,7 +17187,7 @@ NameError: name 'PROBE' is not defined
 - ⚠ **全量**：⚠ **3691 项 OK**（⚠ `skipped=7` · ⚠ **failures = 0**）⚠ ＝ §5.150 那轮 **3671** ＋ 本波新增 **20**
 - ⚠ **守卫**：`python3 scripts/plan_coverage_probe.py --fail-on-plan-drift` ⇒ ⇒ **exit 0**
 - ⚠ **MBP 侧**（⚠ `Python 3.9.6` · ⚠ `measured_from 2026-10-30T14:45:00Z` · 机器 `mbp`）：⚠ 合同测试 `tests.test_skip_surface_audit` ⇒ ⇒ **20 项 OK**· ⚠ **审计读数与 mini 逐项一致**（⚠ **39** 个面 · ⚠ **1** 个可证不可达 · ⚠ CI 显式环境变量 **0** 个 · ⚠ 被测脚本要求的 Python `(3, 13)`）· ⚠ **skip 集合三处不同**（⚠ mini **7** · ⚠ CI **10** · ⚠ MBP **18**）· ⚠⚠⚥ **但 MBP 的全量不是绿的**：⚠ **3691 项里 3 failures ＋ 8 errors**⇒ ⇒ ⚠ **在 `origin/main`（`a215771`）上逐项复现** ⇒ ⇒ ⚠ **是既有账，不是本波引入的**（⚠ 全在 `test_model_gateway_probe` ＋ `test_compute_capability_probe` ⇒ ⇒ 读的是**那台机的已装模块与注册表**）⇒ ⇒ **已登记为 #98**
-- ⚠ **CI**：⚠ **一跑绿** —— ⚠ **`41074269131`**（⚠ `98df59c`）⇒ ⇒ **success**（⚠ run 块 **72**）· ⚠ **⚠ 后面那几笔自己的 run 号见它们的 commit 消息**
+- ⚠ **CI**：⚠ **二跑绿** —— ⚠ **`41074269131`**（⚠ `98df59c`）⇒ ⇒ **success** · ⚠ **`41075370287`**（⚠ `6d3cda3`）⇒ ⇒ **success**（⚠ run 块 **72**）· ⚠ **⚠ 后面那几笔自己的 run 号见它们的 commit 消息**
 - ⚠ **机检项**：⚠ **探针数仍 13** · ⚠ **门禁面仍 41** · ⚠ ⚠⚠ **CI 的 run 块 71 ⇒ 72**（⚠ **本波往 CI 里加了一步** ⇒ ⇒ **这个数变了** —— ⚠ §5.150 那行写的是「仍 71」⇒ ⇒ **那是历史读数，不许改**）
 
 ⚠ **⑥ 收尾**
