@@ -267,6 +267,8 @@ GUARDS = {
     's5147': ['tests.test_skip_surface_audit'],
     # ⚠ ⚠ §5.152：声明面体检（⚠ 判据 = 声明面体检的合同测试）
     's5148': ['tests.test_declared_surface_audit'],
+    # ⚠ ⚠ §5.153：在册红账本体检（⚠ 判据 = 在册红账本体检的合同测试）
+    's5149': ['tests.test_accepted_red_link_audit'],
 }
 
 
@@ -2123,7 +2125,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5145': 'scripts/declared_count_audit.py',
              's5146': 'scripts/_plist_reader.py',
              's5147': 'scripts/_skip_surface.py',
-             's5148': 'scripts/declared_surface_audit.py'}
+             's5148': 'scripts/declared_surface_audit.py',
+             's5149': 'scripts/accepted_red_link_audit.py'}
 
 
 S5126_MUTS = {
@@ -5886,6 +5889,60 @@ S5147_MUTS = {
 }
 
 
+S5149_MUTS = {
+
+# ⚠⚠⚥⚠▣ **⚠ 直查活表查空被折成空** ⇒ ⇒ 「人查会查空」的规模不看见
+    'S5149_01_direct_lookup_miss_folded_into_empty': (
+        "        direct_miss = [k for k in keys if k not in sem_keys]\n",
+        "        direct_miss = []\n",
+        'scripts/accepted_red_link_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 真断链被折成空** ⇒ ⇒ 断链没人看见
+    'S5149_02_mapped_miss_folded_into_empty': (
+        "            if face not in sem_keys:\n                mapped_miss.append(key)\n",
+        "            if False:\n                mapped_miss.append(key)\n",
+        'scripts/accepted_red_link_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 断链被降级成「只是拼法不同」** ⇒ ⇒ 假绿
+    'S5149_03_break_state_downgraded_to_split': (
+        "        if mapped_miss:\n            state = KEY_BROKEN\n",
+        "        if mapped_miss:\n            state = KEY_SPLIT\n",
+        'scripts/accepted_red_link_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 「无观测记录」被折成「只是拼法不同」** ⇒ ⇒ 登记了却从未观测过没人看见
+    'S5149_04_no_observation_folded_into_split': (
+        "        elif no_obs:\n            state = KEY_NO_OBS\n",
+        "        elif no_obs:\n            state = KEY_SPLIT\n",
+        'scripts/accepted_red_link_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 假账（登记了但算不红）被折成空** ⇒ ⇒ 已修未销账不看见
+    'S5149_05_stale_entry_folded_into_empty': (
+        "        stale = sorted(set(stored) - set(recomputed))\n",
+        "        stale = []\n",
+        'scripts/accepted_red_link_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 漏登的真红被折成空** ⇒ ⇒ 真事故被藏掉
+    'S5149_06_unregistered_red_folded_into_empty': (
+        "        unregistered = sorted(set(recomputed) - set(stored))\n",
+        "        unregistered = []\n",
+        'scripts/accepted_red_link_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 守恒漂被折成「一致」** ⇒ ⇒ 假绿
+    'S5149_07_drift_state_downgraded_to_consistent': (
+        "        state = CONSISTENT if not stale and not unregistered else DRIFT\n",
+        "        state = CONSISTENT\n",
+        'scripts/accepted_red_link_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 从没被测过的面被折成空** ⇒ ⇒ 盲区不看见
+    'S5149_08_uncovered_face_folded_into_empty': (
+        "        uncovered = sorted(sem_keys - covered)\n",
+        "        uncovered = []\n",
+        'scripts/accepted_red_link_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 「测观指纹缺失」被折成「可核」** ⇒ ⇒ 「已知红缺必要字段」这件事消失
+    'S5149_09_missing_fingerprint_counted_as_verifiable': (
+        "            if isinstance(call, dict) and call.get(FINGERPRINT_FIELD):\n",
+        "            if True:\n",
+        'scripts/accepted_red_link_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 「调用次数」被当成「覆盖的面数」** ⇒ ⇒ 两个数被折成一个
+    'S5149_10_call_count_used_as_face_count': (
+        "        covered = set()\n",
+        "        covered = set(calls.keys())\n",
+        'scripts/accepted_red_link_audit.py')}
+
+
 S5148_MUTS = {
 
 # ⚠⚠⚥⚠▣ **同一个路径的多处声明被「后写的盖掉先写的」⇒ ⇒ 声明面自相矛盾检不出来**
@@ -5992,7 +6049,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
     's5145': S5145_MUTS,
     's5146': S5146_MUTS,
     's5147': S5147_MUTS,
-    's5148': S5148_MUTS}
+    's5148': S5148_MUTS,
+    's5149': S5149_MUTS}
 
 
 def run_guards(root, modules):

@@ -26,6 +26,11 @@ jobs:
       #   ⇒ ⇒ **把它接进 CI 只会是假绿** ⇒ ⇒ **这一层做的是机器无关的核算**
       - name: Validate declared surface audit contracts (§5.152)
         run: python3 -B -m unittest discover -s tests -p test_declared_surface_audit.py -v
+      # ⚠⚠⚥ §5.153：**「在册红」不是一个数，是三个数**
+      #   ⚠ 账本只存了「当时的红」⇒ ⇒ 「现在红不红」在数据里无从判断
+      #   ⇒ ⇒ **这一层做的是【账本自身】的对账**（⚠ 机器无关 ⇒ ⇒ CI 上可判）
+      - name: Validate accepted red ledger contracts (§5.153)
+        run: python3 -B -m unittest discover -s tests -p test_accepted_red_link_audit.py -v
       - name: Validate Ops Engine contracts (offline, no hosts)
         run: python3 -B -m unittest discover -s tests -p test_ops_engine.py -v
       - name: Validate reports source registration

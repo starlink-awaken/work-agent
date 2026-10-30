@@ -62,6 +62,22 @@ BASELINE_EXTRA = 'EXTRA'
 BASELINE_ABSENT = 'ABSENT'
 
 
+def face_key(probe, flag):
+    """⚠ **面键的唯一实现** —— `探针::旗标`（⚠ **不带 `--mode`**）。
+
+    ⚠⚠⚥ **⚠ 为什么要有它** ——
+    ⚠ 同一个面在账本里有**两种拼法**（⚠ `observed` / `accepted_red` 带 `--mode`，
+    ⚠ `semantics` 不带）⇒ ⇒ **按字符串直查会查空** ⇒ ⇒ **映射必须显式**
+    ⇒ ⇒ **唯一实现不许复制** ⇒ ⇒ **谁要拼面键都调它**
+    """
+    return '%s::%s' % (probe, flag)
+
+
+def call_key(probe, args):
+    """⚠ **调用键的唯一实现** —— `探针::参数组合`（⚠ **带 `--mode`**）。"""
+    return '%s::%s' % (probe, ' '.join(args))
+
+
 # ─────────────────────────────────────────────── AST：旗标与分支
 
 def flag_attr(flag):
@@ -302,7 +318,7 @@ def parse_inventory(root):
             cells = line.split('|')
             mini = _cell_code(cells[2]) if len(cells) > 2 else None
             mbp = _cell_code(cells[3]) if len(cells) > 3 else None
-            out['faces']['%s::%s' % (probe, flag)] = {'mini': mini, 'mbp': mbp}
+            out['faces'][face_key(probe, flag)] = {'mini': mini, 'mbp': mbp}
             out['rows'] += 1
             continue
         stripped = line.strip()
@@ -391,7 +407,7 @@ def accepted_red_calls(semantics, calls):
             continue
         probe = call.get('probe')
         flag = call.get('flag')
-        entry = semantics.get('%s::%s' % (probe, flag))
+        entry = semantics.get(face_key(probe, flag))
         if not isinstance(entry, dict):
             continue
         if code in (entry.get('red_codes') or []):
@@ -455,7 +471,7 @@ def audit(root=ROOT, now=None, baseline=None, inventory=None):
         non_red = info['non_red_codes']
         for flag in grouped[probe]:
             face = info['faces'].get(flag) or {'red_codes': [], 'state': STATE_UNJUDGEABLE}
-            key = '%s::%s' % (probe, flag)
+            key = face_key(probe, flag)
             state = face['state']
             counts['faces'] += 1
             if state == STATE_DERIVED:
@@ -675,7 +691,7 @@ def observed_calls(payload):
             if arg.startswith('--fail-on-'):
                 flag = arg
                 break
-        key = '%s::%s' % (probe, ' '.join(args))
+        key = call_key(probe, args)
         out[key] = {
             'probe': probe,
             'flag': flag,
@@ -703,7 +719,7 @@ def machine_reading(observed_payload, semantics, baseline=None):
         code = call.get('exit_code')
         if code is None:
             continue
-        entry = semantics.get('%s::%s' % (call.get('probe'), call.get('flag')))
+        entry = semantics.get(face_key(call.get('probe'), call.get('flag')))
         if not isinstance(entry, dict):
             unknown.append({'key': key, 'exit_code': code,
                             'reason': '这个面没有登记红码'})
@@ -743,7 +759,7 @@ def build_semantics(root):
         info = derive_probe(root, probe, flags)
         for flag in flags:
             face = info['faces'].get(flag) or {'red_codes': [], 'state': STATE_UNJUDGEABLE}
-            out['%s::%s' % (probe, flag)] = {
+            out[face_key(probe, flag)] = {
                 'red_codes': face['red_codes'],
                 # ⚠⚠⚥ **⚠ 探针级的【非红码】也要进基线** —— ⚠「没跑起来」的 1 在那儿
                 'non_red_codes': info.get('non_red_codes') or [],
