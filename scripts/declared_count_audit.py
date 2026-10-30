@@ -14,10 +14,12 @@
   ⚠ **唯一实现不许复制**：⚠ 中文数字 → int **引 `plan_coverage_probe.cn_to_int`**
   ⚠ **不许写死任何仓名/数字**：⚠ 声明值从**文档**抽 · 实物值从**文件**抽
 
-⚠ **三个面（⚠ 各报各的 ⇒ ⇒ 不许折成一个数）** ——
+⚠ **四个面（⚠ 各报各的 ⇒ ⇒ 不许折成一个数）** ——
   ① **`anchored`**：⚠ **认领了的声明**逐条对账（⚠ 声明数 vs 实物数）
   ② **`unanchored`**：⚠ **像条数声明却没人认领**（⚠ 报原文 ⇒ ⇒ **新形状暴露出来**）
   ③ **`historical`**：⚠ **历史叙述**（⚠ 带「曾 / 原先 / 改前…」标记 ⇒ ⇒ 不参与对账）
+  ④ **`process_record`**：⚠ **过程记录区**（⚠ `### 5.N` 小节 ⇒ ⇒ 记的是【当时】的数
+     ⇒ ⇒ **不参与对账** ⇒ ⇒ 但要报数 ⇒ ⇒ **理由与「历史叙述」分开**）
 
 用法：
     python3 scripts/declared_count_audit.py
@@ -68,6 +70,10 @@ ANCHORS = (
      'desc': '机器锚点表的条数'},
     {'key': 'port_total', 'kind': 'ports_len',
      'pattern': r'\**\s*\d+\s*\**\s*→\s*\**\s*(?P<num>\d+|[一二三四五六七八九十]+)\s*\**\s*条',
+     # ⚠⚠⚥ **这一条必须自带【主语】** —— ⚠ `N → M 条` 这个形状太泛：
+     #   ⚠ 方案文档里的「测试用例 12 → 16 条」「白名单 3 → 9 条」都长这样
+     #   ⇒ ⇒ 若不要求主语 ⇒ ⇒ 它会认领【不是端口的数】⇒ ⇒ 拿错实物去对账 ⇒ ⇒ **假红**
+     'context': ('端口', 'ports.json'),
      'desc': '跨线端口索引的条数'},
     {'key': 'ops_node_total', 'kind': 'ops_nodes',
      'pattern': r'（\**\s*(?P<num>\d+|[一二三四五六七八九十]+)\s*\**\s*项\**\s*：',
@@ -180,30 +186,94 @@ def units_of(text):
             for idx, cell in enumerate(stripped.strip('|').split('|')):
                 cell = cell.strip()
                 if cell:
-                    out.append({'line': lineno, 'cell': idx, 'text': cell})
+                    out.append({'line': lineno, 'cell': idx, 'text': cell,
+                               'line_text': line})
             continue
         for sentence in re.split(r'[。；;]', stripped):
             sentence = sentence.strip()
             if sentence:
-                out.append({'line': lineno, 'cell': None, 'text': sentence})
+                out.append({'line': lineno, 'cell': None, 'text': sentence,
+                           'line_text': line})
     return out
 
 
-def claims_in(unit):
-    """⚠ **一个单位里的声明**（⚠ 逐条锚点匹配 ⇒ ⇒ **认不出来的就没被认领**）。"""
+def group_registered(group, root):
+    """⚠ **这个族在注册表里吗**（⚠ 三态：⚠ `True` 在 · ⚠ `False` 不在 · ⚠ `None` 读不到）。
+
+    ⚠⚠⚥ **为什么必须三态** ——
+      ⚠ **读不到** ⇒ ⇒ 那条声明**不可判**（⚠ 不能说它错）
+      ⚠ **不在** ⇒ ⇒ 那条声明**根本不是这个量的声明**（⚠ 它在说别的东西）
+      ⚠ **⚠ 两者混同 ⇒ ⇒ 就会把「实物 0」当成读数**
+        （⚠ 违反家规「读不到 ≠ 0 ≠ 空 ≠ **不在**」）
+    """
+    if not group:
+        return None
+    data = _read_json(root, SOURCE_FILES['group_count'])
+    if not isinstance(data, dict):
+        return None
+    assets = data.get('assets')
+    if not isinstance(assets, list):
+        return None
+    return any(isinstance(a, dict) and isinstance(a.get('asset_id'), str)
+               and a['asset_id'].startswith(group) for a in assets)
+
+
+def claims_in(unit, root=None):
+    """⚠ **一个单位里的声明**（⚠ 逐条锚点匹配 ⇒ ⇒ **认不出来的就没被认领**）。
+
+    ⚠⚠⚥ **两道【认领前的闸】** ——
+      ① **锚点必须自带【主语】**（⚠ `context`）：⚠ 形状太泛的锚点（⚠ `N → M 条`）
+         会认领【别的量的数】⇒ ⇒ 拿错实物去对账 ⇒ ⇒ **假红**
+      ② **族名必须在注册表里**（⚠ 只对 `group_count`）：⚠ 族名是**声明自己给的**
+         ⇒ ⇒ 注册表里没有这个族 ⇒ ⇒ 那不是「某一族的资产条数」的声明
+         ⇒ ⇒ **不许拿「实物 0」去对账**（⚠ 读不到 ≠ 0 ≠ 空 ≠ **不在**）
+    """
     found = []
+    line_text = unit.get('line_text') or unit['text']
     for anchor in ANCHORS:
+        context = anchor.get('context')
+        if context and not any(word in line_text for word in context):
+            continue
         for m in re.finditer(anchor['pattern'], unit['text']):
             num = _pcp.cn_to_int(m.group('num'))
             if num is None:
                 continue
             groups = m.groupdict()
+            group = groups.get('group')
+            if anchor['key'] == 'group_count' and root is not None:
+                if group_registered(group, root) is False:
+                    continue
             found.append({'key': anchor['key'], 'kind': anchor['kind'],
                           'desc': anchor['desc'], 'claimed': num,
-                          'group': groups.get('group'),
+                          'group': group,
                           'line': unit['line'], 'cell': unit['cell'],
                           'text': unit['text']})
     return found
+
+
+def process_record_lines(text):
+    """⚠ **哪些行落在【过程记录区】**（⚠ `### 5.N` 小节 ⇒ ⇒ 记的是【当时】的数）。
+
+    ⚠⚠⚥ **引上游，不复制口径** —— ⚠ 「§5.x 小节」的唯一实现是
+    `plan_coverage_probe.SECTION5_RE`（⚠ §5.145 那条结构契约用的就是它）
+    ⇒ ⇒ 这里只借它的**识别**；**区域怎么算**是本判据自己的。
+
+    ⚠ **区域边界 ＝ 下一个【同级或更高级】的标题**（⚠ `####` 是 §5.x 小节的子标题
+    ⇒ ⇒ **留在里面**；⚠ 下一个 `###` / `##` 才是它的结束）
+    """
+    lines = text.split('\n')
+    out = set()
+    for idx, line in enumerate(lines):
+        if not _pcp.SECTION5_RE.match(line):
+            continue
+        end = len(lines)
+        for jdx in range(idx + 1, len(lines)):
+            if re.match(r'^#{1,3}\s', lines[jdx]):
+                end = jdx
+                break
+        for jdx in range(idx, end):
+            out.add(jdx + 1)
+    return out
 
 
 def is_historical(text):
@@ -270,7 +340,20 @@ def _mentions_repo_path(text):
     return False
 
 
-def face_unanchored(units, claimed_ids):
+def _looks_like_family_claim(text):
+    """⚠ **这一段长得像【族声明】吗**（⚠ 族名由声明自己给出 ⇒ ⇒ 形状就是〔`名字` N 项〕）。
+
+    ⚠⚠⚥ **为什么要有它** —— ⚠ 族名**不在注册表里**时（⚠ 可能是拼错）
+    ⇒ ⇒ 那个声明**不会被认领** ⇒ ⇒ 若还不报 ⇒ ⇒ **它就静默消失了**
+    ⇒ ⇒ ⇒ **⇒ 所以「没人认领」的族声明必须【被看见】**
+    """
+    for anchor in ANCHORS:
+        if anchor['key'] == 'group_count' and re.search(anchor['pattern'], text):
+            return True
+    return False
+
+
+def face_unanchored(units, claimed_ids, proc_lines=None):
     """⚠ **面 ②：像条数声明却没人认领**（⚠ **报原文** ⇒ ⇒ 新形状暴露出来）。
 
     ⚠⚠⚥ **⚠ 这一面【不许折成「没问题」】** ——
@@ -284,7 +367,13 @@ def face_unanchored(units, claimed_ids):
             continue
         if is_historical(unit['text']):
             continue
-        if not _mentions_repo_path(unit['text']):
+        # ⚠⚠⚥ **过程记录区的单位也不进这一面**（⚠ 理由分开：⚠ 这里是「没人认领」）
+        if proc_lines and unit['line'] in proc_lines:
+            continue
+        # ⚠⚠⚥ **收录两种**：⚠ ① 谈到【仓内相对路径】的 · ⚠ ② 长得像【族声明】的
+        #   ⚠ ② 的理由：⚠ 族名不在注册表里 ⇒ ⇒ 它【不会被认领】⇒ ⇒ 不报就静默消失了
+        if not (_mentions_repo_path(unit['text'])
+                or _looks_like_family_claim(unit['text'])):
             continue
         rows.append({'line': unit['line'], 'cell': unit['cell'], 'text': unit['text']})
     state = STATE_INTACT if not rows else STATE_UNJUDGEABLE
@@ -304,6 +393,28 @@ def face_historical(units):
         rows.append({'line': unit['line'], 'cell': unit['cell'], 'text': unit['text']})
     return {'face': 'historical', 'state': STATE_INTACT,
             'detail': '历史叙述 %d 处（⚠ 带「曾 / 原先 / 改前…」标记 ⇒ ⇒ 不参与对账）' % len(rows),
+            'rows': rows}
+
+
+def face_process_record(units, proc_lines):
+    """⚠ **面 ④：过程记录区**（⚠ `### 5.N` 小节 ⇒ ⇒ **不参与对账** ⇒ ⇒ 但要报数）。
+
+    ⚠⚠⚥ **为什么要有这一面** ——
+      ⚠ §5.x 小节是**过程记录**（⚠ §5.145 那条结构契约把它钉在 §5 区）
+      ⇒ ⇒ 里面的「11 条锚点」**当时确实是真的**
+      ⇒ ⇒ 现在拿实物去比 ⇒ ⇒ **假红**（⚠ 假红比不判更坏）
+      ⇒ ⇒ ⇒ **所以【过程记录】必须是一面，而不是被悄悄丢掉**
+    """
+    rows = []
+    for unit in units:
+        if unit['line'] not in proc_lines:
+            continue
+        if not COUNT_TOKEN_RE.search(unit['text']):
+            continue
+        rows.append({'line': unit['line'], 'cell': unit['cell'], 'text': unit['text']})
+    return {'face': 'process_record', 'state': STATE_INTACT,
+            'detail': '过程记录区 %d 处（⚠ `### 5.N` 小节 ⇒ ⇒ 记的是【当时】的数 ⇒ ⇒ 不参与对账）'
+                      % len(rows),
             'rows': rows}
 
 
@@ -327,9 +438,11 @@ def audit(root, doc_rel=None):
         base['doc'] = {'path': '/'.join(rel), 'state': state}
         base['faces'] = []
         base['summary'] = {'claims': 0, 'anchored_rows': 0, 'drift': 0, 'broken': 0,
-                           'unjudgeable': 0, 'unanchored': 0, 'historical': 0}
+                           'unjudgeable': 0, 'unanchored': 0, 'historical': 0,
+                           'process_record': 0}
         return base
     units = units_of(text)
+    proc_lines = process_record_lines(text)
     claims = []
     claimed_ids = set()
     for unit in units:
@@ -337,13 +450,18 @@ def audit(root, doc_rel=None):
         # ⚠ **⚠ 不许先收声明再判历史** ⇒ ⇒ 那会让历史叙述污染实物对账
         if is_historical(unit['text']):
             continue
-        found = claims_in(unit)
+        # ⚠⚠⚥ **过程记录区也不参与对账**（⚠ §5.x 小节记的是【当时】的数）
+        # ⚠ **⚠ 理由与「历史叙述」分开**（⚠ 一个是【文字说的】· 一个是【位置说的】）
+        if unit['line'] in proc_lines:
+            continue
+        found = claims_in(unit, root)
         if found:
             claimed_ids.add(id(unit))
         claims.extend(found)
     faces = [face_anchored(claims, root),
-              face_unanchored(units, claimed_ids),
-              face_historical(units)]
+              face_unanchored(units, claimed_ids, proc_lines),
+              face_historical(units),
+              face_process_record(units, proc_lines)]
     base['verdict'] = worst_state([f['state'] for f in faces])
     base['doc'] = {'path': '/'.join(rel), 'state': 'OK', 'units': len(units),
                    'claims': len(claims)}
@@ -357,6 +475,7 @@ def audit(root, doc_rel=None):
         'unjudgeable': len([r for r in anchored if r['state'] == STATE_UNJUDGEABLE]),
         'unanchored': len(faces[1]['rows']),
         'historical': len(faces[2]['rows']),
+        'process_record': len(faces[3]['rows']),
     }
     return base
 

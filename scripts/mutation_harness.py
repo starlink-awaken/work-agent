@@ -5417,8 +5417,12 @@ S5145_MUTS = {
         'scripts/declared_count_audit.py'),
 # ⚠⚠⚥⚠▣ **③ 实物读不到被当成 0** ⇒ ⇒ 「读不到 ≠ 0」这条被抹掉
     'S5145_03_unreadable_source_treated_as_zero': (
-        "    if not isinstance(data, dict):\n        return None",
-        "    if not isinstance(data, dict):\n        return 0",
+        "    data = _read_json(root, rel)\n"
+        "    if not isinstance(data, dict):\n"
+        "        return None",
+        "    data = _read_json(root, rel)\n"
+        "    if not isinstance(data, dict):\n"
+        "        return 0",
         'scripts/declared_count_audit.py'),
 # ⚠⚠⚥⚠▣ **④ 实物读不到被判成【守住】** ⇒ ⇒ 不可判被折成没坏
     'S5145_04_unreadable_source_treated_as_intact': (
@@ -5439,10 +5443,18 @@ S5145_MUTS = {
     'S5145_07_historical_units_enter_the_anchored_face': (
         "        if is_historical(unit['text']):\n"
         "            continue\n"
-        "        found = claims_in(unit)",
+        "        # ⚠⚠⚥ **过程记录区也不参与对账**（⚠ §5.x 小节记的是【当时】的数）\n"
+        "        # ⚠ **⚠ 理由与「历史叙述」分开**（⚠ 一个是【文字说的】· 一个是【位置说的】）\n"
+        "        if unit['line'] in proc_lines:\n"
+        "            continue\n"
+        "        found = claims_in(unit, root)",
         "        if False:\n"
         "            continue\n"
-        "        found = claims_in(unit)",
+        "        # ⚠⚠⚥ **过程记录区也不参与对账**（⚠ §5.x 小节记的是【当时】的数）\n"
+        "        # ⚠ **⚠ 理由与「历史叙述」分开**（⚠ 一个是【文字说的】· 一个是【位置说的】）\n"
+        "        if unit['line'] in proc_lines:\n"
+        "            continue\n"
+        "        found = claims_in(unit, root)",
         'scripts/declared_count_audit.py'),
 # ⚠⚠⚥⚠▣ **⑧ 历史标记被忽略** ⇒ ⇒ 过去的声明被当成现役声明
     'S5145_08_historical_markers_are_ignored': (
@@ -5513,10 +5525,12 @@ S5145_MUTS = {
         "            for idx, cell in enumerate(stripped.strip('|').split('|')):\n"
         "                cell = cell.strip()\n"
         "                if cell:\n"
-        "                    out.append({'line': lineno, 'cell': idx, 'text': cell})\n"
+        "                    out.append({'line': lineno, 'cell': idx, 'text': cell,\n"
+        "                               'line_text': line})\n"
         "            continue",
         "        if stripped.startswith('|') and stripped.endswith('|'):\n"
-        "            out.append({'line': lineno, 'cell': None, 'text': stripped})\n"
+        "            out.append({'line': lineno, 'cell': None, 'text': stripped,\n"
+        "                           'line_text': line})\n"
         "            continue",
         'scripts/declared_count_audit.py'),
 # ⚠⚠⚥⚠▣ **⑳ 散文不再按句切** ⇒ ⇒ 同一行里的历史叙述吃掉现役声明
@@ -5524,9 +5538,11 @@ S5145_MUTS = {
         "        for sentence in re.split(r'[。；;]', stripped):\n"
         "            sentence = sentence.strip()\n"
         "            if sentence:\n"
-        "                out.append({'line': lineno, 'cell': None, 'text': sentence})",
+        "                out.append({'line': lineno, 'cell': None, 'text': sentence,\n"
+        "                           'line_text': line})",
         "        if stripped:\n"
-        "            out.append({'line': lineno, 'cell': None, 'text': stripped})",
+        "            out.append({'line': lineno, 'cell': None, 'text': stripped,\n"
+        "                           'line_text': line})",
         'scripts/declared_count_audit.py'),
 # ⚠⚠⚥⚠▣ **㉑ 加粗不再被当成条数形状** ⇒ ⇒ 加粗的声明静默漏网
     'S5145_21_bold_numbers_are_not_count_tokens': (
@@ -5558,6 +5574,42 @@ S5145_MUTS = {
     'S5145_25_claimed_units_are_reported_as_unanchored': (
         "        if found:\n            claimed_ids.add(id(unit))",
         "        if found:\n            pass",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉖ 锚点的【主语闸】被摘掉** ⇒ ⇒ 形状太泛的锚点认领了【别的量的数】
+    'S5145_26_port_context_gate_dropped': (
+        "        if context and not any(word in line_text for word in context):\n"
+        "            continue",
+        "        if False:\n"
+        "            continue",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉗ 族名的【登记闸】被摘掉** ⇒ ⇒ 拿「实物 0」去对账
+    'S5145_27_group_registration_gate_dropped': (
+        "                if group_registered(group, root) is False:\n"
+        "                    continue",
+        "                if False:\n"
+        "                    continue",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉘ 过程记录区的闸被摘掉** ⇒ ⇒ 「当时」的数被当成现役声明
+    'S5145_28_process_record_gate_dropped': (
+        "        if unit['line'] in proc_lines:\n"
+        "            continue",
+        "        if False:\n"
+        "            continue",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉙ 过程记录区不再被报出来** ⇒ ⇒ 它被悄悄丢掉了
+    'S5145_29_process_record_face_not_reported': (
+        "        if unit['line'] not in proc_lines:\n"
+        "            continue",
+        "        if False:\n"
+        "            continue",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉚ 族形状的收录闸被摘掉** ⇒ ⇒ 不在册的族【静默消失】了
+    'S5145_30_family_shape_gate_dropped': (
+        "        if not (_mentions_repo_path(unit['text'])\n"
+        "                or _looks_like_family_claim(unit['text'])):\n"
+        "            continue",
+        "        if not _mentions_repo_path(unit['text']):\n"
+        "            continue",
         'scripts/declared_count_audit.py'),
 }
 

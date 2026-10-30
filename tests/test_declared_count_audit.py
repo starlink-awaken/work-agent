@@ -75,6 +75,19 @@ SAMPLE_DOC = (
     '| 另一个族 | `intel-mini` 四项 |\n'
     '| 没人认领的 | `config/assets.json` 的 **12** 项说法 |\n'
     '| 旧账 | 2026-10-20 前的 3 条曾缺 |\n'
+    # ⚠ **形状像端口、但这一行【不说端口】** ⇒ ⇒ 认领闸必须挡住它
+    '| 用例数 | 台账门禁补了 12 → 16 条 |\n'
+    # ⚠ **族名不在注册表里** ⇒ ⇒ 那个声明不许拿「实物 0」去对账
+    '| 不在册的族 | `backup` 三项 |\n'
+)
+
+
+#: ⚠ **带【过程记录区】的假文档**（⚠ `### 5.N` 小节里的数记的是【当时】的）
+PROCESS_DOC = (
+    '# 层级边界\n\n'
+    '`config/assets.json` 登记 **9** 项资产。\n\n'
+    '### 5.901 过程记录小节\n\n'
+    '| 机器锚点表 | 当时是 **2** 条锚点 |\n'
 )
 
 
@@ -284,7 +297,7 @@ class TestUnanchoredFace(DeclaredCountFixture):
         result = self.run_audit()
         face = face_of(result, 'unanchored')
         self.assertEqual(face['state'], DCA.STATE_UNJUDGEABLE)
-        self.assertEqual(len(face['rows']), 1)
+        self.assertEqual(len(face['rows']), 2)
 
     def test_the_unclaimed_row_quotes_the_original_text(self):
         """⚠⚠⚥ **必须报原文**（⚠ 不然没法人工处置）。"""
@@ -456,10 +469,11 @@ class TestRealRepo(unittest.TestCase):
         self.assertEqual(reading['doc']['state'], 'OK')
         self.assertEqual(reading['doc']['path'], 'docs/DOC-LAYERS.md')
 
-    def test_all_three_faces_are_present(self):
+    def test_all_four_faces_are_present(self):
         reading = self._reading()
         self.assertEqual([f['face'] for f in reading['faces']],
-                         ['anchored', 'unanchored', 'historical'])
+                         ['anchored', 'unanchored', 'historical',
+                          'process_record'])
 
     def test_the_anchored_face_is_intact(self):
         """⚠⚠⚥ **这才是 #92 的保证**（⚠ 声明数 ＝ 实物数）。"""
@@ -497,6 +511,105 @@ class TestRealRepo(unittest.TestCase):
         reading = self._reading()
         self.assertEqual(reading['verdict'],
                          DCA.worst_state([f['state'] for f in reading['faces']]))
+
+
+class TestScopeAndContext(DeclaredCountFixture):
+    """⚠⚠⚥⚠▣ **§5.147 的三个洞**（⚠ 都是【假红】的来源）。
+
+    ⚠ **① 「不在册」不许报成「实物 0」** ⇒ ⇒ 违反家规「读不到 ≠ 0 ≠ 空 ≠ 不在」
+    ⚠ **② 锚点必须自带【主语】** ⇒ ⇒ 形状太泛的锚点会认领【别的量的数】
+    ⚠ **③ 过程记录区不许参与对账** ⇒ ⇒ §5.x 记的是【当时】的数
+    """
+
+    def test_a_registered_family_is_still_claimed(self):
+        """⚠⚠⚥ **闸不许过头**（⚠ 注册表里有的族必须照常被对账）。"""
+        result = self.run_audit()
+        row = row_of(face_of(result, 'anchored'), 'group_count', 'um870')
+        self.assertIsNotNone(row)
+        self.assertEqual(row['declared'], [3])
+        self.assertEqual(row['physical'], 3)
+
+    def test_a_family_that_is_not_registered_is_not_claimed(self):
+        """⚠⚠⚥ **不在册的族 ⇒ ⇒ 不许被认领**（⚠ 拿「实物 0」去对账是错的）。"""
+        result = self.run_audit()
+        face = face_of(result, 'anchored')
+        self.assertIsNone(row_of(face, 'group_count', 'backup'))
+        for row in face['rows']:
+            self.assertNotEqual(row['group'], 'backup')
+
+    def test_an_unregistered_family_is_still_reported(self):
+        """⚠⚠⚥ **不许静默消失** ⇒ ⇒ 它必须出现在面 ② 的原文里。"""
+        result = self.run_audit()
+        rows = face_of(result, 'unanchored')['rows']
+        hits = [r for r in rows if 'backup' in r['text']]
+        self.assertEqual(len(hits), 1)
+
+    def test_the_physical_count_is_never_zero(self):
+        """⚠⚠⚥⚠▣ **「实物 0」不许出现**（⚠ 读不到 ≠ 0 ≠ 空 ≠ 不在）。"""
+        result = self.run_audit()
+        for row in face_of(result, 'anchored')['rows']:
+            self.assertNotEqual(row['physical'], 0,
+                                '⚠ 实物 0 是「不在」不是「一个数」')
+
+    def test_a_port_shaped_claim_without_a_subject_is_not_claimed(self):
+        """⚠⚠⚥ **「12 → 16 条」那种形状不许被端口锚点认领**。"""
+        result = self.run_audit()
+        row = row_of(face_of(result, 'anchored'), 'port_total')
+        self.assertIsNotNone(row)
+        self.assertEqual(row['declared'], [8])
+
+    def test_a_process_record_section_is_not_part_of_the_anchored_face(self):
+        """⚠⚠⚥ **过程记录区不许参与对账**（⚠ 当时确实是真的）。"""
+        result = self.run_audit(doc=PROCESS_DOC)
+        face = face_of(result, 'anchored')
+        self.assertIsNone(row_of(face, 'anchor_total'))
+        for row in face['rows']:
+            self.assertNotEqual(row['key'], 'anchor_total')
+
+    def test_the_process_record_face_reports_its_rows(self):
+        """⚠⚠⚥ **过程记录区必须是一面**（⚠ 不许被悄悄丢掉）。"""
+        result = self.run_audit(doc=PROCESS_DOC)
+        face = face_of(result, 'process_record')
+        self.assertEqual(face['state'], DCA.STATE_INTACT)
+        self.assertEqual(len(face['rows']), 1)
+        self.assertIn('条锚点', face['rows'][0]['text'])
+        self.assertIn('当时', face['rows'][0]['text'])
+
+    def test_a_process_record_is_not_historical_by_marker(self):
+        """⚠⚠⚥ **两个理由必须分开**（⚠ 位置说的 ≠ 文字说的）。"""
+        result = self.run_audit(doc=PROCESS_DOC)
+        historical = face_of(result, 'historical')
+        self.assertEqual(historical['rows'], [])
+        self.assertTrue(face_of(result, 'process_record')['rows'])
+
+
+class TestRealRepoNoFalseRed(unittest.TestCase):
+    """⚠⚠⚥⚠▣ **假红防线**（⚠ 判据指向方案文档 ⇒ ⇒ 不许把【过程记录】读成【腐】）。"""
+
+    def _reading(self, rel):
+        DCA._CACHE.clear()
+        self.addCleanup(DCA._CACHE.clear)
+        return DCA.audit(str(ROOT), rel)
+
+    def test_the_plan_document_has_no_false_red(self):
+        """⚠⚠⚥⚠▣ **面 ① 不许判红**（⚠ 方案文档里那些数是【过程记录】）。"""
+        reading = self._reading(('docs', '2026-10-22-GLOBAL-ITERATION-PLAN.md'))
+        face = face_of(reading, 'anchored')
+        bad = [r for r in face['rows']
+               if r['state'] in (DCA.STATE_DRIFT, DCA.STATE_BROKEN)]
+        self.assertEqual(bad, [], '⚠ 方案文档上判出了假红')
+
+    def test_the_plan_document_never_reports_a_physical_zero(self):
+        """⚠⚠⚥ **实物 0 不许出现**（⚠ 在任何一份文档上）。"""
+        reading = self._reading(('docs', '2026-10-22-GLOBAL-ITERATION-PLAN.md'))
+        for row in face_of(reading, 'anchored')['rows']:
+            self.assertNotEqual(row['physical'], 0)
+
+    def test_the_layer_document_still_judges_every_quantity(self):
+        """⚠⚠⚥ **修洞不许把在册文档的覆盖弄丢**（⚠ 6 个量一个都不能少）。"""
+        reading = self._reading(('docs', 'DOC-LAYERS.md'))
+        keys = set(r['key'] for r in face_of(reading, 'anchored')['rows'])
+        self.assertEqual(keys, set(a['key'] for a in DCA.ANCHORS))
 
 
 class TestHouseRules(unittest.TestCase):
@@ -600,15 +713,15 @@ class TestHouseRules(unittest.TestCase):
         plan = ROOT / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md'
         with io.open(str(plan), encoding='utf-8') as fh:
             text = fh.read()
-        self.assertIn('5.146', text)
+        self.assertIn('5.147', text)
         self.assertIn('declared_count_audit.py', text)
 
     def test_the_rules_are_registered_in_the_plan(self):
-        """⚠ **三条推广规则**（⚠ 号不许撞车 ⇒ ⇒ 378 / 379 / 380）。"""
+        """⚠ **三条推广规则**（⚠ 号不许撞车 ⇒ ⇒ 381 / 382 / 383）。"""
         plan = ROOT / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md'
         with io.open(str(plan), encoding='utf-8') as fh:
             text = fh.read()
-        for number in ('第三百七十八', '第三百七十九', '第三百八十'):
+        for number in ('第三百八十一', '第三百八十二', '第三百八十三'):
             self.assertIn(number, text)
 
     def test_the_audit_is_registered_in_agents(self):
