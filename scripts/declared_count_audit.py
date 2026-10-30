@@ -80,6 +80,40 @@ ANCHORS = (
      'desc': 'Ops Engine 节点清单的条数'},
 )
 
+#: ⚠⚠⚥⚠▣ **【实物主语】锚点族**（⚠ §5.148）
+#:
+#: ⚠ **为什么单独成一张表** ——
+#:   ⚠ §5.147 的教训：**锚点失配会让声明【静默消失】**
+#:   ⚠ ⇒ ⇒ 而这一族的形状在**在册文档**（`docs/DOC-LAYERS.md`）上**一处都没有**
+#:     ⇒ ⇒ 若并进 `ANCHORS` ⇒ ⇒ 那条真仓断言（每个锚点键都还认领得到）会当场变红
+#:   ⚠ ⇒ ⇒ **所以两张表分开**（⚠ 在册文档那张 ⇒ 认领得到；⚠ 这一张 ⇒ 认领在【方案文档】上）
+#:
+#: ⚠⚠⚥ **这一族的共同性质**：⚠ **主语就是【那件实物自己】**
+#:   （⚠ 文件路径 / 字段名）⇒ ⇒ **形状太泛 ⇒ ⇒ 越权认领**这件事在这族上**不成立**
+SOURCE_ANCHORS = (
+    {'key': 'assets_file_paren', 'kind': 'assets_len',
+     'pattern': r'`(?:config/)?assets\.json`\s*（\s*\**\s*(?P<num>\d+|[一二三四五六七八九十]+)\s*\**\s*条',
+     'desc': '资产注册表的条数（⚠ 以【文件名】为主语的括注形状）'},
+    {'key': 'assets_file_inline', 'kind': 'assets_len',
+     'pattern': r'`(?:config/)?assets\.json`\s*\**\s*(?P<num>\d+|[一二三四五六七八九十]+)\s*\**\s*条',
+     'desc': '资产注册表的条数（⚠ 以【文件名】为主语的行文形状）'},
+    {'key': 'ports_file_paren', 'kind': 'ports_len',
+     'pattern': r'`(?:config/)?ports\.json`\s*（\s*\**\s*(?P<num>\d+|[一二三四五六七八九十]+)\s*\**\s*[条项]?',
+     'desc': '跨线端口索引的条数（⚠ 以【文件名】为主语）'},
+    {'key': 'assets_specs_empty', 'kind': 'assets_specs_empty',
+     'pattern': r'(?P<num>\d+|[一二三四五六七八九十]+)\s*\**\s*条\s*\**\s*`observed_specs`\**\s*(?:为\s*)?空',
+     'desc': '资产注册表里规格字段为空的条数'},
+    {'key': 'assets_observed_null', 'kind': 'assets_observed_null',
+     'pattern': r'(?P<num>\d+|[一二三四五六七八九十]+)\s*\**\s*条\s*\**\s*`observed_at`\**\s*为\s*\**\s*null',
+     'desc': '资产注册表里没有观测时间的条数'},
+    {'key': 'bots_fleet_len', 'kind': 'bots_fleet_len',
+     'pattern': r'(?P<num>\d+|[一二三四五六七八九十]+)\s*\**\s*台\s*bot\s*已登记在\s*`ops_config\.json`',
+     'desc': 'Ops Engine 的 bot 池登记条数'},
+)
+
+#: ⚠ **全部锚点**（⚠ 既有那张 ＋ 新增这一张）
+ALL_ANCHORS = ANCHORS + SOURCE_ANCHORS
+
 #: ⚠ **实物来源**（⚠ 路径分段 ⇒ ⇒ **不是 Python 源文件路径字面量**）
 SOURCE_FILES = {
     'assets_len': ('config', 'assets.json'),
@@ -88,6 +122,9 @@ SOURCE_FILES = {
     'anchors_len': ('config', 'machine-anchors.json'),
     'ports_len': ('config', 'ports.json'),
     'ops_nodes': ('scripts', 'ops_engine', 'config', 'ops_config.json'),
+    'assets_specs_empty': ('config', 'assets.json'),
+    'assets_observed_null': ('config', 'assets.json'),
+    'bots_fleet_len': ('scripts', 'ops_engine', 'config', 'ops_config.json'),
 }
 
 #: ⚠ **默认文档**（⚠ 相对路径分段）
@@ -160,6 +197,21 @@ def physical_count(kind, root, group=None):
     if kind == 'ports_len':
         ports = data.get('ports')
         return len(ports) if isinstance(ports, list) else None
+    if kind == 'assets_specs_empty':
+        assets = data.get('assets')
+        if not isinstance(assets, list):
+            return None
+        return sum(1 for a in assets
+                   if isinstance(a, dict) and not a.get('observed_specs'))
+    if kind == 'assets_observed_null':
+        assets = data.get('assets')
+        if not isinstance(assets, list):
+            return None
+        return sum(1 for a in assets
+                   if isinstance(a, dict) and a.get('observed_at') is None)
+    if kind == 'bots_fleet_len':
+        fleet = data.get('bots_fleet')
+        return len(fleet) if isinstance(fleet, list) else None
     if kind == 'ops_nodes':
         nodes = data.get('nodes')
         fleet = data.get('bots_fleet')
@@ -230,7 +282,7 @@ def claims_in(unit, root=None):
     """
     found = []
     line_text = unit.get('line_text') or unit['text']
-    for anchor in ANCHORS:
+    for anchor in ALL_ANCHORS:
         context = anchor.get('context')
         if context and not any(word in line_text for word in context):
             continue
@@ -347,7 +399,7 @@ def _looks_like_family_claim(text):
     ⇒ ⇒ 那个声明**不会被认领** ⇒ ⇒ 若还不报 ⇒ ⇒ **它就静默消失了**
     ⇒ ⇒ ⇒ **⇒ 所以「没人认领」的族声明必须【被看见】**
     """
-    for anchor in ANCHORS:
+    for anchor in ALL_ANCHORS:
         if anchor['key'] == 'group_count' and re.search(anchor['pattern'], text):
             return True
     return False

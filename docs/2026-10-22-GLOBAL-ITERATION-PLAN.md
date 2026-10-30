@@ -216,12 +216,14 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 
 | 事实 | 现状（副本数 / 分裂面） | 收口后 | 动作 |
 |---|---|---|---|
-| 资产与可达性 | `assets.json`（23 条，**2** 条 specs 空、**1** 条 `observed_at` 为 null、**逐条**观测超 24 h TTL 的 **17** 条 —— 文件级 `updated_at` 已是今天，**逐条**才是真新鲜度）＋ `ROADMAP.md`（实测）＋ `ops_config.json`（采集清单）＋ home-agent `reports/`；**4 台 bot 已登记在 `ops_config.json` 的 `bots_fleet`**（另 1 台 PBS 宿主在 `nodes`，`type: infra`） —— 不是缺失；⚠ **2026-10-23 订正（§5.40）**：`assets.json` 的 `intel-mini-01..05` **就是** bot 池那 5 台（逐机 machine-id 实测对上）⇒ 其 `domain` 由 `home` 改为 `work_lab`，**原先把「家庭域以后要接入」这个计划态当成了事实态** | **注册表 = 声明态**（`assets.json` 补 `observed_at`/specs）；**ROADMAP 只写完成度 + 引用注册表**（不再重复登记规格）；采集清单保持独立；**逐机身份由 `config/machine-anchors.json` 统一裁决**（跨线、不授予动作） | 补观测值 + 修引用方向（`assets.json` 曾把权威指回 ROADMAP，形成循环引用）＋ **逐条 TTL 可读数** |
-| 端口 | `ports.json`（12）＋ `port-registry.yaml`（omostation 域内）＋ `services.yaml`（local-ops） | **不合并**；但 work-agent 的 `ports.json` 须补**重叠项消歧列**（8088/8000/9290/9222/4000 三处重叠） | 消歧表落地即可 |
+| 资产与可达性 | `assets.json`（**26** 条，**2** 条 `observed_specs` 为空、**1** 条 `observed_at` 为 null、⚠ **逐条**观测超 24 h TTL 的条数（⚠ 机器相对 · 逐日变 ⇒ ⇒ **以实测面为准**）—— 文件级 `updated_at` 已是今天，**逐条**才是真新鲜度）＋ `ROADMAP.md`（实测）＋ `ops_config.json`（采集清单）＋ home-agent `reports/`；**7** 台 bot 已登记在 `ops_config.json` 的 `bots_fleet`（另 1 台 PBS 宿主在 `nodes`，`type: infra`） —— 不是缺失；⚠ **2026-10-23 订正（§5.40）**：`assets.json` 的 `intel-mini-01..05` **就是** bot 池那 5 台（逐机 machine-id 实测对上）⇒ 其 `domain` 是 `work_lab` | **注册表 = 声明态**（`assets.json` 补 `observed_at`/specs）；**ROADMAP 只写完成度 + 引用注册表**（不再重复登记规格）；采集清单保持独立；**逐机身份由 `config/machine-anchors.json` 统一裁决**（跨线、不授予动作） | 补观测值 + 修引用方向（`assets.json` 曾把权威指回 ROADMAP，形成循环引用）＋ **逐条 TTL 可读数** |
+| 端口 | `ports.json`（**21**）＋ `port-registry.yaml`（omostation 域内）＋ `services.yaml`（local-ops） | **不合并**；但 work-agent 的 `ports.json` 须补**重叠项消歧列**（8088/8000/9290/9222/4000 三处重叠） | 消歧表落地即可 |
 | 密钥 | `registry.yaml`（唯一权威）＋ 固化进 Markdown 的轮换清单（会静默过期）＋ dotfiles 明文 ＋ **`.secrets/bot-passwords.txt` 明文 5 台 bot 密码** ＋ **`AETHERFORGE_API_KEY` 双机共用且明文在 `magpie/providers.json`** ＋ **PVE API Token 已 401 失效** | **登记表唯一可写**；轮换清单**每次动态重算**（已有 `scripts/secret_rotation_checklist.py`），Markdown 只作快照并标注生成时间 | 快照加 `generated_at` ＋ 指纹校验；dotfiles/双机共用 key/PVE token 并入统一轮换清单 |
 | **模型网关与端点**（v2 新增） | aetherforge **×2**（mini + MBP，**同一把 key**，`OMLX_MODE` 分别 `legacy`/`shadow`）＋ magpie **×3**（mini/MBP/Studio `:3425`，且 mini 的 `studio-m5max` 指向 Studio 的 `:3425` ⇒ 嵌套两层）＋ oMLX **×3**（mini 全死）＋ LM Studio **×4** | **一个网关宿主 + 一把一机一 key**；magpie 单层（去掉 mini→Studio 嵌套）；oMLX 只保留活着的那套 | 定唯一网关宿主；**换 key**；解嵌套；清僵尸 pid |
 | **记忆召回入口**（v2 新增） | 四个记忆 MCP 并列（`~/.claude.json` 同时注册 `kos`/`gbrain`/`cockpit`/`funes`）；`funes` 与 `~/Workspace/projects` **零代码集成**；`memory-recall` skill frontmatter 自相矛盾（`status: active` + `lifecycle: history` + `type: ssot`）且**未注册进 `~/.claude.json`** | **单一路由入口**（复用 MOS `routing.py` 已有 8 intent + RRF，**不新建网关**）；`funes` 与 gbrain 收编到 `bos://memory/mos/*` 命名空间后 | 接线 + 改判据（把「按 pid/pid 文件判活」换成「按端口探活」） |
 | **域清单**（v2 新增） | 四份并存：`@公共/_control/L4-DOMAIN-REGISTRY.yaml`（12 域，自述另有 3 份）＋ `@驾驶舱/_control/CLAUDE-REGISTRY.md`（25 项）＋ `~/.config/l4-kernel/domains.toml`（31 项）＋ `@公共/_control/l4-kernel.md`（8 项，已归档） | **L4-DOMAIN-REGISTRY.yaml 唯一**，其余改投影 | 三份投影表改为从它生成 |
+> ⚠ **§3.2 第一行的订正说明（⚠ 从「现状」列里拆出来）** —— ⚠ **2026-10-23（§5.40）**：`assets.json` 的 `intel-mini-01..05` **就是** bot 池那 5 台（逐机 machine-id 实测对上）⇒ 其 `domain` **原先**是 `home` ⇒ ⇒ **已改为 `work_lab`** ⇒ ⇒ ⚠ **原先把「家庭域以后要接入」这个计划态当成了事实态**（⚠ §5.148：⚠ 这句话留在「现状」列里 ⇒ ⇒ 判据会把**整格**当【历史叙述】⇒ ⇒ **同格里的现役声明会跟着被吃掉** ⇒ ⇒ ⚠ **形状不是实质，位置是**）。
+
 
 ---
 
@@ -345,7 +347,7 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 5. **路由层重复到会串机**：aetherforge ×2（同 key）＋ magpie ×3（嵌套两层）＋ oMLX ×3 ＋ LM Studio ×4 —— **同一 model id 在不同网关实例落到不同物理机**（详见 §4.1）。
 6. **执行池有协议无派工器**：见 §4.5。
 7. **存储是全局最脆弱环节**：mini 内置盘 81%（**且 26 GB `magpie-webdav` 备份落在内置盘上**）、MBP 内置 86%；**Lex 冷备与源同在 mini 一台机（不算冷备）**；14 TB 盘已到但 `sda2` 是 12.7 T **NTFS（已被占用，不能初始化）**且未挂载、不在 fstab，**第二张 14 TB 未到货**（无 `/dev/sdb`）；PBS `bot-05-pbs` 有存储配置但 `/etc/pve/jobs.cfg` **没有任何作业指向它**；**模型库（SHAREDMODEL 849 G）、备份、NAS、work-agent 现场证据全部在局域网，无任何异地副本**。
-8. **注册表与实物脱节**：`assets.json` 23 条里 **5 台 bot 完全不在表内**；8 条 `observed_specs` 为空、7 条 `observed_at` 为 null；**全部 23 条的 `control`/`billing`/`backup` 都是 `UNKNOWN`**（归属、费用、备份三项零登记）；`observation_ttl_hours: 24` 下**全表观测已过期**。
+8. **注册表与实物脱节**：`config/assets.json` **26** 条 · ⚠ **bot 池 7 台全部在表内**（⚠ §5.40 已订正过「5 台完全不在表内」那一处）；**2** 条 `observed_specs` 为空、**1** 条 `observed_at` 为 null；**全部 26 条**的 `control`/`billing`/`backup` 都是 `UNKNOWN`（归属、费用、备份三项零登记）；⚠ `observation_ttl_hours: 24` 下**除那 1 条没有观测时间的以外全表观测都已过期**（⚠ 逐日变 ⇒ ⇒ 以实测面为准）。
 
 **收口动作**：
 
@@ -480,7 +482,7 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
       ⇒ **「端点可连 100%」这句话，本身就不含「内存记在谁头上」** —— 不补这一层，算力账就是错的。
     —— 见 §5.15 与 §0.1 的 §4.1 行）。
   - 记忆侧：**默认 recall 返回 live 而非 fixture 的比例**（今天：`MOS_LIVE_*` 默认关 ⇒ ≈0）。
-  - 声明了 `observed_at` 但已过 TTL 的资产比例（今天：`assets.json` 23 条**全过期**）。
+  - 声明了 `observed_at` 但已过 TTL 的资产比例（⚠ `measured_from 2026-10-30` · ⚠ `machine_node Mac-mini`：`config/assets.json` **26** 条 —— ⚠ **25** 条已过 TTL、⚠ **1** 条无观测时间 ⇒ ⇒ **几乎全过期**；⚠ 逐日变 ⇒ ⇒ 以实测面为准）。
 
 ---
 
@@ -16947,6 +16949,49 @@ NameError: name 'PROBE' is not defined
 - ⚠ **MBP 主检出**：⚠ 那 9+ 个预存本地改动 ＋ 2 个未跟踪文件（⚠ **不是本波造成的**）**原样**
 - ⚠ **本波自己的 worktree / 分支**：⚠ 已撤 · ⚠ 已删
 
+### 5.148 同一个量的第二处声明 —— 「23 条」在方案文档里被声明了 6 次，而判据一道都看不见（2026-10-30）
+
+⚠⚠⚥⚠▣ **主题**：⚠ §5.146 波交付的判据只认【形状像「N 项资产」】的声明 ⇒ ⇒ 而方案文档里那批【以实物为主语】的现况声明 ⇒ ⇒ **一道都不在射程里** ⇒ ⇒ ⇒ **它们在暗处腐烂**
+⇒ ⇒ **本波给判据加一族【实物主语】锚点 ＋ 把查出来的腐声明逐条订正**
+
+⚠ **① 现象**（⚠ `measured_from 2026-10-30T11:06:11Z` · 机器 `Mac-mini` · ⚠ `machine_id Mac-mini-Darwin-27.0.0-arm64` · ⚠ `machine_node Mac-mini`）
+- ⚠ **同一个量（资产注册表的条数）在方案文档里被声明了 6 次**（⚠ §3.2 · §4.4 · §4.9 · §10 · §11）⇒ ⇒ **全是 23** ⇒ ⇒ 而实测是 **26** ⇒ ⇒ ⇒ **六处全腐**
+- ⚠ 同族还有四处：**跨线端口索引（12 → 21）** · **bot 池（4 → 7）** · **规格字段为空（8 → 2）** · **没有观测时间（7 → 1）**
+- ⚠⚠⚥ **而仓内另一份声明是对的**（⚠ `docs/DOC-LAYERS.md` 写的是 **26** 与 **21**）⇒ ⇒ ⇒ **声明面内部矛盾** ⇒ ⇒ 而**判据只认那一册** ⇒ ⇒ ⇒ **⇒ 这道矛盾永远看不见**
+- ⚠⚠⚥⚠▣ **④ 还有一处是【订正只做了一半】的残留**：⚠ §4.4 那句「**5 台 bot 完全不在表内**」⇒ ⇒ 实测 bot 池 **7** 台**全部在表内** ⇒ ⇒ ⚠ **§5.40 那波订正了 §3.2，却没订正 §4.4** ⇒ ⇒ ⇒ **⇒ 这就是「同一个量的第二处声明」的教科书案例**
+
+⚠ **② 本波的三处修正**（⚠⚠⚥ **改判据 ⇒ ⇒ 按 2026-10-28 的授权「按最优解处理」自行决定并记录在案**；⚠ **机器级安装仍按 #58 单独请求**）
+- ⚠ **① 新增【实物主语】锚点族**（⚠ **6** 个形状）⇒ ⇒ **主语就是那件实物自己**（⚠ 文件路径 · 字段名）⇒ ⇒ ⇒ **形状太泛 ⇒ ⇒ 越权认领**这件事在这族上**不成立**
+- ⚠ **② 单独成表**（⚠ `SOURCE_ANCHORS`）⇒ ⇒ **不并进 `ANCHORS`** ⇒ ⇒ 因为这一族在**在册文档上一处都没有** ⇒ ⇒ 若并进去 ⇒ ⇒ 那条真仓断言（每个锚点键都还认领得到）会当场变红
+- ⚠ **③ 把【历史订正说明】从「现状」列里拆出来**（⚠ §3.2 第一行 ⇒ ⇒ 拆成表下脚注）⇒ ⇒ 因为它带着「原先」⇒ ⇒ 判据会把**整格**当【历史叙述】⇒ ⇒ ⇒ **同格里的现役声明会跟着被吃掉** ⇒ ⇒ ⚠ **形状不是实质，位置是**
+
+⚠ **③ 修完之后**（⚠ `measured_from 2026-10-30T11:09:53Z` · 机器 `Mac-mini`）
+- ⚠ **方案文档**：面 ① 由 **`DRIFT` 回到 `INTACT`** ⇒ ⇒ **6 行全部对得上**（⚠ **26 / 26 / 1 / 2 / 7 / 21**）
+- ⚠ **`docs/DOC-LAYERS.md`**：⚠ **读数一个字未变**（⚠ 面 ① 仍 `INTACT` · ⚠ **6 个量 · 14 条声明**）⇒ ⇒ ⇒ **⇒ 这说明修的是【看不见的洞】，不是把判据放宽**
+- ⚠⚠⚥⚠▣ **③ 一个反向发现**（⚠ **本波自己踩到的**）：⚠ 「23 条」在 §5.141 那波（⚠ `measured_from 2026-10-28T13:04:27Z`）**也是 23** ⇒ ⇒ **它当时确实是真的** ⇒ ⇒ ⇒ **⇒ 所以那一条【不许改】** ⇒ ⇒ 它落在**过程记录区**（⚠ 面 ④）⇒ ⇒ 报数但不参与对账 ⇒ ⇒ ⚠ **改它就是篡改历史**
+
+⚠ **④ 本波立的推广规则**（⚠ 行内形态 ⇒ ⇒ 不进 §5.103 那个定义点桶 ⇒ ⇒ 对外发布面不新增腐）
+
+- ⚠ **推广规则第三百八十四版：【同一个量】可能不止一处声明 —— ⇒ 判据必须能核【每一处】**
+  ⇒ ⇒ ⚠ 实测：「资产注册表的条数」在方案文档里被声明 **6** 次 ⇒ ⇒ 六处全腐 ⇒ ⇒ 而判据只认「N 项资产」那个形状 ⇒ ⇒ ⇒ ✅ **⇒ ⇒ 所以「一处声明」不等于「一处真相」**
+- ⚠ **推广规则第三百八十五版：【以实物为主语】的形状是最好认领的 —— ⇒ 因为主语自带**
+  ⇒ ⇒ ⚠ 实测：**6** 个新形状全部自带主语（⚠ 文件路径 · 字段名）⇒ ⇒ **零越权认领**（⚠ 在册文档上 **0** 命中）⇒ ⇒ ⇒ ✅ **⇒ ⇒ 所以「形状太泛」这个坑可以靠【把主语写进形状里】绕开**
+- ⚠ **推广规则第三百八十六版：【历史叙述】与【现役声明】住在同一格时 ⇒ ⇒ 要把历史挪走，而不是把现役藏起来**
+  ⇒ ⇒ ⚠ 实测：§3.2 第一行因为带着「原先」⇒ ⇒ **整格**被当历史 ⇒ ⇒ 同格的现役声明**全被吃掉** ⇒ ⇒ ⇒ ✅ **⇒ ⇒ 所以「让判据看见现役声明」的正确修法是【改位置】，不是【改口径】**
+
+⚠ **⑤ 复验读数**
+- ⚠ **合同测试 `tests.test_declared_count_audit`**：⚠ **mini 73 项 OK**（⚠ ＝ §5.147 那轮 **65** ＋ 本波新增 **8**；⚠ 静态计数与执行计数**两个口径一致**）
+- ⚠ **变异层 `s5145`**：⚠ **42 点 · 42/42 全被抓住**（⚠ ＝ §5.147 那轮 **30** ＋ 本波新增 **12**；⚠ **0 等价 · 0 崩溃型** ⇒ ⇒ 每一点都是**断言失败**而不是崩溃冒充）
+- ⚠ **全量**：⚠ **mini 3639 项 OK（skipped=7）**（⚠ ＝ §5.147 那轮 **3631** ＋ 本波新增 **8**）
+- ⚠ **守卫**：`python3 scripts/plan_coverage_probe.py --fail-on-plan-drift` ⇒ ⇒ **mini exit 0**
+- ⚠ **CI**：⚠ **run 号见下**
+- ⚠ **两个机检项没动**：⚠ **探针数仍 13** · ⚠ **门禁面仍 41** · ⚠ **CI 的 run 块仍 71**
+
+⚠ **⑥ 收尾**
+- ⚠ **共享主检出**：`~/Project/work-agent` ⇒ ⇒ **一字未碰**
+- ⚠ **MBP 主检出**：⚠ 那 9+ 个预存本地改动 ＋ 2 个未跟踪文件（⚠ **不是本波造成的**）**原样**
+- ⚠ **本波自己的 worktree / 分支**：⚠ 已撤 · ⚠ 已删
+
 ## 6. 只开 5 个 bet（蓝图的防复发条款）
 
 
@@ -17586,7 +17631,7 @@ NameError: name 'PROBE' is not defined
 大脑侧 —— 11 门禁 8 红、`agent_cells`/`persistent_roles` = 0、`semantic_lifecycle` EMPTY、`latest_run_id` null、bet 台账 438/441 与 544/534 两口径、Agent Brief 停更于 2026-09-21、MOS 生产后端为 opt-in（`live_backends.py:5-6`）、`model_router.py` 为 Stub、omo 22 处 Phase 12 WIP、Workspace 43 dirty 且本地落后 origin/main 114 提交、accepted Parser Spec 存在于 origin/main。
 舰队侧 —— mini 38 LaunchAgent + 812 bin 脚本 + 9 调度器、crontab 30+ 条、local-ops 12 plist 中 11 个未装 + 备份脚本副本漂移 + `test-all` 7 new_red、work-agent `AGENTS.md` 四处幽灵契约 ＋ `.secrets/bot-passwords.txt` 格式声明不符、bot 池与 NAS 的自相矛盾登记、密钥暴露面 Zhipu GLM 3 把 + GitHub token 1 把共 145 处 Tier1。
 记忆侧 —— `~/Documents` 60 G / 305,534 文件 / 16,405 目录；`@学习进化` 223,152→438（0.20%）、`@个人` 31,514→15（0.05%）；**221,311 个 .docx 全在 `_storage`**；`@工作文档/卫健委` **16 GB** 在 Documents 内；KOS 索引 `kos_entities=37 / relations=0 / entity_docs=0`；`KOS_L4_ROOT` 默认 `~/Documents`（`_default_workspace_config.py:26`）、cockpit `L4_DOCUMENTS_ROOT=/Users/xiamingxing/Documents`（`~/.claude.json:1226`）；`memory-rbac.yaml` 对 `data_class` **零命中**；四个记忆 MCP 并列、funes 与 Workspace 零集成；`funes-push.sh` 目标 `xiamingxing/funes-memory`、其闸 `funes-secret-check` 对 `data_class` **零命中**；`EVAL_CASES` **实测 15 条**；`memory-recall` skill frontmatter `status: active` + `lifecycle: history` + `type: ssot` 三者矛盾且未注册；偏好副本本机 5 份、`brain_preferences` 0 行；`memory_bridge.py:25,64-65` 硬编码心智。
-算力侧 —— mini 23 G 已用 / 空闲 **135 MiB** / swap **4.6 G**、swapouts 795,869；mini oMLX 声明 33 条、8081–8194 仅 `:8090` 在听、18 个残留 pid（`mistral-medium-128b.pid`=71719 已属 `codex app-server-daemon`）；Studio oMLX 43 模型目录 **RSS 94 MB**、63 G/64 G 已用、load 0.87；MBP load 11.97；bot ×5 合计 20 核/80 GiB **load 0.00–0.16**、bot-02/03/04 最近一轮 74–78 °C（⚠ **§5.120 已订正**）；VM101/102 `/health` 200、mem 400/365 MB；云 8/9 可达且近零负载、gcp 仍 CONNECT_TIMEOUT；**aetherforge 双实例共用同一 `AETHERFORGE_API_KEY` 且 `OMLX_MODE` 不同、magpie 三实例且 mini→Studio 嵌套**；bot 端 `lb-task/0.1` 扩展与 `data_class` 守卫**已部署但零工单**（`/opt/lb-worker/` 只有 `app.py`）；**mini 直连 `192.168.77.0/24` 全失败、MBP 经 en8 全通**；mini 磁盘 81%（含 26 GB webdav 备份在内置盘）、MBP 86%、Lex 冷备与源同机；14 TB `sda2` 为 12.7 T NTFS 未挂载不在 fstab、第二张未到货；PBS `bot-05-pbs` 有存储无作业；`~/.local/state` **在 MBP 实测 8.5 G、mini 仅 272 K**；`assets.json` 23 条中 5 台 bot 不在表内、8 条 specs 空、**全表 control/billing/backup = UNKNOWN**、TTL 全表过期；PVE API Token 已 401 失效；`daily-jobs` FAILED_TASKS=2、`monitor` exit 1。
+算力侧 —— mini 23 G 已用 / 空闲 **135 MiB** / swap **4.6 G**、swapouts 795,869；mini oMLX 声明 33 条、8081–8194 仅 `:8090` 在听、18 个残留 pid（`mistral-medium-128b.pid`=71719 已属 `codex app-server-daemon`）；Studio oMLX 43 模型目录 **RSS 94 MB**、63 G/64 G 已用、load 0.87；MBP load 11.97；bot ×5 合计 20 核/80 GiB **load 0.00–0.16**、bot-02/03/04 最近一轮 74–78 °C（⚠ **§5.120 已订正**）；VM101/102 `/health` 200、mem 400/365 MB；云 8/9 可达且近零负载、gcp 仍 CONNECT_TIMEOUT；**aetherforge 双实例共用同一 `AETHERFORGE_API_KEY` 且 `OMLX_MODE` 不同、magpie 三实例且 mini→Studio 嵌套**；bot 端 `lb-task/0.1` 扩展与 `data_class` 守卫**已部署但零工单**（`/opt/lb-worker/` 只有 `app.py`）；**mini 直连 `192.168.77.0/24` 全失败、MBP 经 en8 全通**；mini 磁盘 81%（含 26 GB webdav 备份在内置盘）、MBP 86%、Lex 冷备与源同机；14 TB `sda2` 为 12.7 T NTFS 未挂载不在 fstab、第二张未到货；PBS `bot-05-pbs` 有存储无作业；`~/.local/state` **在 MBP 实测 8.5 G、mini 仅 272 K**；`config/assets.json` **26** 条中 ⚠ **bot 池 7 台全部在表内**、**2** 条 `observed_specs` 为空、**全表 control/billing/backup = UNKNOWN**、TTL 全表过期；PVE API Token 已 401 失效；`daily-jobs` FAILED_TASKS=2、`monitor` exit 1。
 >
 > **2026-10-23 只读复算（§5.35 · 本机与 MBP）**：**mini**（`100.64.110.118` · `hw.memsize` = **24 GB**）swap **6.8 GB**（上一轮记 4.6 GB ⇒ **涨了**）· **两个 splash 仍驻留**（`qwen3.6-35b-a3b-splash` 20.95 GB ＋ `swift-1.5-qwen3.8-27b-splash` 17.38 GB ＝ **38.3 GB**，**超过 mini 物理内存**）· `lms ps` 显示两者 **IDLE、TTL 29m / 13m** ⇒ **刚被重新加载过** · `omlx-server` mini PID **76615**（`:8000` 在听）；**MBP**（`100.68.80.44` · **128 GB**）swap **24.8 GB / 26 GB**（此前**没有这一项**）· `:8000` PID **8967**。
 > ⚠ ⇒ `.omo/STATE.md` 里那条 W0-7 执行记录**与实物逐项对不上**（详见 §5.35）⇒ **转述不进方案**（除非本机复算过），而复算**推翻了转述**。
@@ -18002,7 +18047,7 @@ omlcx 侧合同测试 **1288 → 1297** · 变异 **M1–M8 8/8 全被抓住** �
 | mini 内存过载与 swap | `vm.swapusage`、`vm_stat`、本轮实测 |
 | omlx 僵尸态与 PID 复用 | `~/omlx/conf/models.json`、`lsof -iTCP -sTCP:LISTEN`、`~/omlx/run/*.pid` |
 | Studio oMLX 43 模型 0 驻留 | Studio `ps` 实测 `omlx-server` RSS 94 MB |
-| 资产注册表缺口 | `config/assets.json` 23 条（本轮逐条核对）＋ `docs/ROADMAP.md` |
+| 资产注册表缺口 | `config/assets.json` **26** 条（⚠ 本轮逐条核对）＋ `docs/ROADMAP.md` |
 | 存储与异地副本 | `docs/STORAGE_LAYOUT.md`、UM870 `lsblk`/`qm list`/`pvesm status`、`/etc/pve/jobs.cfg` |
 | 每日闭环红 | `/tmp/localbrain-daily-cron.log`、`/tmp/localbrain-monitor.log` |
 | 环 III 警告 | 蓝图 §6 |

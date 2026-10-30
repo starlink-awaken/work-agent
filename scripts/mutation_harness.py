@@ -5611,6 +5611,76 @@ S5145_MUTS = {
         "        if not _mentions_repo_path(unit['text']):\n"
         "            continue",
         'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉛ **新族整个没接上** ⇒ ⇒ 「实物主语」那六个形状一条都不认领 ⇒ ⇒ 声明静默消失**
+    'S5145_31_source_family_not_wired': (
+        'ALL_ANCHORS = ANCHORS + SOURCE_ANCHORS\n'
+        '',
+        'ALL_ANCHORS = ANCHORS\n'
+        '',
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉜ **规格为空的实物只数「键缺失」** ⇒ ⇒ 值是空的那些不算 ⇒ ⇒ 实物被低估**
+    'S5145_32_specs_empty_counts_missing_keys_only': (
+        '        return sum(1 for a in assets\n'
+        "                   if isinstance(a, dict) and not a.get('observed_specs'))",
+        '        return sum(1 for a in assets\n'
+        "                   if isinstance(a, dict) and 'observed_specs' not in a)",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉝ **没观测时间的实物只数「键缺失」** ⇒ ⇒ 同上**
+    'S5145_33_observed_null_counts_missing_keys_only': (
+        '        return sum(1 for a in assets\n'
+        "                   if isinstance(a, dict) and a.get('observed_at') is None)",
+        '        return sum(1 for a in assets\n'
+        "                   if isinstance(a, dict) and 'observed_at' not in a)",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉞ **bot 池的实物读错键** ⇒ ⇒ 拿 `nodes` 的条数去对账**
+    'S5145_34_bots_fleet_reads_the_wrong_key': (
+        "        fleet = data.get('bots_fleet')\n"
+        '        return len(fleet) if isinstance(fleet, list) else None',
+        "        fleet = data.get('nodes')\n"
+        '        return len(fleet) if isinstance(fleet, list) else None',
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉟ **没观测时间的实物判据被换掉** ⇒ ⇒ 空串也被算成「没观测」**
+    'S5145_35_observed_null_uses_a_wrong_predicate': (
+        "                   if isinstance(a, dict) and a.get('observed_at') is None)",
+        "                   if isinstance(a, dict) and a.get('observed_at') == '')",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊱ **括注形状失配** ⇒ ⇒ 主语还在，形状坏了 ⇒ ⇒ 那一条认领不到**
+    'S5145_36_assets_paren_shape_broken': (
+        '`(?:config/)?assets\\.json`\\s*（',
+        '`(?:config/)?assets\\.json`\\s*（\\*\\*\\*\\*',
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊲ **行文形状失配** ⇒ ⇒ 同上**
+    'S5145_37_assets_inline_shape_broken': (
+        '`(?:config/)?assets\\.json`\\s*\\**\\s*(?P<num>',
+        '`(?:config/)?assets\\.json`\\s*(?P<num>',
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊳ **规格为空的形状失配** ⇒ ⇒ 同上**
+    'S5145_38_specs_empty_shape_broken': (
+        '`observed_specs`\\**\\s*(?:为\\s*)?空',
+        '`observed_specs`\\**\\s*空',
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊴ **没观测时间的形状失配** ⇒ ⇒ 同上**
+    'S5145_39_observed_null_shape_broken': (
+        '`observed_at`\\**\\s*为\\s*\\**\\s*null',
+        'observed_at\\**\\s*为\\s*\\**\\s*null',
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊵ **端口的形状失配** ⇒ ⇒ 同上**
+    'S5145_40_ports_shape_broken': (
+        '`(?:config/)?ports\\.json`\\s*（',
+        '`(?:config/)?ports\\.json`\\s*（\\*\\*\\*\\*',
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊶ **bot 池的形状失配** ⇒ ⇒ 同上**
+    'S5145_41_bots_fleet_shape_broken': (
+        '\\s*台\\s*bot\\s*已登记在\\s*`ops_config\\.json`',
+        '\\s*台\\s*bot\\s*`ops_config\\.json`',
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊷ **资产条数的实物读错键** ⇒ ⇒ 实物直接读不到**
+    'S5145_42_assets_len_reads_the_wrong_key': (
+        "    if kind == 'assets_len':\n"
+        "        assets = data.get('assets')",
+        "    if kind == 'assets_len':\n"
+        "        assets = data.get('items')",
+        'scripts/declared_count_audit.py'),
 }
 
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,

@@ -91,6 +91,34 @@ PROCESS_DOC = (
 )
 
 
+def source_asset(aid, domain, specs=None, observed='2026-10-30T00:00:00Z'):
+    """⚠ **一条【带观测字段】的资产**（⚠ §5.148 那族要读这两个键）。"""
+    return {'asset_id': aid, 'domain': domain,
+            'observed_specs': specs if specs is not None else {'cpu_cores': 8},
+            'observed_at': observed}
+
+
+#: ⚠ **【实物主语】的假注册表**（⚠ **5 条 资产** · ⚠ **2 条规格为空** · ⚠ **1 条没观测时间** · ⚠ **1 条 work_lab**）
+SOURCE_ASSETS = [
+    source_asset('s-01', 'home'),
+    source_asset('s-02', 'home', specs={}),
+    source_asset('s-03', 'home'),
+    source_asset('s-04', 'home', specs={}, observed=None),
+    source_asset('s-05', 'work_lab'),
+]
+
+
+#: ⚠ **§5.148 的假文档**（⚠ **主语就是那件实物自己**：⚠ 文件路径 · ⚠ 字段名）
+SOURCE_DOC = (
+    '# 现状\n\n'
+    '`config/assets.json`（**5** 条，**2** 条 `observed_specs` 为空、**1** 条 `observed_at` 为 null）\n\n'
+    '`config/ports.json`（**4**）\n\n'
+    '**7** 台 bot 已登记在 `ops_config.json` 的 `bots_fleet`\n\n'
+    '`config/assets.json` **5** 条里那批机器\n\n'
+    '| 用例数 | 台账门禁补了 3 → 8 条 |\n'
+)
+
+
 def face_of(result, name):
     """⚠ 取某一个面。"""
     for face in result.get('faces') or []:
@@ -612,6 +640,32 @@ class TestRealRepoNoFalseRed(unittest.TestCase):
         self.assertEqual(keys, set(a['key'] for a in DCA.ANCHORS))
 
 
+    def test_the_plan_documents_source_anchored_rows_are_all_true(self):
+        """⚠⚠⚥⚠▣ **方案文档的现况声明必须逐条属实**（⚠ §5.148：⚠ 方案文档的「现状」列从此有了机检）。"""
+        reading = self._reading(('docs', '2026-10-22-GLOBAL-ITERATION-PLAN.md'))
+        face = face_of(reading, 'anchored')
+        self.assertTrue(face['rows'])
+        for row in face['rows']:
+            self.assertEqual(row['state'], DCA.STATE_INTACT,
+                             '⚠ 方案文档里的现况声明不属实：%s' % row['key'])
+            self.assertEqual(row['declared'][0], row['physical'])
+
+    def test_the_layer_document_reading_is_unchanged(self):
+        """⚠⚠⚥ **在册文档的读数一个字不许变**（⚠ 新族不许碰它）。"""
+        reading = self._reading(('docs', 'DOC-LAYERS.md'))
+        face = face_of(reading, 'anchored')
+        got = sorted((r['key'], r['declared'][0]) for r in face['rows'])
+        self.assertEqual(got, sorted([
+            ('anchor_total', 14), ('asset_total', 26), ('group_count', 3),
+            ('ops_node_total', 11), ('port_total', 21), ('work_lab_total', 11)]))
+
+    def test_the_new_family_does_not_touch_the_layer_document(self):
+        """⚠⚠⚥ **新族的形状在在册文档里一处都没有**（⚠ 不然它会把那一册的读数带偏）。"""
+        reading = self._reading(('docs', 'DOC-LAYERS.md'))
+        keys = set(r['key'] for r in face_of(reading, 'anchored')['rows'])
+        self.assertEqual(keys & set(a['key'] for a in DCA.SOURCE_ANCHORS), set())
+
+
 class TestHouseRules(unittest.TestCase):
     """⚠⚠⚥⚠▣ **⚠ 本仓的规矩** —— ⚠ 判据本身也得合规。"""
 
@@ -767,6 +821,63 @@ class TestHouseRules(unittest.TestCase):
             text = fh.read()
         self.assertIn('S5145_MUTS', text)
         self.assertIn("'s5145'", text)
+
+
+
+class TestSourceAnchorFamily(DeclaredCountFixture):
+    """⚠⚠⚥⚠▣ **§5.148：【实物主语】锚点族**（⚠ 主语就是那件实物自己 ⇒ ⇒ 不会越权认领）。"""
+
+    def _reading(self, **kwargs):
+        kw = {'doc': SOURCE_DOC, 'assets': registry_doc(SOURCE_ASSETS),
+              'ports': {'ports': [{'name': 'p%d' % i} for i in range(4)]},
+              'ops': {'nodes': [{'hostname': 'n1'}],
+                      'bots_fleet': [{'hostname': 'b%d' % i} for i in range(7)]}}
+        kw.update(kwargs)
+        return self.run_audit(**kw)
+
+    def test_every_source_anchor_key_is_still_claimed(self):
+        """⚠⚠⚥ **锚点失配会让声明【静默消失】**（⚠ §5.147 那条教训，⚠ 新族同样适用）。"""
+        reading = self._reading()
+        keys = set(r['key'] for r in face_of(reading, 'anchored')['rows'])
+        self.assertEqual(keys, set(a['key'] for a in DCA.SOURCE_ANCHORS))
+
+    def test_each_row_carries_its_declared_and_physical_numbers(self):
+        """⚠ **每行都要说清【声明几 · 实物几】**（⚠ 不然没法复核）。"""
+        reading = self._reading()
+        rows = face_of(reading, 'anchored')['rows']
+        self.assertTrue(rows)
+        for row in rows:
+            self.assertEqual(len(row['declared']), 1)
+            self.assertEqual(row['declared'][0], row['physical'])
+            self.assertTrue(row['lines'])
+
+    def test_the_subject_bearing_shapes_do_not_claim_other_quantities(self):
+        """⚠⚠⚥ **形状太泛 ⇒ ⇒ 越权认领**（⚠ §5.147 的教训）。"""
+        reading = self._reading()
+        face = face_of(reading, 'anchored')
+        keys = set(r['key'] for r in face['rows'])
+        self.assertNotIn('port_total', keys)
+        declared = [d for r in face['rows'] for d in r['declared']]
+        self.assertNotIn(8, declared, '⚠ 「3 → 8 条」那种形状被认领了')
+
+    def test_the_physical_counts_come_from_the_files(self):
+        """⚠ **实物值必须从文件推**（⚠ 任何数字都不许写死）。"""
+        reading = self._reading()
+        face = face_of(reading, 'anchored')
+        self.assertEqual(row_of(face, 'assets_file_paren')['physical'], 5)
+        self.assertEqual(row_of(face, 'assets_file_inline')['physical'], 5)
+        self.assertEqual(row_of(face, 'ports_file_paren')['physical'], 4)
+        self.assertEqual(row_of(face, 'assets_specs_empty')['physical'], 2)
+        self.assertEqual(row_of(face, 'assets_observed_null')['physical'], 1)
+        self.assertEqual(row_of(face, 'bots_fleet_len')['physical'], 7)
+
+    def test_a_missing_registry_is_not_treated_as_zero(self):
+        """⚠⚠⚥ **「读不到 ≠ 0」**（⚠ 新族的实物读不到 ⇒ ⇒ 不可判，⚠ 不是 0）。"""
+        reading = self._reading(omit=(('config', 'assets.json'),))
+        row = row_of(face_of(reading, 'anchored'), 'assets_file_paren')
+        self.assertIsNotNone(row)
+        self.assertEqual(row['state'], DCA.STATE_UNJUDGEABLE)
+        self.assertIsNone(row['physical'])
 
 
 if __name__ == '__main__':
