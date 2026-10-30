@@ -31,6 +31,11 @@ jobs:
       #   ⇒ ⇒ **这一层做的是【账本自身】的对账**（⚠ 机器无关 ⇒ ⇒ CI 上可判）
       - name: Validate accepted red ledger contracts (§5.153)
         run: python3 -B -m unittest discover -s tests -p test_accepted_red_link_audit.py -v
+      # ⚠⚠⚥ §5.154：**「红」不是一种东西** —— ⚠ 声明腐 / 不是声明腐 / 不可判
+      #   ⚠ **「声明腐」意味着【实物是好的】** ⇒ ⇒ 修文档不是修机器
+      #   ⇒ ⇒ **两台机的声明腐清单不一样** ⇒ ⇒ **一刀切订正会造假**
+      - name: Validate red attribution audit contracts (§5.154)
+        run: python3 -B -m unittest discover -s tests -p test_red_attribution_audit.py -v
       - name: Validate Ops Engine contracts (offline, no hosts)
         run: python3 -B -m unittest discover -s tests -p test_ops_engine.py -v
       - name: Validate reports source registration

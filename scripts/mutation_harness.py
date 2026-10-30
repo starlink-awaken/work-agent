@@ -269,6 +269,8 @@ GUARDS = {
     's5148': ['tests.test_declared_surface_audit'],
     # ⚠ ⚠ §5.153：在册红账本体检（⚠ 判据 = 在册红账本体检的合同测试）
     's5149': ['tests.test_accepted_red_link_audit'],
+    # ⚠ ⚠ §5.154：红的归因（⚠ 判据 = 红的归因体检的合同测试）
+    's5150': ['tests.test_red_attribution_audit'],
 }
 
 
@@ -2126,7 +2128,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5146': 'scripts/_plist_reader.py',
              's5147': 'scripts/_skip_surface.py',
              's5148': 'scripts/declared_surface_audit.py',
-             's5149': 'scripts/accepted_red_link_audit.py'}
+             's5149': 'scripts/accepted_red_link_audit.py',
+             's5150': 'scripts/red_attribution_audit.py'}
 
 
 S5126_MUTS = {
@@ -5889,6 +5892,60 @@ S5147_MUTS = {
 }
 
 
+S5150_MUTS = {
+
+# ⚠⚠⚥⚠▣ **⚠ 「声明与实测不一致」被折成空** ⇒ ⇒ 声明腐判不出来
+    'S5150_01_mismatch_folded_into_empty': (
+        "        if check.get('state') == MISMATCH_STATE:\n            out.append(check.get('path'))\n",
+        "        if False:\n            out.append(check.get('path'))\n",
+        'scripts/red_attribution_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 「归别的探针管」被当成「判过的」** ⇒ ⇒ 全不可判被误判成「没漂」
+    'S5150_02_unknown_metric_counted_as_judged': (
+        "        if check.get('state') != UNKNOWN_STATE:\n            judged += 1\n",
+        "        if True:\n            judged += 1\n",
+        'scripts/red_attribution_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 「声明腐」被降级成「不是声明腐」** ⇒ ⇒ 形态被折
+    'S5150_03_declaration_drift_downgraded': (
+        "        return ATTR_DECLARATION, '这个探针的声明面有 %d 条声明与实测不一致' % len(mismatches), mismatches\n",
+        "        return ATTR_NOT_DECLARATION, '这个探针的声明面有 %d 条声明与实测不一致' % len(mismatches), mismatches\n",
+        'scripts/red_attribution_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 「不是声明腐」被降级成「不可判」** ⇒ ⇒ 说得清的那部分被折掉
+    'S5150_04_not_declaration_downgraded': (
+        "    return ATTR_NOT_DECLARATION, '这个探针的声明面没有不一致 ⇒ 红不在声明侧', []\n",
+        "    return ATTR_UNJUDGEABLE, '这个探针的声明面没有不一致 ⇒ 红不在声明侧', []\n",
+        'scripts/red_attribution_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 「全是归别的探针管」被折成「不是声明腐」** ⇒ ⇒ 「判不了」被说成「没漂」
+    'S5150_05_all_unknown_folded_into_not_declaration': (
+        "    if not judged:\n        return ATTR_UNJUDGEABLE, REASON_ALL_UNKNOWN, []\n",
+        "    if not judged:\n        return ATTR_NOT_DECLARATION, REASON_ALL_UNKNOWN, []\n",
+        'scripts/red_attribution_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 非声明漂移面被当成声明腐** ⇒ ⇒ 形态被猜
+    'S5150_06_non_drift_face_treated_as_declaration': (
+        "        return ATTR_UNJUDGEABLE, REASON_NOT_DRIFT_FACE, []\n",
+        "        return ATTR_DECLARATION, REASON_NOT_DRIFT_FACE, []\n",
+        'scripts/red_attribution_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 采集键拼错** ⇒ ⇒ 全部被判成「采不到」
+    'S5150_07_collect_key_mismatch': (
+        "        body = collected.get('%s.py' % probe)\n",
+        "        body = collected.get(probe)\n",
+        'scripts/red_attribution_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 观测读不到被折成「不可判」** ⇒ ⇒ 读不到被藏掉
+    'S5150_08_unreadable_observations_folded_into_readable': (
+        "        out['error'] = '观测快照读不到：%s' % reason\n",
+        "        out['error'] = ''\n        out['readable'] = True\n",
+        'scripts/red_attribution_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 可归因率被折成 100%** ⇒ ⇒ 「说不清」部分被藏掉
+    'S5150_09_attributable_rate_folded_to_full': (
+        "        'attributable_rate': (judged / len(faces)) if faces else None,\n",
+        "        'attributable_rate': 1.0 if faces else None,\n",
+        'scripts/red_attribution_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 形态对但名单被丢掉** ⇒ ⇒ 「哪一条声明腐」不知道
+    'S5150_10_mismatched_paths_dropped': (
+        "        return ATTR_DECLARATION, '这个探针的声明面有 %d 条声明与实测不一致' % len(mismatches), mismatches\n",
+        "        return ATTR_DECLARATION, '这个探针的声明面有 %d 条声明与实测不一致' % len(mismatches), []\n",
+        'scripts/red_attribution_audit.py')}
+
+
 S5149_MUTS = {
 
 # ⚠⚠⚥⚠▣ **⚠ 直查活表查空被折成空** ⇒ ⇒ 「人查会查空」的规模不看见
@@ -6050,7 +6107,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
     's5146': S5146_MUTS,
     's5147': S5147_MUTS,
     's5148': S5148_MUTS,
-    's5149': S5149_MUTS}
+    's5149': S5149_MUTS,
+    's5150': S5150_MUTS}
 
 
 def run_guards(root, modules):
