@@ -3,8 +3,9 @@
 # 判据：kems-daily.log 与 cards-daily.log 的 mtime 距今 ≤ 30h（每日任务 + 6h 宽限）；
 # 超期即 Bark 推送 + 非零退出（「守卫不跑没人看见」是 §5.77 的教训——本守卫自己也挂 cron）。
 import pathlib
-import subprocess
 import sys
+
+import _bounded_read as _br
 import time
 
 LOGS = {
@@ -29,8 +30,7 @@ def main() -> int:
         msg = "; ".join(stale)
         print(f"SCHED_STALE: {msg}")
         if PUSH.exists():
-            subprocess.run([str(PUSH), "调度链停跑告警", msg],
-                           capture_output=True, timeout=30)
+            _br.run_compat([str(PUSH), "调度链停跑告警", msg], timeout=30)
         return 2
     for name, p in LOGS.items():
         print(f"OK {name}: {((now - p.stat().st_mtime) / 3600):.1f}h 前更新")

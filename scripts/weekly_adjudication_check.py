@@ -4,8 +4,9 @@
 import datetime as dt
 import pathlib
 import sqlite3
-import subprocess
 import sys
+
+import _bounded_read as _br
 
 DB = pathlib.Path.home() / "Workspace/runtime/omo/event-ledger.sqlite3"
 PUSH = pathlib.Path.home() / "Project/work-agent/scripts/push_alert.sh"
@@ -35,9 +36,8 @@ def main() -> int:
     print(f"本周合格裁决: {n} / {WEEKLY_NEED}")
     if n < WEEKLY_NEED:
         if PUSH.exists():
-            subprocess.run([str(PUSH), "周裁决进度",
-                            f"本周合格裁决 {n}/{WEEKLY_NEED}，按 runbook 补 {WEEKLY_NEED-n} 次"],
-                           capture_output=True, timeout=30)
+            _br.run_compat([str(PUSH), "周裁决进度",
+                            f"本周合格裁决 {n}/{WEEKLY_NEED}，按 runbook 补 {WEEKLY_NEED-n} 次"], timeout=30)
         return 1
     return 0
 
