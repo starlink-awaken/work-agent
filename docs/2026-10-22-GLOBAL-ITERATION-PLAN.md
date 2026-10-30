@@ -16912,7 +16912,13 @@ NameError: name 'PROBE' is not defined
 ⚠ **⑧ 复验读数（⚠ 两机 ＋ CI）**
 - ⚠ **⑧-1 合同测试**：⚠ **mini 77 项 OK**（⚠ 守卫口径＝静态 `def test_` 计数 ＝ **77** ＝ unittest 实际执行 **77** ⇒ ⇒ **两个口径一致**）· ⚠ **MBP 77 项 OK**（⚠ Python 3.9.6）
 - ⚠ **⑧-2 变异层 `s5144`**：⚠ **28 / 28** 全被抓住（⚠ **0** 个等价变异 · ⚠ **0** 个崩溃型 ⇒ ⇒ **没有「崩溃冒充断言失败」的假抓住**）
-- ⚠ **⑧-3 全量 ＋ 守卫 ＋ CI**：⚠ 待补
+- ⚠ **⑧-3 全量 ＋ 守卫 ＋ CI**（⚠ `mini`）
+  - ⚠ **全量**：⚠ **3561 项 OK（skipped=7）**（⚠ ＝ #93 那轮 3484 ＋ 本波新增 **77**）
+  - ⚠ **守卫**：`python3 scripts/plan_coverage_probe.py --fail-on-plan-drift` ⇒ ⇒ **mini exit 0**
+  - ⚠ **仓内检查**：`python3 scripts/project_check.py` ⇒ ⇒ **exit 0**
+  - ⚠ **CI**：⚠ **一跑绿** —— ⚠ **`41026638003`**（⚠ `42b7207` ＋ `ab5f1d6`）⇒ ⇒ **success**（⚠ run 块 69 → **70**）
+  - ⚠⚠⚥ **MBP 那一半（⚠ Python 3.9.6）**：⚠ **合同测试 77 项 OK** · ⚠ **变异层 28 / 28 全被抓住**（⚠ 0 个等价变异 · ⚠ 0 个崩溃型）· ⚠ **读数与 mini 逐项一致**（⚠ `measured_from 2026-10-30T08:28:29Z` · `machine_id mbp-Darwin-27.0.0-arm64` · `machine_node mbp` ⇒ ⇒ **裁决 `DRIFT`**）
+  - ⚠ **⚠ MBP 的全量本波没跑**（⚠ 已知 MBP 本地全量红 **22** 条 ⇒ ⇒ **#77**）⇒ ⇒ ⚠ **不宣称 MBP 全量绿**
 
 ⚠ **⑨ 收尾**
 - ⚠ **共享主检出**：`~/Project/work-agent` ⇒ ⇒ **一字未碰**
