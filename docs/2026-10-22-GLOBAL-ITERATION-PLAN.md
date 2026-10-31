@@ -17523,6 +17523,8 @@ NameError: name 'PROBE' is not defined
 - ⚠ **mini 探针**：`compute_capability` / `goal_vision` / `memory_layer` / `model_gateway` ⇒ ⇒ **4/4 exit 0**（⚠ 改前 **exit 3/7**）· ⚠ `card_records` ⇒ ⇒ **仍 exit 7**（⚠ **那 3 条本波不订正** ⇒ ⇒ **是预期的红，不是漏改**）
 - ⚠ **mbp 探针**：⚠ **5/5 exit 0**（⚠ 改前 mbp 也有红）· ⚠ `plan_coverage_probe --fail-on-plan-drift` ⇒ ⇒ **exit 0**
 - ⚠ **mini 守门**：`plan_coverage_probe --fail-on-plan-drift` ⇒ ⇒ **exit 0**
+- ⚠ **本地复验**（⚠ `measured_from 2026-10-31`）：全量 **3760 项 OK**（⚠ skipped=**7**）· ⚠ `plan_coverage_probe --fail-on-plan-drift` ⇒ ⇒ **exit 0**· ⚠ `project_check` ⇒ ⇒ **PROJECT_CHECK_PASSED**· ⚠ 变异层 `s587` ⇒ ⇒ **10/10 全被拑住**（⚠ 0 等价 · ⚠ 0 崩溃型）
+- ⚠ **CI**：⚠ **run 块 76**（⚠ 本波未新增 run 块 ⇒ ⚠ 仍是 76）· ⚠ **一跑绿 41151530823**（⚠ `cffa2e5`）⇒ ⇒ **success**（⚠ 自己跑完，⚠ **没有被 GitHub 基础设施取消**）· ⚠ **后面那几笔自己的 run 号见它们的 commit 消息**
 - ⚠⚠⚥ **⚠ 中途踩到的三个真红**（⚠ **不是假红**）：⚠ ① §0.1 读数列里没有新声明的值（⚠ **声明改了、散文没同步 ⇒ 判红**）⚠ ② §0.1 三行读数列超 **420** 字符（⚠ §5.81「一页底片」上限 ⇒ ⇒ **加说明就会顶爆**）⚠ ③ 删历史订正链时把 `measured_from` 一起删了 ⇒ ⇒ **「每个角度行必须带 measured_from」判红**
 
 ⚠⚠⚥ **⑦ 本波【没有动】的东西**（⚠ **诚实边界**）
