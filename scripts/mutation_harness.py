@@ -277,6 +277,8 @@ GUARDS = {
     's5152': ['tests.test_declaration_admission'],
     # ⚠ ⚠ §5.163：本机运行态快照（⚠ 机器相对 ＋ 四态不许折 ＋ 瞬时量不判漂）
     's5153': ['tests.test_runtime_snapshot_audit'],
+    # ⚠ ⚠ §5.164：只读体检的读数包（⚠ 四态不许折 ＋ 退出码不承载红不红）
+    's5154': ['tests.test_daily_readings'],
 }
 
 
@@ -2138,7 +2140,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5150': 'scripts/red_attribution_audit.py',
              's5151': 'scripts/declaration_stability_audit.py',
              's5152': 'scripts/declaration_admission.py',
-             's5153': 'scripts/runtime_snapshot_audit.py'}
+             's5153': 'scripts/runtime_snapshot_audit.py',
+             's5154': 'scripts/daily_readings.py'}
 
 
 S5126_MUTS = {
@@ -6331,6 +6334,55 @@ S5153_MUTS = {
 }
 
 
+# ⚠⚠⚥⚠▣⚠▣ **§5.164 的层**：只读体检的读数包
+#   ⚠ **这一层测的是【四态不许折 ＋ 退出码不承载红不红 ＋ 清单不许带判红旗标】** ——
+#   ⚠ **不是「读数对不对」** ⇒ ⇒ **读数会自己变** ⇒ ⇒ **判据只能管【形状与纪律】**
+S5154_MUTS = {
+    # ⚠⚠⚥⚠▣ **「退出码非 0」被折成「有读数」** —— ⚠ 那是【有话要说】
+    #   ⇒ ⇒ ⚠ 被折成 READING ⇒ ⇒ ⚠ **那件话就没人看见了** ⇒ ⇒ ⚠ **假绿**
+    'S5154_01_the_nonzero_state_folded_into_reading': (
+        "        out['state'] = NONZERO",
+        "        out['state'] = READING",
+        'scripts/daily_readings.py'),
+    # ⚠⚠⚥⚠▣ **「不可判」被折成「有读数」** —— ⚠ 起不来 / 超时
+    #   ⇒ ⇒ ⚠ **不可判 ≠ 没坏** ⇒ ⇒ ⚠ 被折成 READING ⇒ ⇒ ⚠ **假绿**
+    'S5154_02_the_unjudgeable_branch_dropped': (
+        "        out['state'] = UNJUDGEABLE",
+        "        out['state'] = READING",
+        'scripts/daily_readings.py'),
+    # ⚠⚠⚥⚠▣ **「本次没跑」被折成「有读数」** —— ⚠ 需要额外参数的那一条
+    #   ⇒ ⇒ ⚠ 被折成 READING ⇒ ⇒ ⚠ **「没跑」被读成「跑了且没问题」**
+    'S5154_03_the_skipped_branch_dropped': (
+        "        out['state'] = SKIPPED",
+        "        out['state'] = READING",
+        'scripts/daily_readings.py'),
+    # ⚠⚠⚥⚠▣ **跳过的原因被丢掉** —— ⚠ 「本次没跑」必须说清为什么
+    #   ⇒ ⇒ ⚠ 原因没了 ⇒ ⇒ ⚠ **「没跑」与「跑不动」分不开**
+    'S5154_04_the_skip_reason_dropped': (
+        "        out['note'] = entry.get('skip_reason') or '⚠ 本次没跑'",
+        "        out['note'] = None",
+        'scripts/daily_readings.py'),
+    # ⚠⚠⚥⚠▣ **输出解不开被折成【空读数】** —— ⚠ 那不是「没有读数」
+    #   ⇒ ⇒ ⚠ 是【读数解不开】⇒ ⇒ ⚠ **解不开 ≠ 空** ⇒ ⇒ ⚠ 原文必须留着
+    'S5154_05_the_unparseable_output_folded_into_an_empty_payload': (
+        "    payload = _parse_json(stdout)",
+        "    payload = {}",
+        'scripts/daily_readings.py'),
+    # ⚠⚠⚥⚠▣ **`--only` 过滤被忽略** —— ⚠ 挑一个跑变成了全跑
+    #   ⇒ ⇒ ⚠ 「只想看一条」的人拿到的是【另一台机上的另一次读数】
+    'S5154_06_the_only_filter_ignored': (
+        "        if only and name not in only:",
+        "        if False:",
+        'scripts/daily_readings.py'),
+    # ⚠⚠⚥⚠▣ **计数没累加** —— ⚠ 四态各数各的
+    #   ⇒ ⇒ ⚠ 计数为 0 ⇒ ⇒ ⚠ **「29 条读数」被读成「一条都没有」**
+    'S5154_07_the_counts_are_not_accumulated': (
+        "    for row in results:\n        counts[row['state']] = counts.get(row['state'], 0) + 1",
+        "    for row in results:\n        pass",
+        'scripts/daily_readings.py'),
+}
+
+
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
             'anchor': ANCHOR_MUTS, 'shared': SHARED_MUTS,
@@ -6386,7 +6438,10 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
     's5150': S5150_MUTS,
     's5151': S5151_MUTS,
     's5152': S5152_MUTS,
-    's5153': S5153_MUTS}
+    's5153': S5153_MUTS,
+    's5154': S5154_MUTS}
+
+
 
 
 def run_guards(root, modules):

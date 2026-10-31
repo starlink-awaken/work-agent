@@ -1,0 +1,270 @@
+"""**只读体检读数包**的合同测试（§5.164）。
+
+⚠⚠⚥ **主题**（⚠ #80 / #81 / #86 那个洞）——
+⚠ 仓里有一大批**只产读数、不判红**的体检 ⇒ ⇒ ⚠ **它们一个都没被日常入口调过**
+⇒ ⇒ ⚠ **跑器没人调 ⇒ ⇒ 读数不存在** ⇒ ⇒ ⚠ **「判据写了但从不起作用」**
+⇒ ⇒ ⚠ 本测试钉住那个「日常入口」的**形状**
+
+⚠⚠⚥⚠▣ **六条纪律**（⚠ 本测试逐条钉住）——
+① ⚠ **四态不许折**（⚠ `READING` / `NONZERO` / `UNJUDGEABLE` / `SKIPPED`）
+② ⚠ **退出码不承载「红不红」**（⚠ 工具本身跑没跑起来 ＝ 工具的事；⚠ 世界红不红 ＝ 读数的事）
+③ ⚠ **不许把「读不到」折成「没坏」**（⚠ 起不来 ⇒ ⇒ `UNJUDGEABLE`）
+④ ⚠ **本次没跑的那条必须写清原因**（⚠ 不许折成「没发现问题」）
+⑤ ⚠ **清单里不许出现 `--fail-on-*`**（⚠ ⇒ ⇒ **门禁面仍 41**）
+⑥ ⚠ **清单里不许出现探针**（⚠ 探针归 `declaration_drift_sweep.py` 那一层 ⇒ ⇒ **探针数仍 13**）
+
+⚠ **hermetic**：⚠ 夹具自带假体检 ＋ 假 runner ⇒ ⇒ **不读真仓、不读机器状态** ⇒ ⇒ **两台机跑出来的数必须一样**
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+SCRIPT = ROOT / 'scripts' / 'daily_readings.py'
+
+
+def load_module():
+    spec = importlib.util.spec_from_file_location('daily_readings', SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+READINGS = load_module()
+
+
+class FakeCompleted:
+    """⚠ **假子进程结果**（⚠ 形状对齐 `subprocess.CompletedProcess`）。"""
+
+    def __init__(self, returncode=0, stdout='', stderr=''):
+        self.returncode = returncode
+        self.stdout = stdout
+        self.stderr = stderr
+
+
+def fake_runner(stdout='{"ok": true}', returncode=0, stderr=''):
+    def runner(argv, timeout=None):
+        return FakeCompleted(returncode=returncode, stdout=stdout, stderr=stderr)
+    return runner
+
+
+def boom_runner(argv, timeout=None):
+    raise RuntimeError('跑不起来')
+
+
+class RegistryContract(unittest.TestCase):
+    """⚠ **清单本身的形状**（⚠ 不读机器）。"""
+
+    def test_the_registry_is_not_empty(self):
+        self.assertGreater(len(READINGS.AUDIT_REGISTRY), 0)
+
+    def test_no_entry_carries_a_fail_on_flag(self):
+        """⚠ **清单里不许出现 `--fail-on-*`**（⚠ ⇒ ⇒ 门禁面仍 41）。"""
+        offenders = []
+        for name, _rel, args, _reason in READINGS.AUDIT_REGISTRY:
+            for arg in (args or ()):
+                if str(arg).startswith('--fail-on'):
+                    offenders.append(name)
+        self.assertEqual(offenders, [],
+                         '⚠⚠ %s 在读数包里带了判红旗标 ⇒ ⇒ 门禁面会动' % offenders)
+
+    def test_no_entry_is_a_probe(self):
+        """⚠ **探针不进这个清单**（⚠ 探针归巡检器那一层 ⇒ ⇒ 探针数仍 13）。"""
+        offenders = []
+        for name, rel, _args, _reason in READINGS.AUDIT_REGISTRY:
+            if rel.endswith('_probe.py'):
+                offenders.append(name)
+        self.assertEqual(offenders, [],
+                         '⚠⚠ %s 是探针 ⇒ ⇒ 不该出现在只读体检清单里' % offenders)
+
+    def test_every_entry_names_a_file_that_exists_in_the_repo(self):
+        """⚠ **真仓断言**（⚠ 清单不许指向不存在的东西）。"""
+        missing = []
+        for name, rel, _args, _reason in READINGS.AUDIT_REGISTRY:
+            if not (ROOT / rel).is_file():
+                missing.append('%s→%s' % (name, rel))
+        self.assertEqual(missing, [], '⚠ 清单指向的文件不存在：%s' % missing)
+
+    def test_the_names_are_unique(self):
+        names = [row[0] for row in READINGS.AUDIT_REGISTRY]
+        self.assertEqual(len(names), len(set(names)), '⚠ 清单里有重名')
+
+    def test_the_default_output_directory_is_outside_the_repo(self):
+        """⚠ **读数包落在仓外**（⚠ 不进仓 ⇒ ⇒ 不触发「未复核报告入库」那条）。"""
+        default = Path(os.path.expanduser(READINGS.DEFAULT_OUT_DIR))
+        try:
+            default.relative_to(ROOT)
+        except ValueError:
+            return
+        self.fail('⚠ 读数包默认落在仓内：%s' % default)
+
+
+class FourStateContract(unittest.TestCase):
+    """⚠ **四态不许折**。"""
+
+    def _entry(self, name='x', args=('--json',), reason=None):
+        return {'name': name, 'path': 'scripts/x.py',
+                'args': list(args) if args is not None else None,
+                'skip_reason': reason}
+
+    def test_a_clean_run_is_reading(self):
+        out = READINGS.run_one(self._entry(), runner=fake_runner())
+        self.assertEqual(out['state'], READINGS.READING)
+        self.assertEqual(out['exit_code'], 0)
+        self.assertEqual(out['payload'], {'ok': True})
+
+    def test_a_nonzero_exit_is_its_own_state(self):
+        """⚠ **退出码非 0 ⇒ ⇒ 「有话要说」**（⚠ 不许折成「有读数」）。"""
+        out = READINGS.run_one(self._entry(),
+                               runner=fake_runner(returncode=3, stdout='{}'))
+        self.assertEqual(out['state'], READINGS.NONZERO)
+        self.assertEqual(out['exit_code'], 3)
+
+    def test_a_runner_that_blows_up_is_unjudgeable(self):
+        """⚠ **起不来 ⇒ ⇒ 不可判**（⚠ 不是「没坏」也不是「没跑」）。"""
+        out = READINGS.run_one(self._entry(), runner=boom_runner)
+        self.assertEqual(out['state'], READINGS.UNJUDGEABLE)
+        self.assertIsNone(out['exit_code'])
+        self.assertTrue(out['note'])
+
+    def test_an_entry_without_args_is_skipped_with_a_reason(self):
+        """⚠ **本次没跑 ⇒ ⇒ 原因必须写出来**（⚠ 不许折成「没发现问题」）。"""
+        out = READINGS.run_one(self._entry(args=None, reason='⚠ 没有观测产物'),
+                               runner=boom_runner)
+        self.assertEqual(out['state'], READINGS.SKIPPED)
+        self.assertEqual(out['note'], '⚠ 没有观测产物')
+        self.assertIsNone(out['exit_code'])
+
+    def test_the_four_states_are_four_different_strings(self):
+        states = {READINGS.READING, READINGS.NONZERO,
+                  READINGS.UNJUDGEABLE, READINGS.SKIPPED}
+        self.assertEqual(len(states), 4)
+
+
+class CountingContract(unittest.TestCase):
+    """⚠ **包里的计数**（⚠ 四态各数各的）。"""
+
+    def test_the_counts_add_up_to_the_entries(self):
+        entries = [
+            {'name': 'a', 'path': 'scripts/a.py', 'args': ['--json'],
+             'skip_reason': None},
+            {'name': 'b', 'path': 'scripts/b.py', 'args': ['--json'],
+             'skip_reason': None},
+            {'name': 'c', 'path': 'scripts/c.py', 'args': None,
+             'skip_reason': '⚠ 没条件'},
+        ]
+
+        def runner(argv, timeout=None):
+            if 'a.py' in argv[1]:
+                return FakeCompleted(0, '{"a": 1}')
+            return FakeCompleted(7, '{}')
+
+        bundle = READINGS.build_bundle(entries, runner=runner)
+        self.assertEqual(sum(bundle['counts'].values()), len(bundle['entries']))
+        self.assertEqual(bundle['counts'][READINGS.READING], 1)
+        self.assertEqual(bundle['counts'][READINGS.NONZERO], 1)
+        self.assertEqual(bundle['counts'][READINGS.SKIPPED], 1)
+
+    def test_a_missing_state_is_not_silently_dropped(self):
+        """⚠ **计数不许漏**（⚠ 漏一个就少一个面）。"""
+        entries = [{'name': 'a', 'path': 'scripts/a.py', 'args': None,
+                    'skip_reason': '⚠ 没条件'}]
+        bundle = READINGS.build_bundle(entries, runner=boom_runner)
+        self.assertEqual(len(bundle['entries']), 1)
+        self.assertEqual(bundle['counts'][READINGS.SKIPPED], 1)
+
+
+class ParseContract(unittest.TestCase):
+    """⚠ **输出解不开**（⚠ 不许折成「空」）。"""
+
+    def test_unparseable_output_keeps_the_text(self):
+        out = READINGS.run_one(
+            {'name': 'x', 'path': 'scripts/x.py', 'args': ['--json'],
+             'skip_reason': None},
+            runner=fake_runner(stdout='这不是 JSON'))
+        self.assertIsNone(out['payload'])
+        self.assertIn('这不是 JSON', out['text'])
+
+    def test_empty_output_is_not_a_payload(self):
+        self.assertIsNone(READINGS._parse_json(''))
+        self.assertIsNone(READINGS._parse_json('   '))
+        self.assertIsNone(READINGS._parse_json(None))
+
+    def test_a_json_payload_is_parsed(self):
+        self.assertEqual(READINGS._parse_json('{"x": [1, 2]}'), {'x': [1, 2]})
+
+
+class FilterContract(unittest.TestCase):
+    """⚠ **`--only` 过滤**（⚠ 挑一个跑）。"""
+
+    def test_only_keeps_just_the_named_ones(self):
+        entries = READINGS.registry_entries(only=['runtime_snapshot_audit'])
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]['name'], 'runtime_snapshot_audit')
+
+    def test_an_unknown_name_yields_nothing(self):
+        self.assertEqual(READINGS.registry_entries(only=['no-such-audit']), [])
+
+    def test_without_only_everything_is_kept(self):
+        self.assertEqual(len(READINGS.registry_entries()),
+                         len(READINGS.AUDIT_REGISTRY))
+
+
+class ExitCodeContract(unittest.TestCase):
+    """⚠ **退出码只说「工具本身跑没跑起来」**（⚠ 不承载红不红）。"""
+
+    def test_list_mode_prints_the_names_and_returns_zero(self):
+        import io
+        import contextlib
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = READINGS.main(['--list'])
+        self.assertEqual(code, 0)
+        self.assertIn('runtime_snapshot_audit', buf.getvalue())
+
+    def test_an_unmatched_only_returns_a_usage_code(self):
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            code = READINGS.main(['--only', 'no-such-audit'])
+        self.assertEqual(code, 2)
+        self.assertTrue(buf.getvalue())
+
+
+class BundleShapeContract(unittest.TestCase):
+    """⚠ **包的形状**（⚠ 读数必须能被别人读）。"""
+
+    def test_the_bundle_carries_provenance(self):
+        bundle = READINGS.build_bundle(
+            [{'name': 'a', 'path': 'scripts/a.py', 'args': None,
+              'skip_reason': '⚠ x'}], runner=boom_runner)
+        self.assertIn('provenance', bundle)
+        self.assertIn('machine_node', bundle['provenance'])
+        self.assertIn('counts', bundle)
+        self.assertIn('entries', bundle)
+
+    def test_the_bundle_is_json_serialisable(self):
+        bundle = READINGS.build_bundle(
+            [{'name': 'a', 'path': 'scripts/a.py', 'args': ['--json'],
+              'skip_reason': None}], runner=fake_runner())
+        text = json.dumps(bundle, ensure_ascii=False, sort_keys=True)
+        self.assertEqual(json.loads(text)['counts'], bundle['counts'])
+
+    def test_the_render_names_every_state(self):
+        bundle = READINGS.build_bundle(
+            [{'name': 'a', 'path': 'scripts/a.py', 'args': None,
+              'skip_reason': '⚠ x'}], runner=boom_runner)
+        text = READINGS.render(bundle)
+        self.assertIn('a', text)
+        self.assertIn(READINGS.SKIPPED, text)
+
+
+if __name__ == '__main__':
+    unittest.main()
