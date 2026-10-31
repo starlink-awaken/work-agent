@@ -35,6 +35,29 @@ def load_module():
 
 AUDIT = load_module()
 
+
+def _write_fake_registry(root, node):
+    """⚠ **夹具自带假册子**（⚠ 不读真仓 ⇒ ⇒ **不依赖「本机是谁」**）。"""
+    registry = {
+        'schemaVersion': 1,
+        'self_check_command': 'true',
+        'caliber': {'launchagents': '*.plist', 'crontab': '非注释非空行'},
+        'machines': {node: {
+            'measured_from': '2026-10-31T12:00:00Z',
+            'launchagents': {'total': 1, 'com_local_count': 1,
+                             'com_local_names': ['com.local.a'],
+                             'com_fleetops_count': 0},
+            'crontab': {'total': 0, 'to_workspace': 0, 'to_local_bin': 0,
+                        'to_work_agent_repo': 0, 'other': 0},
+            'ssh': {'reachable': ['peer-a'], 'unreachable': ['peer-b']},
+        }},
+    }
+    config = Path(root) / 'config'
+    config.mkdir(parents=True, exist_ok=True)
+    (config / 'runtime-snapshot.json').write_text(
+        json.dumps(registry), encoding='utf-8')
+    return registry
+
 #: ⚠ **AGENTS.md 里凡是讲【运行态事实】的行 ⇒ ⇒ 必须指向快照册**（⚠ 形状不变式）
 RUNTIME_SUBJECT_MARKERS = (
     '已安装 LaunchAgent 总数',
@@ -215,12 +238,38 @@ class SshIsNeverJudgedContract(unittest.TestCase):
     """⚠ **可达性不许判漂**（⚠ 瞬时量）。"""
 
     def test_the_ssh_reading_is_a_reading_not_a_row(self):
-        """⚠ SSH 那一族**不进 rows** ⇒ ⇒ 不参与裁决。"""
-        result = AUDIT.audit(root=str(ROOT), launch_dir=None, crontab_lines=[],
-                             ssh_runner=lambda a: False, with_ssh=True)
+        """⚠ SSH 那一族**不进 rows** ⇒ ⇒ 不参与裁决。
+
+        ⚠⚠⚥⚠▣ **⚠⚠⚥ 这条测试被 CI 抓到过一次**（⚠ §5.163）——
+        ⚠ 原来它 `audit(root=真仓)` ⇒ ⇒ **机器归属靠 `provenance()` 猜「本机是谁」**
+        ⇒ ⇒ **mini 绿（⚠ `Mac-mini` 在册子里）＋ MBP 绿（⚠ `mbp` 在册子里）**
+        ⇒ ⇒ **CI 上本机是 runner、不在册子里 ⇒ ⇒ 直接炸**
+        ⇒ ⇒ ⚠ **判据不许拿「本机是谁」当隐含前提** ⇒ ⇒ 改成自带夹具 ＋ 显式传 `node`
+        """
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            _write_fake_registry(tmp, 'fake-node')
+            result = AUDIT.audit(root=tmp, launch_dir=None, crontab_lines=[],
+                                 ssh_runner=lambda a: False, with_ssh=True,
+                                 node='fake-node')
         self.assertIn('ssh', result.get('readings') or {})
         self.assertFalse([r for r in (result.get('rows') or [])
                           if r['field'].startswith('ssh')])
+
+    def test_the_audit_follows_the_given_node_not_the_host(self):
+        """⚠ **机器归属由入参决定**（⚠ 不看「本机是谁」⇒ ⇒ 三台机行为一致）。"""
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            _write_fake_registry(tmp, 'fake-node')
+            hit = AUDIT.audit(root=tmp, launch_dir=None, crontab_lines=[],
+                              with_ssh=False, node='fake-node')
+            miss = AUDIT.audit(root=tmp, launch_dir=None, crontab_lines=[],
+                               with_ssh=False, node='a-different-box')
+        self.assertEqual(hit['machine_node'], 'fake-node')
+        self.assertEqual(hit['errors'], [],
+                         '⚠ 给了册子里有的那一份 ⇒ ⇒ 不该报「不在册子里」')
+        self.assertEqual(miss['verdict'], AUDIT.UNJUDGEABLE)
+        self.assertTrue(miss['errors'])
 
     def test_a_failed_probe_is_not_reported_as_unreachable(self):
         """⚠ **探测失败 ⇒ ⇒ 不可判**（⚠ 不许折成「不可达」⇒ ⇒ 那是「读不到」）。"""
