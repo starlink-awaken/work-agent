@@ -279,6 +279,8 @@ GUARDS = {
     's5153': ['tests.test_runtime_snapshot_audit'],
     # ⚠ ⚠ §5.164：只读体检的读数包（⚠ 四态不许折 ＋ 退出码不承载红不红）
     's5154': ['tests.test_daily_readings'],
+    # ⚠ ⚠ §5.165：知识域的变更对账（⚠ 四态不许折 ＋ 「第一次」不许折成「对上了」）
+    's5155': ['tests.test_documents_change_audit'],
 }
 
 
@@ -2141,7 +2143,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5151': 'scripts/declaration_stability_audit.py',
              's5152': 'scripts/declaration_admission.py',
              's5153': 'scripts/runtime_snapshot_audit.py',
-             's5154': 'scripts/daily_readings.py'}
+             's5154': 'scripts/daily_readings.py',
+             's5155': 'scripts/documents_change_audit.py'}
 
 
 S5126_MUTS = {
@@ -6383,6 +6386,77 @@ S5154_MUTS = {
 }
 
 
+# ⚠⚠⚥⚠▣⚠▣ **§5.165：知识域的变更对账**（⚠ 判据 = 变更对账体检的合同测试）
+#   ⚠ **这一层测的是「四态不许折」** —— ⚠ 尤其是
+#   ⚠ **「第一次」不许折成「对上了」**（⚠ 没有上一次时那句话是**假的**）
+S5155_MUTS = {
+    # ⚠⚠⚥⚠▣ **「第一次」被折成「对上了」** —— ⚠ 文件侧的状态
+    #   ⇒ ⇒ ⚠ 没有上一次时 `COMPARED` 是一句**假话**
+    'S5155_01_the_first_run_folded_into_compared': (
+        "report['files_state'] = COMPARED if previous is not None else BASELINE_WRITTEN",
+        "report['files_state'] = COMPARED",
+        'scripts/documents_change_audit.py'),
+    # ⚠⚠⚥⚠▣ **整体裁决把「第一次」折成「对上了」** —— ⚠ 顶层那一层
+    #   ⇒ ⇒ ⚠ 于是「没有可比的上一次」被读成「对上了」
+    'S5155_02_the_overall_state_folded_baseline_written_into_compared': (
+        "    if files_state == BASELINE_WRITTEN:\n        return BASELINE_WRITTEN",
+        "    if files_state == BASELINE_WRITTEN:\n        return COMPARED",
+        'scripts/documents_change_audit.py'),
+    # ⚠⚠⚥⚠▣ **两侧都不可判被折成「没变」** —— ⚠ 那是最贵的一种折
+    #   ⇒ ⇒ ⚠ **不可判 ≠ 没变** ⇒ ⇒ ⚠ 被折成 COMPARED ⇒ ⇒ **假绿**
+    'S5155_03_the_unjudgeable_on_both_sides_folded_into_compared': (
+        "    if files_state == UNJUDGEABLE and ledger_state == UNJUDGEABLE:\n"
+        "        return UNJUDGEABLE",
+        "    if files_state == UNJUDGEABLE and ledger_state == UNJUDGEABLE:\n"
+        "        return COMPARED",
+        'scripts/documents_change_audit.py'),
+    # ⚠⚠⚥⚠▣ **一侧不可判被折成「对上了」** —— ⚠ 降级那一支
+    #   ⇒ ⇒ ⚠ **算出了差也不许说成「对上了」**
+    'S5155_04_the_degraded_branch_dropped': (
+        "    if UNJUDGEABLE in (files_state, ledger_state):\n        return DEGRADED",
+        "    if UNJUDGEABLE in (files_state, ledger_state):\n        return COMPARED",
+        'scripts/documents_change_audit.py'),
+    # ⚠⚠⚥⚠▣ **账本读不到被折成「0 条变更」** —— ⚠ 那是最像真的那个假
+    #   ⇒ ⇒ ⚠ 「读不到」⇒ ⇒ 不可判 ⇒ ⇒ **不许报 0**
+    'S5155_05_the_unreadable_ledger_folded_into_zero_changes': (
+        "    if not path.is_file():\n        return None, '⚠ 账本不存在：%s' % path",
+        "    if not path.is_file():\n"
+        "        return {'entries': [], 'count': 0, 'domains': {}, 'statuses': {},\n"
+        "                'last': None}, None",
+        'scripts/documents_change_audit.py'),
+    # ⚠⚠⚥⚠▣ **域清单读不到被折成空列表** —— ⚠ 空列表会被读成「一个域都没有」
+    #   ⇒ ⇒ ⚠ **空列表 ≠ 读不到** ⇒ ⇒ ⚠ 那是 §5.160 刚治过的形状
+    'S5155_06_the_unreadable_domain_list_folded_into_an_empty_list': (
+        "    if not dirs:\n        return None, '⚠ 注册表读到了，但一个单位域都没有'",
+        "    if not dirs:\n        return [], None",
+        'scripts/documents_change_audit.py'),
+    # ⚠⚠⚥⚠▣ **只取单位域那一族被破坏** —— ⚠ 家庭域 / 个人域被算进来
+    #   ⇒ ⇒ ⚠ 这一本账就**混进了别的域的文件** ⇒ ⇒ 差值全是假的
+    'S5155_07_the_unit_domain_filter_dropped': (
+        "        if data_class != UNIT_CLASS:\n            continue",
+        "        if data_class != UNIT_CLASS:\n            pass",
+        'scripts/documents_change_audit.py'),
+    # ⚠⚠⚥⚠▣ **「新增」算成了「两边都有」** —— ⚠ 差值方向反了
+    #   ⇒ ⇒ ⚠ 加了什么被读成「没加什么」
+    'S5155_08_the_added_set_computed_as_the_intersection': (
+        "    added = sorted(set(new) - set(old))",
+        "    added = sorted(set(new) & set(old))",
+        'scripts/documents_change_audit.py'),
+    # ⚠⚠⚥⚠▣ **基线解不开被折成「上一次存在」** —— ⚠ 于是「什么都没变」
+    #   ⇒ ⇒ ⚠ 一份解不开的基线 ⇒ ⇒ 不许被当成「空的基线」
+    'S5155_09_the_unreadable_baseline_folded_into_an_empty_previous_one': (
+        "    except (ValueError, TypeError, OSError):\n        return None, None",
+        "    except (ValueError, TypeError, OSError):\n        return {}, {}",
+        'scripts/documents_change_audit.py'),
+    # ⚠⚠⚥⚠▣ **退出码开始承载「红不红」** —— ⚠ 体检只产读数
+    #   ⇒ ⇒ ⚠ 退出码一红 ⇒ ⇒ cron 会因为某个体检失败而报警 ⇒ ⇒ 越权
+    'S5155_10_the_exit_code_started_carrying_red_or_not_red': (
+        "    return 0\n",
+        "    return 1\n",
+        'scripts/documents_change_audit.py'),
+}
+
+
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
             'anchor': ANCHOR_MUTS, 'shared': SHARED_MUTS,
@@ -6439,7 +6513,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
     's5151': S5151_MUTS,
     's5152': S5152_MUTS,
     's5153': S5153_MUTS,
-    's5154': S5154_MUTS}
+    's5154': S5154_MUTS,
+    's5155': S5155_MUTS}
 
 
 
