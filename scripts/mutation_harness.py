@@ -3574,6 +3574,29 @@ S587_MUTS = {
         "    unit_ids = [d['id'] for d in unit_kept] if readable else None",
         "    unit_ids = [d['id'] for d in unit_kept] if not readable else None",
         'scripts/memory_layer_probe.py'),
+    # ⚠⚠⚥⚠▣ **§5.161 的层**：注册表路径的解析顺序 —— 每一条都要被抓住
+    'S16_the_fallback_lost_the_documents_root': (
+        "    primary = os.path.join(home, DOCUMENTS_ROOT_RELPATH, DEFAULT_REGISTRY_RELPATH)",
+        "    primary = os.path.join(home, DEFAULT_REGISTRY_RELPATH)",
+        'scripts/memory_layer_probe.py'),
+    'S17_the_mcp_entry_branch_dropped': (
+        "    if mcp.get('L4_DOMAIN_REGISTRY'):\n        return mcp['L4_DOMAIN_REGISTRY']",
+        "    if False:\n        return mcp['L4_DOMAIN_REGISTRY']",
+        'scripts/memory_layer_probe.py'),
+    'S18_the_override_branch_dropped': (
+        "    if override:\n        return override",
+        "    if False:\n        return override",
+        'scripts/memory_layer_probe.py'),
+    'S19_the_legacy_fallback_returns_the_primary': (
+        "    legacy = os.path.join(home, DEFAULT_REGISTRY_RELPATH)\n"
+        "    if exists(legacy):\n        return legacy",
+        "    legacy = os.path.join(home, DEFAULT_REGISTRY_RELPATH)\n"
+        "    if exists(legacy):\n        return primary",
+        'scripts/memory_layer_probe.py'),
+    'S20_the_final_fallback_returns_the_legacy_copy': (
+        "        return legacy\n    return primary",
+        "        return legacy\n    return legacy",
+        'scripts/memory_layer_probe.py'),
 }
 
 

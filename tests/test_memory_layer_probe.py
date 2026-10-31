@@ -148,6 +148,67 @@ class RegistryParsingContract(unittest.TestCase):
         self.assertNotIn('id', [e['id'] for e in self.entries])
 
 
+class RegistryPathResolutionContract(unittest.TestCase):
+    """⚠⚠⚥ **§5.161：域注册表路径的解析顺序**（⚠ hermetic ⇒ 不读真机）
+
+    ⚠⚠⚥ **本波修的那处假绿**：⚠ 回落少了 `Documents/` ⇒ ⇒ ⚠ **MBP** 上
+    （⚠ `~/.claude.json` 里没有 cockpit ⇒ 取不到 MCP 那一条）⇒ ⇒ ⚠ 解析成
+    ⚠ `~/@公共/_control/…` ⇒ ⇒ ⚠ **那个文件不存在** ⇒ ⇒ ⚠ 整层变「不可判」
+    ⇒ ⇒ ⚠ 而真相是「MBP 上也是 **1 / 1**」⇒ ⇒ ⚠ **「不可判」盖住了真实的破约**
+    """
+
+    def test_the_override_beats_the_mcp_entry_and_the_fallback(self):
+        got = PROBE.resolve_registry_path(
+            '/h', {'cockpit': {'L4_DOMAIN_REGISTRY': '/mcp/reg.yaml'}},
+            override='/override/reg.yaml')
+        self.assertEqual(got, '/override/reg.yaml')
+
+    def test_the_mcp_entry_beats_the_fallback(self):
+        got = PROBE.resolve_registry_path(
+            '/h', {'cockpit': {'L4_DOMAIN_REGISTRY': '/mcp/reg.yaml'}},
+            exists=lambda p: True)
+        self.assertEqual(got, '/mcp/reg.yaml')
+
+    def test_the_fallback_lands_under_the_documents_root(self):
+        """⚠ **这处就是那处假绿本身** —— ⚠ 回落必须落在 `~/Documents` 下面。"""
+        got = PROBE.resolve_registry_path('/h', {}, exists=lambda p: True)
+        self.assertEqual(got, os.path.join('/h', 'Documents', '@公共', '_control',
+                                           'L4-DOMAIN-REGISTRY.yaml'))
+
+    def test_the_fallback_never_lands_on_the_bare_home_copy(self):
+        """⚠ 旧回落（缺 `Documents/`）不许单独成为答案。"""
+        got = PROBE.resolve_registry_path('/h', {}, exists=lambda p: False)
+        self.assertNotEqual(got, os.path.join('/h', '@公共', '_control',
+                                              'L4-DOMAIN-REGISTRY.yaml'))
+        self.assertIn(os.path.join('Documents', '@公共'), got)
+
+    def test_the_legacy_copy_is_only_used_when_the_primary_is_absent(self):
+        """⚠ 旧回落只能当**二级**回落 ⇒ ⇒ 主回落存在时它不许被选中。"""
+        legacy = os.path.join('/h', '@公共', '_control', 'L4-DOMAIN-REGISTRY.yaml')
+        seen = []
+
+        def exists(path):
+            seen.append(path)
+            return path == legacy
+
+        got = PROBE.resolve_registry_path('/h', {}, exists=exists)
+        self.assertEqual(got, legacy)
+        self.assertIn(os.path.join('/h', 'Documents', '@公共', '_control',
+                                   'L4-DOMAIN-REGISTRY.yaml'), seen)
+
+    def test_the_three_copies_of_the_default_agree(self):
+        """⚠ **三份不许漂** —— ⚠ 探针 / 策展 / kems 各存了一份注册表默认路径。
+
+        ⚠ 断言的是**相对形状**（⚠ home 之下那一段）⇒ ⇒ ⚠ 不受模块级 HOME 隔离影响
+        （⚠ `setUpModule` 把 `HOME` 换成了临时目录 ⇒ ⇒ ⚠ 绝对路径必然对不上）
+        """
+        import curation_candidates_probe as ccp
+        import kems_pipeline_probe as kp
+        want = os.path.join('Documents', '@公共', '_control', 'L4-DOMAIN-REGISTRY.yaml')
+        for got in (PROBE.DEFAULT_REGISTRY, ccp.DEFAULT_REGISTRY, kp.DEFAULT_REGISTRY):
+            self.assertTrue(got.endswith(want), got)
+
+
 class NestedDomainContract(unittest.TestCase):
     """父域包含子域时，体量不得重复计数。"""
 

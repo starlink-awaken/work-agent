@@ -159,7 +159,54 @@ from _provenance import measured_from  # noqa: E402  —— §5.62：键名只�
 # 四级分级取自本仓 docs/TASK-PROTOCOL.md §4（协议层对 unit-restricted / home-private 拒收）。
 DATA_CLASSES = ('public', 'internal', 'unit-restricted', 'home-private')
 
+# ⚠⚠⚥⚠▣⚠▣ **§5.161：域注册表路径的【唯一权威默认】** ——
+#   ⚠ **域注册表在 `~/Documents/@公共/_control/` 下**（⚠ `~/Documents` 是知识库根）
+#   ⚠⚠⚥ **原回落漏了 `Documents/` 这一段**（⚠ 它是 `os.path.join(home, '@公共', …)`）
+#   ⚠ ⇒ ⇒ ⚠ **MBP 上（⚠ `~/.claude.json` 里【没有 cockpit】⇒ ⇒ 取不到 MCP 那一条）
+#   ⚠ ⇒ ⇒ ⚠ 掉进回落 ⇒ ⇒ ⚠ 解析成 `~/@公共/_control/…` ⇒ ⇒ ⚠ **那个文件根本不存在**
+#   ⚠ ⇒ ⇒ ⚠ ⇒ ⇒ `registry_found=False` ⇒ ⇒ ⚠ 域名单是 `None`（⚠ §5.160 之后）
+#   ⚠ ⇒ ⇒ ⚠ ⇒ ⇒ **于是「不可判」其实是个【路径错】**（⚠ 而文件就在
+#   ⚠ ⇒ ⇒ ⚠ ⇒ ⇒ `~/Documents/@公共/_control/` ⇒ ⇒ **读得到**（⚠ 实测 2041 字节 · 0.0 秒）
+#   ⚠⚠⚥ **⇒ ⇒ 回落必须指向真实位置**（⚠ §5.161）
+DOCUMENTS_ROOT_RELPATH = 'Documents'
 DEFAULT_REGISTRY_RELPATH = os.path.join('@公共', '_control', 'L4-DOMAIN-REGISTRY.yaml')
+# ⚠ **权威注册表路径**（⚠ 与 `curation_candidates_probe` / `kems_pipeline_probe` 那两份
+#   ⚠ **逐字相同** ⇒ ⇒ ⚠ 由合同测试钉住（⚠ 三份不许漂））
+DEFAULT_ROOT = os.path.expanduser(os.path.join('~', DOCUMENTS_ROOT_RELPATH))
+DEFAULT_REGISTRY = os.path.join(DEFAULT_ROOT, DEFAULT_REGISTRY_RELPATH)
+# ⚠ **§5.161 之前用的那条旧回落**（⚠ **少了 `Documents/`** ⇒ ⇒ ⚠ 一般不存在
+#   ⚠ ⇒ ⇒ ⚠ 留着只为【不删历史行为】⇒ ⇒ ⚠ 只能当二级回落用）
+LEGACY_DEFAULT_REGISTRY = os.path.join(os.path.expanduser('~'), DEFAULT_REGISTRY_RELPATH)
+
+
+def resolve_registry_path(home, mcp_envs, override=None, exists=None):
+    """⚠⚠⚥⚠▣ **§5.161：域注册表路径的解析顺序**（⚠ **按优先级**）
+
+    ⚠ ① `override`（⚠ 命令行 `--registry` ⇒ ⇒ CI hermetic）
+    ⚠ ② MCP 配置 `cockpit.env.L4_DOMAIN_REGISTRY`（⚠ mini 上有 ⇒ 走这条）
+    ⚠ ③ **权威回落**（⚠ `~/Documents/@公共/_control/L4-DOMAIN-REGISTRY.yaml`）
+    ⚠ ④ **旧回落**（⚠ `~/@公共/_control/…` ⇒ ⇒ ⚠ §5.161 之前那条 ⇒ ⇒ ⚠ **它缺 `Documents/`**
+       ⇒ ⇒ ⚠ 一般不存在 ⇒ ⇒ ⚠ 留着只为【不删历史行为】）
+
+    ⚠⚠⚥ **为什么必须有 ③**：⚠ ② 在**没有 cockpit 登记**的机器上（⚠ **MBP**）取不到
+    ⇒ ⇒ ⚠ 掉进回落 ⇒ ⇒ ⚠ **回落必须指向真实位置** ⇒ ⇒ ⚠ 否则整层变「不可判」
+    ⇒ ⇒ ⚠ 而「不可判」会**盖住真实的破约**（⚠ §5.161 实测：MBP 上其实也是 **1 / 1**）
+
+    ⚠ `exists` 可注入 ⇒ ⇒ ⚠ **hermetic**：⚠ 合同测试不用碰真机
+    """
+    exists = exists or os.path.exists
+    if override:
+        return override
+    mcp = (mcp_envs or {}).get('cockpit') or {}
+    if mcp.get('L4_DOMAIN_REGISTRY'):
+        return mcp['L4_DOMAIN_REGISTRY']
+    primary = os.path.join(home, DOCUMENTS_ROOT_RELPATH, DEFAULT_REGISTRY_RELPATH)
+    if exists(primary):
+        return primary
+    legacy = os.path.join(home, DEFAULT_REGISTRY_RELPATH)
+    if exists(legacy):
+        return legacy
+    return primary
 
 # 路径反引号（台账里路径一律用反引号包裹）
 BACKTICK_PATH_RE = re.compile(r'`(~[^`]+)`')
@@ -2364,11 +2411,7 @@ def main(argv=None):
     claude_json = os.path.join(home, '.claude.json')
     mcp_envs = read_claude_mcp_env(claude_json, timeout=args.read_timeout)
 
-    registry = args.registry
-    if not registry:
-        registry = (mcp_envs.get('cockpit') or {}).get('L4_DOMAIN_REGISTRY')
-    if not registry:
-        registry = os.path.join(home, DEFAULT_REGISTRY_RELPATH)
+    registry = resolve_registry_path(home, mcp_envs, override=args.registry)
     registry = os.path.abspath(os.path.expanduser(registry))
 
     ledger = args.ledger or os.path.join(repo_root, 'docs', 'MEMORY-INVENTORY.md')

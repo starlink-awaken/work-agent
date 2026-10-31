@@ -17752,6 +17752,51 @@ NameError: name 'PROBE' is not defined
 
 
 
+### 5.161 「不可判」原来是【路径错】—— ⇒ ⇒ 注册表回落实在 `~/Documents` 下面 ⇒ ⇒ MBP 上那层从「不可判」变成真读数（**1 / 1**）⇒ ⇒ 破约在两台机上都是破约（2026-10-31）
+
+⚠ **本波做了什么**：⚠ **① 证成 §5.160 那个「不可判」的真身是路径错** · ⚠ **② 回落修到 `~/Documents/@公共/_control/…`** · ⚠ **③ 解析顺序抽成可测函数 ＋ 合同测试 ＋ 变异点** · ⚠ **④ 声明面与准入册的 MBP 读数订正**
+
+⚠⚠⚥⚠▣ **① 结论先说**（⚠ **已验证** · ⚠ `measured_from 2026-10-31`）
+- ⚠ **MBP 上 §5.160 记的「不可判」是假的**：⚠ 实测 **注册表就在 `~/Documents/@公共/_control/L4-DOMAIN-REGISTRY.yaml`**（⚠ 2784 字节 · ⚠ 有界读 **OK** · ⚠ **0.0 秒**）⇒ ⇒ ⚠ **读得到**
+- ⚠ **真因是回落路径少了 `Documents/`**：⚠ 原回落是 `os.path.join(home, '@公共', '_control', …)` ⇒ ⇒ ⚠ 解析成 `~/@公共/_control/…` ⇒ ⇒ ⚠ **那个文件根本不存在**
+- ⚠ **为什么会掉进回落**：⚠ 解析顺序是 ① `--registry` ⇒ ② MCP 的 `cockpit.env.L4_DOMAIN_REGISTRY` ⇒ ③ 回落；⚠ **MBP 的 `~/.claude.json` 里只有 `magpie` 与 `MCP_DOCKER`**（⚠ 没有 cockpit ⇒ 没有 kos）⇒ ⇒ ⚠ ② 取不到 ⇒ ⇒ ⚠ 掉进 ③ ⇒ ⇒ ⚠ ③ 本该指向真实位置
+- ⚠⚠⚥ **这不是「读不到」，是「没找对地方」** ⇒ ⇒ ⚠ 而 §5.160 之后它被报成「不可判」⇒ ⇒ ⚠ **「不可判」盖住了真实的破约**（⚠ **两台机都是 1 / 1**）
+- ⚠ **mini 从来没踩到**：⚠ 它的 `~/.claude.json` 里有 `cockpit.env.L4_DOMAIN_REGISTRY` ⇒ ⇒ ② 直接命中 ⇒ ⇒ **回落那段在 mini 上一次都没被执行过** ⇒ ⇒ ⚠ **这处漂是「mini 上看不见」的形状**
+
+⚠⚠⚥⚠▣ **② 为什么这是同一族病**
+- ⚠ §5.160 修的是「读不到不许折成没有」；⚠ **本波修的是「不许找错地方然后说读不到」** ⇒ ⇒ ⚠ **两条合起来才是完整的「不可判纪律」**
+- ⚠ ⚠⚠⚥ **三份注册表默认路径各存一份**（⚠ 探针 / `curation_candidates_probe` / `kems_pipeline_probe`）⇒ ⇒ ⚠ 探针那份**抄漏了 `Documents/`** ⇒ ⇒ ⚠ ⚠⚥ **而审计引的是策展那份**（⚠「引它，不复制」）⇒ ⇒ ⚠ ⚠⚥ **于是同一台机、同一个文件，两个读法给出相反的答案**（⚠ 审计：找得到 · 探针：找不到）⇒ ⇒ ⚠ **这类矛盾只有【两台机都跑】才看得见**
+
+⚠⚠⚥⚠▣ **③ 本波改了什么**（⚠ 诚实边界）
+- ⚠ **探针**（`scripts/memory_layer_probe.py`）：⚠ 新增 `DEFAULT_ROOT` / `DEFAULT_REGISTRY`（⚠ 权威默认）· ⚠ 新增 `resolve_registry_path(home, mcp_envs, override=None, exists=None)`（⚠ **可注入 ⇒ hermetic**）· ⚠ 回落改成 **`~/Documents/@公共/_control/…`**（⚠ 旧回落降级成二级）
+- ⚠ **合同测试**（`tests/test_memory_layer_probe.py`）：⚠ 新增 **6** 项（⚠ 解析顺序 4 项 ＋ 旧回落不许单独成为答案 1 项 ＋ **三份默认不许漂** 1 项）
+- ⚠ **变异层**（`scripts/mutation_harness.py` · `s587`）：⚠ 新增 **5** 点（⚠ `S16`–`S20`）⇒ ⇒ ⚠ **其中 `S16` 就是本波那个缺陷本身**（⚠ 回落丢了 `Documents/`）
+- ⚠ **声明面与准入册**：⚠ §7 那一行 ＋ `docs/DECLARATION-ADMISSION.json` 的两条路径证据 ⇒ ⇒ **MBP 侧从「不可判」订正为 1 / 1**
+
+⚠⚠⚥⚠▣ **④ 复验读数**（⚠ **已验证** · ⚠ `measured_from 2026-10-31`）
+- ⚠ **mini**（⚠ Python 3.15.2）：⚠ `memory_layer_probe --mode ingest` ⇒ ⇒ `registry_found=True` · `layer_state=READ` · ⚠ `unit_restricted_domain_count=1`（⚠ `work-docs`）· `home_private_domain_count=1`（⚠ `family`）· ⚠ 体量 **19,535** 文件 / **17,730,568,268** 字节（⚠ 单位域）＋ **3,518** 文件 / **7,868,057,839** 字节（⚠ 家庭域 · ⚠ **这一格在动** ⇒ ⇒ ⚠ 同一天两次实测 **3,519 → 3,518** ⇒ ⇒ ⚠ **活读数**）
+- ⚠ **mbp**（⚠ Python 3.9.6）：⚠ **修前** ⇒ ⇒ `registry_found=False` · ⚠ 域名单 `None` ⇒ ⇒ ⚠ **修后** ⇒ ⇒ `registry_found=True` · `layer_state=READ` · ⚠ `unit_restricted_domain_count=1`（⚠ `work-docs`）· `home_private_domain_count=1`（⚠ `family`）· ⚠ 体量 **19,753** 文件 / **17,731,429,313** 字节（⚠ 单位域）＋ **3,528** 文件 / **7,868,141,847** 字节（⚠ 家庭域）⇒ ⇒ ⚠ **域数两台机一致**（⚠ 体量是机器相对的 ⇒ ⇒ **各自带 `measured_from`**）
+- ⚠ **审计**（⚠ `data_class_audit`）：⚠ **两台机都是 守住 12 · 破了 2 · 不可判 3**（⚠ 破了的那两条就是单位域与家庭域 ⇒ ⇒ **承诺的两半都破了**）
+- ⚠ **合同测试**（⚠ 两台机项数必须一致 ⇒ ⇒ hermetic 的硬要求）：⚠ `data_class_audit` **59** · ⚠ `memory_layer_probe` **115 ⇒ 121** · ⚠ `declaration_admission` **32** ⇒ ⇒ **两台机逐项一致** · ⚠ `declaration_admission` ⇒ ⇒ **CONSISTENT**（⚠ **66** 条路径全部在册 · ⚠ 下限 **13** / 等值 **53**）
+- ⚠ **全量**：⚠ **3798 ⇒ 3804 项**（⚠ 本波 **+6** 项合同测试）⇒ ⇒ **OK**
+- ⚠ **变异层**：⚠ `s587` **15/15 ⇒ 20/20**（⚠ 本波 **+5** 点：⚠ `S16`–`S20`）⇒ ⇒ **全部 CAUGHT**（⚠ **0 等价 · 0 崩溃型**）
+- ⚠ **探针指纹**（⚠ 本波**又改了探针** ⇒ ⇒ 与 §5.160 那波同）：⚠ `scripts/memory_layer_probe.py` 的 sha256 `9f32bb44…` ⇒ ⇒ **`b0e44d73…`** ⇒ ⇒ ⚠ `docs/GATE-BASELINE.json` 的 `probe_sha256` **跟着改**（⚠ 两处一致）· ⚠ **门禁面仍 41** · ⚠ **探针数仍 13** · ⚠ **本波零新增 `--fail-on-*` 面**
+- ⚠ **CI**：⚠ **run 块仍 77**（⚠ 本波**没有新加 CI 步骤** —— ⚠ 新测试挂在**已存在**的那一步里）⇒ ⇒ **探针数仍 13 · 门禁面仍 41**
+
+⚠⚠⚥⚠▣ **⑤ 本波【没有动】的东西**（⚠ **诚实边界**）
+- ⚠ **破约本身没修**：⚠ **两台机**上单位域 **1** / 家庭域 **1** 仍在覆盖里 ⇒ ⇒ ⚠ **本波只把「不可判」换成真读数**，⚠ **没有把破约修掉**（⚠ 修法是改摄入根的配置 ⇒ ⇒ 属「改运行时」⇒ ⇒ **需单独授权**）
+- ⚠ **本波没有动任何运行时文件**（⚠ `ops/studio/*` ＋ `scripts/ops_engine/*` **一个字都没改**）
+- ⚠ **本波没有改摄入根配置**（⚠ `KOS_L4_ROOT` / cockpit `L4_DOCUMENTS_ROOT` **一个字都没改**）
+- ⚠ **本波没有新增 `--fail-on-*` 面**（⚠ ⇒ ⇒ **门禁面仍 41 · 探针数仍 13**）
+- ⚠ **§5.x 过程记录区一个字都没改**（⚠ §5.160 那节里的「MBP 不可判」是【那一波的读数】⇒ ⇒ **不许回填** ⇒ ⇒ **本节记订正**）
+- ⚠ **共享主检出**：`~/Project/work-agent` ⇒ ⇒ **一字未碰**
+
+⚠ **推广规则第四百二十三版：【「不可判」要先问一句「找对地方了吗」】—— ⇒ ⇒ 「读不到」有两种：⚠ **真读不到** 与 ⚠ **没找对地方** ⇒ ⇒ 后者会被报成「不可判」⇒ ⇒ ⚠ **而「不可判」会盖住真实的破约** ⇒ ⇒ ⚠ **所以「不可判」这个结论必须附一句「用的是哪个路径」**（⚠ 实测：MBP 上注册表在 `~/Documents/@公共/_control/` ⇒ ⇒ 回落少了 `Documents/` ⇒ ⇒ 于是「读不到」（⚠ §5.161）**
+- ⚠ **推广规则第四百二十四版：【同一份默认不许存在多份副本】—— ⇒ ⇒ 探针 / 策展 / kems 各存了一份注册表默认路径 ⇒ ⇒ 抄漏一段就会漂 ⇒ ⇒ ⚠ **要么引一份，要么合同测试钉住三份相同**（⚠ 本波选了后者）（⚠ §5.161）**
+- ⚠ **推广规则第四百二十五版：【同机矛盾要靠两台机才看得见】—— ⇒ ⇒ 审计能读到、探针读不到 ⇒ ⇒ **同一台机上的两个读法给出相反答案** ⇒ ⇒ ⚠ **只在一台机上验 ⇒ ⇒ 这类漂永远看不见** ⇒ ⇒ ⚠ **探针类改动必须在两台机上各跑一遍**（⚠ §5.161）**
+
+
+
 ## 6. 只开 5 个 bet（蓝图的防复发条款）
 
 
@@ -17842,7 +17887,7 @@ NameError: name 'PROBE' is not defined
 | **记忆链两端交集**（v2.5 新增） | ↑ | **mini 1,102 篇 / ✅ **MBP 13,588 篇**（⚠ **§5.157 订正**：⚠ **mini 原口径 2,204 = 1,102 × 2** ⇒ ⇒ **同一物理库被两个角色各计一次**（⚠ `KOS_MCP` ＋ `KOS_DEFAULT` 指向同一路径）⇒ ⇒ **口径已改成【按物理库去重】⇒ ⇒ 真值 1,102**；⚠ **MBP 43,270 → 13,588** ⇒ ⇒ **库换了**）（✅ **§5.113 后恢复可核** —— ⚠ **只覆盖 2/3 处声明 ⇒ 是【下限】**）⚠ **mini 的活索引已换家**（`~/Workspace/data/kos`）⚠ **§5.60 重测**：29,682 → **43,270**，即 **29,682 ＋ 13,588** 两处索引**相加** —— §5.24 记的 29,682 只是**其中一处**）—— 摄入根覆盖 **5.3 GiB**（台账 70 条 / mini 本机存在 38 条；MBP **62**）；⚠ **同一路径两台两个世界**，且**两处索引并存互不一致**（29,682 vs 13,588 篇）⇒ **「哪份是权威」没定过**；⚠ **§5.60 订正**：MBP 那份索引 **mtime 已是 10-23** ⇒ 「两处差 8 天」不再成立；**L4 专用索引两台都不存在** ⇒ L4 知识没进任何索引；**无调度**（`schedule: manual`）· **无聚合**（`provisioned`）· **实体↔文档交叉表三处全 0** · 召回执行 **0 次**（§5.20） | `memory_layer_probe --mode fuel`（**§5.24**，读数带 `measured_from`） 〔机检 `memory.fuel_documents>=1102` `memory.inventory_paths_present=39` `memory.indexes_declared=3` `memory.indexes_existing=2` `memory.indexes_readable=2` `memory.indexes_unresolved=0` `memory.entity_doc_links=0` @Mac-mini〕〔机检 `memory.fuel_documents>=13588` `memory.inventory_paths_present=62` `memory.indexes_declared=3` `memory.indexes_existing=1` `memory.indexes_readable=1` `memory.indexes_unresolved=0` `memory.entity_doc_links=0` @mbp〕 | ⚠ **不是「召回不好用」，是「没有一份索引是权威的」** —— 推广规则第二十版 · **先确认这一层的数据从哪张表来，那张表在真机上被写了吗**（`kos_entity_docs` 恒为 0，用它当判据会把「有索引」误报成「没索引」） | 已接 · measured_from 2026-10-27 |
 | **规划层：日历 / 三个读数 / 入口**（v2.7 新增） | — | **日历 = 蓝图里一张 markdown 表**（蓝图自标 `DESYNCED`）· 今天在 **Y1Q1** · A1 重同步 **NOT_RESYNCED**（台账把日历还没到的 **Y1Q2/Y1Q3/Y1Q4 = 355 条**记成 done）· **三个读数只有一个是活的**（`ONE_LIVE_TWO_STATIC`：活 1 / 静态 2）· 台账 **544/534** vs 快照 **441/438**（矛盾）· **台账机读出口 `list --json` 必崩**（364 条 `done_at` 是 date）· 入口页**停更的根因有三层**：① ~~**写的是别的文件**~~ ＋ ~~**cron 解释器 3.9.6 < 需要 3.11**~~（⚠ **#56 波已修**：改由 launchd `agent-brief-materialize` ＋ 3.13 解释器搬运）⇒ ⚠⚠⚥ **② 生产侧冻结（本波 §5.110 修好）**：⚠ **`zhixing-projection-fullrefresh` 的对齐契约（逐字干净）与复位序列（`submodule update` 不带 `--force`）不匹配 ⇒ ⇒ 红灯 **266 轮 ≈ 2.8 天**⇒ ⇒ 冻结窗口 == 数据陈旧窗口（**2.8 天 == 2.8 天**）⇒ ⇒ ⚠ **第三层：搬运侧一直是绿的，却搬着一份冻住的数据 ⇒ ⇒ 「绿灯」不等于「链路活」**；⇒ **现在**：入口页年龄 **0.02 天**（`measured_from 2026-10-26`）· 台账 **557/568** · 来源 sha `8e058a808de9`；⇒ ⚠⚠⚥ **③ 判据层（本波 §5.111 补上）**：⚠ **「有调度」≠「生产方活着」** ⇒ ⇒ ✅ **`planning.producer_frozen` 已机检**（⚠ **窗口 90 分钟内几个 revision 的【数据时间】有几种** ⇒ **1 种 ⇒ 生产侧冻结** · **≥2 种 ⇒ 在产**）⇒ ⇒ ⚠ **MBP 侧不可判**（⚠ **那边直接写产物、没有 revision 血统**） | `planning_probe`（**§5.26**） 〔机检 `planning.premature_done_bets=355` `planning.live_readings=1` `planning.static_readings=2` `planning.producer_frozen=0` @Mac-mini〕 〔机检 `planning.premature_done_bets=355` `planning.live_readings=1` `planning.static_readings=2` `planning.producer_frozen=不可判` @mbp〕 | ⚠ **日历表自带「唯一验收问题」列，而三个读数没有一个在回答它** —— 规划层缺的不是「再收一个数」，是「让读数回答日历问的那个问题」；⚠ **日历还没到的窗口被记成 done**（蓝图 §2.2「时间作弊」）；⚠ **日志 mtime / 日志在不在都不是「cron 死没死」的判据**（第二十二版） | 已接 · measured_from 2026-10-25 |
 | **单位域条目进个人索引数** | ↓ | **20.5 GB / 19,535 文件**（`@工作文档` 及其嵌套子域，去重后；⚠ **§5.60 重测**：mini 19,679 → **19,682**；MBP **19,879**；⚠ **§5.157 再订正：mini 19,695 → 19,535（缩了 160 个文件 · 两遍读稳定）** ⇒ ⇒ ⚠⚠ **这一格是【累计量】⇒ ⇒ 已写成【下限声明 ≥ 19,535】** ⇒ ⇒ **只增不红 · 缩水才红**）；✅ **MBP 侧 19,879 可核**（⚠ 当天挂住 ⇒ ⚠ **本波已改成有界**）| `memory_layer_probe`（§5.1 / **§5.60**） 〔机检 `memory.unit_restricted_files>=19535` @Mac-mini〕 〔机检 `memory.unit_restricted_files>=19879` @mbp〕 | 目标 0（对应第 6 条不变量） | 已接 · measured_from 2026-10-27 |
-| **单位域/家庭域落在个人检索层的域数**（v2.16 新增 · §5.160） | ↓ | ⚠ **mini：单位域覆盖 **1** 个（`work-docs`）· 家庭域覆盖 **1** 个（`family`）**（⚠ `measured_from 2026-10-31`）—— ⚠ **这就是「单位域/家庭域不进个人检索层」那条承诺的现状：破约**（⚠ **域数小不等于体量小**：`work-docs` 这一个域把 **4** 个嵌套子域一并带进覆盖 ⇒ ⇒ 覆盖树里其实有 **5** 个单位域 / **19,535** 个文件 / **17.73 GB**；家庭域 `family` 是 **3,519** 个文件 / **7.87 GB**）· ⚠ **MBP 侧【不可判】**（⚠ 域注册表读不到 ⇒ ⇒ 这一层整体不可判 ⇒ ⇒ **不是「0」**） | `memory_layer_probe` 的 exposure 段（**§5.160**） 〔机检 `memory.unit_restricted_domain_count=1` `memory.home_private_domain_count=1` @Mac-mini〕 〔机检 `memory.unit_restricted_domain_count=不可判` `memory.home_private_domain_count=不可判` @mbp〕 | ⚠⚠⚥ **目标 0**（对应第 6 条不变量）—— ⚠ **「域数」是承诺的落点**：⚠ **域数 = 0 才叫「没有落进个人检索层」**；⚠⚠⚥ **§5.160 之前这一栏根本不存在** ⇒ ⇒ ⚠ **机器上只有单位域那一条判据 ⇒ ⇒ 家庭域那一半静默破约**（⚠ `family` 就在覆盖里）⇒ ⇒ ⚠ **「承诺」停在散文里** ⇒ ⇒ ✅ **⇒ 域数进声明面 ⇒ ⇒ 承诺从此有机器每天在守** | 已接 · measured_from 2026-10-31 |
+| **单位域/家庭域落在个人检索层的域数**（v2.16 新增 · §5.160） | ↓ | ⚠ **mini：单位域覆盖 **1** 个（`work-docs`）· 家庭域覆盖 **1** 个（`family`）**（⚠ `measured_from 2026-10-31`）—— ⚠ **这就是「单位域/家庭域不进个人检索层」那条承诺的现状：破约**（⚠ **域数小不等于体量小**：`work-docs` 这一个域把 **4** 个嵌套子域一并带进覆盖 ⇒ ⇒ 覆盖树里其实有 **5** 个单位域 / **19,535** 个文件 / **17.73 GB**；家庭域 `family` 是 **3,518** 个文件 / **7.87 GB**（⚠ **这一格在动** —— ⚠ §5.161 同一天两次实测 **3,519 → 3,518** ⇒ ⇒ ⚠ **它是活读数** ⇒ ⇒ ⚠ **别把它当钉死的数**））· ⚠ **MBP 侧也是 **1** / **1**（⚠ `measured_from 2026-10-31`）**（⚠ §5.161 订正：⚠ §5.160 这里写的「MBP 侧【不可判】」是假的 —— ⚠ 那不是「读不到」⇒ ⇒ 那是【回落路径少了 `Documents/`】⇒ ⇒ ⚠ 注册表就在 `~/Documents/@公共/_control/` ⇒ ⇒ **读得到**⇒ ⇒ ⇒ **破约在两台机上都是破约**）** | `memory_layer_probe` 的 exposure 段（**§5.160 / §5.161**） 〔机检 `memory.unit_restricted_domain_count=1` `memory.home_private_domain_count=1` @Mac-mini〕 〔机检 `memory.unit_restricted_domain_count=1` `memory.home_private_domain_count=1` @mbp〕 | ⚠⚠⚥ **目标 0**（对应第 6 条不变量）—— ⚠ **「域数」是承诺的落点**：⚠ **域数 = 0 才叫「没有落进个人检索层」**；⚠⚠⚥ **§5.160 之前这一栏根本不存在** ⇒ ⇒ ⚠ **机器上只有单位域那一条判据 ⇒ ⇒ 家庭域那一半静默破约**（⚠ `family` 就在覆盖里）⇒ ⇒ ⚠ **「承诺」停在散文里** ⇒ ⇒ ✅ **⇒ 域数进声明面 ⇒ ⇒ 承诺从此有机器每天在守** | 已接 · measured_from 2026-10-31 |
 | **bot 池工单数 / 回执率** | ↑ | **0（实测真的是 0**，⚠ 2026-10-30 @mbp：派工表 **7** 台 ⇒ **5** 台在听 · **2** 台拒连）＋ 派工目标里 **0 个 bot** ＋ 接线 `PER_MACHINE`（**§5.40 起**：逐机连线由池级升为逐机，锚点 **11** 台全部实测） | `bot_dispatch_probe`（§5.14 / **§5.40**） 〔机检 `bot_pool.jobs_bots_observed=0` `bot_pool.bots_declared=7` `bot_pool.dispatch_targets=0` @Mac-mini〕 〔机检 `bot_pool.jobs_bots_observed=0` `bot_pool.bots_declared=7` `bot_pool.dispatch_targets=0` @mbp〕 | 协议已部署，看的是有没有真活 | 已接 · measured_from 2026-10-25 |
 | **派工链：协议客户端 / 身份覆盖**（v2.8 新增） | — | **协议客户端 = 0**（扫 **10,000** 个代码文件，**零个**讲 `lb-task`；`measured_from 2026-10-24`）＋ **`dispatcher.py` 讲的是 compute_mesh，不是同一个协议** ｜ **身份 = `PAIRED`**（派工端要的 2 个 worker token 都在）**但执行池 7 台 ⇒ 缺口 5**（⚠ 口径 = 池台数 − 已有的 worker token 数；⚠ 「缺的是 VM、bot 一个都没有」是 2026-10-24 的旧结论 ⇒ ⚠ **未复查**） ｜ 派工端**存在**（`daily_jobs.sh`，MBP launchd）**但目标是写死常量 ⇒ bot 0 个** ｜ `data_class` 协议层拒收 `unit-restricted`/`home-private` | `bot_dispatch_probe`（**§5.28**） 〔机检 `dispatch.protocol_client_hits=0` `dispatch.fleet_token_gap=不可判` @Mac-mini〕 〔机检 `dispatch.protocol_client_hits=0` `dispatch.fleet_token_gap=5` @mbp〕 | ⚠ **§4.5「缺的只是派工端」已订正** —— 派工端早就在跑，缺的是**目标与 bot 的身份**；⚠ **接 bot 的真实前置**（token 配对 / 散热 / `data_class` 边界 / 目标写死 / 派工端必须在 MBP）；⚠ **「找到了派工器代码」≠「派工端可用」**（第二十六版） | 已接 · measured_from 2026-10-25 |
 | **每日闭环红任务数** | ↓ | ⚠ **「2（fx / weather failed）」是 2026-10-22 的读数** ⇒ ⇒ ⚠ **10-23 出口切换后这套闭环曾 3/3 全绿（#14 已修）** ⇒ ⇒ ⚠⚠⚥ **而 10-23 之后它又被随身 WiFi 的切换打断** ⇒ ⇒ ⚠ **现在到底是几：【读不到】**（⚠ **不是 0**） | 上轮实测（2026-10-22） | 日常闭环当前是红的（根因＝PVE 防火墙，#14）· ⚠ **那一条已修**，⚠ **而新的出口还没切换完** | 不可接 · 依赖尚未恢复的外网（⚠ **随身 WiFi 明天到货 ⇒ 先跑只读 `scripts/wisp-preflight.sh`**）· 这行是当天计数，量完即腐 ⇒ **等 WISP 落地后重测再接** · measured_from 2026-10-25 |
