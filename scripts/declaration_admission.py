@@ -14,10 +14,14 @@
 ⚠ ⚠ ⇒ ⇒ ✅ **所以准入靠【这个量是不是累计量】（形态），两次读只当【辅证】**
 ⚠ ⚠ ⇒ ⇒ ⚠ **而形态是【判据】⇒ ⇒ 它得落成一份【可机检的册子】**
 
-⚠ **本册子的三件事**（⚠ 纯函数 · 只读 · 非探针 · 不加判红面 ⇒ ⇒ **门禁面仍 41**）：
+⚠ **本册子的四件事**（⚠ 纯函数 · 只读 · 非探针 · 不加判红面 ⇒ ⇒ **门禁面仍 41**）：
 ⚠ ① **未准入**：声明面里出现了册子外的路径 ⇒ ⇒ **绕过准入**
 ⚠ ② **形态不符**：册子说它是下限、文档写的是等值（**或反过来**）⇒ ⇒ **形态被偷换**
-⚠ ③ **已退出**：册子里有、声明面里没有 ⇒ ⇒ **只报不判红**（⚠ 退出是正常动作）
+⚠ ③ **形态与语义对不上**（⚠ **§5.158 新增**）：册子里的【语义分类】与【形态】矛盾
+⚠    ⇒ ⇒ **下限只许给「增长是常态」的量**（累计事件 / 只增库）
+⚠    ⇒ ⇒ **等值只许给「增删都正常」的量**（补集余数 / 覆盖率满足度 / 存在量状态）
+⚠    ⇒ ⇒ ⚠ **册子没写分类 ⇒ 不可判 ⇒ ⇒ 不许折成「合规」**
+⚠ ④ **已退出**：册子里有、声明面里没有 ⇒ ⇒ **只报不判红**（⚠ 退出是正常动作）
 
 ⚠ **CI 上的真闸是合同测试**（⚠ 本脚本只产读数、不判红 —— ⚠ 遵守「不再加门禁」）
 
@@ -40,6 +44,12 @@ from _declared_vs_measured import (  # noqa: E402 —— 声明面解析引它�
     EQUAL_KIND, FLOOR_KIND, UNDECIDABLE_VALUE,
     parse_declared_claims, plan_declaration_zone)
 from _provenance import provenance  # noqa: E402 —— 读数的出处唯一真源
+
+#: ⚠⚠⚥⚠▣ **§5.158：语义分类**（⚠ 形态不只是「等值 / 下限」⇒ ⇒ 还要说清【为什么】）
+#:   ⚠ **下限 ⇒ 语义必须是「增长是常态」**（累计事件 / 只增库）
+#:   ⚠ **等值 ⇒ 语义必须是「增删都正常」**（补集余数 / 覆盖率满足度 / 存在量状态）
+FLOOR_CLASSES = ('累计事件', '只增库')
+EQUAL_CLASSES = ('补集余数', '覆盖率满足度', '存在量状态')
 
 #: ⚠ **准入册在仓里的位置**（⚠ 相对路径分段 ⇒ ⇒ **不是 Python 源文件路径字面量**）
 ADMISSION_REL = os.path.join('docs', 'DECLARATION-ADMISSION.json')
@@ -74,8 +84,9 @@ def check_admission(plan_text, admission):
     ⚠⚠⚥ **读不到册子 ⇒ ⇒ 不可判**（⚠ **不许折成「没有漏项」**）
     """
     out = {'verdict': 'UNKNOWN', 'detail': '', 'not_admitted': [],
-           'kind_mismatch': [], 'retired': [], 'declared_paths': 0,
-           'floor_paths': 0, 'stable_paths': 0, 'zones': []}
+           'kind_mismatch': [], 'class_mismatch': [], 'retired': [],
+           'declared_paths': 0, 'floor_paths': 0, 'stable_paths': 0,
+           'zones': [], 'class_counts': {}}
     if not isinstance(admission, dict):
         out['verdict'] = 'UNREADABLE'
         out['detail'] = ('⚠ **读不到准入册** ⇒ ⇒ **不可判**'
@@ -114,24 +125,48 @@ def check_admission(plan_text, admission):
         if want not in kinds:
             out['kind_mismatch'].append({'path': p, 'declared_kinds': sorted(kinds),
                                          'admission': want})
+            continue
+        # ⚠⚠⚥⚠▣ **§5.158：形态必须与语义分类对得上**（⚠ 形态不许被偷换）——
+        #   ⚠ **下限 ⇒ 语义是「增长是常态」**（累计事件 / 只增库）
+        #   ⚠ **等值 ⇒ 语义是「增删都正常」**（补集余数 / 覆盖率满足度 / 存在量状态）
+        #   ⚠ **册子没写 class ⇒ 不可判 ⇒ ⇒ 不许折成「合规」**
+        cls = entry.get('class')
+        allowed = FLOOR_CLASSES if want == FLOOR_KIND else EQUAL_CLASSES
+        if not isinstance(cls, str) or cls not in allowed:
+            out['class_mismatch'].append({
+                'path': p, 'admission': want, 'class': cls,
+                'allowed': list(allowed),
+                'detail': ('⚠ 册子里的语义分类与形态对不上'
+                           if isinstance(cls, str)
+                           else '⚠ 册子没写语义分类（⚠ 不可判 ≠ 合规）')})
     for p in sorted(paths):
         if p not in seen:
             out['retired'].append(p)
+    for _p, _e in paths.items():
+        if isinstance(_e, dict) and isinstance(_e.get('class'), str):
+            out['class_counts'][_e['class']] = out['class_counts'].get(_e['class'], 0) + 1
     out['floor_paths'] = len([p for p, e in paths.items()
                               if isinstance(e, dict) and e.get('kind') == FLOOR_KIND])
     out['stable_paths'] = len([p for p, e in paths.items()
                                if isinstance(e, dict) and e.get('kind') == EQUAL_KIND])
-    bad = bool(out['not_admitted'] or out['kind_mismatch'])
+    bad = bool(out['not_admitted'] or out['kind_mismatch']
+               or out['class_mismatch'])
     out['verdict'] = 'DRIFTED' if bad else 'CONSISTENT'
     if bad:
         out['detail'] = ('⚠ **声明面越过了准入册** ⇒ ⇒ 未准入 **%d** 条 · '
-                         '形态不符 **%d** 条 ⇒ ⇒ **准入规矩被绕过**'
-                         % (len(out['not_admitted']), len(out['kind_mismatch'])))
+                         '形态不符 **%d** 条 · 形态与语义不符 **%d** 条 '
+                         '⇒ ⇒ **准入规矩被绕过**'
+                         % (len(out['not_admitted']), len(out['kind_mismatch']),
+                            len(out['class_mismatch'])))
     else:
         out['detail'] = ('✅ **声明面 %d 条路径全部在册**（⚠ 下限 **%d** · '
-                         '等值 **%d**）· 已退出 **%d** 条（⚠ 只报不判红）'
+                         '等值 **%d**）· 语义分类 **%d** 类（%s）· 已退出 **%d** 条'
+                         '（⚠ 只报不判红）'
                          % (out['declared_paths'], out['floor_paths'],
-                            out['stable_paths'], len(out['retired'])))
+                            out['stable_paths'], len(out['class_counts']),
+                            '、'.join('%s %d' % (k, v)
+                                      for k, v in sorted(out['class_counts'].items())),
+                            len(out['retired'])))
     return out
 
 
@@ -149,6 +184,12 @@ def render(res):
         lines.append('    ✗ **`%s`** 形态不符 ⇒ ⇒ 册子说 **%s** · 文档写 **%s**'
                      % (item.get('path'), item.get('admission'),
                         '、'.join(item.get('declared_kinds') or [])))
+    for item in res.get('class_mismatch') or []:
+        lines.append('    ✗ **`%s`** 形态与语义对不上 ⇒ ⇒ 册子写 **%s** / 分类 **%s**'
+                     '（⚠ 这一形态只许：%s）'
+                     % (item.get('path'), item.get('admission'),
+                        item.get('class') or '（没写）',
+                        '、'.join(item.get('allowed') or [])))
     for p in res.get('retired') or []:
         lines.append('    · `%s` 已退出声明面（⚠ 只报不判红）' % p)
     return '\n'.join(lines)

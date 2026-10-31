@@ -5986,8 +5986,8 @@ S5152_MUTS = {
         'scripts/declaration_admission.py'),
 # ⚠⚠⚥⚠⚣ **已退出被当成红** ⇒ ⇒ 正常的退出动作被误判成事故
     'S5152_06_retired_treated_as_red': (
-        "    bad = bool(out['not_admitted'] or out['kind_mismatch'])\n",
-        "    bad = bool(out['not_admitted'] or out['kind_mismatch'] or out['retired'])\n",
+        "    bad = bool(out['not_admitted'] or out['kind_mismatch']\n               or out['class_mismatch'])\n",
+        "    bad = bool(out['not_admitted'] or out['kind_mismatch']\n               or out['class_mismatch'] or out['retired'])\n",
         'scripts/declaration_admission.py'),
 # ⚠⚠⚥⚠⚣ **下限被当成等值** ⇒ ⇒ 只增就红（下限机制整个失效）
     'S5152_07_floor_treated_as_equal': (
@@ -6013,7 +6013,27 @@ S5152_MUTS = {
     'S5152_11_kind_dropped_from_the_conflict_key': (
         "        by_pm.setdefault((k[0], k[1]), set()).add((k[2], k[3]))\n",
         "        by_pm.setdefault((k[0], k[1]), set()).add((k[2], k[2]))\n",
-        'scripts/_declared_vs_measured.py')}
+        'scripts/_declared_vs_measured.py'),
+# ⚠ §5.158: 形态与语义对不上不报 ⇒ ⇒ 「下限只许给累计量」被绕过
+    'S5152_12_class_mismatch_dropped': (
+        "        if not isinstance(cls, str) or cls not in allowed:\n",
+        "        if False:\n",
+        'scripts/declaration_admission.py'),
+# ⚠ §5.158: 没写语义分类被折成合规 ⇒ ⇒ 不可判被说成没问题
+    'S5152_13_missing_class_folded_into_green': (
+        "        cls = entry.get('class')\n",
+        "        cls = entry.get('class')\n        cls = cls or ('累计事件' if want == FLOOR_KIND else '存在量状态')\n",
+        'scripts/declaration_admission.py'),
+# ⚠ §5.158: 所有语义分类都放行 ⇒ ⇒ 形态校核整个失效
+    'S5152_14_every_class_allowed': (
+        "        allowed = FLOOR_CLASSES if want == FLOOR_KIND else EQUAL_CLASSES\n",
+        "        allowed = FLOOR_CLASSES + EQUAL_CLASSES\n",
+        'scripts/declaration_admission.py'),
+# ⚠ §5.158: 形态与语义不符不判红 ⇒ ⇒ 只报不判 ⇒ 没人管
+    'S5152_15_class_mismatch_not_red': (
+        "    bad = bool(out['not_admitted'] or out['kind_mismatch']\n               or out['class_mismatch'])\n",
+        "    bad = bool(out['not_admitted'] or out['kind_mismatch'])\n",
+        'scripts/declaration_admission.py')}
 
 S5150_MUTS = {
 

@@ -35,11 +35,21 @@ def _plan(*rows):
             + '\n\n## 8. 不做什么\n')
 
 
-def _adm(paths):
-    """⚠ **造一份假准入册**（⚠ `paths` = {路径: 形态}）。"""
-    return {'measured_from': '2026-10-31T00:00:00Z',
-            'paths': {p: {'kind': k, 'evidence': '假证据'}
-                      for p, k in paths.items()}}
+def _adm(paths, classes=None):
+    """⚠ **造一份假准入册**（⚠ `paths` = {路径: 形态}）。
+
+    ⚠⚠⚥⚠▣ **§5.158：真册子还带【语义分类 class】** ⇒ ⇒ 夹具也得带
+    ⚠ （⚠ 默认按形态配：下限 ⇒ 累计事件 · 等值 ⇒ 存在量状态）
+    ⚠ ⇒ ⇒ **夹具必须真的像它要抓的那个形状**（§5.115 的同一条纪律）。
+    """
+    classes = classes or {}
+    out = {}
+    for p, k in paths.items():
+        cls = classes.get(p)
+        if cls is None:
+            cls = '累计事件' if k == DVM.FLOOR_KIND else '存在量状态'
+        out[p] = {'kind': k, 'class': cls, 'evidence': '假证据'}
+    return {'measured_from': '2026-10-31T00:00:00Z', 'paths': out}
 
 
 class TestFloorClaimParsing(unittest.TestCase):
@@ -153,6 +163,32 @@ class TestAdmissionCheck(unittest.TestCase):
         self.assertEqual(out['zones'], ['§0.1', '§7'])
 
 
+class TestSemanticClassCheck(unittest.TestCase):
+    """⚠⚠⚥⚠▣ **§5.158：形态不许被偷换**（⚠ 形态必须与语义分类对得上）。"""
+
+    def test_a_floor_entry_with_a_state_class_is_red(self):
+        plan = _plan('〔机检 `a.b>=1` @Mac-mini〕')
+        out = DA.check_admission(plan, _adm({'a.b': 'floor'},
+                                            {'a.b': '存在量状态'}))
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual([i['path'] for i in out['class_mismatch']], ['a.b'])
+
+    def test_an_equal_entry_with_a_growth_class_is_red(self):
+        plan = _plan('〔机检 `a.b=1` @Mac-mini〕')
+        out = DA.check_admission(plan, _adm({'a.b': 'equal'},
+                                            {'a.b': '累计事件'}))
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual([i['path'] for i in out['class_mismatch']], ['a.b'])
+
+    def test_a_missing_class_is_not_green(self):
+        plan = _plan('〔机检 `a.b>=1` @Mac-mini〕')
+        adm = {'measured_from': 'x',
+               'paths': {'a.b': {'kind': 'floor', 'evidence': '假'}}}
+        out = DA.check_admission(plan, adm)
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual([i['path'] for i in out['class_mismatch']], ['a.b'])
+
+
 class TestRealRepository(unittest.TestCase):
     """⚠ **仓内真身**（⚠ CI 上的真闸）。"""
 
@@ -173,6 +209,20 @@ class TestRealRepository(unittest.TestCase):
         self.assertTrue(self.admission.get('measured_from'))
         self.assertTrue(self.admission.get('rule'))
         self.assertTrue(self.admission.get('paths'))
+
+    def test_the_real_registry_class_matches_its_kind(self):
+        for p, e in self.admission['paths'].items():
+            kind = e.get('kind')
+            allowed = (DA.FLOOR_CLASSES if kind == DVM.FLOOR_KIND
+                       else DA.EQUAL_CLASSES)
+            self.assertIn(e.get('class'), allowed,
+                          '⚠ %s：形态 %s 与语义分类 %s 对不上'
+                          % (p, kind, e.get('class')))
+
+    def test_the_real_registry_covers_every_path_with_a_class_and_a_reason(self):
+        for p, e in self.admission['paths'].items():
+            self.assertTrue(e.get('class'), '⚠ %s 没有语义分类' % p)
+            self.assertTrue(e.get('reason'), '⚠ %s 没有语义理由' % p)
 
     def test_the_real_registry_has_both_kinds(self):
         kinds = {e.get('kind') for e in self.admission['paths'].values()
