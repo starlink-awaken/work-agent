@@ -3534,15 +3534,15 @@ S587_MUTS = {
     #   ⇒ ⇒ ⚠ **旧锚点命中 0 处 ⇒ 该层报 `POINT_COUNT` ⇒ 变异没生效** ⇒ ⇒
     #   ⇒ ✅ **锚点体检当场抓到了它**（⚠ **这正是它存在的理由**：尺子的体检）
     'S10_plan_declaration_removed': (
-        [("〔机检 `memory.inventory_paths_present=38` `memory.fuel_documents=1102` "
+        [("〔机检 `memory.inventory_paths_present=39` `memory.fuel_documents=2204` "
           "`memory.recall_registered_entries=4` `memory.recall_fueled_entries=2` "
-          "`memory.indexes_declared=3` `memory.indexes_existing=1` "
-          "`memory.indexes_readable=1` `memory.indexes_unresolved=0` "
+          "`memory.indexes_declared=3` `memory.indexes_existing=2` "
+          "`memory.indexes_readable=2` `memory.indexes_unresolved=0` "
           "`memory.entity_doc_links=0` @Mac-mini〕",
-          "〔机检 `memory.inventory_paths_present=38` `memory.fuel_documents=1102` "
+          "〔机检 `memory.inventory_paths_present=39` `memory.fuel_documents=2204` "
           "`memory.recall_registered_entries=4` "
-          "`memory.indexes_declared=3` `memory.indexes_existing=1` "
-          "`memory.indexes_readable=1` `memory.indexes_unresolved=0` "
+          "`memory.indexes_declared=3` `memory.indexes_existing=2` "
+          "`memory.indexes_readable=2` `memory.indexes_unresolved=0` "
           "`memory.entity_doc_links=0` @Mac-mini〕"),
          ("〔机检 `memory.recall_fueled_entries=2` @Mac-mini〕",
           "（本波接上的声明已撤）")],
