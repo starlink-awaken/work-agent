@@ -53,6 +53,8 @@ __all__ = [
     'default_plan_path', 'dedupe_declarations',
     # ⚠⚠⚥⚠⚣ **§5.109：「不可判」这个声明取值**
     'UNDECIDABLE_VALUE',
+    # ⚠⚠⚥⚠⚣ **§5.157：下限声明（⚠ `≥ N`）**
+    'FLOOR_PREFIX', 'EQUAL_KIND', 'FLOOR_KIND', 'REGRESSED_STATE',
 ]
 
 # ⚠ **声明的写法**：〔机检 `route_table.models=28` `route_table.placements=33` @Mac-mini〕
@@ -66,11 +68,24 @@ DECLARED_CLAIM_RE = re.compile(
 #   ⇒ ⇒ ✅ **所以「不可判」进声明层** ⇒ ⇒ ⚠ **它会【自动过期】**：
 #   ⚠ **机器修好 ⇒ 实测读到数 ⇒ 与「不可判」不符 ⇒ ⇒ 自动判红 ⇒ ⇒ 有人去刷回真值**
 #   ⇒ ⇒ ⚠⚥ **这是散文承诺给不了的东西**（散文里的「不可判」不会自己过期）
+# ⚠⚠⚥⚠⚣ **§5.157：下限声明的写法是 `路径>=N`**（⚠ `>` 落在路径与 `=` 之间）
+#   ⚠ **所以 `op` 单独一组**（⚠ `>` ⇒ 下限 · 空 ⇒ 等值）
 DECLARED_ITEM_RE = re.compile(
-    r'`(?P<path>[a-z_][a-z_0-9]*\.[a-z_][a-z_0-9]*)=(?P<value>\d+|不可判)`')
+    r'`(?P<path>[a-z_][a-z_0-9]*\.[a-z_][a-z_0-9]*)(?P<op>>?)=(?P<value>\d+|不可判)`')
 
 # ⚠⚠⚥ **「不可判」这个取值的常量**（⚠ **不许在别处再写一遍字面量**）
 UNDECIDABLE_VALUE = '不可判'
+# ⚠⚠⚥⚠⚣ **§5.157：「下限声明」的前缀**（⚠ `≥ N` ＝ **实测只许 ≥ N**）
+#   ⚠ **为什么要有它**（⚠ §5.156 实测）——
+#   ⚠ **「会自己长」的量写成等值声明 ⇒ ⇒ 每写一次就腐一次** ⇒ ⇒ **反复腐 ⇒ 没人信它**
+#   ⚠ ⇒ ⇒ **而「缩水」（实测 < 下限）是真的事故** ⇒ ⇒ **所以它不许被一起丢掉**
+#   ⚠ ⇒ ⇒ ✅ **所以它有自己的声明形态**（⚠ **下限**）⇒ ⇒ **只增时不红 · 缩水才红**
+FLOOR_PREFIX = '>'
+# ⚠ **两种声明形态**（⚠ **等值 / 下限** —— ⚠ 不许折成一个数）
+EQUAL_KIND = 'equal'
+FLOOR_KIND = 'floor'
+# ⚠⚠⚥⚠⚣ **「缩水了」那个状态名**（⚠ 实测 < 下限 ⇒ ⇒ 判红）
+REGRESSED_STATE = 'REGRESSED'
 
 # ⚠⚠⚠⚠⚥⚠⚠ **声明只从「当前口径区」里读**（§5.82）
 #
@@ -135,10 +150,19 @@ def parse_declared_claims(text):
         for it in DECLARED_ITEM_RE.finditer(m.group('body')):
             raw = it.group('value')
             # ⚠⚠⚥ **「不可判」保持字符串**（⚠ **它不是 0，也不是 None**）
-            value = UNDECIDABLE_VALUE if raw == UNDECIDABLE_VALUE else int(raw)
+            # ⚠⚠⚥⚠⚣ **§5.157：下限声明**（⚠ `≥ N` ＝ 实测只许 ≥ N）
+            if it.group('op') == FLOOR_PREFIX:
+                kind = FLOOR_KIND
+            else:
+                kind = EQUAL_KIND
+            if raw == UNDECIDABLE_VALUE:
+                value = UNDECIDABLE_VALUE
+            else:
+                value = int(raw)
             out.append({'path': it.group('path'),
                         'value': value,
-                        'machine': machine})
+                        'machine': machine,
+                        'kind': kind})
     return out
 
 
@@ -174,7 +198,9 @@ def dedupe_declarations(decls):
     order = []
     counts = {}
     for d in decls or []:
-        key = (d.get('path'), d.get('machine'), d.get('value'))
+        # ⚠⚠⚥⚠⚣ **§5.157：折叠的键带上【形态】**（⚠ 等值与下限是两条不同的声明）
+        key = (d.get('path'), d.get('machine'), d.get('value'),
+               d.get('kind') or EQUAL_KIND)
         if key in seen:
             counts[key] = counts.get(key, 1) + 1
             continue
@@ -182,12 +208,18 @@ def dedupe_declarations(decls):
         order.append(key)
         counts.setdefault(key, 1)
     unique = [seen[k] for k in order]
-    duplicates = [{'path': k[0], 'machine': k[1], 'value': k[2],
+    duplicates = [{'path': k[0], 'machine': k[1], 'value': k[2], 'kind': k[3],
                    'count': counts[k]} for k in order if counts[k] > 1]
     by_pm = {}
     for k in order:
-        by_pm.setdefault((k[0], k[1]), set()).add(k[2])
-    conflicts = [{'path': pm[0], 'machine': pm[1], 'values': sorted(vals)}
+        by_pm.setdefault((k[0], k[1]), set()).add((k[2], k[3]))
+    # ⚠⚠⚥⚠⚣ **同一 (路径, 机器) 上【形态不同】也是自相矛盾**
+    #   ⚠ **「就是 400」与「至少 400」是两条声明** ⇒ ⇒ **不许同时写**
+    conflicts = [{'path': pm[0], 'machine': pm[1],
+                  'values': sorted((v[0] for v in vals),
+                                   key=lambda x: (0, x) if isinstance(x, int)
+                                   else (1, str(x))),
+                  'kinds': sorted(v[1] for v in vals)}
                  for pm, vals in sorted(by_pm.items()) if len(vals) > 1]
     return unique, duplicates, conflicts
 
@@ -295,9 +327,19 @@ def summarize_declared_vs_measured(decls, readings, node, whitelist):
         #   ⇒ ⇒ ✅ **不需要专门分支** ⇒ ⇒ **回落比较就给出 MISMATCH**
         #   （⚠ **实测：显式分支是【等价变异】—— ⚠ 删掉它，行为一模一样**
         #   ⇒ ⇒ ⚠ **所以这里只留一句说明，不留死代码** ⇒ ⇒ ⚠ **判据永远只有一份**）
+        # ⚠⚠⚥⚠⚣ **§5.157：下限声明的比较口径** ——
+        #   ⚠ **等值**：实测 == 声明 ⇒ 对上；不等 ⇒ 声明腐（§5.155）
+        #   ⚠ **下限**：实测 >= 下限 ⇒ 对上（⚠ **只增不减 ⇒ 不会因增长而红**）
+        #                实测 <  下限 ⇒ ⇒ **实物缩水了**（⚠ **不是声明腐 ⇒ 是真出事**）
+        kind = d.get('kind') or EQUAL_KIND
+        if kind == FLOOR_KIND:
+            state = 'MATCH' if measured >= declared else REGRESSED_STATE
+        else:
+            state = 'MATCH' if measured == declared else 'MISMATCH'
         out['checks'].append({
             'path': path,
-            'state': 'MATCH' if measured == declared else 'MISMATCH',
+            'state': state,
+            'kind': kind,
             'declared': declared, 'measured': measured})
     # ⚠⚠ **跨机冲突：同一个指标、不同机器声明了不同的值**
     #   ⇒ ⇒ **那说明「配置是机器相对的」** ⇒ ⇒ **这是读数，不是判红**
@@ -330,14 +372,27 @@ def summarize_declared_vs_measured(decls, readings, node, whitelist):
                                 '`%s`=%s' % (c.get('path'),
                                              '/'.join(str(v) for v in c.get('values') or []))
                                 for c in out['self_conflict'][:3])))
-    elif any(c['state'] == 'MISMATCH' for c in mine):
+    elif (any(c['state'] == 'MISMATCH' for c in mine)
+          or any(c['state'] == REGRESSED_STATE for c in mine)):
         out['verdict'] = 'DRIFTED'
-        out['detail'] = ('⚠ **本机上 %d 条声明与实测不一致** ⇒ ⇒ **方案里的「现在」'
-                         '已经腐了**（要么改方案，要么改实物）'
-                         % len([c for c in mine if c['state'] == 'MISMATCH']))
+        parts = []
+        n_mis = len([c for c in mine if c['state'] == 'MISMATCH'])
+        n_reg = len([c for c in mine if c['state'] == REGRESSED_STATE])
+        if n_mis:
+            parts.append('⚠ **本机上 %d 条声明与实测不一致** ⇒ ⇒ **方案里的「现在」'
+                         '已经腐了**（要么改方案，要么改实物）' % n_mis)
+        if n_reg:
+            parts.append('⚠ **本机上 %d 条【下限声明】被跌破** ⇒ ⇒ **实物缩水了**'
+                         '（⚠ **这不是声明腐 ⇒ ⇒ 是真的出事**）' % n_reg)
+        out['detail'] = '；'.join(parts)
     elif mine and all(c['state'] == 'MATCH' for c in mine):
         out['verdict'] = 'CONSISTENT'
         out['detail'] = ('✅ **本机上 %d 条声明与实测一致**' % len(mine))
+        n_floor = len([c for c in mine if c.get('kind') == FLOOR_KIND])
+        if n_floor:
+            out['detail'] += ('；⚠ **其中 %d 条是【下限声明】**'
+                              '（⚠ 只增不减 ⇒ ⇒ 不会因增长而变红 ⇒ ⇒ '
+                              '**但缩水会红**）' % n_floor)
         if out['other_machine']:
             out['detail'] += ('；⚠ **另有 %d 条别的机器的声明 ⇒ 本机不可判**'
                               % len(out['other_machine']))
@@ -374,7 +429,8 @@ def has_local_declaration_drift(dm):
     if not isinstance(dm, dict) or dm.get('verdict') != 'DRIFTED':
         return False
     return bool(dm.get('self_conflict')) or any(
-        check.get('state') == 'MISMATCH' for check in dm.get('checks') or [])
+        check.get('state') in ('MISMATCH', REGRESSED_STATE)
+        for check in dm.get('checks') or [])
 
 
 def declared_vs_measured(sources, plan_path=None, node=None, whitelist=None,
@@ -580,6 +636,11 @@ def render_declared_section(dm, label='方案声明 vs 本机读数'):
             lines.append(
                 '    ✗ **`%s`** 声明 **%s** / 实测 **%s** ⇒ ⇒ '
                 '**方案里的「现在」已经腐了**（要么改方案，要么改实物）'
+                % (c.get('path'), c.get('declared'), c.get('measured')))
+        elif state == REGRESSED_STATE:
+            lines.append(
+                '    ✗ **`%s`** 声明 **≥ %s** / 实测 **%s** ⇒ ⇒ '
+                '**实物缩水了**（⚠ **这不是声明腐 ⇒ ⇒ 是真的出事**）'
                 % (c.get('path'), c.get('declared'), c.get('measured')))
         elif state == 'UNREADABLE':
             lines.append(

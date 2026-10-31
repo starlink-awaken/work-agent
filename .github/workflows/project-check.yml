@@ -163,6 +163,10 @@ jobs:
       #   ⚠ **CI 上恒绿**（⚠ 只读两份已存在的观测产物 ⇒ ⇒ 不需要真机）
       - name: Validate declaration stability audit contracts (offline, no machine state)
         run: python3 -B -m unittest discover -s tests -p test_declaration_stability_audit.py -v
+      # ⚠⚠⚥ §5.157：**声明面准入**（⚠ 累计量必须写成【下限声明 ≥ N】⇒ ⇒ 仓内一份准入册）
+      #   ⚠ **CI 上恒绿**（⚠ 只读仓内方案文档 ＋ 仓内准入册 ⇒ ⇒ 不需要真机）
+      - name: Validate declaration admission contracts (offline, no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_declaration_admission.py -v
       # ⚠⚠⚥ §5.143：**门禁面的退出码语义**（⚠ 「红」＝ 哪个退出码 ⇒ ⇒ 纯 AST 推导）
       #   ⚠ **CI 上恒绿**（⚠ 它只读源码 ＋ 只读仓内文档 ⇒ 不需要真机）
       - name: Validate gate semantics audit contracts (offline, no machine state)

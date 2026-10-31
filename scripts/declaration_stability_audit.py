@@ -41,6 +41,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 
 from _provenance import provenance  # noqa: E402 —— 读数的出处唯一真源
+# ⚠⚠⚥⚠⚣ **§5.157：状态名引它，不复制**（⚠ 「缩水了」那个状态）
+from _declared_vs_measured import REGRESSED_STATE  # noqa: E402
 
 #: ⚠⚠⚥ **探针声明面里「声明与实测不一致」那个状态名**（⚠ 口径写死在这儿）
 MISMATCH_STATE = 'MISMATCH'
@@ -51,6 +53,8 @@ MOVING_DRIFT = 'MOVING_DRIFT'
 UNREADABLE_STATE = 'UNREADABLE'
 #: ⚠⚠⚥⚠⚣ **「归别的探针管」那个状态名**（⚠ 那是【不是本探针的】⇒ ⇒ 不是声明腐）
 UNKNOWN_STATE = 'UNKNOWN_METRIC'
+#: ⚠⚠⚥⚠⚣ **§5.157：「下限声明被跌破」那个形态名**（⚠ **那不是声明腐** ⇒ ⇒ **那是真出事**）
+REGRESSED_KIND = 'REGRESSED'
 
 
 def _load_json(path):
@@ -68,9 +72,13 @@ def collect_mismatches(payload):
     ⚠⚠⚥⚠⚣ **只认 `MISMATCH`**（⚠ `UNKNOWN_METRIC` 是「归别的探针管」⇒ ⇒ **不是声明腐**）
     ⚠⚠⚥⚠⚣ **`UNREADABLE` 也单列**（⚠ 读不到 ≠ 0 ⇒ ⇒ 不许折进「声明腐」）
 
-    :returns: ``{'mismatches': {path: measured}, 'unreadable': [...], 'node': str}``
+    ⚠⚠⚥⚠⚣ **§5.157：下限声明被跌破 ⇒ 【不是声明腐】** ⇒ ⇒ **单列一个桶**
+    ⇒ ⇒ **「实物缩水」是事故，不是「文档没跟上」** ⇒ ⇒ **两者不许折在一起**
+
+    :returns: ``{'mismatches': {path: measured}, 'unreadable': [...],
+                  'regressed': {path: measured}, 'node': str}``
     """
-    out = {'mismatches': {}, 'unreadable': [], 'node': None}
+    out = {'mismatches': {}, 'unreadable': [], 'regressed': {}, 'node': None}
     if not isinstance(payload, dict):
         return out
     dvm = payload.get('declared_vs_measured')
@@ -88,6 +96,8 @@ def collect_mismatches(payload):
             out['mismatches'][path] = chk.get('measured')
         elif state == UNREADABLE_STATE:
             out['unreadable'].append(path)
+        elif state == REGRESSED_STATE:
+            out['regressed'][path] = chk.get('measured')
     return out
 
 
@@ -108,7 +118,10 @@ def classify(earlier, later):
     l = collect_mismatches(later)
     out = {'items': [], 'counts': {STABLE_DRIFT: 0, MOVING_DRIFT: 0},
            'same_machine': bool(e['node'] and l['node'] and e['node'] == l['node']),
-           'nodes': [e['node'], l['node']]}
+           'nodes': [e['node'], l['node']],
+           # ⚠⚠⚥⚠⚣ **§5.157：缩水单列**（⚠ 它不进「声明腐」的两类）
+           'regressed': dict(e['regressed']),
+           'regressed_count': len(e['regressed'])}
     if not out['same_machine']:
         # ⚠⚠⚥⚠⚣ **两台机的读数不许互相比**（⚠ 那不是「在动」⇒ ⇒ 是「配置是机器相对的」）
         # ⚠⚠⚥⚠⚣⚠⚣ **⚠ 而「读不到节点」不许说成「不是同一台机」**（⚠ 那是【不知道】⇒ ⇒ 不是【知道不同】）
@@ -155,6 +168,12 @@ def render(res):
     lines.append('声明腐稳定性体检（只读 · §5.155）')
     lines.append('  追一次就稳: **%d** · 追完立刻又腐: **%d**'
                  % (counts.get(STABLE_DRIFT, 0), counts.get(MOVING_DRIFT, 0)))
+    reg = res.get('regressed') or {}
+    if reg:
+        lines.append('  ⚠ **下限声明被跌破: %d 条**（⚠ **那不是声明腐 ⇒ ⇒ 是真出事**）'
+                     % len(reg))
+        for path, measured in sorted(reg.items()):
+            lines.append('    · `%s` ⇒ **跌破下限**（实测 **%s**）' % (path, measured))
     for it in res.get('items') or []:
         lines.append('    · `%s` ⇒ **%s** —— %s'
                      % (it['path'], it['kind'], it['note']))

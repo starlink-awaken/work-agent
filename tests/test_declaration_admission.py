@@ -1,0 +1,185 @@
+# -*- coding: utf-8 -*-
+"""**「声明面准入」的合同测试**（§5.157 · hermetic）
+
+⚠⚠⚥⚠⚣ **这个测试在守什么** ——
+⚠ **声明面只收【不该自己变】的量**（⚠ §5.156 的实测：会自己长的量写成等值声明
+⚠ ⇒ ⇒ 每写一次就腐一次 ⇒ ⇒ 反复腐 ⇒ ⇒ 没人信它）
+⚠ ⇒ ⇒ **累计量必须写成【下限声明 ≥ N】**（⚠ 只增时不红 · 缩水才红）
+⚠ ⇒ ⇒ **而「哪些量是累计量」必须落成一份可机检的册子**（⚠ `docs/DECLARATION-ADMISSION.json`）
+
+⚠ **hermetic**（⚠ 夹具自带假文档 ＋ 假准入册 ⇒ ⇒ **不读机器状态**）
+⚠ **最后一条是仓内真身**（⚠ 方案文档 ＋ 真准入册必须一致 ⇒ ⇒ **CI 上的真闸**）
+"""
+from __future__ import annotations
+
+import io
+import json
+import os
+import sys
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'scripts'))
+
+import _declared_vs_measured as DVM  # noqa: E402
+import declaration_admission as DA  # noqa: E402
+
+
+def _plan(*rows):
+    """⚠ **造一份【有声明区的】假文档**（⚠ §0.1 与 §7 各一段）。"""
+    return ('### 0.1 底片\n\n'
+            + '\n'.join('| **§4.%d** | %s | x | y |' % (i, r)
+                        for i, r in enumerate(rows, 1))
+            + '\n\n## 7. 度量\n\n'
+            + '\n'.join('| %s | x | y |' % r for r in rows)
+            + '\n\n## 8. 不做什么\n')
+
+
+def _adm(paths):
+    """⚠ **造一份假准入册**（⚠ `paths` = {路径: 形态}）。"""
+    return {'measured_from': '2026-10-31T00:00:00Z',
+            'paths': {p: {'kind': k, 'evidence': '假证据'}
+                      for p, k in paths.items()}}
+
+
+class TestFloorClaimParsing(unittest.TestCase):
+    """⚠ **下限声明的写法与解析**（§5.157）。"""
+
+    def test_a_floor_claim_is_parsed_as_a_floor(self):
+        decls = DVM.parse_declared_claims('〔机检 `a.b>=400` @Mac-mini〕')
+        self.assertEqual(len(decls), 1)
+        self.assertEqual(decls[0]['path'], 'a.b')
+        self.assertEqual(decls[0]['value'], 400)
+        self.assertEqual(decls[0]['kind'], DVM.FLOOR_KIND)
+
+    def test_an_equal_claim_is_still_an_equal_claim(self):
+        decls = DVM.parse_declared_claims('〔机检 `a.b=400` @Mac-mini〕')
+        self.assertEqual(decls[0]['kind'], DVM.EQUAL_KIND)
+        self.assertEqual(decls[0]['value'], 400)
+
+    def test_the_floor_marker_must_sit_between_the_path_and_the_equal_sign(self):
+        self.assertEqual(DVM.parse_declared_claims('〔机检 `a.b>400` @Mac-mini〕'), [])
+        self.assertEqual(DVM.parse_declared_claims('〔机检 `a.b>=` @Mac-mini〕'), [])
+
+    def test_undecidable_is_not_a_number(self):
+        decls = DVM.parse_declared_claims('〔机检 `a.b=不可判` @Mac-mini〕')
+        self.assertEqual(decls[0]['value'], DVM.UNDECIDABLE_VALUE)
+
+
+class TestFloorComparison(unittest.TestCase):
+    """⚠ **下限声明的比较口径**（⚠ 只增时不红 · 缩水才红）。"""
+
+    def _run(self, declared, measured):
+        decls = DVM.parse_declared_claims(
+            '〔机检 `a.b%s` @Mac-mini〕' % declared)
+        return DVM.summarize_declared_vs_measured(
+            decls, {'a.b': measured}, 'Mac-mini', {'a.b': ('sec', 'key')})
+
+    def test_a_growing_counter_stays_green(self):
+        out = self._run('>=400', 450)
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+        self.assertEqual(out['checks'][0]['state'], 'MATCH')
+
+    def test_the_exact_floor_value_is_green(self):
+        out = self._run('>=400', 400)
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+
+    def test_a_shrink_below_the_floor_is_red(self):
+        out = self._run('>=400', 399)
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(out['checks'][0]['state'], DVM.REGRESSED_STATE)
+        self.assertTrue(DVM.has_local_declaration_drift(out))
+
+    def test_an_equal_claim_still_does_not_tolerate_growth(self):
+        out = self._run('=400', 450)
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(out['checks'][0]['state'], 'MISMATCH')
+
+    def test_the_two_kinds_are_not_folded_into_one_number(self):
+        self.assertNotEqual(DVM.EQUAL_KIND, DVM.FLOOR_KIND)
+        self.assertNotEqual(DVM.REGRESSED_STATE, 'MISMATCH')
+
+    def test_two_forms_on_the_same_path_and_machine_conflict(self):
+        decls = DVM.parse_declared_claims(
+            '〔机检 `a.b=400` `a.b>=400` @Mac-mini〕')
+        _uniq, _dups, conflicts = DVM.dedupe_declarations(decls)
+        self.assertEqual(len(conflicts), 1)
+        self.assertEqual(conflicts[0]['path'], 'a.b')
+
+
+class TestAdmissionCheck(unittest.TestCase):
+    """⚠ **准入册的三条判据**（§5.157）。"""
+
+    def test_a_path_outside_the_registry_is_not_admitted(self):
+        plan = _plan('〔机检 `a.b=1` @Mac-mini〕')
+        out = DA.check_admission(plan, _adm({'x.y': 'equal'}))
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual([i['path'] for i in out['not_admitted']], ['a.b'])
+
+    def test_the_registry_kind_must_match_the_document(self):
+        plan = _plan('〔机检 `a.b=1` @Mac-mini〕')
+        out = DA.check_admission(plan, _adm({'a.b': 'floor'}))
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual([i['path'] for i in out['kind_mismatch']], ['a.b'])
+
+    def test_a_floor_claim_matches_a_floor_registry_entry(self):
+        plan = _plan('〔机检 `a.b>=1` @Mac-mini〕')
+        out = DA.check_admission(plan, _adm({'a.b': 'floor'}))
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+
+    def test_an_undecidable_claim_does_not_constrain_the_kind(self):
+        plan = _plan('〔机检 `a.b=不可判` @mbp〕')
+        out = DA.check_admission(plan, _adm({'a.b': 'floor'}))
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+
+    def test_a_retired_path_is_reported_but_not_red(self):
+        plan = _plan('〔机检 `a.b=1` @Mac-mini〕')
+        out = DA.check_admission(plan, _adm({'a.b': 'equal', 'old.path': 'equal'}))
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+        self.assertEqual(out['retired'], ['old.path'])
+
+    def test_a_missing_registry_is_undecidable_not_green(self):
+        out = DA.check_admission(_plan('〔机检 `a.b=1` @Mac-mini〕'), None)
+        self.assertEqual(out['verdict'], 'UNREADABLE')
+        self.assertNotEqual(out['verdict'], 'CONSISTENT')
+
+    def test_an_empty_registry_is_undecidable_not_green(self):
+        out = DA.check_admission(_plan('〔机检 `a.b=1` @Mac-mini〕'), {'paths': {}})
+        self.assertEqual(out['verdict'], 'UNREADABLE')
+
+    def test_the_claim_zone_is_only_the_two_current_sections(self):
+        plan = _plan('〔机检 `a.b=1` @Mac-mini〕')
+        out = DA.check_admission(plan, _adm({'a.b': 'equal'}))
+        self.assertEqual(out['zones'], ['§0.1', '§7'])
+
+
+class TestRealRepository(unittest.TestCase):
+    """⚠ **仓内真身**（⚠ CI 上的真闸）。"""
+
+    def setUp(self):
+        self.plan_path = DVM.default_plan_path()
+        with io.open(self.plan_path, encoding='utf-8') as fh:
+            self.plan = fh.read()
+        self.admission, err = DA.load_admission(ROOT)
+        self.assertIsNone(err, '⚠ 读不到准入册：%s' % err)
+
+    def test_the_real_plan_and_the_real_registry_agree(self):
+        out = DA.check_admission(self.plan, self.admission)
+        self.assertEqual(out['not_admitted'], [])
+        self.assertEqual(out['kind_mismatch'], [])
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+
+    def test_the_real_registry_carries_its_provenance(self):
+        self.assertTrue(self.admission.get('measured_from'))
+        self.assertTrue(self.admission.get('rule'))
+        self.assertTrue(self.admission.get('paths'))
+
+    def test_the_real_registry_has_both_kinds(self):
+        kinds = {e.get('kind') for e in self.admission['paths'].values()
+                 if isinstance(e, dict)}
+        self.assertIn(DVM.FLOOR_KIND, kinds)
+        self.assertIn(DVM.EQUAL_KIND, kinds)
+
+
+if __name__ == '__main__':
+    unittest.main()

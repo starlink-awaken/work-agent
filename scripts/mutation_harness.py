@@ -273,6 +273,8 @@ GUARDS = {
     's5150': ['tests.test_red_attribution_audit'],
     # ⚠ ⚠ §5.155：声明腐的稳定性（⚠ 判据 = 声明腐稳定性体检的合同测试）
     's5151': ['tests.test_declaration_stability_audit'],
+    # ⚠ ⚠ §5.157：声明面准入（⚠ 累计量必须写成【下限声明 ≥ N】）
+    's5152': ['tests.test_declaration_admission'],
 }
 
 
@@ -1177,9 +1179,9 @@ S5112_MUTS = {
         'scripts/declaration_drift_sweep.py'),
     'S5112_10_entity_doc_links_folded_to_zero_when_unreadable': (
         "        'entity_doc_links': (sum(r['reading'].get('entity_doc_links') or 0\n"
-        "                                 for r in readable) if readable else None),",
+        "                                 for r in deduped) if deduped else None),",
         "        'entity_doc_links': (sum(r['reading'].get('entity_doc_links') or 0\n"
-        "                                 for r in readable)),",
+        "                                 for r in deduped)),",
         'scripts/memory_layer_probe.py'),
 }
 
@@ -2132,7 +2134,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5148': 'scripts/declared_surface_audit.py',
              's5149': 'scripts/accepted_red_link_audit.py',
              's5150': 'scripts/red_attribution_audit.py',
-             's5151': 'scripts/declaration_stability_audit.py'}
+             's5151': 'scripts/declaration_stability_audit.py',
+             's5152': 'scripts/declaration_admission.py'}
 
 
 S5126_MUTS = {
@@ -3174,11 +3177,11 @@ SHARED_MUTS = {
     #   `d.get('value')`；现在比的是局部变量 `declared`** —— ⚠ **同一个意思**，
     #   ⚠ **但锚点必须跟着走**，否则 ⚠ **「点失效」是静默的** ⇒ ⇒ **这一层会白跑**）
     'Y06_mismatch_never_red': (
-        "            'state': 'MATCH' if measured == declared else 'MISMATCH',",
-        "            'state': 'MATCH',"),
+        "            state = 'MATCH' if measured == declared else 'MISMATCH'\n",
+        "            state = 'MATCH'\n"),
     'Y07_match_always_red': (
-        "            'state': 'MATCH' if measured == declared else 'MISMATCH',",
-        "            'state': 'MISMATCH',"),
+        "            state = 'MATCH' if measured == declared else 'MISMATCH'\n",
+        "            state = 'MISMATCH'\n"),
     'Y08_other_machine_is_compared': (
         "        if d.get('machine') != node:",
         "        if False:"),
@@ -3218,8 +3221,10 @@ SHARED_MUTS = {
         "    if out['self_conflict']:",
         "    if False:"),
     'Y20_dedupe_key_drops_value': (
-        "        key = (d.get('path'), d.get('machine'), d.get('value'))",
-        "        key = (d.get('path'), d.get('machine'))"),
+        "        key = (d.get('path'), d.get('machine'), d.get('value'),\n"
+        "               d.get('kind') or EQUAL_KIND)\n",
+        "        key = (d.get('path'), d.get('machine'), None,\n"
+        "               d.get('kind') or EQUAL_KIND)\n"),
 }
 
 # ⚠⚠⚥⚠⚥⚠⚥ **§5.84：§7 ⑪ 认领判据层** —— 变异点
@@ -3534,12 +3539,12 @@ S587_MUTS = {
     #   ⇒ ⇒ ⚠ **旧锚点命中 0 处 ⇒ 该层报 `POINT_COUNT` ⇒ 变异没生效** ⇒ ⇒
     #   ⇒ ✅ **锚点体检当场抓到了它**（⚠ **这正是它存在的理由**：尺子的体检）
     'S10_plan_declaration_removed': (
-        [("〔机检 `memory.inventory_paths_present=39` `memory.fuel_documents=2204` "
+        [("〔机检 `memory.inventory_paths_present=39` `memory.fuel_documents>=1102` "
           "`memory.recall_registered_entries=4` `memory.recall_fueled_entries=2` "
           "`memory.indexes_declared=3` `memory.indexes_existing=2` "
           "`memory.indexes_readable=2` `memory.indexes_unresolved=0` "
           "`memory.entity_doc_links=0` @Mac-mini〕",
-          "〔机检 `memory.inventory_paths_present=39` `memory.fuel_documents=2204` "
+          "〔机检 `memory.inventory_paths_present=39` `memory.fuel_documents>=1102` "
           "`memory.recall_registered_entries=4` "
           "`memory.indexes_declared=3` `memory.indexes_existing=2` "
           "`memory.indexes_readable=2` `memory.indexes_unresolved=0` "
@@ -3858,8 +3863,8 @@ S5109_MUTS = {
         "        numeric = dict(vals)",
         'scripts/_declared_vs_measured.py'),
     'S5109_04_regex_rejects_undecidable': (
-        "    r'`(?P<path>[a-z_][a-z_0-9]*\\.[a-z_][a-z_0-9]*)=(?P<value>\\d+|不可判)`')",
-        "    r'`(?P<path>[a-z_][a-z_0-9]*\\.[a-z_][a-z_0-9]*)=(?P<value>\\d+)`')",
+        "    r'`(?P<path>[a-z_][a-z_0-9]*\\.[a-z_][a-z_0-9]*)(?P<op>>?)=(?P<value>\\d+|不可判)`')",
+        "    r'`(?P<path>[a-z_][a-z_0-9]*\\.[a-z_][a-z_0-9]*)(?P<op>>?)=(?P<value>\\d+)`')",
         'scripts/_declared_vs_measured.py'),
     # ── 巡检器层 ───────────────────────────────────────────────────
     'S5109_05_unacknowledged_bucket_dropped': (
@@ -5952,6 +5957,64 @@ S5151_MUTS = {
         'scripts/declaration_stability_audit.py')}
 
 
+S5152_MUTS = {
+
+# ⚠⚠⚥⚠⚣ **§5.157：未准入的路径不报** ⇒ ⇒ 绕过准入没人知道
+    'S5152_01_not_admitted_dropped': (
+        "            out['not_admitted'].append({'path': p, 'declared_kinds': sorted(kinds)})\n",
+        "            out['not_admitted']  # 变异：漏项不报\n",
+        'scripts/declaration_admission.py'),
+# ⚠⚠⚥⚠⚣ **形态不符不报** ⇒ ⇒ 累计量被偷换成等值声明
+    'S5152_02_kind_mismatch_dropped': (
+        "        if want not in kinds:\n",
+        "        if False:\n",
+        'scripts/declaration_admission.py'),
+# ⚠⚠⚥⚠⚣ **读不到准入册被折成「合规」** ⇒ ⇒ 静悄悄的假绿
+    'S5152_03_missing_registry_folded_into_green': (
+        "    if not isinstance(admission, dict):\n        out['verdict'] = 'UNREADABLE'\n",
+        "    if not isinstance(admission, dict):\n        out['verdict'] = 'CONSISTENT'\n",
+        'scripts/declaration_admission.py'),
+# ⚠⚠⚥⚠⚣ **空册子被折成「合规」** ⇒ ⇒ 空 ≠ 全都合规
+    'S5152_04_empty_registry_folded_into_green': (
+        "        out['verdict'] = 'UNREADABLE'\n        out['detail'] = ('\u26a0 **\u51c6\u5165\u518c\u91cc\u6ca1\u6709\u8def\u5f84\u8868** \u21d2 \u21d2 **\u4e0d\u53ef\u5224**'\n",
+        "        out['verdict'] = 'CONSISTENT'\n        out['detail'] = ('\u26a0 **\u51c6\u5165\u518c\u91cc\u6ca1\u6709\u8def\u5f84\u8868** \u21d2 \u21d2 **\u4e0d\u53ef\u5224**'\n",
+        'scripts/declaration_admission.py'),
+# ⚠⚠⚥⚠⚣ **「不可判」开始约束形态** ⇒ ⇒ 「这台机读不到」被当成等值主张
+    'S5152_05_undecidable_constrains_the_kind': (
+        "        if d.get('value') == UNDECIDABLE_VALUE:\n            continue\n",
+        "        if False:\n            continue\n",
+        'scripts/declaration_admission.py'),
+# ⚠⚠⚥⚠⚣ **已退出被当成红** ⇒ ⇒ 正常的退出动作被误判成事故
+    'S5152_06_retired_treated_as_red': (
+        "    bad = bool(out['not_admitted'] or out['kind_mismatch'])\n",
+        "    bad = bool(out['not_admitted'] or out['kind_mismatch'] or out['retired'])\n",
+        'scripts/declaration_admission.py'),
+# ⚠⚠⚥⚠⚣ **下限被当成等值** ⇒ ⇒ 只增就红（下限机制整个失效）
+    'S5152_07_floor_treated_as_equal': (
+        "            state = 'MATCH' if measured >= declared else REGRESSED_STATE\n",
+        "            state = 'MATCH' if measured == declared else 'MISMATCH'\n",
+        'scripts/_declared_vs_measured.py'),
+# ⚠⚠⚥⚠⚣ **跌破下限被折成一致** ⇒ ⇒ 缩水（真事故）没人知道
+    'S5152_08_regression_folded_into_match': (
+        "            state = 'MATCH' if measured >= declared else REGRESSED_STATE\n",
+        "            state = 'MATCH'\n",
+        'scripts/_declared_vs_measured.py'),
+# ⚠⚠⚥⚠⚣ **下限恰好等于时也判红** ⇒ ⇒ 下限的语义被做成了严格大于
+    'S5152_09_floor_boundary_becomes_strict': (
+        "            state = 'MATCH' if measured >= declared else REGRESSED_STATE\n",
+        "            state = 'MATCH' if measured > declared else REGRESSED_STATE\n",
+        'scripts/_declared_vs_measured.py'),
+# ⚠⚠⚥⚠⚣ **形态在解析时被丢掉** ⇒ ⇒ 下限被当成等值
+    'S5152_10_floor_marker_ignored_in_the_parser': (
+        "            if it.group('op') == FLOOR_PREFIX:\n                kind = FLOOR_KIND\n",
+        "            if False:\n                kind = FLOOR_KIND\n",
+        'scripts/_declared_vs_measured.py'),
+# ⚠⚠⚥⚠⚣ **折叠的键不带形态** ⇒ ⇒ 同一路径同一机器两种形态不判自相矛盾
+    'S5152_11_kind_dropped_from_the_conflict_key': (
+        "        by_pm.setdefault((k[0], k[1]), set()).add((k[2], k[3]))\n",
+        "        by_pm.setdefault((k[0], k[1]), set()).add((k[2], k[2]))\n",
+        'scripts/_declared_vs_measured.py')}
+
 S5150_MUTS = {
 
 # ⚠⚠⚥⚠▣ **⚠ 「声明与实测不一致」被折成空** ⇒ ⇒ 声明腐判不出来
@@ -6169,7 +6232,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
     's5148': S5148_MUTS,
     's5149': S5149_MUTS,
     's5150': S5150_MUTS,
-    's5151': S5151_MUTS}
+    's5151': S5151_MUTS,
+    's5152': S5152_MUTS}
 
 
 def run_guards(root, modules):

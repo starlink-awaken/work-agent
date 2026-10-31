@@ -1,0 +1,267 @@
+{
+  "machines": [
+    "Mac-mini",
+    "mbp"
+  ],
+  "measured_from": "2026-10-31T07:35:00Z",
+  "note": "⚠⚠⚥⚠⚣ 这份册子是【决策记录】，不是【稳定性证明】—— ⚠ 2026-10-31 两机各跑两遍全 13 探针（间隔约 30 分钟）⇒ ⇒ 63/59 条路径【全部不变】⇒ ⇒ 而 §5.156 的 card_records 家族是在【4.5 小时后】才动的 ⇒ ⇒ ⚠【两次读看不见间歇性增长】⇒ ⇒ 形态靠【语义】判定，两遍读只当辅证",
+  "paths": {
+    "adjudication.human_verified_count": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "agent_cell.non_smoke_cells": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "bot_pool.bots_declared": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "bot_pool.dispatch_targets": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "bot_pool.idle_declared_bots": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "bot_pool.jobs_bots_observed": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "card_records.adjudication_reachable": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "card_records.history_rows": {
+      "evidence": "§5.156 实测：三次读 398 → 398 → 400（间隔 1 分钟 / 4.5 小时 / 35 分钟）⇒ ⇒ 【间歇性增长】⇒ ⇒ 等值声明必然反复腐 ⇒ ⇒ 写成下限",
+      "kind": "floor"
+    },
+    "card_records.history_rows_adjudication": {
+      "evidence": "§5.156 实测：三次读 6 → 6 → 8 ⇒ ⇒ 【间歇性增长】⇒ ⇒ 写成下限",
+      "kind": "floor"
+    },
+    "card_records.history_rows_imported": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "card_records.history_rows_signed": {
+      "evidence": "§5.156 实测：三次读 398 → 398 → 400 ⇒ ⇒ 【间歇性增长】⇒ ⇒ 写成下限",
+      "kind": "floor"
+    },
+    "channel.statically_dead_entries": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "closure.curation_output_count": {
+      "evidence": "台账累计量（语义：只增不减）· §5.156 实测 mbp 391 → 421 ⇒ ⇒ 写成下限（⚠ 短窗口两遍读没看见它动）",
+      "kind": "floor"
+    },
+    "closure.revised_by_adjudication_count": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "compute_capability.authorised_assets": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "compute_capability.coverage_gap_total": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "compute_capability.declared_assets": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "compute_capability.one_place_assets": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "compute_capability.unauthorised_assets": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "deploy_drift.expected_count": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "deploy_drift.missing_count": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "deploy_drift.present_count": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "dispatch.fleet_token_gap": {
+      "evidence": "仅 mini 两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "dispatch.protocol_client_hits": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "episodes.canonical_qualifying_count": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "episodes.canonical_total_count": {
+      "evidence": "台账累计量（语义：只增不减）· §5.156 实测 mini 3 → 5 · mbp 172 → 202 ⇒ ⇒ 写成下限",
+      "kind": "floor"
+    },
+    "episodes.qualifying_count": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "episodes.target_count": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "home.wired_lines": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "home.wired_total": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "kems.domains_with_instances": {
+      "evidence": "仅 mini 两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "kems.evidence_count": {
+      "evidence": "仅 mini 两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "kems.instances_total": {
+      "evidence": "仅 mini 两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "ledger.engineering_axis_verified_count": {
+      "evidence": "台账累计量（语义：只增不减）· §5.156 实测 → 423 ⇒ ⇒ 写成下限",
+      "kind": "floor"
+    },
+    "ledger.operational_axis_proven_count": {
+      "evidence": "台账累计量（语义：只增不减）· §5.156 实测 → 423 ⇒ ⇒ 写成下限",
+      "kind": "floor"
+    },
+    "ledger.value_axis_accepted_count": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "ledger.value_axis_total_count": {
+      "evidence": "台账累计量（语义：只增不减）· §5.156 实测 → 423 ⇒ ⇒ 写成下限",
+      "kind": "floor"
+    },
+    "memory.entity_doc_links": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "memory.fuel_documents": {
+      "evidence": "索引文档数随摄入只增（语义累计量）· §5.157 同时把口径改成【按物理库去重】（mini 2,204 → 1,102）⇒ ⇒ 写成下限",
+      "kind": "floor"
+    },
+    "memory.indexes_declared": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "memory.indexes_existing": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "memory.indexes_readable": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "memory.indexes_unresolved": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "memory.inventory_paths_present": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "memory.recall_fueled_entries": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "memory.recall_registered_entries": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "memory.unit_restricted_files": {
+      "evidence": "§5.157 实测：mini 19,695 → 19,535（缩了 160 个文件，两遍读稳定）⇒ ⇒ 它【会缩】⇒ ⇒ 下限才抓得住缩水",
+      "kind": "floor"
+    },
+    "meter_census.meter_count": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "meter_census.schema_ok_count": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "planning.live_readings": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "planning.premature_done_bets": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "planning.producer_frozen": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "planning.static_readings": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "route_table.backends": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "route_table.models": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "route_table.placements": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "sheet.missing_angles": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "sheet.probe_count_mismatched": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "sheet.rows_without_trace": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "storage_dependency.models_count": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "storage_dependency.models_on_external_volume_count": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "storage_dependency.volumes_dirty_count": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "vision.drift_count": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    },
+    "vision.site_count": {
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal"
+    }
+  },
+  "rule": "声明面只收【不该自己变】的量；【累计量】（只增不减或会缩）必须写成下限声明（≥ N）· ⚠ 等值声明只许给稳定量"
+}

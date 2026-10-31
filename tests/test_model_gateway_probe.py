@@ -6133,10 +6133,13 @@ class TestDeclaredVsMeasuredLayer(unittest.TestCase):
         text = ('§7 的来源列写：〔机检 `route_table.models=28` @Mac-mini〕'
                 '〔机检 `route_table.models=21` @mbp〕')
         decls = PROBE.parse_declared_claims(text)
+        # ⚠⚠⚥⚠⚣ **§5.157：解析结果多一个【形态】键**（⚠ 等值 / 下限 —— ⚠ 不许折成一个数）
         self.assertEqual(
             decls,
-            [{'path': 'route_table.models', 'value': 28, 'machine': 'Mac-mini'},
-             {'path': 'route_table.models', 'value': 21, 'machine': 'mbp'}])
+            [{'path': 'route_table.models', 'value': 28, 'machine': 'Mac-mini',
+              'kind': 'equal'},
+             {'path': 'route_table.models', 'value': 21, 'machine': 'mbp',
+              'kind': 'equal'}])
 
     def test_a_text_without_claims_yields_nothing(self):
         """⚠ **没有声明 ⇒ 没有声明**（不许把散文里的数字猜成声明）。"""

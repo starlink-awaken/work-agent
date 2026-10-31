@@ -1456,6 +1456,21 @@ def resolve_kos_indexes(mcp_envs=None, environ=None, control_path=None,
     return out
 
 
+def _physical_key(path, role=None):
+    """⚠ **一个物理库的唯一键**（⚠ `realpath` ⇒ 软链也算同一个库）。
+
+    ⚠⚠⚥⚠⚣ **§5.157**：⚠ **两个角色指向同一个物理库时必须去重** ⇒ ⇒
+    ⚠ **「一个库有几篇文档」只有一个答案** ⇒ ⇒ **不许有两个**。
+    ⚠ **路径读不出来 ⇒ ⇒ 退回按角色分**（⚠ **读不到 ≠ 同一个** ⇒ ⇒ 不许合并）。
+    """
+    if not path:
+        return '\x00role:' + str(role)
+    try:
+        return os.path.realpath(path)
+    except OSError:
+        return os.path.abspath(path)
+
+
 def _empty_kos_reading(path):
     """KOS 索引读数的**空壳**（⚠ **所有读不到的情形共用它** ⇒ ⇒ **不许各写各的**）。"""
     return {
@@ -1617,8 +1632,22 @@ def build_index_fuel_report(mcp_envs=None, environ=None, control_path=None,
                                              or r.get('state') == 'TIMEOUT')))
 
     readable = [r for r in readings if r['reading'].get('state') == 'READ']
-    documents = 0
+    # ⚠⚠⚥⚠⚣ **§5.157：同一物理库只数一次**（⚠ 口径修正 · `#114`）——
+    #   ⚠ **两个角色（`KOS_MCP` / `KOS_DEFAULT`）可以指向【同一个物理库】**
+    #   ⚠ ⇒ ⇒ **逐角色累加 ⇒ 同一个库被数了两遍** ⇒ ⇒ **那个数没有意义**
+    #   ⚠ ⇒ ⇒ ✅ **按物理路径去重**（⚠ `realpath` ⇒ 软链也算同一个库）
+    #   ⚠ ⚠⚥ **「一个物理库有几篇文档」只有一个答案** ⇒ ⇒ **不许有两个**
+    deduped = []
+    by_physical = {}
     for r in readable:
+        key = _physical_key(r.get('path'), r.get('role'))
+        if key in by_physical:
+            by_physical[key].append(r.get('role'))
+            continue
+        by_physical[key] = [r.get('role')]
+        deduped.append(r)
+    documents = 0
+    for r in deduped:
         documents += (r['reading'].get('documents') or 0)
     # ⚠⚠⚥ **「不可判」单列**（⚠ **它与「读不到」「不存在」都不许互相顶替**，§5.60）
     unresolved = [r for r in readings if r.get('unresolved')]
@@ -1655,18 +1684,23 @@ def build_index_fuel_report(mcp_envs=None, environ=None, control_path=None,
         'timed_out_roles': [r.get('role') for r in timed_out],
         'unresolved_roles': [r.get('role') for r in unresolved],
         'entities_total': (sum(r['reading'].get('entities_total') or 0
-                                for r in readable) if readable else None),
+                                for r in deduped) if deduped else None),
         'entities_registry_labeled': (
             sum(r['reading'].get('entities_registry_labeled') or 0
-                for r in readable) if readable else None),
+                for r in deduped) if deduped else None),
         'entities_non_registry': (
             sum(r['reading'].get('entities_non_registry') or 0
-                for r in readable) if readable else None),
+                for r in deduped) if deduped else None),
         'entities_with_doc_link': (sum(r['reading'].get('entities_with_doc_link') or 0
-                                        for r in readable) if readable else None),
+                                        for r in deduped) if deduped else None),
         'entity_doc_links': (sum(r['reading'].get('entity_doc_links') or 0
-                                 for r in readable) if readable else None),
-        'documents': documents if readable else None,
+                                 for r in deduped) if deduped else None),
+        'documents': documents if deduped else None,
+        # ⚠⚠⚥⚠⚣ **§5.157：口径的旁证**（⚠ 去重掉了几个库 ＋ 哪几个角色撞了）
+        'documents_physical_libraries': len(by_physical),
+        'documents_duplicate_roles': [
+            {'physical_path': k, 'roles': v}
+            for k, v in sorted(by_physical.items()) if len(v) > 1],
         'documents_table_present': (any(r['reading'].get('documents_table_present')
                                          for r in readable) if readable else None),
         'verdict': FUEL_VERDICT_UNRESOLVABLE,
