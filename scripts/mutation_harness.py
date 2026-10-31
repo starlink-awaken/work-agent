@@ -5985,9 +5985,10 @@ S5152_MUTS = {
         "        if False:\n            continue\n",
         'scripts/declaration_admission.py'),
 # ⚠⚠⚥⚠⚣ **已退出被当成红** ⇒ ⇒ 正常的退出动作被误判成事故
+# ⚠ §5.157: 已退出被当成红 ⇒ ⇒ 正常的退出动作被误判成事故
     'S5152_06_retired_treated_as_red': (
-        "    bad = bool(out['not_admitted'] or out['kind_mismatch']\n               or out['class_mismatch'])\n",
-        "    bad = bool(out['not_admitted'] or out['kind_mismatch']\n               or out['class_mismatch'] or out['retired'])\n",
+        "    bad = bool(out['not_admitted'] or out['kind_mismatch']\n               or out['class_mismatch'] or out['companion_missing']\n               or out['companion_mismatch'])\n",
+        "    bad = bool(out['not_admitted'] or out['kind_mismatch']\n               or out['class_mismatch'] or out['companion_missing']\n               or out['companion_mismatch'] or out['retired'])\n",
         'scripts/declaration_admission.py'),
 # ⚠⚠⚥⚠⚣ **下限被当成等值** ⇒ ⇒ 只增就红（下限机制整个失效）
     'S5152_07_floor_treated_as_equal': (
@@ -6030,9 +6031,25 @@ S5152_MUTS = {
         "        allowed = FLOOR_CLASSES + EQUAL_CLASSES\n",
         'scripts/declaration_admission.py'),
 # ⚠ §5.158: 形态与语义不符不判红 ⇒ ⇒ 只报不判 ⇒ 没人管
+# ⚠ §5.158: 形态与语义不符不判红 ⇒ ⇒ 只报不判 ⇒ 没人管
     'S5152_15_class_mismatch_not_red': (
-        "    bad = bool(out['not_admitted'] or out['kind_mismatch']\n               or out['class_mismatch'])\n",
-        "    bad = bool(out['not_admitted'] or out['kind_mismatch'])\n",
+        "    bad = bool(out['not_admitted'] or out['kind_mismatch']\n               or out['class_mismatch'] or out['companion_missing']\n               or out['companion_mismatch'])\n",
+        "    bad = bool(out['not_admitted'] or out['kind_mismatch']\n               or out['companion_missing']\n               or out['companion_mismatch'])\n",
+        'scripts/declaration_admission.py'),
+# ⚠ §5.159: 同伴缺项不报 ⇒ ⇒ 「变了怎么办没人定」没人知道
+    'S5152_16_companion_missing_dropped': (
+        "            out['companion_missing'].append(p)\n",
+        "            pass  # 变异：缺项不报\n",
+        'scripts/declaration_admission.py'),
+# ⚠ §5.159: 同伴不同族不判红 ⇒ ⇒ 并排看看不出病因也没人管
+    'S5152_17_companion_family_check_removed': (
+        "            if fam != cfam:\n",
+        "            if False:\n",
+        'scripts/declaration_admission.py'),
+# ⚠ §5.159: 没有同伴表被折成「有同伴」 ⇒ ⇒ 不可判被说成合规
+    'S5152_18_companion_table_folded_into_green': (
+        "        out['companion_state'] = 'UNREADABLE'\n",
+        "        out['companion_state'] = 'READ'\n",
         'scripts/declaration_admission.py')}
 
 S5150_MUTS = {

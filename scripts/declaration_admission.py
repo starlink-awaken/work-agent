@@ -22,6 +22,10 @@
 ⚠    ⇒ ⇒ **等值只许给「增删都正常」的量**（补集余数 / 覆盖率满足度 / 存在量状态）
 ⚠    ⇒ ⇒ ⚠ **册子没写分类 ⇒ 不可判 ⇒ ⇒ 不许折成「合规」**
 ⚠ ④ **已退出**：册子里有、声明面里没有 ⇒ ⇒ **只报不判红**（⚠ 退出是正常动作）
+⚠ ⑤ **同伴缺失 / 不同族**（⚠ **§5.159 新增**）：每个存量类读数都要带一个
+⚠    **【可并排看的同伴】**（⚠ 同族的另一个读数）⇒ ⇒ **并排看才能分出
+⚠    「真丢了 / 被搬走了 / 只是变成链接了」** ⇒ ⇒ ⚠ **没有同伴 ⇒ 明说没有**
+⚠    （`null`）⇒ ⇒ ⚠ **不许缺项**（缺项 = 决策没做 ⇒ ⇒ 判红）
 
 ⚠ **CI 上的真闸是合同测试**（⚠ 本脚本只产读数、不判红 —— ⚠ 遵守「不再加门禁」）
 
@@ -86,7 +90,8 @@ def check_admission(plan_text, admission):
     out = {'verdict': 'UNKNOWN', 'detail': '', 'not_admitted': [],
            'kind_mismatch': [], 'class_mismatch': [], 'retired': [],
            'declared_paths': 0, 'floor_paths': 0, 'stable_paths': 0,
-           'zones': [], 'class_counts': {}}
+           'zones': [], 'class_counts': {}, 'companion_missing': [],
+           'companion_mismatch': [], 'companion_state': 'UNKNOWN'}
     if not isinstance(admission, dict):
         out['verdict'] = 'UNREADABLE'
         out['detail'] = ('⚠ **读不到准入册** ⇒ ⇒ **不可判**'
@@ -139,6 +144,31 @@ def check_admission(plan_text, admission):
                 'detail': ('⚠ 册子里的语义分类与形态对不上'
                            if isinstance(cls, str)
                            else '⚠ 册子没写语义分类（⚠ 不可判 ≠ 合规）')})
+    # ⚠⚠⚥⚠▣ **§5.159：同伴表**（⚠ 存量类读数必须带一个可并排看的同伴）——
+    #   ⚠ **册子里没有同伴表 ⇒ ⇒ 不可判**（⚠ 不许折成「没有缺口」⇒ ⇒ 不判红）
+    #   ⚠ **缺项 ⇒ 判红**（⚠ 缺项 = 这个读数的「变了我怎么知道」还没决定）
+    #   ⚠ **同伴不同族 ⇒ 判红**（⚠ 不同族的读数并排看 ⇒ 看不出病因）
+    companions = admission.get('companions')
+    if isinstance(companions, dict):
+        out['companion_state'] = 'READ'
+        for p in sorted(paths):
+            if p not in companions:
+                out['companion_missing'].append(p)
+                continue
+            c = companions[p]
+            if c is None:
+                continue          # ⚠ **明说没有同伴**（⚠ 合法）
+            if not isinstance(c, str) or not c:
+                out['companion_mismatch'].append({'path': p, 'companion': c})
+                continue
+            fam = p.rsplit('.', 1)[0]
+            cfam = c.rsplit('.', 1)[0]
+            if fam != cfam:
+                out['companion_mismatch'].append({'path': p, 'companion': c,
+                                                  'family': fam,
+                                                  'companion_family': cfam})
+    else:
+        out['companion_state'] = 'UNREADABLE'
     for p in sorted(paths):
         if p not in seen:
             out['retired'].append(p)
@@ -150,14 +180,28 @@ def check_admission(plan_text, admission):
     out['stable_paths'] = len([p for p, e in paths.items()
                                if isinstance(e, dict) and e.get('kind') == EQUAL_KIND])
     bad = bool(out['not_admitted'] or out['kind_mismatch']
-               or out['class_mismatch'])
+               or out['class_mismatch'] or out['companion_missing']
+               or out['companion_mismatch'])
+    # ⚠⚠⚥⚠▣ **§5.159：册子里没有同伴表 ⇒ ⇒ 不可判**（⚠ 不许折成「没有缺口」）
+    #   ⚠ **不可判不许折成「合规」** ⇒ ⇒ 判定不许是 CONSISTENT
+    #   ⚠⚠⚥ **但真问题不许被「不可判」盖住** ⇒ ⇒ **先看有没有别的坏桶**
+    unreadable = (out['companion_state'] != 'READ')
     out['verdict'] = 'DRIFTED' if bad else 'CONSISTENT'
     if bad:
+        out['verdict'] = 'DRIFTED'
+    elif unreadable:
+        out['verdict'] = 'UNREADABLE'
+        out['detail'] = ('⚠ **册子里没有同伴表** ⇒ ⇒ **不可判**'
+                         '（⚠ 读不到 ≠ 没有缺口 ⇒ ⇒ 不许折成「合规」）')
+    elif bad:
         out['detail'] = ('⚠ **声明面越过了准入册** ⇒ ⇒ 未准入 **%d** 条 · '
-                         '形态不符 **%d** 条 · 形态与语义不符 **%d** 条 '
+                         '形态不符 **%d** 条 · 形态与语义不符 **%d** 条 · '
+                         '同伴缺项 **%d** 条 · 同伴不同族 **%d** 条 '
                          '⇒ ⇒ **准入规矩被绕过**'
                          % (len(out['not_admitted']), len(out['kind_mismatch']),
-                            len(out['class_mismatch'])))
+                            len(out['class_mismatch']),
+                            len(out['companion_missing']),
+                            len(out['companion_mismatch'])))
     else:
         out['detail'] = ('✅ **声明面 %d 条路径全部在册**（⚠ 下限 **%d** · '
                          '等值 **%d**）· 语义分类 **%d** 类（%s）· 已退出 **%d** 条'
@@ -172,7 +216,7 @@ def check_admission(plan_text, admission):
 
 def render(res):
     """⚠ **人看的版本**（⚠ 逐条点名 ⇒ ⇒ 不许只给一个数）。"""
-    lines = ['声明面准入体检（只读 · §5.157）']
+    lines = ['声明面准入体检（只读 · §5.157 / §5.159）']
     if not isinstance(res, dict) or not res:
         return '\n'.join(lines)
     lines.append('  判定 **%s** · %s' % (res.get('verdict') or 'UNKNOWN',
@@ -190,6 +234,14 @@ def render(res):
                      % (item.get('path'), item.get('admission'),
                         item.get('class') or '（没写）',
                         '、'.join(item.get('allowed') or [])))
+    for p in res.get('companion_missing') or []:
+        lines.append('    ✗ **`%s`** 没有同伴 ⇒ ⇒ **存量读数变了怎么办没人定**'
+                     '（⚠ 明说没有要写 `null`）' % p)
+    for item in res.get('companion_mismatch') or []:
+        lines.append('    ✗ **`%s`** 的同伴 **`%s`** 不同族 ⇒ ⇒ **并排看看不出病因**'
+                     % (item.get('path'), item.get('companion')))
+    if res.get('companion_state') == 'UNREADABLE':
+        lines.append('    · ⚠ **册子里没有同伴表** ⇒ ⇒ **不可判**（⚠ 不许折成「没有缺口」）')
     for p in res.get('retired') or []:
         lines.append('    · `%s` 已退出声明面（⚠ 只报不判红）' % p)
     return '\n'.join(lines)

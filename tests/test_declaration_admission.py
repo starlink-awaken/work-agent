@@ -49,7 +49,16 @@ def _adm(paths, classes=None):
         if cls is None:
             cls = '累计事件' if k == DVM.FLOOR_KIND else '存在量状态'
         out[p] = {'kind': k, 'class': cls, 'evidence': '假证据'}
-    return {'measured_from': '2026-10-31T00:00:00Z', 'paths': out}
+    # ⚠⚠⚥⚠▣ **§5.159：夹具也得带【同伴表】**（⚠ 夹具必须真的像它要抓的那个形状）
+    companions = {}
+    for p in paths:
+        fam = p.rsplit('.', 1)[0]
+        sib = sorted(q for q in paths
+                     if q != p and q.rsplit('.', 1)[0] == fam)
+        companions[p] = sib[0] if sib else None
+    companions.update(companions or {})
+    return {'measured_from': '2026-10-31T00:00:00Z', 'paths': out,
+            'companions': companions}
 
 
 class TestFloorClaimParsing(unittest.TestCase):
@@ -189,6 +198,43 @@ class TestSemanticClassCheck(unittest.TestCase):
         self.assertEqual([i['path'] for i in out['class_mismatch']], ['a.b'])
 
 
+class TestCompanionCheck(unittest.TestCase):
+    """⚠⚠⚥⚠▣ **§5.159：存量读数必须带一个可并排看的同伴**。"""
+
+    def test_a_path_without_a_companion_entry_is_red(self):
+        plan = _plan('〔机检 `a.b=1` @Mac-mini〕')
+        adm = _adm({'a.b': 'equal'})
+        adm['companions'] = {}
+        out = DA.check_admission(plan, adm)
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual(out['companion_missing'], ['a.b'])
+
+    def test_a_companion_from_another_family_is_red(self):
+        plan = _plan('〔机检 `a.b=1` @Mac-mini〕')
+        adm = _adm({'a.b': 'equal', 'c.d': 'equal'})
+        adm['companions'] = {'a.b': 'c.d', 'c.d': None}
+        out = DA.check_admission(plan, adm)
+        self.assertEqual(out['verdict'], 'DRIFTED')
+        self.assertEqual([i['path'] for i in out['companion_mismatch']], ['a.b'])
+
+    def test_a_registry_without_a_companion_table_is_undecidable_not_green(self):
+        plan = _plan('〔机检 `a.b=1` @Mac-mini〕')
+        adm = _adm({'a.b': 'equal'})
+        del adm['companions']
+        out = DA.check_admission(plan, adm)
+        self.assertEqual(out['companion_state'], 'UNREADABLE')
+        self.assertNotEqual(out['verdict'], 'CONSISTENT',
+                            '⚠ **不可判不许折成「合规」**')
+
+    def test_a_null_companion_is_allowed(self):
+        plan = _plan('〔机检 `a.b=1` @Mac-mini〕')
+        adm = _adm({'a.b': 'equal'})
+        adm['companions'] = {'a.b': None}
+        out = DA.check_admission(plan, adm)
+        self.assertEqual(out['verdict'], 'CONSISTENT')
+        self.assertEqual(out['companion_missing'], [])
+
+
 class TestRealRepository(unittest.TestCase):
     """⚠ **仓内真身**（⚠ CI 上的真闸）。"""
 
@@ -223,6 +269,17 @@ class TestRealRepository(unittest.TestCase):
         for p, e in self.admission['paths'].items():
             self.assertTrue(e.get('class'), '⚠ %s 没有语义分类' % p)
             self.assertTrue(e.get('reason'), '⚠ %s 没有语义理由' % p)
+
+    def test_the_real_registry_gives_every_path_a_companion(self):
+        comp = self.admission.get('companions')
+        self.assertIsInstance(comp, dict, '⚠ 真实册子必须有同伴表')
+        for p in self.admission['paths']:
+            self.assertIn(p, comp, '⚠ %s 没有同伴项（⚠ 明说没有要写 null）' % p)
+            c = comp[p]
+            if c is None:
+                continue
+            self.assertEqual(p.rsplit('.', 1)[0], c.rsplit('.', 1)[0],
+                             '⚠ %s 的同伴 %s 不同族' % (p, c))
 
     def test_the_real_registry_has_both_kinds(self):
         kinds = {e.get('kind') for e in self.admission['paths'].values()
