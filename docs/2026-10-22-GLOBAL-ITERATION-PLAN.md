@@ -18011,7 +18011,7 @@ NameError: name 'PROBE' is not defined
 - ⚠ **`#117` 的交付面**（⚠ §5.165 波实测）：⚠ omostation documents 侧 **90** 项 pytest 全绿 · ⚠ 变更账 **0** 条（⚠ 清理掉那 5 条编造的留痕之后）· ⚠ 本仓逐文件 **19,535** 个（⚠ 与 `memory.unit_restricted_files ≥ 19,535` 逐字对上）
 - ⚠ **留痕调用点的实测**：⚠ 全仓 `--l4-executable` ⇒ ⇒ **只有 `tests/test_documents_domain_owner_job.py`**（⚠ cron 注册表里 **0** 条 documents 作业）⇒ ⇒ **「没有生产调用点」是量出来的，不是猜的**
 - ⚠ **`wip-snapshot` 的实测**：⚠ `bin/gac/workspace-wip-guard.py snapshot` ⇒ ⇒ 快照的是 `~/Workspace` 的**脏文件**（⚠ `runtime/wip-snapshots/`）⇒ ⇒ **不是知识域** ⇒ ⇒ **那个分秒不差是巧合**
-- ⚠ **CI**：⚠ run 块仍 **80**（⚠ 本波只改文档 ⇒ ⇒ **CI 步骤数不变**）· ⚠ 一跑绿 `（待回填）`
+- ⚠ **CI**：⚠ run 块仍 **80**（⚠ 本波只改文档 ⇒ ⇒ **CI 步骤数不变**）· ⚠ 一跑绿 `41212762505`（⚠ `20b87b0`）⇒ ⇒ **success**（⚠ 自己跑完，⚠ **没有被 GitHub 基础设施取消**）
 
 ⚠⚠⚥⚠▣ **④ 本波【没有动】的东西**（⚠ **诚实边界**）
 - ⚠ **没有改下限声明**（⚠ 仍是 ≥ 19,535）· ⚠ **没有认账** · ⚠ **没有追那 160 个条目**（⚠ 永久不可判）
