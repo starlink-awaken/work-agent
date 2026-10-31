@@ -13,8 +13,8 @@
 > | `~/.localbrain-bot-expected-offline` / `~/.localbrain-last-restore` | ❌ 没有 | ✅ 有 |
 > | `~/Results/localbrain/`（逐任务 JSON 回执） | ❌ 没有 | ✅ 有 |
 > | `/tmp/localbrain-*.log`（LaunchAgent 日志） | ❌ 没有 | ✅ 有 |
-> | 已安装 LaunchAgent 总数 | **41**（9 个 `com.local.*`；另有 `com.fleetops.*` 2 个属 fleet-ops 仓，见「常用命令」） | 87 |
-> | crontab 条目 | **35**（25 条指向 omostation Workspace，5 条指向 local-ops） | — |
+> | 已安装 LaunchAgent 总数 | ⚠ **快照（2026-10-31 实测）43**（**11** 个 `com.local.*`；另有 `com.fleetops.*` 2 个属 fleet-ops 仓，见「常用命令」）· ⚠ **改前写的是 41 / 9 ⇒ 已被实测推翻（§5.162）** · ⚠ **实时以 `bash scripts/mini_inventory.sh` 为准** | 87 |
+> | crontab 条目 | ⚠ **快照（2026-10-31 实测）13**（**6** 条指向 omostation Workspace · **3** 条指向 `~/.local/bin` · **4** 条指向本仓 `~/Project/work-agent`）· ⚠ **改前写的是 35（25 + 5）⇒ 已被实测推翻（§5.162）** · ⚠ **实时以 `bash scripts/mini_inventory.sh` 为准** | — |
 >
 > **不要把 mini 当成 MBP 操作。** 逐条登记见下方 `## 运行契约登记`；**查本机运行态用命令，不要读本文的快照**（快照必腐，命令不会）：
 >
@@ -92,9 +92,9 @@
 
 - **没有** `com.localbrain.*` LaunchAgent、没有 `um870` 别名、没有 `id_ed25519_um870`、没有 `~/.localbrain-*` 标记文件、没有 `~/Results/localbrain/`
 - `.secrets/` 只有 3 个文件：`pve-token` / `worker-token-101` / `worker-token-102`（`bot-passwords.txt` 不在此机）
-- 已安装的 9 个 `com.local.*` LaunchAgent：`decision-svc` / `disk-keepalive` / `dotfiles-drift` / `hot-tier-resilience` / `hot-tier-resilience-daily` / `magpie-backup-prune` / `magpie-webdav` / `tc-doctor` / `work-agent.studio-pull-backup`
-- 本机调度是 **crontab 5 条 local-ops 任务**（`observer-daily` / `todo-sync` / `magpie-key-watch` / `test-all` / `magpie-quota-patrol`），**由 omostation `scheduler-compile.py` 生成**；另有 25 条指向 `~/Workspace`
-- 可连 SSH 别名：`mbp` / `studio` / `y7000p`；`embp2014` 当前不可达
+- 已安装的 **11** 个 `com.local.*` LaunchAgent（⚠ **快照 2026-10-31 实测** · ⚠ **改前写的是 9 个 ⇒ 已被实测推翻（§5.162）** · ⚠ 实时以 `bash scripts/mini_inventory.sh` 为准）：`cockpit-dashboard` / `decision-svc` / `disk-keepalive` / `dotfiles-drift` / `hot-tier-resilience` / `hot-tier-resilience-daily` / `magpie-backup-prune` / `magpie-webdav` / `studio-bridge` / `tc-doctor` / `work-agent.studio-pull-backup`
+- 本机调度是 **crontab 13 条**（⚠ **快照 2026-10-31 实测** · ⚠ **改前写的是「5 条 local-ops ＋ 25 条 Workspace」⇒ 已被实测推翻（§5.162）** · ⚠ 实时以 `bash scripts/mini_inventory.sh` 为准）：⚠ **6** 条指向 `~/Workspace`（⚠ 由 omostation `scheduler-compile.py` 生成）· ⚠ **3** 条指向 `~/.local/bin`（⚠ Clash 带宽闸 ＋ 漂移巡检）· ⚠ **4** 条指向本仓 `~/Project/work-agent`
+- 可连 SSH 别名：`mbp` / `studio`（⚠ **快照 2026-10-31 实测**）；⚠ **`y7000p` 当前不可达**（⚠ 改前写的是可连 ⇒ 已被实测推翻（§5.162））；`embp2014` 当前不可达
 - **fleet-ops 仓**（`~/Project/fleet-ops`，2026-10-23 装）：多机运维单一事实源（`inventory/hosts.toml` ＋ 生成物），**跨 mini/MBP/单位网/云 VPS 共 22 台主机**；本机装 2 个 LaunchAgent（`com.fleetops.cycle` 每 5 分钟采集 → `~/.local/state/fleet-ops/state.json` · `com.fleetops.logrotate`）—— 2026-10-25 实测 11 up / 1 down（`embp2014`，fails 137）/ 10 skipped；**mini `control-01` 与 MBP `infer-01` 磁盘 82–83% 已到 warn**。监控细节以该仓 README 为准，本仓不重复建
 - **查实时状态用 `bash scripts/mini_inventory.sh`**，别用本文的快照
 
