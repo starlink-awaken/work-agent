@@ -251,6 +251,28 @@ class TestRealRepository(unittest.TestCase):
         self.assertEqual(out['kind_mismatch'], [])
         self.assertEqual(out['verdict'], 'CONSISTENT')
 
+    def test_the_exposure_domain_counts_are_declared_and_admitted(self):
+        """⚠⚠⚥ **§5.160：「单位域/家庭域不进个人检索层」那条承诺要有机器在守** ——
+        ⚠ **域数必须出现在声明区里**（⚠ 不许只停在散文里）⇒ ⇒ **而且必须在册**
+        ⚠⚠⚥ **两台机都要有**（⚠ MBP 侧写「不可判」⇒ ⇒ **它会自己过期**· §5.109）
+        """
+        zone, _zones = DVM.plan_declaration_zone(self.plan)
+        decls = DVM.parse_declared_claims(zone)
+        seen = {(d.get('path'), d.get('machine')) for d in decls}
+        for path in ('memory.unit_restricted_domain_count',
+                     'memory.home_private_domain_count'):
+            self.assertIn((path, 'Mac-mini'), seen,
+                          '⚠ %s 没有在声明区里声明（@Mac-mini）' % path)
+            self.assertIn((path, 'mbp'), seen,
+                          '⚠ %s 没有在声明区里声明（@mbp）' % path)
+            entry = self.admission['paths'].get(path)
+            self.assertIsNotNone(entry, '⚠ %s 不在准入册里' % path)
+            self.assertEqual(entry.get('kind'), DVM.EQUAL_KIND,
+                             '⚠ %s 必须是等值声明（⚠ 域数会变小）' % path)
+            self.assertEqual(entry.get('class'), '存在量状态')
+            self.assertTrue(self.admission['companions'].get(path),
+                            '⚠ %s 没有同伴（⚠ §5.159：存量读数不许单口径）' % path)
+
     def test_the_real_registry_carries_its_provenance(self):
         self.assertTrue(self.admission.get('measured_from'))
         self.assertTrue(self.admission.get('rule'))

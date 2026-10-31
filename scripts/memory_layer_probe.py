@@ -97,6 +97,15 @@ DECLARED_METRICS = {
     #   ⚠ **键可以有多级** ⇒ ⇒ ✅ **清单型判据在探针侧先折成计数**
     'memory.unit_restricted_files': (
         'ingest', 'exposure', 'unit_restricted_files'),
+    # ⚠⚠⚥⚠▣ **§5.160：暴露了几个域（清单型判据在探针侧先折成计数）** ——
+    #   ⚠ **口径**：落在个人检索根覆盖下的**单位域个数**
+    #   ⚠ **（嵌套子域随其父域计一次 ⇒ 取【最小覆盖集】· 与体量口径同源）**
+    #   ⚠ **读不到时是 `None`（不是 0）** ⇒ ⇒ **不许折成「没有域被覆盖」**
+    'memory.unit_restricted_domain_count': (
+        'ingest', 'exposure', 'unit_restricted_domain_count'),
+    # ⚠⚠⚥ **家庭域那一侧的同一个口径**（⚠ **§5.160 之前它只进了审计、没进声明面**）
+    'memory.home_private_domain_count': (
+        'ingest', 'exposure', 'home_private_domain_count'),
     # ⚠⚠⚥ **摄入根「本机存在」条数**（台账 70 条里本机存在几条）
     'memory.inventory_paths_present': ('inventory', 'summary', 'present'),
     # ⚠⚠⚥⚠▣⚠▣ **§5.87：统一召回入口的两个数** ——
@@ -596,15 +605,31 @@ def build_ingest_report(registry_path, mcp_envs, environ, with_sizes=True,
     #   ⇒ ⇒ ⚠ **真相是「这一层不可判」** ⇒ ⇒ ⚠ **0 会被读成「一个都没有」**
     #   ⇒ ⇒ ✅ **⇒ 读不到 ⇒ `None`**（⚠ **§5.60**）
     readable = report['registry_found']
+    # ⚠⚠⚥⚠▣⚠▣ **§5.160：读不到时，【域列表】也不许是 `[]`** ——
+    #   ⚠ **§5.113 只把「计数」改成了 `None`** ⇒ ⇒ ⚠ **列表还留在 `[]`**
+    #   ⇒ ⇒ ⚠⚠⚥ **于是「一个域都没被覆盖」被读成了一句【真话】**
+    #   ⇒ ⇒ ⚠ **而真相是「这一层不可判」** ⇒ ⇒ ⚠ **`[]` 与 `None` 不是一回事**
+    #   ⇒ ⇒ ✅ **⇒ 读不到 ⇒ 列表也是 `None`**
+    unit_ids = [d['id'] for d in unit_kept] if readable else None
+    unit_nested_ids = [d['id'] for d in unit_nested] if readable else None
+    home_ids = [d['id'] for d in home_kept] if readable else None
+    home_nested_ids = [d['id'] for d in home_nested] if readable else None
     report['exposure'] = {
-        'unit_restricted_domains': [d['id'] for d in unit_kept],
-        'unit_restricted_nested_domains': [d['id'] for d in unit_nested],
+        'unit_restricted_domains': unit_ids,
+        'unit_restricted_nested_domains': unit_nested_ids,
+        # ⚠⚠⚥ **暴露了几个域（§5.160 声明面用这个数）** ——
+        #   ⚠ **口径**：落在个人检索根覆盖下的**单位域个数**
+        #   ⚠ **（嵌套子域随其父域计一次 ⇒ 取【最小覆盖集】· 与体量口径同源）**
+        #   ⚠ **读不到时是 `None`（不是 0）** ⇒ ⇒ **不许折成「没有域被覆盖」**
+        'unit_restricted_domain_count': (len(unit_kept) if readable else None),
         'unit_restricted_files': (sum(d['files'] or 0 for d in unit_kept)
                                   if readable else None),
         'unit_restricted_bytes': (sum(d['bytes'] or 0 for d in unit_kept)
                                   if readable else None),
-        'home_private_domains': [d['id'] for d in home_kept],
-        'home_private_nested_domains': [d['id'] for d in home_nested],
+        'home_private_domains': home_ids,
+        'home_private_nested_domains': home_nested_ids,
+        # ⚠⚠⚥ **家庭域那一侧的同一个口径**（⚠ **§5.160 之前它只有计数、没有名单口径**）
+        'home_private_domain_count': (len(home_kept) if readable else None),
         'home_private_files': (sum(d['files'] or 0 for d in home_kept)
                                if readable else None),
         'home_private_bytes': (sum(d['bytes'] or 0 for d in home_kept)

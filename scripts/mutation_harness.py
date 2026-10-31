@@ -3553,6 +3553,27 @@ S587_MUTS = {
           "（本波接上的声明已撤）")],
         None,
         'docs/2026-10-22-GLOBAL-ITERATION-PLAN.md'),
+    # ⚠⚠⚥⚠▣ **§5.160 的层**：读不到时【域名单】不许折成空列表 ＋ 【域数】不许折成 0
+    'S11_unit_domain_list_folded_into_an_empty_list': (
+        "    unit_ids = [d['id'] for d in unit_kept] if readable else None",
+        "    unit_ids = [d['id'] for d in unit_kept] if readable else []",
+        'scripts/memory_layer_probe.py'),
+    'S12_home_domain_list_folded_into_an_empty_list': (
+        "    home_ids = [d['id'] for d in home_kept] if readable else None",
+        "    home_ids = [d['id'] for d in home_kept] if readable else []",
+        'scripts/memory_layer_probe.py'),
+    'S13_unit_domain_count_folded_into_zero': (
+        "        'unit_restricted_domain_count': (len(unit_kept) if readable else None),",
+        "        'unit_restricted_domain_count': (len(unit_kept) if readable else 0),",
+        'scripts/memory_layer_probe.py'),
+    'S14_home_domain_count_folded_into_zero': (
+        "        'home_private_domain_count': (len(home_kept) if readable else None),",
+        "        'home_private_domain_count': (len(home_kept) if readable else 0),",
+        'scripts/memory_layer_probe.py'),
+    'S15_readable_inverted_for_the_domain_lists': (
+        "    unit_ids = [d['id'] for d in unit_kept] if readable else None",
+        "    unit_ids = [d['id'] for d in unit_kept] if not readable else None",
+        'scripts/memory_layer_probe.py'),
 }
 
 
@@ -5085,6 +5106,28 @@ S5142_MUTS = {
     'S5142_22_get_and_subscript_not_distinguished': (
         "'from_get': left.id in from_get,",
         "'from_get': True,",
+        'scripts/data_class_audit.py'),
+    # ⚠⚠⚥⚠▣ **§5.160 的层**：审计层不许把 `None` 折回空名单 ＋ 家庭域那一条判据不许消失
+    'S5142_23_unit_domains_folded_back_into_an_empty_list': (
+        "        'unit_restricted_domains': exposure.get('unit_restricted_domains'),",
+        "        'unit_restricted_domains': exposure.get('unit_restricted_domains') or [],",
+        'scripts/data_class_audit.py'),
+    'S5142_24_home_domains_folded_back_into_an_empty_list': (
+        "        'home_private_domains': exposure.get('home_private_domains'),",
+        "        'home_private_domains': exposure.get('home_private_domains') or [],",
+        'scripts/data_class_audit.py'),
+    'S5142_25_home_private_check_dropped_from_the_assembly': (
+        "               check_curation_rows, check_unit_exposure,\n"
+        "               check_home_private_exposure):",
+        "               check_curation_rows, check_unit_exposure):",
+        'scripts/data_class_audit.py'),
+    'S5142_26_the_unreadable_branch_dropped': (
+        "    n = mf.get('home_private_domain_count')\n"
+        "    doms = mf.get('home_private_domains')\n"
+        "    if n is None or doms is None:",
+        "    n = mf.get('home_private_domain_count')\n"
+        "    doms = mf.get('home_private_domains')\n"
+        "    if False:",
         'scripts/data_class_audit.py'),
 }
 

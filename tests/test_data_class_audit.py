@@ -567,7 +567,9 @@ class AggregateTests(FixtureCase):
 
     def test_buckets_split_by_who_can_judge(self):
         buckets = self.out['judgable']['buckets']
-        self.assertEqual(buckets['MACHINE'], 1)
+        # ⚠⚠⚥ **§5.160：机器级判据从 1 条变 2 条** ——
+        #   ⚠ **家庭域那一条是本波新加的**（⚠ 之前只有单位域被守 ⇒ 家庭域静默破约）
+        self.assertEqual(buckets['MACHINE'], 2)
         self.assertEqual(buckets['CROSS_REPO'], 2)
         self.assertEqual(buckets['REPO'], 12)
 
@@ -667,3 +669,72 @@ class RealRepoContract(unittest.TestCase):
 
     def test_the_real_taxonomy_pointer_points_at_the_protocol(self):
         self.assertIn('TASK-PROTOCOL', AUDIT.taxonomy_pointer() or '')
+
+
+class HomePrivateExposureContract(unittest.TestCase):
+    """⚠⚠⚥ **§5.160：家庭域暴露判据** —— ⚠ **之前机器上只有单位域那一条**。
+
+    ⚠ **破约的那一半是【静默】的**：⚠ 方案承诺「单位域/家庭域不进个人检索层」
+    ⚠ ⇒ ⇒ ⚠ 而 `family` 在 mini 上就落在覆盖里（⚠ §5.160 实测）
+    ⚠ ⇒ ⇒ ⚠ **没有人守它** ⇒ ⇒ ⚠ **机器每天看不出自己破了约**
+    """
+
+    def _run(self, registry_text=None, registry_path=None):
+        self._tmp = tempfile.TemporaryDirectory()
+        base = Path(self._tmp.name)
+        repo = build_repo(base)
+        docs = Path(base) / 'docs'
+        ctrl = docs / '@公共' / '_control'
+        ctrl.mkdir(parents=True)
+        (docs / '@工作文档').mkdir(parents=True)
+        (docs / '@家庭生活').mkdir(parents=True)
+        reg = ctrl / 'L4-DOMAIN-REGISTRY.yaml'
+        if registry_text is not None:
+            reg.write_text(registry_text, encoding='utf-8')
+        claude = write_claude_json(base)
+        out = AUDIT.audit(
+            root=repo, plan_text=PLAN, protocol_text=PROTOCOL,
+            registry=registry_path or str(reg),
+            claude_json=str(claude),
+            environ={'KOS_L4_ROOT': str(docs)},
+            timeout=10, now='2026-10-29T00:00:00Z')
+        rows = {r['id']: r for r in out['verdicts']['rows']}
+        return out, rows
+
+    def tearDown(self):
+        if hasattr(self, '_tmp'):
+            self._tmp.cleanup()
+
+    def test_family_domain_under_root_is_reported_as_violation(self):
+        out, rows = self._run(
+            'manifests:\n  - id: family\n    path: @家庭生活\n')
+        # ⚠⚠⚥ **先断言「这条判据在」** ⇒ ⇒ 判据被摘掉时报的是【断言失败】
+        #   ⚠ 而不是 KeyError ⇒ ⇒ **崩溃型不算抓住**（⚠ §5.115 的纪律）
+        self.assertIn('home_private_exposure', rows,
+                      '⚠ 家庭域那一条判据不见了')
+        self.assertEqual(rows['home_private_exposure']['state'], 'VIOLATED')
+        self.assertTrue(rows['home_private_exposure']['machine_dependent'])
+        self.assertEqual(out['machine']['home_private_domain_count'], 1)
+
+    def test_unreadable_registry_is_unjudgeable_not_intact(self):
+        """⚠⚠⚥ **读不到 ⇒ 不可判**（⚠ **不许报「没有家庭域被覆盖」**）"""
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = os.path.join(tmp, 'MISSING.yaml')
+            out, rows = self._run(registry_path=missing)
+        self.assertIn('home_private_exposure', rows,
+                      '⚠ 家庭域那一条判据不见了')
+        self.assertIn('unit_exposure', rows)
+        self.assertEqual(rows['home_private_exposure']['state'], 'UNJUDGEABLE')
+        self.assertEqual(rows['unit_exposure']['state'], 'UNJUDGEABLE')
+
+    def test_unreadable_registry_is_not_folded_into_empty_list(self):
+        """⚠⚠⚥ **§5.160：审计层不许把 `None` 折回 `[]`** ——
+        ⚠ **`[]` 会被读成「一个域都没被覆盖」** ⇒ ⇒ ⚠ **那是假话**
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = os.path.join(tmp, 'MISSING.yaml')
+            out, _rows = self._run(registry_path=missing)
+        self.assertIsNone(out['machine']['unit_restricted_domains'])
+        self.assertIsNone(out['machine']['home_private_domains'])
+        self.assertIsNone(out['machine']['unit_restricted_domain_count'])
+        self.assertIsNone(out['machine']['home_private_domain_count'])

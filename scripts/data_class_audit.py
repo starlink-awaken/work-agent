@@ -489,9 +489,12 @@ def machine_face(registry=None, claude_json=None, environ=None, timeout=None):
     except Exception as exc:                       # noqa: BLE001 —— 读失败就是读不到
         return {'registry': reg, 'registry_found': False, 'unit_exposed': None,
                 'layer_state': 'UNREADABLE', 'error': str(exc),
-                'roots': [], 'unit_restricted_domains': [],
+                # ⚠⚠⚥ **§5.160：读不到 ⇒ 名单是 `None`（不是 `[]`）** ——
+                #   ⚠ **`[]` 会被读成「一个域都没被覆盖」** ⇒ ⇒ ⚠ **那是假话**
+                'roots': [], 'unit_restricted_domains': None,
+                'unit_restricted_domain_count': None,
                 'unit_restricted_files': None, 'unit_restricted_bytes': None,
-                'home_private_domains': []}
+                'home_private_domains': None, 'home_private_domain_count': None}
     exposure = report.get('exposure') or {}
     return {
         'registry': report.get('registry'),
@@ -499,10 +502,15 @@ def machine_face(registry=None, claude_json=None, environ=None, timeout=None):
         'roots': [r.get('id') for r in report.get('roots') or []],
         'unit_exposed': report.get('unit_exposed'),
         'layer_state': exposure.get('layer_state'),
-        'unit_restricted_domains': exposure.get('unit_restricted_domains') or [],
+        # ⚠⚠⚥ **§5.160：这里不许 `or []`** ——
+        #   ⚠ **读不到时探针给的是 `None`** ⇒ ⇒ ⚠ **`or []` 会把它折回空名单**
+        #   ⇒ ⇒ ⚠⚠⚥ **于是「不可判」又变回「没有域被覆盖」** ⇒ ⇒ ⚠ **假绿**
+        'unit_restricted_domains': exposure.get('unit_restricted_domains'),
+        'unit_restricted_domain_count': exposure.get('unit_restricted_domain_count'),
         'unit_restricted_files': exposure.get('unit_restricted_files'),
         'unit_restricted_bytes': exposure.get('unit_restricted_bytes'),
-        'home_private_domains': exposure.get('home_private_domains') or [],
+        'home_private_domains': exposure.get('home_private_domains'),
+        'home_private_domain_count': exposure.get('home_private_domain_count'),
     }
 
 
@@ -883,27 +891,67 @@ def check_curation_rows(ctx):
 
 
 def check_unit_exposure(ctx):
-    """⚠ **单位域有没有落在个人检索层里**（⚠ 检索层 · 机器级）。"""
+    """⚠ **单位域有没有落在个人检索层里**（⚠ 检索层 · 机器级）。
+
+    ⚠⚠⚥ **§5.160：判据是【域数】**（⚠ `unit_restricted_domain_count`）——
+    ⚠ **读不到时它是 `None`** ⇒ ⇒ ⚠ **不可判**（⚠ **不许折成「0 个 ⇒ 没暴露」**）
+    ⚠ ⇒ ⇒ ⚠ **名单是 `None` 时也是不可判**（⚠ 不许折成空名单）
+    """
     mf = ctx['machine']
     if mf.get('error'):
         return _check('unit_exposure', '检索层', UNJUDGEABLE,
                       '⚠ 机器级那一面读失败 ⇒ ⇒ 不可判', ['%s' % mf.get('error')],
                       machine_dependent=True)
-    exposed = mf.get('unit_exposed')
-    if exposed is None:
+    n = mf.get('unit_restricted_domain_count')
+    doms = mf.get('unit_restricted_domains')
+    if n is None or doms is None:
         return _check('unit_exposure', '检索层', UNJUDGEABLE,
                       '⚠ 域注册表读不到 ⇒ ⇒ **不知道有没有暴露**（⚠ 不是「没有暴露」）',
                       ['注册表：%s' % mf.get('registry'),
                        '摄入根：%s' % ', '.join(mf.get('roots') or [])],
                       machine_dependent=True)
-    if exposed:
+    if n:
         return _check('unit_exposure', '检索层', VIOLATED,
-                      '⚠ %d 个单位域落在个人检索层的覆盖里'
-                      % len(mf.get('unit_restricted_domains') or []),
-                      ['单位域：%s' % ', '.join(mf.get('unit_restricted_domains') or [])],
+                      '⚠ %d 个单位域落在个人检索层的覆盖里' % n,
+                      ['单位域：%s' % ', '.join(doms)],
                       machine_dependent=True)
     return _check('unit_exposure', '检索层', INTACT,
                   '⚠ 域注册表读得到 ⇒ ⇒ 没有单位域落在个人检索层覆盖里',
+                  ['摄入根：%s' % ', '.join(mf.get('roots') or [])],
+                  machine_dependent=True)
+
+
+def check_home_private_exposure(ctx):
+    """⚠ **家庭域有没有落在个人检索层里**（⚠ 检索层 · 机器级）。
+
+    ⚠⚠⚥ **§5.160：这一条之前不存在** ——
+    ⚠ **方案自己的承诺是「单位域/家庭域不进个人检索层」**
+    ⚠ ⇒ ⇒ ⚠ **但机器上只有单位域那一条判据** ⇒ ⇒ ⚠ **家庭域那一半【无人守】**
+    ⚠ ⇒ ⇒ ⚠ **而实测 mini 上 `family` 就在覆盖里** ⇒ ⇒ ⚠ **破约的那一半是【静默】的**
+
+    ⚠⚠⚥ **判据是【域数】**（⚠ `home_private_domain_count`）——
+    ⚠ **读不到时它是 `None`** ⇒ ⇒ ⚠ **不可判**（⚠ **不许折成「0 个 ⇒ 没暴露」**）
+    """
+    mf = ctx['machine']
+    if mf.get('error'):
+        return _check('home_private_exposure', '检索层', UNJUDGEABLE,
+                      '⚠ 机器级那一面读失败 ⇒ ⇒ 不可判', ['%s' % mf.get('error')],
+                      machine_dependent=True)
+    n = mf.get('home_private_domain_count')
+    doms = mf.get('home_private_domains')
+    if n is None or doms is None:
+        return _check('home_private_exposure', '检索层', UNJUDGEABLE,
+                      '⚠ 域注册表读不到 ⇒ ⇒ **不知道有没有暴露**（⚠ 不是「没有暴露」）',
+                      ['注册表：%s' % mf.get('registry'),
+                       '摄入根：%s' % ', '.join(mf.get('roots') or [])],
+                      machine_dependent=True)
+    if n:
+        return _check('home_private_exposure', '检索层', VIOLATED,
+                      '⚠ %d 个家庭域落在个人检索层的覆盖里' % n,
+                      ['家庭域：%s' % ', '.join(doms)],
+                      machine_dependent=True)
+    return _check('home_private_exposure', '检索层', INTACT,
+                  '⚠ 域注册表读得到 ⇒ ⇒ 没有家庭域落在个人检索层覆盖里',
                   ['摄入根：%s' % ', '.join(mf.get('roots') or [])],
                   machine_dependent=True)
 
@@ -965,8 +1013,13 @@ def audit(root=None, plan_text=None, invariants=None, protocol_text=None,
                     if machine else
                     {'registry': None, 'registry_found': False, 'roots': [],
                      'unit_exposed': None, 'layer_state': 'SKIPPED',
-                     'unit_restricted_domains': [], 'unit_restricted_files': None,
-                     'unit_restricted_bytes': None, 'home_private_domains': [],
+                     # ⚠⚠⚥ **§5.160：跳过 ⇒ 也是「不可判」⇒ ⇒ 名单是 `None`（不是 `[]`）**
+                     'unit_restricted_domains': None,
+                     'unit_restricted_domain_count': None,
+                     'unit_restricted_files': None,
+                     'unit_restricted_bytes': None,
+                     'home_private_domains': None,
+                     'home_private_domain_count': None,
                      'error': None}),
     }
 
@@ -976,7 +1029,8 @@ def audit(root=None, plan_text=None, invariants=None, protocol_text=None,
                check_declared_vs_actual, check_worker_forbid,
                check_worker_partition, check_worker_missing,
                check_index_taxonomy, check_curation_default,
-               check_curation_rows, check_unit_exposure):
+               check_curation_rows, check_unit_exposure,
+               check_home_private_exposure):
         rows.append(fn(ctx))
 
     # ── 跨仓面 ──

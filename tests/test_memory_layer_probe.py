@@ -321,6 +321,54 @@ class ExposureGateContract(unittest.TestCase):
             self.assertFalse(report['unit_exposed'])
             self.assertEqual(report['exposure']['unit_restricted_domains'], [])
 
+    def test_unreadable_registry_yields_none_not_empty_list(self):
+        """⚠⚠⚥ **§5.160：读不到时，域名单必须是 `None`（不是 `[]`）** ——
+        ⚠ **§5.113 只把「计数」改成了 `None`** ⇒ ⇒ ⚠ **名单还留在 `[]`**
+        ⇒ ⇒ ⚠⚠⚥ **于是「一个域都没被覆盖」被读成了一句【真话】**
+        ⇒ ⇒ ⚠ **而真相是「这一层不可判」** ⇒ ⇒ ⚠ **`[]` 与 `None` 不是一回事**
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            report = PROBE.build_ingest_report(
+                os.path.join(tmp, 'MISSING.yaml'), {}, {'KOS_L4_ROOT': tmp},
+                with_sizes=False)
+            self.assertFalse(report['registry_found'])
+            exposure = report['exposure']
+            self.assertIsNone(exposure['unit_restricted_domains'])
+            self.assertIsNone(exposure['unit_restricted_nested_domains'])
+            self.assertIsNone(exposure['home_private_domains'])
+            self.assertIsNone(exposure['home_private_nested_domains'])
+            self.assertIsNone(exposure['unit_restricted_domain_count'])
+            self.assertIsNone(exposure['home_private_domain_count'])
+            self.assertIsNone(report['unit_exposed'])
+
+    def test_readable_registry_exposes_the_two_domain_counts(self):
+        """⚠⚠⚥ **§5.160：清单型判据在探针侧先折成计数**（⚠ 与体量口径同源）"""
+        with tempfile.TemporaryDirectory() as tmp:
+            registry = os.path.join(tmp, 'REG.yaml')
+            self._write_registry(registry, """manifests:
+  - id: work-docs
+    path: ./work/DOMAIN.yaml
+""")
+            os.makedirs(os.path.join(tmp, 'work'), exist_ok=True)
+            self._write_registry(os.path.join(tmp, 'work', 'DOMAIN.yaml'),
+                                'apiVersion: l4/v1\n')
+            report = PROBE.build_ingest_report(
+                registry, {}, {'KOS_L4_ROOT': tmp}, with_sizes=False)
+            exposure = report['exposure']
+            self.assertEqual(exposure['unit_restricted_domain_count'], 1)
+            self.assertEqual(exposure['home_private_domain_count'], 0)
+
+    def test_declared_metrics_expose_the_two_domain_counts(self):
+        """⚠⚠⚥ **§5.160：声明面要能核这两个数** ⇒ ⇒ 它们必须在白名单里"""
+        self.assertIn('memory.unit_restricted_domain_count', PROBE.DECLARED_METRICS)
+        self.assertIn('memory.home_private_domain_count', PROBE.DECLARED_METRICS)
+        self.assertEqual(
+            PROBE.DECLARED_METRICS['memory.unit_restricted_domain_count'],
+            ('ingest', 'exposure', 'unit_restricted_domain_count'))
+        self.assertEqual(
+            PROBE.DECLARED_METRICS['memory.home_private_domain_count'],
+            ('ingest', 'exposure', 'home_private_domain_count'))
+
     def test_gate_exit_code_is_two_when_exposed(self):
         with tempfile.TemporaryDirectory() as tmp:
             registry = os.path.join(tmp, 'REG.yaml')

@@ -40,6 +40,7 @@
     "ledger.value_axis_total_count": "ledger.value_axis_accepted_count",
     "memory.entity_doc_links": null,
     "memory.fuel_documents": null,
+    "memory.home_private_domain_count": "memory.home_private_files",
     "memory.indexes_declared": "memory.indexes_existing",
     "memory.indexes_existing": "memory.indexes_readable",
     "memory.indexes_readable": "memory.indexes_unresolved",
@@ -47,6 +48,7 @@
     "memory.inventory_paths_present": null,
     "memory.recall_fueled_entries": "memory.recall_registered_entries",
     "memory.recall_registered_entries": "memory.recall_fueled_entries",
+    "memory.unit_restricted_domain_count": "memory.unit_restricted_files",
     "memory.unit_restricted_files": "memory.unit_restricted_bytes",
     "meter_census.meter_count": "meter_census.schema_ok_count",
     "meter_census.schema_ok_count": "meter_census.meter_count",
@@ -70,8 +72,8 @@
     "Mac-mini",
     "mbp"
   ],
-  "measured_from": "2026-10-31T17:20:00Z",
-  "note": "⚠⚠⚥⚠⚣ 这份册子是【决策记录】，不是【稳定性证明】—— ⚠ 2026-10-31 两机各跑两遍全 13 探针（间隔约 30 分钟）⇒ ⇒ 63/59 条路径【全部不变】⇒ ⇒ 而 §5.156 的 card_records 家族是在【4.5 小时后】才动的 ⇒ ⇒ ⚠【两次读看不见间歇性增长】⇒ ⇒ 形态靠【语义】判定，两遍读只当辅证 · ⚠⚠⚥⚠▣ **§5.158：册子现在还写清【语义分类 class】** ⇒ 形态（等值 / 下限）必须与语义对得上 ⇒ 「下限只许给累计量」变成机器校核 · ⚠⚠⚥⚠▣ **§5.159：加【companions】表** ⇒ 存量类读数变动了 ⇒ ⇒ 有同伴可并排看 ⇒ ⇒ 不再只能说「不可判」",
+  "measured_from": "2026-10-31T18:05:00Z",
+  "note": "⚠⚠⚥⚠⚣ 这份册子是【决策记录】，不是【稳定性证明】—— ⚠ 2026-10-31 两机各跑两遍全 13 探针（间隔约 30 分钟）⇒ ⇒ 63/59 条路径【全部不变】⇒ ⇒ 而 §5.156 的 card_records 家族是在【4.5 小时后】才动的 ⇒ ⇒ ⚠【两次读看不见间歇性增长】⇒ ⇒ 形态靠【语义】判定，两遍读只当辅证 · ⚠⚠⚥⚠▣ **§5.158：册子现在还写清【语义分类 class】** ⇒ 形态（等值 / 下限）必须与语义对得上 ⇒ 「下限只许给累计量」变成机器校核 · ⚠⚠⚥⚠▣ **§5.159：加【companions】表** ⇒ 存量类读数变动了 ⇒ ⇒ 有同伴可并排看 ⇒ ⇒ 不再只能说「不可判」 · ⚠⚠⚥⚠▣ **§5.160：加两条【暴露域数】**（⚠ `memory.unit_restricted_domain_count` / `memory.home_private_domain_count`）⇒ ⇒ **等值 ＋ 存在量状态**（⚠ 域数可增可减 ⇒ ⇒ **不是累计量 ⇒ 不许写下限**）⇒ ⇒ ⚠ **它们把「单位域/家庭域不进个人检索层」那条承诺从散文变成了机器每天在守的数**",
   "paths": {
     "adjudication.human_verified_count": {
       "class": "累计事件",
@@ -307,6 +309,12 @@
       "kind": "floor",
       "reason": "物理文档库去重后的存量（§5.157：2,204 = 1,102 × 2 ⇒ 同一个库只算一次）⇒ 燃料库只进不出 ⇒ 缩水算事故"
     },
+    "memory.home_private_domain_count": {
+      "class": "存在量状态",
+      "evidence": "§5.160 实测：mini 1（`family`）· MBP 不可判（域注册表读不到 ⇒ 整层不可判）",
+      "kind": "equal",
+      "reason": "⚠ 落在个人检索根覆盖下的家庭域个数（最小覆盖集）⇒ ⇒ 同上 ⇒ 等值（⚠ 域被排除掉它就会变小）"
+    },
     "memory.indexes_declared": {
       "class": "存在量状态",
       "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
@@ -348,6 +356,12 @@
       "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
       "kind": "equal",
       "reason": "召回已登记条数 ⇒ 登记会变（⚠ MBP 上曾 4 → 0，因 verdict=NEVER_EXECUTED）⇒ 等值才对"
+    },
+    "memory.unit_restricted_domain_count": {
+      "class": "存在量状态",
+      "evidence": "§5.160 实测：mini 1（`work-docs`）· MBP 不可判（域注册表读不到 ⇒ 整层不可判）",
+      "kind": "equal",
+      "reason": "⚠ 落在个人检索根覆盖下的单位域个数（最小覆盖集）⇒ ⇒ 域被排除掉它就会变小 ⇒ ⇒ 增删都正常 ⇒ ⇒ 等值（⚠ **不是**累计量 ⇒ 不许写下限）"
     },
     "memory.unit_restricted_files": {
       "class": "只增库",
