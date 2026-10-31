@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "note": "⚠⚠⚥ **本机运行态快照册**（⚠ §5.163）—— ⚠ **每个数都带【机器归属 ＋ 测量时刻】** ⇒ ⇒ **机器相对** ⇒ ⇒ **不许跨机对账**（⚠ mini 的 LaunchAgent 数 ≠ MBP 的）· ⚠ **AGENTS.md 正文里不再放这些裸数字**（⚠ 「快照必腐」⇒ ⇒ 正文里的数一定会腐 ⇒ ⇒ 正文改成【引用本册 ＋ 自查命令】⇒ ⇒ **这个病从结构上没了**）· ⚠ **册子里的数仍会腐** ⇒ ⇒ **那份体检（`scripts/runtime_snapshot_audit.py`）就是给它们对账的**（⚠ 只产读数 · 不判红）· ⚠⚠⚥ **本波当场撞上了「快照必腐」的实证**：⚠ 19:37 本册写下 **43** 个 LaunchAgent ⇒ ⇒ **19:55** 装了 `com.fleetops.magpie-audit` ⇒ ⇒ 变 **44** ⇒ ⇒ ⚠ **18 分钟** ⇒ ⇒ ⚠⚠ **⇒ 所以这些数【绝不能放文档正文】（⚠ 正文里它会悄悄变旧）⇒ ⇒ 也不能当门禁面（⚠ 会一直红）⇒ ⇒ **只能放册子 ＋ 由体检报漂** · ⚠⚠⚥ **口径写清了才敢对账**：⚠ 「已安装 LaunchAgent」**只认 `*.plist`** ⇒ ⇒ **目录条目数 ≠ 已安装数**（⚠ MBP：87 ≠ **83**）⇒ ⇒ ⚠ **§5.162 记的那个「87」是目录条目数** ⇒ ⇒ **本波订正为 83**（⚠ §5.162 的过程记录一个字都没改 —— ⚠ **订正要另起新波次**）",
+  "self_check_command": "bash scripts/mini_inventory.sh",
+  "machines": {
+    "Mac-mini": {
+      "measured_from": "2026-10-31T12:57:24Z",
+      "launchagents": {
+        "total": 44,
+        "com_local_count": 11,
+        "com_local_names": [
+          "com.local.cockpit-dashboard",
+          "com.local.decision-svc",
+          "com.local.disk-keepalive",
+          "com.local.dotfiles-drift",
+          "com.local.hot-tier-resilience",
+          "com.local.hot-tier-resilience-daily",
+          "com.local.magpie-backup-prune",
+          "com.local.magpie-webdav",
+          "com.local.studio-bridge",
+          "com.local.tc-doctor",
+          "com.local.work-agent.studio-pull-backup"
+        ],
+        "com_fleetops_count": 3
+      },
+      "crontab": {
+        "total": 13,
+        "to_workspace": 6,
+        "to_local_bin": 3,
+        "to_work_agent_repo": 4,
+        "other": 0
+      },
+      "ssh": {
+        "reachable": [
+          "mbp",
+          "studio"
+        ],
+        "unreachable": [
+          "y7000p",
+          "embp2014"
+        ]
+      }
+    },
+    "mbp": {
+      "measured_from": "2026-10-31T12:57:28Z",
+      "launchagents": {
+        "total": 83,
+        "com_local_count": 19,
+        "com_local_names": [
+          "com.local.agent-config-audit",
+          "com.local.aictl-verify-daily",
+          "com.local.aictl-verify-weekly",
+          "com.local.clash-dist-serve",
+          "com.local.codex-skills-sync",
+          "com.local.decision-svc",
+          "com.local.desktop-task-worker",
+          "com.local.dotfiles-drift",
+          "com.local.funes-index",
+          "com.local.funes-push",
+          "com.local.lms-resident",
+          "com.local.magpie-backup-prune",
+          "com.local.magpie-refresh",
+          "com.local.magpie-watchdog",
+          "com.local.phosphene",
+          "com.local.route-pilot",
+          "com.local.session-secrets-sweep",
+          "com.local.tc-doctor",
+          "com.local.zg-server"
+        ],
+        "com_fleetops_count": 2
+      },
+      "crontab": {
+        "total": 39,
+        "to_workspace": 25,
+        "to_local_bin": 11,
+        "to_work_agent_repo": 0,
+        "other": 3
+      },
+      "ssh": {}
+    }
+  },
+  "caliber": {
+    "launchagents": "⚠ **只数 `~/Library/LaunchAgents/*.plist`**（⚠ 真正被 launchd 加载的那些）· ⚠ **不数目录条目**（⚠ MBP 上还有 `archived/`（**19** 个）＋ `disabled/`（**8** 个）两个目录 ＋ `com.omostation.resident-web.plist.bak-20261028T1745` ＋ `com.omostation.zhixing-dashboard-refresh.plist.release-backup` 两个备份 ⇒ ⇒ **目录条目数 87 ≠ 已安装数 83**）",
+    "crontab": "⚠ **只数 `crontab -l` 里非注释非空的行**"
+  }
+}

@@ -275,6 +275,8 @@ GUARDS = {
     's5151': ['tests.test_declaration_stability_audit'],
     # ⚠ ⚠ §5.157：声明面准入（⚠ 累计量必须写成【下限声明 ≥ N】）
     's5152': ['tests.test_declaration_admission'],
+    # ⚠ ⚠ §5.163：本机运行态快照（⚠ 机器相对 ＋ 四态不许折 ＋ 瞬时量不判漂）
+    's5153': ['tests.test_runtime_snapshot_audit'],
 }
 
 
@@ -2135,7 +2137,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5149': 'scripts/accepted_red_link_audit.py',
              's5150': 'scripts/red_attribution_audit.py',
              's5151': 'scripts/declaration_stability_audit.py',
-             's5152': 'scripts/declaration_admission.py'}
+             's5152': 'scripts/declaration_admission.py',
+             's5153': 'scripts/runtime_snapshot_audit.py'}
 
 
 S5126_MUTS = {
@@ -6282,6 +6285,52 @@ S5148_MUTS = {
 }
 
 
+# ⚠⚠⚥⚠▣⚠▣ **§5.163 的层**：本机运行态快照的体检
+#   ⚠ **这一层测的是【机器相对 ＋ 四态不许折 ＋ 瞬时量不判漂】** ——
+#   ⚠ **不是「数字对不对」** ⇒ ⇒ **数字会自己变** ⇒ ⇒ **判据只能管【形状与纪律】**
+S5153_MUTS = {
+    # ⚠⚠⚥⚠▣ **不可判被折成别的** —— ⚠ 声明缺字段 / 实测读不到
+    #   ⇒ ⇒ ⚠ 那两种情况**本来是 UNJUDGEABLE** ⇒ ⇒ ⚠ 被折成别的 ⇒ ⇒ ⚠ **假绿**
+    'S5153_01_the_unjudgeable_branch_dropped': (
+        "    if declared is None or measured is None:",
+        "    if False:",
+        'scripts/runtime_snapshot_audit.py'),
+    # ⚠⚠⚥⚠▣ **机器归属被忽略** —— ⚠ 拿【第一台机】的那一份去对账
+    #   ⇒ ⇒ ⚠ **跨机对账** ⇒ ⇒ ⚠ §5.149 的射程纪律被破
+    'S5153_02_the_machine_lookup_ignores_the_node': (
+        "    entry = machines.get(node)",
+        "    entry = next(iter(machines.values()), None)",
+        'scripts/runtime_snapshot_audit.py'),
+    # ⚠⚠⚥⚠▣ **余量被写死** —— ⚠ `other` 那一格恒为 0 ⇒ ⇒ ⚠ **不归类的调度看不见了**
+    'S5153_03_the_unclassified_crontab_count_hardcoded_to_zero': (
+        "    out['other'] = out['total'] - sum(out[k] for k, _ in CRONTAB_BUCKETS)",
+        "    out['other'] = 0",
+        'scripts/runtime_snapshot_audit.py'),
+    # ⚠⚠⚥⚠▣ **前缀写错** —— ⚠ `com.local.` 数成了 `com.fleetops.`
+    #   ⇒ ⇒ ⚠ 那一格恒为 0 ⇒ ⇒ ⚠ **「本机装了几个自己的 LaunchAgent」判不出来**
+    'S5153_04_the_com_local_prefix_mixed_up': (
+        "        'com_local_count': sum(1 for n in names if n.startswith('com.local.')),",
+        "        'com_local_count': sum(1 for n in names if n.startswith('com.fleetops.')),",
+        'scripts/runtime_snapshot_audit.py'),
+    # ⚠⚠⚥⚠▣ **名录比的是顺序** —— ⚠ 同一组名字换个顺序就判漂 ⇒ ⇒ ⚠ **假红**
+    'S5153_05_the_name_set_comparison_became_order_sensitive': (
+        "                         sorted(dec_names), sorted(mea_names),",
+        "                         dec_names, mea_names,",
+        'scripts/runtime_snapshot_audit.py'),
+    # ⚠⚠⚥⚠▣ **注释被算成调度** —— ⚠ crontab 的注释行也进计数 ⇒ ⇒ ⚠ **条数虚高**
+    'S5153_06_the_crontab_comments_counted_as_jobs': (
+        "    return [ln for ln in text.split('\\n') if ln.strip() and not ln.strip().startswith('#')]",
+        "    return [ln for ln in text.split('\\n') if ln.strip()]",
+        'scripts/runtime_snapshot_audit.py'),
+    # ⚠⚠⚥⚠▣ **漂了不报** —— ⚠ 整体裁决里 DRIFT 那一支被去掉
+    #   ⇒ ⇒ ⚠ **漂了也说成好** ⇒ ⇒ ⚠ 整个体检变成恒绿
+    'S5153_07_the_drift_branch_dropped_from_the_verdict': (
+        "    if any(r['state'] == DRIFT for r in rows):",
+        "    if False:",
+        'scripts/runtime_snapshot_audit.py'),
+}
+
+
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
             'anchor': ANCHOR_MUTS, 'shared': SHARED_MUTS,
@@ -6336,7 +6385,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
     's5149': S5149_MUTS,
     's5150': S5150_MUTS,
     's5151': S5151_MUTS,
-    's5152': S5152_MUTS}
+    's5152': S5152_MUTS,
+    's5153': S5153_MUTS}
 
 
 def run_guards(root, modules):
