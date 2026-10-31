@@ -17584,6 +17584,12 @@ NameError: name 'PROBE' is not defined
 - ⚠ `memory.unit_restricted_files`：**19,695 → 19,535**（⚠ **两遍读稳定 ⇒ 不是抖动**）⇒ ⇒ **160 个文件消失了，而没有任何一处在报**
 - ⚠ ⇒ ⇒ **这正是下限声明能抓住的那类事**（⚠ **等值声明只会说「19,695 ≠ 19,535 ⇒ 腐了 ⇒ 改文档」⇒ ⇒ 它把事故说成了文档债**）
 
+⚠⚠⚥⚠⚣ **⑦ 复验读数**（⚠ **已验证** · ⚠ `measured_from 2026-10-31`）
+- ⚠ **mini**（⚠ Python 3.15.2）：⚠ **5/5 探针 `--fail-on-declaration-drift` ⇒ ⇒ exit 0**（⚠ 含 `card_records` ⇒ ⇒ **改前 exit 7 ⇒ 现在 exit 0**）· ⚠ `plan_coverage_probe --fail-on-plan-drift` ⇒ ⇒ **exit 0** · ⚠ `declaration_admission` ⇒ ⇒ **CONSISTENT**（⚠ **64** 条路径全部在册）· ⚠ `project_check` ⇒ ⇒ **PROJECT_CHECK_PASSED**
+- ⚠ **mbp**（⚠ Python 3.9.6）：⚠ **5/5 探针 ⇒ ⇒ exit 0** · ⚠ `plan_coverage_probe` ⇒ ⇒ **exit 0** · ⚠ `declaration_admission` ⇒ ⇒ **CONSISTENT** · ⚠ 合同测试 **38** 项（⚠ `test_declaration_admission` ＋ `test_mutation_harness` ＋ `test_agents_md_contracts`）⇒ ⇒ **OK**（⚠ skipped=**1**）
+- ⚠ **全量**：⚠ **3781 项 OK**（⚠ skipped=**7** · ⚠ 3760 ⇒ 3781 ⇒ **+21** ＝ 新合同测试的项数）
+- ⚠ **变异层**（⚠ 改动面涉及的全部层逐点重跑）：⚠ `s5152`（⚠ **新层**）**11/11** · `shared` **20/20** · `render` **4/4** · `s5109` **8/8** · `s5112` **11/11** · `s587` **10/10** · `s5151` **10/10** ⇒ ⇒ **全部 CAUGHT**（⚠ **0 等价 · 0 崩溃型**）
+- ⚠ **CI**：⚠ **run 块 76 ⇒ 77**（⚠ 本波新增第 77 块：声明面准入的合同测试）· ⚠ **门禁面仍 41** · ⚠ **探针数仍 13**· ⚠ **一跑绿 41180368816**（⚠ `5323d23`）⇒ ⇒ **success**（⚠ 自己跑完，⚠ **没有被 GitHub 基础设施取消**）· ⚠ **后面那几笔自己的 run 号见它们的 commit 消息**
 ⚠⚠⚥⚠⚣ **⑧ 本波【没有动】的东西**（⚠ **诚实边界**）
 - ⚠ **本波没有动任何运行时文件**（⚠ `ops/studio/*` ＋ `scripts/ops_engine/*` **一个字都没改**）
 - ⚠ **本波没有改账本数据**（⚠ `docs/GATE-BASELINE.json` **只换了 `probe_sha256`** ⇒ ⇒ **observed 一个字节没动**）
