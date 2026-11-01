@@ -639,8 +639,7 @@ class TestDiscipline(unittest.TestCase):
 #: ⚠ **（「只守护已观测到的文件，⚠ 而不是所有可能的解释器 / import 依赖」）**
 #: ⚠ **⇒ ⇒ 而 §5.125 实测证明那个缺口不是理论上的 —— ⚠ 它真的坏着**
 KNOWN_UNIT_CLOSURE_GAPS = {
-    'gateway': (('scripts/model_gateway_probe.py', '_bounded_read'),
-                ('scripts/model_gateway_probe.py', '_plist_reader')),
+    'gateway': (),
     'health': (),
     'snapshot': (),
 }
@@ -652,6 +651,11 @@ class TestRealRepo(unittest.TestCase):
     ⚠⚠⚥ **⚠ 这些断言不许依赖本仓的 .git** ——
     ⚠ **⚠ 变异 harness 的 clone() 故意不带 .git** ⇒ ⇒ 依赖 git 的断言会 exit 128。
     """
+
+    def test_gateway_unit_has_no_local_import_gap(self):
+        units = {unit['suffix']: unit for unit in AUDIT.audit()['units']}
+        self.assertEqual(units['gateway']['state'], 'READ')
+        self.assertEqual(units['gateway']['gaps'], [])
 
     def test_the_measured_unit_gaps_equal_the_registered_ones(self):
         """⚠⚠⚥⚠▣ **⚠ 缺口只许缩不许长**（⚠ 照 §5.119 的纪律）。
@@ -690,11 +694,11 @@ class TestRealRepo(unittest.TestCase):
         self.assertEqual(data['summary']['units_read'], 3)
         self.assertEqual(data['summary']['units_undetermined'], 0)
 
-    def test_the_gateway_unit_is_the_one_with_the_gap(self):
-        """⚠⚠⚥⚠▣ **⚠ 缺口精确落在【gateway】那一支**（⚠ 另外两支是齐的）。"""
+    def test_all_units_have_no_local_import_gaps(self):
+        """三个安装单元的本地依赖闭包均无已知缺口。"""
         data = AUDIT.audit()
         by_suffix = {u['suffix']: u for u in data['units']}
-        self.assertEqual(len(by_suffix['gateway']['gaps']), 2)
+        self.assertEqual(by_suffix['gateway']['gaps'], [])
         self.assertEqual(by_suffix['health']['gaps'], [])
         self.assertEqual(by_suffix['snapshot']['gaps'], [])
 

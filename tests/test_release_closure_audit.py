@@ -448,17 +448,11 @@ class TestDiscipline(unittest.TestCase):
 # ══════════════════════════════════════════════════════════════
 
 #: ⚠⚠⚥⚠▣ **⚠ 已登记的闭包缺口**（⚠ **只许缩不许长** ⇒ 修好之后必须改这里）
-#: ⚠ **⚠ 实测（2026-10-27）：`scripts/model_gateway_probe.py` 需要 `_bounded_read`**
-#: ⚠ **⚠ 而 `scripts/_bounded_read.py` 不在发布清单里**（⚠ 它是 §5.115 的唯一真源）
-KNOWN_CLOSURE_GAPS = (
-    ('scripts/model_gateway_probe.py', '_bounded_read'),
-    ('scripts/model_gateway_probe.py', '_plist_reader'),
-)
+#: 历史缺口 `_bounded_read` 与 `_plist_reader` 已加入候选清单。
+KNOWN_CLOSURE_GAPS = ()
 
 #: ⚠ **⚠ 已登记的加载失败**（⚠ 与上面同一批）
-KNOWN_LOAD_FAILURES = (
-    'scripts/model_gateway_probe.py',
-)
+KNOWN_LOAD_FAILURES = ()
 
 
 class TestRealRepo(unittest.TestCase):
@@ -467,6 +461,13 @@ class TestRealRepo(unittest.TestCase):
     ⚠⚠⚥ **⚠ 这些断言不许依赖本仓的 .git** ——
     ⚠ **⚠ 变异 harness 的 clone() 故意不带 .git** ⇒ ⇒ 依赖 git 的断言会 exit 128。
     """
+
+    def test_gateway_loads_from_release_manifest(self):
+        data = AUDIT.audit()
+        rows = [r for r in data['load_results']
+                if r['file'] == 'scripts/model_gateway_probe.py']
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['state'], 'LOADS', rows[0]['detail'])
 
     def test_the_repo_manifest_is_readable(self):
         """⚠⚠⚥ **⚠ 真仓里清单也读得出来**（⚠ 判据没偷偷换源）。"""

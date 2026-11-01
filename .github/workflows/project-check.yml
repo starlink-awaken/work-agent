@@ -19,6 +19,8 @@ jobs:
         run: python3 -B -m unittest discover -s tests -p test_mutation_harness.py -v
       - name: Validate Studio maintenance contracts (mocked)
         run: python3 -B -m unittest discover -s tests -p test_studio_maintenance.py -v
+      - name: Validate existing gateway dependency contracts (mocked)
+        run: python3 -B -m unittest discover -s tests -p test_gateway_existing_dependencies.py -v
       - name: Validate assertion reachability contracts (§5.151)
         run: python3 -B -m unittest discover -s tests -p test_skip_surface_audit.py -v
       # ⚠⚠⚥ §5.152：**声明漂移在 CI 上必须【机器无关】**
