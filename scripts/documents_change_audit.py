@@ -129,10 +129,24 @@ def scan_files(domain_dirs, timeout=120):
     return out, None
 
 
-def diff_baselines(old, new):
+#: ⚠⚠⚥ **差值清单的单侧上限**（⚠ §5.168）——
+#: ⚠ **计数永远精确 · 清单可以截断**（⚠ 截断必须**看得见** ⇒ ⇒ 不许静默截）
+#: ⇒ ⇒ ⚠ 「逐文件本体进 report」⇒ ⇒ 几万个条目 ⇒ ⇒ 几 MB ⇒ ⇒ **JSON 载荷会炸**
+#: ⇒ ⇒ ⚠ 而这份读数每天要落一份包 ⇒ ⇒ 不封顶 ⇒ ⇒ **包会一天比一天大**
+DEFAULT_MAX_DIFF_ITEMS = 200
+
+
+def diff_baselines(old, new, max_items=DEFAULT_MAX_DIFF_ITEMS):
     """⚠ **逐条差**（⚠ 加了什么 / 少了什么 / 变了什么）。
 
     ⚠ **只比路径与（大小 · mtime）**（⚠ 内容哈希太贵 ⇒ ⇒ 那是另一个量级的账）。
+
+    ⚠⚠⚥⚠▣ **⚠ §5.168 补的一条硬边界：清单封顶、计数不封顶** ——
+    ⚠ §5.165 写的是「⚠ **逐文件本体不进 report** ⇒ ⇒ 只留计数 ＋ 差」
+    ⇒ ⇒ ⚠ **而那条只对【人看的渲染】成立**（⚠ 渲染只打计数）
+    ⇒ ⇒ ⚠ **机读载荷里那份是【全量逐文件清单】** ⇒ ⇒ ⚠ **那句话当时是假的**
+    ⇒ ⇒ ⚠ **本函数现在把清单截断，并逐项写明「截了没有」**（⚠ 不许静默截）
+    ⇒ ⇒ ⚠ `max_items=None` ⇒ ⇒ **不封顶**（⚠ 那是【显式选择】，不是默认）
     """
     old = old or {}
     new = new or {}
@@ -145,9 +159,18 @@ def diff_baselines(old, new):
             changed.append({'path': path,
                             'old_size': a.get('size'), 'new_size': b.get('size'),
                             'old_mtime': a.get('mtime'), 'new_mtime': b.get('mtime')})
-    return {'added': added, 'removed': removed, 'changed': changed,
+    if max_items is None:
+        cut_added, cut_removed, cut_changed = added, removed, changed
+    else:
+        cut_added, cut_removed, cut_changed = (added[:max_items], removed[:max_items],
+                                              changed[:max_items])
+    return {'added': cut_added, 'removed': cut_removed, 'changed': cut_changed,
             'added_count': len(added), 'removed_count': len(removed),
-            'changed_count': len(changed)}
+            'changed_count': len(changed),
+            'truncated': {'added': len(cut_added) < len(added),
+                          'removed': len(cut_removed) < len(removed),
+                          'changed': len(cut_changed) < len(changed)},
+            'max_items': max_items}
 
 
 # --------------------------------------------------------------------------
@@ -316,6 +339,12 @@ def render(report):
                      % (report.get('files_state'), report.get('files_count', 0),
                         diff.get('added_count', 0), diff.get('removed_count', 0),
                         diff.get('changed_count', 0)))
+        # ⚠⚠⚥⚠▣ **§5.168：截断必须看得见**（⚠ 上面三个计数**永远精确** ⇒ ⇒ 不受截断影响）
+        # ⚠ ⇒ ⇒ ⚠ 但**逐文件清单**被封顶了 ⇒ ⇒ 人看的那一面必须说清
+        truncated = diff.get('truncated') or {}
+        if any(truncated.values()):
+            lines.append('   ⚠ 逐文件清单已封顶（上限 %s 条）⇒ ⇒ 上面是精确计数、下面是清单的前一段'
+                         % diff.get('max_items'))
     ledger = report.get('ledger')
     if ledger is None:
         lines.append('omostation 变更账：不可判')

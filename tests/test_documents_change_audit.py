@@ -235,6 +235,90 @@ class DiffContract(unittest.TestCase):
         self.assertEqual(got['changed_count'], 0)
 
 
+class DiffPayloadBoundContract(unittest.TestCase):
+    """⚠⚠⚥⚠▣ **§5.168：差值清单封顶、计数不封顶** ——
+    ⚠ §5.165 写的是「⚠ **逐文件本体不进 report** ⇒ ⇒ 只留计数 ＋ 差」
+    ⇒ ⇒ ⚠ **而那句话只对【人看的渲染】成立**（⚠ 渲染只打计数）
+    ⇒ ⇒ ⚠ **机读载荷里那份是【全量逐文件清单】** ⇒ ⇒ ⚠ **那句话当时是假的**
+    ⇒ ⇒ ⚠ 而这份读数每天要落一份包 ⇒ ⇒ 不封顶 ⇒ ⇒ **包会一天比一天大**
+    """
+
+    def _many(self, count):
+        return {'/x/f%03d' % i: {'size': i, 'mtime': 1} for i in range(count)}
+
+    def test_the_list_is_capped(self):
+        """⚠ **清单有上限**（⚠ 几万个条目 ⇒ ⇒ 几 MB ⇒ ⇒ JSON 载荷会炸）。"""
+        got = AUDIT.diff_baselines({}, self._many(50), max_items=10)
+        self.assertEqual(len(got['added']), 10)
+
+    def test_the_count_stays_exact(self):
+        """⚠⚠⚥ **计数永远精确**（⚠ 截断的是清单 ⇒ ⇒ 不是计数）。"""
+        got = AUDIT.diff_baselines({}, self._many(50), max_items=10)
+        self.assertEqual(got['added_count'], 50)
+
+    def test_the_truncation_is_visible(self):
+        """⚠⚠⚥⚠▣ **截断必须看得见**（⚠ 不许静默截 ⇒ ⇒ 那就是一句假话）。"""
+        got = AUDIT.diff_baselines({}, self._many(50), max_items=10)
+        self.assertTrue(got['truncated']['added'])
+        self.assertFalse(got['truncated']['removed'])
+        self.assertFalse(got['truncated']['changed'])
+
+    def test_a_short_diff_is_not_marked_as_truncated(self):
+        """⚠ **没截断不许说截了**（⚠ 那也是一句假话）。"""
+        got = AUDIT.diff_baselines({}, self._many(3), max_items=10)
+        self.assertFalse(got['truncated']['added'])
+        self.assertEqual(len(got['added']), 3)
+
+    def test_the_changed_list_is_capped_too(self):
+        """⚠ **「变了」那一族同样要封顶**（⚠ 它带路径 ＋ 两个大小 ＋ 两个时刻 ⇒ ⇒ 最肥）。"""
+        old = self._many(30)
+        new = {k: {'size': v['size'] + 1, 'mtime': 1} for k, v in old.items()}
+        got = AUDIT.diff_baselines(old, new, max_items=5)
+        self.assertEqual(len(got['changed']), 5)
+        self.assertEqual(got['changed_count'], 30)
+        self.assertTrue(got['truncated']['changed'])
+
+    def test_the_default_cap_is_bounded(self):
+        """⚠ **默认上限不许是「无上限」**（⚠ 那等于没封）。"""
+        self.assertIsInstance(AUDIT.DEFAULT_MAX_DIFF_ITEMS, int)
+        self.assertGreater(AUDIT.DEFAULT_MAX_DIFF_ITEMS, 0)
+        self.assertLessEqual(AUDIT.DEFAULT_MAX_DIFF_ITEMS, 1000)
+
+    def test_no_cap_is_an_explicit_choice(self):
+        """⚠ **`max_items=None` ⇒ ⇒ 不封顶**（⚠ 那是显式选择 ⇒ ⇒ 不是默认）。"""
+        got = AUDIT.diff_baselines({}, self._many(50), max_items=None)
+        self.assertEqual(len(got['added']), 50)
+        self.assertFalse(got['truncated']['added'])
+
+    def _report(self, diff):
+        return {
+            'provenance': {'measured_from': '2026-11-01T00:00:00Z', 'machine_node': 'Mac-mini'},
+            'files_state': 'COMPARED',
+            'ledger_state': 'COMPARED',
+            'files_count': 100,
+            'diff': diff,
+            'ledger': None,
+            'errors': [],
+        }
+
+    def test_the_render_says_so_when_the_list_was_truncated(self):
+        """⚠⚠⚥ **截断必须看得见**（⚠ 人看的那一面也得说 ⇒ ⇒ 不许只有 JSON 里说）。"""
+        diff = {'added_count': 50, 'removed_count': 0, 'changed_count': 0,
+                'truncated': {'added': True, 'removed': False, 'changed': False},
+                'max_items': 200}
+        text = AUDIT.render(self._report(diff))
+        self.assertIn('封顶', text)
+        self.assertIn('＋50', text)
+
+    def test_the_render_says_nothing_when_nothing_was_truncated(self):
+        """⚠ **没截断不许说截了**（⚠ 那也是一句假话）。"""
+        diff = {'added_count': 3, 'removed_count': 0, 'changed_count': 0,
+                'truncated': {'added': False, 'removed': False, 'changed': False},
+                'max_items': 200}
+        text = AUDIT.render(self._report(diff))
+        self.assertNotIn('封顶', text)
+
+
 class LedgerContract(unittest.TestCase):
     """⚠ **omostation 那一侧**（⚠ 读不到 ⇒ ⇒ 不可判 ≠ 没有变更）。"""
 

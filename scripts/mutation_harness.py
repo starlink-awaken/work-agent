@@ -281,6 +281,12 @@ GUARDS = {
     's5154': ['tests.test_daily_readings'],
     # ⚠ ⚠ §5.165：知识域的变更对账（⚠ 四态不许折 ＋ 「第一次」不许折成「对上了」）
     's5155': ['tests.test_documents_change_audit'],
+    # ⚠ ⚠ §5.168：日常入口的覆盖面（⚠ 五态不许折 ＋ 「调到了」≠「读到了」
+    #   ＋ 候选集不许从清单反推 ＋ 差值清单封顶而计数不封顶）
+    # ⚠ ⚠ **一层跨三个文件**（⚠ 覆盖面体检 ＋ 读数包 ＋ 差值对账）
+    's5156': ['tests.test_daily_reading_coverage_audit',
+              'tests.test_daily_readings',
+              'tests.test_documents_change_audit'],
 }
 
 
@@ -2144,7 +2150,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5152': 'scripts/declaration_admission.py',
              's5153': 'scripts/runtime_snapshot_audit.py',
              's5154': 'scripts/daily_readings.py',
-             's5155': 'scripts/documents_change_audit.py'}
+             's5155': 'scripts/documents_change_audit.py',
+             's5156': 'scripts/daily_reading_coverage_audit.py'}
 
 
 S5126_MUTS = {
@@ -6457,6 +6464,84 @@ S5155_MUTS = {
 }
 
 
+# ⚠⚠⚥⚠▣⚠▣ **§5.168 的层**：⚠ 「日常入口的覆盖面」
+#   ＋ ⚠ **五态不许折**（⚠ `COVERED` / `COVERED_SKIPPED` / `MISSING` / `OUT_OF_RULE` / `EXTRA`）
+#   ＋ ⚠ **「跳过了」必须写清原因**（⚠ 空原因不算认领）
+#   ＋ ⚠ **「调到了」≠「读到了」**（⚠ 退出码 0 而没给机读读数 ⇒ ⇒ 有自己的状态）
+#   ＋ ⚠ **候选集不许从清单反推**（⚠ 否则它自证清白 ⇒ ⇒ 永远抓不到洞）
+#   ＋ ⚠ **差值清单封顶而计数不封顶**（⚠ 截断必须看得见）
+# ⚠ **一层跨三个文件**（⚠ 覆盖面体检 ＋ 读数包 ＋ 差值对账）
+S5156_MUTS = {
+    # ⚠⚠⚥⚠▣ **「没被认领」被折成「覆盖」** —— ⚠ 那就是那个洞本身
+    #   ⇒ ⇒ ⚠ 清单里少一条 ⇒ ⇒ 读数永远不刷新 ⇒ ⇒ 而判据说「全覆盖」
+    'S5156_01_the_missing_folded_into_covered': (
+        "                'state': MISSING,",
+        "                'state': COVERED,",
+        'scripts/daily_reading_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **「登记跳过」被折成「覆盖」** —— ⚠ 「跳过」与「跑过」是两件事
+    #   ⇒ ⇒ ⚠ 归因读数不会每天刷新 ⇒ ⇒ 而包里说它跑过了
+    'S5156_02_the_declared_skip_folded_into_covered': (
+        "            state = COVERED_SKIPPED",
+        "            state = COVERED",
+        'scripts/daily_reading_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **空原因也算了认领** —— ⚠ 「跳过了」却说不出为什么
+    #   ⇒ ⇒ ⚠ 那个跳过的理由没了 ⇒ ⇒ 而清单看起来是齐的
+    'S5156_03_an_empty_skip_reason_counted_as_acknowledged': (
+        "            'skip_reason_present': bool(reason),",
+        "            'skip_reason_present': True,",
+        'scripts/daily_reading_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **「读没读到」恒为真** —— ⚠ **「调到了却读不到」彻底隐形**
+    #   ⇒ ⇒ ⚠ 清单里一条都不带 `--json` ⇒ ⇒ 包里 payload 全是 `null`
+    #   ⇒ ⇒ ⚠ 而判据说「读数都落进包里了」
+    'S5156_04_the_reading_capture_always_true': (
+        "    return JSON_FLAG in [str(a) for a in args]",
+        "    return True",
+        'scripts/daily_reading_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **陈旧条目被折成「规则盲区」** —— ⚠ 一个是【指错了】，一个是【规则没覆盖】
+    #   ⇒ ⇒ ⚠ 清单指向的文件没了 ⇒ ⇒ 而它报成「盲区」⇒ ⇒ 没人去清
+    'S5156_05_the_stale_entry_folded_into_out_of_rule': (
+        "        state = OUT_OF_RULE if exists else EXTRA",
+        "        state = OUT_OF_RULE",
+        'scripts/daily_reading_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **额外候选不并进候选集** —— ⚠ 规则 2 变成一句空话
+    #   ⇒ ⇒ ⚠ 靠命名兜底的那些（⚠ `declaration_admission`）⇒ ⇒ 又漏了
+    'S5156_06_the_extra_candidates_dropped': (
+        "        candidates = sorted(set(candidates) | set(extra_candidate_paths()))",
+        "        candidates = sorted(set(candidates))",
+        'scripts/daily_reading_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **「本次不跑」的适用性被折成「没读到」** —— ⚠ 三态折成两态
+    #   ⇒ ⇒ ⚠ 本次不跑 ⇒ ⇒ 不适用 ⇒ ⇒ 而它被说成「读了但没有」
+    'S5156_07_the_not_applicable_folded_into_not_captured': (
+        "    if args is None:\n        return None\n",
+        "    if args is None:\n        return False\n",
+        'scripts/daily_reading_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **裁决不看形状面** —— ⚠ 「调到了却读不到」不影响裁决
+    #   ⇒ ⇒ ⚠ 那个洞存在时判据仍然说 `COMPLETE`
+    'S5156_08_the_verdict_ignores_the_reading_shape': (
+        "                                  and not acknowledged_without_reading\n",
+        "",
+        'scripts/daily_reading_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **「退出码 0 而没有读数」被折回「有读数」** —— ⚠ §5.164 那个折回来了
+    #   ⇒ ⇒ ⚠ 一个什么都没吐的工具又会被算成「有读数」
+    'S5156_09_the_no_reading_state_folded_back_into_reading': (
+        "        out['state'] = NO_READING",
+        "        out['state'] = READING",
+        'scripts/daily_readings.py'),
+    # ⚠⚠⚥⚠▣ **截断被藏起来** —— ⚠ 清单短了却不说
+    #   ⇒ ⇒ ⚠ 差了几万个条目 ⇒ ⇒ 而读数说「没截」
+    'S5156_10_the_truncation_hidden': (
+        "            'truncated': {'added': len(cut_added) < len(added),",
+        "            'truncated': {'added': False,",
+        'scripts/documents_change_audit.py'),
+    # ⚠⚠⚥⚠▣ **计数跟着截断一起变小** —— ⚠ 计数必须永远精确
+    #   ⇒ ⇒ ⚠ 「变了 19,535 个」会被读成「变了 200 个」
+    'S5156_11_the_counts_followed_the_truncation': (
+        "            'added_count': len(added), 'removed_count': len(removed),",
+        "            'added_count': len(cut_added), 'removed_count': len(cut_removed),",
+        'scripts/documents_change_audit.py'),
+}
+
+
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
             'anchor': ANCHOR_MUTS, 'shared': SHARED_MUTS,
@@ -6514,7 +6599,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
     's5152': S5152_MUTS,
     's5153': S5153_MUTS,
     's5154': S5154_MUTS,
-    's5155': S5155_MUTS}
+    's5155': S5155_MUTS,
+    's5156': S5156_MUTS}
 
 
 

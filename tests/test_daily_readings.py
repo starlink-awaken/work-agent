@@ -6,12 +6,16 @@
 ⇒ ⇒ ⚠ 本测试钉住那个「日常入口」的**形状**
 
 ⚠⚠⚥⚠▣ **六条纪律**（⚠ 本测试逐条钉住）——
-① ⚠ **四态不许折**（⚠ `READING` / `NONZERO` / `UNJUDGEABLE` / `SKIPPED`）
+① ⚠ **五态不许折**（⚠ `READING` / `NONZERO` / `UNJUDGEABLE` / `SKIPPED` / ⚠ **`NO_READING`**（§5.168 新增））
 ② ⚠ **退出码不承载「红不红」**（⚠ 工具本身跑没跑起来 ＝ 工具的事；⚠ 世界红不红 ＝ 读数的事）
 ③ ⚠ **不许把「读不到」折成「没坏」**（⚠ 起不来 ⇒ ⇒ `UNJUDGEABLE`）
 ④ ⚠ **本次没跑的那条必须写清原因**（⚠ 不许折成「没发现问题」）
 ⑤ ⚠ **清单里不许出现 `--fail-on-*`**（⚠ ⇒ ⇒ **门禁面仍 41**）
 ⑥ ⚠ **清单里不许出现探针**（⚠ 探针归 `declaration_drift_sweep.py` 那一层 ⇒ ⇒ **探针数仍 13**）
+
+⚠⚠⚥⚠▣ **⚠ §5.168 补的一条纪律（本测试一并钉住）**——
+⑦ ⚠ **「调到了」≠「读到了」**（⚠ 退出码 0 而**没给出机读读数** ⇒ ⇒ `NO_READING` ⇒ ⇒ 不许折成「有读数」）
+⑧ ⚠ **每一条可跑的都必须请求机读输出**（⚠ `--json`）⇒ ⇒ 否则读数落不进包里
 
 ⚠ **hermetic**：⚠ 夹具自带假体检 ＋ 假 runner ⇒ ⇒ **不读真仓、不读机器状态** ⇒ ⇒ **两台机跑出来的数必须一样**
 """
@@ -74,6 +78,29 @@ class RegistryContract(unittest.TestCase):
         self.assertEqual(offenders, [],
                          '⚠⚠ %s 在读数包里带了判红旗标 ⇒ ⇒ 门禁面会动' % offenders)
 
+    def test_every_runnable_entry_requests_machine_readable_output(self):
+        """⚠⚠⚥⚠▣ **§5.168：每一条可跑的都必须带 `--json`** ——
+        ⚠ 原来一条都没带 ⇒ ⇒ **包里每一条的 `payload` 都是 `null`**
+        ⇒ ⇒ ⚠ ⇒ **「调到了」≠「读到了」** ⇒ ⇒ 「有读数 28」那个数只是「退出码是 0」
+        """
+        offenders = []
+        for name, _rel, args, _reason in READINGS.AUDIT_REGISTRY:
+            if args is None:
+                continue
+            if '--json' not in [str(a) for a in args]:
+                offenders.append(name)
+        self.assertEqual(offenders, [],
+                         '⚠⚠ %s 没请求机读输出 ⇒ ⇒ 调到了却读不到' % offenders)
+
+    def test_every_skipped_entry_carries_a_reason(self):
+        """⚠ **登记「跳过」必须写清原因**（⚠ 空原因 ⇒ ⇒ 那不算认领）。"""
+        offenders = []
+        for name, _rel, args, reason in READINGS.AUDIT_REGISTRY:
+            if args is None and not (reason or '').strip():
+                offenders.append(name)
+        self.assertEqual(offenders, [],
+                         '⚠⚠ %s 登记了跳过却没写原因' % offenders)
+
     def test_no_entry_is_a_probe(self):
         """⚠ **探针不进这个清单**（⚠ 探针归巡检器那一层 ⇒ ⇒ 探针数仍 13）。"""
         offenders = []
@@ -105,8 +132,8 @@ class RegistryContract(unittest.TestCase):
         self.fail('⚠ 读数包默认落在仓内：%s' % default)
 
 
-class FourStateContract(unittest.TestCase):
-    """⚠ **四态不许折**。"""
+class FiveStateContract(unittest.TestCase):
+    """⚠ **五态不许折**。"""
 
     def _entry(self, name='x', args=('--json',), reason=None):
         return {'name': name, 'path': 'scripts/x.py',
@@ -141,10 +168,27 @@ class FourStateContract(unittest.TestCase):
         self.assertEqual(out['note'], '⚠ 没有观测产物')
         self.assertIsNone(out['exit_code'])
 
-    def test_the_four_states_are_four_different_strings(self):
+    def test_a_clean_exit_without_a_reading_is_its_own_state(self):
+        """⚠⚠⚥⚠▣ **§5.168：「退出码 0」≠「有读数」** —— ⚠ 这一条自己有自己的位置。
+
+        ⚠ 原来这里直接落回 `READING` ⇒ ⇒ **一个什么都没吐的工具也算「有读数」**
+        ⇒ ⇒ 而清单里没带 `--json` ⇒ ⇒ 每一条都会落到这里 ⇒ ⇒ **包里一行读数都没有**
+        """
+        out = READINGS.run_one(self._entry(),
+                               runner=fake_runner(stdout='这不是 JSON'))
+        self.assertEqual(out['state'], READINGS.NO_READING)
+        self.assertIsNone(out['payload'])
+        self.assertTrue(out['note'])
+
+    def test_a_silent_tool_is_not_counted_as_a_reading(self):
+        """⚠ **空输出也不许算「有读数」**（⚠ 那是同一个折的另一种写法）。"""
+        out = READINGS.run_one(self._entry(), runner=fake_runner(stdout=''))
+        self.assertEqual(out['state'], READINGS.NO_READING)
+
+    def test_the_five_states_are_five_different_strings(self):
         states = {READINGS.READING, READINGS.NONZERO,
-                  READINGS.UNJUDGEABLE, READINGS.SKIPPED}
-        self.assertEqual(len(states), 4)
+                  READINGS.UNJUDGEABLE, READINGS.SKIPPED, READINGS.NO_READING}
+        self.assertEqual(len(states), 5)
 
 
 class CountingContract(unittest.TestCase):

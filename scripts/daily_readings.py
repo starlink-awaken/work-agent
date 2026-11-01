@@ -14,9 +14,10 @@
 ③ ⚠ **文件名不是 `*_probe.py`** ⇒ ⇒ ⚠ **探针数仍 13**
 ④ ⚠ **§4.9：体检不读别的体检的输出** ⇒ ⇒ ⚠ **这里只【并排】各体检自己的读数，不做跨体检的推论**
 
-⚠⚠⚥⚠▣ **四态不许折**（⚠ 仓里的老规矩）——
-⚠ `READING`（⚠ 跑起来了 ＋ 给出读数）· ⚠ `NONZERO`（⚠ 跑起来了 ＋ 退出码非 0 ⇒ ⇒ **有话要说**，⚠ 不是「读不到」）
-⚠ `UNJUDGEABLE`（⚠ 起不来 / 超时 / 输出解不开 ⇒ ⇒ **不可判** ≠ 没坏）· ⚠ `SKIPPED`（⚠ 这一条本次没跑，⚠ **原因必须写出来**）
+⚠⚠⚥⚠▣ **五态不许折**（⚠ 仓里的老规矩）——
+⚠ `READING`（⚠ 跑起来了 ＋ **真的给出了机读读数**）· ⚠ `NONZERO`（⚠ 跑起来了 ＋ 退出码非 0 ⇒ ⇒ **有话要说**，⚠ 不是「读不到」）
+⚠ `UNJUDGEABLE`（⚠ 起不来 / 超时 ⇒ ⇒ **不可判** ≠ 没坏）· ⚠ `SKIPPED`（⚠ 这一条本次没跑，⚠ **原因必须写出来**）
+⚠ `NO_READING`（⚠ **§5.168 新增**：⚠ 跑起来了 ＋ 退出码 0 ＋ **但没给出机读读数** ⇒ ⇒ 「调到了」≠「读到了」）
 
 用法：
     python3 scripts/daily_readings.py                # 跑一遍并落盘
@@ -47,49 +48,69 @@ DEFAULT_TIMEOUT = 120
 DEFAULT_OUT_DIR = os.path.join(os.path.expanduser('~'), '.local', 'state',
                                'work-agent', 'daily-readings')
 
-#: ⚠ **四态**（⚠ 不许折）
+#: ⚠ **五态不许折**（⚠ 仓里的老规矩）
+#: ⚠ `READING`（⚠ 跑起来了 ＋ **真的给出了机读读数**）· ⚠ `NONZERO`（⚠ 跑起来了 ＋ 退出码非 0 ⇒ ⇒ **有话要说**，⚠ 不是「读不到」）
+#: ⚠ `UNJUDGEABLE`（⚠ 起不来 / 超时 ⇒ ⇒ **不可判** ≠ 没坏）· ⚠ `SKIPPED`（⚠ 这一条本次没跑，⚠ **原因必须写出来**）
+#: ⚠⚠⚥⚠▣ **⚠ §5.168 新增第五态 `NO_READING`**（⚠ **「调到了」≠「读到了」**）——
+#: ⚠ 原来 `READING` 的判据只是「退出码 0」⇒ ⇒ ⚠ **一个什么都没吐的工具也会被算成「有读数」**
+#: ⇒ ⇒ ⚠ 而**清单里没带 `--json`** ⇒ ⇒ 每一条的 `payload` 都是 `null`
+#: ⇒ ⇒ ⚠ ⇒ **包里其实一行机读读数都没有** ⇒ ⇒ 「有读数 28」那个数只是「退出码是 0」
+#: ⇒ ⇒ ⚠ **这一态就是那个折的地方** ⇒ ⇒ 现在它有自己的位置了
 READING = 'READING'
 NONZERO = 'NONZERO'
 UNJUDGEABLE = 'UNJUDGEABLE'
 SKIPPED = 'SKIPPED'
+NO_READING = 'NO_READING'
 
 #: ⚠⚠⚥⚠▣ **仓内只读体检的清单**（⚠ **这就是「日常入口调哪些」的声明**）
 #: ⚠ 形状：`(名字, 相对路径, 额外参数或 None, 跳过理由)`
 #: ⚠ ⚠ **不许把探针放进来**（⚠ 探针由 `declaration_drift_sweep.py` 那一层收）
 #: ⚠ ⚠ **不许在这里写 `--fail-on-*`**（⚠ 那是门禁面 ⇒ ⇒ 门禁面会动）
+#: ⚠⚠⚥⚠▣ **⚠ §5.168：每一条【可跑的】都必须带 `--json`** ——
+#: ⚠ 原来一条都没带 ⇒ ⇒ **包里每一条的 `payload` 都是 `null`**
+#: ⇒ ⇒ ⚠ ⇒ **「调到了」≠「读到了」** ⇒ ⇒ 那是第五态 `NO_READING` 要管的事
+#: ⇒ ⇒ ⚠ **覆盖面由 `daily_reading_coverage_audit.py` 机检**（⚠ 本清单不许腐）
 AUDIT_REGISTRY = (
-    ('accepted_red_link_audit', 'scripts/accepted_red_link_audit.py', (), None),
-    ('action_page_coverage_audit', 'scripts/action_page_coverage_audit.py', (), None),
-    ('candidate_source_audit', 'scripts/candidate_source_audit.py', (), None),
-    ('ci_gate_reachability_audit', 'scripts/ci_gate_reachability_audit.py', (), None),
-    ('ci_scope_audit', 'scripts/ci_scope_audit.py', (), None),
-    ('data_class_audit', 'scripts/data_class_audit.py', (), None),
-    ('declaration_admission', 'scripts/declaration_admission.py', (), None),
-    ('declared_count_audit', 'scripts/declared_count_audit.py', (), None),
-    ('declared_surface_audit', 'scripts/declared_surface_audit.py', (), None),
-    ('deploy_tree_audit', 'scripts/deploy_tree_audit.py', (), None),
-    ('domain_boundary_audit', 'scripts/domain_boundary_audit.py', (), None),
-    ('evidence_index_audit', 'scripts/evidence_index_audit.py', (), None),
-    ('fleet_worker_drift_audit', 'scripts/fleet_worker_drift_audit.py', (), None),
-    ('gate_semantics_audit', 'scripts/gate_semantics_audit.py', (), None),
-    ('invariant_audit', 'scripts/invariant_audit.py', (), None),
-    ('model_residency_audit', 'scripts/model_residency_audit.py', (), None),
-    ('pending_item_audit', 'scripts/pending_item_audit.py', (), None),
-    ('release_closure_audit', 'scripts/release_closure_audit.py', (), None),
-    ('release_manifest_audit', 'scripts/release_manifest_audit.py', (), None),
-    ('release_unit_audit', 'scripts/release_unit_audit.py', (), None),
-    ('resident_tick_audit', 'scripts/resident_tick_audit.py', (), None),
-    ('restore_drill_audit', 'scripts/restore_drill_audit.py', (), None),
-    ('rule_registry_scope_audit', 'scripts/rule_registry_scope_audit.py', (), None),
-    ('runtime_snapshot_audit', 'scripts/runtime_snapshot_audit.py', (), None),
-    ('section_pointer_audit', 'scripts/section_pointer_audit.py', (), None),
-    ('self_limit_audit', 'scripts/self_limit_audit.py', (), None),
-    ('skip_surface_audit', 'scripts/skip_surface_audit.py', (), None),
-    ('thermal_threshold_audit', 'scripts/thermal_threshold_audit.py', (), None),
+    ('accepted_red_link_audit', 'scripts/accepted_red_link_audit.py', ('--json',), None),
+    ('action_page_coverage_audit', 'scripts/action_page_coverage_audit.py', ('--json',), None),
+    ('backup_release_audit', 'scripts/backup_release_audit.py', ('--json',), None),
+    ('backup_scope_audit', 'scripts/backup_scope_audit.py', ('--json',), None),
+    ('candidate_source_audit', 'scripts/candidate_source_audit.py', ('--json',), None),
+    ('ci_gate_reachability_audit', 'scripts/ci_gate_reachability_audit.py', ('--json',), None),
+    ('ci_scope_audit', 'scripts/ci_scope_audit.py', ('--json',), None),
+    ('data_class_audit', 'scripts/data_class_audit.py', ('--json',), None),
+    ('daily_reading_coverage_audit', 'scripts/daily_reading_coverage_audit.py', ('--json',), None),
+    ('declaration_admission', 'scripts/declaration_admission.py', ('--json',), None),
+    ('declared_count_audit', 'scripts/declared_count_audit.py', ('--json',), None),
+    ('declared_surface_audit', 'scripts/declared_surface_audit.py', ('--json',), None),
+    ('deploy_tree_audit', 'scripts/deploy_tree_audit.py', ('--json',), None),
+    ('documents_change_audit', 'scripts/documents_change_audit.py', ('--json', '--no-write'), None),
+    ('domain_boundary_audit', 'scripts/domain_boundary_audit.py', ('--json',), None),
+    ('evidence_index_audit', 'scripts/evidence_index_audit.py', ('--json',), None),
+    ('fleet_worker_drift_audit', 'scripts/fleet_worker_drift_audit.py', ('--json',), None),
+    ('gate_semantics_audit', 'scripts/gate_semantics_audit.py', ('--json',), None),
+    ('invariant_audit', 'scripts/invariant_audit.py', ('--json',), None),
+    ('model_residency_audit', 'scripts/model_residency_audit.py', ('--json',), None),
+    ('pending_item_audit', 'scripts/pending_item_audit.py', ('--json',), None),
+    ('release_closure_audit', 'scripts/release_closure_audit.py', ('--json',), None),
+    ('release_manifest_audit', 'scripts/release_manifest_audit.py', ('--json',), None),
+    ('release_unit_audit', 'scripts/release_unit_audit.py', ('--json',), None),
+    ('resident_tick_audit', 'scripts/resident_tick_audit.py', ('--json',), None),
+    ('restore_drill_audit', 'scripts/restore_drill_audit.py', ('--json',), None),
+    ('rule_registry_scope_audit', 'scripts/rule_registry_scope_audit.py', ('--json',), None),
+    ('runtime_snapshot_audit', 'scripts/runtime_snapshot_audit.py', ('--json',), None),
+    ('section_pointer_audit', 'scripts/section_pointer_audit.py', ('--json',), None),
+    ('self_limit_audit', 'scripts/self_limit_audit.py', ('--json',), None),
+    ('skip_surface_audit', 'scripts/skip_surface_audit.py', ('--json',), None),
+    ('thermal_threshold_audit', 'scripts/thermal_threshold_audit.py', ('--json',), None),
     # ⚠ **这一条要两份观测产物才能跑**（⚠ `--earlier/--later`）⇒ ⇒ 本次跑不了
     # ⚠ ⇒ ⇒ **写成 SKIPPED ＋ 把原因写出来**（⚠ 不许假装它跑过 ⇒ ⇒ 不许折成「没发现问题」）
     ('declaration_stability_audit', 'scripts/declaration_stability_audit.py', None,
      '⚠ 需要两份已存在的观测产物（`--earlier/--later`）⇒ ⇒ 本次没有 ⇒ ⇒ 不可判'),
+    # ⚠⚠⚥ **这一条与上面那条同型**（⚠ `--observations/--collect-dir` ⇒ ⇒ 要两份已有产物）
+    # ⚠ ⇒ ⇒ **它是 §5.154 立的那条「红的归因」** ⇒ ⇒ 不跑 ⇒ ⇒ 归因读数不会每天刷新
+    ('red_attribution_audit', 'scripts/red_attribution_audit.py', None,
+     '⚠ 需要两份已存在的观测产物（`--observations/--collect-dir`）⇒ ⇒ 本次没有 ⇒ ⇒ 不可判'),
 )
 
 
@@ -161,6 +182,15 @@ def run_one(entry, timeout=DEFAULT_TIMEOUT, runner=None):
         stderr = (proc.stderr or '').strip()
         if stderr:
             out['text'] = (stderr[-2000:] + '\n' + (out['text'] or '')).strip()
+        return out
+    if payload is None:
+        # ⚠⚠⚥⚠▣ **§5.168：「退出码 0」≠「有读数」** —— ⚠ 这一条自己有自己的位置
+        # ⚠ ⇒ ⇒ 原来这里直接落回 `READING` ⇒ ⇒ **一个什么都没吐的工具也算「有读数」**
+        # ⚠ ⇒ ⇒ 而**清单里没带 `--json`** ⇒ ⇒ 每一条都会落到这里 ⇒ ⇒ **包里其实一行读数都没有**
+        out['state'] = NO_READING
+        out['note'] = ('⚠ 跑起来了、退出码 0，但【没给出机读读数】⇒ ⇒ '
+                       '「调到了」≠「读到了」⇒ ⇒ 清单里多半该带 `--json`')
+        return out
     return out
 
 
@@ -173,7 +203,7 @@ def _default_runner(argv, timeout=None):
 def build_bundle(entries, timeout=DEFAULT_TIMEOUT, runner=None):
     """⚠ **读数包**（⚠ 一条一条跑 ⇒ ⇒ 每条各自的状态）。"""
     results = [run_one(e, timeout=timeout, runner=runner) for e in entries]
-    counts = {READING: 0, NONZERO: 0, UNJUDGEABLE: 0, SKIPPED: 0}
+    counts = {READING: 0, NONZERO: 0, UNJUDGEABLE: 0, SKIPPED: 0, NO_READING: 0}
     for row in results:
         counts[row['state']] = counts.get(row['state'], 0) + 1
     return {
@@ -212,10 +242,11 @@ def render(bundle):
     lines.append('出处：measured_from=%s · machine_id=%s · machine_node=%s'
                  % (prov.get('measured_from'), prov.get('machine_id'),
                     prov.get('machine_node')))
-    lines.append('读数 %d 条 · 有读数 %d · 退出码非 0 %d · 不可判 %d · 本次没跑 %d'
+    lines.append('读数 %d 条 · 有读数 %d · 退出码非 0 %d · 不可判 %d · 本次没跑 %d · '
+                 '⚠ 调到了却没读数 %d'
                  % (len(bundle.get('entries') or []), counts.get(READING, 0),
                     counts.get(NONZERO, 0), counts.get(UNJUDGEABLE, 0),
-                    counts.get(SKIPPED, 0)))
+                    counts.get(SKIPPED, 0), counts.get(NO_READING, 0)))
     for row in bundle.get('entries') or []:
         lines.append('   · %-34s %-12s exit=%-5s %ss'
                      % (row.get('name'), row.get('state'),
