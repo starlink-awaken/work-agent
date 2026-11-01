@@ -40,14 +40,21 @@ def load_module():
 RECEIPT = load_module()
 
 
-def bundle(generated_at, entries, retention=None):
-    """⚠ **造一份假包**（⚠ 形状对齐 `daily_readings` 的读数包）。"""
+def bundle(generated_at, entries, retention=None, tree_root='/fake/tree',
+           machine_id='Fake-machine'):
+    """⚠ **造一份假包**（⚠ 形状对齐 `daily_readings` 的读数包）。
+
+    ⚠⚠⚥ **⚠ §5.170：包要带身份**（⚠ `tree_root` ＋ `machine_id`）
+    ⇒ ⇒ **回执才知道两份包【可比不可比】**（⚠ 缺身份 ⇒ ⇒ 不可判 ⇒ ⇒ 不许当成「一样」）
+    """
     counts = {}
     for row in entries:
         counts[row.get('state')] = counts.get(row.get('state'), 0) + 1
     out = {
         'tool': 'daily_readings',
         'generated_at': generated_at,
+        'provenance': {'machine_id': machine_id, 'machine_node': 'fake'},
+        'tree_root': tree_root,
         'counts': counts,
         'entries': entries,
     }
@@ -117,10 +124,11 @@ class StateContract(unittest.TestCase):
         self.assertEqual(data['state'], RECEIPT.UNJUDGEABLE)
         self.assertTrue(data['note'])
 
-    def test_the_four_states_are_four_different_strings(self):
+    def test_the_five_states_are_five_different_strings(self):
+        """⚠⚠⚥ **§5.170：五态**（⚠ 新增 `INCOMPARABLE` —— ⚠ 不可比 ≠ 没变）。"""
         states = {RECEIPT.COMPARED, RECEIPT.FIRST_RUN,
-                  RECEIPT.UNJUDGEABLE, RECEIPT.DEGRADED}
-        self.assertEqual(len(states), 4)
+                  RECEIPT.UNJUDGEABLE, RECEIPT.DEGRADED, RECEIPT.INCOMPARABLE}
+        self.assertEqual(len(states), 5)
 
 
 class CompareContract(unittest.TestCase):
@@ -243,6 +251,231 @@ class BoundaryContract(unittest.TestCase):
         for forbidden in ('write_text', 'unlink', 'rmtree', 'mkdir'):
             self.assertNotIn(forbidden, text,
                              '⚠ 只读判据里不许出现 %s' % forbidden)
+
+
+
+class VolatileContract(unittest.TestCase):
+    """⚠⚠⚥⚠▣ **§5.170：「变了」必须能拆开**（⚠ 钟走了 ≠ 读数变了）。
+
+    ⚠ **实测的由来**：⚠ 上一版报「读数变了 33/35」⇒ ⇒ **12 条只因
+    `provenance.measured_from`** ⇒ ⇒ **⇒ 那个数是恒真的** ⇒ ⇒ **⇒ 不许当趋势看**
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+
+    def _two(self, before, after):
+        (self.dir / 'readings-20261101T010000Z.json').write_text(
+            json.dumps(before, ensure_ascii=False), encoding='utf-8')
+        (self.dir / 'readings-20261102T010000Z.json').write_text(
+            json.dumps(after, ensure_ascii=False), encoding='utf-8')
+        return RECEIPT.audit(out_dir=str(self.dir))
+
+    def test_only_the_clock_moved_is_not_a_reading_change(self):
+        """⚠⚠⚥ **只有时间戳变了 ⇒ ⇒ 不是「读数变了」**（⚠ 但也**不许说「没变」**）。"""
+        data = self._two(
+            bundle('2026-11-01T01:00:00Z',
+                   [entry('a', payload={'provenance': {'measured_from': 'T1'}, 'v': 1})]),
+            bundle('2026-11-02T01:00:00Z',
+                   [entry('a', payload={'provenance': {'measured_from': 'T2'}, 'v': 1})]))
+        self.assertEqual(data['state'], RECEIPT.COMPARED)
+        self.assertEqual(data['summary']['payload_changed'], 1)
+        self.assertEqual(data['summary']['semantic_changed'], 0)
+        self.assertEqual(data['summary']['volatile_only'], 1)
+
+    def test_a_real_change_is_still_a_real_change(self):
+        """⚠ **剥易变字段不许把真变化也剥掉**（⚠ 那就成了假绿）。"""
+        data = self._two(
+            bundle('2026-11-01T01:00:00Z',
+                   [entry('a', payload={'provenance': {'measured_from': 'T1'}, 'v': 1})]),
+            bundle('2026-11-02T01:00:00Z',
+                   [entry('a', payload={'provenance': {'measured_from': 'T2'}, 'v': 2})]))
+        self.assertEqual(data['summary']['semantic_changed'], 1)
+        self.assertEqual(data['summary']['volatile_only'], 0)
+        self.assertEqual(data['entries'][0]['changed_paths'], ['v'])
+
+    def test_the_volatile_table_carries_a_reason_per_entry(self):
+        """⚠ **易变字段必须逐条写明理由**（⚠ 排除不许是隐式的）。"""
+        self.assertGreater(len(RECEIPT.VOLATILE_FIELDS), 0)
+        for path, reason in RECEIPT.VOLATILE_FIELDS:
+            with self.subTest(path=path):
+                self.assertTrue(reason.strip(), '⚠ %s 没写理由' % path)
+
+    def test_a_declared_timestamp_is_not_treated_as_volatile(self):
+        """⚠⚠⚥ **声明里的时间戳不许被剥**（⚠ 声明改了就是**真变化**）。
+
+        ⚠ **⚠ 「易变」是【读数自己量的时刻】，不是【声明里写死的时刻】**
+        ⇒ ⇒ 剥错了 ⇒ ⇒ **声明腐会被折成「没变」** ⇒ ⇒ **假绿**
+        """
+        data = self._two(
+            bundle('2026-11-01T01:00:00Z',
+                   [entry('a', payload={'baseline': {'declared_at': 'X'}})]),
+            bundle('2026-11-02T01:00:00Z',
+                   [entry('a', payload={'baseline': {'declared_at': 'Y'}})]))
+        self.assertEqual(data['summary']['semantic_changed'], 1)
+
+    def test_an_unregistered_volatile_field_is_named(self):
+        """⚠⚠⚥ **疑似漏登记的易变字段要点名**（⚠ 不判红、⚠ 但不许藏）。"""
+        data = self._two(
+            bundle('2026-11-01T01:00:00Z', [entry('a', payload={'updated_at': 'T1'})]),
+            bundle('2026-11-02T01:00:00Z', [entry('a', payload={'updated_at': 'T2'})]))
+        self.assertIn('updated_at', data['summary']['volatile_suspects'])
+
+    def test_the_machine_identity_is_not_volatile(self):
+        """⚠ **换了机器 ⇒ ⇒ 是【真变化】**（⚠ 那不是钟走了）。"""
+        data = self._two(
+            bundle('2026-11-01T01:00:00Z',
+                   [entry('a', payload={'provenance': {'machine_id': 'M1'}})]),
+            bundle('2026-11-02T01:00:00Z',
+                   [entry('a', payload={'provenance': {'machine_id': 'M2'}})]))
+        self.assertEqual(data['summary']['semantic_changed'], 1)
+
+
+class ComparabilityContract(unittest.TestCase):
+    """⚠⚠⚥⚠▣ **§5.170：比之前先判【可比】**（⚠ 不可比 ≠ 没变）。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+
+    def _write(self, name, payload):
+        (self.dir / name).write_text(json.dumps(payload, ensure_ascii=False),
+                                      encoding='utf-8')
+
+    def test_a_different_tree_is_incomparable(self):
+        """⚠⚠⚥ **不是同一棵树 ⇒ ⇒ 不可比**（⚠ 那不是「读数变了」）。"""
+        self._write('readings-20261101T010000Z.json',
+                    bundle('2026-11-01T01:00:00Z', [entry('a')], tree_root='/tree/a'))
+        self._write('readings-20261102T010000Z.json',
+                    bundle('2026-11-02T01:00:00Z', [entry('a')], tree_root='/tree/b'))
+        data = RECEIPT.audit(out_dir=str(self.dir))
+        self.assertEqual(data['state'], RECEIPT.INCOMPARABLE)
+        self.assertEqual(data['summary']['compared'], 0)
+        self.assertTrue(data['note'])
+
+    def test_a_different_machine_is_incomparable(self):
+        """⚠ **不是同一台机 ⇒ ⇒ 不可比**（⚠ 读数可能天生就不同）。"""
+        self._write('readings-20261101T010000Z.json',
+                    bundle('2026-11-01T01:00:00Z', [entry('a')], machine_id='M1'))
+        self._write('readings-20261102T010000Z.json',
+                    bundle('2026-11-02T01:00:00Z', [entry('a')], machine_id='M2'))
+        data = RECEIPT.audit(out_dir=str(self.dir))
+        self.assertEqual(data['state'], RECEIPT.INCOMPARABLE)
+
+    def test_a_bundle_without_identity_is_unjudgeable_not_equal(self):
+        """⚠⚠⚥ **缺身份 ⇒ ⇒ 不可判**（⚠ 不许当成「一样」）。"""
+        broken = bundle('2026-11-01T01:00:00Z', [entry('a')])
+        broken.pop('tree_root')
+        self._write('readings-20261101T010000Z.json', broken)
+        self._write('readings-20261102T010000Z.json',
+                    bundle('2026-11-02T01:00:00Z', [entry('a')]))
+        data = RECEIPT.audit(out_dir=str(self.dir))
+        self.assertEqual(data['state'], RECEIPT.INCOMPARABLE)
+
+    def test_the_latest_comparable_pair_is_used(self):
+        """⚠⚠⚥ **取最近两份【可比的】**（⚠ 不是最近两份）⇒ ⇒ 中间那份不可比的被跳过。"""
+        self._write('readings-20261101T010000Z.json',
+                    bundle('2026-11-01T01:00:00Z', [entry('a')], tree_root='/tree/a'))
+        self._write('readings-20261102T010000Z.json',
+                    bundle('2026-11-02T01:00:00Z', [entry('a')], tree_root='/tree/b'))
+        self._write('readings-20261103T010000Z.json',
+                    bundle('2026-11-03T01:00:00Z', [entry('a')], tree_root='/tree/a'))
+        data = RECEIPT.audit(out_dir=str(self.dir))
+        self.assertEqual(data['state'], RECEIPT.COMPARED)
+        self.assertTrue(data['earlier']['path'].endswith('readings-20261101T010000Z.json'))
+        self.assertEqual(len(data['skipped']), 1)
+        self.assertTrue(data['skipped'][0]['path'].endswith('readings-20261102T010000Z.json'))
+
+    def test_a_skipped_bundle_is_named_not_silently_dropped(self):
+        """⚠ **跳过了就要点名**（⚠ 静默跳过 ⇒ ⇒ 没人知道它在那）。"""
+        self._write('readings-20261101T010000Z.json',
+                    bundle('2026-11-01T01:00:00Z', [entry('a')], tree_root='/tree/a'))
+        self._write('readings-20261102T010000Z.json',
+                    bundle('2026-11-02T01:00:00Z', [entry('a')], tree_root='/tree/b'))
+        self._write('readings-20261103T010000Z.json',
+                    bundle('2026-11-03T01:00:00Z', [entry('a')], tree_root='/tree/a'))
+        data = RECEIPT.audit(out_dir=str(self.dir))
+        self.assertTrue(data['skipped'][0]['reason'])
+
+    def test_the_bundle_carries_its_own_identity(self):
+        """⚠ **包要自报身份**（⚠ §5.170）⇒ ⇒ 不然回执永远判不了可比性。"""
+        import daily_readings
+        built = daily_readings.build_bundle(
+            [{'name': 'a', 'path': 'scripts/a.py', 'args': None,
+              'skip_reason': '⚠ x'}], runner=_boom)
+        self.assertIn('tree_root', built)
+        self.assertTrue(built['tree_root'])
+        self.assertIn('machine_id', built['provenance'])
+
+
+def _boom(argv, timeout=None):
+    raise RuntimeError('boom')
+
+
+
+
+class ComparabilityReasonContract(unittest.TestCase):
+    """⚠⚠⚥⚠▣ **不可比的【理由】要逐条点名**（⚠ §5.170 的尺子补牙）。
+
+    ⚠ **⚠ 为什么「理由」也要测** —— ⚠ 变异层抓到过两条 MISSED：
+    ⚠ ① ⚠ **缺身份**与**不是同一棵树**虽然都判「不可比」，⚠ **理由不一样**
+    ⚠ ⇒ ⇒ ⚠ 只断言「不可比」⇒ ⇒ **尺子就抓不住「把缺身份当成同一棵树」那个折**
+    ⚠ ⇒ ⇒ ⚠ **⇒ 断言必须落到【理由文本】上**
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+
+    def _write(self, name, payload):
+        (self.dir / name).write_text(json.dumps(payload, ensure_ascii=False),
+                                      encoding='utf-8')
+
+    def test_a_missing_identity_is_named_as_such(self):
+        """⚠⚠⚥ **缺身份 ⇒ ⇒ 理由必须写「没带身份」**（⚠ 不许混成「不是同一棵树」）。"""
+        broken = bundle('2026-11-01T01:00:00Z', [entry('a')])
+        broken.pop('tree_root')
+        self._write('readings-20261101T010000Z.json', broken)
+        self._write('readings-20261102T010000Z.json',
+                    bundle('2026-11-02T01:00:00Z', [entry('a')]))
+        data = RECEIPT.audit(out_dir=str(self.dir))
+        self.assertEqual(data['state'], RECEIPT.INCOMPARABLE)
+        reasons = ' '.join(row.get('reason', '') for row in data['skipped'])
+        self.assertIn('没带身份', reasons)
+
+    def test_a_different_tree_is_named_as_such(self):
+        """⚠⚠⚥ **不同树 ⇒ ⇒ 理由必须写「不是同一棵树」**（⚠ 不许混成别的理由）。"""
+        self._write('readings-20261101T010000Z.json',
+                    bundle('2026-11-01T01:00:00Z', [entry('a')], tree_root='/tree/a'))
+        self._write('readings-20261102T010000Z.json',
+                    bundle('2026-11-02T01:00:00Z', [entry('a')], tree_root='/tree/b'))
+        data = RECEIPT.audit(out_dir=str(self.dir))
+        reasons = ' '.join(row.get('reason', '') for row in data['skipped'])
+        self.assertIn('不是同一棵树', reasons)
+        self.assertNotIn('没带身份', reasons)
+
+    def test_a_named_incomparable_pair_is_still_incomparable(self):
+        """⚠⚠⚥⚠▣ **指名要比的那两份不可比 ⇒ ⇒ 也得报「不可比」**（⚠ 那是用户点名的）。
+
+        ⚠ **⚠ 尺子补牙的第二处**：⚠ 变异层有一条「指名不可比 ⇒ ⇒ 被折成对上了」
+        ⚠ ⇒ ⇒ ⚠ **自动挑选那一条路**抓不住它（⚠ 那条路本来就该自己挑可比的）
+        ⇒ ⇒ ⚠ **⇒ 必须有一处测试【显式指名】**
+        """
+        earlier = self.dir / 'readings-20261101T010000Z.json'
+        later = self.dir / 'readings-20261102T010000Z.json'
+        self._write(earlier.name,
+                    bundle('2026-11-01T01:00:00Z', [entry('a')], tree_root='/tree/a'))
+        self._write(later.name,
+                    bundle('2026-11-02T01:00:00Z', [entry('a')], tree_root='/tree/b'))
+        data = RECEIPT.audit(out_dir=str(self.dir), earlier_path=str(earlier),
+                             later_path=str(later))
+        self.assertEqual(data['state'], RECEIPT.INCOMPARABLE)
+        self.assertEqual(data['summary']['compared'], 0)
+        self.assertIn('不是同一棵树', data.get('note') or '')
 
 
 if __name__ == '__main__':

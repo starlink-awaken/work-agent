@@ -268,16 +268,26 @@ class ExitCodeContract(unittest.TestCase):
         import contextlib
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            code = READINGS.main(['--list'])
+            # ⚠⚠⚥ **⚠ 显式声明「不许写」**（⚠ §5.170）
+            # ⇒ ⇒ ⚠ **不许靠「早退侥幸」**（⚠ 一旦 `--list` 变了 ⇒ ⇒ 就会写真机目录）
+            code = READINGS.main(['--list', '--no-write'])
         self.assertEqual(code, 0)
         self.assertIn('runtime_snapshot_audit', buf.getvalue())
 
     def test_an_unmatched_only_returns_a_usage_code(self):
         import contextlib
         import io
+        import tempfile
         buf = io.StringIO()
-        with contextlib.redirect_stderr(buf):
-            code = READINGS.main(['--only', 'no-such-audit'])
+        # ⚠⚠⚥⚠▣ **⚠ §5.170：这一句曾经是【真包目录被污染】的源头** ——
+        # ⚠ **原来它不带 `--no-write`、也不带 `--out`** ⇒ ⇒ 平时靠「早退」侥幸没写
+        # ⇒ ⇒ ⚠ **而 `--only` 一旦失效（⚠ 变异跑正是这么干的）⇒ ⇒ 35 条体检全跑**
+        # ⇒ ⇒ **整包写进真机的状态目录** ⇒ ⇒ **回执的比较对象被污染**
+        # ⇒ ⇒ ⚠ **修法：显式声明「不许写」＋ 把落点指向临时目录**
+        with tempfile.TemporaryDirectory() as tmp:
+            with contextlib.redirect_stderr(buf):
+                code = READINGS.main(['--only', 'no-such-audit',
+                                      '--no-write', '--out', tmp])
         self.assertEqual(code, 2)
         self.assertTrue(buf.getvalue())
 
@@ -414,8 +424,13 @@ class ReceiptWiringContract(unittest.TestCase):
                 ('readings-20261102T010000Z.json',
                  [{'name': 'a', 'state': 'READING', 'payload': {'v': 2}}])):
             path = Path(tmp) / name
-            path.write_text(json.dumps({'generated_at': name, 'entries': entries}),
-                            encoding='utf-8')
+            # ⚠⚠⚥ **⚠ §5.170：包要带身份**（⚠ 不然回执判不了【可比】⇒ ⇒ 报「不可比」）
+            path.write_text(json.dumps({
+                'generated_at': name,
+                'tree_root': '/fake/tree',
+                'provenance': {'machine_id': 'Fake-machine'},
+                'entries': entries,
+            }), encoding='utf-8')
         receipt = READINGS.run_receipt(tmp)
         self.assertIsNotNone(receipt)
         self.assertEqual(receipt['state'], 'COMPARED')

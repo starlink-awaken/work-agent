@@ -191,6 +191,11 @@ jobs:
       #   ⚠ **它不带任何 `--fail-on-*`**（⚠ ⇒ ⇒ 门禁面仍 41）
       - name: Validate readings receipt audit contracts (hermetic; no machine state)
         run: python3 -B -m unittest discover -s tests -p test_readings_receipt_audit.py -v
+      # ⚠⚠⚥ §5.170：**合同测试不许写真实状态目录**（⚠ hermetic 要靠隔离，不靠行为巧合）
+      #   ⚠ **CI 上恒绿**（⚠ 只读 `tests/` 源码 ⇒ ⇒ 不跑体检、不写东西）
+      #   ⚠ **它是 AST 形状判据**（⚠ 同族：`test_bounded_subprocess_contract.py`）
+      - name: Validate state-dir hermeticity contracts (AST shape; no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_state_dir_hermeticity.py -v
       # ⚠⚠⚥ §5.155：**「声明腐」的稳定性**（⚠ 追一次就稳 / ⚠ 追完立刻又腐 ⇒ ⇒ 两件相反的处置）
       #   ⚠ **CI 上恒绿**（⚠ 只读两份已存在的观测产物 ⇒ ⇒ 不需要真机）
       - name: Validate declaration stability audit contracts (offline, no machine state)

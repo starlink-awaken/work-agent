@@ -208,7 +208,7 @@ def _default_runner(argv, timeout=None):
                            timeout=timeout or DEFAULT_TIMEOUT, check=False)
 
 
-def build_bundle(entries, timeout=DEFAULT_TIMEOUT, runner=None):
+def build_bundle(entries, timeout=DEFAULT_TIMEOUT, runner=None, tree_root=None):
     """⚠ **读数包**（⚠ 一条一条跑 ⇒ ⇒ 每条各自的状态）。"""
     results = [run_one(e, timeout=timeout, runner=runner) for e in entries]
     counts = {READING: 0, NONZERO: 0, UNJUDGEABLE: 0, SKIPPED: 0, NO_READING: 0}
@@ -218,6 +218,10 @@ def build_bundle(entries, timeout=DEFAULT_TIMEOUT, runner=None):
         'tool': 'daily_readings',
         'generated_at': provenance().get('measured_from'),
         'provenance': provenance(),
+        # ⚠⚠⚥⚠▣ **包要自报身份**（⚠ §5.170）——
+        # ⚠ **「这份包是哪台机、哪棵树跑出来的」** ⇒ ⇒ **回执才知道两份包【可比不可比】**
+        # ⇒ ⇒ ⚠ **⇒ 而「可比」这件事从来没人判过** ⇒ ⇒ **⇒ 跨树比较会把路径差异算成「读数变了」**
+        'tree_root': str(tree_root if tree_root is not None else ROOT),
         'counts': counts,
         'entries': results,
     }

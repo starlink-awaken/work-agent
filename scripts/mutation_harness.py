@@ -293,6 +293,12 @@ GUARDS = {
     's5157': ['tests.test_daily_reading_coverage_audit',
               'tests.test_daily_readings',
               'tests.test_readings_receipt_audit'],
+    # ⚠ ⚠ §5.170：「变了」必须能拆开（⚠ 钟走了 ≠ 读数变了）＋ 比之前先判【可比】
+    #   ＋ ⚠ hermetic 要靠隔离（⚠ 合同测试不许写真机状态目录）
+    # ⚠ ⚠ **一层跨三个文件**（⚠ 回执 ＋ 读数包 ＋ 形状判据）
+    's5158': ['tests.test_readings_receipt_audit',
+              'tests.test_daily_readings',
+              'tests.test_state_dir_hermeticity'],
 }
 
 
@@ -2158,7 +2164,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5154': 'scripts/daily_readings.py',
              's5155': 'scripts/documents_change_audit.py',
              's5156': 'scripts/daily_reading_coverage_audit.py',
-             's5157': 'scripts/daily_reading_coverage_audit.py'}
+             's5157': 'scripts/daily_reading_coverage_audit.py',
+             's5158': 'scripts/readings_receipt_audit.py'}
 
 
 S5126_MUTS = {
@@ -6617,8 +6624,9 @@ S5157_MUTS = {
     # ⚠⚠⚥⚠▣ **「读数变了」恒为假** —— ⚠ 状态没变、载荷变了 ⇒ ⇒ **看不见**
     #   ⇒ ⇒ ⚠ 那是最容易漏的一类 ⇒ ⇒ 而 §5.168 那个洞正好在这一类
     'S5157_10_the_payload_change_always_false': (
-        "        'payload_changed': bool(b and a\n"
-        "                                    and digest(b.get('payload')) != digest(a.get('payload'))),",
+        # ⚠⚠⚥ **⚠ §5.170：这一行的形状变了**（⚠ 原来内联算、现在提成 `full_changed`）
+        # ⇒ ⇒ ⚠ **旧锚点必须跟着真值走**（⚠ 否则点失效 ⇒ ⇒ 假绿）
+        "        'payload_changed': full_changed,",
         "        'payload_changed': False,",
         'scripts/readings_receipt_audit.py'),
     # ⚠⚠⚥⚠▣ **「新增」恒为 0** —— ⚠ 清单多了一条 ⇒ ⇒ **没人看见**
@@ -6646,6 +6654,94 @@ S5157_MUTS = {
         "        elif not top_level:",
         'scripts/daily_reading_coverage_audit.py'),
 }
+
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.170 的层**：⚠ 「变了」必须能拆开
+#   ＋ ⚠ **比之前先判【可比】**（⚠ 不可比 ≠ 没变）
+#   ＋ ⚠ **hermetic 要靠隔离**（⚠ 合同测试不许写真机状态目录）
+# ⚠ **一层跨三个文件**（⚠ 回执 ＋ 读数包 ＋ 形状判据）
+S5158_MUTS = {
+    # ⚠⚠⚥⚠▣ **「语义变了」恒为假** —— ⚠ 于是真变化被折成「没变」
+    #   ⇒ ⇒ ⚠ 而上一版的恒真数就是被这个折出来的
+    'S5158_01_the_semantic_change_is_always_false': (
+        "        'semantic_changed': semantic_changed,",
+        "        'semantic_changed': False,",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **「只有钟走了」恒为假** —— ⚠ 于是那 12 条被折成「没变」
+    #   ⇒ ⇒ ⚠ **不许折成「没变」**（⚠ 那是一句假话）
+    'S5158_02_the_volatile_only_flag_is_always_false': (
+        "            'volatile_only': bool(full_changed and not semantic_changed),",
+        "            'volatile_only': False,",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **易变字段表被清空** —— ⚠ 于是回到「整包摘要」那个恒真口径
+    'S5158_03_the_volatile_table_was_emptied': (
+        "VOLATILE_PATHS = frozenset(path for path, _reason in VOLATILE_FIELDS)",
+        "VOLATILE_PATHS = frozenset()",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **剥易变字段那一步被摘掉** —— ⚠ 语义摘要 == 整包摘要
+    'S5158_04_the_volatile_stripping_was_removed': (
+        "            if path in VOLATILE_PATHS:\n                continue",
+        "            if False:\n                continue",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **缺身份被当成「一样」** —— ⚠ 于是旧包（没身份）与新包可比
+    #   ⇒ ⇒ ⚠ 那正是 §5.169 踩到的那次跨树比较
+    'S5158_05_a_missing_identity_counts_as_the_same': (
+        "    if not e_root or not l_root:",
+        "    if False:",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **「不可比」被判成「可比」** —— ⚠ 跨树比较又回来了
+    'S5158_06_the_incomparable_folded_into_comparable': (
+        "    return (not reasons), reasons",
+        "    return True, reasons",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **指名要比的那两份不可比 ⇒ ⇒ 被折成「对上了」**
+    #   ⇒ ⇒ ⚠ 那就是拿不可比的两份说「没变」
+    'S5158_07_the_named_incomparable_folded_into_compared': (
+        "        base['state'] = INCOMPARABLE\n"
+        "        base['note'] = '⚠ 指名要比的两份【不可比】",
+        "        base['state'] = COMPARED\n"
+        "        base['note'] = '⚠ 指名要比的两份【不可比】",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **跳过的包被静默丢掉** —— ⚠ 于是没人知道它在那
+    'S5158_08_the_skipped_bundle_was_dropped_silently': (
+        "            base['skipped'].append({'path': str(candidate),\n"
+        "                                    'reason': '；'.join(reasons)})",
+        "            pass",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **疑似漏登记的易变字段不被点名** —— ⚠ 于是尺子自己悄悄退化没人知道
+    'S5158_09_the_unregistered_volatile_suspect_was_dropped': (
+        "            if VOLATILE_SUSPECT_RE.search(leaf):\n"
+        "                suspects.add(path)",
+        "            if False:\n"
+        "                suspects.add(path)",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **「变了的字段路径」不记** —— ⚠ 于是真变化只剩一个数、点不出名
+    'S5158_10_the_changed_paths_were_dropped': (
+        "                    changed_paths.append(path)",
+        "                    pass",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **包不带身份** —— ⚠ 于是回执永远判不了可比性
+    'S5158_11_the_bundle_stopped_carrying_its_identity': (
+        "        'tree_root': str(tree_root if tree_root is not None else ROOT),",
+        "        'tree_root': '',",
+        'scripts/daily_readings.py'),
+    # ⚠⚠⚥⚠▣ **⚠ 声明里的时间戳被登记成易变** —— ⚠ 于是【声明腐】被折成「没变」
+    #   ⇒ ⇒ ⚠ **那是假绿**（⚠ 比恒真更坏）
+    'S5158_12_a_declared_timestamp_was_registered_as_volatile': (
+        "VOLATILE_FIELDS = (\n    ('provenance.measured_from',",
+        "VOLATILE_FIELDS = (\n    ('baseline.declared_at',\n"
+        "     '⚠ ⚠ 故意登记错：⚠ 声明里的时间戳被当成易变'),\n"
+        "    ('provenance.measured_from',",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **合同测试又敢写真机状态目录了** —— ⚠ 那个破口复活
+    #   ⇒ ⇒ ⚠ 于是变异跑又把临时树的包装进真包目录
+    'S5158_13_the_no_write_guard_was_removed_from_the_test': (
+        "                code = READINGS.main(['--only', 'no-such-audit',\n"
+        "                                      '--no-write', '--out', tmp])",
+        "                code = READINGS.main(['--only', 'no-such-audit'])",
+        'tests/test_daily_readings.py'),
+}
+
 
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
@@ -6706,7 +6802,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
     's5154': S5154_MUTS,
     's5155': S5155_MUTS,
     's5156': S5156_MUTS,
-    's5157': S5157_MUTS}
+    's5157': S5157_MUTS,
+    's5158': S5158_MUTS}
 
 
 
