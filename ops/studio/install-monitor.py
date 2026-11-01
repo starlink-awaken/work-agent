@@ -11,6 +11,8 @@ from studio_config import base_url, declared_port, loopback_url
 
 GATEWAY_RELEASE_FILES = (
     'scripts/model_gateway_probe.py',
+    'scripts/_bounded_read.py',
+    'scripts/_plist_reader.py',
     'scripts/_provenance.py',
     'scripts/_declared_vs_measured.py',
     'config/ports.json',
@@ -89,7 +91,10 @@ def plan_agent(suffix: str, *, home: Path, script_root: Path | None = None,
         if (domain == 'user' and session != 'Background') or (domain == 'gui' and session not in (None, 'Aqua')):
             raise ValueError('Installed session and domain disagree; explicit migration required')
         mode = 'existing'
-        dependencies.append(Path(argv[1]))
+        if suffix == 'gateway':
+            dependencies.extend(release / relative for relative in GATEWAY_RELEASE_FILES)
+        else:
+            dependencies.append(Path(argv[1]))
     else:
         if any(presence.values()):
             raise RuntimeError('Loaded monitor has no known installed plist')
