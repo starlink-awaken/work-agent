@@ -287,6 +287,12 @@ GUARDS = {
     's5156': ['tests.test_daily_reading_coverage_audit',
               'tests.test_daily_readings',
               'tests.test_documents_change_audit'],
+    # ⚠ ⚠ §5.169：归属不许是隐式的（⚠ 四类要盖住整个 `scripts/` ＋ 留存 ＋ 回执）
+    #   ＋ ⚠ 「射程外」优先于命名约定 ＋ ⚠ 留存封顶 ＋ ⚠ 回执四态
+    # ⚠ ⚠ **一层跨三个文件**（⚠ 覆盖面体检 ＋ 读数包 ＋ 回执）
+    's5157': ['tests.test_daily_reading_coverage_audit',
+              'tests.test_daily_readings',
+              'tests.test_readings_receipt_audit'],
 }
 
 
@@ -2151,7 +2157,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5153': 'scripts/runtime_snapshot_audit.py',
              's5154': 'scripts/daily_readings.py',
              's5155': 'scripts/documents_change_audit.py',
-             's5156': 'scripts/daily_reading_coverage_audit.py'}
+             's5156': 'scripts/daily_reading_coverage_audit.py',
+             's5157': 'scripts/daily_reading_coverage_audit.py'}
 
 
 S5126_MUTS = {
@@ -6506,8 +6513,8 @@ S5156_MUTS = {
     # ⚠⚠⚥⚠▣ **额外候选不并进候选集** —— ⚠ 规则 2 变成一句空话
     #   ⇒ ⇒ ⚠ 靠命名兜底的那些（⚠ `declaration_admission`）⇒ ⇒ 又漏了
     'S5156_06_the_extra_candidates_dropped': (
-        "        candidates = sorted(set(candidates) | set(extra_candidate_paths()))",
-        "        candidates = sorted(set(candidates))",
+        "    return (set(candidate_paths(root, globs)) | set(extra_candidate_paths())) - non_candidates",
+        "    return (set(candidate_paths(root, globs))) - non_candidates",
         'scripts/daily_reading_coverage_audit.py'),
     # ⚠⚠⚥⚠▣ **「本次不跑」的适用性被折成「没读到」** —— ⚠ 三态折成两态
     #   ⇒ ⇒ ⚠ 本次不跑 ⇒ ⇒ 不适用 ⇒ ⇒ 而它被说成「读了但没有」
@@ -6541,6 +6548,104 @@ S5156_MUTS = {
         'scripts/documents_change_audit.py'),
 }
 
+
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.169 的层**：⚠ 「归属不许是隐式的」
+#   ＋ ⚠ **四类要盖住整个 `scripts/` 目录**（⚠ 候选 · 探针 · 私有实现 · 显式射程外）
+#   ＋ ⚠ **「射程外」优先于命名约定**（⚠ 否则那张表形同虚设）
+#   ＋ ⚠ **留存封顶**（⚠ 剪最旧的 · 不许碰 `latest.json` · 剪了要写出来）
+#   ＋ ⚠ **回执四态**（⚠ `COMPARED` / `FIRST_RUN` / `UNJUDGEABLE` / `DEGRADED`）
+# ⚠ **一层跨三个文件**（⚠ 覆盖面体检 ＋ 读数包 ＋ 回执）
+S5157_MUTS = {
+    # ⚠⚠⚥⚠▣ **「归属没人判」被折成「不在射程内」** —— ⚠ 那是最贵的一种折
+    #   ⇒ ⇒ ⚠ 一个谁都没盖住的脚本 ⇒ ⇒ 而它报成「故意排除」⇒ ⇒ **没人会去登记它**
+    'S5157_01_the_unclassified_folded_into_non_candidate': (
+        "            kind = UNCLASSIFIED",
+        "            kind = 'NON_CANDIDATE'",
+        'scripts/daily_reading_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **「射程外」不再推翻命名约定** —— ⚠ 于是同一个脚本两头都算
+    #   ⇒ ⇒ ⚠ 它既是候选、又是射程外 ⇒ ⇒ **清单到底该不该有它 ⇒ ⇒ 没人说得清**
+    'S5157_02_the_non_candidate_table_stopped_overriding_the_convention': (
+        "    non_candidates = {rel for rel, _ in DECLARED_NON_CANDIDATES}\n"
+        "    return (set(candidate_paths(root, globs)) | set(extra_candidate_paths())) - non_candidates",
+        "    non_candidates = {rel for rel, _ in DECLARED_NON_CANDIDATES}\n"
+        "    return (set(candidate_paths(root, globs)) | set(extra_candidate_paths()))",
+        'scripts/daily_reading_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **裁决不看「归属没人判」** —— ⚠ 于是漏登记的脚本不影响裁决
+    #   ⇒ ⇒ ⚠ 目录面漏一个 ⇒ ⇒ 而判据说「全覆盖」
+    'S5157_03_the_verdict_ignores_the_unclassified_scripts': (
+        "                                  and not unclassified\n",
+        "",
+        'scripts/daily_reading_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **留存被折成空操作** —— ⚠ 于是包还是一天比一天大
+    #   ⇒ ⇒ ⚠ 「留存策略已落地」这句话是**假话**
+    'S5157_04_the_prune_folded_into_a_no_op': (
+        "    doomed = files[:max(0, len(files) - limit)]",
+        "    doomed = []",
+        'scripts/daily_readings.py'),
+    # ⚠⚠⚥⚠▣ **剪的范围扩大成【整个目录】** —— ⚠ `latest.json` 会被剪掉
+    #   ⇒ ⇒ ⚠ 那是最新的那一份的另一个名字 ⇒ ⇒ **剪掉它就等于剪掉今天**
+    'S5157_05_the_prune_widened_to_the_whole_directory': (
+        "    files = sorted(p for p in base.glob('readings-*.json') if p.is_file())",
+        "    files = sorted(p for p in base.glob('*.json') if p.is_file())",
+        'scripts/daily_readings.py'),
+    # ⚠⚠⚥⚠▣ **「剪了几份」被写成 0** —— ⚠ 剪了却不说
+    #   ⇒ ⇒ ⚠ 留存回执在撒谎 ⇒ ⇒ **而它是那份回执的一部分**
+    'S5157_06_the_pruned_count_lies': (
+        "            'pruned_count': len(pruned['pruned']),",
+        "            'pruned_count': 0,",
+        'scripts/daily_readings.py'),
+    # ⚠⚠⚥⚠▣ **回执那一步被拆掉** —— ⚠ **「有读数、没回执」原样回来**
+    #   ⇒ ⇒ ⚠ §5.164 ⑤ 那句话又成立了
+    'S5157_07_the_receipt_step_dropped': (
+        "        receipt = run_receipt(args.out)",
+        "        receipt = None",
+        'scripts/daily_readings.py'),
+    # ⚠⚠⚥⚠▣ **「只有一份」被折成「对上了」** —— ⚠ 那是一句**假话**
+    #   ⇒ ⇒ ⚠ 没有上一次可比 ⇒ ⇒ 而它说「没变」
+    'S5157_08_the_first_run_folded_into_compared': (
+        "        base['state'] = FIRST_RUN",
+        "        base['state'] = COMPARED",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **「读不到」被折成「对上了」** —— ⚠ **不可判 ≠ 没变**
+    'S5157_09_the_unreadable_folded_into_compared': (
+        "        base['state'] = UNJUDGEABLE\n"
+        "        base['note'] = '⚠ 读不到新那一份 ⇒ ⇒ **不可判** ≠ 没变'",
+        "        base['state'] = COMPARED\n"
+        "        base['note'] = '⚠ 读不到新那一份 ⇒ ⇒ **不可判** ≠ 没变'",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **「读数变了」恒为假** —— ⚠ 状态没变、载荷变了 ⇒ ⇒ **看不见**
+    #   ⇒ ⇒ ⚠ 那是最容易漏的一类 ⇒ ⇒ 而 §5.168 那个洞正好在这一类
+    'S5157_10_the_payload_change_always_false': (
+        "        'payload_changed': bool(b and a\n"
+        "                                    and digest(b.get('payload')) != digest(a.get('payload'))),",
+        "        'payload_changed': False,",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **「新增」恒为 0** —— ⚠ 清单多了一条 ⇒ ⇒ **没人看见**
+    'S5157_11_the_added_count_always_zero': (
+        "        'added': len([r for r in rows if r['change'] == 'ADDED']),",
+        "        'added': 0,",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **「目录面」被缩回【仓顶层】** —— ⚠ 子目录里的脚本从此【没人看得见】
+    #   ⇒ ⇒ ⚠ 而「没人看得见」正是这一面要消灭的东西
+    'S5157_12_the_inventory_shrank_to_the_top_level_only': (
+        "    for path in sorted(scripts_dir.rglob('*.py')):",
+        "    for path in sorted(scripts_dir.glob('*.py')):",
+        'scripts/daily_reading_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **「子目录那一族」被折成「归属没人判」** —— ⚠ 子包里每一个模块都成了红
+    'S5157_13_the_subpackage_layer_folded_into_unclassified': (
+        "        elif not top_level and not name.endswith(CANDIDATE_NAME_SUFFIX):\n"
+        "            kind = SUBDIR",
+        "        elif not top_level and not name.endswith(CANDIDATE_NAME_SUFFIX):\n"
+        "            kind = UNCLASSIFIED",
+        'scripts/daily_reading_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **「名字像体检的」那条例外被摘掉** —— ⚠ 子目录里那个像体检的就悄悄归了子包
+    #   ⇒ ⇒ ⚠ 而「名字像体检却没人管」这件事就看不见了
+    'S5157_14_the_audit_like_exception_dropped': (
+        "        elif not top_level and not name.endswith(CANDIDATE_NAME_SUFFIX):",
+        "        elif not top_level:",
+        'scripts/daily_reading_coverage_audit.py'),
+}
 
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
@@ -6600,7 +6705,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
     's5153': S5153_MUTS,
     's5154': S5154_MUTS,
     's5155': S5155_MUTS,
-    's5156': S5156_MUTS}
+    's5156': S5156_MUTS,
+    's5157': S5157_MUTS}
 
 
 

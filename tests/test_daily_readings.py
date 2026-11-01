@@ -310,5 +310,145 @@ class BundleShapeContract(unittest.TestCase):
         self.assertIn(READINGS.SKIPPED, text)
 
 
+class RetentionContract(unittest.TestCase):
+    """⚠⚠⚥⚠▣ **留存策略**（⚠ §5.169）—— ⚠ **每天落一份 ⇒ ⇒ 不封顶 ⇒ ⇒ 包会一天比一天大**。"""
+
+    def setUp(self):
+        import tempfile
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+
+    def _seed(self, count):
+        for i in range(count):
+            (self.dir / ('readings-2026%02d%02dT010000Z.json'
+                         % (i // 28 + 1, i % 28 + 1))).write_text('{}', encoding='utf-8')
+
+    def test_the_keep_count_is_declared(self):
+        """⚠ **留存份数必须是声明的**（⚠ 不是一个藏在代码里的数）。"""
+        self.assertIsInstance(READINGS.DEFAULT_KEEP_DAYS, int)
+        self.assertGreaterEqual(READINGS.DEFAULT_KEEP_DAYS, 2)
+
+    def test_the_oldest_are_pruned(self):
+        """⚠ **剪的是最旧的**（⚠ 按文件名排 ⇒ ⇒ 时刻戳是字典序可排的）。"""
+        self._seed(20)
+        info = READINGS.prune_bundles(str(self.dir), keep=5,
+                                       incoming_name='readings-20261231T010000Z.json')
+        self.assertEqual(len(info['pruned']), 16)
+        remaining = sorted(p.name for p in self.dir.glob('readings-*.json'))
+        self.assertEqual(len(remaining), 4)
+        # ⚠ 种子是 20260101 … 20260120（⚠ 20 份）⇒ ⇒ 留最新的 4 份 ⇒ ⇒ 最旧那份是 0117
+        self.assertEqual(remaining[0], 'readings-20260117T010000Z.json')
+        self.assertEqual(remaining[-1], 'readings-20260120T010000Z.json')
+
+    def test_the_total_never_exceeds_the_keep_count(self):
+        """⚠⚠⚥ **总数不许超过 `keep`**（⚠ 新来的那份要占一个位置）。"""
+        self._seed(20)
+        info = READINGS.prune_bundles(str(self.dir), keep=14,
+                                       incoming_name='readings-20261231T010000Z.json')
+        self.assertEqual(len(info['pruned']), 7)
+        self.assertEqual(info['kept'], 14)
+
+    def test_latest_json_is_never_pruned(self):
+        """⚠⚠⚥⚠▣ **`latest.json` 绝不许被剪**（⚠ 那是最新的那一份的另一个名字）。"""
+        self._seed(20)
+        (self.dir / 'latest.json').write_text('{}', encoding='utf-8')
+        READINGS.prune_bundles(str(self.dir), keep=5,
+                               incoming_name='readings-20261231T010000Z.json')
+        self.assertTrue((self.dir / 'latest.json').is_file())
+
+    def test_only_the_readings_pattern_is_touched(self):
+        """⚠⚠⚥ **只剪 `readings-*.json`**（⚠ 别的任何东西都不许碰）。"""
+        self._seed(20)
+        other = self.dir / 'notes.txt'
+        other.write_text('x', encoding='utf-8')
+        READINGS.prune_bundles(str(self.dir), keep=5,
+                               incoming_name='readings-20261231T010000Z.json')
+        self.assertTrue(other.is_file())
+
+    def test_a_missing_directory_prunes_nothing_and_creates_nothing(self):
+        """⚠ **目录不存在 ⇒ ⇒ 剪 0 个**（⚠ 不许凭空造目录）。"""
+        missing = self.dir / 'nope'
+        info = READINGS.prune_bundles(str(missing), keep=5)
+        self.assertEqual(info['pruned'], [])
+        self.assertFalse(missing.exists())
+
+    def test_the_bundle_carries_the_retention_receipt(self):
+        """⚠⚠⚥ **剪了什么必须写进包**（⚠ 不许静默删）。"""
+        self._seed(20)
+        pruned = READINGS.prune_bundles(str(self.dir), keep=14,
+                                        incoming_name='readings-20261231T010000Z.json')
+        receipt = READINGS.retention_receipt(pruned, 14)
+        self.assertEqual(receipt['pruned_count'], 7)
+        self.assertEqual(receipt['remaining'], 14)
+        self.assertEqual(len(receipt['pruned']), 7)
+        bundle = READINGS.build_bundle(
+            [{'name': 'a', 'path': 'scripts/a.py', 'args': None,
+              'skip_reason': '⚠ x'}], runner=boom_runner)
+        bundle['retention'] = receipt
+        self.assertIn('留存', READINGS.render(bundle))
+
+    def test_the_retention_receipt_reports_what_was_pruned(self):
+        """⚠⚠⚥⚠▣ **剪掉的【文件名】要进回执**（⚠ 只给一个数不够 ⇒ ⇒ 剪错了查不出来）。"""
+        self._seed(20)
+        pruned = READINGS.prune_bundles(str(self.dir), keep=5,
+                                        incoming_name='readings-20261231T010000Z.json')
+        receipt = READINGS.retention_receipt(pruned, 5)
+        self.assertTrue(receipt['pruned'])
+        self.assertTrue(all(name.startswith('readings-') for name in receipt['pruned']))
+
+
+class ReceiptWiringContract(unittest.TestCase):
+    """⚠⚠⚥⚠▣ **回执要真的进包**（⚠ §5.169）—— ⇒ ⇒ **「有读数、没回执」那一半**。
+
+    ⚠ **回执是【包级字段】、不是清单里的一条** ⇒ ⇒ **⇒ 「回执不与自己比」**
+    """
+
+    def test_the_receipt_is_computed_from_the_two_latest_bundles(self):
+        """⚠ **回执读的是那两本包**（⚠ 旧 ＋ 新 ⇒ ⇒ 逐条比）。"""
+        import tempfile
+        tmp = tempfile.mkdtemp()
+        for name, entries in (
+                ('readings-20261101T010000Z.json',
+                 [{'name': 'a', 'state': 'READING', 'payload': {'v': 1}}]),
+                ('readings-20261102T010000Z.json',
+                 [{'name': 'a', 'state': 'READING', 'payload': {'v': 2}}])):
+            path = Path(tmp) / name
+            path.write_text(json.dumps({'generated_at': name, 'entries': entries}),
+                            encoding='utf-8')
+        receipt = READINGS.run_receipt(tmp)
+        self.assertIsNotNone(receipt)
+        self.assertEqual(receipt['state'], 'COMPARED')
+        self.assertEqual(receipt['summary']['payload_changed'], 1)
+
+    def test_the_main_wires_the_receipt_into_the_bundle(self):
+        """⚠⚠⚥ **形状判据**（⚠ AST · ⚠ 不写死消息字面量）——
+        ⚠ **回执这一步不许被悄悄拆掉** ⇒ ⇒ **⇒ 「有读数、没回执」就回来了**
+        """
+        import ast
+        tree = ast.parse((ROOT / 'scripts' / 'daily_readings.py')
+                         .read_text(encoding='utf-8'))
+        main_fn = None
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef) and node.name == 'main':
+                main_fn = node
+        self.assertIsNotNone(main_fn)
+        called = {n.func.id for n in ast.walk(main_fn)
+                  if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+        self.assertIn('run_receipt', called)
+        assigned = set()
+        for node in ast.walk(main_fn):
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if (isinstance(target, ast.Subscript)
+                            and isinstance(target.value, ast.Name)
+                            and target.value.id == 'bundle'):
+                        key = target.slice
+                        if isinstance(key, ast.Constant):
+                            assigned.add(key.value)
+        self.assertIn('receipt', assigned)
+        self.assertIn('retention', assigned)
+
+
 if __name__ == '__main__':
     unittest.main()

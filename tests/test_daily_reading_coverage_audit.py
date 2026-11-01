@@ -166,14 +166,137 @@ class StateContract(unittest.TestCase):
                   AUDIT.OUT_OF_RULE, AUDIT.EXTRA}
         self.assertEqual(len(states), 5)
 
+
+class InventoryContract(unittest.TestCase):
+    """⚠⚠⚥⚠▣ **归属不许是隐式的**（⚠ §5.169）—— ⇒ ⇒ **每个脚本都要有明确归属**。
+
+    ⚠ **命名约定天生有盲区**（⚠ `declaration_admission.py` 就是一个反例）
+    ⇒ ⇒ ⚠ **⇒ ⇒ 五类要盖住整个 `scripts/` 目录**：
+    ⚠ **候选 · 探针 · 私有实现 · 显式射程外 · 子包那一层**
+    ⇒ ⇒ ⚠ **第六类：谁都没盖住 ⇒ ⇒ 「归属没人判」**（⚠ 那**不是**「不在射程内」）
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+        (self.root / 'scripts').mkdir(parents=True, exist_ok=True)
+
+    def _touch(self, name):
+        path = self.root / 'scripts' / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('', encoding='utf-8')
+
+    def test_a_named_audit_is_a_candidate(self):
+        self._touch('one_audit.py')
+        got = AUDIT.script_inventory(root=self.root)
+        self.assertEqual(got, [{'path': 'scripts/one_audit.py', 'kind': 'CANDIDATE'}])
+
+    def test_a_probe_is_a_probe(self):
+        self._touch('one_probe.py')
+        got = AUDIT.script_inventory(root=self.root)
+        self.assertEqual(got[0]['kind'], 'PROBE')
+
+    def test_a_private_helper_is_a_helper(self):
+        self._touch('_one.py')
+        got = AUDIT.script_inventory(root=self.root)
+        self.assertEqual(got[0]['kind'], 'HELPER')
+
+    def test_an_unclassified_script_is_reported(self):
+        """⚠⚠⚥⚠▣ **谁都没盖住 ⇒ ⇒ 报出来**（⚠ 那不是「不在射程内」）。"""
+        self._touch('mystery_tool.py')
+        got = AUDIT.script_inventory(root=self.root)
+        self.assertEqual(got[0]['kind'], AUDIT.UNCLASSIFIED)
+
+    def test_a_script_in_a_subdirectory_belongs_to_the_subpackage_layer(self):
+        """⚠⚠⚥⚠▣ **子目录里的 .py 也是仓里的脚本**（⚠ §5.169）。
+
+        ⚠ **⇒ ⇒ 它不许【没有归属】** ⇒ ⇒ **⇒ 它归【子包那一层】**
+        """
+        self._touch('subpkg/tool.py')
+        got = AUDIT.script_inventory(root=self.root)
+        self.assertEqual(got[0]['kind'], AUDIT.SUBDIR)
+
+    def test_an_audit_like_name_in_a_subdirectory_is_not_swallowed(self):
+        """⚠⚠⚥⚠▣ **⚠ 「子目录」那条规则不许吃掉【名字像体检的】**。
+
+        ⚠ **⇒ ⇒ 它落到「归属没人判」** ⇒ ⇒ **⇒ 要有人显式登记**
+        ⇒ ⇒ **⇒ 否则「名字像体检却没人管」这件事就看不见了**
+        """
+        self._touch('subpkg/looks_like_audit.py')
+        got = AUDIT.script_inventory(root=self.root)
+        self.assertEqual(got[0]['kind'], AUDIT.UNCLASSIFIED)
+
+    def test_a_probe_in_a_subdirectory_is_still_a_probe(self):
+        """⚠ **「是探针」与「在哪儿」是两件事** ⇒ ⇒ 探针在哪一层都是探针。"""
+        self._touch('subpkg/thing_probe.py')
+        got = AUDIT.script_inventory(root=self.root)
+        self.assertEqual(got[0]['kind'], 'PROBE')
+
+    def test_the_inventory_covers_the_whole_scripts_tree(self):
+        """⚠⚠⚥ **目录面不许只看仓顶层**（⚠ 子目录里漏掉的 ⇒ ⇒ 就没有归属）。"""
+        self._touch('subpkg/deep/thing.py')
+        got = AUDIT.script_inventory(root=self.root)
+        self.assertEqual([r['path'] for r in got],
+                         ['scripts/subpkg/deep/thing.py'])
+
+    def test_the_inventory_counts_add_up_to_the_inventory(self):
+        """⚠ **逐类计数不许漏**（⚠ 差一个 ⇒ ⇒ 那个差就没人看得见）。"""
+        self._touch('subpkg/tool.py')
+        data = AUDIT.audit(root=self.root, registry=[], candidates=[])
+        self.assertEqual(sum(data['inventory_counts'].values()),
+                         len(data['inventory']))
+
+    def test_every_declared_non_candidate_carries_a_reason(self):
+        """⚠ **射程外的那张表逐条写明理由**（⚠ 不许是隐式的排除）。"""
+        self.assertGreater(len(AUDIT.DECLARED_NON_CANDIDATES), 0)
+        for rel, reason in AUDIT.DECLARED_NON_CANDIDATES:
+            with self.subTest(path=rel):
+                self.assertTrue(reason.strip(), '⚠ %s 没写理由' % rel)
+
+    def test_a_declared_non_candidate_overrides_the_naming_convention(self):
+        """⚠⚠⚥⚠▣ **「射程外」优先于命名约定**（⚠ 否则那张表形同虚设）。
+
+        ⚠ 真实例子：`readings_receipt_audit.py` 名字像体检 ⇒ ⇒ **但它是那本包的回执**
+        ⇒ ⇒ **不是那本包的一条** ⇒ ⇒ 进清单就会【与自己比】
+        """
+        self.assertIn('scripts/readings_receipt_audit.py',
+                      {rel for rel, _ in AUDIT.DECLARED_NON_CANDIDATES})
+        candidates = AUDIT.candidate_set(root=ROOT)
+        self.assertNotIn('scripts/readings_receipt_audit.py', candidates)
+
+    def test_the_unclassified_paths_are_named_in_the_reading(self):
+        """⚠ **逐条点名**（⚠ 不许只给一个数）。"""
+        self._touch('mystery_tool.py')
+        data = AUDIT.audit(root=self.root, registry=[], candidates=[])
+        self.assertIn('scripts/mystery_tool.py', data['detail']['unclassified_paths'])
+        self.assertEqual(data['verdict'], 'INCOMPLETE')
+
     def test_the_counts_add_up_to_the_rows(self):
+        """⚠ **行上的那几个状态要加起来等于行数**（⚠ `UNCLASSIFIED` 是【目录面】的 ⇒ ⇒ 另算）。"""
         registry = list(FAKE_REGISTRY) + [
             ('delta', 'scripts/delta_tool.py', ('--json',), None),
             ('ghost', 'scripts/no_such_audit.py', ('--json',), None)]
         with FakeRoot('scripts/delta_tool.py') as root:
             data = fake_audit(registry=registry, root=root)
         rows = len(data['candidates']) + len(data['registry_only'])
-        self.assertEqual(sum(data['counts'].values()), rows)
+        row_states = (data['counts'][AUDIT.COVERED]
+                      + data['counts'][AUDIT.COVERED_SKIPPED]
+                      + data['counts'][AUDIT.MISSING]
+                      + data['counts'][AUDIT.OUT_OF_RULE]
+                      + data['counts'][AUDIT.EXTRA])
+        self.assertEqual(row_states, rows)
+
+    def test_the_unclassified_count_is_separate(self):
+        """⚠⚠⚥ **`UNCLASSIFIED` 是【目录面】的数**（⚠ 不许混进行上的那几个状态）。"""
+        registry = list(FAKE_REGISTRY) + [
+            ('delta', 'scripts/delta_tool.py', ('--json',), None),
+            ('ghost', 'scripts/no_such_audit.py', ('--json',), None)]
+        with FakeRoot('scripts/delta_tool.py') as root:
+            data = fake_audit(registry=registry, root=root)
+        self.assertIn(AUDIT.UNCLASSIFIED, data['counts'])
+        self.assertNotEqual(AUDIT.UNCLASSIFIED, AUDIT.MISSING)
+        self.assertNotEqual(AUDIT.UNCLASSIFIED, AUDIT.EXTRA)
 
 
 class SkipReasonContract(unittest.TestCase):
@@ -305,6 +428,29 @@ class RealRepoContract(unittest.TestCase):
         for rel, _reason in AUDIT.DECLARED_EXTRA_CANDIDATES:
             with self.subTest(path=rel):
                 self.assertIn(rel, paths)
+
+    def test_every_script_in_the_repo_has_an_explicit_owner(self):
+        """⚠⚠⚥⚠▣ **每个 `scripts/*.py` 都要有明确归属**（⚠ §5.169）。
+
+        ⚠ **命名约定天生有盲区** ⇒ ⇒ ⚠ **⇒ ⇒ 四类要盖住整个目录**
+        ⇒ ⇒ ⚠ **⇒ 漏一个 ⇒ ⇒ 「归属没人判」**
+        """
+        data = self._real()
+        self.assertEqual(data['detail']['unclassified_paths'], [],
+                         '⚠ 归属没人判的脚本：%s' % data['detail']['unclassified_paths'])
+        self.assertGreater(data['detail']['script_count'], 0)
+
+    def test_the_inventory_covers_every_script_on_disk(self):
+        """⚠ **目录面不许漏看**（⚠ 逐个数 · ⚠ **整个 `scripts/` 树**）。
+
+        ⚠⚠⚥⚠▣ **⚠ 只看仓顶层是不够的**（⚠ §5.169）—— ⚠ 子目录里的 .py 也是仓里的脚本
+        ⇒ ⇒ ⚠ **⇒ ⇒ 不看它 ⇒ ⇒ 那它就【没有归属】** ⇒ ⇒ **⇒ 而「没有归属」正是这一面要消灭的**
+        """
+        data = self._real()
+        on_disk = sorted(str(p.relative_to(ROOT))
+                         for p in (ROOT / 'scripts').rglob('*.py'))
+        listed = sorted(r['path'] for r in data['inventory'])
+        self.assertEqual(listed, on_disk)
 
 
 if __name__ == '__main__':

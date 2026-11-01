@@ -48,6 +48,13 @@ DEFAULT_TIMEOUT = 120
 DEFAULT_OUT_DIR = os.path.join(os.path.expanduser('~'), '.local', 'state',
                                'work-agent', 'daily-readings')
 
+#: ⚠⚠⚥⚠▣ **留存份数**（⚠ §5.169）——
+#: ⚠ **每天落一份 ⇒ ⇒ 不封顶 ⇒ ⇒ 包会一天比一天大**（⚠ 实测：⚠ 一份 ≈ 394 KB ⇒ ⇒ 一年 ≈ 140 MB）
+#: ⇒ ⇒ ⚠ **⇒ ⇒ 所以要留一个数**：⚠ **保留最近 14 份 ＋ `latest.json`**（⚠ 两周）
+#: ⇒ ⇒ ⚠ **为什么是 14**：⚠ **⇒ 至少要留得下【两次读】**（⚠ 「声明腐稳定性」那条判据要两份观测产物）
+#: ⇒ ⇒ ⚠ **⇒ 而两周够看【两周的趋势】** ⇒ ⇒ ⚠ **且封顶在 ≈ 5.5 MB**
+DEFAULT_KEEP_DAYS = 14
+
 #: ⚠ **五态不许折**（⚠ 仓里的老规矩）
 #: ⚠ `READING`（⚠ 跑起来了 ＋ **真的给出了机读读数**）· ⚠ `NONZERO`（⚠ 跑起来了 ＋ 退出码非 0 ⇒ ⇒ **有话要说**，⚠ 不是「读不到」）
 #: ⚠ `UNJUDGEABLE`（⚠ 起不来 / 超时 ⇒ ⇒ **不可判** ≠ 没坏）· ⚠ `SKIPPED`（⚠ 这一条本次没跑，⚠ **原因必须写出来**）
@@ -99,6 +106,7 @@ AUDIT_REGISTRY = (
     ('restore_drill_audit', 'scripts/restore_drill_audit.py', ('--json',), None),
     ('rule_registry_scope_audit', 'scripts/rule_registry_scope_audit.py', ('--json',), None),
     ('runtime_snapshot_audit', 'scripts/runtime_snapshot_audit.py', ('--json',), None),
+    ('section_number_registry', 'scripts/section_number_registry.py', ('--json',), None),
     ('section_pointer_audit', 'scripts/section_pointer_audit.py', ('--json',), None),
     ('self_limit_audit', 'scripts/self_limit_audit.py', ('--json',), None),
     ('skip_surface_audit', 'scripts/skip_surface_audit.py', ('--json',), None),
@@ -215,6 +223,11 @@ def build_bundle(entries, timeout=DEFAULT_TIMEOUT, runner=None):
     }
 
 
+def bundle_stamp(bundle):
+    """⚠ **包名里的那个时刻戳**（⚠ `2026-11-01T11:46:55Z` ⇒ ⇒ `20261101T114655Z`）。"""
+    return (bundle.get('generated_at') or 'unknown').replace(':', '').replace('-', '')
+
+
 def bundle_path(out_dir, stamp):
     """⚠ **包落在哪**（⚠ 仓外）。"""
     base = Path(os.path.expanduser(out_dir))
@@ -222,10 +235,71 @@ def bundle_path(out_dir, stamp):
     return base / ('readings-%s.json' % stamp)
 
 
+def prune_bundles(out_dir=DEFAULT_OUT_DIR, keep=DEFAULT_KEEP_DAYS, incoming_name=None):
+    """⚠⚠⚥⚠▣ **剪掉过期的读数包**（⚠ §5.169）—— ⇒ ⇒ **封顶**。
+
+    ⚠ **六条硬边界**（⚠ 改任何一条都要重想）——
+    ① ⚠ **只剪 `readings-*.json`**（⚠ **绝不碰 `latest.json`** ⇒ ⇒ 也绝不碰别的任何东西）
+    ② ⚠ **给新来的那份留一个位置** ⇒ ⇒ ⇒ **总数不超过 `keep`**
+    ③ ⚠ **剪的是【最旧】的**（⚠ 按文件名排 ⇒ ⇒ **时刻戳是字典序可排的**）
+    ④ ⚠ **剪了哪几个必须写出来**（⚠ 不许静默删）
+    ⑤ ⚠ **剪不掉不算失败**（⚠ 剪是清理 ⇒ ⇒ 清理失败不该毁掉这一轮读数）
+    ⑥ ⚠ **目录不存在 ⇒ ⇒ 剪 0 个**（⚠ 不许凭空造目录）
+    """
+    base = Path(os.path.expanduser(out_dir))
+    if not base.is_dir():
+        return {'pruned': [], 'kept': 0}
+    files = sorted(p for p in base.glob('readings-*.json') if p.is_file())
+    reserve = 0 if (incoming_name and incoming_name in [p.name for p in files]) else 1
+    limit = max(1, keep - reserve)
+    doomed = files[:max(0, len(files) - limit)]
+    pruned = []
+    for path in doomed:
+        try:
+            path.unlink()
+            pruned.append(path.name)
+        except OSError:
+            continue
+    remaining = len(files) - len(pruned) + (1 if reserve else 0)
+    return {'pruned': pruned, 'kept': remaining}
+
+
+def retention_receipt(pruned, keep):
+    """⚠⚠⚥⚠▣ **留存回执**（⚠ §5.169）—— ⚠ **剪了什么、还剩多少 ⇒ ⇒ 必须写出来**。
+
+    ⚠ **不许静默删**（⚠ 剪掉的那几个文件名要进包）
+    ⚠ ⇒ ⇒ ⚠ 这就是「留存策略」的那份**可复核的回执**
+    """
+    return {'keep': keep,
+            'pruned': list(pruned['pruned']),
+            'pruned_count': len(pruned['pruned']),
+            'remaining': pruned['kept']}
+
+
+def run_receipt(out_dir=DEFAULT_OUT_DIR, timeout=60):
+    """⚠⚠⚥⚠▣ **跑那份包的【回执】**（⚠ §5.169）—— ⇒ ⇒ **比【刚写的这一份】与上一份**。
+
+    ⚠ **为什么是【跑完之后再比】**：⚠ 回执要读的就是刚落盘的那一份
+    ⇒ ⇒ ⚠ **⇒ ⇒ 所以它是【收尾那一步】** ⇒ ⇒ **⇒ 不在体检清单里**
+    ⇒ ⇒ ⚠ **⇒ ⇒ 而且【回执不与自己比】**（⚠ 它不进清单 ⇒ ⇒ 清单里没有它 ⇒ ⇒ 没有自指）
+
+    ⚠ **只读**（⚠ 子进程只读那两包 ⇒ ⇒ 不写、不剪）⇒ ⇒ ⚠ 跑不起来 ⇒ ⇒ 返回 `None`
+    """
+    script = ROOT / 'scripts' / 'readings_receipt_audit.py'
+    argv = [sys.executable, str(script), '--dir', str(out_dir), '--json']
+    try:
+        proc = _br.run_compat(argv, capture_output=True, text=True,
+                              timeout=timeout, check=False)
+    except Exception:  # noqa: BLE001 —— 回执跑不起来 ⇒ ⇒ 不许毁掉这一轮读数
+        return None
+    if proc.returncode != 0:
+        return None
+    return _parse_json(proc.stdout)
+
+
 def write_bundle(bundle, out_dir=DEFAULT_OUT_DIR):
     """⚠ **落盘**（⚠ 仓外 ＋ 同时更新 `latest.json`）。"""
-    stamp = (bundle.get('generated_at') or 'unknown').replace(':', '').replace('-', '')
-    path = bundle_path(out_dir, stamp)
+    path = bundle_path(out_dir, bundle_stamp(bundle))
     path.write_text(json.dumps(bundle, ensure_ascii=False, indent=2,
                                 sort_keys=True), encoding='utf-8')
     latest = Path(os.path.expanduser(out_dir)) / 'latest.json'
@@ -251,6 +325,11 @@ def render(bundle):
         lines.append('   · %-34s %-12s exit=%-5s %ss'
                      % (row.get('name'), row.get('state'),
                         row.get('exit_code'), row.get('seconds')))
+    retention = bundle.get('retention') or {}
+    if retention:
+        lines.append('留存：保留最近 %s 份 · 这次剪掉 %s 份 · 剪完剩 %s 份'
+                     % (retention.get('keep'), retention.get('pruned_count', 0),
+                        retention.get('remaining')))
     return '\n'.join(lines)
 
 
@@ -264,6 +343,8 @@ def main(argv=None):
     parser.add_argument('--timeout', type=int, default=DEFAULT_TIMEOUT,
                         help='每个体检的超时秒数（默认 %d）' % DEFAULT_TIMEOUT)
     parser.add_argument('--out', default=DEFAULT_OUT_DIR, help='读数包落盘目录')
+    parser.add_argument('--keep', type=int, default=DEFAULT_KEEP_DAYS,
+                        help='保留最近几份读数包（默认 %d）' % DEFAULT_KEEP_DAYS)
     parser.add_argument('--no-write', action='store_true', help='不落盘')
     args = parser.parse_args(argv)
 
@@ -277,7 +358,19 @@ def main(argv=None):
         return 2
     bundle = build_bundle(entries, timeout=args.timeout)
     if not args.no_write:
+        incoming = 'readings-%s.json' % bundle_stamp(bundle)
+        pruned = prune_bundles(args.out, keep=args.keep, incoming_name=incoming)
+        bundle['retention'] = retention_receipt(pruned, args.keep)
         bundle['bundle_path'] = str(write_bundle(bundle, args.out))
+        # ⚠⚠⚥⚠▣ **收尾：把回执写进包里**（⚠ §5.169）
+        # ⚠ ⇒ ⇒ ⚠ **先落盘**（⚠ 回执要读的就是刚落盘的那一份）
+        # ⚠ ⇒ ⇒ ⚠ **再算回执**（⚠ 比【刚写的这一份】与上一份）⇒ ⇒ **⇒ 这就是「有回执」**
+        # ⚠ ⇒ ⇒ ⚠ **然后再写一次**（⚠ 带上回执）⇒ ⇒ ⚠ 回执是**包级字段**、不是清单里的一条
+        # ⚠ ⇒ ⇒ ⚠ **⇒ ⇒ 「回执不与自己比」**（⚠ 它不在清单里 ⇒ ⇒ 没有自指）
+        receipt = run_receipt(args.out)
+        if receipt is not None:
+            bundle['receipt'] = receipt
+            write_bundle(bundle, args.out)
     if args.json:
         print(json.dumps(bundle, ensure_ascii=False, indent=2, sort_keys=True))
     else:

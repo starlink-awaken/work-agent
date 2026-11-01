@@ -185,6 +185,12 @@ jobs:
       #   ⚠⚠⚥ **真仓断言才是 CI 上的真闸**（⚠ 候选必须被认领 ＋ 每条可跑的都必须带 `--json`）
       - name: Validate daily reading coverage audit contracts (hermetic; no machine state)
         run: python3 -B -m unittest discover -s tests -p test_daily_reading_coverage_audit.py -v
+      # ⚠⚠⚥ §5.169：**「读数包」的回执**（⚠ 逐条比【状态 ＋ 读数摘要】⇒ ⇒ 「自上一次以来变了什么」）
+      #   ⚠ **CI 上恒绿**（⚠ hermetic ⇒ ⇒ 夹具自带假包 ＋ 临时目录 ⇒ ⇒ 不读真包、不读机器态）
+      #   ⚠ **它不是探针**（⚠ 文件名不是 `*_probe.py` ⇒ ⇒ 探针数仍 13）
+      #   ⚠ **它不带任何 `--fail-on-*`**（⚠ ⇒ ⇒ 门禁面仍 41）
+      - name: Validate readings receipt audit contracts (hermetic; no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_readings_receipt_audit.py -v
       # ⚠⚠⚥ §5.155：**「声明腐」的稳定性**（⚠ 追一次就稳 / ⚠ 追完立刻又腐 ⇒ ⇒ 两件相反的处置）
       #   ⚠ **CI 上恒绿**（⚠ 只读两份已存在的观测产物 ⇒ ⇒ 不需要真机）
       - name: Validate declaration stability audit contracts (offline, no machine state)
