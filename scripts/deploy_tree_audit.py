@@ -47,13 +47,14 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import plistlib
 import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import _plist_reader as _pr  # noqa: E402  —— §5.150 launchd plist 读法的唯一真源
 sys.path.insert(0, str(ROOT / 'tests'))
 
 from _provenance import provenance  # noqa: E402  —— 读数出处的唯一真源
@@ -251,15 +252,15 @@ def diff_against_repo(snapshot_dir, repo_root):
 def _plist_program_args(plist_path):
     """⇒ launchd 注册里的【可执行参数】（⚠ 读不出来 ⇒ `None` ⇒ 不可判）。
 
-    ⚠⚠⚥⚠▣ **⚠ 为什么用 `plistlib` 而不是正则** ——
+    ⚠⚠⚥⚠▣ **⚠ 为什么用真解析器而不是正则** ——
     ⚠ **⚠ 正则扫 plist 文本 = 【猜】**（⚠ 引号 / 换行 / XML 实体都会骗人）
     ⚠ **⇒ ⇒ plist 本身有标准解析器 ⇒ ⇒ 用它**
+    ⚠⚠⚥⚠▣ **⚠ §5.150：读法走共享那份**（⚠ 唯一真源 ⇒ ⇒ 不许各处自己读）
     """
-    try:
-        with open(plist_path, 'rb') as fh:
-            data = plistlib.load(fh)
-    except Exception:
+    read = _pr.read_plist(plist_path)
+    if read.get('state') != 'OK':
         return None
+    data = read.get('data')
     if not isinstance(data, dict):
         return None
     args = []

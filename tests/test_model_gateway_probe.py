@@ -2329,7 +2329,7 @@ class TestRealPortAttribution(unittest.TestCase):
         idx = PROBE.load_anchor_index(str(ROOT))
         self.assertEqual(reg['error'], None)
         self.assertEqual(idx['state'], 'READ')
-        self.assertEqual(idx['count'], 11)
+        self.assertEqual(idx['count'], 14)  # 2026-10-29: bot-06/07/08 入锚
 
     def test_real_omlx_runs_on_three_machines(self):
         """⚠ 「端点层可连率 100%」的隐藏代价：**omlx 三台各一份**。"""
@@ -6133,10 +6133,13 @@ class TestDeclaredVsMeasuredLayer(unittest.TestCase):
         text = ('§7 的来源列写：〔机检 `route_table.models=28` @Mac-mini〕'
                 '〔机检 `route_table.models=21` @mbp〕')
         decls = PROBE.parse_declared_claims(text)
+        # ⚠⚠⚥⚠⚣ **§5.157：解析结果多一个【形态】键**（⚠ 等值 / 下限 —— ⚠ 不许折成一个数）
         self.assertEqual(
             decls,
-            [{'path': 'route_table.models', 'value': 28, 'machine': 'Mac-mini'},
-             {'path': 'route_table.models', 'value': 21, 'machine': 'mbp'}])
+            [{'path': 'route_table.models', 'value': 28, 'machine': 'Mac-mini',
+              'kind': 'equal'},
+             {'path': 'route_table.models', 'value': 21, 'machine': 'mbp',
+              'kind': 'equal'}])
 
     def test_a_text_without_claims_yields_nothing(self):
         """⚠ **没有声明 ⇒ 没有声明**（不许把散文里的数字猜成声明）。"""

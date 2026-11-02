@@ -97,6 +97,15 @@ DECLARED_METRICS = {
     #   ⚠ **键可以有多级** ⇒ ⇒ ✅ **清单型判据在探针侧先折成计数**
     'memory.unit_restricted_files': (
         'ingest', 'exposure', 'unit_restricted_files'),
+    # ⚠⚠⚥⚠▣ **§5.160：暴露了几个域（清单型判据在探针侧先折成计数）** ——
+    #   ⚠ **口径**：落在个人检索根覆盖下的**单位域个数**
+    #   ⚠ **（嵌套子域随其父域计一次 ⇒ 取【最小覆盖集】· 与体量口径同源）**
+    #   ⚠ **读不到时是 `None`（不是 0）** ⇒ ⇒ **不许折成「没有域被覆盖」**
+    'memory.unit_restricted_domain_count': (
+        'ingest', 'exposure', 'unit_restricted_domain_count'),
+    # ⚠⚠⚥ **家庭域那一侧的同一个口径**（⚠ **§5.160 之前它只进了审计、没进声明面**）
+    'memory.home_private_domain_count': (
+        'ingest', 'exposure', 'home_private_domain_count'),
     # ⚠⚠⚥ **摄入根「本机存在」条数**（台账 70 条里本机存在几条）
     'memory.inventory_paths_present': ('inventory', 'summary', 'present'),
     # ⚠⚠⚥⚠▣⚠▣ **§5.87：统一召回入口的两个数** ——
@@ -150,7 +159,54 @@ from _provenance import measured_from  # noqa: E402  —— §5.62：键名只�
 # 四级分级取自本仓 docs/TASK-PROTOCOL.md §4（协议层对 unit-restricted / home-private 拒收）。
 DATA_CLASSES = ('public', 'internal', 'unit-restricted', 'home-private')
 
+# ⚠⚠⚥⚠▣⚠▣ **§5.161：域注册表路径的【唯一权威默认】** ——
+#   ⚠ **域注册表在 `~/Documents/@公共/_control/` 下**（⚠ `~/Documents` 是知识库根）
+#   ⚠⚠⚥ **原回落漏了 `Documents/` 这一段**（⚠ 它是 `os.path.join(home, '@公共', …)`）
+#   ⚠ ⇒ ⇒ ⚠ **MBP 上（⚠ `~/.claude.json` 里【没有 cockpit】⇒ ⇒ 取不到 MCP 那一条）
+#   ⚠ ⇒ ⇒ ⚠ 掉进回落 ⇒ ⇒ ⚠ 解析成 `~/@公共/_control/…` ⇒ ⇒ ⚠ **那个文件根本不存在**
+#   ⚠ ⇒ ⇒ ⚠ ⇒ ⇒ `registry_found=False` ⇒ ⇒ ⚠ 域名单是 `None`（⚠ §5.160 之后）
+#   ⚠ ⇒ ⇒ ⚠ ⇒ ⇒ **于是「不可判」其实是个【路径错】**（⚠ 而文件就在
+#   ⚠ ⇒ ⇒ ⚠ ⇒ ⇒ `~/Documents/@公共/_control/` ⇒ ⇒ **读得到**（⚠ 实测 2041 字节 · 0.0 秒）
+#   ⚠⚠⚥ **⇒ ⇒ 回落必须指向真实位置**（⚠ §5.161）
+DOCUMENTS_ROOT_RELPATH = 'Documents'
 DEFAULT_REGISTRY_RELPATH = os.path.join('@公共', '_control', 'L4-DOMAIN-REGISTRY.yaml')
+# ⚠ **权威注册表路径**（⚠ 与 `curation_candidates_probe` / `kems_pipeline_probe` 那两份
+#   ⚠ **逐字相同** ⇒ ⇒ ⚠ 由合同测试钉住（⚠ 三份不许漂））
+DEFAULT_ROOT = os.path.expanduser(os.path.join('~', DOCUMENTS_ROOT_RELPATH))
+DEFAULT_REGISTRY = os.path.join(DEFAULT_ROOT, DEFAULT_REGISTRY_RELPATH)
+# ⚠ **§5.161 之前用的那条旧回落**（⚠ **少了 `Documents/`** ⇒ ⇒ ⚠ 一般不存在
+#   ⚠ ⇒ ⇒ ⚠ 留着只为【不删历史行为】⇒ ⇒ ⚠ 只能当二级回落用）
+LEGACY_DEFAULT_REGISTRY = os.path.join(os.path.expanduser('~'), DEFAULT_REGISTRY_RELPATH)
+
+
+def resolve_registry_path(home, mcp_envs, override=None, exists=None):
+    """⚠⚠⚥⚠▣ **§5.161：域注册表路径的解析顺序**（⚠ **按优先级**）
+
+    ⚠ ① `override`（⚠ 命令行 `--registry` ⇒ ⇒ CI hermetic）
+    ⚠ ② MCP 配置 `cockpit.env.L4_DOMAIN_REGISTRY`（⚠ mini 上有 ⇒ 走这条）
+    ⚠ ③ **权威回落**（⚠ `~/Documents/@公共/_control/L4-DOMAIN-REGISTRY.yaml`）
+    ⚠ ④ **旧回落**（⚠ `~/@公共/_control/…` ⇒ ⇒ ⚠ §5.161 之前那条 ⇒ ⇒ ⚠ **它缺 `Documents/`**
+       ⇒ ⇒ ⚠ 一般不存在 ⇒ ⇒ ⚠ 留着只为【不删历史行为】）
+
+    ⚠⚠⚥ **为什么必须有 ③**：⚠ ② 在**没有 cockpit 登记**的机器上（⚠ **MBP**）取不到
+    ⇒ ⇒ ⚠ 掉进回落 ⇒ ⇒ ⚠ **回落必须指向真实位置** ⇒ ⇒ ⚠ 否则整层变「不可判」
+    ⇒ ⇒ ⚠ 而「不可判」会**盖住真实的破约**（⚠ §5.161 实测：MBP 上其实也是 **1 / 1**）
+
+    ⚠ `exists` 可注入 ⇒ ⇒ ⚠ **hermetic**：⚠ 合同测试不用碰真机
+    """
+    exists = exists or os.path.exists
+    if override:
+        return override
+    mcp = (mcp_envs or {}).get('cockpit') or {}
+    if mcp.get('L4_DOMAIN_REGISTRY'):
+        return mcp['L4_DOMAIN_REGISTRY']
+    primary = os.path.join(home, DOCUMENTS_ROOT_RELPATH, DEFAULT_REGISTRY_RELPATH)
+    if exists(primary):
+        return primary
+    legacy = os.path.join(home, DEFAULT_REGISTRY_RELPATH)
+    if exists(legacy):
+        return legacy
+    return primary
 
 # 路径反引号（台账里路径一律用反引号包裹）
 BACKTICK_PATH_RE = re.compile(r'`(~[^`]+)`')
@@ -596,15 +652,31 @@ def build_ingest_report(registry_path, mcp_envs, environ, with_sizes=True,
     #   ⇒ ⇒ ⚠ **真相是「这一层不可判」** ⇒ ⇒ ⚠ **0 会被读成「一个都没有」**
     #   ⇒ ⇒ ✅ **⇒ 读不到 ⇒ `None`**（⚠ **§5.60**）
     readable = report['registry_found']
+    # ⚠⚠⚥⚠▣⚠▣ **§5.160：读不到时，【域列表】也不许是 `[]`** ——
+    #   ⚠ **§5.113 只把「计数」改成了 `None`** ⇒ ⇒ ⚠ **列表还留在 `[]`**
+    #   ⇒ ⇒ ⚠⚠⚥ **于是「一个域都没被覆盖」被读成了一句【真话】**
+    #   ⇒ ⇒ ⚠ **而真相是「这一层不可判」** ⇒ ⇒ ⚠ **`[]` 与 `None` 不是一回事**
+    #   ⇒ ⇒ ✅ **⇒ 读不到 ⇒ 列表也是 `None`**
+    unit_ids = [d['id'] for d in unit_kept] if readable else None
+    unit_nested_ids = [d['id'] for d in unit_nested] if readable else None
+    home_ids = [d['id'] for d in home_kept] if readable else None
+    home_nested_ids = [d['id'] for d in home_nested] if readable else None
     report['exposure'] = {
-        'unit_restricted_domains': [d['id'] for d in unit_kept],
-        'unit_restricted_nested_domains': [d['id'] for d in unit_nested],
+        'unit_restricted_domains': unit_ids,
+        'unit_restricted_nested_domains': unit_nested_ids,
+        # ⚠⚠⚥ **暴露了几个域（§5.160 声明面用这个数）** ——
+        #   ⚠ **口径**：落在个人检索根覆盖下的**单位域个数**
+        #   ⚠ **（嵌套子域随其父域计一次 ⇒ 取【最小覆盖集】· 与体量口径同源）**
+        #   ⚠ **读不到时是 `None`（不是 0）** ⇒ ⇒ **不许折成「没有域被覆盖」**
+        'unit_restricted_domain_count': (len(unit_kept) if readable else None),
         'unit_restricted_files': (sum(d['files'] or 0 for d in unit_kept)
                                   if readable else None),
         'unit_restricted_bytes': (sum(d['bytes'] or 0 for d in unit_kept)
                                   if readable else None),
-        'home_private_domains': [d['id'] for d in home_kept],
-        'home_private_nested_domains': [d['id'] for d in home_nested],
+        'home_private_domains': home_ids,
+        'home_private_nested_domains': home_nested_ids,
+        # ⚠⚠⚥ **家庭域那一侧的同一个口径**（⚠ **§5.160 之前它只有计数、没有名单口径**）
+        'home_private_domain_count': (len(home_kept) if readable else None),
         'home_private_files': (sum(d['files'] or 0 for d in home_kept)
                                if readable else None),
         'home_private_bytes': (sum(d['bytes'] or 0 for d in home_kept)
@@ -1456,6 +1528,21 @@ def resolve_kos_indexes(mcp_envs=None, environ=None, control_path=None,
     return out
 
 
+def _physical_key(path, role=None):
+    """⚠ **一个物理库的唯一键**（⚠ `realpath` ⇒ 软链也算同一个库）。
+
+    ⚠⚠⚥⚠⚣ **§5.157**：⚠ **两个角色指向同一个物理库时必须去重** ⇒ ⇒
+    ⚠ **「一个库有几篇文档」只有一个答案** ⇒ ⇒ **不许有两个**。
+    ⚠ **路径读不出来 ⇒ ⇒ 退回按角色分**（⚠ **读不到 ≠ 同一个** ⇒ ⇒ 不许合并）。
+    """
+    if not path:
+        return '\x00role:' + str(role)
+    try:
+        return os.path.realpath(path)
+    except OSError:
+        return os.path.abspath(path)
+
+
 def _empty_kos_reading(path):
     """KOS 索引读数的**空壳**（⚠ **所有读不到的情形共用它** ⇒ ⇒ **不许各写各的**）。"""
     return {
@@ -1617,8 +1704,22 @@ def build_index_fuel_report(mcp_envs=None, environ=None, control_path=None,
                                              or r.get('state') == 'TIMEOUT')))
 
     readable = [r for r in readings if r['reading'].get('state') == 'READ']
-    documents = 0
+    # ⚠⚠⚥⚠⚣ **§5.157：同一物理库只数一次**（⚠ 口径修正 · `#114`）——
+    #   ⚠ **两个角色（`KOS_MCP` / `KOS_DEFAULT`）可以指向【同一个物理库】**
+    #   ⚠ ⇒ ⇒ **逐角色累加 ⇒ 同一个库被数了两遍** ⇒ ⇒ **那个数没有意义**
+    #   ⚠ ⇒ ⇒ ✅ **按物理路径去重**（⚠ `realpath` ⇒ 软链也算同一个库）
+    #   ⚠ ⚠⚥ **「一个物理库有几篇文档」只有一个答案** ⇒ ⇒ **不许有两个**
+    deduped = []
+    by_physical = {}
     for r in readable:
+        key = _physical_key(r.get('path'), r.get('role'))
+        if key in by_physical:
+            by_physical[key].append(r.get('role'))
+            continue
+        by_physical[key] = [r.get('role')]
+        deduped.append(r)
+    documents = 0
+    for r in deduped:
         documents += (r['reading'].get('documents') or 0)
     # ⚠⚠⚥ **「不可判」单列**（⚠ **它与「读不到」「不存在」都不许互相顶替**，§5.60）
     unresolved = [r for r in readings if r.get('unresolved')]
@@ -1655,18 +1756,23 @@ def build_index_fuel_report(mcp_envs=None, environ=None, control_path=None,
         'timed_out_roles': [r.get('role') for r in timed_out],
         'unresolved_roles': [r.get('role') for r in unresolved],
         'entities_total': (sum(r['reading'].get('entities_total') or 0
-                                for r in readable) if readable else None),
+                                for r in deduped) if deduped else None),
         'entities_registry_labeled': (
             sum(r['reading'].get('entities_registry_labeled') or 0
-                for r in readable) if readable else None),
+                for r in deduped) if deduped else None),
         'entities_non_registry': (
             sum(r['reading'].get('entities_non_registry') or 0
-                for r in readable) if readable else None),
+                for r in deduped) if deduped else None),
         'entities_with_doc_link': (sum(r['reading'].get('entities_with_doc_link') or 0
-                                        for r in readable) if readable else None),
+                                        for r in deduped) if deduped else None),
         'entity_doc_links': (sum(r['reading'].get('entity_doc_links') or 0
-                                 for r in readable) if readable else None),
-        'documents': documents if readable else None,
+                                 for r in deduped) if deduped else None),
+        'documents': documents if deduped else None,
+        # ⚠⚠⚥⚠⚣ **§5.157：口径的旁证**（⚠ 去重掉了几个库 ＋ 哪几个角色撞了）
+        'documents_physical_libraries': len(by_physical),
+        'documents_duplicate_roles': [
+            {'physical_path': k, 'roles': v}
+            for k, v in sorted(by_physical.items()) if len(v) > 1],
         'documents_table_present': (any(r['reading'].get('documents_table_present')
                                          for r in readable) if readable else None),
         'verdict': FUEL_VERDICT_UNRESOLVABLE,
@@ -2305,11 +2411,7 @@ def main(argv=None):
     claude_json = os.path.join(home, '.claude.json')
     mcp_envs = read_claude_mcp_env(claude_json, timeout=args.read_timeout)
 
-    registry = args.registry
-    if not registry:
-        registry = (mcp_envs.get('cockpit') or {}).get('L4_DOMAIN_REGISTRY')
-    if not registry:
-        registry = os.path.join(home, DEFAULT_REGISTRY_RELPATH)
+    registry = resolve_registry_path(home, mcp_envs, override=args.registry)
     registry = os.path.abspath(os.path.expanduser(registry))
 
     ledger = args.ledger or os.path.join(repo_root, 'docs', 'MEMORY-INVENTORY.md')

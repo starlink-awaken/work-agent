@@ -858,7 +858,7 @@ def audit_episodes(workspace, event_ledger_path, src_rel):
         return out
     try:
         con = sqlite3.connect(
-            'file:%s?mode=ro&immutable=1' % event_ledger_path, uri=True)
+            'file:%s?mode=ro' % event_ledger_path, uri=True)
     except sqlite3.Error:
         out['note'] = '事件台账打不开（缺口，不判红）'
         out['adjudication'] = {'readable': False, 'outcome_events': None,
@@ -1242,7 +1242,7 @@ def audit_closure(scene_outcomes_path, value_evidence_path, event_ledger_path,
     if os.path.exists(event_ledger_path or ''):
         try:
             con = sqlite3.connect(
-                'file:%s?mode=ro&immutable=1' % event_ledger_path, uri=True)
+                'file:%s?mode=ro' % event_ledger_path, uri=True)
         except sqlite3.Error:
             con = None
         if con is not None:

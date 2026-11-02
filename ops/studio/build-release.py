@@ -19,6 +19,8 @@ RELEASE_FILES = (
     'ops/studio/agent_support.py',
     'config/studio.json',
     'scripts/model_gateway_probe.py',
+    'scripts/_bounded_read.py',
+    'scripts/_plist_reader.py',
     'scripts/_provenance.py',
     'scripts/_declared_vs_measured.py',
     'config/ports.json',
@@ -30,6 +32,8 @@ LEGACY_RELEASE_FILES = RELEASE_FILES[:6]
 
 GATEWAY_RELEASE_FILES = (
     'scripts/model_gateway_probe.py',
+    'scripts/_bounded_read.py',
+    'scripts/_plist_reader.py',
     'scripts/_provenance.py',
     'scripts/_declared_vs_measured.py',
     'config/ports.json',

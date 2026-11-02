@@ -1,0 +1,1417 @@
+{
+ "accepted_red": {
+  "Mac-mini": [
+   "agent_cell_probe::--fail-on-unreadable",
+   "bot_dispatch_probe::--fail-on-declaration-drift",
+   "bot_dispatch_probe::--fail-on-unwired-dispatch",
+   "card_records_probe::--fail-on-ssot-divergence",
+   "compute_capability_probe::--fail-on-coverage-gap",
+   "compute_capability_probe::--fail-on-declaration-drift",
+   "curation_candidates_probe::--fail-on-no-fuel",
+   "curation_candidates_probe::--fail-on-unit-exposure",
+   "goal_vision_probe::--fail-on-meter-drift",
+   "kems_pipeline_probe::--fail-on-gate-alert",
+   "kems_pipeline_probe::--fail-on-stale",
+   "kems_pipeline_probe::--fail-on-stale-control",
+   "memory_layer_probe::--fail-on-declaration-drift",
+   "memory_layer_probe::--fail-on-unit-exposure",
+   "memory_layer_probe::--mode all --fail-on-declaration-drift",
+   "memory_layer_probe::--mode all --fail-on-unit-exposure",
+   "model_gateway_probe::--fail-on-config-drift",
+   "model_gateway_probe::--fail-on-declaration-drift",
+   "model_gateway_probe::--fail-on-route-ambiguity",
+   "model_gateway_probe::--mode offline --fail-on-config-drift",
+   "model_gateway_probe::--mode offline --fail-on-declaration-drift",
+   "model_gateway_probe::--mode offline --fail-on-route-ambiguity"
+  ],
+  "mbp": [
+   "agent_cell_probe::--fail-on-stale",
+   "agent_cell_probe::--fail-on-unreadable",
+   "bot_dispatch_probe::--fail-on-unwired-dispatch",
+   "card_records_probe::--fail-on-no-scheduler",
+   "card_records_probe::--fail-on-ssot-divergence",
+   "compute_capability_probe::--fail-on-coverage-gap",
+   "curation_candidates_probe::--fail-on-no-fuel",
+   "curation_candidates_probe::--fail-on-unit-exposure",
+   "goal_vision_probe::--fail-on-claim-drift",
+   "goal_vision_probe::--fail-on-ledger-drift",
+   "goal_vision_probe::--fail-on-meter-drift",
+   "home_domain_probe::--fail-on-unwired",
+   "memory_layer_probe::--fail-on-declaration-drift",
+   "memory_layer_probe::--fail-on-unit-exposure",
+   "memory_layer_probe::--mode all --fail-on-declaration-drift",
+   "memory_layer_probe::--mode all --fail-on-unit-exposure",
+   "model_gateway_probe::--fail-on-route-ambiguity",
+   "model_gateway_probe::--mode offline --fail-on-route-ambiguity"
+  ]
+ },
+ "declared_at": "2026-11-02T00:22:38Z",
+ "note": "⚠ 静态段＝源码推导（机器无关）· ⚠ 机器段＝观测快照（必腐） · ⚠ 「在册红」＝ 观测码落在该面红码集合里（⚠ 不是「非零」） · ⚠ §5.171：机器段【腐了是可见的】（⚠ 每天有一份更新的观测，由 `gate_baseline_audit` 与它对账）",
+ "observed": {
+  "Mac-mini": {
+   "calls": {
+    "agent_cell_probe::--fail-on-declaration-drift": {
+     "args": [
+      "--fail-on-declaration-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-declaration-drift",
+     "probe": "agent_cell_probe",
+     "ran": true
+    },
+    "agent_cell_probe::--fail-on-path-divergence": {
+     "args": [
+      "--fail-on-path-divergence"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-path-divergence",
+     "probe": "agent_cell_probe",
+     "ran": true
+    },
+    "agent_cell_probe::--fail-on-stale": {
+     "args": [
+      "--fail-on-stale"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-stale",
+     "probe": "agent_cell_probe",
+     "ran": true
+    },
+    "agent_cell_probe::--fail-on-unreadable": {
+     "args": [
+      "--fail-on-unreadable"
+     ],
+     "exit_code": 3,
+     "flag": "--fail-on-unreadable",
+     "probe": "agent_cell_probe",
+     "ran": true
+    },
+    "agent_cell_probe::--mode all --fail-on-declaration-drift": {
+     "args": [
+      "--mode",
+      "all",
+      "--fail-on-declaration-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-declaration-drift",
+     "probe": "agent_cell_probe",
+     "ran": true
+    },
+    "bot_dispatch_probe::--fail-on-declaration-drift": {
+     "args": [
+      "--fail-on-declaration-drift"
+     ],
+     "exit_code": 10,
+     "flag": "--fail-on-declaration-drift",
+     "probe": "bot_dispatch_probe",
+     "ran": true
+    },
+    "bot_dispatch_probe::--fail-on-identity-mismatch": {
+     "args": [
+      "--fail-on-identity-mismatch"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-identity-mismatch",
+     "probe": "bot_dispatch_probe",
+     "ran": true
+    },
+    "bot_dispatch_probe::--fail-on-registry-drift": {
+     "args": [
+      "--fail-on-registry-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-registry-drift",
+     "probe": "bot_dispatch_probe",
+     "ran": true
+    },
+    "bot_dispatch_probe::--fail-on-unwired-dispatch": {
+     "args": [
+      "--fail-on-unwired-dispatch"
+     ],
+     "exit_code": 9,
+     "flag": "--fail-on-unwired-dispatch",
+     "probe": "bot_dispatch_probe",
+     "ran": true
+    },
+    "bot_dispatch_probe::--fail-on-worker-down": {
+     "args": [
+      "--fail-on-worker-down"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-worker-down",
+     "probe": "bot_dispatch_probe",
+     "ran": true
+    },
+    "bot_dispatch_probe::--mode fleet --fail-on-registry-drift": {
+     "args": [
+      "--mode",
+      "fleet",
+      "--fail-on-registry-drift"
+     ],
+     "exit_code": null,
+     "flag": "--fail-on-registry-drift",
+     "probe": "bot_dispatch_probe",
+     "ran": false
+    },
+    "card_records_probe::--fail-on-broken-receipt": {
+     "args": [
+      "--fail-on-broken-receipt"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-broken-receipt",
+     "probe": "card_records_probe",
+     "ran": true
+    },
+    "card_records_probe::--fail-on-declaration-drift": {
+     "args": [
+      "--fail-on-declaration-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-declaration-drift",
+     "probe": "card_records_probe",
+     "ran": true
+    },
+    "card_records_probe::--fail-on-empty-review": {
+     "args": [
+      "--fail-on-empty-review"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-empty-review",
+     "probe": "card_records_probe",
+     "ran": true
+    },
+    "card_records_probe::--fail-on-no-scheduler": {
+     "args": [
+      "--fail-on-no-scheduler"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-no-scheduler",
+     "probe": "card_records_probe",
+     "ran": true
+    },
+    "card_records_probe::--fail-on-ssot-divergence": {
+     "args": [
+      "--fail-on-ssot-divergence"
+     ],
+     "exit_code": 2,
+     "flag": "--fail-on-ssot-divergence",
+     "probe": "card_records_probe",
+     "ran": true
+    },
+    "card_records_probe::--fail-on-stale": {
+     "args": [
+      "--fail-on-stale"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-stale",
+     "probe": "card_records_probe",
+     "ran": true
+    },
+    "card_records_probe::--fail-on-undecidable": {
+     "args": [
+      "--fail-on-undecidable"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-undecidable",
+     "probe": "card_records_probe",
+     "ran": true
+    },
+    "compute_capability_probe::--fail-on-coverage-gap": {
+     "args": [
+      "--fail-on-coverage-gap"
+     ],
+     "exit_code": 4,
+     "flag": "--fail-on-coverage-gap",
+     "probe": "compute_capability_probe",
+     "ran": true
+    },
+    "compute_capability_probe::--fail-on-declaration-drift": {
+     "args": [
+      "--fail-on-declaration-drift"
+     ],
+     "exit_code": 5,
+     "flag": "--fail-on-declaration-drift",
+     "probe": "compute_capability_probe",
+     "ran": true
+    },
+    "compute_capability_probe::--fail-on-registry-drift": {
+     "args": [
+      "--fail-on-registry-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-registry-drift",
+     "probe": "compute_capability_probe",
+     "ran": true
+    },
+    "curation_candidates_probe::--fail-on-no-fuel": {
+     "args": [
+      "--fail-on-no-fuel"
+     ],
+     "exit_code": 4,
+     "flag": "--fail-on-no-fuel",
+     "probe": "curation_candidates_probe",
+     "ran": true
+    },
+    "curation_candidates_probe::--fail-on-self-reference": {
+     "args": [
+      "--fail-on-self-reference"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-self-reference",
+     "probe": "curation_candidates_probe",
+     "ran": true
+    },
+    "curation_candidates_probe::--fail-on-unit-exposure": {
+     "args": [
+      "--fail-on-unit-exposure"
+     ],
+     "exit_code": 2,
+     "flag": "--fail-on-unit-exposure",
+     "probe": "curation_candidates_probe",
+     "ran": true
+    },
+    "goal_vision_probe::--fail-on-claim-drift": {
+     "args": [
+      "--fail-on-claim-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-claim-drift",
+     "probe": "goal_vision_probe",
+     "ran": true
+    },
+    "goal_vision_probe::--fail-on-declaration-drift": {
+     "args": [
+      "--fail-on-declaration-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-declaration-drift",
+     "probe": "goal_vision_probe",
+     "ran": true
+    },
+    "goal_vision_probe::--fail-on-ledger-drift": {
+     "args": [
+      "--fail-on-ledger-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-ledger-drift",
+     "probe": "goal_vision_probe",
+     "ran": true
+    },
+    "goal_vision_probe::--fail-on-meter-drift": {
+     "args": [
+      "--fail-on-meter-drift"
+     ],
+     "exit_code": 4,
+     "flag": "--fail-on-meter-drift",
+     "probe": "goal_vision_probe",
+     "ran": true
+    },
+    "goal_vision_probe::--fail-on-vision-drift": {
+     "args": [
+      "--fail-on-vision-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-vision-drift",
+     "probe": "goal_vision_probe",
+     "ran": true
+    },
+    "home_domain_probe::--fail-on-declaration-drift": {
+     "args": [
+      "--fail-on-declaration-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-declaration-drift",
+     "probe": "home_domain_probe",
+     "ran": true
+    },
+    "home_domain_probe::--fail-on-unwired": {
+     "args": [
+      "--fail-on-unwired"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-unwired",
+     "probe": "home_domain_probe",
+     "ran": true
+    },
+    "kems_pipeline_probe::--fail-on-declaration-drift": {
+     "args": [
+      "--fail-on-declaration-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-declaration-drift",
+     "probe": "kems_pipeline_probe",
+     "ran": true
+    },
+    "kems_pipeline_probe::--fail-on-gate-alert": {
+     "args": [
+      "--fail-on-gate-alert"
+     ],
+     "exit_code": 3,
+     "flag": "--fail-on-gate-alert",
+     "probe": "kems_pipeline_probe",
+     "ran": true
+    },
+    "kems_pipeline_probe::--fail-on-stale": {
+     "args": [
+      "--fail-on-stale"
+     ],
+     "exit_code": 2,
+     "flag": "--fail-on-stale",
+     "probe": "kems_pipeline_probe",
+     "ran": true
+    },
+    "kems_pipeline_probe::--fail-on-stale-control": {
+     "args": [
+      "--fail-on-stale-control"
+     ],
+     "exit_code": 4,
+     "flag": "--fail-on-stale-control",
+     "probe": "kems_pipeline_probe",
+     "ran": true
+    },
+    "memory_layer_probe::--fail-on-declaration-drift": {
+     "args": [
+      "--fail-on-declaration-drift"
+     ],
+     "exit_code": 3,
+     "flag": "--fail-on-declaration-drift",
+     "probe": "memory_layer_probe",
+     "ran": true
+    },
+    "memory_layer_probe::--fail-on-unit-exposure": {
+     "args": [
+      "--fail-on-unit-exposure"
+     ],
+     "exit_code": 2,
+     "flag": "--fail-on-unit-exposure",
+     "probe": "memory_layer_probe",
+     "ran": true
+    },
+    "memory_layer_probe::--mode all --fail-on-declaration-drift": {
+     "args": [
+      "--mode",
+      "all",
+      "--fail-on-declaration-drift"
+     ],
+     "exit_code": 3,
+     "flag": "--fail-on-declaration-drift",
+     "probe": "memory_layer_probe",
+     "ran": true
+    },
+    "memory_layer_probe::--mode all --fail-on-unit-exposure": {
+     "args": [
+      "--mode",
+      "all",
+      "--fail-on-unit-exposure"
+     ],
+     "exit_code": 2,
+     "flag": "--fail-on-unit-exposure",
+     "probe": "memory_layer_probe",
+     "ran": true
+    },
+    "model_gateway_probe::--fail-on-config-drift": {
+     "args": [
+      "--fail-on-config-drift"
+     ],
+     "exit_code": 2,
+     "flag": "--fail-on-config-drift",
+     "probe": "model_gateway_probe",
+     "ran": true
+    },
+    "model_gateway_probe::--fail-on-declaration-drift": {
+     "args": [
+      "--fail-on-declaration-drift"
+     ],
+     "exit_code": 5,
+     "flag": "--fail-on-declaration-drift",
+     "probe": "model_gateway_probe",
+     "ran": true
+    },
+    "model_gateway_probe::--fail-on-route-ambiguity": {
+     "args": [
+      "--fail-on-route-ambiguity"
+     ],
+     "exit_code": 4,
+     "flag": "--fail-on-route-ambiguity",
+     "probe": "model_gateway_probe",
+     "ran": true
+    },
+    "model_gateway_probe::--fail-on-shared-key": {
+     "args": [
+      "--fail-on-shared-key"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-shared-key",
+     "probe": "model_gateway_probe",
+     "ran": true
+    },
+    "model_gateway_probe::--mode offline --fail-on-config-drift": {
+     "args": [
+      "--mode",
+      "offline",
+      "--fail-on-config-drift"
+     ],
+     "exit_code": 2,
+     "flag": "--fail-on-config-drift",
+     "probe": "model_gateway_probe",
+     "ran": true
+    },
+    "model_gateway_probe::--mode offline --fail-on-declaration-drift": {
+     "args": [
+      "--mode",
+      "offline",
+      "--fail-on-declaration-drift"
+     ],
+     "exit_code": 5,
+     "flag": "--fail-on-declaration-drift",
+     "probe": "model_gateway_probe",
+     "ran": true
+    },
+    "model_gateway_probe::--mode offline --fail-on-route-ambiguity": {
+     "args": [
+      "--mode",
+      "offline",
+      "--fail-on-route-ambiguity"
+     ],
+     "exit_code": 4,
+     "flag": "--fail-on-route-ambiguity",
+     "probe": "model_gateway_probe",
+     "ran": true
+    },
+    "model_gateway_probe::--mode offline --fail-on-shared-key": {
+     "args": [
+      "--mode",
+      "offline",
+      "--fail-on-shared-key"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-shared-key",
+     "probe": "model_gateway_probe",
+     "ran": true
+    },
+    "plan_coverage_probe::--fail-on-declaration-drift": {
+     "args": [
+      "--fail-on-declaration-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-declaration-drift",
+     "probe": "plan_coverage_probe",
+     "ran": true
+    },
+    "plan_coverage_probe::--fail-on-plan-drift": {
+     "args": [
+      "--fail-on-plan-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-plan-drift",
+     "probe": "plan_coverage_probe",
+     "ran": true
+    }
+   },
+   "machine_id": "Mac-mini-Darwin-27.0.0-arm64",
+   "machine_node": "Mac-mini",
+   "measured_from": "2026-11-01T15:05:53Z"
+  },
+  "mbp": {
+   "calls": {
+    "agent_cell_probe::--fail-on-declaration-drift": {
+     "args": [
+      "--fail-on-declaration-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-declaration-drift",
+     "probe": "agent_cell_probe",
+     "ran": true
+    },
+    "agent_cell_probe::--fail-on-path-divergence": {
+     "args": [
+      "--fail-on-path-divergence"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-path-divergence",
+     "probe": "agent_cell_probe",
+     "ran": true
+    },
+    "agent_cell_probe::--fail-on-stale": {
+     "args": [
+      "--fail-on-stale"
+     ],
+     "exit_code": 2,
+     "flag": "--fail-on-stale",
+     "probe": "agent_cell_probe",
+     "ran": true
+    },
+    "agent_cell_probe::--fail-on-unreadable": {
+     "args": [
+      "--fail-on-unreadable"
+     ],
+     "exit_code": 3,
+     "flag": "--fail-on-unreadable",
+     "probe": "agent_cell_probe",
+     "ran": true
+    },
+    "agent_cell_probe::--mode all --fail-on-declaration-drift": {
+     "args": [
+      "--mode",
+      "all",
+      "--fail-on-declaration-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-declaration-drift",
+     "probe": "agent_cell_probe",
+     "ran": true
+    },
+    "bot_dispatch_probe::--fail-on-declaration-drift": {
+     "args": [
+      "--fail-on-declaration-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-declaration-drift",
+     "probe": "bot_dispatch_probe",
+     "ran": true
+    },
+    "bot_dispatch_probe::--fail-on-identity-mismatch": {
+     "args": [
+      "--fail-on-identity-mismatch"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-identity-mismatch",
+     "probe": "bot_dispatch_probe",
+     "ran": true
+    },
+    "bot_dispatch_probe::--fail-on-registry-drift": {
+     "args": [
+      "--fail-on-registry-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-registry-drift",
+     "probe": "bot_dispatch_probe",
+     "ran": true
+    },
+    "bot_dispatch_probe::--fail-on-unwired-dispatch": {
+     "args": [
+      "--fail-on-unwired-dispatch"
+     ],
+     "exit_code": 9,
+     "flag": "--fail-on-unwired-dispatch",
+     "probe": "bot_dispatch_probe",
+     "ran": true
+    },
+    "bot_dispatch_probe::--fail-on-worker-down": {
+     "args": [
+      "--fail-on-worker-down"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-worker-down",
+     "probe": "bot_dispatch_probe",
+     "ran": true
+    },
+    "bot_dispatch_probe::--mode fleet --fail-on-registry-drift": {
+     "args": [
+      "--mode",
+      "fleet",
+      "--fail-on-registry-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-registry-drift",
+     "probe": "bot_dispatch_probe",
+     "ran": true
+    },
+    "card_records_probe::--fail-on-broken-receipt": {
+     "args": [
+      "--fail-on-broken-receipt"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-broken-receipt",
+     "probe": "card_records_probe",
+     "ran": true
+    },
+    "card_records_probe::--fail-on-declaration-drift": {
+     "args": [
+      "--fail-on-declaration-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-declaration-drift",
+     "probe": "card_records_probe",
+     "ran": true
+    },
+    "card_records_probe::--fail-on-empty-review": {
+     "args": [
+      "--fail-on-empty-review"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-empty-review",
+     "probe": "card_records_probe",
+     "ran": true
+    },
+    "card_records_probe::--fail-on-no-scheduler": {
+     "args": [
+      "--fail-on-no-scheduler"
+     ],
+     "exit_code": 4,
+     "flag": "--fail-on-no-scheduler",
+     "probe": "card_records_probe",
+     "ran": true
+    },
+    "card_records_probe::--fail-on-ssot-divergence": {
+     "args": [
+      "--fail-on-ssot-divergence"
+     ],
+     "exit_code": 2,
+     "flag": "--fail-on-ssot-divergence",
+     "probe": "card_records_probe",
+     "ran": true
+    },
+    "card_records_probe::--fail-on-stale": {
+     "args": [
+      "--fail-on-stale"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-stale",
+     "probe": "card_records_probe",
+     "ran": true
+    },
+    "card_records_probe::--fail-on-undecidable": {
+     "args": [
+      "--fail-on-undecidable"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-undecidable",
+     "probe": "card_records_probe",
+     "ran": true
+    },
+    "compute_capability_probe::--fail-on-coverage-gap": {
+     "args": [
+      "--fail-on-coverage-gap"
+     ],
+     "exit_code": 4,
+     "flag": "--fail-on-coverage-gap",
+     "probe": "compute_capability_probe",
+     "ran": true
+    },
+    "compute_capability_probe::--fail-on-declaration-drift": {
+     "args": [
+      "--fail-on-declaration-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-declaration-drift",
+     "probe": "compute_capability_probe",
+     "ran": true
+    },
+    "compute_capability_probe::--fail-on-registry-drift": {
+     "args": [
+      "--fail-on-registry-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-registry-drift",
+     "probe": "compute_capability_probe",
+     "ran": true
+    },
+    "curation_candidates_probe::--fail-on-no-fuel": {
+     "args": [
+      "--fail-on-no-fuel"
+     ],
+     "exit_code": 4,
+     "flag": "--fail-on-no-fuel",
+     "probe": "curation_candidates_probe",
+     "ran": true
+    },
+    "curation_candidates_probe::--fail-on-self-reference": {
+     "args": [
+      "--fail-on-self-reference"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-self-reference",
+     "probe": "curation_candidates_probe",
+     "ran": true
+    },
+    "curation_candidates_probe::--fail-on-unit-exposure": {
+     "args": [
+      "--fail-on-unit-exposure"
+     ],
+     "exit_code": 2,
+     "flag": "--fail-on-unit-exposure",
+     "probe": "curation_candidates_probe",
+     "ran": true
+    },
+    "goal_vision_probe::--fail-on-claim-drift": {
+     "args": [
+      "--fail-on-claim-drift"
+     ],
+     "exit_code": 5,
+     "flag": "--fail-on-claim-drift",
+     "probe": "goal_vision_probe",
+     "ran": true
+    },
+    "goal_vision_probe::--fail-on-declaration-drift": {
+     "args": [
+      "--fail-on-declaration-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-declaration-drift",
+     "probe": "goal_vision_probe",
+     "ran": true
+    },
+    "goal_vision_probe::--fail-on-ledger-drift": {
+     "args": [
+      "--fail-on-ledger-drift"
+     ],
+     "exit_code": 3,
+     "flag": "--fail-on-ledger-drift",
+     "probe": "goal_vision_probe",
+     "ran": true
+    },
+    "goal_vision_probe::--fail-on-meter-drift": {
+     "args": [
+      "--fail-on-meter-drift"
+     ],
+     "exit_code": 4,
+     "flag": "--fail-on-meter-drift",
+     "probe": "goal_vision_probe",
+     "ran": true
+    },
+    "goal_vision_probe::--fail-on-vision-drift": {
+     "args": [
+      "--fail-on-vision-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-vision-drift",
+     "probe": "goal_vision_probe",
+     "ran": true
+    },
+    "home_domain_probe::--fail-on-declaration-drift": {
+     "args": [
+      "--fail-on-declaration-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-declaration-drift",
+     "probe": "home_domain_probe",
+     "ran": true
+    },
+    "home_domain_probe::--fail-on-unwired": {
+     "args": [
+      "--fail-on-unwired"
+     ],
+     "exit_code": 2,
+     "flag": "--fail-on-unwired",
+     "probe": "home_domain_probe",
+     "ran": true
+    },
+    "kems_pipeline_probe::--fail-on-declaration-drift": {
+     "args": [
+      "--fail-on-declaration-drift"
+     ],
+     "exit_code": 1,
+     "flag": "--fail-on-declaration-drift",
+     "probe": "kems_pipeline_probe",
+     "ran": true
+    },
+    "kems_pipeline_probe::--fail-on-gate-alert": {
+     "args": [
+      "--fail-on-gate-alert"
+     ],
+     "exit_code": 1,
+     "flag": "--fail-on-gate-alert",
+     "probe": "kems_pipeline_probe",
+     "ran": true
+    },
+    "kems_pipeline_probe::--fail-on-stale": {
+     "args": [
+      "--fail-on-stale"
+     ],
+     "exit_code": 1,
+     "flag": "--fail-on-stale",
+     "probe": "kems_pipeline_probe",
+     "ran": true
+    },
+    "kems_pipeline_probe::--fail-on-stale-control": {
+     "args": [
+      "--fail-on-stale-control"
+     ],
+     "exit_code": 1,
+     "flag": "--fail-on-stale-control",
+     "probe": "kems_pipeline_probe",
+     "ran": true
+    },
+    "memory_layer_probe::--fail-on-declaration-drift": {
+     "args": [
+      "--fail-on-declaration-drift"
+     ],
+     "exit_code": 3,
+     "flag": "--fail-on-declaration-drift",
+     "probe": "memory_layer_probe",
+     "ran": true
+    },
+    "memory_layer_probe::--fail-on-unit-exposure": {
+     "args": [
+      "--fail-on-unit-exposure"
+     ],
+     "exit_code": 2,
+     "flag": "--fail-on-unit-exposure",
+     "probe": "memory_layer_probe",
+     "ran": true
+    },
+    "memory_layer_probe::--mode all --fail-on-declaration-drift": {
+     "args": [
+      "--mode",
+      "all",
+      "--fail-on-declaration-drift"
+     ],
+     "exit_code": 3,
+     "flag": "--fail-on-declaration-drift",
+     "probe": "memory_layer_probe",
+     "ran": true
+    },
+    "memory_layer_probe::--mode all --fail-on-unit-exposure": {
+     "args": [
+      "--mode",
+      "all",
+      "--fail-on-unit-exposure"
+     ],
+     "exit_code": 2,
+     "flag": "--fail-on-unit-exposure",
+     "probe": "memory_layer_probe",
+     "ran": true
+    },
+    "model_gateway_probe::--fail-on-config-drift": {
+     "args": [
+      "--fail-on-config-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-config-drift",
+     "probe": "model_gateway_probe",
+     "ran": true
+    },
+    "model_gateway_probe::--fail-on-declaration-drift": {
+     "args": [
+      "--fail-on-declaration-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-declaration-drift",
+     "probe": "model_gateway_probe",
+     "ran": true
+    },
+    "model_gateway_probe::--fail-on-route-ambiguity": {
+     "args": [
+      "--fail-on-route-ambiguity"
+     ],
+     "exit_code": 4,
+     "flag": "--fail-on-route-ambiguity",
+     "probe": "model_gateway_probe",
+     "ran": true
+    },
+    "model_gateway_probe::--fail-on-shared-key": {
+     "args": [
+      "--fail-on-shared-key"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-shared-key",
+     "probe": "model_gateway_probe",
+     "ran": true
+    },
+    "model_gateway_probe::--mode offline --fail-on-config-drift": {
+     "args": [
+      "--mode",
+      "offline",
+      "--fail-on-config-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-config-drift",
+     "probe": "model_gateway_probe",
+     "ran": true
+    },
+    "model_gateway_probe::--mode offline --fail-on-declaration-drift": {
+     "args": [
+      "--mode",
+      "offline",
+      "--fail-on-declaration-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-declaration-drift",
+     "probe": "model_gateway_probe",
+     "ran": true
+    },
+    "model_gateway_probe::--mode offline --fail-on-route-ambiguity": {
+     "args": [
+      "--mode",
+      "offline",
+      "--fail-on-route-ambiguity"
+     ],
+     "exit_code": 4,
+     "flag": "--fail-on-route-ambiguity",
+     "probe": "model_gateway_probe",
+     "ran": true
+    },
+    "model_gateway_probe::--mode offline --fail-on-shared-key": {
+     "args": [
+      "--mode",
+      "offline",
+      "--fail-on-shared-key"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-shared-key",
+     "probe": "model_gateway_probe",
+     "ran": true
+    },
+    "plan_coverage_probe::--fail-on-declaration-drift": {
+     "args": [
+      "--fail-on-declaration-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-declaration-drift",
+     "probe": "plan_coverage_probe",
+     "ran": true
+    },
+    "plan_coverage_probe::--fail-on-plan-drift": {
+     "args": [
+      "--fail-on-plan-drift"
+     ],
+     "exit_code": 0,
+     "flag": "--fail-on-plan-drift",
+     "probe": "plan_coverage_probe",
+     "ran": true
+    }
+   },
+   "machine_id": "mbp-Darwin-27.0.0-arm64",
+   "machine_node": "mbp",
+   "measured_from": "2026-11-02T00:00:50Z"
+  }
+ },
+ "schema": 1,
+ "semantics": {
+  "agent_cell_probe::--fail-on-declaration-drift": {
+   "non_red_codes": [
+    0,
+    1
+   ],
+   "probe_sha256": "294e9f63be04a9506783e544ac986b4ba85ec2e336ce5cd55068c864859c4d71",
+   "red_codes": [
+    6
+   ],
+   "state": "DERIVED"
+  },
+  "agent_cell_probe::--fail-on-path-divergence": {
+   "non_red_codes": [
+    0,
+    1
+   ],
+   "probe_sha256": "294e9f63be04a9506783e544ac986b4ba85ec2e336ce5cd55068c864859c4d71",
+   "red_codes": [
+    5
+   ],
+   "state": "DERIVED"
+  },
+  "agent_cell_probe::--fail-on-stale": {
+   "non_red_codes": [
+    0,
+    1
+   ],
+   "probe_sha256": "294e9f63be04a9506783e544ac986b4ba85ec2e336ce5cd55068c864859c4d71",
+   "red_codes": [
+    2
+   ],
+   "state": "DERIVED"
+  },
+  "agent_cell_probe::--fail-on-unreadable": {
+   "non_red_codes": [
+    0,
+    1
+   ],
+   "probe_sha256": "294e9f63be04a9506783e544ac986b4ba85ec2e336ce5cd55068c864859c4d71",
+   "red_codes": [
+    3
+   ],
+   "state": "DERIVED"
+  },
+  "bot_dispatch_probe::--fail-on-declaration-drift": {
+   "non_red_codes": [
+    0
+   ],
+   "probe_sha256": "6d4d742212b02626e3c2c25712c62444ec47cb6bf7b7b33c34363bd7913350c2",
+   "red_codes": [
+    10
+   ],
+   "state": "DERIVED"
+  },
+  "bot_dispatch_probe::--fail-on-identity-mismatch": {
+   "non_red_codes": [
+    0
+   ],
+   "probe_sha256": "6d4d742212b02626e3c2c25712c62444ec47cb6bf7b7b33c34363bd7913350c2",
+   "red_codes": [
+    8
+   ],
+   "state": "DERIVED"
+  },
+  "bot_dispatch_probe::--fail-on-registry-drift": {
+   "non_red_codes": [
+    0
+   ],
+   "probe_sha256": "6d4d742212b02626e3c2c25712c62444ec47cb6bf7b7b33c34363bd7913350c2",
+   "red_codes": [
+    2
+   ],
+   "state": "DERIVED"
+  },
+  "bot_dispatch_probe::--fail-on-unwired-dispatch": {
+   "non_red_codes": [
+    0
+   ],
+   "probe_sha256": "6d4d742212b02626e3c2c25712c62444ec47cb6bf7b7b33c34363bd7913350c2",
+   "red_codes": [
+    9
+   ],
+   "state": "DERIVED"
+  },
+  "bot_dispatch_probe::--fail-on-worker-down": {
+   "non_red_codes": [
+    0
+   ],
+   "probe_sha256": "6d4d742212b02626e3c2c25712c62444ec47cb6bf7b7b33c34363bd7913350c2",
+   "red_codes": [
+    7
+   ],
+   "state": "DERIVED"
+  },
+  "card_records_probe::--fail-on-broken-receipt": {
+   "non_red_codes": [
+    0,
+    1
+   ],
+   "probe_sha256": "234321748244e918252696aee75721b8cd3bd7737b50835fe4e728d935cadeba",
+   "red_codes": [
+    6
+   ],
+   "state": "DERIVED"
+  },
+  "card_records_probe::--fail-on-declaration-drift": {
+   "non_red_codes": [
+    0,
+    1
+   ],
+   "probe_sha256": "234321748244e918252696aee75721b8cd3bd7737b50835fe4e728d935cadeba",
+   "red_codes": [
+    7
+   ],
+   "state": "DERIVED"
+  },
+  "card_records_probe::--fail-on-empty-review": {
+   "non_red_codes": [
+    0,
+    1
+   ],
+   "probe_sha256": "234321748244e918252696aee75721b8cd3bd7737b50835fe4e728d935cadeba",
+   "red_codes": [
+    5
+   ],
+   "state": "DERIVED"
+  },
+  "card_records_probe::--fail-on-no-scheduler": {
+   "non_red_codes": [
+    0,
+    1
+   ],
+   "probe_sha256": "234321748244e918252696aee75721b8cd3bd7737b50835fe4e728d935cadeba",
+   "red_codes": [
+    4
+   ],
+   "state": "DERIVED"
+  },
+  "card_records_probe::--fail-on-ssot-divergence": {
+   "non_red_codes": [
+    0,
+    1
+   ],
+   "probe_sha256": "234321748244e918252696aee75721b8cd3bd7737b50835fe4e728d935cadeba",
+   "red_codes": [
+    2
+   ],
+   "state": "DERIVED"
+  },
+  "card_records_probe::--fail-on-stale": {
+   "non_red_codes": [
+    0,
+    1
+   ],
+   "probe_sha256": "234321748244e918252696aee75721b8cd3bd7737b50835fe4e728d935cadeba",
+   "red_codes": [
+    3
+   ],
+   "state": "DERIVED"
+  },
+  "card_records_probe::--fail-on-undecidable": {
+   "non_red_codes": [
+    0,
+    1
+   ],
+   "probe_sha256": "234321748244e918252696aee75721b8cd3bd7737b50835fe4e728d935cadeba",
+   "red_codes": [
+    8
+   ],
+   "state": "DERIVED"
+  },
+  "compute_capability_probe::--fail-on-coverage-gap": {
+   "non_red_codes": [
+    0,
+    3
+   ],
+   "probe_sha256": "7beddbe34273a2bbff7542c33a7a9537d09187143f0ec323515f7f7a14806fdd",
+   "red_codes": [
+    4
+   ],
+   "state": "DERIVED"
+  },
+  "compute_capability_probe::--fail-on-declaration-drift": {
+   "non_red_codes": [
+    0,
+    3
+   ],
+   "probe_sha256": "7beddbe34273a2bbff7542c33a7a9537d09187143f0ec323515f7f7a14806fdd",
+   "red_codes": [
+    5
+   ],
+   "state": "DERIVED"
+  },
+  "compute_capability_probe::--fail-on-registry-drift": {
+   "non_red_codes": [
+    0,
+    3
+   ],
+   "probe_sha256": "7beddbe34273a2bbff7542c33a7a9537d09187143f0ec323515f7f7a14806fdd",
+   "red_codes": [
+    2
+   ],
+   "state": "DERIVED"
+  },
+  "curation_candidates_probe::--fail-on-no-fuel": {
+   "non_red_codes": [
+    0,
+    1,
+    5
+   ],
+   "probe_sha256": "3555c9e26103e5281df7c71b20afa8c8adc157d8956cff2b97b4859bfc282048",
+   "red_codes": [
+    4
+   ],
+   "state": "DERIVED"
+  },
+  "curation_candidates_probe::--fail-on-self-reference": {
+   "non_red_codes": [
+    0,
+    1,
+    5
+   ],
+   "probe_sha256": "3555c9e26103e5281df7c71b20afa8c8adc157d8956cff2b97b4859bfc282048",
+   "red_codes": [
+    3
+   ],
+   "state": "DERIVED"
+  },
+  "curation_candidates_probe::--fail-on-unit-exposure": {
+   "non_red_codes": [
+    0,
+    1,
+    5
+   ],
+   "probe_sha256": "3555c9e26103e5281df7c71b20afa8c8adc157d8956cff2b97b4859bfc282048",
+   "red_codes": [
+    2
+   ],
+   "state": "DERIVED"
+  },
+  "goal_vision_probe::--fail-on-claim-drift": {
+   "non_red_codes": [
+    0
+   ],
+   "probe_sha256": "882bc313f783e93c730023cee307f3f973710db749d30369ca1a4c2d29933fb0",
+   "red_codes": [
+    5
+   ],
+   "state": "DERIVED"
+  },
+  "goal_vision_probe::--fail-on-declaration-drift": {
+   "non_red_codes": [
+    0
+   ],
+   "probe_sha256": "882bc313f783e93c730023cee307f3f973710db749d30369ca1a4c2d29933fb0",
+   "red_codes": [
+    6
+   ],
+   "state": "DERIVED"
+  },
+  "goal_vision_probe::--fail-on-ledger-drift": {
+   "non_red_codes": [
+    0
+   ],
+   "probe_sha256": "882bc313f783e93c730023cee307f3f973710db749d30369ca1a4c2d29933fb0",
+   "red_codes": [
+    3
+   ],
+   "state": "DERIVED"
+  },
+  "goal_vision_probe::--fail-on-meter-drift": {
+   "non_red_codes": [
+    0
+   ],
+   "probe_sha256": "882bc313f783e93c730023cee307f3f973710db749d30369ca1a4c2d29933fb0",
+   "red_codes": [
+    4
+   ],
+   "state": "DERIVED"
+  },
+  "goal_vision_probe::--fail-on-vision-drift": {
+   "non_red_codes": [
+    0
+   ],
+   "probe_sha256": "882bc313f783e93c730023cee307f3f973710db749d30369ca1a4c2d29933fb0",
+   "red_codes": [
+    2
+   ],
+   "state": "DERIVED"
+  },
+  "home_domain_probe::--fail-on-declaration-drift": {
+   "non_red_codes": [
+    0
+   ],
+   "probe_sha256": "f74239a0d6d593221e8ce8ac90962afa86b8c5a2d4979e0d754b4cd0de94aef9",
+   "red_codes": [
+    3
+   ],
+   "state": "DERIVED"
+  },
+  "home_domain_probe::--fail-on-unwired": {
+   "non_red_codes": [
+    0
+   ],
+   "probe_sha256": "f74239a0d6d593221e8ce8ac90962afa86b8c5a2d4979e0d754b4cd0de94aef9",
+   "red_codes": [
+    2
+   ],
+   "state": "DERIVED"
+  },
+  "kems_pipeline_probe::--fail-on-declaration-drift": {
+   "non_red_codes": [
+    0,
+    1
+   ],
+   "probe_sha256": "e51062ed81aa32f302ff3ef02c6ef0c42c48db9fbb0d0d0ccc4e66c4bce0f78c",
+   "red_codes": [
+    5
+   ],
+   "state": "DERIVED"
+  },
+  "kems_pipeline_probe::--fail-on-gate-alert": {
+   "non_red_codes": [
+    0,
+    1
+   ],
+   "probe_sha256": "e51062ed81aa32f302ff3ef02c6ef0c42c48db9fbb0d0d0ccc4e66c4bce0f78c",
+   "red_codes": [
+    3
+   ],
+   "state": "DERIVED"
+  },
+  "kems_pipeline_probe::--fail-on-stale": {
+   "non_red_codes": [
+    0,
+    1
+   ],
+   "probe_sha256": "e51062ed81aa32f302ff3ef02c6ef0c42c48db9fbb0d0d0ccc4e66c4bce0f78c",
+   "red_codes": [
+    2
+   ],
+   "state": "DERIVED"
+  },
+  "kems_pipeline_probe::--fail-on-stale-control": {
+   "non_red_codes": [
+    0,
+    1
+   ],
+   "probe_sha256": "e51062ed81aa32f302ff3ef02c6ef0c42c48db9fbb0d0d0ccc4e66c4bce0f78c",
+   "red_codes": [
+    4
+   ],
+   "state": "DERIVED"
+  },
+  "memory_layer_probe::--fail-on-declaration-drift": {
+   "non_red_codes": [
+    0
+   ],
+   "probe_sha256": "b0e44d7300d6618ee022296c7a30a6d9f89a52b8480ca63c7770ae4b89fc5667",
+   "red_codes": [
+    3
+   ],
+   "state": "DERIVED"
+  },
+  "memory_layer_probe::--fail-on-unit-exposure": {
+   "non_red_codes": [
+    0
+   ],
+   "probe_sha256": "b0e44d7300d6618ee022296c7a30a6d9f89a52b8480ca63c7770ae4b89fc5667",
+   "red_codes": [
+    2
+   ],
+   "state": "DERIVED"
+  },
+  "model_gateway_probe::--fail-on-config-drift": {
+   "non_red_codes": [
+    0
+   ],
+   "probe_sha256": "3714db31da95989d09f658e1ac817a906a00a01bcbed3a2750e6ddc681e309ba",
+   "red_codes": [
+    2
+   ],
+   "state": "DERIVED"
+  },
+  "model_gateway_probe::--fail-on-declaration-drift": {
+   "non_red_codes": [
+    0
+   ],
+   "probe_sha256": "3714db31da95989d09f658e1ac817a906a00a01bcbed3a2750e6ddc681e309ba",
+   "red_codes": [
+    5
+   ],
+   "state": "DERIVED"
+  },
+  "model_gateway_probe::--fail-on-route-ambiguity": {
+   "non_red_codes": [
+    0
+   ],
+   "probe_sha256": "3714db31da95989d09f658e1ac817a906a00a01bcbed3a2750e6ddc681e309ba",
+   "red_codes": [
+    4
+   ],
+   "state": "DERIVED"
+  },
+  "model_gateway_probe::--fail-on-shared-key": {
+   "non_red_codes": [
+    0
+   ],
+   "probe_sha256": "3714db31da95989d09f658e1ac817a906a00a01bcbed3a2750e6ddc681e309ba",
+   "red_codes": [
+    3
+   ],
+   "state": "DERIVED"
+  },
+  "plan_coverage_probe::--fail-on-declaration-drift": {
+   "non_red_codes": [
+    0
+   ],
+   "probe_sha256": "ad6271bcd0490d0a4daf74e5c0f8955d0d35d7e6f0429d2fa7d0973841587ffb",
+   "red_codes": [
+    3
+   ],
+   "state": "DERIVED"
+  },
+  "plan_coverage_probe::--fail-on-plan-drift": {
+   "non_red_codes": [
+    0
+   ],
+   "probe_sha256": "ad6271bcd0490d0a4daf74e5c0f8955d0d35d7e6f0429d2fa7d0973841587ffb",
+   "red_codes": [
+    2
+   ],
+   "state": "DERIVED"
+  }
+ }
+}

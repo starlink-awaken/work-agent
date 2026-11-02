@@ -253,6 +253,58 @@ GUARDS = {
     's5140': ['tests.test_evidence_index_audit'],
     # ⚠ ⚠ §5.141：方案不变量（⚠ 判据 = 方案不变量体检的合同测试）
     's5141': ['tests.test_invariant_audit'],
+    # ⚠ ⚠ §5.142：数据分级体检（⚠ 判据 = 数据分级体检的合同测试）
+    's5142': ['tests.test_data_class_audit'],
+    # ⚠ ⚠ §5.143：门禁面退出码语义体检（⚠ 判据 = 语义体检的合同测试）
+    's5143': ['tests.test_gate_semantics_audit'],
+    # ⚠ ⚠ §5.144：两域边界对账体检（⚠ 判据 = 边界对账的合同测试）
+    's5144': ['tests.test_domain_boundary_audit'],
+    # ⚠ §5.146：散文条数声明体检（⚠ 判据 = 条数声明体检的合同测试）
+    's5145': ['tests.test_declared_count_audit'],
+    # ⚠ ⚠ §5.150：launchd plist 的读法（⚠ 判据 = 规划链探针的合同测试）
+    's5146': ['tests.test_planning_probe'],
+    # ⚠ ⚠ §5.151：断言可达性（⚠ 判据 = 断言可达性体检的合同测试）
+    's5147': ['tests.test_skip_surface_audit'],
+    # ⚠ ⚠ §5.152：声明面体检（⚠ 判据 = 声明面体检的合同测试）
+    's5148': ['tests.test_declared_surface_audit'],
+    # ⚠ ⚠ §5.153：在册红账本体检（⚠ 判据 = 在册红账本体检的合同测试）
+    's5149': ['tests.test_accepted_red_link_audit'],
+    # ⚠ ⚠ §5.154：红的归因（⚠ 判据 = 红的归因体检的合同测试）
+    's5150': ['tests.test_red_attribution_audit'],
+    # ⚠ ⚠ §5.155：声明腐的稳定性（⚠ 判据 = 声明腐稳定性体检的合同测试）
+    's5151': ['tests.test_declaration_stability_audit'],
+    # ⚠ ⚠ §5.157：声明面准入（⚠ 累计量必须写成【下限声明 ≥ N】）
+    's5152': ['tests.test_declaration_admission'],
+    # ⚠ ⚠ §5.163：本机运行态快照（⚠ 机器相对 ＋ 四态不许折 ＋ 瞬时量不判漂）
+    's5153': ['tests.test_runtime_snapshot_audit'],
+    # ⚠ ⚠ §5.164：只读体检的读数包（⚠ 四态不许折 ＋ 退出码不承载红不红）
+    's5154': ['tests.test_daily_readings'],
+    # ⚠ ⚠ §5.165：知识域的变更对账（⚠ 四态不许折 ＋ 「第一次」不许折成「对上了」）
+    's5155': ['tests.test_documents_change_audit'],
+    # ⚠ ⚠ §5.168：日常入口的覆盖面（⚠ 五态不许折 ＋ 「调到了」≠「读到了」
+    #   ＋ 候选集不许从清单反推 ＋ 差值清单封顶而计数不封顶）
+    # ⚠ ⚠ **一层跨三个文件**（⚠ 覆盖面体检 ＋ 读数包 ＋ 差值对账）
+    's5156': ['tests.test_daily_reading_coverage_audit',
+              'tests.test_daily_readings',
+              'tests.test_documents_change_audit'],
+    # ⚠ ⚠ §5.169：归属不许是隐式的（⚠ 四类要盖住整个 `scripts/` ＋ 留存 ＋ 回执）
+    #   ＋ ⚠ 「射程外」优先于命名约定 ＋ ⚠ 留存封顶 ＋ ⚠ 回执四态
+    # ⚠ ⚠ **一层跨三个文件**（⚠ 覆盖面体检 ＋ 读数包 ＋ 回执）
+    's5157': ['tests.test_daily_reading_coverage_audit',
+              'tests.test_daily_readings',
+              'tests.test_readings_receipt_audit'],
+    # ⚠ ⚠ §5.170：「变了」必须能拆开（⚠ 钟走了 ≠ 读数变了）＋ 比之前先判【可比】
+    #   ＋ ⚠ hermetic 要靠隔离（⚠ 合同测试不许写真机状态目录）
+    # ⚠ ⚠ **一层跨三个文件**（⚠ 回执 ＋ 读数包 ＋ 形状判据）
+    's5158': ['tests.test_readings_receipt_audit',
+              'tests.test_daily_readings',
+              'tests.test_state_dir_hermeticity'],
+    # ⚠ ⚠ §5.171：「基线腐了没人知道」⇒ ⇒ **「今天」这个输入必须真的存在**
+    #   ⚠ **四态不许折 ＋ 两个数不许折 ＋ 陈旧度不改变裁决 ＋ 产物那一环**
+    # ⚠ ⚠ **一层跨三个文件**（⚠ 门禁基线体检 ＋ 观测产物 ＋ 留存）
+    's5159': ['tests.test_gate_baseline_audit',
+              'tests.test_daily_readings',
+              'tests.test_state_dir_hermeticity'],
 }
 
 
@@ -1157,9 +1209,9 @@ S5112_MUTS = {
         'scripts/declaration_drift_sweep.py'),
     'S5112_10_entity_doc_links_folded_to_zero_when_unreadable': (
         "        'entity_doc_links': (sum(r['reading'].get('entity_doc_links') or 0\n"
-        "                                 for r in readable) if readable else None),",
+        "                                 for r in deduped) if deduped else None),",
         "        'entity_doc_links': (sum(r['reading'].get('entity_doc_links') or 0\n"
-        "                                 for r in readable)),",
+        "                                 for r in deduped)),",
         'scripts/memory_layer_probe.py'),
 }
 
@@ -2102,7 +2154,25 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5138': 'scripts/self_limit_audit.py',
              's5139': 'scripts/pending_item_audit.py',
              's5140': 'scripts/evidence_index_audit.py',
-             's5141': 'scripts/invariant_audit.py'}
+             's5141': 'scripts/invariant_audit.py',
+             's5142': 'scripts/data_class_audit.py',
+             's5143': 'scripts/gate_semantics_audit.py',
+             's5144': 'scripts/domain_boundary_audit.py',
+             's5145': 'scripts/declared_count_audit.py',
+             's5146': 'scripts/_plist_reader.py',
+             's5147': 'scripts/_skip_surface.py',
+             's5148': 'scripts/declared_surface_audit.py',
+             's5149': 'scripts/accepted_red_link_audit.py',
+             's5150': 'scripts/red_attribution_audit.py',
+             's5151': 'scripts/declaration_stability_audit.py',
+             's5152': 'scripts/declaration_admission.py',
+             's5153': 'scripts/runtime_snapshot_audit.py',
+             's5154': 'scripts/daily_readings.py',
+             's5155': 'scripts/documents_change_audit.py',
+             's5156': 'scripts/daily_reading_coverage_audit.py',
+             's5157': 'scripts/daily_reading_coverage_audit.py',
+             's5158': 'scripts/readings_receipt_audit.py',
+             's5159': 'scripts/gate_baseline_audit.py'}
 
 
 S5126_MUTS = {
@@ -3144,11 +3214,11 @@ SHARED_MUTS = {
     #   `d.get('value')`；现在比的是局部变量 `declared`** —— ⚠ **同一个意思**，
     #   ⚠ **但锚点必须跟着走**，否则 ⚠ **「点失效」是静默的** ⇒ ⇒ **这一层会白跑**）
     'Y06_mismatch_never_red': (
-        "            'state': 'MATCH' if measured == declared else 'MISMATCH',",
-        "            'state': 'MATCH',"),
+        "            state = 'MATCH' if measured == declared else 'MISMATCH'\n",
+        "            state = 'MATCH'\n"),
     'Y07_match_always_red': (
-        "            'state': 'MATCH' if measured == declared else 'MISMATCH',",
-        "            'state': 'MISMATCH',"),
+        "            state = 'MATCH' if measured == declared else 'MISMATCH'\n",
+        "            state = 'MISMATCH'\n"),
     'Y08_other_machine_is_compared': (
         "        if d.get('machine') != node:",
         "        if False:"),
@@ -3188,8 +3258,10 @@ SHARED_MUTS = {
         "    if out['self_conflict']:",
         "    if False:"),
     'Y20_dedupe_key_drops_value': (
-        "        key = (d.get('path'), d.get('machine'), d.get('value'))",
-        "        key = (d.get('path'), d.get('machine'))"),
+        "        key = (d.get('path'), d.get('machine'), d.get('value'),\n"
+        "               d.get('kind') or EQUAL_KIND)\n",
+        "        key = (d.get('path'), d.get('machine'), None,\n"
+        "               d.get('kind') or EQUAL_KIND)\n"),
 }
 
 # ⚠⚠⚥⚠⚥⚠⚥ **§5.84：§7 ⑪ 认领判据层** —— 变异点
@@ -3443,7 +3515,7 @@ S586_MUTS = {
         None,
         'docs/2026-10-22-GLOBAL-ITERATION-PLAN.md'),
     'S13_plan_bot_contract_removed': (
-        "〔机检 `bot_pool.idle_declared_bots=4` @Mac-mini〕",
+        "〔机检 `bot_pool.idle_declared_bots=7` @Mac-mini〕",
         "（本波接上的声明已撤）",
         'docs/2026-10-22-GLOBAL-ITERATION-PLAN.md'),
 }
@@ -3504,20 +3576,64 @@ S587_MUTS = {
     #   ⇒ ⇒ ⚠ **旧锚点命中 0 处 ⇒ 该层报 `POINT_COUNT` ⇒ 变异没生效** ⇒ ⇒
     #   ⇒ ✅ **锚点体检当场抓到了它**（⚠ **这正是它存在的理由**：尺子的体检）
     'S10_plan_declaration_removed': (
-        [("〔机检 `memory.inventory_paths_present=38` `memory.fuel_documents=1102` "
+        [("〔机检 `memory.inventory_paths_present=39` `memory.fuel_documents>=1102` "
           "`memory.recall_registered_entries=4` `memory.recall_fueled_entries=2` "
-          "`memory.indexes_declared=3` `memory.indexes_existing=1` "
-          "`memory.indexes_readable=1` `memory.indexes_unresolved=0` "
+          "`memory.indexes_declared=3` `memory.indexes_existing=2` "
+          "`memory.indexes_readable=2` `memory.indexes_unresolved=0` "
           "`memory.entity_doc_links=0` @Mac-mini〕",
-          "〔机检 `memory.inventory_paths_present=38` `memory.fuel_documents=1102` "
+          "〔机检 `memory.inventory_paths_present=39` `memory.fuel_documents>=1102` "
           "`memory.recall_registered_entries=4` "
-          "`memory.indexes_declared=3` `memory.indexes_existing=1` "
-          "`memory.indexes_readable=1` `memory.indexes_unresolved=0` "
+          "`memory.indexes_declared=3` `memory.indexes_existing=2` "
+          "`memory.indexes_readable=2` `memory.indexes_unresolved=0` "
           "`memory.entity_doc_links=0` @Mac-mini〕"),
          ("〔机检 `memory.recall_fueled_entries=2` @Mac-mini〕",
           "（本波接上的声明已撤）")],
         None,
         'docs/2026-10-22-GLOBAL-ITERATION-PLAN.md'),
+    # ⚠⚠⚥⚠▣ **§5.160 的层**：读不到时【域名单】不许折成空列表 ＋ 【域数】不许折成 0
+    'S11_unit_domain_list_folded_into_an_empty_list': (
+        "    unit_ids = [d['id'] for d in unit_kept] if readable else None",
+        "    unit_ids = [d['id'] for d in unit_kept] if readable else []",
+        'scripts/memory_layer_probe.py'),
+    'S12_home_domain_list_folded_into_an_empty_list': (
+        "    home_ids = [d['id'] for d in home_kept] if readable else None",
+        "    home_ids = [d['id'] for d in home_kept] if readable else []",
+        'scripts/memory_layer_probe.py'),
+    'S13_unit_domain_count_folded_into_zero': (
+        "        'unit_restricted_domain_count': (len(unit_kept) if readable else None),",
+        "        'unit_restricted_domain_count': (len(unit_kept) if readable else 0),",
+        'scripts/memory_layer_probe.py'),
+    'S14_home_domain_count_folded_into_zero': (
+        "        'home_private_domain_count': (len(home_kept) if readable else None),",
+        "        'home_private_domain_count': (len(home_kept) if readable else 0),",
+        'scripts/memory_layer_probe.py'),
+    'S15_readable_inverted_for_the_domain_lists': (
+        "    unit_ids = [d['id'] for d in unit_kept] if readable else None",
+        "    unit_ids = [d['id'] for d in unit_kept] if not readable else None",
+        'scripts/memory_layer_probe.py'),
+    # ⚠⚠⚥⚠▣ **§5.161 的层**：注册表路径的解析顺序 —— 每一条都要被抓住
+    'S16_the_fallback_lost_the_documents_root': (
+        "    primary = os.path.join(home, DOCUMENTS_ROOT_RELPATH, DEFAULT_REGISTRY_RELPATH)",
+        "    primary = os.path.join(home, DEFAULT_REGISTRY_RELPATH)",
+        'scripts/memory_layer_probe.py'),
+    'S17_the_mcp_entry_branch_dropped': (
+        "    if mcp.get('L4_DOMAIN_REGISTRY'):\n        return mcp['L4_DOMAIN_REGISTRY']",
+        "    if False:\n        return mcp['L4_DOMAIN_REGISTRY']",
+        'scripts/memory_layer_probe.py'),
+    'S18_the_override_branch_dropped': (
+        "    if override:\n        return override",
+        "    if False:\n        return override",
+        'scripts/memory_layer_probe.py'),
+    'S19_the_legacy_fallback_returns_the_primary': (
+        "    legacy = os.path.join(home, DEFAULT_REGISTRY_RELPATH)\n"
+        "    if exists(legacy):\n        return legacy",
+        "    legacy = os.path.join(home, DEFAULT_REGISTRY_RELPATH)\n"
+        "    if exists(legacy):\n        return primary",
+        'scripts/memory_layer_probe.py'),
+    'S20_the_final_fallback_returns_the_legacy_copy': (
+        "        return legacy\n    return primary",
+        "        return legacy\n    return legacy",
+        'scripts/memory_layer_probe.py'),
 }
 
 
@@ -3696,9 +3812,10 @@ S5103_MUTS = {
 
 S5104_MUTS = {
     'S5104_01_launchd_command_not_parsed': (
-        "    except (OSError, ValueError):\n        return None, None",
-        "    except (OSError, ValueError):\n        return None, None\n"
-        "    return None, None  # ⚠ S5104 变异：plist 的 ProgramArguments 不解析",
+        "    read = _pr.read_plist(plist_path)\n    if read.get('state') != 'OK':\n"
+        "        return None, None",
+        "    read = _pr.read_plist(plist_path)\n    if True:\n"
+        "        return None, None  # ⚠ S5104 变异：plist 的 ProgramArguments 不解析",
         'scripts/planning_probe.py'),
     'S5104_02_launchd_semantic_filter_drops_all': (
         "        if not (launchd_writes or launchd_refs):",
@@ -3827,8 +3944,8 @@ S5109_MUTS = {
         "        numeric = dict(vals)",
         'scripts/_declared_vs_measured.py'),
     'S5109_04_regex_rejects_undecidable': (
-        "    r'`(?P<path>[a-z_][a-z_0-9]*\\.[a-z_][a-z_0-9]*)=(?P<value>\\d+|不可判)`')",
-        "    r'`(?P<path>[a-z_][a-z_0-9]*\\.[a-z_][a-z_0-9]*)=(?P<value>\\d+)`')",
+        "    r'`(?P<path>[a-z_][a-z_0-9]*\\.[a-z_][a-z_0-9]*)(?P<op>>?)=(?P<value>\\d+|不可判)`')",
+        "    r'`(?P<path>[a-z_][a-z_0-9]*\\.[a-z_][a-z_0-9]*)(?P<op>>?)=(?P<value>\\d+)`')",
         'scripts/_declared_vs_measured.py'),
     # ── 巡检器层 ───────────────────────────────────────────────────
     'S5109_05_unacknowledged_bucket_dropped': (
@@ -4934,6 +5051,1812 @@ S5141_MUTS = {
 }
 
 
+
+S5142_MUTS = {
+# ⚠⚠⚥⚠▣ **① 协议那节的结束锚匹配到起点** ⇒ ⇒ **切出空段** ⇒ ⇒ 词表读成「没有」
+    'S5142_01_slicer_end_anchor_matches_the_start': (
+        "        r'^##\\s+(?!%s\\.)[0-9]+\\.' % re.escape(number))",
+        "        r'^##\\s+%s\\.' % re.escape(number))",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **② 分级表的行过滤被去掉** ⇒ ⇒ 抽出来的不是分级表 ⇒ ⇒ 词表是垃圾
+    'S5142_02_taxonomy_row_filter_dropped': (
+        "        if not TAXONOMY_ROW_RE.match(line):\n            continue",
+        "        if False:\n            continue",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **③ 放行与拒收读反** ⇒ ⇒ 拒收类变成放行类 ⇒ ⇒ 红线判定整个倒过来
+    'S5142_03_allow_and_refuse_words_swapped': (
+        "        if STRATEGY_REFUSE in strategy:\n            forbidden.append(name)",
+        "        if STRATEGY_ALLOW in strategy:\n            forbidden.append(name)",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **④ 必填键判定失效** ⇒ ⇒ 锚点立不住 ⇒ ⇒ 判据说「没有站点」
+    'S5142_04_required_marker_ignored': (
+        "        if REQUIRED_MARK in comment and key not in required:",
+        "        if False and key not in required:",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑤ 锚点用了被审的那个键** ⇒ ⇒ **判据自证** ⇒ ⇒ 构造上就循环了
+    'S5142_05_anchor_is_the_audited_key': (
+        "    required = [k for k in envelope['required'] if k != CLASS_KEY]\n"
+        "    anchor = required[0] if required else None",
+        "    required = [k for k in envelope['required']]\n"
+        "    anchor = CLASS_KEY if CLASS_KEY in envelope['required'] else None",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑥ 信封形状判定放宽** ⇒ ⇒ 「长得像信封」的东西混进来 ⇒ ⇒ 站点数变了
+    'S5142_06_envelope_shape_filter_widened': (
+        "                if not [k for k in others if k in kset]:\n                    continue",
+        "                if False:\n                    continue",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑦ 声明 vs 实到把【载体】也算进去** ⇒ ⇒ 载体没声明 ⇒ ⇒ 假不可判
+    'S5142_07_carrier_counted_in_declaration_reconciliation': (
+        "    sites = [s for s in ctx['sites'] if not s['dynamic']]\n"
+        "    declared = ctx['declared']",
+        "    sites = [s for s in ctx['sites']]\n"
+        "    declared = ctx['declared']",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑧ 动态站点不被上游守卫兜住** ⇒ ⇒ 判不了却报「在词表内」
+    'S5142_08_dynamic_site_not_covered_by_the_guard': (
+        "            if guard and guard['guarded']:\n                guarded.append(",
+        "            if False:\n                guarded.append(",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑨ 执行面定位不退回 basename** ⇒ ⇒ **登记的是部署路径** ⇒ ⇒ 仓里找不到
+    'S5142_09_worker_lookup_does_not_fall_back': (
+        "        base_name = impl_rel.rsplit('/', 1)[-1]\n"
+        "        hits = sorted(str(p.relative_to(base)) for p in base.glob('**/' + base_name)\n"
+        "                      if p.is_file())",
+        "        base_name = impl_rel.rsplit('/', 1)[-1]\n        hits = []",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑩ 拒收集合的差集算反** ⇒ ⇒ 交集被当成差集 ⇒ ⇒ 拒收类没盖住也报守住
+    'S5142_10_forbidden_difference_computed_as_intersection': (
+        "        missing = sorted(need - set(value))",
+        "        missing = sorted(need & set(value))",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑪ 分级集合对账反了** ⇒ ⇒ 对不上反被当成对得上
+    'S5142_11_partition_comparison_inverted': (
+        "        if have != need:",
+        "        if have == need:",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑫ 执行面的归属判断认不出** ⇒ ⇒ 缺失到底拒不收没人知道
+    'S5142_12_membership_guard_not_recognised': (
+        "        if not names & {ALLOWED_CONST, FORBIDDEN_CONST}:",
+        "        if True:",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑬ 仓外那半被折成【守住】** ⇒ ⇒ **不可判 ≠ 没破**被破了
+    'S5142_13_cross_repo_collapsed_to_intact': (
+        "        rows.append(_check(c['surface'], '跨仓面', c['state'], c['reason'],",
+        "        rows.append(_check(c['surface'], '跨仓面', INTACT, c['reason'],",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑭ 跨仓清单的正则吃不掉括号前的加粗标记** ⇒ ⇒ 「0 条」冒充「没问题」
+    'S5142_14_cross_repo_regex_rejects_bold_markers': (
+        "CROSS_SECTION_RE = re.compile(r'仓外那半[^（(]{0,4}[（(]([^）)]*)[）)]')",
+        "CROSS_SECTION_RE = re.compile(r'仓外那半[（(]([^）)]*)[）)]')",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑮ 机器级读数混进仓内确定性读数** ⇒ ⇒ 两机对账造出假差异
+    'S5142_15_machine_reading_mixed_into_the_repo_reading': (
+        "    stable = [r for r in rows if not r.get('machine_dependent')]",
+        "    stable = [r for r in rows]",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑯ 聚合态被【守住】盖住** ⇒ ⇒ 有一条破了也报整体还行
+    'S5142_16_aggregate_state_hides_the_broken_one': (
+        "    if VIOLATED in states:\n        return VIOLATED",
+        "    if False:\n        return VIOLATED",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑰ 词表读不出拒收类** ⇒ ⇒ 空集交出来 ⇒ ⇒ 「没破」是假的
+    'S5142_18_empty_forbidden_set_makes_the_curation_check_green': (
+        "    if not forbidden:\n"
+        "        # ⚠⚠⚥ **词表立不住 ⇒ ⇒ 空集 ⇒ ⇒ 「交集为空」⇒ ⇒ 假绿**\n"
+        "        return _check('curation_default', '索引面', UNJUDGEABLE,",
+        "    if False:\n"
+        "        return _check('curation_default', '索引面', UNJUDGEABLE,",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑲ 声明只认注释变成认所有行** ⇒ ⇒ 代码里的赋值被当成声明
+    'S5142_19_declaration_reads_code_lines_too': (
+        "    for line in _comment_lines(text, is_python):",
+        "    for line in text.split('\\n'):",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **⑳ shell 里的 heredoc 没解析** ⇒ ⇒ 投递面那个站点凭空消失
+    'S5142_20_shell_heredoc_not_parsed': (
+        "HEREDOC_RE = re.compile(r\"<<\\s*'PY'\\s*\\n(.*?)\\nPY\\b\", re.S)",
+        "HEREDOC_RE = re.compile(r\"<<\\s*'ZZ'\\s*\\n(.*?)\\nZZ\\b\", re.S)",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **㉑ 索引面产出的分级判定反转** ⇒ ⇒ 词表外的分级被当成词表内的
+    'S5142_21_index_output_taxonomy_membership_inverted': (
+        "    bad = sorted(v for v in produced if v not in classes)",
+        "    bad = sorted(v for v in produced if v in classes)",
+        'scripts/data_class_audit.py'),
+# ⚠⚠⚥⚠▣ **㉒ `.get()` 与下标分不出来** ⇒ ⇒ **下标取值被当成拒收** ⇒ ⇒ 假绿
+    'S5142_22_get_and_subscript_not_distinguished': (
+        "'from_get': left.id in from_get,",
+        "'from_get': True,",
+        'scripts/data_class_audit.py'),
+    # ⚠⚠⚥⚠▣ **§5.160 的层**：审计层不许把 `None` 折回空名单 ＋ 家庭域那一条判据不许消失
+    'S5142_23_unit_domains_folded_back_into_an_empty_list': (
+        "        'unit_restricted_domains': exposure.get('unit_restricted_domains'),",
+        "        'unit_restricted_domains': exposure.get('unit_restricted_domains') or [],",
+        'scripts/data_class_audit.py'),
+    'S5142_24_home_domains_folded_back_into_an_empty_list': (
+        "        'home_private_domains': exposure.get('home_private_domains'),",
+        "        'home_private_domains': exposure.get('home_private_domains') or [],",
+        'scripts/data_class_audit.py'),
+    'S5142_25_home_private_check_dropped_from_the_assembly': (
+        "               check_curation_rows, check_unit_exposure,\n"
+        "               check_home_private_exposure):",
+        "               check_curation_rows, check_unit_exposure):",
+        'scripts/data_class_audit.py'),
+    'S5142_26_the_unreadable_branch_dropped': (
+        "    n = mf.get('home_private_domain_count')\n"
+        "    doms = mf.get('home_private_domains')\n"
+        "    if n is None or doms is None:",
+        "    n = mf.get('home_private_domain_count')\n"
+        "    doms = mf.get('home_private_domains')\n"
+        "    if False:",
+        'scripts/data_class_audit.py'),
+}
+
+
+S5143_MUTS = {
+# ⚠⚠⚥⚠▣ **① 负面命中被当成正面** ⇒ ⇒ `if not args.flag:` 那条路被算成【它守着的】
+    'S5143_01_negated_mention_counted_as_positive': (
+        "            if negated:\n"
+        "                negative += 1\n"
+        "            else:\n"
+        "                positive += 1",
+        "            if negated:\n"
+        "                positive += 1\n"
+        "            else:\n"
+        "                negative += 1",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **② `not` 不再翻转语义** ⇒ ⇒ 负面命中被当成正面命中
+    'S5143_02_not_does_not_flip_the_negation': (
+        "            walk(node.operand, not negated)",
+        "            walk(node.operand, negated)",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **③ `orelse` 那一侧不再算作【不在守卫里】** ⇒ ⇒ **`elif` 的码被算给上一条旗标**
+    'S5143_03_orelse_side_treated_as_guarded': (
+        "            if not in_orelse:\n"
+        "                out.append(parent)",
+        "            if True:\n"
+        "                out.append(parent)",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **④ `orelse` 那一侧永远判不出来** ⇒ ⇒ **同一个错**（⚠ 换一种写法）
+    'S5143_04_orelse_side_never_detected': (
+        "            in_orelse = any(stmt is cur for stmt in parent.orelse)",
+        "            in_orelse = False",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑤ 红码与非红码【装反了】** ⇒ ⇒ 每个面都变成「守不住任何码」
+    'S5143_05_red_and_free_swapped': (
+        "        if owners:\n"
+        "            for flag in owners:\n"
+        "                red[flag].add(code)\n"
+        "        else:\n"
+        "            free.add(code)",
+        "        if owners:\n"
+        "            for flag in owners:\n"
+        "                free.add(code)\n"
+        "        else:\n"
+        "            free.add(code)",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑥ 推不出的码被当成 0** ⇒ ⇒ **不可判被折成「有红码」**（⚠ 假绿）
+    'S5143_06_unknown_code_becomes_zero': (
+        "        return node.value\n"
+        "    return None",
+        "        return node.value\n"
+        "    return 0",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑦ 语义栏按整格扫数字** ⇒ ⇒ **正文里的数字被当成码**（⚠ 「读数被当成 0」）
+    'S5143_07_semantics_cell_scanned_as_one_segment': (
+        "    segments = [seg for seg in re.split(r'[·・]', text or '') if seg.strip()]",
+        "    segments = [text or '']",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑧ 段首没有码时返回空集合** ⇒ ⇒ **判不出来被折成「一个码都没有」**
+    'S5143_08_unjudgeable_semantics_becomes_empty': (
+        "    if not codes:\n"
+        "        return None",
+        "    if not codes:\n"
+        "        return []",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑨ 单元格里读不出码时被当成 0** ⇒ ⇒ **「读不到」被折成「绿」**
+    'S5143_09_unreadable_cell_becomes_zero': (
+        "        return int(raw)\n"
+        "    except ValueError:\n"
+        "        return None",
+        "        return int(raw)\n"
+        "    except ValueError:\n"
+        "        return 0",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑩ 人工表的【观测码】那一段不解析** ⇒ ⇒ 交叉验证形同虚设
+    'S5143_10_observed_rows_not_parsed': (
+        "        match = _pcp.INVENTORY_ROW_RE.match(line)\n"
+        "        if match:",
+        "        match = _pcp.INVENTORY_ROW_RE.match(line)\n"
+        "        if False:",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑪ 语义行解析不出来时被当成空集合** ⇒ ⇒ **人工表那一栏形同虚设**
+    'S5143_11_semantics_rows_become_empty': (
+        "        codes = _semantics_codes(cells[2])\n"
+        "        if codes is None:\n"
+        "            continue",
+        "        codes = _semantics_codes(cells[2])\n"
+        "        if codes is None:\n"
+        "            codes = []",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑫ 人工表里的码不再与源码对账** ⇒ ⇒ **表腐了没人知道**
+    'S5143_12_manual_universe_never_checked': (
+        "            if missing or extra:\n"
+        "                manual_state = 'MISMATCH'",
+        "            if False:\n"
+        "                manual_state = 'MISMATCH'",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑬ 观测码不再要求落在【红码 ∪ 非红码】里** ⇒ ⇒ 对不上也没人知道
+    'S5143_13_observed_code_crosscheck_removed': (
+        "            if code not in allowed:\n"
+        "                inventory_mismatch.append({",
+        "            if False:\n"
+        "                inventory_mismatch.append({",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑭ 源码摘要变了也不报漂** ⇒ ⇒ **「红码没变」被当成「面还是那个面」**
+    'S5143_14_probe_digest_change_not_detected': (
+        "    if digest is not None and entry.get('probe_sha256') not in (None, digest):\n"
+        "        return BASELINE_DRIFT",
+        "    if False:\n"
+        "        return BASELINE_DRIFT",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑮ 基线红码的对账被反过来** ⇒ ⇒ **漂了反而报「对得上」**
+    'S5143_15_baseline_red_codes_comparison_inverted': (
+        "    if sorted(entry.get('red_codes') or []) != sorted(derived_codes):\n"
+        "        return BASELINE_DRIFT",
+        "    if sorted(entry.get('red_codes') or []) == sorted(derived_codes):\n"
+        "        return BASELINE_DRIFT",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑯ 「漂了」这个条件被去掉** ⇒ ⇒ **基线腐了没人知道**
+    'S5143_16_drifted_condition_removed': (
+        "    if (baseline is not None\n"
+        "            and (counts['baseline_drift'] or counts['baseline_missing']\n"
+        "                 or baseline_out['faces_extra'])):\n"
+        "        conditions.append('DRIFTED')",
+        "    if False:\n"
+        "        conditions.append('DRIFTED')",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑰ 「不可判」这个条件被去掉** ⇒ ⇒ **推不出的面被折成「没问题」**
+    'S5143_17_unjudgeable_condition_removed': (
+        "    if counts['unjudgeable']:\n"
+        "        conditions.append('UNJUDGEABLE')",
+        "    if False:\n"
+        "        conditions.append('UNJUDGEABLE')",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑱ 「在册红」被换成「非零」** ⇒ ⇒ **「没跑起来」被当成红**（⚠ 形态当危害）
+    'S5143_19_accepted_red_becomes_nonzero': (
+        "        if code in (entry.get('red_codes') or []):\n"
+        "            out.append(key)",
+        "        if code not in (0, None):\n"
+        "            out.append(key)",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑲ 「新出现的红」被算成「此刻红」** ⇒ ⇒ **在册红完全失效**
+    'S5143_20_new_red_becomes_now_red': (
+        "        out['new_red'] = sorted(set(now_red) - set(known))",
+        "        out['new_red'] = sorted(set(now_red))",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **⑳ 「已经不红」算反了** ⇒ ⇒ **基线该收窄的时候反而不报**
+    'S5143_21_no_longer_red_computation_swapped': (
+        "        out['no_longer_red'] = sorted(set(known) - set(now_red))",
+        "        out['no_longer_red'] = sorted(set(now_red) - set(known))",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **㉑ 观测快照里【取不出旗标】** ⇒ ⇒ 「在册红」根本认不出是哪个面
+    'S5143_22_flag_not_extracted_from_observed_args': (
+        "            if arg.startswith('--fail-on-'):\n"
+        "                flag = arg\n"
+        "                break",
+        "            if False:\n"
+        "                flag = arg\n"
+        "                break",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **㉒ 机器段不写进基线** ⇒ ⇒ **「在册红」无处可查**
+    'S5143_23_observed_segment_dropped_from_baseline': (
+        "        'observed': observed,",
+        "        'observed': {},",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **㉓ 非红码不写进基线** ⇒ ⇒ **「没跑起来」在基线里没有定义**
+    'S5143_24_non_red_codes_dropped_from_baseline': (
+        "                'non_red_codes': info.get('non_red_codes') or [],",
+        "                'non_red_codes': [],",
+        'scripts/gate_semantics_audit.py'),
+# ⚠⚠⚥⚠▣ **㉔ 「这个码没有定义」不再报** ⇒ ⇒ **观测到野码也没人知道**
+    'S5143_25_unknown_code_check_removed': (
+        "        allowed = set(entry.get('red_codes') or [])\n"
+        "        allowed |= set(entry.get('non_red_codes') or [])\n"
+        "        if code not in allowed and code != 0:",
+        "        allowed = set(entry.get('red_codes') or [])\n"
+        "        if False:",
+        'scripts/gate_semantics_audit.py'),
+}
+
+S5144_MUTS = {
+
+# ⚠⚠⚥⚠▣ **① 面级优先序被换掉** ⇒ ⇒ 「破」不再压过「不可判」
+    'S5144_01_state_priority_swapped': (
+        "STATE_PRIORITY = (STATE_BROKEN, STATE_UNJUDGEABLE, STATE_DRIFT, STATE_INTACT)",
+        "STATE_PRIORITY = (STATE_UNJUDGEABLE, STATE_BROKEN, STATE_DRIFT, STATE_INTACT)",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **② 取最坏的那个变成恒真** ⇒ ⇒ 四态被折成一个
+    'S5144_02_worst_state_always_returns_first': (
+        "    for state in STATE_PRIORITY:\n"
+        "        if state in states:\n"
+        "            return state",
+        "    for state in STATE_PRIORITY:\n"
+        "        if True:\n"
+        "            return state",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **③ 越域集合不再按域挑** ⇒ ⇒ 在域资产被当成越域
+    'S5144_03_out_of_scope_assets_ignore_the_domain': (
+        "    return [a for a in assets_of(data)\n"
+        "            if isinstance(a, dict) and a.get('domain') in out_set]",
+        "    return [a for a in assets_of(data)\n"
+        "            if isinstance(a, dict)]",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **④ 域集合里的非字符串被放行** ⇒ ⇒ 域集合不再可比
+    'S5144_04_domain_names_allow_non_strings': (
+        "        return [v for v in value if isinstance(v, str)]",
+        "        return list(value)",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **⑤ 两域集合的交集被换成并集** ⇒ ⇒ 「不相交」恒假
+    'S5144_05_scope_disjoint_turned_into_union': (
+        "    overlap = sorted(set(in_dom) & set(out_dom))",
+        "    overlap = sorted(set(in_dom) | set(out_dom))",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **⑥ 越域域为空不再算破** ⇒ ⇒ 「边界没声明」被放过
+    'S5144_06_empty_out_of_scope_domains_not_broken': (
+        "        STATE_BROKEN if not out_dom else STATE_INTACT,",
+        "        STATE_INTACT,",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **⑦ 越域台账「不许指向注册表自己」的判定被摘掉**
+    'S5144_07_out_of_scope_registry_may_be_the_registry_itself': (
+        "    if registry.strip() == self_rel:",
+        "    if False:",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **⑧ 越域台账「必须解析得到一个文件」的判定被摘掉**
+    'S5144_08_out_of_scope_registry_need_not_exist': (
+        "    elif not resolved['path'] or not os.path.isfile(resolved['path']):",
+        "    elif not resolved['path']:",
+        'scripts/domain_boundary_audit.py'),
+
+# ⚠⚠⚥⚠▣ **⑨ 观测时刻「不在」不再算破**
+    'S5144_09_missing_observed_at_not_broken': (
+        "        if not isinstance(observed, str) or not observed.strip():",
+        "        if False:",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **⑩ 观测时刻「解析不了」不再算破**
+    'S5144_10_unparsable_observed_at_not_broken': (
+        "        elif not parse_moment_value(observed):",
+        "        elif False:",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **⑪ 坏时刻被当成好时刻** ⇒ ⇒ 「时刻可解析」这一格失效
+    'S5144_11_bad_moment_accepted': (
+        "    except ValueError:\n"
+        "        return False",
+        "    except ValueError:\n"
+        "        return True",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **⑫ 权威出处「空串」不再算缺**（⚠ ⚠ **不许整条判掉** —— ⚠ 那样会崩 ⇒ ⇒ **崩溃型不算抓住**）
+    'S5144_12_empty_authority_path_not_broken': (
+        "        if not isinstance(pointer, str) or not pointer.strip():",
+        "        if not isinstance(pointer, str):",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **⑬ 权威出处「不许是注册表自己」的判定被摘掉**
+    'S5144_13_authority_may_be_the_registry_itself': (
+        "        if pointer.strip() == registry_rel_string():",
+        "        if False:",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **⑭ 回执面的越域集合为空不再算「不可判」**
+    'S5144_14_receipt_empty_out_of_scope_set_unjudgeable_removed': (
+        "    if not out_assets:\n"
+        "        conds.append(condition('RECEIPT_NO_OUT_OF_SCOPE_ASSET', STATE_UNJUDGEABLE,",
+        "    if False:\n"
+        "        conds.append(condition('RECEIPT_NO_OUT_OF_SCOPE_ASSET', STATE_UNJUDGEABLE,",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **⑮ 尺子「够不着」的早退被摘掉** ⇒ ⇒ 假绿回来了
+    'S5144_15_ruler_unreachable_early_return_removed': (
+        "    if not ruler_reaches_assets(data):",
+        "    if False:",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **⑯ 尺子的全局否决被算到越域资产头上**
+    'S5144_16_bare_ruler_errors_attributed_to_out_of_scope_assets': (
+        "        hits = [e for e in errors if e.startswith(prefix)]",
+        "        hits = list(errors)",
+        'scripts/domain_boundary_audit.py'),
+
+# ⚠⚠⚥⚠▣ **⑰ 回执的权威文件「必须存在」的判定被摘掉**
+    'S5144_17_receipt_authority_file_need_not_exist': (
+        "        if not resolved['path'] or not os.path.isfile(resolved['path']):",
+        "        if not resolved['path']:",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **⑱ 两域「不共用一份台账」的判定被换成并集** ⇒ ⇒ 恒判共用
+    'S5144_18_domain_separation_turned_into_union': (
+        "    shared = sorted(set(out_ptrs) & set(in_ptrs))",
+        "    shared = sorted(set(out_ptrs) | set(in_ptrs))",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **⑲ 台账「声明了却不在」不再算破** ⇒ ⇒ 漂与破混成一类
+    'S5144_19_unreadable_ledger_not_broken': (
+        "        if text is None:\n"
+        "            broken_ledger.append(aid)",
+        "        if False:\n"
+        "            broken_ledger.append(aid)",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **⑳ 台账「点不到它」不再算漂**
+    'S5144_20_ledger_not_naming_the_asset_not_drift': (
+        "        if not token_present(text, aid):\n"
+        "            unnamed.append(aid)",
+        "        if False:\n"
+        "            unnamed.append(aid)",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **㉑ 域级台账「覆盖全部越域资产」的判定被摘掉**
+    'S5144_21_unit_ledger_coverage_check_removed': (
+        "                    if not token_present(text, aid):\n"
+        "                        coverage_missing.append(aid)",
+        "                    if False:\n"
+        "                        coverage_missing.append(aid)",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **㉒ token 边界被摘掉** ⇒ ⇒ 「macmini」会当成点名了「mini」
+    'S5144_22_token_boundary_removed': (
+        "        pat = re.compile(r'(?<![0-9A-Za-z_-])' + re.escape(token) + r'(?![0-9A-Za-z_-])',",
+        "        pat = re.compile(re.escape(token),",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **㉓ token 的大小写不敏感被摘掉** ⇒ ⇒ 「NAS」≠「nas」
+    'S5144_24_token_case_insensitivity_removed': (
+        "                         re.IGNORECASE)",
+        "                         0)",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **㉔ 仓根落点的「目录必须存在」被摘掉** ⇒ ⇒ 「仓不在本机」被误报成「台账不存在」
+    'S5144_23_repo_root_existence_check_removed': (
+        "        if candidate and os.path.isdir(candidate):",
+        "        if candidate:",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **㉕ 寻址型指针不再被单独判** ⇒ ⇒ 寻址条目被当台账
+    'S5144_25_addressing_pointer_not_treated_separately': (
+        "    if resolved['kind'] == 'addressing':",
+        "    if False:",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **㉖ 裁决不再取最坏的面** ⇒ ⇒ 四态被折成一个
+    'S5144_26_verdict_not_the_worst_face': (
+        "    base['verdict'] = worst_state([f['state'] for f in faces])",
+        "    base['verdict'] = STATE_INTACT",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **㉗ 缺哪些仓根不再被点名** ⇒ ⇒ 「真机跑那条路」那条提示消失
+    'S5144_27_missing_repo_roots_not_named': (
+        "            if repo_root_for(head, roots, repo_roots, root) is None:",
+        "            if False:",
+        'scripts/domain_boundary_audit.py'),
+# ⚠⚠⚥⚠▣ **㉘ 汇总计数被清零** ⇒ ⇒ 「几面各是什么态」失去意义
+    'S5144_28_summary_counts_cleared': (
+        "        states[face['state']] = states.get(face['state'], 0) + 1",
+        "        states[face['state']] = 0",
+        'scripts/domain_boundary_audit.py'),
+}
+
+S5145_MUTS = {
+
+# ⚠⚠⚥⚠▣ **① 面级优先序被换掉** ⇒ ⇒ 「破」不再压过「不可判」
+    'S5145_01_state_priority_swapped': (
+        "STATE_PRIORITY = (STATE_BROKEN, STATE_UNJUDGEABLE, STATE_DRIFT, STATE_INTACT)",
+        "STATE_PRIORITY = (STATE_UNJUDGEABLE, STATE_BROKEN, STATE_DRIFT, STATE_INTACT)",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **② 取最坏的那个变成恒真** ⇒ ⇒ 四态被折成一个
+    'S5145_02_worst_state_always_returns_first': (
+        "        if state in states:",
+        "        if True:",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **③ 实物读不到被当成 0** ⇒ ⇒ 「读不到 ≠ 0」这条被抹掉
+    'S5145_03_unreadable_source_treated_as_zero': (
+        "    data = _read_json(root, rel)\n"
+        "    if not isinstance(data, dict):\n"
+        "        return None",
+        "    data = _read_json(root, rel)\n"
+        "    if not isinstance(data, dict):\n"
+        "        return 0",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **④ 实物读不到被判成【守住】** ⇒ ⇒ 不可判被折成没坏
+    'S5145_04_unreadable_source_treated_as_intact': (
+        "            state = STATE_UNJUDGEABLE",
+        "            state = STATE_INTACT",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑤ 同量两个数被判成【漂】** ⇒ ⇒ 自相矛盾不再是破
+    'S5145_05_two_numbers_treated_as_drift': (
+        "            state = STATE_BROKEN",
+        "            state = STATE_DRIFT",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑥ 声明腐了被判成【守住】** ⇒ ⇒ 漂被折成没漂
+    'S5145_06_stale_claim_treated_as_intact': (
+        "            state = STATE_DRIFT",
+        "            state = STATE_INTACT",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑦ 历史叙述又进对账面了** ⇒ ⇒ 过去的声明污染实物对账
+    'S5145_07_historical_units_enter_the_anchored_face': (
+        "        if is_historical(unit['text']):\n"
+        "            continue\n"
+        "        # ⚠⚠⚥ **过程记录区也不参与对账**（⚠ §5.x 小节记的是【当时】的数）\n"
+        "        if unit['line'] in proc_lines:\n"
+        "            continue\n"
+        "        found = claims_in(unit, root)",
+        "        if False:\n"
+        "            continue\n"
+        "        # ⚠⚠⚥ **过程记录区也不参与对账**（⚠ §5.x 小节记的是【当时】的数）\n"
+        "        # ⚠ **⚠ 理由与「历史叙述」分开**（⚠ 一个是【文字说的】· 一个是【位置说的】）\n"
+        "        if unit['line'] in proc_lines:\n"
+        "            continue\n"
+        "        found = claims_in(unit, root)",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑧ 历史标记被忽略** ⇒ ⇒ 过去的声明被当成现役声明
+    'S5145_08_historical_markers_are_ignored': (
+        "    return any(marker in text for marker in HISTORICAL_MARKERS)",
+        "    return False",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑨ 历史标记变宽** ⇒ ⇒ 「旧」一个字就能吃掉现役声明
+    'S5145_09_historical_markers_are_too_wide': (
+        "HISTORICAL_MARKERS = ('曾', '原先', '改前', '旧版', '前的', '前连续')",
+        "HISTORICAL_MARKERS = ('曾', '原先', '改前', '旧版', '前的', '前连续', '旧')",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑩ 没人认领被判成【守住】** ⇒ ⇒ 不可判被折成没坏
+    'S5145_10_unanchored_rows_treated_as_intact': (
+        "    state = STATE_INTACT if not rows else STATE_UNJUDGEABLE",
+        "    state = STATE_INTACT",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑪ 【仓内相对路径】的过滤被摘掉** ⇒ ⇒ 叙事也进对账面
+    'S5145_11_repo_path_filter_is_dropped': (
+        "    for token in REPO_PATH_RE.findall(text):\n"
+        "        inner = token.strip('`')\n"
+        "        if inner.startswith('/') or inner.startswith('~/'):\n"
+        "            continue\n"
+        "        return True\n"
+        "    return False",
+        "    return True",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑫ 绝对路径被当成仓内相对路径** ⇒ ⇒ 系统路径涌进来
+    'S5145_12_absolute_paths_count_as_repo_paths': (
+        "        if inner.startswith('/') or inner.startswith('~/'):",
+        "        if False:",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑬ 中文数字不再被读懂** ⇒ ⇒ 「二项」这种声明静默消失
+    'S5145_13_chinese_numerals_are_not_understood': (
+        "            num = _pcp.cn_to_int(m.group('num'))",
+        "            num = int(m.group('num')) if m.group('num').isdigit() else None",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑭ 不观测域的条数不再按域挑** ⇒ ⇒ 全部资产都被算进去
+    'S5145_14_out_of_scope_count_ignores_the_domain': (
+        "        return sum(1 for a in assets\n"
+        "                   if isinstance(a, dict) and a.get('domain') in out_set)",
+        "        return sum(1 for a in assets if isinstance(a, dict))",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑮ 某一族的条数不再按前缀挑** ⇒ ⇒ 族这个维度没了
+    'S5145_15_group_count_ignores_the_prefix': (
+        "        return sum(1 for a in assets\n"
+        "                   if isinstance(a, dict) and isinstance(a.get('asset_id'), str)\n"
+        "                   and a['asset_id'].startswith(group))",
+        "        return sum(1 for a in assets if isinstance(a, dict))",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑯ 锚点表取错了键** ⇒ ⇒ 实物读不到
+    'S5145_16_anchor_table_reads_the_wrong_key': (
+        "        anchors = data.get('anchors')",
+        "        anchors = data.get('anchor')",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑰ 节点清单不再加上 bot 舰队** ⇒ ⇒ 实物少算
+    'S5145_17_ops_nodes_excludes_the_fleet': (
+        "        return len(nodes) + len(fleet)",
+        "        return len(nodes)",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑱ 端口索引取错了键** ⇒ ⇒ 实物读不到
+    'S5145_18_ports_read_the_wrong_key': (
+        "        ports = data.get('ports')",
+        "        ports = data.get('port')",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑲ 表格不再按单元格切** ⇒ ⇒ 历史标记会吃掉同行的现役声明
+    'S5145_19_table_cells_are_not_split': (
+        "        if stripped.startswith('|') and stripped.endswith('|'):\n"
+        "            for idx, cell in enumerate(stripped.strip('|').split('|')):\n"
+        "                cell = cell.strip()\n"
+        "                if cell:\n"
+        "                    out.append({'line': lineno, 'cell': idx, 'text': cell,\n"
+        "                               'line_text': line})\n"
+        "            continue",
+        "        if stripped.startswith('|') and stripped.endswith('|'):\n"
+        "            out.append({'line': lineno, 'cell': None, 'text': stripped,\n"
+        "                           'line_text': line})\n"
+        "            continue",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **⑳ 散文不再按句切** ⇒ ⇒ 同一行里的历史叙述吃掉现役声明
+    'S5145_20_sentences_are_not_split': (
+        "        for sentence in re.split(r'[。；;]', stripped):\n"
+        "            sentence = sentence.strip()\n"
+        "            if sentence:\n"
+        "                out.append({'line': lineno, 'cell': None, 'text': sentence,\n"
+        "                           'line_text': line})",
+        "        if stripped:\n"
+        "            out.append({'line': lineno, 'cell': None, 'text': stripped,\n"
+        "                           'line_text': line})",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉑ 加粗不再被当成条数形状** ⇒ ⇒ 加粗的声明静默漏网
+    'S5145_21_bold_numbers_are_not_count_tokens': (
+        "COUNT_TOKEN_RE = re.compile(\n"
+        "    r'\\**\\s*\\d+\\s*\\**\\s*[项条]|\\**\\s*[一二三四五六七八九十]+\\s*\\**\\s*[项条]')",
+        "COUNT_TOKEN_RE = re.compile(\n"
+        "    r'\\d+\\s*[项条]|[一二三四五六七八九十]+\\s*[项条]')",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉒ 文档不在的理由被改写** ⇒ ⇒ 「读不到」与「不在」分不开
+    'S5145_22_missing_document_not_reported_as_missing': (
+        "        state = 'DOC_MISSING'",
+        "        state = 'DOC_OK'",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉓ 退出码不再恒 0** ⇒ ⇒ 只产读数变成了会红
+    'S5145_23_the_exit_code_is_not_zero': (
+        "        print(text_report(result))\n    return 0",
+        "        print(text_report(result))\n    return 2",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉔ 资产总数取错了键** ⇒ ⇒ 实物读不到
+    'S5145_24_asset_total_reads_the_wrong_key': (
+        "    if kind == 'assets_len':\n"
+        "        assets = data.get('assets')\n"
+        "        return len(assets) if isinstance(assets, list) else None",
+        "    if kind == 'assets_len':\n"
+        "        assets = data.get('asset')\n"
+        "        return len(assets) if isinstance(assets, list) else None",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉕ 已认领的单位又被报成【没人认领】** ⇒ ⇒ 面 ② 变成噪声堆
+    'S5145_25_claimed_units_are_reported_as_unanchored': (
+        "        if found:\n            claimed_ids.add(id(unit))",
+        "        if found:\n            pass",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉖ 锚点的【主语闸】被摘掉** ⇒ ⇒ 形状太泛的锚点认领了【别的量的数】
+    'S5145_26_port_context_gate_dropped': (
+        "        if context and not any(word in line_text for word in context):\n"
+        "            continue",
+        "        if False:\n"
+        "            continue",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉗ 族名的【登记闸】被摘掉** ⇒ ⇒ 拿「实物 0」去对账
+    'S5145_27_group_registration_gate_dropped': (
+        "                if group_registered(group, root) is False:\n"
+        "                    continue",
+        "                if False:\n"
+        "                    continue",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉘ 过程记录区的闸被摘掉** ⇒ ⇒ 「当时」的数被当成现役声明
+    'S5145_28_process_record_gate_dropped': (
+        "        if unit['line'] in proc_lines:\n"
+        "            continue",
+        "        if False:\n"
+        "            continue",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉙ 过程记录区不再被报出来** ⇒ ⇒ 它被悄悄丢掉了
+    'S5145_29_process_record_face_not_reported': (
+        "        if unit['line'] not in proc_lines:\n"
+        "            continue",
+        "        if False:\n"
+        "            continue",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉚ 族形状的收录闸被摘掉** ⇒ ⇒ 不在册的族【静默消失】了
+    'S5145_30_family_shape_gate_dropped': (
+        "        if not (_mentions_repo_path(unit['text'])\n"
+        "                or _looks_like_family_claim(unit['text'])):\n"
+        "            continue",
+        "        if not _mentions_repo_path(unit['text']):\n"
+        "            continue",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉛ **新族整个没接上** ⇒ ⇒ 「实物主语」那六个形状一条都不认领 ⇒ ⇒ 声明静默消失**
+    'S5145_31_source_family_not_wired': (
+        'ALL_ANCHORS = ANCHORS + SOURCE_ANCHORS\n'
+        '',
+        'ALL_ANCHORS = ANCHORS\n'
+        '',
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉜ **规格为空的实物只数「键缺失」** ⇒ ⇒ 值是空的那些不算 ⇒ ⇒ 实物被低估**
+    'S5145_32_specs_empty_counts_missing_keys_only': (
+        '        return sum(1 for a in assets\n'
+        "                   if isinstance(a, dict) and not a.get('observed_specs'))",
+        '        return sum(1 for a in assets\n'
+        "                   if isinstance(a, dict) and 'observed_specs' not in a)",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉝ **没观测时间的实物只数「键缺失」** ⇒ ⇒ 同上**
+    'S5145_33_observed_null_counts_missing_keys_only': (
+        '        return sum(1 for a in assets\n'
+        "                   if isinstance(a, dict) and a.get('observed_at') is None)",
+        '        return sum(1 for a in assets\n'
+        "                   if isinstance(a, dict) and 'observed_at' not in a)",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉞ **bot 池的实物读错键** ⇒ ⇒ 拿 `nodes` 的条数去对账**
+    'S5145_34_bots_fleet_reads_the_wrong_key': (
+        "        fleet = data.get('bots_fleet')\n"
+        '        return len(fleet) if isinstance(fleet, list) else None',
+        "        fleet = data.get('nodes')\n"
+        '        return len(fleet) if isinstance(fleet, list) else None',
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㉟ **没观测时间的实物判据被换掉** ⇒ ⇒ 空串也被算成「没观测」**
+    'S5145_35_observed_null_uses_a_wrong_predicate': (
+        "                   if isinstance(a, dict) and a.get('observed_at') is None)",
+        "                   if isinstance(a, dict) and a.get('observed_at') == '')",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊱ **括注形状失配** ⇒ ⇒ 主语还在，形状坏了 ⇒ ⇒ 那一条认领不到**
+    'S5145_36_assets_paren_shape_broken': (
+        '`(?:config/)?assets\\.json`\\s*（',
+        '`(?:config/)?assets\\.json`\\s*（\\*\\*\\*\\*',
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊲ **行文形状失配** ⇒ ⇒ 同上**
+    'S5145_37_assets_inline_shape_broken': (
+        '`(?:config/)?assets\\.json`\\s*\\**\\s*(?P<num>',
+        '`(?:config/)?assets\\.json`\\s*(?P<num>',
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊳ **规格为空的形状失配** ⇒ ⇒ 同上**
+    'S5145_38_specs_empty_shape_broken': (
+        '`observed_specs`\\**\\s*(?:为\\s*)?空',
+        '`observed_specs`\\**\\s*空',
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊴ **没观测时间的形状失配** ⇒ ⇒ 同上**
+    'S5145_39_observed_null_shape_broken': (
+        '`observed_at`\\**\\s*为\\s*\\**\\s*null',
+        'observed_at\\**\\s*为\\s*\\**\\s*null',
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊵ **端口的形状失配** ⇒ ⇒ 同上**
+    'S5145_40_ports_shape_broken': (
+        '`(?:config/)?ports\\.json`\\s*（',
+        '`(?:config/)?ports\\.json`\\s*（\\*\\*\\*\\*',
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊶ **bot 池的形状失配** ⇒ ⇒ 同上**
+    'S5145_41_bots_fleet_shape_broken': (
+        '\\s*台\\s*bot\\s*已登记在\\s*`ops_config\\.json`',
+        '\\s*台\\s*bot\\s*`ops_config\\.json`',
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊷ **资产条数的实物读错键** ⇒ ⇒ 实物直接读不到**
+    'S5145_42_assets_len_reads_the_wrong_key': (
+        "    if kind == 'assets_len':\n"
+        "        assets = data.get('assets')",
+        "    if kind == 'assets_len':\n"
+        "        assets = data.get('items')",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊸ **射程闸被关掉** ⇒ ⇒ 射程外的册不再被拒判**
+    'S5145_43_the_scope_gate_is_disabled': (
+        "    if scope != 'IN':",
+        "    if False:",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊹ **锚点的主语闸被关掉** ⇒ ⇒ 「N 项资产静态检查」又被认领**
+    'S5145_44_the_anchor_subject_gate_is_disabled': (
+        "     'context': ('资产注册表', 'assets.json'),",
+        "     'context': (),",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊺ **射程外的册被当成在射程内** ⇒ ⇒ 台账里的旧值又进对账面**
+    'S5145_45_a_non_surface_is_treated_as_unknown': (
+        "            return ('OUT', why)",
+        "            return ('UNKNOWN', why)",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊻ **未登记的册被当成在射程内** ⇒ ⇒ 漏登记的一册照样被对账**
+    'S5145_46_an_unregistered_document_is_treated_as_in_scope': (
+        "    return ('UNKNOWN', '这一册没有登记在任何一张清单里 ⇒ ⇒ 不可判（⚠ 未登记 ≠ 没坏）')",
+        "    return ('IN', '这一册没有登记在任何一张清单里 ⇒ ⇒ 不可判（⚠ 未登记 ≠ 没坏）')",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊼ **射程体检也开始报判定** ⇒ ⇒ 射程外的册被报出假红**
+    'S5145_47_the_survey_judges_out_of_scope_documents': (
+        "            if scope == 'IN':",
+        "            if True:",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊽ **拒判被报成【正常】** ⇒ ⇒ 射程外与读不到混成一个形状**
+    'S5145_48_the_refusal_is_reported_as_ok': (
+        "        base['doc'] = {'path': rel_str(rel), 'state': 'OUT_OF_SCOPE',",
+        "        base['doc'] = {'path': rel_str(rel), 'state': 'OK',",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊾ **「`nodes` N 项」这个形状失配** ⇒ ⇒ 同上**
+    'S5145_49_nodes_shape_broken': (
+        "     'pattern': r'`nodes`\\s*\\**\\s*(?P<num>\\d+|[一二三四五六七八九十]+)\\s*\\**\\s*项',",
+        "     'pattern': r'`node`\\s*\\**\\s*(?P<num>\\d+|[一二三四五六七八九十]+)\\s*\\**\\s*项',",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **㊿ **节点条数的实物读错键** ⇒ ⇒ 实物直接读成 bot 池**
+    'S5145_50_nodes_len_reads_the_wrong_key': (
+        "    if kind == 'nodes_len':\n"
+        "        nodes = data.get('nodes')\n"
+        "        return len(nodes) if isinstance(nodes, list) else None",
+        "    if kind == 'nodes_len':\n"
+        "        nodes = data.get('bots_fleet')\n"
+        "        return len(nodes) if isinstance(nodes, list) else None",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **51 **字段名主语的闸被拧死** ⇒ ⇒ 「`nodes` N 项」再也认领不到**
+    'S5145_51_the_field_subject_gate_is_dead': (
+        "     'context': ('ops_config.json', 'ops_config'),",
+        "     'context': ('ops_config.jsonXXX',),",
+        'scripts/declared_count_audit.py'),
+# ⚠⚠⚥⚠▣ **52 **在册声明面一律认不出来** ⇒ ⇒ 射程闸把在册的都当射程外**
+    'S5145_52_declared_surfaces_are_never_matched': (
+        "        if tuple(known) == rel:\n            return ('IN', why)",
+        "        if False:\n            return ('IN', why)",
+        'scripts/declared_count_audit.py'),
+}
+
+
+S5146_MUTS = {
+
+# ⚠⚠⚥⚠▣ **XML 声明那处【缺引号】的写法不被补 ⇒ ⇒ expat 读不动 ⇒ ⇒ 整条读数链崩**
+    'S5146_01_xml_declaration_normalisation_disabled': (
+        "_XML_DECL_RE = re.compile(\n    rb'^<\\?xml\\s+version=([0-9]+(?:\\.[0-9]+)*)\\s+encoding=([A-Za-z0-9_.\\-]+)\\s*\\?>$')\n#: ⚠ **② DOCTYPE**（⚠ PUBLIC 的两个标识符不加引号）\n_DOCTYPE_RE = re.compile(rb'^<!DOCTYPE\\s+(\\S+)\\s+(PUBLIC|SYSTEM)\\s+(.*)$')\n#: ⚠ **③ `<plist>` 的版本属性**（⚠ 属性值缺引号）\n_PLIST_OPEN_RE = re.compile(rb'^<plist\\s+version=([0-9]+(?:\\.[0-9]+)*)\\s*>$')",
+        '_XML_DECL_RE = re.compile(\n    rb\'^<\\?xml\\s+version="([0-9]+(?:\\.[0-9]+)*)"\\s+encoding="([A-Za-z0-9_.\\-]+)"\\s*\\?>$\')\n#: ⚠ **② DOCTYPE**（⚠ PUBLIC 的两个标识符不加引号）\n_DOCTYPE_RE = re.compile(rb\'^<!DOCTYPE\\s+(\\S+)\\s+(PUBLIC|SYSTEM)\\s+(.*)$\')\n#: ⚠ **③ `<plist>` 的版本属性**（⚠ 属性值缺引号）\n_PLIST_OPEN_RE = re.compile(rb\'^<plist\\s+version=([0-9]+(?:\\.[0-9]+)*)\\s*>$\')',
+        'scripts/_plist_reader.py'),
+# ⚠⚠⚥⚠▣ **DOCTYPE 的标识符【不加引号】那处不被补 ⇒ ⇒ expat 读不动**
+    'S5146_02_doctype_normalisation_disabled': (
+        '    return _normalise_doctype(line)',
+        '    return line',
+        'scripts/_plist_reader.py'),
+# ⚠⚠⚥⚠▣ **<plist> 标签的版本属性【缺引号】那处不被补 ⇒ ⇒ expat 读不动**
+    'S5146_03_plist_open_tag_normalisation_disabled': (
+        "_PLIST_OPEN_RE = re.compile(rb'^<plist\\s+version=([0-9]+(?:\\.[0-9]+)*)\\s*>$')",
+        '_PLIST_OPEN_RE = re.compile(rb\'^<plist\\s+version="([0-9]+(?:\\.[0-9]+)*)"\\s*>$\')',
+        'scripts/_plist_reader.py'),
+# ⚠⚠⚥⚠▣ **二进制闸被摘掉 ⇒ ⇒ 二进制那一件也被报成【被补过】⇒ ⇒ 归一化会碰二进制**
+    'S5146_04_binary_guard_removed': (
+        "    if not blob.startswith(b'<?xml'):\n        return blob, 0",
+        "    if not blob.startswith(b'<?xml'):\n        return blob, 1",
+        'scripts/_plist_reader.py'),
+# ⚠⚠⚥⚠▣ **归一化整个没接上 ⇒ ⇒ 宽松口径形同虚设 ⇒ ⇒ expat 读不动**
+    'S5146_05_normalisation_not_wired': (
+        '    fixed, repaired = normalise_apple_lenient(raw)',
+        '    fixed, repaired = raw, 0',
+        'scripts/_plist_reader.py'),
+# ⚠⚠⚥⚠▣ **⚠ 兜底收窄成 ValueError ⇒ ⇒ expat 的错【逃出去】⇒ ⇒ 整条读数链崩（⚠ 崩溃型）**
+    'S5146_06_broad_except_narrowed': (
+        '    except Exception as exc:',
+        '    except ValueError as exc:',
+        'scripts/_plist_reader.py'),
+# ⚠⚠⚥⚠▣ **三态被折成两态 ⇒ ⇒ 「那一件不在」被报成「那一件坏掉」**
+    'S5146_07_missing_folded_into_unreadable': (
+        "    except FileNotFoundError:\n        return {'state': 'MISSING', 'path': target}",
+        "    except FileNotFoundError:\n        return {'state': 'UNREADABLE', 'path': target}",
+        'scripts/_plist_reader.py'),
+# ⚠⚠⚥⚠▣ **三态被折成两态 ⇒ ⇒ 「那一件坏掉」被报成「那一件不在」⇒ ⇒ 坏件静默消失**
+    'S5146_08_unreadable_folded_into_missing': (
+        "    except Exception as exc:\n        return {'state': 'UNREADABLE', 'path': target,\n                'error': type(exc).__name__, 'repaired': repaired}",
+        "    except Exception as exc:\n        return {'state': 'MISSING', 'path': target,\n                'error': type(exc).__name__, 'repaired': repaired}",
+        'scripts/_plist_reader.py'),
+# ⚠⚠⚥⚠▣ **「这一件被补过」看不见 ⇒ ⇒ 归一化成了静默行为**
+    'S5146_09_repaired_count_cleared': (
+        '        if new != line:\n            count += 1',
+        '        if new != line:\n            count += 0',
+        'scripts/_plist_reader.py'),
+# ⚠⚠⚥⚠▣ **⚠「读不到」被折成「空的」⇒ ⇒ 调用方把两件事当成一件**
+    'S5146_10_none_folded_into_empty_list': (
+        '    if not isinstance(data, dict):\n        return None',
+        '    if not isinstance(data, dict):\n        return []',
+        'scripts/_plist_reader.py'),
+# ⚠⚠⚥⚠▣ **⚠「空的 ProgramArguments」被当成「有」⇒ ⇒ 那一条 launchd 被说成写了命令**
+    'S5146_11_empty_args_treated_as_present': (
+        '    if not isinstance(args, list) or not args:\n        return None',
+        '    if not isinstance(args, list) :\n        return None',
+        'scripts/_plist_reader.py'),
+# ⚠⚠⚥⚠▣ **⚠ 归一化写回盘上 ⇒ ⇒ 盘上那一件被改掉了（⚠ 越权改实物）**
+    'S5146_12_reader_writes_to_disk': (
+        '    fixed, repaired = normalise_apple_lenient(raw)',
+        "    fixed, repaired = normalise_apple_lenient(raw)\n    with open(target, 'wb') as _w:\n        _w.write(fixed)",
+        'scripts/_plist_reader.py'),
+# ⚠⚠⚥⚠▣ **三态被折 ⇒ ⇒ 读到了的那一件被报成「不在」**
+    'S5146_13_ok_folded_into_missing': (
+        "    return {'state': 'OK', 'path': target, 'data': data, 'repaired': repaired}",
+        "    return {'state': 'MISSING', 'path': target, 'data': data, 'repaired': repaired}",
+        'scripts/_plist_reader.py'),
+# ⚠⚠⚥⚠▣ **⚠ public 标识符与 system 标识符被拆错 ⇒ ⇒ 补出来的 DOCTYPE 是错的**
+    'S5146_14_doctype_public_identifier_split_wrong': (
+        "    public = b' '.join(parts[:-1])",
+        "    public = b' '.join(parts[1:])",
+        'scripts/_plist_reader.py'),
+}
+
+S5147_MUTS = {
+
+# ⚠⚠⚥⚠▣ **有默认值的 `os.environ.get('X', 默认)` 也被算成「必须有 X」⇒ ⇒ 【够用】的面被误判成不可达**
+    'S5147_01_defaulted_get_counted_as_required': (
+        "                    and len(node.args) == 1\n",
+        "                    and len(node.args) >= 1\n",
+        'scripts/_skip_surface.py'),
+# ⚠⚠⚥⚠▣ **下标式 `os.environ['X']` 不被认出 ⇒ ⇒ 那一类面【整个漏掉】**
+    'S5147_02_subscript_env_access_not_detected': (
+        "                    and isinstance(node.slice, ast.Constant)\n",
+        "                    and isinstance(node.slice, ast.Constant) and False\n",
+        'scripts/_skip_surface.py'),
+# ⚠⚠⚥⚠▣ **别名式装饰器不解析 ⇒ ⇒ `@requires_yaml` 那类面【整个漏掉】⇒ ⇒ 枚举不全**
+    'S5147_03_alias_decorator_not_resolved': (
+        "        expr = dec\n        if isinstance(expr, ast.Name) and consts:\n            expr = _resolve(expr, consts)\n",
+        "        expr = dec\n",
+        'scripts/_skip_surface.py'),
+# ⚠⚠⚥⚠▣ **条件里藏的名字不解析 ⇒ ⇒ 环境变量藏在 `B` 后面就看不见 ⇒ ⇒ 漏报不可达**
+    'S5147_04_names_inside_the_condition_not_resolved': (
+        "        if isinstance(node, ast.Name):\n            if node.id in consts and node.id not in seen:\n                seen.add(node.id)\n                stack.append(consts[node.id])\n            continue\n",
+        "        if isinstance(node, ast.Name):\n            continue\n",
+        'scripts/_skip_surface.py'),
+# ⚠⚠⚥⚠▣ **「CI 上恒跳过」被折成「不可判」⇒ ⇒ 那把刀被收起来 ⇒ ⇒ 没人知道闸上有洞**
+    'S5147_05_unreachable_folded_into_unknown': (
+        "        item['ci_state'] = 'CI_UNREACHABLE' if (face['env_vars'] and missing) else 'UNKNOWN'\n",
+        "        item['ci_state'] = 'UNKNOWN'\n",
+        'scripts/_skip_surface.py'),
+# ⚠⚠⚥⚠▣ **「CI 上缺哪个环境变量」算成空 ⇒ ⇒ 没有任何面被判不可达**
+    'S5147_06_missing_env_computed_as_empty': (
+        "        missing = [name for name in face['env_vars'] if name not in ci_env]\n",
+        "        missing = []\n",
+        'scripts/_skip_surface.py'),
+# ⚠⚠⚥⚠▣ **工作流里显式设的环境变量不收 ⇒ ⇒ 「CI 设了什么」永远是空 ⇒ ⇒ 面全被判不可达**
+    'S5147_07_workflow_env_vars_not_collected': (
+        "                        names.add(match.group(1))\n",
+        "                        pass\n",
+        'scripts/_skip_surface.py'),
+# ⚠⚠⚥⚠▣ **版本要求推不出来 ⇒ ⇒ 被测脚本的硬要求变成「没有要求」⇒ ⇒ 门槛漂了没人知道**
+    'S5147_08_runner_version_requirement_not_derived': (
+        "                    return tuple(el.value for el in comp.elts)\n",
+        "                    return None\n",
+        'scripts/_skip_surface.py'),
+# ⚠⚠⚥⚠▣ **只扫类不扫方法 ⇒ ⇒ 一半的面【整个漏掉】⇒ ⇒ 登记的数对不上**
+    'S5147_09_methods_not_scanned': (
+        "            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):\n",
+        "            if not isinstance(node, ast.ClassDef):\n",
+        'scripts/_skip_surface.py'),
+# ⚠⚠⚥⚠▣ **版本门槛不被标出 ⇒ ⇒ 「这个面卡在版本上」这件事看不见**
+    'S5147_10_version_gate_not_flagged': (
+        "        if isinstance(node, ast.Attribute) and node.attr == 'version_info':\n            return True\n",
+        "        if False:\n            return True\n",
+        'scripts/_skip_surface.py'),
+# ⚠⚠⚥⚠▣ **跳过理由不被捕获 ⇒ ⇒ 报告里只剩「有个面跳了」⇒ ⇒ 说不清为什么跳**
+    'S5147_11_skip_reason_not_captured': (
+        "        reason_text = reason.value if (isinstance(reason, ast.Constant)\n                                       and isinstance(reason.value, str)) else ''\n",
+        "        reason_text = ''\n",
+        'scripts/_skip_surface.py'),
+# ⚠⚠⚥⚠▣ **CLI 扫不到面 ⇒ ⇒ 摘要里的数是 0 ⇒ ⇒ 「闸上有几个洞」看不见**
+    'S5147_12_cli_scans_no_faces': (
+        "    faces = scan_faces(root)\n",
+        "    faces = []\n",
+        'scripts/skip_surface_audit.py'),
+}
+
+
+# ⚠⚠⚥⚠⚣ **§5.155 的层**：声明腐的【稳定性】—— 追一次就稳 / 追完立刻又腐
+#   ⚠ **这一层测的是【两类形态能不能分开】** —— ⚠ **不是「有没有不一致」**
+#   ⇒ ⇒ ⚠ **分不开 ⇒ 处置就错**（⚠ 「改声明」vs「该不该进声明面」⇒ ⇒ **两件相反的事**）
+S5151_MUTS = {
+
+# ⚠⚠⚥⚠⚣ **⚠ 「声明 ≠ 实测」被折成空** ⇒ ⇒ 声明腐判不出来
+    'S5151_01_mismatch_folded_into_empty': (
+        "        if state == MISMATCH_STATE:\n            out['mismatches'][path] = chk.get('measured')\n",
+        "        if False:\n            out['mismatches'][path] = chk.get('measured')\n",
+        'scripts/declaration_stability_audit.py'),
+# ⚠⚠⚥⚠⚣ **⚠ 「两次读实测值相同」被当成「在动」** ⇒ ⇒ 稳的那类被误判成会再腐
+    'S5151_02_same_value_treated_as_moving': (
+        "            kind = STABLE_DRIFT if mv_e == mv_l else MOVING_DRIFT\n",
+        "            kind = MOVING_DRIFT\n",
+        'scripts/declaration_stability_audit.py'),
+# ⚠⚠⚥⚠⚣ **⚠ 「两次读实测值不同」被当成「稳」** ⇒ ⇒ 会再腐的那类被误判成追一次就稳
+    'S5151_03_different_value_treated_as_stable': (
+        "            kind = STABLE_DRIFT if mv_e == mv_l else MOVING_DRIFT\n",
+        "            kind = STABLE_DRIFT\n",
+        'scripts/declaration_stability_audit.py'),
+# ⚠⚠⚥⚠⚣ **⚠ 两台机的读数被允许互比** ⇒ ⇒ 「配置是机器相对的」被误说成「在动」
+    'S5151_04_cross_machine_compared': (
+        "    if not out['same_machine']:\n",
+        "    if False:\n",
+        'scripts/declaration_stability_audit.py'),
+# ⚠⚠⚥⚠⚣ **⚠ 「归别的探针管」被算成声明腐** ⇒ ⇒ 形态被猜
+    'S5151_05_unknown_metric_counted_as_mismatch': (
+        "        if state == MISMATCH_STATE:\n",
+        "        if state != UNKNOWN_STATE and state != UNREADABLE_STATE:\n",
+        'scripts/declaration_stability_audit.py'),
+# ⚠⚠⚥⚠⚣ **⚠ 「读不到」被算成声明腐** ⇒ ⇒ 读不到 ≠ 0 被折
+    'S5151_06_unreadable_counted_as_mismatch': (
+        "        if state == MISMATCH_STATE:\n",
+        "        if state in (MISMATCH_STATE, UNREADABLE_STATE):\n",
+        'scripts/declaration_stability_audit.py'),
+# ⚠⚠⚥⚠⚣ **⚠ 「只有第一次读是 MISMATCH」被当成会再腐** ⇒ ⇒ 「它自己追上来了」被说成在动
+    'S5151_07_only_earlier_treated_as_moving': (
+        "        elif in_e:\n            kind = STABLE_DRIFT\n",
+        "        elif in_e:\n            kind = MOVING_DRIFT\n",
+        'scripts/declaration_stability_audit.py'),
+# ⚠⚠⚥⚠⚣ **⚠ 形态对但名单被丢掉** ⇒ ⇒ 「哪一条是哪一类」不知道
+    'S5151_08_items_dropped': (
+        "        out['items'].append({'path': path, 'kind': kind, 'note': note,\n",
+        "        out['items'].append({'path': path, 'kind': kind, 'note': '',\n",
+        'scripts/declaration_stability_audit.py'),
+# ⚠⚠⚥⚠⚣ **⚠ 「读不到节点」被说成「不是同一台机」** ⇒ ⇒ 不知道被说成知道
+    'S5151_09_unknown_node_reported_as_other_machine': (
+        "        if not (e['node'] and l['node']):\n",
+        "        if False:\n",
+        'scripts/declaration_stability_audit.py'),
+# ⚠⚠⚥⚠⚣ **⚠ 读不到观测产物被折成「全好」** ⇒ ⇒ 静悄悄的假绿
+    'S5151_10_unreadable_file_folded_into_ok': (
+        "    if err_e or err_l:\n",
+        "    if False:\n",
+        'scripts/declaration_stability_audit.py')}
+
+
+S5152_MUTS = {
+
+# ⚠⚠⚥⚠⚣ **§5.157：未准入的路径不报** ⇒ ⇒ 绕过准入没人知道
+    'S5152_01_not_admitted_dropped': (
+        "            out['not_admitted'].append({'path': p, 'declared_kinds': sorted(kinds)})\n",
+        "            out['not_admitted']  # 变异：漏项不报\n",
+        'scripts/declaration_admission.py'),
+# ⚠⚠⚥⚠⚣ **形态不符不报** ⇒ ⇒ 累计量被偷换成等值声明
+    'S5152_02_kind_mismatch_dropped': (
+        "        if want not in kinds:\n",
+        "        if False:\n",
+        'scripts/declaration_admission.py'),
+# ⚠⚠⚥⚠⚣ **读不到准入册被折成「合规」** ⇒ ⇒ 静悄悄的假绿
+    'S5152_03_missing_registry_folded_into_green': (
+        "    if not isinstance(admission, dict):\n        out['verdict'] = 'UNREADABLE'\n",
+        "    if not isinstance(admission, dict):\n        out['verdict'] = 'CONSISTENT'\n",
+        'scripts/declaration_admission.py'),
+# ⚠⚠⚥⚠⚣ **空册子被折成「合规」** ⇒ ⇒ 空 ≠ 全都合规
+    'S5152_04_empty_registry_folded_into_green': (
+        "        out['verdict'] = 'UNREADABLE'\n        out['detail'] = ('\u26a0 **\u51c6\u5165\u518c\u91cc\u6ca1\u6709\u8def\u5f84\u8868** \u21d2 \u21d2 **\u4e0d\u53ef\u5224**'\n",
+        "        out['verdict'] = 'CONSISTENT'\n        out['detail'] = ('\u26a0 **\u51c6\u5165\u518c\u91cc\u6ca1\u6709\u8def\u5f84\u8868** \u21d2 \u21d2 **\u4e0d\u53ef\u5224**'\n",
+        'scripts/declaration_admission.py'),
+# ⚠⚠⚥⚠⚣ **「不可判」开始约束形态** ⇒ ⇒ 「这台机读不到」被当成等值主张
+    'S5152_05_undecidable_constrains_the_kind': (
+        "        if d.get('value') == UNDECIDABLE_VALUE:\n            continue\n",
+        "        if False:\n            continue\n",
+        'scripts/declaration_admission.py'),
+# ⚠⚠⚥⚠⚣ **已退出被当成红** ⇒ ⇒ 正常的退出动作被误判成事故
+# ⚠ §5.157: 已退出被当成红 ⇒ ⇒ 正常的退出动作被误判成事故
+    'S5152_06_retired_treated_as_red': (
+        "    bad = bool(out['not_admitted'] or out['kind_mismatch']\n               or out['class_mismatch'] or out['companion_missing']\n               or out['companion_mismatch'])\n",
+        "    bad = bool(out['not_admitted'] or out['kind_mismatch']\n               or out['class_mismatch'] or out['companion_missing']\n               or out['companion_mismatch'] or out['retired'])\n",
+        'scripts/declaration_admission.py'),
+# ⚠⚠⚥⚠⚣ **下限被当成等值** ⇒ ⇒ 只增就红（下限机制整个失效）
+    'S5152_07_floor_treated_as_equal': (
+        "            state = 'MATCH' if measured >= declared else REGRESSED_STATE\n",
+        "            state = 'MATCH' if measured == declared else 'MISMATCH'\n",
+        'scripts/_declared_vs_measured.py'),
+# ⚠⚠⚥⚠⚣ **跌破下限被折成一致** ⇒ ⇒ 缩水（真事故）没人知道
+    'S5152_08_regression_folded_into_match': (
+        "            state = 'MATCH' if measured >= declared else REGRESSED_STATE\n",
+        "            state = 'MATCH'\n",
+        'scripts/_declared_vs_measured.py'),
+# ⚠⚠⚥⚠⚣ **下限恰好等于时也判红** ⇒ ⇒ 下限的语义被做成了严格大于
+    'S5152_09_floor_boundary_becomes_strict': (
+        "            state = 'MATCH' if measured >= declared else REGRESSED_STATE\n",
+        "            state = 'MATCH' if measured > declared else REGRESSED_STATE\n",
+        'scripts/_declared_vs_measured.py'),
+# ⚠⚠⚥⚠⚣ **形态在解析时被丢掉** ⇒ ⇒ 下限被当成等值
+    'S5152_10_floor_marker_ignored_in_the_parser': (
+        "            if it.group('op') == FLOOR_PREFIX:\n                kind = FLOOR_KIND\n",
+        "            if False:\n                kind = FLOOR_KIND\n",
+        'scripts/_declared_vs_measured.py'),
+# ⚠⚠⚥⚠⚣ **折叠的键不带形态** ⇒ ⇒ 同一路径同一机器两种形态不判自相矛盾
+    'S5152_11_kind_dropped_from_the_conflict_key': (
+        "        by_pm.setdefault((k[0], k[1]), set()).add((k[2], k[3]))\n",
+        "        by_pm.setdefault((k[0], k[1]), set()).add((k[2], k[2]))\n",
+        'scripts/_declared_vs_measured.py'),
+# ⚠ §5.158: 形态与语义对不上不报 ⇒ ⇒ 「下限只许给累计量」被绕过
+    'S5152_12_class_mismatch_dropped': (
+        "        if not isinstance(cls, str) or cls not in allowed:\n",
+        "        if False:\n",
+        'scripts/declaration_admission.py'),
+# ⚠ §5.158: 没写语义分类被折成合规 ⇒ ⇒ 不可判被说成没问题
+    'S5152_13_missing_class_folded_into_green': (
+        "        cls = entry.get('class')\n",
+        "        cls = entry.get('class')\n        cls = cls or ('累计事件' if want == FLOOR_KIND else '存在量状态')\n",
+        'scripts/declaration_admission.py'),
+# ⚠ §5.158: 所有语义分类都放行 ⇒ ⇒ 形态校核整个失效
+    'S5152_14_every_class_allowed': (
+        "        allowed = FLOOR_CLASSES if want == FLOOR_KIND else EQUAL_CLASSES\n",
+        "        allowed = FLOOR_CLASSES + EQUAL_CLASSES\n",
+        'scripts/declaration_admission.py'),
+# ⚠ §5.158: 形态与语义不符不判红 ⇒ ⇒ 只报不判 ⇒ 没人管
+# ⚠ §5.158: 形态与语义不符不判红 ⇒ ⇒ 只报不判 ⇒ 没人管
+    'S5152_15_class_mismatch_not_red': (
+        "    bad = bool(out['not_admitted'] or out['kind_mismatch']\n               or out['class_mismatch'] or out['companion_missing']\n               or out['companion_mismatch'])\n",
+        "    bad = bool(out['not_admitted'] or out['kind_mismatch']\n               or out['companion_missing']\n               or out['companion_mismatch'])\n",
+        'scripts/declaration_admission.py'),
+# ⚠ §5.159: 同伴缺项不报 ⇒ ⇒ 「变了怎么办没人定」没人知道
+    'S5152_16_companion_missing_dropped': (
+        "            out['companion_missing'].append(p)\n",
+        "            pass  # 变异：缺项不报\n",
+        'scripts/declaration_admission.py'),
+# ⚠ §5.159: 同伴不同族不判红 ⇒ ⇒ 并排看看不出病因也没人管
+    'S5152_17_companion_family_check_removed': (
+        "            if fam != cfam:\n",
+        "            if False:\n",
+        'scripts/declaration_admission.py'),
+# ⚠ §5.159: 没有同伴表被折成「有同伴」 ⇒ ⇒ 不可判被说成合规
+    'S5152_18_companion_table_folded_into_green': (
+        "        out['companion_state'] = 'UNREADABLE'\n",
+        "        out['companion_state'] = 'READ'\n",
+        'scripts/declaration_admission.py')}
+
+S5150_MUTS = {
+
+# ⚠⚠⚥⚠▣ **⚠ 「声明与实测不一致」被折成空** ⇒ ⇒ 声明腐判不出来
+    'S5150_01_mismatch_folded_into_empty': (
+        "        if check.get('state') == MISMATCH_STATE:\n            out.append(check.get('path'))\n",
+        "        if False:\n            out.append(check.get('path'))\n",
+        'scripts/red_attribution_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 「归别的探针管」被当成「判过的」** ⇒ ⇒ 全不可判被误判成「没漂」
+    'S5150_02_unknown_metric_counted_as_judged': (
+        "        if check.get('state') != UNKNOWN_STATE:\n            judged += 1\n",
+        "        if True:\n            judged += 1\n",
+        'scripts/red_attribution_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 「声明腐」被降级成「不是声明腐」** ⇒ ⇒ 形态被折
+    'S5150_03_declaration_drift_downgraded': (
+        "        return ATTR_DECLARATION, '这个探针的声明面有 %d 条声明与实测不一致' % len(mismatches), mismatches\n",
+        "        return ATTR_NOT_DECLARATION, '这个探针的声明面有 %d 条声明与实测不一致' % len(mismatches), mismatches\n",
+        'scripts/red_attribution_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 「不是声明腐」被降级成「不可判」** ⇒ ⇒ 说得清的那部分被折掉
+    'S5150_04_not_declaration_downgraded': (
+        "    return ATTR_NOT_DECLARATION, '这个探针的声明面没有不一致 ⇒ 红不在声明侧', []\n",
+        "    return ATTR_UNJUDGEABLE, '这个探针的声明面没有不一致 ⇒ 红不在声明侧', []\n",
+        'scripts/red_attribution_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 「全是归别的探针管」被折成「不是声明腐」** ⇒ ⇒ 「判不了」被说成「没漂」
+    'S5150_05_all_unknown_folded_into_not_declaration': (
+        "    if not judged:\n        return ATTR_UNJUDGEABLE, REASON_ALL_UNKNOWN, []\n",
+        "    if not judged:\n        return ATTR_NOT_DECLARATION, REASON_ALL_UNKNOWN, []\n",
+        'scripts/red_attribution_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 非声明漂移面被当成声明腐** ⇒ ⇒ 形态被猜
+    'S5150_06_non_drift_face_treated_as_declaration': (
+        "        return ATTR_UNJUDGEABLE, REASON_NOT_DRIFT_FACE, []\n",
+        "        return ATTR_DECLARATION, REASON_NOT_DRIFT_FACE, []\n",
+        'scripts/red_attribution_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 采集键拼错** ⇒ ⇒ 全部被判成「采不到」
+    'S5150_07_collect_key_mismatch': (
+        "        body = collected.get('%s.py' % probe)\n",
+        "        body = collected.get(probe)\n",
+        'scripts/red_attribution_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 观测读不到被折成「不可判」** ⇒ ⇒ 读不到被藏掉
+    'S5150_08_unreadable_observations_folded_into_readable': (
+        "        out['error'] = '观测快照读不到：%s' % reason\n",
+        "        out['error'] = ''\n        out['readable'] = True\n",
+        'scripts/red_attribution_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 可归因率被折成 100%** ⇒ ⇒ 「说不清」部分被藏掉
+    'S5150_09_attributable_rate_folded_to_full': (
+        "        'attributable_rate': (judged / len(faces)) if faces else None,\n",
+        "        'attributable_rate': 1.0 if faces else None,\n",
+        'scripts/red_attribution_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 形态对但名单被丢掉** ⇒ ⇒ 「哪一条声明腐」不知道
+    'S5150_10_mismatched_paths_dropped': (
+        "        return ATTR_DECLARATION, '这个探针的声明面有 %d 条声明与实测不一致' % len(mismatches), mismatches\n",
+        "        return ATTR_DECLARATION, '这个探针的声明面有 %d 条声明与实测不一致' % len(mismatches), []\n",
+        'scripts/red_attribution_audit.py')}
+
+
+S5149_MUTS = {
+
+# ⚠⚠⚥⚠▣ **⚠ 直查活表查空被折成空** ⇒ ⇒ 「人查会查空」的规模不看见
+    'S5149_01_direct_lookup_miss_folded_into_empty': (
+        "        direct_miss = [k for k in keys if k not in sem_keys]\n",
+        "        direct_miss = []\n",
+        'scripts/accepted_red_link_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 真断链被折成空** ⇒ ⇒ 断链没人看见
+    'S5149_02_mapped_miss_folded_into_empty': (
+        "            if face not in sem_keys:\n                mapped_miss.append(key)\n",
+        "            if False:\n                mapped_miss.append(key)\n",
+        'scripts/accepted_red_link_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 断链被降级成「只是拼法不同」** ⇒ ⇒ 假绿
+    'S5149_03_break_state_downgraded_to_split': (
+        "        if mapped_miss:\n            state = KEY_BROKEN\n",
+        "        if mapped_miss:\n            state = KEY_SPLIT\n",
+        'scripts/accepted_red_link_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 「无观测记录」被折成「只是拼法不同」** ⇒ ⇒ 登记了却从未观测过没人看见
+    'S5149_04_no_observation_folded_into_split': (
+        "        elif no_obs:\n            state = KEY_NO_OBS\n",
+        "        elif no_obs:\n            state = KEY_SPLIT\n",
+        'scripts/accepted_red_link_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 假账（登记了但算不红）被折成空** ⇒ ⇒ 已修未销账不看见
+    'S5149_05_stale_entry_folded_into_empty': (
+        "        stale = sorted(set(stored) - set(recomputed))\n",
+        "        stale = []\n",
+        'scripts/accepted_red_link_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 漏登的真红被折成空** ⇒ ⇒ 真事故被藏掉
+    'S5149_06_unregistered_red_folded_into_empty': (
+        "        unregistered = sorted(set(recomputed) - set(stored))\n",
+        "        unregistered = []\n",
+        'scripts/accepted_red_link_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 守恒漂被折成「一致」** ⇒ ⇒ 假绿
+    'S5149_07_drift_state_downgraded_to_consistent': (
+        "        state = CONSISTENT if not stale and not unregistered else DRIFT\n",
+        "        state = CONSISTENT\n",
+        'scripts/accepted_red_link_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 从没被测过的面被折成空** ⇒ ⇒ 盲区不看见
+    'S5149_08_uncovered_face_folded_into_empty': (
+        "        uncovered = sorted(sem_keys - covered)\n",
+        "        uncovered = []\n",
+        'scripts/accepted_red_link_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 「测观指纹缺失」被折成「可核」** ⇒ ⇒ 「已知红缺必要字段」这件事消失
+    'S5149_09_missing_fingerprint_counted_as_verifiable': (
+        "            if isinstance(call, dict) and call.get(FINGERPRINT_FIELD):\n",
+        "            if True:\n",
+        'scripts/accepted_red_link_audit.py'),
+# ⚠⚠⚥⚠▣ **⚠ 「调用次数」被当成「覆盖的面数」** ⇒ ⇒ 两个数被折成一个
+    'S5149_10_call_count_used_as_face_count': (
+        "        covered = set()\n",
+        "        covered = set(calls.keys())\n",
+        'scripts/accepted_red_link_audit.py')}
+
+
+S5148_MUTS = {
+
+# ⚠⚠⚥⚠▣ **同一个路径的多处声明被「后写的盖掉先写的」⇒ ⇒ 声明面自相矛盾检不出来**
+    'S5148_01_later_declaration_overwrites_earlier': (
+        "        slot = out.setdefault(claim['path'], {})\n"
+        "        slot.setdefault(claim['machine'], []).append(claim['value'])\n",
+        "        out[claim['path']] = {claim['machine']: [claim['value']]}\n",
+        'scripts/declared_surface_audit.py'),
+# ⚠⚠⚥⚠▣ **「不可判」这个声明值被当成漂 ⇒ ⇒ 合法的「这台机读不到」被误判成腐**
+    'S5148_02_undecidable_value_counted_as_drift': (
+        "            if value != UNDECIDABLE_VALUE and value != measured:\n",
+        "            if value != measured:\n",
+        'scripts/declared_surface_audit.py'),
+# ⚠⚠⚥⚠▣ **实测读不到被折成「一致」⇒ ⇒ 假绿（⚠ 读不到 ≠ 一致，§5.60）**
+    'S5148_03_unmeasurable_folded_into_intact': (
+        "    if measured is None:\n        return 'UNJUDGEABLE', detail\n",
+        "    if measured is None:\n        return 'INTACT', detail\n",
+        'scripts/declared_surface_audit.py'),
+# ⚠⚠⚥⚠▣ **漂移被折成「一致」⇒ ⇒ 那条真腐就被放过**
+    'S5148_04_drift_folded_into_intact': (
+        "    if detail['drift_machines']:\n        return 'DRIFT', detail\n",
+        "    if detail['drift_machines']:\n        return 'INTACT', detail\n",
+        'scripts/declared_surface_audit.py'),
+# ⚠⚠⚥⚠▣ **登记项里那个「谁算」的函数被忽略 ⇒ ⇒ 一条都算不出来 ⇒ ⇒ 那面没人守**
+    'S5148_05_registered_function_ignored': (
+        "    fn = getattr(mod, func_name, None)\n",
+        "    fn = None\n",
+        'scripts/declared_surface_audit.py'),
+# ⚠⚠⚥⚠▣ **「没人认领」的声明被折成空 ⇒ ⇒ 拼错的路径没人看见**
+    'S5148_06_unclaimed_reported_as_empty': (
+        "    unclaimed = sorted(declared_paths - claimed)\n",
+        "    unclaimed = []\n",
+        'scripts/declared_surface_audit.py'),
+# ⚠⚠⚥⚠▣ **「被两个探针认领」被折成没有 ⇒ ⇒ 静默错配没人看见**
+    'S5148_07_double_claim_reported_as_none': (
+        "    double_claimed = sorted(p for p, owners in claim_map.items() if len(owners) > 1)\n",
+        "    double_claimed = sorted(p for p, owners in claim_map.items() if len(owners) > 99)\n",
+        'scripts/declared_surface_audit.py'),
+# ⚠⚠⚥⚠▣ **在册红的「声明漂移类」不算 ⇒ ⇒ 那条真腐（在册红里）就看不见了**
+    'S5148_08_accepted_red_declaration_class_dropped': (
+        "        drift = [f for f in faces if '--fail-on-declaration-drift' in f]\n",
+        "        drift = []\n",
+        'scripts/declared_surface_audit.py'),
+# ⚠⚠⚥⚠▣ **认领探针数被折成 0 ⇒ ⇒ 归属面看着像「没人管」**
+    'S5148_09_claimer_count_reported_as_zero': (
+        "            'claimer_probes': claimers,\n",
+        "            'claimer_probes': 0,\n",
+        'scripts/declared_surface_audit.py'),
+# ⚠⚠⚥⚠▣ **实测读不到被折成 0 ⇒ ⇒ 假红（⚠ 读不到 ≠ 0，§5.60）**
+    'S5148_10_unmeasurable_folded_into_zero': (
+        "        return (None, err) if err else (value, None)\n",
+        "        return (0, None) if err else (value, None)\n",
+        'scripts/declared_surface_audit.py'),
+}
+
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.163 的层**：本机运行态快照的体检
+#   ⚠ **这一层测的是【机器相对 ＋ 四态不许折 ＋ 瞬时量不判漂】** ——
+#   ⚠ **不是「数字对不对」** ⇒ ⇒ **数字会自己变** ⇒ ⇒ **判据只能管【形状与纪律】**
+S5153_MUTS = {
+    # ⚠⚠⚥⚠▣ **不可判被折成别的** —— ⚠ 声明缺字段 / 实测读不到
+    #   ⇒ ⇒ ⚠ 那两种情况**本来是 UNJUDGEABLE** ⇒ ⇒ ⚠ 被折成别的 ⇒ ⇒ ⚠ **假绿**
+    'S5153_01_the_unjudgeable_branch_dropped': (
+        "    if declared is None or measured is None:",
+        "    if False:",
+        'scripts/runtime_snapshot_audit.py'),
+    # ⚠⚠⚥⚠▣ **机器归属被忽略** —— ⚠ 拿【第一台机】的那一份去对账
+    #   ⇒ ⇒ ⚠ **跨机对账** ⇒ ⇒ ⚠ §5.149 的射程纪律被破
+    'S5153_02_the_machine_lookup_ignores_the_node': (
+        "    entry = machines.get(node)",
+        "    entry = next(iter(machines.values()), None)",
+        'scripts/runtime_snapshot_audit.py'),
+    # ⚠⚠⚥⚠▣ **余量被写死** —— ⚠ `other` 那一格恒为 0 ⇒ ⇒ ⚠ **不归类的调度看不见了**
+    'S5153_03_the_unclassified_crontab_count_hardcoded_to_zero': (
+        "    out['other'] = out['total'] - sum(out[k] for k, _ in CRONTAB_BUCKETS)",
+        "    out['other'] = 0",
+        'scripts/runtime_snapshot_audit.py'),
+    # ⚠⚠⚥⚠▣ **前缀写错** —— ⚠ `com.local.` 数成了 `com.fleetops.`
+    #   ⇒ ⇒ ⚠ 那一格恒为 0 ⇒ ⇒ ⚠ **「本机装了几个自己的 LaunchAgent」判不出来**
+    'S5153_04_the_com_local_prefix_mixed_up': (
+        "        'com_local_count': sum(1 for n in names if n.startswith('com.local.')),",
+        "        'com_local_count': sum(1 for n in names if n.startswith('com.fleetops.')),",
+        'scripts/runtime_snapshot_audit.py'),
+    # ⚠⚠⚥⚠▣ **名录比的是顺序** —— ⚠ 同一组名字换个顺序就判漂 ⇒ ⇒ ⚠ **假红**
+    'S5153_05_the_name_set_comparison_became_order_sensitive': (
+        "                         sorted(dec_names), sorted(mea_names),",
+        "                         dec_names, mea_names,",
+        'scripts/runtime_snapshot_audit.py'),
+    # ⚠⚠⚥⚠▣ **注释被算成调度** —— ⚠ crontab 的注释行也进计数 ⇒ ⇒ ⚠ **条数虚高**
+    'S5153_06_the_crontab_comments_counted_as_jobs': (
+        "    return [ln for ln in text.split('\\n') if ln.strip() and not ln.strip().startswith('#')]",
+        "    return [ln for ln in text.split('\\n') if ln.strip()]",
+        'scripts/runtime_snapshot_audit.py'),
+    # ⚠⚠⚥⚠▣ **漂了不报** —— ⚠ 整体裁决里 DRIFT 那一支被去掉
+    #   ⇒ ⇒ ⚠ **漂了也说成好** ⇒ ⇒ ⚠ 整个体检变成恒绿
+    'S5153_07_the_drift_branch_dropped_from_the_verdict': (
+        "    if any(r['state'] == DRIFT for r in rows):",
+        "    if False:",
+        'scripts/runtime_snapshot_audit.py'),
+}
+
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.164 的层**：只读体检的读数包
+#   ⚠ **这一层测的是【四态不许折 ＋ 退出码不承载红不红 ＋ 清单不许带判红旗标】** ——
+#   ⚠ **不是「读数对不对」** ⇒ ⇒ **读数会自己变** ⇒ ⇒ **判据只能管【形状与纪律】**
+S5154_MUTS = {
+    # ⚠⚠⚥⚠▣ **「退出码非 0」被折成「有读数」** —— ⚠ 那是【有话要说】
+    #   ⇒ ⇒ ⚠ 被折成 READING ⇒ ⇒ ⚠ **那件话就没人看见了** ⇒ ⇒ ⚠ **假绿**
+    'S5154_01_the_nonzero_state_folded_into_reading': (
+        "        out['state'] = NONZERO",
+        "        out['state'] = READING",
+        'scripts/daily_readings.py'),
+    # ⚠⚠⚥⚠▣ **「不可判」被折成「有读数」** —— ⚠ 起不来 / 超时
+    #   ⇒ ⇒ ⚠ **不可判 ≠ 没坏** ⇒ ⇒ ⚠ 被折成 READING ⇒ ⇒ ⚠ **假绿**
+    'S5154_02_the_unjudgeable_branch_dropped': (
+        "        out['state'] = UNJUDGEABLE",
+        "        out['state'] = READING",
+        'scripts/daily_readings.py'),
+    # ⚠⚠⚥⚠▣ **「本次没跑」被折成「有读数」** —— ⚠ 需要额外参数的那一条
+    #   ⇒ ⇒ ⚠ 被折成 READING ⇒ ⇒ ⚠ **「没跑」被读成「跑了且没问题」**
+    'S5154_03_the_skipped_branch_dropped': (
+        "        out['state'] = SKIPPED",
+        "        out['state'] = READING",
+        'scripts/daily_readings.py'),
+    # ⚠⚠⚥⚠▣ **跳过的原因被丢掉** —— ⚠ 「本次没跑」必须说清为什么
+    #   ⇒ ⇒ ⚠ 原因没了 ⇒ ⇒ ⚠ **「没跑」与「跑不动」分不开**
+    'S5154_04_the_skip_reason_dropped': (
+        "        out['note'] = entry.get('skip_reason') or '⚠ 本次没跑'",
+        "        out['note'] = None",
+        'scripts/daily_readings.py'),
+    # ⚠⚠⚥⚠▣ **输出解不开被折成【空读数】** —— ⚠ 那不是「没有读数」
+    #   ⇒ ⇒ ⚠ 是【读数解不开】⇒ ⇒ ⚠ **解不开 ≠ 空** ⇒ ⇒ ⚠ 原文必须留着
+    'S5154_05_the_unparseable_output_folded_into_an_empty_payload': (
+        "    payload = _parse_json(stdout)",
+        "    payload = {}",
+        'scripts/daily_readings.py'),
+    # ⚠⚠⚥⚠▣ **`--only` 过滤被忽略** —— ⚠ 挑一个跑变成了全跑
+    #   ⇒ ⇒ ⚠ 「只想看一条」的人拿到的是【另一台机上的另一次读数】
+    'S5154_06_the_only_filter_ignored': (
+        "        if only and name not in only:",
+        "        if False:",
+        'scripts/daily_readings.py'),
+    # ⚠⚠⚥⚠▣ **计数没累加** —— ⚠ 四态各数各的
+    #   ⇒ ⇒ ⚠ 计数为 0 ⇒ ⇒ ⚠ **「29 条读数」被读成「一条都没有」**
+    'S5154_07_the_counts_are_not_accumulated': (
+        "    for row in results:\n        counts[row['state']] = counts.get(row['state'], 0) + 1",
+        "    for row in results:\n        pass",
+        'scripts/daily_readings.py'),
+}
+
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.165：知识域的变更对账**（⚠ 判据 = 变更对账体检的合同测试）
+#   ⚠ **这一层测的是「四态不许折」** —— ⚠ 尤其是
+#   ⚠ **「第一次」不许折成「对上了」**（⚠ 没有上一次时那句话是**假的**）
+S5155_MUTS = {
+    # ⚠⚠⚥⚠▣ **「第一次」被折成「对上了」** —— ⚠ 文件侧的状态
+    #   ⇒ ⇒ ⚠ 没有上一次时 `COMPARED` 是一句**假话**
+    'S5155_01_the_first_run_folded_into_compared': (
+        "report['files_state'] = COMPARED if previous is not None else BASELINE_WRITTEN",
+        "report['files_state'] = COMPARED",
+        'scripts/documents_change_audit.py'),
+    # ⚠⚠⚥⚠▣ **整体裁决把「第一次」折成「对上了」** —— ⚠ 顶层那一层
+    #   ⇒ ⇒ ⚠ 于是「没有可比的上一次」被读成「对上了」
+    'S5155_02_the_overall_state_folded_baseline_written_into_compared': (
+        "    if files_state == BASELINE_WRITTEN:\n        return BASELINE_WRITTEN",
+        "    if files_state == BASELINE_WRITTEN:\n        return COMPARED",
+        'scripts/documents_change_audit.py'),
+    # ⚠⚠⚥⚠▣ **两侧都不可判被折成「没变」** —— ⚠ 那是最贵的一种折
+    #   ⇒ ⇒ ⚠ **不可判 ≠ 没变** ⇒ ⇒ ⚠ 被折成 COMPARED ⇒ ⇒ **假绿**
+    'S5155_03_the_unjudgeable_on_both_sides_folded_into_compared': (
+        "    if files_state == UNJUDGEABLE and ledger_state == UNJUDGEABLE:\n"
+        "        return UNJUDGEABLE",
+        "    if files_state == UNJUDGEABLE and ledger_state == UNJUDGEABLE:\n"
+        "        return COMPARED",
+        'scripts/documents_change_audit.py'),
+    # ⚠⚠⚥⚠▣ **一侧不可判被折成「对上了」** —— ⚠ 降级那一支
+    #   ⇒ ⇒ ⚠ **算出了差也不许说成「对上了」**
+    'S5155_04_the_degraded_branch_dropped': (
+        "    if UNJUDGEABLE in (files_state, ledger_state):\n        return DEGRADED",
+        "    if UNJUDGEABLE in (files_state, ledger_state):\n        return COMPARED",
+        'scripts/documents_change_audit.py'),
+    # ⚠⚠⚥⚠▣ **账本读不到被折成「0 条变更」** —— ⚠ 那是最像真的那个假
+    #   ⇒ ⇒ ⚠ 「读不到」⇒ ⇒ 不可判 ⇒ ⇒ **不许报 0**
+    'S5155_05_the_unreadable_ledger_folded_into_zero_changes': (
+        "    if not path.is_file():\n        return None, '⚠ 账本不存在：%s' % path",
+        "    if not path.is_file():\n"
+        "        return {'entries': [], 'count': 0, 'domains': {}, 'statuses': {},\n"
+        "                'last': None}, None",
+        'scripts/documents_change_audit.py'),
+    # ⚠⚠⚥⚠▣ **域清单读不到被折成空列表** —— ⚠ 空列表会被读成「一个域都没有」
+    #   ⇒ ⇒ ⚠ **空列表 ≠ 读不到** ⇒ ⇒ ⚠ 那是 §5.160 刚治过的形状
+    'S5155_06_the_unreadable_domain_list_folded_into_an_empty_list': (
+        "    if not dirs:\n        return None, '⚠ 注册表读到了，但一个单位域都没有'",
+        "    if not dirs:\n        return [], None",
+        'scripts/documents_change_audit.py'),
+    # ⚠⚠⚥⚠▣ **只取单位域那一族被破坏** —— ⚠ 家庭域 / 个人域被算进来
+    #   ⇒ ⇒ ⚠ 这一本账就**混进了别的域的文件** ⇒ ⇒ 差值全是假的
+    'S5155_07_the_unit_domain_filter_dropped': (
+        "        if data_class != UNIT_CLASS:\n            continue",
+        "        if data_class != UNIT_CLASS:\n            pass",
+        'scripts/documents_change_audit.py'),
+    # ⚠⚠⚥⚠▣ **「新增」算成了「两边都有」** —— ⚠ 差值方向反了
+    #   ⇒ ⇒ ⚠ 加了什么被读成「没加什么」
+    'S5155_08_the_added_set_computed_as_the_intersection': (
+        "    added = sorted(set(new) - set(old))",
+        "    added = sorted(set(new) & set(old))",
+        'scripts/documents_change_audit.py'),
+    # ⚠⚠⚥⚠▣ **基线解不开被折成「上一次存在」** —— ⚠ 于是「什么都没变」
+    #   ⇒ ⇒ ⚠ 一份解不开的基线 ⇒ ⇒ 不许被当成「空的基线」
+    'S5155_09_the_unreadable_baseline_folded_into_an_empty_previous_one': (
+        "    except (ValueError, TypeError, OSError):\n        return None, None",
+        "    except (ValueError, TypeError, OSError):\n        return {}, {}",
+        'scripts/documents_change_audit.py'),
+    # ⚠⚠⚥⚠▣ **退出码开始承载「红不红」** —— ⚠ 体检只产读数
+    #   ⇒ ⇒ ⚠ 退出码一红 ⇒ ⇒ cron 会因为某个体检失败而报警 ⇒ ⇒ 越权
+    'S5155_10_the_exit_code_started_carrying_red_or_not_red': (
+        "    return 0\n",
+        "    return 1\n",
+        'scripts/documents_change_audit.py'),
+}
+
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.168 的层**：⚠ 「日常入口的覆盖面」
+#   ＋ ⚠ **五态不许折**（⚠ `COVERED` / `COVERED_SKIPPED` / `MISSING` / `OUT_OF_RULE` / `EXTRA`）
+#   ＋ ⚠ **「跳过了」必须写清原因**（⚠ 空原因不算认领）
+#   ＋ ⚠ **「调到了」≠「读到了」**（⚠ 退出码 0 而没给机读读数 ⇒ ⇒ 有自己的状态）
+#   ＋ ⚠ **候选集不许从清单反推**（⚠ 否则它自证清白 ⇒ ⇒ 永远抓不到洞）
+#   ＋ ⚠ **差值清单封顶而计数不封顶**（⚠ 截断必须看得见）
+# ⚠ **一层跨三个文件**（⚠ 覆盖面体检 ＋ 读数包 ＋ 差值对账）
+S5156_MUTS = {
+    # ⚠⚠⚥⚠▣ **「没被认领」被折成「覆盖」** —— ⚠ 那就是那个洞本身
+    #   ⇒ ⇒ ⚠ 清单里少一条 ⇒ ⇒ 读数永远不刷新 ⇒ ⇒ 而判据说「全覆盖」
+    'S5156_01_the_missing_folded_into_covered': (
+        "                'state': MISSING,",
+        "                'state': COVERED,",
+        'scripts/daily_reading_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **「登记跳过」被折成「覆盖」** —— ⚠ 「跳过」与「跑过」是两件事
+    #   ⇒ ⇒ ⚠ 归因读数不会每天刷新 ⇒ ⇒ 而包里说它跑过了
+    'S5156_02_the_declared_skip_folded_into_covered': (
+        "            state = COVERED_SKIPPED",
+        "            state = COVERED",
+        'scripts/daily_reading_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **空原因也算了认领** —— ⚠ 「跳过了」却说不出为什么
+    #   ⇒ ⇒ ⚠ 那个跳过的理由没了 ⇒ ⇒ 而清单看起来是齐的
+    'S5156_03_an_empty_skip_reason_counted_as_acknowledged': (
+        "            'skip_reason_present': bool(reason),",
+        "            'skip_reason_present': True,",
+        'scripts/daily_reading_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **「读没读到」恒为真** —— ⚠ **「调到了却读不到」彻底隐形**
+    #   ⇒ ⇒ ⚠ 清单里一条都不带 `--json` ⇒ ⇒ 包里 payload 全是 `null`
+    #   ⇒ ⇒ ⚠ 而判据说「读数都落进包里了」
+    'S5156_04_the_reading_capture_always_true': (
+        "    return JSON_FLAG in [str(a) for a in args]",
+        "    return True",
+        'scripts/daily_reading_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **陈旧条目被折成「规则盲区」** —— ⚠ 一个是【指错了】，一个是【规则没覆盖】
+    #   ⇒ ⇒ ⚠ 清单指向的文件没了 ⇒ ⇒ 而它报成「盲区」⇒ ⇒ 没人去清
+    'S5156_05_the_stale_entry_folded_into_out_of_rule': (
+        "        state = OUT_OF_RULE if exists else EXTRA",
+        "        state = OUT_OF_RULE",
+        'scripts/daily_reading_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **额外候选不并进候选集** —— ⚠ 规则 2 变成一句空话
+    #   ⇒ ⇒ ⚠ 靠命名兜底的那些（⚠ `declaration_admission`）⇒ ⇒ 又漏了
+    'S5156_06_the_extra_candidates_dropped': (
+        "    return (set(candidate_paths(root, globs)) | set(extra_candidate_paths())) - non_candidates",
+        "    return (set(candidate_paths(root, globs))) - non_candidates",
+        'scripts/daily_reading_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **「本次不跑」的适用性被折成「没读到」** —— ⚠ 三态折成两态
+    #   ⇒ ⇒ ⚠ 本次不跑 ⇒ ⇒ 不适用 ⇒ ⇒ 而它被说成「读了但没有」
+    'S5156_07_the_not_applicable_folded_into_not_captured': (
+        "    if args is None:\n        return None\n",
+        "    if args is None:\n        return False\n",
+        'scripts/daily_reading_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **裁决不看形状面** —— ⚠ 「调到了却读不到」不影响裁决
+    #   ⇒ ⇒ ⚠ 那个洞存在时判据仍然说 `COMPLETE`
+    'S5156_08_the_verdict_ignores_the_reading_shape': (
+        "                                  and not acknowledged_without_reading\n",
+        "",
+        'scripts/daily_reading_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **「退出码 0 而没有读数」被折回「有读数」** —— ⚠ §5.164 那个折回来了
+    #   ⇒ ⇒ ⚠ 一个什么都没吐的工具又会被算成「有读数」
+    'S5156_09_the_no_reading_state_folded_back_into_reading': (
+        "        out['state'] = NO_READING",
+        "        out['state'] = READING",
+        'scripts/daily_readings.py'),
+    # ⚠⚠⚥⚠▣ **截断被藏起来** —— ⚠ 清单短了却不说
+    #   ⇒ ⇒ ⚠ 差了几万个条目 ⇒ ⇒ 而读数说「没截」
+    'S5156_10_the_truncation_hidden': (
+        "            'truncated': {'added': len(cut_added) < len(added),",
+        "            'truncated': {'added': False,",
+        'scripts/documents_change_audit.py'),
+    # ⚠⚠⚥⚠▣ **计数跟着截断一起变小** —— ⚠ 计数必须永远精确
+    #   ⇒ ⇒ ⚠ 「变了 19,535 个」会被读成「变了 200 个」
+    'S5156_11_the_counts_followed_the_truncation': (
+        "            'added_count': len(added), 'removed_count': len(removed),",
+        "            'added_count': len(cut_added), 'removed_count': len(cut_removed),",
+        'scripts/documents_change_audit.py'),
+}
+
+
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.169 的层**：⚠ 「归属不许是隐式的」
+#   ＋ ⚠ **四类要盖住整个 `scripts/` 目录**（⚠ 候选 · 探针 · 私有实现 · 显式射程外）
+#   ＋ ⚠ **「射程外」优先于命名约定**（⚠ 否则那张表形同虚设）
+#   ＋ ⚠ **留存封顶**（⚠ 剪最旧的 · 不许碰 `latest.json` · 剪了要写出来）
+#   ＋ ⚠ **回执四态**（⚠ `COMPARED` / `FIRST_RUN` / `UNJUDGEABLE` / `DEGRADED`）
+# ⚠ **一层跨三个文件**（⚠ 覆盖面体检 ＋ 读数包 ＋ 回执）
+S5157_MUTS = {
+    # ⚠⚠⚥⚠▣ **「归属没人判」被折成「不在射程内」** —— ⚠ 那是最贵的一种折
+    #   ⇒ ⇒ ⚠ 一个谁都没盖住的脚本 ⇒ ⇒ 而它报成「故意排除」⇒ ⇒ **没人会去登记它**
+    'S5157_01_the_unclassified_folded_into_non_candidate': (
+        "            kind = UNCLASSIFIED",
+        "            kind = 'NON_CANDIDATE'",
+        'scripts/daily_reading_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **「射程外」不再推翻命名约定** —— ⚠ 于是同一个脚本两头都算
+    #   ⇒ ⇒ ⚠ 它既是候选、又是射程外 ⇒ ⇒ **清单到底该不该有它 ⇒ ⇒ 没人说得清**
+    'S5157_02_the_non_candidate_table_stopped_overriding_the_convention': (
+        "    non_candidates = {rel for rel, _ in DECLARED_NON_CANDIDATES}\n"
+        "    return (set(candidate_paths(root, globs)) | set(extra_candidate_paths())) - non_candidates",
+        "    non_candidates = {rel for rel, _ in DECLARED_NON_CANDIDATES}\n"
+        "    return (set(candidate_paths(root, globs)) | set(extra_candidate_paths()))",
+        'scripts/daily_reading_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **裁决不看「归属没人判」** —— ⚠ 于是漏登记的脚本不影响裁决
+    #   ⇒ ⇒ ⚠ 目录面漏一个 ⇒ ⇒ 而判据说「全覆盖」
+    'S5157_03_the_verdict_ignores_the_unclassified_scripts': (
+        "                                  and not unclassified\n",
+        "",
+        'scripts/daily_reading_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **留存被折成空操作** —— ⚠ 于是包还是一天比一天大
+    #   ⇒ ⇒ ⚠ 「留存策略已落地」这句话是**假话**
+    # ⚠⚠⚥ **⚠ §5.171：这一步提为共享实现**（⚠ `scripts/_retention.py`）
+    #   ⇒ ⇒ **⇒ 锚点跟着真值走**（⚠ 否则点失效＝假绿）
+    'S5157_04_the_prune_folded_into_a_no_op': (
+        "    doomed = files[:max(0, len(files) - limit)]",
+        "    doomed = []",
+        'scripts/_retention.py'),
+    # ⚠⚠⚥⚠▣ **剪的范围扩大成【整个目录】** —— ⚠ `latest.json` 会被剪掉
+    #   ⇒ ⇒ ⚠ 那是最新的那一份的另一个名字 ⇒ ⇒ **剪掉它就等于剪掉今天**
+    # ⚠⚠⚥ **⚠ §5.171：族名由调用方给出**（⚠ 共享实现不再自己写死 `readings-*.json`）
+    #   ⇒ ⇒ **⇒ 锚点跟着真值走**
+    'S5157_05_the_prune_widened_to_the_whole_directory': (
+        "    return _retention.prune_family(out_dir, 'readings-*.json', keep, incoming_name)",
+        "    return _retention.prune_family(out_dir, '*.json', keep, incoming_name)",
+        'scripts/daily_readings.py'),
+    # ⚠⚠⚥⚠▣ **「剪了几份」被写成 0** —— ⚠ 剪了却不说
+    #   ⇒ ⇒ ⚠ 留存回执在撒谎 ⇒ ⇒ **而它是那份回执的一部分**
+    # ⚠⚠⚥ **⚠ §5.171：这一步提为共享实现**（⚠ `scripts/_retention.py`）
+    'S5157_06_the_pruned_count_lies': (
+        "            'pruned_count': len(pruned['pruned']),",
+        "            'pruned_count': 0,",
+        'scripts/_retention.py'),
+    # ⚠⚠⚥⚠▣ **回执那一步被拆掉** —— ⚠ **「有读数、没回执」原样回来**
+    #   ⇒ ⇒ ⚠ §5.164 ⑤ 那句话又成立了
+    'S5157_07_the_receipt_step_dropped': (
+        "        receipt = run_receipt(args.out)",
+        "        receipt = None",
+        'scripts/daily_readings.py'),
+    # ⚠⚠⚥⚠▣ **「只有一份」被折成「对上了」** —— ⚠ 那是一句**假话**
+    #   ⇒ ⇒ ⚠ 没有上一次可比 ⇒ ⇒ 而它说「没变」
+    'S5157_08_the_first_run_folded_into_compared': (
+        "        base['state'] = FIRST_RUN",
+        "        base['state'] = COMPARED",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **「读不到」被折成「对上了」** —— ⚠ **不可判 ≠ 没变**
+    'S5157_09_the_unreadable_folded_into_compared': (
+        "        base['state'] = UNJUDGEABLE\n"
+        "        base['note'] = '⚠ 读不到新那一份 ⇒ ⇒ **不可判** ≠ 没变'",
+        "        base['state'] = COMPARED\n"
+        "        base['note'] = '⚠ 读不到新那一份 ⇒ ⇒ **不可判** ≠ 没变'",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **「读数变了」恒为假** —— ⚠ 状态没变、载荷变了 ⇒ ⇒ **看不见**
+    #   ⇒ ⇒ ⚠ 那是最容易漏的一类 ⇒ ⇒ 而 §5.168 那个洞正好在这一类
+    'S5157_10_the_payload_change_always_false': (
+        # ⚠⚠⚥ **⚠ §5.170：这一行的形状变了**（⚠ 原来内联算、现在提成 `full_changed`）
+        # ⇒ ⇒ ⚠ **旧锚点必须跟着真值走**（⚠ 否则点失效 ⇒ ⇒ 假绿）
+        "        'payload_changed': full_changed,",
+        "        'payload_changed': False,",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **「新增」恒为 0** —— ⚠ 清单多了一条 ⇒ ⇒ **没人看见**
+    'S5157_11_the_added_count_always_zero': (
+        "        'added': len([r for r in rows if r['change'] == 'ADDED']),",
+        "        'added': 0,",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **「目录面」被缩回【仓顶层】** —— ⚠ 子目录里的脚本从此【没人看得见】
+    #   ⇒ ⇒ ⚠ 而「没人看得见」正是这一面要消灭的东西
+    'S5157_12_the_inventory_shrank_to_the_top_level_only': (
+        "    for path in sorted(scripts_dir.rglob('*.py')):",
+        "    for path in sorted(scripts_dir.glob('*.py')):",
+        'scripts/daily_reading_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **「子目录那一族」被折成「归属没人判」** —— ⚠ 子包里每一个模块都成了红
+    'S5157_13_the_subpackage_layer_folded_into_unclassified': (
+        "        elif not top_level and not name.endswith(CANDIDATE_NAME_SUFFIX):\n"
+        "            kind = SUBDIR",
+        "        elif not top_level and not name.endswith(CANDIDATE_NAME_SUFFIX):\n"
+        "            kind = UNCLASSIFIED",
+        'scripts/daily_reading_coverage_audit.py'),
+    # ⚠⚠⚥⚠▣ **「名字像体检的」那条例外被摘掉** —— ⚠ 子目录里那个像体检的就悄悄归了子包
+    #   ⇒ ⇒ ⚠ 而「名字像体检却没人管」这件事就看不见了
+    'S5157_14_the_audit_like_exception_dropped': (
+        "        elif not top_level and not name.endswith(CANDIDATE_NAME_SUFFIX):",
+        "        elif not top_level:",
+        'scripts/daily_reading_coverage_audit.py'),
+}
+
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.170 的层**：⚠ 「变了」必须能拆开
+#   ＋ ⚠ **比之前先判【可比】**（⚠ 不可比 ≠ 没变）
+#   ＋ ⚠ **hermetic 要靠隔离**（⚠ 合同测试不许写真机状态目录）
+# ⚠ **一层跨三个文件**（⚠ 回执 ＋ 读数包 ＋ 形状判据）
+S5158_MUTS = {
+    # ⚠⚠⚥⚠▣ **「语义变了」恒为假** —— ⚠ 于是真变化被折成「没变」
+    #   ⇒ ⇒ ⚠ 而上一版的恒真数就是被这个折出来的
+    'S5158_01_the_semantic_change_is_always_false': (
+        "        'semantic_changed': semantic_changed,",
+        "        'semantic_changed': False,",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **「只有钟走了」恒为假** —— ⚠ 于是那 12 条被折成「没变」
+    #   ⇒ ⇒ ⚠ **不许折成「没变」**（⚠ 那是一句假话）
+    'S5158_02_the_volatile_only_flag_is_always_false': (
+        "            'volatile_only': bool(full_changed and not semantic_changed),",
+        "            'volatile_only': False,",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **易变字段表被清空** —— ⚠ 于是回到「整包摘要」那个恒真口径
+    'S5158_03_the_volatile_table_was_emptied': (
+        "VOLATILE_PATHS = frozenset(path for path, _reason in VOLATILE_FIELDS)",
+        "VOLATILE_PATHS = frozenset()",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **剥易变字段那一步被摘掉** —— ⚠ 语义摘要 == 整包摘要
+    'S5158_04_the_volatile_stripping_was_removed': (
+        "            if path in VOLATILE_PATHS:\n                continue",
+        "            if False:\n                continue",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **缺身份被当成「一样」** —— ⚠ 于是旧包（没身份）与新包可比
+    #   ⇒ ⇒ ⚠ 那正是 §5.169 踩到的那次跨树比较
+    'S5158_05_a_missing_identity_counts_as_the_same': (
+        "    if not e_root or not l_root:",
+        "    if False:",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **「不可比」被判成「可比」** —— ⚠ 跨树比较又回来了
+    'S5158_06_the_incomparable_folded_into_comparable': (
+        "    return (not reasons), reasons",
+        "    return True, reasons",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **指名要比的那两份不可比 ⇒ ⇒ 被折成「对上了」**
+    #   ⇒ ⇒ ⚠ 那就是拿不可比的两份说「没变」
+    'S5158_07_the_named_incomparable_folded_into_compared': (
+        "        base['state'] = INCOMPARABLE\n"
+        "        base['note'] = '⚠ 指名要比的两份【不可比】",
+        "        base['state'] = COMPARED\n"
+        "        base['note'] = '⚠ 指名要比的两份【不可比】",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **跳过的包被静默丢掉** —— ⚠ 于是没人知道它在那
+    'S5158_08_the_skipped_bundle_was_dropped_silently': (
+        "            base['skipped'].append({'path': str(candidate),\n"
+        "                                    'reason': '；'.join(reasons)})",
+        "            pass",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **疑似漏登记的易变字段不被点名** —— ⚠ 于是尺子自己悄悄退化没人知道
+    'S5158_09_the_unregistered_volatile_suspect_was_dropped': (
+        "            if VOLATILE_SUSPECT_RE.search(leaf):\n"
+        "                suspects.add(path)",
+        "            if False:\n"
+        "                suspects.add(path)",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **「变了的字段路径」不记** —— ⚠ 于是真变化只剩一个数、点不出名
+    'S5158_10_the_changed_paths_were_dropped': (
+        "                    changed_paths.append(path)",
+        "                    pass",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **包不带身份** —— ⚠ 于是回执永远判不了可比性
+    'S5158_11_the_bundle_stopped_carrying_its_identity': (
+        "        'tree_root': str(tree_root if tree_root is not None else ROOT),",
+        "        'tree_root': '',",
+        'scripts/daily_readings.py'),
+    # ⚠⚠⚥⚠▣ **⚠ 声明里的时间戳被登记成易变** —— ⚠ 于是【声明腐】被折成「没变」
+    #   ⇒ ⇒ ⚠ **那是假绿**（⚠ 比恒真更坏）
+    'S5158_12_a_declared_timestamp_was_registered_as_volatile': (
+        "VOLATILE_FIELDS = (\n    ('provenance.measured_from',",
+        "VOLATILE_FIELDS = (\n    ('baseline.declared_at',\n"
+        "     '⚠ ⚠ 故意登记错：⚠ 声明里的时间戳被当成易变'),\n"
+        "    ('provenance.measured_from',",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **合同测试又敢写真机状态目录了** —— ⚠ 那个破口复活
+    #   ⇒ ⇒ ⚠ 于是变异跑又把临时树的包装进真包目录
+    'S5158_13_the_no_write_guard_was_removed_from_the_test': (
+        "                code = READINGS.main(['--only', 'no-such-audit',\n"
+        "                                      '--no-write', '--out', tmp])",
+        "                code = READINGS.main(['--only', 'no-such-audit'])",
+        'tests/test_daily_readings.py'),
+}
+
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.171 的层**：「基线腐了没人知道」⇒ ⇒ **「今天」这个输入必须真的存在**
+#   ⚠ **这一层测的是【四态不许折 ＋ 两个数不许折 ＋ 陈旧度不改变裁决】** ——
+#   ⚠ **不是「基线对不对」** ⇒ ⇒ **读数会自己变** ⇒ ⇒ **判据只能管【形状与纪律】**
+S5159_MUTS = {
+    # ⚠⚠⚥⚠▣ **「比基线更新的才算今天」被折成「都算」** —— ⚠ 于是基线自己那一份
+    #   ⇒ ⇒ **比的是它自己** ⇒ ⇒ **⇒ 那个绿灯不作数**（⚠ 假绿）
+    'S5159_01_the_older_observation_counted_as_today': (
+        "    return new > base",
+        "    return True",
+        'scripts/gate_baseline_audit.py'),
+    # ⚠⚠⚥⚠▣ **「不可判」被折成「没腐」** —— ⚠ 那是一句假话
+    #   ⇒ ⇒ ⚠ 没有今天的观测 ⇒ ⇒ **不许折成「基线还好」**
+    'S5159_02_the_unjudgeable_folded_into_intact': (
+        "        out['verdict'] = UNJUDGEABLE",
+        "        out['verdict'] = INTACT",
+        'scripts/gate_baseline_audit.py'),
+    # ⚠⚠⚥⚠▣ **基线读不到被折成「还好」** —— ⚠ 「在册红」无据 ⇒ ⇒ 闸不能上线
+    'S5159_03_the_broken_baseline_folded_into_intact': (
+        "        out['verdict'] = BROKEN",
+        "        out['verdict'] = INTACT",
+        'scripts/gate_baseline_audit.py'),
+    # ⚠⚠⚥⚠▣ **「新出现的红」被折成 0** —— ⚠ 于是真事故候选被吞掉
+    #   ⇒ ⇒ ⚠ 那正是 §5.171 实测到的 **3 条新红**（⚠ mini）
+    'S5159_04_the_new_red_count_folded_into_zero': (
+        "        new_red_total += len(today['machines'][machine]['new_red'])",
+        "        new_red_total += 0",
+        'scripts/gate_baseline_audit.py'),
+    # ⚠⚠⚥⚠▣ **「已经不红」被折成 0** —— ⚠ 于是那 5 条假账没人销
+    'S5159_05_the_stale_accounts_count_folded_into_zero': (
+        "        stale_accounts_total += len(today['machines'][machine]['no_longer_red'])",
+        "        stale_accounts_total += 0",
+        'scripts/gate_baseline_audit.py'),
+    # ⚠⚠⚥⚠▣ **「该销账」那个条件被摘掉** —— ⚠ 于是账务卫生与事故候选分不开
+    #   ⇒ ⇒ ⚠ **两个数不许折**（⚠ §5.153 的老教训）
+    'S5159_06_the_accounts_stale_condition_dropped': (
+        "        if stale_accounts_total:\n"
+        "            conditions.append('ACCOUNTS_STALE')",
+        "        if False:\n"
+        "            conditions.append('ACCOUNTS_STALE')",
+        'scripts/gate_baseline_audit.py'),
+    # ⚠⚠⚥⚠▣ **悬空的调用被折成「没有」** —— ⚠ 观测里有、语义段里没有的那条被吞掉
+    'S5159_07_the_dangling_calls_folded_into_none': (
+        "        if face not in (semantics or {}):",
+        "        if False:",
+        'scripts/gate_baseline_audit.py'),
+    # ⚠⚠⚥⚠▣ **`--mode` 变体被当成悬空** —— ⚠ 同一个面的两种拼法是同一件事
+    #   ⇒ ⇒ ⚠ 把它当两件事 ⇒ ⇒ **就是 §5.153 那个老坑**
+    'S5159_08_the_mode_variant_treated_as_dangling': (
+        "        face = gsa.face_key(call.get('probe'), call.get('flag'))",
+        "        face = key",
+        'scripts/gate_baseline_audit.py'),
+    # ⚠⚠⚥⚠▣ **「陈旧」被折成「新鲜」** —— ⚠ 于是该刷新时没人知道
+    'S5159_09_the_stale_baseline_folded_into_fresh': (
+        "        return FRESH if age <= max_age else STALE",
+        "        return FRESH",
+        'scripts/gate_baseline_audit.py'),
+    # ⚠⚠⚥⚠▣ **读不到时刻被折成 0 天** —— ⚠ 「不知道」被折成「刚刚」
+    #   ⇒ ⇒ ⚠ **不知道 ≠ 0**（⚠ §5.60）
+    'S5159_10_the_unknown_age_folded_into_zero': (
+        "    if moment is None:\n        return None",
+        "    if moment is None:\n        return 0.0",
+        'scripts/gate_baseline_audit.py'),
+    # ⚠⚠⚥⚠▣ **静态段漂了被折成「对得上」** —— ⚠ 源码改了、基线没跟 ⇒ 没人看见
+    'S5159_11_the_static_drift_folded_into_match': (
+        "    state = MATCH if not (drifted or missing or extra) else DRIFT",
+        "    state = MATCH",
+        'scripts/gate_baseline_audit.py'),
+    # ⚠⚠⚥⚠▣ **内部不自洽被折成自洽** —— ⚠ 账本自己坏了 ⇒ 没人看见
+    'S5159_12_the_internal_drift_folded_into_consistent': (
+        "    state = arl.CONSISTENT if all(s == arl.CONSISTENT for s in states) else DRIFT",
+        "    state = arl.CONSISTENT",
+        'scripts/gate_baseline_audit.py'),
+    # ⚠⚠⚥⚠▣ **观测产物不落盘** —— ⚠ 于是「今天」这个输入根本不存在
+    #   ⇒ ⇒ ⚠ **根因就在这一步** ⇒ ⇒ 断链原样回来
+    'S5159_13_the_observation_artifact_was_not_written': (
+        "        with open(path, 'w', encoding='utf-8') as fh:\n"
+        "            fh.write(body)",
+        "        with open(path, 'w', encoding='utf-8') as fh:\n"
+        "            pass",
+        'scripts/opt_in_faces.py'),
+    # ⚠⚠⚥⚠▣ **`latest.json` 不写** —— ⚠ 读者一眼看不到今天那一份
+    'S5159_14_the_latest_pointer_stopped_being_written': (
+        "        with open(latest, 'w', encoding='utf-8') as fh:\n"
+        "            fh.write(body)",
+        "        with open(latest, 'w', encoding='utf-8') as fh:\n"
+        "            pass",
+        'scripts/opt_in_faces.py'),
+    # ⚠⚠⚥⚠▣ **观测产物的剪枝范围扩大成【整个目录】** —— ⚠ `latest.json` 会被剪掉
+    'S5159_15_the_observation_prune_widened_to_the_whole_directory': (
+        "    pruned = _retention.prune_family(base, 'faces-*.json', keep, incoming_name=name)",
+        "    pruned = _retention.prune_family(base, '*.json', keep, incoming_name=name)",
+        'scripts/opt_in_faces.py'),
+    # ⚠⚠⚥⚠▣ **观测产物的落点搬进仓内** —— ⚠ 读数变成了「未复核报告入库」
+    'S5159_16_the_observation_artifact_landed_inside_the_repo': (
+        "DEFAULT_OBS_DIR = os.path.join(os.path.expanduser('~'), '.local', 'state',\n"
+        "                               'work-agent', 'face-observations')",
+        "DEFAULT_OBS_DIR = os.path.join(os.path.expanduser('~'), 'Project',\n"
+        "                               'work-agent', 'face-observations')",
+        'scripts/opt_in_faces.py'),
+}
+
+
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
             'anchor': ANCHOR_MUTS, 'shared': SHARED_MUTS,
@@ -4977,7 +6900,27 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             's5138': S5138_MUTS,
             's5139': S5139_MUTS,
     's5140': S5140_MUTS,
-    's5141': S5141_MUTS}
+    's5141': S5141_MUTS,
+    's5142': S5142_MUTS,
+    's5143': S5143_MUTS,
+    's5144': S5144_MUTS,
+    's5145': S5145_MUTS,
+    's5146': S5146_MUTS,
+    's5147': S5147_MUTS,
+    's5148': S5148_MUTS,
+    's5149': S5149_MUTS,
+    's5150': S5150_MUTS,
+    's5151': S5151_MUTS,
+    's5152': S5152_MUTS,
+    's5153': S5153_MUTS,
+    's5154': S5154_MUTS,
+    's5155': S5155_MUTS,
+    's5156': S5156_MUTS,
+    's5157': S5157_MUTS,
+    's5158': S5158_MUTS,
+    's5159': S5159_MUTS}
+
+
 
 
 def run_guards(root, modules):

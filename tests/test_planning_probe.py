@@ -10,16 +10,19 @@
   · 调度链：相对路径按 `cd` 基准目录解；**实际写出的产物取第一跳**
   · ⚠ **日志 mtime 不作为「cron 死没死」的判据**（这一波踩过的坑）
 """
+import ast
 import contextlib
 import io
 import json
 import os
+import plistlib
 import stat
 import tempfile
 import unittest
 from datetime import datetime, timezone
 
 from scripts import planning_probe as PROBE
+from scripts import _plist_reader as READER  # noqa: E402  —— §5.150 plist 读法唯一真源
 
 
 SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -1216,6 +1219,181 @@ class TestProducerJudgment(unittest.TestCase):
             checks = {c['path']: c for c in out['checks']}
             self.assertNotIn('planning.producer_frozen', checks)
 
+
+
+# ⚠⚠⚥⚠▣ **§5.150：Apple 宽松 / expat 严格 —— 那一个 plist 的形状**
+
+def apple_lenient_plist_bytes(payload):
+    """⚠ **一个【Apple 宽松】的 plist**（⚠ 声明 · DOCTYPE · `<plist>` 属性三处都不带引号）。
+
+    ⚠⚠⚥ **⚠ 这就是真机上那一个的形状**（⚠ `com.local.studio-bridge.plist`）
+    ⇒ ⇒ **Apple 的解析器接受它**（⚠ `plutil -lint` = OK · ⚠ launchd 正在跑它）
+    ⇒ ⇒ **Python 的 expat 不接受**
+    ⇒ ⇒ ⇒ **⇒ 所以夹具必须真的长这样**（⚠ §5.115：夹具必须像它要抓的那个形状）
+    """
+    canonical = plistlib.dumps(payload, fmt=plistlib.FMT_XML).decode('utf-8')
+    canonical = canonical.replace(
+        '<?xml version="1.0" encoding="UTF-8"?>', '<?xml version=1.0 encoding=UTF-8?>')
+    canonical = canonical.replace(
+        '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+        '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+        '<!DOCTYPE plist PUBLIC -//Apple//DTD PLIST 1.0//EN '
+        'http://www.apple.com/DTDs/PropertyList-1.0.dtd>')
+    canonical = canonical.replace('<plist version="1.0">', '<plist version=1.0>')
+    return canonical.encode('utf-8')
+
+
+class TestAppleLenientPlist(unittest.TestCase):
+    """⚠⚠⚥⚠▣ **§5.150：读法必须【像 launchd 一样宽松】**（⚠ 而且**不许崩**）。"""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix='wa100-plist-')
+        self.addCleanup(__import__('shutil').rmtree, self.tmp, True)
+
+    def _write(self, name, blob):
+        path = os.path.join(self.tmp, name)
+        with io.open(path, 'wb') as fh:
+            fh.write(blob)
+        return path
+
+    def test_the_apple_lenient_plist_is_read(self):
+        """⚠⚠⚥ **那三处不带引号的写法 ⇒ ⇒ 读得动**（⚠ 读出来的值必须逐字对）。"""
+        payload = {'Label': 'com.local.studio-bridge',
+                   'ProgramArguments': ['/usr/bin/python3', '/tmp/tcp-bridge.py']}
+        path = self._write('lenient.plist', apple_lenient_plist_bytes(payload))
+        read = READER.read_plist(path)
+        self.assertEqual(read['state'], 'OK')
+        self.assertGreater(read['repaired'], 0, '⚠ 这一件没有被补过 ⇒ ⇒ 形状没对上')
+        self.assertEqual(read['data']['Label'], payload['Label'])
+        self.assertEqual(READER.program_arguments(read['data']), payload['ProgramArguments'])
+
+    def test_a_binary_plist_is_never_touched(self):
+        """⚠ **二进制 plist 一个字节都不许碰**（⚠ `repaired` 必须是 0）。"""
+        payload = {'Label': 'com.local.binary', 'ProgramArguments': ['/bin/true']}
+        path = self._write('binary.plist', plistlib.dumps(payload, fmt=plistlib.FMT_BINARY))
+        read = READER.read_plist(path)
+        self.assertEqual(read['state'], 'OK')
+        self.assertEqual(read['repaired'], 0)
+        self.assertEqual(read['data']['Label'], payload['Label'])
+
+    def test_a_missing_plist_is_missing_not_unreadable(self):
+        """⚠⚠⚥ **三态不许折**（⚠ 读不到 ≠ 坏掉 ⇒ ⇒ 调用方要能分开）。"""
+        read = READER.read_plist(os.path.join(self.tmp, 'nope.plist'))
+        self.assertEqual(read['state'], 'MISSING')
+
+    def test_a_genuinely_broken_plist_is_unreadable_and_does_not_raise(self):
+        """⚠⚠⚥⚠▣ **读不动 ⇒ ⇒ 报【不可判】，不许抛**（⚠ 抛出去 ⇒ ⇒ 整条读数链崩掉）。"""
+        path = self._write('broken.plist', b'<?xml version="1.0"?><plist><dict>')
+        read = READER.read_plist(path)
+        self.assertEqual(read['state'], 'UNREADABLE')
+        self.assertTrue(read.get('error'))
+
+    def test_the_probe_scans_a_launchd_dir_containing_a_lenient_plist(self):
+        """⚠⚠⚥⚠▣ **⚠ 真机上崩的就是这一条**（⚠ 一个 plist 把整条规划链的读数带崩）。
+
+        ⚠ **旧读法会在这里抛 `ExpatError`** ⇒ ⇒ ⇒ **这一条就是那个崩溃的钉子**
+        """
+        payload = {'Label': 'com.local.studio-bridge',
+                   'ProgramArguments': ['/usr/bin/python3', '/tmp/tcp-bridge.py']}
+        self._write('com.local.studio-bridge.plist', apple_lenient_plist_bytes(payload))
+        hits = PROBE.scan_launchd_plists(self.tmp, ['tcp-bridge.py'])
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0]['label'], payload['Label'])
+        self.assertIn('tcp-bridge.py', hits[0]['command'])
+
+    def test_the_probe_survives_a_launchd_dir_with_a_broken_plist(self):
+        """⚠⚠⚥ **坏件不许让扫描崩掉**（⚠ 那一件判不可判，其余照常扫）。"""
+        payload = {'Label': 'com.local.ok', 'ProgramArguments': ['/bin/true']}
+        self._write('com.local.ok.plist', plistlib.dumps(payload, fmt=plistlib.FMT_XML))
+        self._write('com.local.broken.plist', b'<?xml version="1.0"?><plist><dict>')
+        hits = PROBE.scan_launchd_plists(self.tmp, ['ok'])
+        self.assertTrue(any(h['label'] == 'com.local.ok' for h in hits))
+
+
+class TestPlistReaderIsTheOnlyImplementation(unittest.TestCase):
+    """⚠⚠⚥⚠▣ **§5.150：「唯一实现不许复制」**（⚠ 读 plist 的地方只许走共享那份）。"""
+
+    def _callers(self):
+        """⚠ **仓内 `scripts/` 下所有调用 `plistlib.load` / `loads` 的地方**（⚠ AST 扫 ⇒ ⇒ 不靠文本）。"""
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        scripts_dir = os.path.join(root, 'scripts')
+        shared = os.path.join(scripts_dir, '_plist_reader.py')
+        found = []
+        for dirpath, dirnames, filenames in os.walk(scripts_dir):
+            dirnames[:] = [d for d in dirnames if d != '__pycache__']
+            for fn in sorted(filenames):
+                if not fn.endswith('.py'):
+                    continue
+                path = os.path.join(dirpath, fn)
+                if os.path.abspath(path) == os.path.abspath(shared):
+                    continue
+                with io.open(path, encoding='utf-8') as fh:
+                    tree = ast.parse(fh.read(), filename=path)
+                for node in ast.walk(tree):
+                    if not isinstance(node, ast.Call):
+                        continue
+                    func = node.func
+                    if not isinstance(func, ast.Attribute):
+                        continue
+                    if func.attr not in ('load', 'loads'):
+                        continue
+                    if not isinstance(func.value, ast.Name) or func.value.id != 'plistlib':
+                        continue
+                    found.append(os.path.relpath(path, root))
+        return found
+
+    def test_no_other_script_reads_a_plist_on_its_own(self):
+        """⚠⚠⚥⚠▣ **仓内不许有第二份 plist 读法**（⚠ 否则那三处偏离会各修各的）。"""
+        self.assertEqual(self._callers(), [],
+                         '⚠ 这些地方还在自己读 plist ⇒ ⇒ 应改走 scripts/_plist_reader.py')
+
+    def test_the_shared_reader_is_registered_in_the_contract_table(self):
+        """⚠ **共享实现必须在契约表里登记**（⚠ 路径型 token 都得登记 ⇒ ⇒ 它也不例外）。"""
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with io.open(os.path.join(root, 'AGENTS.md'), encoding='utf-8') as fh:
+            text = fh.read()
+        self.assertIn('scripts/_plist_reader.py', text)
+
+    def test_the_shared_reader_never_writes_to_the_plist(self):
+        """⚠⚠⚥ **⚠ 归一化只在内存里做**（⚠ **不许写盘** ⇒ ⇒ 盘上那一件一个字都不动）。"""
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with io.open(os.path.join(root, 'scripts', '_plist_reader.py'), encoding='utf-8') as fh:
+            source = fh.read()
+        tree = ast.parse(source)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                func = node.func
+                name = getattr(func, 'attr', getattr(func, 'id', ''))
+                if name in ('write', 'writelines', 'dump', 'dumps'):
+                    self.fail('⚠ 共享读取器不许写文件 ⇒ ⇒ 发现 %s' % name)
+
+    def test_the_plist_reader_mutation_layer_is_registered(self):
+        """⚠⚠⚥ **层不许被悄悄摘掉**（⚠ 照 §5.146 那层的惯例 ⇒ ⇒ 摘掉要看得见）。"""
+        harness = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            'scripts', 'mutation_harness.py')
+        with io.open(harness, encoding='utf-8') as fh:
+            text = fh.read()
+        self.assertIn('S5146_MUTS', text)
+        self.assertIn("'s5146'", text)
+
+
+
+class TestProgramArgumentsNoneVsEmpty(unittest.TestCase):
+    """⚠⚠⚥⚠▣ **§5.150：「读不到」不许折成「空的」**（⚠ 那两个数在判据里不是一回事）。"""
+
+    def test_a_missing_program_arguments_is_none_not_an_empty_list(self):
+        """⚠⚠⚥ **没有 `ProgramArguments` ⇒ ⇒ `None`**（⚠ 不许折成 `[]` ⇒ ⇒ 调用方要能分开）。"""
+        self.assertIsNone(READER.program_arguments({'Label': 'com.local.x'}))
+
+    def test_an_empty_program_arguments_is_none_too(self):
+        """⚠ **空的 `ProgramArguments` ⇒ ⇒ 也是 `None`**（⚠ 那一条 launchd 压根没写命令）。"""
+        self.assertIsNone(READER.program_arguments({'Label': 'com.local.x',
+                                                    'ProgramArguments': []}))
+
+    def test_a_non_dict_is_none(self):
+        """⚠ **读到的东西不是 dict ⇒ ⇒ `None`**（⚠ 那不是一份 plist）。"""
+        self.assertIsNone(READER.program_arguments(['not', 'a', 'dict']))
 
 
 if __name__ == '__main__':

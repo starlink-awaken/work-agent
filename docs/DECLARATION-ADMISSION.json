@@ -1,0 +1,476 @@
+{
+  "companion_rule": "⚠⚠⚥⚠▣ §5.159：每个存量类读数都要带一个【可并排看的同伴】—— 同伴 = 同族的另一个读数（并排看才能分出「真丢了 / 被搬走了 / 只是变成链接了」）；⚠ 同族没有可并排看的读数 ⇒ companion = null ⇒ ⇒ 变动了只能直接看探针产物 ⇒ ⇒ **「不可判」得自己说清**",
+  "companions": {
+    "adjudication.human_verified_count": null,
+    "agent_cell.non_smoke_cells": null,
+    "bot_pool.bots_declared": "bot_pool.idle_declared_bots",
+    "bot_pool.dispatch_targets": "bot_pool.bots_declared",
+    "bot_pool.idle_declared_bots": "bot_pool.bots_declared",
+    "bot_pool.jobs_bots_observed": "bot_pool.bots_declared",
+    "card_records.adjudication_reachable": "card_records.adjudication_unreachable",
+    "card_records.history_rows": "card_records.history_rows_imported",
+    "card_records.history_rows_adjudication": null,
+    "card_records.history_rows_imported": "card_records.history_rows",
+    "card_records.history_rows_signed": null,
+    "channel.statically_dead_entries": null,
+    "closure.curation_output_count": "closure.revised_by_adjudication_count",
+    "closure.revised_by_adjudication_count": "closure.curation_output_count",
+    "compute_capability.authorised_assets": "compute_capability.unauthorised_assets",
+    "compute_capability.coverage_gap_total": "compute_capability.one_place_assets",
+    "compute_capability.declared_assets": "compute_capability.authorised_assets",
+    "compute_capability.one_place_assets": "compute_capability.coverage_gap_total",
+    "compute_capability.unauthorised_assets": "compute_capability.declared_assets",
+    "deploy_drift.expected_count": "deploy_drift.missing_count",
+    "deploy_drift.missing_count": "deploy_drift.expected_count",
+    "deploy_drift.present_count": "deploy_drift.missing_count",
+    "dispatch.fleet_token_gap": "dispatch.protocol_client_hits",
+    "dispatch.protocol_client_hits": "dispatch.fleet_token_gap",
+    "episodes.canonical_qualifying_count": "episodes.qualifying_count",
+    "episodes.canonical_total_count": "episodes.canonical_qualifying_count",
+    "episodes.qualifying_count": "episodes.canonical_qualifying_count",
+    "episodes.target_count": null,
+    "home.wired_lines": "home.wired_total",
+    "home.wired_total": "home.wired_lines",
+    "kems.domains_with_instances": "kems.instances_total",
+    "kems.evidence_count": "kems.instances_total",
+    "kems.instances_total": "kems.domains_with_instances",
+    "ledger.engineering_axis_verified_count": null,
+    "ledger.operational_axis_proven_count": null,
+    "ledger.value_axis_accepted_count": "ledger.value_axis_total_count",
+    "ledger.value_axis_total_count": "ledger.value_axis_accepted_count",
+    "memory.entity_doc_links": null,
+    "memory.fuel_documents": null,
+    "memory.home_private_domain_count": "memory.home_private_files",
+    "memory.indexes_declared": "memory.indexes_existing",
+    "memory.indexes_existing": "memory.indexes_readable",
+    "memory.indexes_readable": "memory.indexes_unresolved",
+    "memory.indexes_unresolved": "memory.indexes_declared",
+    "memory.inventory_paths_present": null,
+    "memory.recall_fueled_entries": "memory.recall_registered_entries",
+    "memory.recall_registered_entries": "memory.recall_fueled_entries",
+    "memory.unit_restricted_domain_count": "memory.unit_restricted_files",
+    "memory.unit_restricted_files": "memory.unit_restricted_bytes",
+    "meter_census.meter_count": "meter_census.schema_ok_count",
+    "meter_census.schema_ok_count": "meter_census.meter_count",
+    "planning.live_readings": "planning.static_readings",
+    "planning.premature_done_bets": "planning.live_readings",
+    "planning.producer_frozen": "planning.live_readings",
+    "planning.static_readings": "planning.live_readings",
+    "route_table.backends": "route_table.models",
+    "route_table.models": "route_table.placements",
+    "route_table.placements": "route_table.models",
+    "sheet.missing_angles": "sheet.probe_count_mismatched",
+    "sheet.probe_count_mismatched": "sheet.rows_without_trace",
+    "sheet.rows_without_trace": "sheet.missing_angles",
+    "storage_dependency.models_count": "storage_dependency.models_on_external_volume_count",
+    "storage_dependency.models_on_external_volume_count": "storage_dependency.models_count",
+    "storage_dependency.volumes_dirty_count": "storage_dependency.models_count",
+    "vision.drift_count": "vision.site_count",
+    "vision.site_count": "vision.drift_count"
+  },
+  "machines": [
+    "Mac-mini",
+    "mbp"
+  ],
+  "measured_from": "2026-10-31T19:12:00Z",
+  "note": "⚠⚠⚥⚠⚣ 这份册子是【决策记录】，不是【稳定性证明】—— ⚠ 2026-10-31 两机各跑两遍全 13 探针（间隔约 30 分钟）⇒ ⇒ 63/59 条路径【全部不变】⇒ ⇒ 而 §5.156 的 card_records 家族是在【4.5 小时后】才动的 ⇒ ⇒ ⚠【两次读看不见间歇性增长】⇒ ⇒ 形态靠【语义】判定，两遍读只当辅证 · ⚠⚠⚥⚠▣ **§5.158：册子现在还写清【语义分类 class】** ⇒ 形态（等值 / 下限）必须与语义对得上 ⇒ 「下限只许给累计量」变成机器校核 · ⚠⚠⚥⚠▣ **§5.159：加【companions】表** ⇒ 存量类读数变动了 ⇒ ⇒ 有同伴可并排看 ⇒ ⇒ 不再只能说「不可判」 · ⚠⚠⚥⚠▣ **§5.160：加两条【暴露域数】**（⚠ `memory.unit_restricted_domain_count` / `memory.home_private_domain_count`）⇒ ⇒ **等值 ＋ 存在量状态**（⚠ 域数可增可减 ⇒ ⇒ **不是累计量 ⇒ 不许写下限**）⇒ ⇒ ⚠ **它们把「单位域/家庭域不进个人检索层」那条承诺从散文变成了机器每天在守的数** · ⚠⚠▣ **§5.161：注册表回落实在 `~/Documents` 下面** ⇒ ⇒ ⚠ **MBP 上那层从「不可判」变成真读数（1 / 1）** ⇒ ⇒ ⇒ **破约在两台机上都是破约**",
+  "paths": {
+    "adjudication.human_verified_count": {
+      "class": "累计事件",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "floor",
+      "reason": "§5.158 新增下限：通过「是人做的」四条判据的裁决事件数 ⇒ 事件只追加 ⇒ 只会增（⚠ 实测两机皆 0 · 2026-10-31）"
+    },
+    "agent_cell.non_smoke_cells": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "此刻有多少个非冒烟 cell ⇒ 写方删一个就少一个 ⇒ 增删都正常"
+    },
+    "bot_pool.bots_declared": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "派工表里声明了几台 bot ⇒ 声明可增可减 ⇒ 增删都正常"
+    },
+    "bot_pool.dispatch_targets": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "派工目标里配了几台 ⇒ 配置可增可减 ⇒ 增删都正常"
+    },
+    "bot_pool.idle_declared_bots": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "由声明派生的「闲置」折计数（§5.86）⇒ 跟着声明走 ⇒ 增删都正常"
+    },
+    "bot_pool.jobs_bots_observed": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "工单里观测到的 bot 台数 ⇒ 工单轮转/清理就变 ⇒ 增删都正常"
+    },
+    "card_records.adjudication_reachable": {
+      "class": "覆盖率满足度",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "周回顾批次里「能被裁决写方看到」的张数 ⇒ 判定依赖【当前批次还在不在】⇒ 可增可减（§5.158 实测反例：批次会换 ⇒ 覆盖率会缩）"
+    },
+    "card_records.history_rows": {
+      "class": "累计事件",
+      "evidence": "§5.156 实测：三次读 398 → 398 → 400（间隔 1 分钟 / 4.5 小时 / 35 分钟）⇒ ⇒ 【间歇性增长】⇒ ⇒ 等值声明必然反复腐 ⇒ ⇒ 写成下限",
+      "kind": "floor",
+      "reason": "回执表 `card_history` 的历史行数 ⇒ 每写一行留一行 ⇒ 只会增（§5.157）"
+    },
+    "card_records.history_rows_adjudication": {
+      "class": "累计事件",
+      "evidence": "§5.156 实测：三次读 6 → 6 → 8 ⇒ ⇒ 【间歇性增长】⇒ ⇒ 写成下限",
+      "kind": "floor",
+      "reason": "真正带裁决回执的历史行数 ⇒ 裁决一旦写下就留在行里 ⇒ 只会增（§5.157）"
+    },
+    "card_records.history_rows_imported": {
+      "class": "补集余数",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "⚠ §5.158 实测反例：`history_rows_adjudication` = 总行 − 导入行 ⇒ **补集** ⇒ 裁决行一多它就缩 ⇒ 必须等值"
+    },
+    "card_records.history_rows_signed": {
+      "class": "累计事件",
+      "evidence": "§5.156 实测：三次读 398 → 398 → 400 ⇒ ⇒ 【间歇性增长】⇒ ⇒ 写成下限",
+      "kind": "floor",
+      "reason": "带 `changed_by` 署名的历史行数 ⇒ 署名一旦写下就留在行里 ⇒ 只会增（§5.157）"
+    },
+    "channel.statically_dead_entries": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "通道表里的死条目数 ⇒ 修好一个就少一个 ⇒ 增删都正常"
+    },
+    "closure.curation_output_count": {
+      "class": "累计事件",
+      "evidence": "台账累计量（语义：只增不减）· §5.156 实测 mbp 391 → 421 ⇒ ⇒ 写成下限（⚠ 短窗口两遍读没看见它动）",
+      "kind": "floor",
+      "reason": "署名产出记录数 ⇒ 每条产出留一条记录 ⇒ 只会增（§5.157）"
+    },
+    "closure.revised_by_adjudication_count": {
+      "class": "累计事件",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "floor",
+      "reason": "§5.158 新增下限：带 `revision_diff` 的产出记录数 ⇒ 修订这件事发生过就留在记录里 ⇒ 只会增（⚠ 实测 mini 0 / mbp 18 · 2026-10-31）"
+    },
+    "compute_capability.authorised_assets": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "其中已授权的几项 ⇒ 授权会撤销 ⇒ 增删都正常"
+    },
+    "compute_capability.coverage_gap_total": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "覆盖缺口合计 ⇒ 补齐就少 ⇒ 增删都正常"
+    },
+    "compute_capability.declared_assets": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "算力资产表里声明了几项 ⇒ 表可增可减 ⇒ 增删都正常"
+    },
+    "compute_capability.one_place_assets": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "只登记在一处的几项 ⇒ 登记会合并/分开 ⇒ 增删都正常"
+    },
+    "compute_capability.unauthorised_assets": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "其中未授权的几项 ⇒ 与授权项互补 ⇒ 增删都正常"
+    },
+    "deploy_drift.expected_count": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "部署清单里预期了几项 ⇒ 清单可增可减 ⇒ 增删都正常"
+    },
+    "deploy_drift.missing_count": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "其中缺失的几项 ⇒ 补上就少 ⇒ 增删都正常"
+    },
+    "deploy_drift.present_count": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "其中实际在位的几项 ⇒ 上下线都会变 ⇒ 增删都正常"
+    },
+    "dispatch.fleet_token_gap": {
+      "class": "存在量状态",
+      "evidence": "仅 mini 两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "舰队 token 与已声明成员的差额 ⇒ 两边都在动 ⇒ 增删都正常"
+    },
+    "dispatch.protocol_client_hits": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "源码里协议客户端的命中数 ⇒ 改代码就变 ⇒ 增删都正常"
+    },
+    "episodes.canonical_qualifying_count": {
+      "class": "覆盖率满足度",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "规范链 12 段齐备的 episode 数 ⇒ 同上：满足度不是累计量 ⇒ 可增可减"
+    },
+    "episodes.canonical_total_count": {
+      "class": "累计事件",
+      "evidence": "台账累计量（语义：只增不减）· §5.156 实测 mini 3 → 5 · mbp 172 → 202 ⇒ ⇒ 写成下限",
+      "kind": "floor",
+      "reason": "规范链 episode 数 ⇒ 每个 episode 留自己的事件行 ⇒ 只会增（§5.157）"
+    },
+    "episodes.qualifying_count": {
+      "class": "覆盖率满足度",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "满足「三环齐备」的 episode 数 ⇒ 判定依赖【当前行还在不在】⇒ 齐备了可再变得不齐 ⇒ 可增可减"
+    },
+    "episodes.target_count": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "门槛目标本身（本该是常量）⇒ 改门槛就是改口径 ⇒ 等值才对"
+    },
+    "home.wired_lines": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "家庭域配置里接上的行数 ⇒ 配置可增可减 ⇒ 增删都正常"
+    },
+    "home.wired_total": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "家庭域配置里的条目总数 ⇒ 配置可增可减 ⇒ 增删都正常"
+    },
+    "kems.domains_with_instances": {
+      "class": "存在量状态",
+      "evidence": "仅 mini 两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "有实例的知识域数 ⇒ 域会新建也会撤 ⇒ 增删都正常"
+    },
+    "kems.evidence_count": {
+      "class": "存在量状态",
+      "evidence": "仅 mini 两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "evidence 份数 ⇒ 证据会被删/重算（⚠ 声明 88 / 实测 89 差 1）⇒ 等值才抓得住"
+    },
+    "kems.instances_total": {
+      "class": "存在量状态",
+      "evidence": "仅 mini 两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "知识实例总数 ⇒ 实例有生命周期 ⇒ 增删都正常"
+    },
+    "ledger.engineering_axis_verified_count": {
+      "class": "累计事件",
+      "evidence": "台账累计量（语义：只增不减）· §5.156 实测 → 423 ⇒ ⇒ 写成下限",
+      "kind": "floor",
+      "reason": "工程轴 VERIFIED 的产出事件数 ⇒ 事件只追加 ⇒ 只会增（§5.157）"
+    },
+    "ledger.operational_axis_proven_count": {
+      "class": "累计事件",
+      "evidence": "台账累计量（语义：只增不减）· §5.156 实测 → 423 ⇒ ⇒ 写成下限",
+      "kind": "floor",
+      "reason": "运行轴 PROVEN 的产出事件数 ⇒ 事件只追加 ⇒ 只会增（§5.157）"
+    },
+    "ledger.value_axis_accepted_count": {
+      "class": "累计事件",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "floor",
+      "reason": "§5.158 新增下限：value 轴 ACCEPTED 的产出事件数 ⇒ 状态写在事件里 ⇒ 只会增（⚠ 实测 mini 29 / mbp 29 · 2026-10-31）"
+    },
+    "ledger.value_axis_total_count": {
+      "class": "累计事件",
+      "evidence": "台账累计量（语义：只增不减）· §5.156 实测 → 423 ⇒ ⇒ 写成下限",
+      "kind": "floor",
+      "reason": "有 value 轴的产出事件数 ⇒ 事件只追加 ⇒ 只会增（§5.157）"
+    },
+    "memory.entity_doc_links": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "实体与文档的链接数 ⇒ 链接会重建 ⇒ 增删都正常"
+    },
+    "memory.fuel_documents": {
+      "class": "只增库",
+      "evidence": "索引文档数随摄入只增（语义累计量）· §5.157 同时把口径改成【按物理库去重】（mini 2,204 → 1,102）⇒ ⇒ 写成下限",
+      "kind": "floor",
+      "reason": "物理文档库去重后的存量（§5.157：2,204 = 1,102 × 2 ⇒ 同一个库只算一次）⇒ 燃料库只进不出 ⇒ 缩水算事故"
+    },
+    "memory.home_private_domain_count": {
+      "class": "存在量状态",
+      "evidence": "§5.161 实测：mini 1（`family`）· MBP 1（`family`）（⚠ §5.161 订正：⚠ §5.160 那句「MBP 不可判」是【回落路径少了 `Documents/`】造成的 ⇒ ⇒ 修好后两台机都是 1 ⇒ ⇒ **破约在两台机上都是破约**）",
+      "kind": "equal",
+      "reason": "⚠ 落在个人检索根覆盖下的家庭域个数（最小覆盖集）⇒ ⇒ 同上 ⇒ 等值（⚠ 域被排除掉它就会变小）"
+    },
+    "memory.indexes_declared": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "声明建了几个索引 ⇒ 索引表可增可减 ⇒ 增删都正常"
+    },
+    "memory.indexes_existing": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "其中真实存在的几个 ⇒ 建/删都会变 ⇒ 增删都正常"
+    },
+    "memory.indexes_readable": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "其中可读的几个 ⇒ 挂载/权限会变 ⇒ 增删都正常"
+    },
+    "memory.indexes_unresolved": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "其中没解析出来的几个 ⇒ 解析进度会变 ⇒ 增删都正常"
+    },
+    "memory.inventory_paths_present": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "记忆清单里真实在位的路径数 ⇒ 路径会搬走/恢复 ⇒ 增删都正常"
+    },
+    "memory.recall_fueled_entries": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "召回命中条数 ⇒ 命中依赖【当前库里有什么】⇒ 可增可减"
+    },
+    "memory.recall_registered_entries": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "召回已登记条数 ⇒ 登记会变（⚠ MBP 上曾 4 → 0，因 verdict=NEVER_EXECUTED）⇒ 等值才对"
+    },
+    "memory.unit_restricted_domain_count": {
+      "class": "存在量状态",
+      "evidence": "§5.161 实测：mini 1（`work-docs`）· MBP 1（`work-docs`）（⚠ §5.161 订正：⚠ §5.160 那句「MBP 不可判」是【回落路径少了 `Documents/`】造成的 ⇒ ⇒ 修好后两台机都是 1 ⇒ ⇒ **破约在两台机上都是破约**）",
+      "kind": "equal",
+      "reason": "⚠ 落在个人检索根覆盖下的单位域个数（最小覆盖集）⇒ ⇒ 域被排除掉它就会变小 ⇒ ⇒ 增删都正常 ⇒ ⇒ 等值（⚠ **不是**累计量 ⇒ 不许写下限）"
+    },
+    "memory.unit_restricted_files": {
+      "class": "只增库",
+      "evidence": "§5.157 实测：mini 19,695 → 19,535（缩了 160 个文件，两遍读稳定）⇒ ⇒ 它【会缩】⇒ ⇒ 下限才抓得住缩水",
+      "kind": "floor",
+      "reason": "单位域文件存量 ⇒ 域只扩不缩 ⇒ 缩水算事故（⚠ #116：19,695 → 19,535，160 个文件不见了）"
+    },
+    "meter_census.meter_count": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "仪表清点总数 ⇒ 清点对象会增删 ⇒ 增删都正常"
+    },
+    "meter_census.schema_ok_count": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "其中 schema 合规的几个 ⇒ 修一个就多一个 ⇒ 增删都正常"
+    },
+    "planning.live_readings": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "规划层几个读数是活的 ⇒ 读数会停/活 ⇒ 增删都正常"
+    },
+    "planning.premature_done_bets": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "被提前记成 done 的 bet 数（缺陷数）⇒ 修一个就少一个 ⇒ 增删都正常"
+    },
+    "planning.producer_frozen": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "生产器是否冻结 ⇒ 布尔态会翻转 ⇒ 增删都正常"
+    },
+    "planning.static_readings": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "规划层几个读数是静的 ⇒ 同上 ⇒ 增删都正常"
+    },
+    "route_table.backends": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "路由表里的后端数 ⇒ 表会增删 ⇒ 增删都正常"
+    },
+    "route_table.models": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "路由表里的模型数 ⇒ 表会增删 ⇒ 增删都正常"
+    },
+    "route_table.placements": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "路由表里的落点数 ⇒ 表会增删 ⇒ 增删都正常"
+    },
+    "sheet.missing_angles": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "度量表缺的角度数 ⇒ 补上就少 ⇒ 增删都正常"
+    },
+    "sheet.probe_count_mismatched": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "探针数对不上的行数 ⇒ 对上了就少 ⇒ 增删都正常"
+    },
+    "sheet.rows_without_trace": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "追不到出处的行数 ⇒ 补上就少 ⇒ 增删都正常"
+    },
+    "storage_dependency.models_count": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "依赖存储里的模型数 ⇒ 模型会搬/删 ⇒ 增删都正常"
+    },
+    "storage_dependency.models_on_external_volume_count": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "其中在外置卷上的几个 ⇒ 挂载会变 ⇒ 增删都正常"
+    },
+    "storage_dependency.volumes_dirty_count": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "脏卷个数 ⇒ 清理会变 ⇒ 增删都正常"
+    },
+    "vision.drift_count": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "北极星漂移数 ⇒ 漂移会被修 ⇒ 增删都正常"
+    },
+    "vision.site_count": {
+      "class": "存在量状态",
+      "evidence": "两机各两遍读相同（2026-10-31 · 间隔约 30 分钟）· ⚠ 短窗口不能证明它不会长（§5.156 的 card_records 反例）",
+      "kind": "equal",
+      "reason": "北极星里的站点数 ⇒ 站点会增删 ⇒ 增删都正常"
+    }
+  },
+  "rule": "声明面只收【不该自己变】的量；【累计量】（只增不减或会缩）必须写成下限声明（≥ N）· ⚠ 等值声明只许给稳定量 · ⚠⚠⚥⚠▣ **§5.158：下限 ⇔ 语义分类 ∈ {累计事件, 只增库}；等值 ⇔ 语义分类 ∈ {补集余数, 覆盖率满足度, 存在量状态}** ⇒ 形态不许被偷换"
+}

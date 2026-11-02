@@ -4269,3 +4269,85 @@ class SubsectionIntegrityTests(unittest.TestCase):
         self.assertEqual(
             len([r for r in rep['reused_markers'] if r['out_of_order']]), 1,
             '⚠ **插号乱序只有 §5.80 的 ⑤-2 一处** ⇒ ⇒ 数字变了就要改文档')
+
+
+# ─────────────────────────────────────────── §5.x 小节的住处（§5.145 / USER-ACTIONS #90）
+
+def misplaced_section5(text):
+    """⚠ **§5.x 小节住在 §5 区之外的那些**（⚠ 返回 `[(行号, 号)]`）。
+
+    ⚠⚠⚥⚠▣ **为什么这条要存在**（⚠ USER-ACTIONS **#90** · ⚠ §5.145）——
+      ⚠ §5.x 小节是**过程记录**（⚠ 当年写「11 个探针」是对的 ⇒ ⇒ **不算漂移**）
+      ⇒ ⇒ 但它们被**追加在文档尾部**时 ⇒ ⇒ **物理地落在 §7 的正文范围内**
+      ⇒ ⇒ 「当前口径区」的扫描（⚠ §0.1 / §7 / §10）会把【过程记录】当成【现役声明】
+      ⇒ ⇒ ⇒ **⇒ 判据的意图写着「§5.x 是过程记录」，⚠ 而结构让它不是**
+      ⇒ ⇒ ⇒ **⇒ 所以「§5.x 小节必须住在 §5 区」是一条【结构契约】**
+    """
+    lines = text.split('\n')
+    start = None
+    end = None
+    for i, line in enumerate(lines):
+        if start is None and re.match(r'^##\s+5\.\s', line):
+            start = i
+            continue
+        if start is not None and re.match(r'^##\s+6\.\s', line):
+            end = i
+            break
+    if start is None or end is None:
+        return [(-1, '<§5 区缺失>')]
+    bad = []
+    for i, line in enumerate(lines):
+        m = re.match(r'^###\s+(5\.\d+)\s', line)
+        if m and not (start < i < end):
+            bad.append((i + 1, m.group(1)))
+    return bad
+
+
+class Section5PlacementTests(unittest.TestCase):
+    """⚠⚠⚥⚠▣ **§5.x 小节必须住在 §5 区**（⚠ §5.145 · ⚠ USER-ACTIONS **#90**）。
+
+    ⚠⚠⚥ **⚠ 这不是文风问题，是【机器口径】问题** ——
+      ⚠ §7 的正文范围＝「当前口径区」⇒ ⇒ 落在那儿的 §5.x 小节会被
+      ⚠ 「探针数声明」的扫描读到 ⇒ ⇒ **过程记录被当成了现役声明**
+      ⇒ ⇒ ⇒ **⇒ 真洞已经现场复现过一次**（⚠ §5.144 那节里的表格被读成了度量表的行）
+    """
+
+    def _plan_text(self):
+        plan = ROOT / 'docs' / '2026-10-22-GLOBAL-ITERATION-PLAN.md'
+        with io.open(str(plan), encoding='utf-8') as fh:
+            return fh.read()
+
+    # ── ① hermetic ──
+    def test_a_section5_inside_section7_is_misplaced(self):
+        """⚠ **hermetic**：⚠ §5.x 落在 §7 的正文范围里 ⇒ ⇒ 报「住错了区」。"""
+        text = ('## 5. 三个波次\n\n### 5.1 某节\n\n正文。\n\n'
+                '## 6. 只开 5 个 bet\n\n## 7. 度量\n\n'
+                '### 5.2 越界的那节\n\n正文。\n\n## 8. 不做什么\n')
+        self.assertEqual([n for _line, n in misplaced_section5(text)], ['5.2'])
+
+    def test_a_section5_inside_section5_is_fine(self):
+        """⚠ **hermetic**：⚠ 住在 §5 区里 ⇒ ⇒ 不报。"""
+        text = ('## 5. 三个波次\n\n### 5.1 某节\n\n正文。\n\n'
+                '## 6. 只开 5 个 bet\n\n## 7. 度量\n\n正文。\n\n'
+                '## 8. 不做什么\n')
+        self.assertEqual(misplaced_section5(text), [])
+
+    def test_a_missing_section5_area_is_reported(self):
+        """⚠ **§5 区都读不到 ⇒ ⇒ 报出来**（⚠ 读不到 ≠ 通过）。"""
+        self.assertEqual(misplaced_section5('# 0. 一句话\n\n正文。\n'),
+                         [(-1, '<§5 区缺失>')])
+
+    # ── ② 真仓断言（⚠ 那才是 CI 上的真闸）──
+    def test_the_real_plan_keeps_every_section5_inside_section5(self):
+        """⚠⚠⚥ **真仓断言**（⚠ 每一个 §5.x 都必须住在 §5 区）。"""
+        bad = misplaced_section5(self._plan_text())
+        self.assertEqual(
+            bad, [],
+            '⚠⚠⚥ **这些 §5.x 小节住在 §5 区之外** ⇒ ⇒ 过程记录会被「当前口径区」'
+            '当成现役声明（⚠ USER-ACTIONS #90）：%s' % bad)
+
+    def test_the_real_plan_really_has_section5_sections(self):
+        """⚠ **不许空过**（⚠ 一个 §5.x 都没有 ⇒ ⇒ 上面那条断言就是空的）。"""
+        count = len(re.findall(r'^###\s+5\.\d+\s', self._plan_text(), re.M))
+        self.assertGreater(count, 0,
+                           '⚠ 方案里一个 §5.x 小节都没有 ⇒ ⇒ 那条断言是空的')

@@ -70,6 +70,8 @@ from urllib.parse import urlsplit
 #   ② `machine_id` **必须含机器区分位**（`uname().node`）——
 #      只用 OS 三字段的话，mini 与 MBP 上**逐字相同** ⇒ 跨机配对会把两机认成一机。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import _plist_reader as _pr  # noqa: E402  —— §5.150 launchd plist 读法的唯一真源
 from _provenance import provenance  # noqa: E402  —— 读数出处的唯一真源
 
 # ⚠⚠⚥⚠▣⚠▣ **§5.114：外部读必须有界** ——
@@ -128,17 +130,14 @@ def run(cmd):
 
 
 def parse_plist():
-    try:
-        import plistlib
-    except ImportError:
-        return {"state": "NO_PLISTLIB"}
-    try:
-        with open(PLIST, "rb") as fh:
-            d = plistlib.load(fh)
-    except FileNotFoundError:
+    # ⚠⚠⚥⚠▣ **§5.150：读法走共享那份**（⚠ 唯一真源 ⇒ ⇒ 不许各处自己读）
+    read = _pr.read_plist(PLIST)
+    if read.get("state") == "MISSING":
         return {"state": "ABSENT", "path": PLIST}
-    except Exception as exc:
-        return {"state": "READ_ERROR", "path": PLIST, "error": type(exc).__name__}
+    if read.get("state") != "OK":
+        return {"state": "READ_ERROR", "path": PLIST,
+                "error": read.get("error") or "READ_ERROR"}
+    d = read.get("data")
     env = d.get("EnvironmentVariables") or {}
     safe = {}
     for k, v in sorted(env.items()):

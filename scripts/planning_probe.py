@@ -48,7 +48,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import plistlib
 import re
 import subprocess
 import sys
@@ -62,6 +61,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _bounded_read as _br  # noqa: E402  —— §5.115 的唯一真源
+import _plist_reader as _pr  # noqa: E402  —— §5.150 launchd plist 读法的唯一真源
 from _provenance import provenance  # noqa: E402  —— 读数出处的唯一真源
 from _provenance import measured_from, machine_id  # noqa: E402  —— §5.62 键名只许是时间戳
 
@@ -836,11 +836,15 @@ def parse_launchd_command(plist_path):
     解析不出来（plist 坏了 / 不是 plist / 没有 ProgramArguments）⇒ (None, None) ——
     调用方据此判「这条 launchd 不可判」，而不是假装它写了什么。
     """
-    try:
-        with open(plist_path, 'rb') as handle:
-            plist = plistlib.load(handle)
-    except (OSError, ValueError):
+    # ⚠⚠⚥⚠▣ **§5.150：读法走共享那份**（⚠ 唯一真源）——
+    #   ⚠ **`plistlib` 的 XML 解析错不是 `OSError` / `ValueError`** ⇒ ⇒
+    #     原来那句 `except (OSError, ValueError)` **挡不住** ⇒ ⇒ **整条读数链崩掉**
+    #   ⚠ ⇒ ⇒ 现在【读不动就是读不动】（⚠ 返回 (None, None) ⇒ ⇒ 调用方判不可判）
+    #   ⚠ ⇒ ⇒ 而且读法**像 launchd 一样宽松**（⚠ Apple 容忍的写法 expat 不认）
+    read = _pr.read_plist(plist_path)
+    if read.get('state') != 'OK':
         return None, None
+    plist = read.get('data')
     if not isinstance(plist, dict):
         return None, None
     label = plist.get('Label')

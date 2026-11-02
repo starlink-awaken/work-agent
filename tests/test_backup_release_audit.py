@@ -571,10 +571,12 @@ class TestRealRepo(unittest.TestCase):
     ⚠ **⚠ 变异 harness 的 clone() 故意不带 .git** ⇒ ⇒ 依赖 git 的断言会 exit 128。
     """
 
-    def test_the_publisher_manifest_is_twelve_files(self):
-        """⚠⚠⚥ **⚠ 真仓的发布清单是 12 个文件**（⚠ 判据没偷偷换源）。"""
+    def test_the_publisher_manifest_includes_gateway_dependencies(self):
+        """备份对账必须读取包括 gateway 依赖的实际发布清单。"""
         data = AUDIT.audit()
-        self.assertEqual(data['summary']['manifest_total'], 12)
+        self.assertEqual(data['summary']['manifest_total'], 14)
+        self.assertIn('scripts/_bounded_read.py', data['manifest'])
+        self.assertIn('scripts/_plist_reader.py', data['manifest'])
 
     def test_the_archive_prefix_is_hardcoded_to_the_working_tree(self):
         """⚠⚠⚥⚠▣ **⚠ 归档前缀就是【工作树】那个前缀**。

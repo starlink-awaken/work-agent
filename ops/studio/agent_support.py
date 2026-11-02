@@ -49,7 +49,7 @@ def agent_present(label: str, domain: str) -> bool:
 def read_input(path: Path) -> dict:
     if path.resolve(strict=True) != path:
         raise ValueError('Symlink input refused')
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
         before = os.fstat(fd)
         if (not stat.S_ISREG(before.st_mode) or before.st_uid != os.getuid()

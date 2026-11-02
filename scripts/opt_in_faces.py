@@ -18,6 +18,10 @@
     python3 scripts/opt_in_faces.py                 # ⚠ 跑一遍（两机各自跑）
     python3 scripts/opt_in_faces.py --json          # ⚠ 机器可读
     python3 scripts/opt_in_faces.py --list-only     # ⚠ 只列面，不跑（⚠ 快）
+    python3 scripts/opt_in_faces.py --json --out-dir ~/.local/state/work-agent/face-observations
+                                                  # ⚠ §5.171：**落一份产物**（⚠ 仓外）
+                                                  # ⚠ ⇒ ⇒ 「今天」从此是个输入 ⇒ ⇒
+                                                  # ⚠ ⇒ ⇒ 那些要拿「今天」跟基线比的判据才有得比
 """
 from __future__ import print_function
 
@@ -35,7 +39,28 @@ try:
 except ImportError:  # pragma: no cover - ⚠ 直接跑脚本时的兜底
     br = None
 
+try:
+    # ⚠⚠⚥ §5.143：**读数必须带出处** —— ⚠ 此前这份【机器段快照】只有主机名
+    #   ⇒ ⇒ **基线拿不到 measured_from / machine_id** ⇒ ⇒ **只能写死 ⇒ ⇒ 那是不诚实的**
+    from _provenance import provenance
+except ImportError:  # pragma: no cover - ⚠ 直接跑脚本时的兜底
+    provenance = None
+
+try:
+    # ⚠⚠⚥ §5.171：**留存策略的唯一真源**（⚠ 不许在这里另写一份剪枝逻辑）
+    import _retention
+except ImportError:  # pragma: no cover - ⚠ 直接跑脚本时的兜底
+    _retention = None
+
 DEFAULT_TIMEOUT = 75
+
+#: ⚠⚠⚥⚠▣ **⚠ §5.171：观测产物的落点**（⚠ **仓外** ⇒ ⇒ 不进仓 ⇒ ⇒ 不触发「未复核报告入库」那条）
+#: ⚠ **为什么必须落在仓外**：⚠ 那是一份**读数**，不是**声明** ⇒ ⇒ 声明才进仓（⚠ `docs/GATE-BASELINE.json`）
+DEFAULT_OBS_DIR = os.path.join(os.path.expanduser('~'), '.local', 'state',
+                               'work-agent', 'face-observations')
+
+#: ⚠ **留存份数**（⚠ 与读数包同族 ⇒ ⇒ 14 份 ⇒ ⇒ ≈ 20 MB）
+DEFAULT_KEEP = 14
 # ⚠⚠⚥⚠▣ **少数面只在特定 mode 下才有意义** ⇒ ⇒ ⚠ **这些组合单独登记**
 EXTRA_COMBOS = (
     ('model_gateway_probe.py', ('--mode', 'offline', '--fail-on-config-drift')),
@@ -234,12 +259,76 @@ def run_one(probe, args, timeout):
     }
 
 
+def observation_stamp(payload):
+    """⚠ **产物名里的那个时刻戳**（⚠ `2026-11-01T14:56:44Z` ⇒ ⇒ `20261101T145644Z`）。
+
+    ⚠ **引出处那份唯一真源**（⚠ `_provenance.measured_from`）⇒ ⇒ 不许自己拼时间戳。
+    """
+    prov = (payload or {}).get('provenance') or {}
+    return str(prov.get('measured_from') or 'unknown').replace(':', '').replace('-', '')
+
+
+def write_observation(payload, out_dir=DEFAULT_OBS_DIR, keep=DEFAULT_KEEP):
+    """⚠⚠⚥⚠▣ **⚠ §5.171：把这一轮观测【落成一份产物】** ⇒ ⇒ **「今天」从此是个输入**。
+
+    ⚠⚠⚥ **⚠ 为什么这件事是本波的关键** ——
+      ⚠ 此前 `opt_in_faces --json` 只把 JSON 打到 stdout ⇒ ⇒ **没有落盘**
+      ⇒ ⇒ **⇒ 于是「今天」这个输入根本不存在**
+      ⇒ ⇒ **⇒ 那些要拿「今天」跟基线比的判据（⚠ `gate_semantics_audit.machine_reading`）
+      ⇒ ⇒ ⇒ ⇒ 永远拿不到输入 ⇒ ⇒ ⇒ ⇒ 日常入口里那条路从来没被走通过**
+      ⇒ ⇒ **⇒ 而守恒面因此恒绿 ⇒ ⇒ ⇒ ⇒ 假绿**（⚠ 实测：⚠ 真值是「假账 5 + 漏登 3」）
+
+    ⚠ **写的是【纯 JSON】**（⚠ stdout 上那份前面混了逐面进度行 ⇒ ⇒ 整份文件不是合法 JSON）
+      ⇒ ⇒ **产物必须是能直接被 `json.load` 的那份**（⚠ `red_attribution_audit` 要的就是它）
+
+    ⚠ **留存封顶**（⚠ 引 `_retention` 那份唯一真源 ⇒ ⇒ 不许另写一份剪枝逻辑）
+      ⇒ ⇒ **剪了哪几个必须写出来**（⚠ 不许静默删）
+
+    ⚠ **落点在仓外**（⚠ 那是一份读数、不是声明 ⇒ ⇒ 声明才进仓）
+
+    ⚠ 返回 `{'path':…, 'name':…, 'retention': {…}}`；⚠ **写不了 ⇒ ⇒ 返回原因、不许假装写了**
+    """
+    if _retention is None:
+        return {'path': None, 'name': None, 'retention': None,
+                'reason': 'NO_SHARED_IMPL'}
+    base = os.path.expanduser(out_dir)
+    try:
+        os.makedirs(base, exist_ok=True)
+    except OSError as exc:
+        return {'path': None, 'name': None, 'retention': None,
+                'reason': 'OUT_DIR_UNWRITABLE: %s' % exc}
+    stamp = observation_stamp(payload)
+    name = 'faces-%s.json' % stamp
+    path = os.path.join(base, name)
+    body = json.dumps(payload, ensure_ascii=False, indent=1, sort_keys=True)
+    try:
+        with open(path, 'w', encoding='utf-8') as fh:
+            fh.write(body)
+        latest = os.path.join(base, 'latest.json')
+        with open(latest, 'w', encoding='utf-8') as fh:
+            fh.write(body)
+    except OSError as exc:
+        return {'path': None, 'name': None, 'retention': None,
+                'reason': 'WRITE_FAILED: %s' % exc}
+    pruned = _retention.prune_family(base, 'faces-*.json', keep, incoming_name=name)
+    return {'path': path, 'name': name,
+            'retention': _retention.retention_receipt(pruned, keep),
+            'reason': 'OK'}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--list-only', action='store_true')
     ap.add_argument('--timeout', type=int, default=DEFAULT_TIMEOUT)
     ap.add_argument('--root', default=ROOT)
+    ap.add_argument('--out-dir', default=None,
+                    help='⚠ §5.171：观测产物落盘目录（⚠ 仓外）'
+                         '（⚠ 不给 ⇒ ⇒ 不落盘 ⇒ ⇒ 「今天」这个输入就不存在）')
+    ap.add_argument('--keep', type=int, default=DEFAULT_KEEP,
+                    help='⚠ 观测产物留存份数（⚠ 默认 %d）' % DEFAULT_KEEP)
+    ap.add_argument('--no-write', action='store_true',
+                    help='⚠ 显式不许落盘（⚠ 形状判据认它 ⇒ ⇒ 合同测试不许写真机）')
     args = ap.parse_args(argv)
 
     faces = all_faces()
@@ -259,10 +348,25 @@ def main(argv=None):
 
     payload = {
         'machine': os.uname().nodename if hasattr(os, 'uname') else 'unknown',
+        # ⚠ §5.143：**出处**（⚠ 测量时刻 ＋ 机器身份 ＋ 机器区分位）
+        'provenance': (provenance() if provenance is not None else None),
         'face_count': len(results),
         'nonzero': [r for r in results if r['exit_code'] not in (0, None)],
         'results': results,
     }
+
+    # ⚠⚠⚥⚠▣ **⚠ §5.171：落盘**（⚠ 只在【显式给了落点】且【没说不许写】时）
+    written = None
+    if args.no_write:
+        written = {'path': None, 'name': None, 'retention': None,
+                   'reason': '⚠ 显式不许写（`--no-write`）'}
+    elif args.out_dir:
+        written = write_observation(payload, args.out_dir, args.keep)
+        payload['observation_artifact'] = written
+    if written is not None:
+        print('⚠ 观测产物：%s（%s）'
+              % (written.get('name') or '（没写）', written.get('reason')))
+
     if args.json:
         print(json.dumps(payload, ensure_ascii=False, indent=1))
     else:

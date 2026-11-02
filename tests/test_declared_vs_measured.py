@@ -1036,13 +1036,13 @@ class DedupeAndCountingTests(unittest.TestCase):
         base = PCP.audit_metrics_page(text, str(ROOT))
         self.assertEqual(base.get('verdict'), 'CONSISTENT',
                          '⚠ **真仓必须是干净的** ⇒ 否则夹具不隔离')
-        marker = '`adjudication.human_verified_count=0` @Mac-mini'
+        marker = '`adjudication.human_verified_count>=0` @Mac-mini'
         self.assertEqual(text.count(marker), 1,
                          '⚠ **标记必须唯一**（否则改动不精确）')
         mutated = text.replace(
             marker,
-            '`adjudication.human_verified_count=0` '
-            '`adjudication.human_verified_count=1` @Mac-mini', 1)
+            '`adjudication.human_verified_count>=0` '
+            '`adjudication.human_verified_count>=1` @Mac-mini', 1)
         out = PCP.audit_metrics_page(mutated, str(ROOT))
         self.assertEqual(len(out.get('declared_claim_conflicts') or []), 1,
                          '⚠ **同一路径写了两个不同的值 ⇒ 必须被认出来**')
@@ -1058,11 +1058,11 @@ class DedupeAndCountingTests(unittest.TestCase):
         ⚠⚠⚥ **但重复要被数出来** ⇒ ⇒ **口径必须可见**（否则「50 vs 49」又看不出来）。
         """
         text = self._real_plan_text()
-        marker = '`adjudication.human_verified_count=0` @Mac-mini'
+        marker = '`adjudication.human_verified_count>=0` @Mac-mini'
         mutated = text.replace(
             marker,
-            '`adjudication.human_verified_count=0` '
-            '`adjudication.human_verified_count=0` @Mac-mini', 1)
+            '`adjudication.human_verified_count>=0` '
+            '`adjudication.human_verified_count>=0` @Mac-mini', 1)
         base = PCP.audit_metrics_page(text, str(ROOT))
         out = PCP.audit_metrics_page(mutated, str(ROOT))
         self.assertEqual(out.get('declared_claim_conflicts') or [], [],

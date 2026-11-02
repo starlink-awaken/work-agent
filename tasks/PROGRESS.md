@@ -3159,3 +3159,24 @@ ops_config 注册 ✓。
 - **CPU governor** `[已验证]`：`powersave → performance`，`cpu-performance.service`（oneshot）开机固化。
 - **重要发现（订正 11-01 误测）**：VM 101/102 worker 实为 **active + enabled**（unit 名 `worker.service`，FastAPI 0.2.1，X-Token 鉴权，`/health {"ok":true}`）——11-01 "UNREACHABLE" 是开机窗口期误测，派工链未断。**fleet 存在两代 worker 实现**：VM=FastAPI/X-Token（生产派工在用）、i9=repo 新版 stdlib/HMAC（P1 守卫）。协议不兼容 ⇒ **i9 接入 daily_jobs 需协议统一**（X-Token vs HMAC），归 BET-278 Phase 2 / lb-task 协议演进，不在本轮动。
 - **本轮未做（边界）**：daily_jobs 派工面未动；SSH_ALLOWLIST 采集授权未开；DOMAIN/TARGET/PERSIST/CANCEL 守卫未开——三项均为独立授权/Phase 2 决定。
+||||||| 060f289
+## 2026-10-29 上午 · 卡片链首个完整调度日全绿 ＋ 环 I 裁决链机器侧就绪
+
+### 卡片系统（#18/#20 改造后的第一个自动运行日）[已验证]
+
+| 环节 | 今晨读数 |
+|---|---|
+| 05:20 发布侧 generate | 视图 **398** 卡（昨 396 → 今晨 +2 新卡同步） |
+| 05:30 孤儿清理 | **孤儿 0**（视图与 SSOT 一致） |
+| 05:50 创建侧 mof-enforce | 造 2 张 DEBT 卡（幂等去重正常） |
+| SSOT | 398 行 · **auto 回执 4 条**（#20 回执改造在**生产生效**：`changed_by` 署名落库） |
+
+- kems 三条（04:35/45/50）同晨正常（R1-R8 全评估）。
+- 昨晨 cards 未跑已定案：cron 装于 10-28 06:29，**今晨才是首个调度日，一次通过**。
+
+### 环 I 裁决链（#27 机器侧）[已验证]
+
+- cockpit dashboard 起于 **8091**（8090 被 magpie-webdav rclone 占用）；`PERSONAL_SIGNAL_DIR` 已配 `~/Documents/@驾驶舱/SIGNALS`
+- 三道坑排掉：端口冲突 / env 注入 / **item-id 是 base64 相对路径**（CLI help 一行小字）
+- **episode_127ae8669c70 已创建**（真实素材：morning-briefing 层违规卡），Pending confirmation
+- **剩 ③confirm ④draft ⑤feedback 三步只能用户本人走**（裁决人证）—— 已记 todo 待用户执行

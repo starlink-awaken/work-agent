@@ -19,6 +19,25 @@ jobs:
         run: python3 -B -m unittest discover -s tests -p test_mutation_harness.py -v
       - name: Validate Studio maintenance contracts (mocked)
         run: python3 -B -m unittest discover -s tests -p test_studio_maintenance.py -v
+      - name: Validate existing gateway dependency contracts (mocked)
+        run: python3 -B -m unittest discover -s tests -p test_gateway_existing_dependencies.py -v
+      - name: Validate assertion reachability contracts (§5.151)
+        run: python3 -B -m unittest discover -s tests -p test_skip_surface_audit.py -v
+      # ⚠⚠⚥ §5.152：**声明漂移在 CI 上必须【机器无关】**
+      #   ⚠ 声明是逐机器的 ⇒ ⇒ CI 上没有「本机」⇒ ⇒ 探针自己的声明面在 CI 上恒「不可判」
+      #   ⇒ ⇒ **把它接进 CI 只会是假绿** ⇒ ⇒ **这一层做的是机器无关的核算**
+      - name: Validate declared surface audit contracts (§5.152)
+        run: python3 -B -m unittest discover -s tests -p test_declared_surface_audit.py -v
+      # ⚠⚠⚥ §5.153：**「在册红」不是一个数，是三个数**
+      #   ⚠ 账本只存了「当时的红」⇒ ⇒ 「现在红不红」在数据里无从判断
+      #   ⇒ ⇒ **这一层做的是【账本自身】的对账**（⚠ 机器无关 ⇒ ⇒ CI 上可判）
+      - name: Validate accepted red ledger contracts (§5.153)
+        run: python3 -B -m unittest discover -s tests -p test_accepted_red_link_audit.py -v
+      # ⚠⚠⚥ §5.154：**「红」不是一种东西** —— ⚠ 声明腐 / 不是声明腐 / 不可判
+      #   ⚠ **「声明腐」意味着【实物是好的】** ⇒ ⇒ 修文档不是修机器
+      #   ⇒ ⇒ **两台机的声明腐清单不一样** ⇒ ⇒ **一刀切订正会造假**
+      - name: Validate red attribution audit contracts (§5.154)
+        run: python3 -B -m unittest discover -s tests -p test_red_attribution_audit.py -v
       - name: Validate Ops Engine contracts (offline, no hosts)
         run: python3 -B -m unittest discover -s tests -p test_ops_engine.py -v
       - name: Validate reports source registration
@@ -140,6 +159,63 @@ jobs:
         run: python3 -B -m unittest discover -s tests -p test_evidence_index_audit.py -v
       - name: Validate invariant audit contracts (offline, no machine state)
         run: python3 -B -m unittest discover -s tests -p test_invariant_audit.py -v
+      - name: Validate data-class audit contracts (offline, no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_data_class_audit.py -v
+      # ⚠⚠⚥ §5.163：**「运行态快照册 vs 实物」体检的合同测试**
+      #   ⚠ **CI 上恒绿**（⚠ hermetic ⇒ ⇒ 夹具自带假册子 ＋ 假机器态 ⇒ ⇒ 不读真机）
+      #   ⚠ **它不是探针**（⚠ 文件名不是 `*_probe.py` ⇒ ⇒ 探针数仍 13 · 门禁面仍 41）
+      - name: Validate runtime snapshot audit contracts (hermetic; no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_runtime_snapshot_audit.py -v
+      # ⚠⚠⚥ §5.164：**只读体检的读数包**（⚠ 日常巡检入口 —— ⚠ 探针由 `declaration_drift_sweep.py` 那一层收）
+      #   ⚠ **CI 上恒绿**（⚠ hermetic ⇒ ⇒ 夹具自带假体检 ＋ 假 runner ⇒ ⇒ 不读真机）
+      #   ⚠ **它不是探针**（⚠ 文件名不是 `*_probe.py` ⇒ ⇒ 探针数仍 13）
+      #   ⚠ **它不带任何 `--fail-on-*`**（⚠ ⇒ ⇒ 门禁面仍 41）
+      - name: Validate daily readings bundle contracts (hermetic; no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_daily_readings.py -v
+      # ⚠⚠⚥ §5.165：**知识域的变更对账**（⚠ 逐文件基线 ＋ omostation 变更账）
+      #   ⚠ **CI 上恒绿**（⚠ hermetic ⇒ ⇒ 夹具自带假注册表 ＋ 假域目录 ＋ 假账本 ⇒ ⇒ 不读真机）
+      #   ⚠ **它不是探针**（⚠ 文件名不是 `*_probe.py` ⇒ ⇒ 探针数仍 13）
+      #   ⚠ **它不带任何 `--fail-on-*`**（⚠ ⇒ ⇒ 门禁面仍 41）
+      - name: Validate documents change audit contracts (hermetic; no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_documents_change_audit.py -v
+      # ⚠⚠⚥ §5.168：**「日常入口的覆盖面」**（⚠ 清单是手写的 ⇒ ⇒ 而它已经和实物对不上了）
+      #   ⚠ **CI 上恒绿**（⚠ hermetic ⇒ ⇒ 夹具自带假候选集 ＋ 假清单 ＋ 假仓根 ⇒ ⇒ 不读真机）
+      #   ⚠ **它不是探针**（⚠ 文件名不是 `*_probe.py` ⇒ ⇒ 探针数仍 13）
+      #   ⚠ **它不带任何 `--fail-on-*`**（⚠ ⇒ ⇒ 门禁面仍 41）
+      #   ⚠⚠⚥ **真仓断言才是 CI 上的真闸**（⚠ 候选必须被认领 ＋ 每条可跑的都必须带 `--json`）
+      - name: Validate daily reading coverage audit contracts (hermetic; no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_daily_reading_coverage_audit.py -v
+      # ⚠⚠⚥ §5.169：**「读数包」的回执**（⚠ 逐条比【状态 ＋ 读数摘要】⇒ ⇒ 「自上一次以来变了什么」）
+      #   ⚠ **CI 上恒绿**（⚠ hermetic ⇒ ⇒ 夹具自带假包 ＋ 临时目录 ⇒ ⇒ 不读真包、不读机器态）
+      #   ⚠ **它不是探针**（⚠ 文件名不是 `*_probe.py` ⇒ ⇒ 探针数仍 13）
+      #   ⚠ **它不带任何 `--fail-on-*`**（⚠ ⇒ ⇒ 门禁面仍 41）
+      - name: Validate readings receipt audit contracts (hermetic; no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_readings_receipt_audit.py -v
+      # ⚠⚠⚥ §5.170：**合同测试不许写真实状态目录**（⚠ hermetic 要靠隔离，不靠行为巧合）
+      #   ⚠ **CI 上恒绿**（⚠ 只读 `tests/` 源码 ⇒ ⇒ 不跑体检、不写东西）
+      #   ⚠ **它是 AST 形状判据**（⚠ 同族：`test_bounded_subprocess_contract.py`）
+      - name: Validate state-dir hermeticity contracts (AST shape; no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_state_dir_hermeticity.py -v
+      # ⚠⚠⚥ §5.155：**「声明腐」的稳定性**（⚠ 追一次就稳 / ⚠ 追完立刻又腐 ⇒ ⇒ 两件相反的处置）
+      #   ⚠ **CI 上恒绿**（⚠ 只读两份已存在的观测产物 ⇒ ⇒ 不需要真机）
+      - name: Validate declaration stability audit contracts (offline, no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_declaration_stability_audit.py -v
+      # ⚠⚠⚥ §5.157：**声明面准入**（⚠ 累计量必须写成【下限声明 ≥ N】⇒ ⇒ 仓内一份准入册）
+      #   ⚠ **CI 上恒绿**（⚠ 只读仓内方案文档 ＋ 仓内准入册 ⇒ ⇒ 不需要真机）
+      - name: Validate declaration admission contracts (offline, no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_declaration_admission.py -v
+      # ⚠⚠⚥ §5.143：**门禁面的退出码语义**（⚠ 「红」＝ 哪个退出码 ⇒ ⇒ 纯 AST 推导）
+      #   ⚠ **CI 上恒绿**（⚠ 它只读源码 ＋ 只读仓内文档 ⇒ 不需要真机）
+      - name: Validate gate semantics audit contracts (offline, no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_gate_semantics_audit.py -v
+      # ⚠⚠⚥ §5.144：**两域边界对账**（⚠ 家庭域 vs 单位域 ⇒ ⇒ 「各归各的 L1 台账」）
+      #   ⚠ **CI 上恒绿**（⚠ 跨仓那一半在 CI 上是【不可判】⇒ ⇒ 只产读数、不判红）
+      - name: Validate domain boundary audit contracts (offline, no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_domain_boundary_audit.py -v
+      # ⚠⚠⚥ §5.146：**散文里的条数声明**（⚠ 「N 项 / N 条」还算数吗 ⇒ ⇒ 声明数 vs 实物数）
+      #   ⚠ **CI 上恒绿**（⚠ 它只读仓内文档 ＋ 仓内注册表 ⇒ 不需要真机）
+      - name: Validate declared count audit contracts (offline, no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_declared_count_audit.py -v
       - name: Validate rule-registry scope audit contracts (offline, no machine state)
         run: python3 -B -m unittest discover -s tests -p test_rule_registry_scope_audit.py -v
       - name: Validate compute capability declaration self-consistency (offline, no network)
@@ -156,6 +232,10 @@ jobs:
         run: python3 scripts/plan_coverage_probe.py --fail-on-plan-drift
       - name: Validate bot dispatch registry self-consistency (offline, no network)
         run: python3 scripts/bot_dispatch_probe.py --mode offline --fail-on-registry-drift
+      # ⚠⚠⚥ §5.171：**门禁基线体检**（⚠ 「这份基线声明此刻还成不成立」）
+      #   ⚠ **CI 上恒「不可判」**（⚠ 它要吃一份【今天的观测产物】⇒ ⇒ CI 上没有 ⇒ ⇒ 不许折成「没腐」）
+      - name: Validate gate baseline audit contracts (offline, no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_gate_baseline_audit.py -v
       - name: Validate AGENTS.md runtime contract registry
         run: python3 -B -m unittest discover -s tests -p test_agents_md_contracts.py -v
       - name: Validate CI contract (every test file is wired; deps have one source)

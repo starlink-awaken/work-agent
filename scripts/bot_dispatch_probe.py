@@ -226,6 +226,31 @@ def load_bot_pool(root, config_rel=OPS_CONFIG):
     return {'error': None, 'bots': out, 'source': config_rel}
 
 
+def bots_declared_count(pool):
+    """⚠ **派工表登记的 bot 台数**（§5.152）—— ⚠ **这条算式只有这一份**。
+
+    ⚠⚠⚥⚠▣ **⚠ 为什么把它抽出来**（§5.152 的实测）——
+    ⚠ **CI 上算「声明漂不漂」的那一层必须是【机器无关】的**：
+    ⚠ **声明是逐机器的**（⚠ 〔机检 `x.y=N` @Mac-mini〕⇒ ⇒ **CI 上没有「本机」**
+    ⚠ ⇒ ⇒ ⇒ **探针自己的声明面在 CI 上恒「不可判」** ⇒ ⇒ **把它接进 CI 只会是假绿**）
+    ⚠ ⇒ ⇒ **所以要有一层直接引探针的算式** ⇒ ⇒ ⇒ **不许在别处再数一遍**（§5.85）。
+    """
+    return len(pool.get('bots') or [])
+
+
+def load_bots_declared(root, config_rel=OPS_CONFIG):
+    """⚠ **纯仓内**：派工表登记的 bot 台数（§5.152）⇒ ⇒ **(值, 错误)**。
+
+    ⚠⚠⚥ **⚠ 读不到 ⇒ 返回错误、不是 0**（⚠ 「读不到 ≠ 0 ≠ 不在」⇒ §5.60）
+    ⚠ **⇒ 而探针自己的 summary 保持原样**（⚠ `bots_declared_count` ⇒ 读不到时是 0
+    ⚠ ⇒ ⇒ 那是**既有行为**，⚠ **本波不改任何判据口径** ⇒ ⇒ 已登记为待点头项）。
+    """
+    pool = load_bot_pool(root, config_rel)
+    if pool.get('error'):
+        return None, pool['error']
+    return bots_declared_count(pool), None
+
+
 def load_asset_links(root, config_rel=ASSET_CONFIG):
     """读**第二份注册表**里指向该 bot 池的资产条目。
 
@@ -1096,7 +1121,7 @@ def audit(root, mode='offline', ssh_alias=None, workspace=DEFAULT_WORKSPACE,
         'registry_drift': drift,
         'registry_gaps': gaps,
         'summary': {
-            'bots_declared': len(pool['bots']),
+            'bots_declared': bots_declared_count(pool),
             'bots_probed': len(bots) - len(not_measured),
             'bots_listening': len(listening),
             'bots_refused': len(refused),
