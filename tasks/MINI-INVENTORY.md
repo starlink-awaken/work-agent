@@ -27,11 +27,39 @@
 
 | mini | 型号/年份 | CPU/内存 | 磁盘 | 当前系统 | 远程登录 | 规划角色 | 试点候选 |
 |---|---|---|---|---|---|---|---|
-| bot-06 | 2012 Mac mini (i5-3210M / Ivy Bridge) | 4C/4T / 15Gi | 207G | Debian 13.7.0 trixie，kernel 6.12.107，machine-id `7b500810438c44b0a60eeef4e49801e9`（2026-10-28 实测） | 192.168.77.26，仅密钥 | 扩展池（待分配） | — |
-| bot-07 | 2012 Mac mini (i5-3210M / Ivy Bridge) | 4C/4T / 15Gi | 221G | Debian 13.7.0 trixie，kernel 6.12.107，machine-id `85d162b1183047dea58f9ea03fbdf02a`（2026-10-28 实测） | 192.168.77.27，仅密钥 | 扩展池（待分配） | — |
-| bot-08 | 2012 Mac mini (i5-3210M / Ivy Bridge) | 4C/4T / 15Gi | 207G | Debian 13.7.0 trixie，kernel 6.12.107，machine-id `25e8c3e7ed464fdfaf435b64a3fd6daa`（2026-10-28 实测） | 192.168.77.28，仅密钥 | 扩展池（待分配） | — |
+| bot-06 | **2012** Mac mini (Macmini6,1 / i5-3210M / Ivy Bridge) | **2 物理核 / 4 逻辑线程** / 15.53 GiB | 207G | Debian 13.7.0 trixie，kernel 6.12.107，machine-id `7b500810438c44b0a60eeef4e49801e9`（2026-10-28 实测） | 192.168.77.26，仅密钥 | **试点执行位**（lb-worker 已装并跑通，初始 1 槽位） | **FLEET27-S1/S2 已采用**：job `d45ca46dd5d2` succeeded，exit=0 |
+| bot-07 | **2012** Mac mini (Macmini6,1 / i5-3210M / Ivy Bridge) | **2 物理核 / 4 逻辑线程** / 15.53 GiB | 221G | Debian 13.7.0 trixie，kernel 6.12.107，machine-id `85d162b1183047dea58f9ea03fbdf02a`（2026-10-28 实测） | 192.168.77.27，仅密钥 | **冷备 / 休眠**（不装 worker，保留唤醒 MAC） | — |
+| bot-08 | **2012** Mac mini (Macmini6,1 / i5-3210M / Ivy Bridge) | **2 物理核 / 4 逻辑线程** / 15.53 GiB | 207G | Debian 13.7.0 trixie，kernel 6.12.107，machine-id `25e8c3e7ed464fdfaf435b64a3fd6daa`（2026-10-28 实测） | 192.168.77.28，仅密钥 | **冷备 / 休眠**（不装 worker，保留唤醒 MAC） | — |
 
-> ⚠️ **卖家宣称 i9 与实物不符**：三台实测均为 i5-3210M（Ivy Bridge 2012，与老 fleet 同代），无 i9——可与卖家交涉。对本舰队定位无影响：同规格横向扩容，非单机性能升级。
+> ⚠️ **卖家宣称 i9 与实物不符**：三台实测均为 i5-3210M（Ivy Bridge **2012**，与老 fleet 同代），无 i9——可与卖家交涉。对本舰队定位无影响：同规格横向扩容，非单机性能升级。
+
+> 📌 **2026-10-28 订正（机型年份）**：`Macmini6,1` = **Mac mini Late 2012**，`i5-3210M` = 2012 年 Ivy Bridge 移动版；
+> ⇒ bot-06..08 是 **2012 代**（方案包与早前口头说的"2011"有一年偏差；老 5 台的 `Macmini5,1/5,2` = 2010 代）。
+> 另：`ops_config.json` 的 `cpu_cores=4` 是**逻辑线程**口径 —— 实测**物理核 2**（`Core(s) per socket=2` × `Thread(s) per core=2`），
+> 全 8 台统一如此，登记值不能当物理核读。
+
+### 2026-10-28 追加登记：台式机 i9（owner 认定，非机器侧核实）
+
+| 项 | 值 | 级别 |
+|---|---|---|
+| 端点 / NetBIOS | `192.168.77.103` / `HX-C512`（WORKGROUP，未加域） | **OWNER_CONFIRMED** + TCP/SMB 实测 |
+| MAC | `00:e0:4c:b5:03:41`（OUI Realtek，取自 bot-06 侧 `ip neigh`） | 实测 |
+| 域 / 数据 owner | 单位实验域 `work_lab` / 用户本人 | **OWNER_CONFIRMED**（2026-10-28 16:58） |
+| 开放端口 | 135 / 139 / 445 —— **无 SSH、无 RDP、无 WinRM** | 实测 |
+| CPU / 内存 / 磁盘 / GPU | **全部 UNKNOWN**（用户描述 i9-14900 24C/32T、32 GB、512 GB SSD —— **未核实**） | UNKNOWN |
+| machine-id / 主机密钥 | **未取得**（无任何读取通道） | UNKNOWN |
+| 域内台账 | 命中 0 处（`ops_config.json` / `assets.json` / `machine-anchors.json` / `ops.db` 均无） | 实测 |
+
+**状态：在线但不可派工。** owner 裁定「先不动，明天现场处理」⇒ **不登录、不装件、不开端口、不下发作业**。
+明日现场只需在 i9 本机跑一条只读命令并把输出贴回（不必开放任何管理端口），即可把 CPU/内存/磁盘/machine-id 一次采齐。
+⚠ 动手前必须先有结论的：**IPv6 出网面处置**。
+（**2026-10-28 17:14–17:15 已处置**：执行池 7 台 bot 逐台 `disable_ipv6=1`，其中 **5 台（bot-01..04/06）实测确认**、
+bot-07/08 已写入配置但转休眠待复验；**残差仅 bot-05(PBS，按"不动"裁决) 与 i9**。）
+⇒ i9 现场处置时**仍需**关闭其 IPv6：只要 i9 还持一个公网可路由 IPv6，
+一条 `local_only` 任务就仍存在一条**已验证可用的静默出网通道**。
+⚠ **处置方式提醒（第八轮订正）**：**按主机逐台禁用**，**不要**按单一前缀做 ACL ——
+实测 bot-01 曾同时持有两个 `scope global` 前缀（`2408:8806:52:1981::/64` 生效 + `2408:84e1:42e:11e8::/64` 已废弃），
+按单前缀设防会漏。依据：`staging/evidence/ipv6-prefix-correction-20261028.md`（advisory **F14**）。
 
 **root 恢复口令（2026-10-28 起每台独立）：** bot-06 / 07 / 08 三条已追加至 `.secrets/bot-passwords.txt`（600，不入 git），对应三份 `preseed/bot-06/07/08.seed` 已同步同一口令。
 **网关注意：** 本批 seed 网关 = **192.168.77.1（CPE）**——B4 已撤 MBP NAT(77.2)，老 seed 勿再使用。

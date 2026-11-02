@@ -15,7 +15,7 @@ import sys
 import time
 import json
 import argparse
-from datetime import datetime
+from datetime import datetime, timedelta
 from db.models import OpsDatabase
 from collectors.health_check import HealthChecker
 from collectors.resource_monitor import ResourceMonitor
@@ -272,13 +272,89 @@ class LocalBrainOpsEngine:
             print(f"[ThermalPolicy] suspend failed {ip}: {e}", flush=True)
 
 
+    # 预期离线名单：与 scripts/um870_monitor.sh、scripts/mini_inventory.sh 共用同一份约定
+    # （每行一个 bot 名，可加 # 注释）。命中的节点掉线**不计 critical 告警**，但仍照常落库。
+    EXPECTED_OFFLINE_FILE = os.path.expanduser('~/.localbrain-bot-expected-offline')
+    # 2026-10-28（R7 · M9）自愈上限：登记"有意离线"若**没有到期日**，默认最多静默 14 天 ——
+    # 超过后该条自动失效，节点重新按"真掉线"走 critical 告警。
+    # 理由：名单若可无限期静默，一台**真故障**的节点会被永久降级为 info，真故障反而被淹没。
+    # 每行可显式指定到期日覆盖默认值：  bot-07 2026-11-04
+    EXPECTED_OFFLINE_DEFAULT_TTL_DAYS = 14
+
+    def _is_expected_offline(self, node: dict, ip: str) -> bool:
+        """该节点是否被显式登记为「有意离线」（休眠/维护）。
+
+        2026-10-28 修复：ops-engine 此前**不认**这份名单，导致按计划让 bot-07/08 休眠后，
+        每次状态翻转都报 critical 掉线 —— **有意休眠被当成故障**，真掉线反而被淹没。
+        注意：本方法只影响**告警分级**，不改在线判定、不改落库、不放过任何真掉线：
+        未登记的节点掉线仍然是 critical（保护机制的前提是观测得到，掉线静默等于保护失效）。
+        2026-10-28（R7 · M9）加了**到期自愈**：登记项带到期日（行内第 2 字段 YYYY-MM-DD），
+        未写则默认最多静默 EXPECTED_OFFLINE_DEFAULT_TTL_DAYS（14）天；到期后该条自动失效，
+        节点重新按"真掉线"走 critical —— 避免一台**真故障**的节点被名单永久静默。
+        """
+        names = []
+        hostname = node.get('hostname')
+        if hostname:
+            names.append(str(hostname))
+        # 资产名（如 intel-mini-07）与 fleet 名（如 bot-07）都允许写进名单
+        asset_ref = node.get('asset_ref')
+        if asset_ref:
+            names.append(str(asset_ref))
+        # bot-NN ← 192.168.77.(NN+20) 的常见写法（fleet 编号与末位不是同数，别想当然）
+        if ip.startswith('192.168.77.'):
+            try:
+                nn = int(ip.rsplit('.', 1)[-1]) - 20
+                if 1 <= nn <= 99:
+                    names.append('bot-%02d' % nn)
+            except ValueError:
+                pass
+        try:
+            if not os.path.exists(self.EXPECTED_OFFLINE_FILE):
+                return False
+            with open(self.EXPECTED_OFFLINE_FILE, 'r', encoding='utf-8') as fh:
+                lines = fh.readlines()
+        except OSError:
+            return False
+        today = datetime.now().date()
+        for line in lines:
+            line = line.split('#', 1)[0].strip()
+            if not line:
+                continue
+            parts = line.split()
+            name = parts[0]
+            # 到期日：行内第 2 个字段（YYYY-MM-DD）；未写则用默认静默上限
+            expires = None
+            if len(parts) >= 2:
+                try:
+                    expires = datetime.strptime(parts[1], '%Y-%m-%d').date()
+                except ValueError:
+                    expires = None
+            if expires is None:
+                expires = today + timedelta(days=self.EXPECTED_OFFLINE_DEFAULT_TTL_DAYS)
+            if expires < today:
+                # 已过期 → 该条自动失效，节点回到"真掉线"口径（critical）
+                continue
+            if name in names:
+                return True
+        return False
+
     def _node_transition_alert(self, node: dict, ip: str, was_online: bool, is_online: bool):
         """节点在线态翻转告警。掉线=critical：保护机制的前提是观测得到，
-        掉线静默等于保护失效（bot-05 曾掉线 9 小时无任何告警）。恢复=warning。"""
+        掉线静默等于保护失效（bot-05 曾掉线 9 小时无任何告警）。恢复=warning。
+
+        2026-10-28：**有意离线**（登记在 ~/.localbrain-bot-expected-offline 的节点）掉线降为
+        informational，只在日志与 DB 里留痕，不触发 critical 推送 —— 避免"计划内休眠"淹没真故障。
+        """
         host = node.get('hostname') or ip
+        expected_offline = self._is_expected_offline(node, ip)
         if is_online:
             msg = f"{host}({ip}) 恢复在线"
             self.db_engine.create_alert(ip, 'warning', 'node_recovered', msg)
+        elif expected_offline:
+            msg = f"{host}({ip}) 预期离线（登记在 {self.EXPECTED_OFFLINE_FILE}），不计掉线告警"
+            self.db_engine.create_alert(ip, 'info', 'node_expected_offline', msg)
+            print(f"[ExpectedOffline] {msg}", flush=True)
+            return
         else:
             msg = f"{host}({ip}) 掉线：ping 或 SSH 端口不通"
             self.db_engine.create_alert(ip, 'critical', 'node_offline', msg)
