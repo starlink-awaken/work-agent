@@ -1,6 +1,6 @@
 {
   "schema_version": "work-agent.machine-anchors/v1",
-  "updated_at": "2026-10-23",
+  "updated_at": "2026-11-02",
   "purpose": "跨线机器身份锚点表：把「同一台机器的多种叫法」与「它的物理身份」钉在一起",
   "purpose_note": "本表不授予任何动作，也不裁决在线状态 —— 它只回答一个问题：这几处写法是不是同一台机器。",
   "why": "§5.40 实测：权威清单 ops_config.json 原本只用 IP + hostname 认机器（两者都可改），物理身份（machine-id / IOPlatformUUID）只活在一份已经腐烂的台账 CSV 里；家庭域注册表 assets.json 的 intel-mini-01..05 更是逐机无线、domain 还写成了 home（实物在单位实验网）。⇒ 一台机器有 2–4 种叫法、且「哪个叫法对应哪台」靠编号对应去猜。",
@@ -13,8 +13,8 @@
     "identity.kind": "machine_id = Linux /etc/machine-id（32 位十六进制）；io_platform_uuid = macOS IOPlatformUUID",
     "measured.via": "实测路径（全部只读命令）"
   },
-  "measured_at": "2026-10-23",
-  "measurement_note": "只读实测：hostname · cat /etc/machine-id · ioreg IOPlatformUUID · /sys/class/dmi/id/product_name · /proc/cpuinfo model name · nproc · /proc/meminfo MemTotal · df -h / · uptime -s · ifconfig；单位实验网机器经 MBP 中转（mini 到 192.168.77.0/24 无路径）",
+  "measured_at": "2026-10-28",
+  "measurement_note": "只读实测：hostname · cat /etc/machine-id · ioreg IOPlatformUUID · /sys/class/dmi/id/product_name · /proc/cpuinfo model name · nproc · /proc/meminfo MemTotal · df -h / · uptime -s · ifconfig；单位实验网机器经 MBP 中转（mini 到 192.168.77.0/24 无路径） | 2026-10-28 追加：intel-mini-06/07/08 为 08 操作单直连复采；i9-14900 **只做到 TCP/SMB 层识别**（无 shell），其 anchor 的 identity.kind 因此是 netbios_name 而非 machine_id —— 锚点强度不同，勿当成同等证据",
   "anchors": [
     {
       "anchor_id": "control-01",
@@ -25,7 +25,9 @@
       "endpoints": {
         "primary": "100.64.110.118",
         "primary_kind": "tailscale",
-        "others": ["192.168.31.237"]
+        "others": [
+          "192.168.31.237"
+        ]
       },
       "identity": {
         "kind": "io_platform_uuid",
@@ -49,7 +51,11 @@
       "endpoints": {
         "primary": "100.68.80.44",
         "primary_kind": "tailscale",
-        "others": ["192.168.77.2", "192.168.44.114", "192.168.17.248"]
+        "others": [
+          "192.168.77.2",
+          "192.168.44.114",
+          "192.168.17.248"
+        ]
       },
       "identity": {
         "kind": "io_platform_uuid",
@@ -73,7 +79,9 @@
       "endpoints": {
         "primary": "100.74.244.58",
         "primary_kind": "tailscale",
-        "others": ["192.168.31.167"]
+        "others": [
+          "192.168.31.167"
+        ]
       },
       "identity": {
         "kind": "io_platform_uuid",
@@ -281,17 +289,54 @@
       }
     },
     {
+      "anchor_id": "i9-14900",
+      "asset_id": "i9-14900",
+      "fleet_name": "compute-i9-01",
+      "hostname": "compute-i9-01",
+      "domain": "work_lab",
+      "endpoints": {
+        "primary": "192.168.77.109",
+        "primary_kind": "unit_lab",
+        "others": [
+          "192.168.77.103（旧 DHCP，Windows/NetBIOS 时代，已失效）"
+        ]
+      },
+      "identity": {
+        "kind": "machine_id",
+        "value": "15d58730b9484993ab3e2df17dc53ce2"
+      },
+      "measured": {
+        "via": "2026-11-02 装机后经 init 脚本指纹采集（root SSH 密钥通道）",
+        "dmi_product": "UNKNOWN",
+        "cpu": "Intel Core i9-14900HX（24C/32T 实测 nproc=32）",
+        "memory_gib": 32,
+        "storage": "Great Wall GW3500 512GB NVMe（nvme0n1 476.9G）",
+        "os": "Ubuntu 24.04.5 LTS（kernel 6.8.0-147-generic）",
+        "mac": "00:e0:4c:b5:03:41（ARP 复核与 2026-10-28 登记一致 ⇒ 同一物理机）",
+        "identity_note": "旧 identity netbios_name=HX-C512 随 Windows 重装失效，升格为 /etc/machine-id（逐机身份地面真值）；旧 DHCP .103 已废弃，现为 .109"
+      }
+    },
+    {
       "anchor_id": "bot-06",
       "asset_id": "intel-mini-06",
       "fleet_name": "bot-06",
       "hostname": "bot-06",
       "domain": "work_lab",
-      "endpoints": {"primary": "192.168.77.26", "primary_kind": "unit_lab", "others": []},
-      "identity": {"kind": "machine_id", "value": "7b500810438c44b0a60eeef4e49801e9"},
+      "endpoints": {
+        "primary": "192.168.77.26",
+        "primary_kind": "unit_lab",
+        "others": []
+      },
+      "identity": {
+        "kind": "machine_id",
+        "value": "7b500810438c44b0a60eeef4e49801e9"
+      },
       "measured": {
         "via": "2026-10-28 U 盘 Debian 13.7.0 全新安装验收（与 ops_config.json 同源登记）",
         "cpu": "Intel(R) Core(TM) i5-3210M（实测；卖家宣称 i9 与实物不符）",
-        "cpu_cores": 4, "memory_gib": 15, "storage_gib": 207,
+        "cpu_cores": 4,
+        "memory_gib": 15,
+        "storage_gib": 207,
         "role_note": "执行池 bot（type: bot / role: idle）—— 2026-10-28 新装机，WoL S3 可用"
       }
     },
@@ -301,12 +346,21 @@
       "fleet_name": "bot-07",
       "hostname": "bot-07",
       "domain": "work_lab",
-      "endpoints": {"primary": "192.168.77.27", "primary_kind": "unit_lab", "others": []},
-      "identity": {"kind": "machine_id", "value": "85d162b1183047dea58f9ea03fbdf02a"},
+      "endpoints": {
+        "primary": "192.168.77.27",
+        "primary_kind": "unit_lab",
+        "others": []
+      },
+      "identity": {
+        "kind": "machine_id",
+        "value": "85d162b1183047dea58f9ea03fbdf02a"
+      },
       "measured": {
         "via": "2026-10-28 U 盘 Debian 13.7.0 全新安装验收（与 ops_config.json 同源登记）",
         "cpu": "Intel(R) Core(TM) i5-3210M（实测；卖家宣称 i9 与实物不符）",
-        "cpu_cores": 4, "memory_gib": 15, "storage_gib": 221,
+        "cpu_cores": 4,
+        "memory_gib": 15,
+        "storage_gib": 221,
         "role_note": "执行池 bot（type: bot / role: idle）—— WoL S3 唤醒慢（60-90s+）但可用，见 tasks/PROGRESS.md 2026-10-29"
       }
     },
@@ -316,35 +370,62 @@
       "fleet_name": "bot-08",
       "hostname": "bot-08",
       "domain": "work_lab",
-      "endpoints": {"primary": "192.168.77.28", "primary_kind": "unit_lab", "others": []},
-      "identity": {"kind": "machine_id", "value": "25e8c3e7ed464fdfaf435b64a3fd6daa"},
+      "endpoints": {
+        "primary": "192.168.77.28",
+        "primary_kind": "unit_lab",
+        "others": []
+      },
+      "identity": {
+        "kind": "machine_id",
+        "value": "25e8c3e7ed464fdfaf435b64a3fd6daa"
+      },
       "measured": {
         "via": "2026-10-28 U 盘 Debian 13.7.0 全新安装验收（与 ops_config.json 同源登记）",
         "cpu": "Intel(R) Core(TM) i5-3210M（实测；卖家宣称 i9 与实物不符）",
-        "cpu_cores": 4, "memory_gib": 15, "storage_gib": 207,
+        "cpu_cores": 4,
+        "memory_gib": 15,
+        "storage_gib": 207,
         "role_note": "执行池 bot（type: bot / role: idle）—— 2026-10-28 新装机，WoL S3 可用"
       }
     }
   ],
   "not_anchored": [
     {
-      "asset_ids": ["y7000p"],
+      "asset_ids": [
+        "y7000p"
+      ],
       "reason": "Windows 机器，没有 /etc/machine-id；本轮未取 SMBIOS UUID ⇒ 物理身份未锚定。SSH 可达，但只读采集未授权（assets.json 的 allowed_actions 为空）"
     },
     {
-      "asset_ids": ["embp2014"],
+      "asset_ids": [
+        "embp2014"
+      ],
       "reason": "未盘点（observed_at 为 null、reachability UNKNOWN）⇒ 本轮无从实测"
     },
     {
-      "asset_ids": ["nas"],
+      "asset_ids": [
+        "nas"
+      ],
       "reason": "只开放 Web/SMB、无 SSH ⇒ 读不到机器身份"
     },
     {
-      "asset_ids": ["tencent-sh", "tencent-sv", "gcp", "aly", "bj-aly", "bd-bj", "bwg2", "bwg3", "hk-vm"],
+      "asset_ids": [
+        "tencent-sh",
+        "tencent-sv",
+        "gcp",
+        "aly",
+        "bj-aly",
+        "bd-bj",
+        "bwg2",
+        "bwg3",
+        "hk-vm"
+      ],
       "reason": "9 台云端 VPS，各有一份 machine-id，但本轮**未逐台实测** ⇒ 不猜、不写占位值"
     },
     {
-      "asset_ids": ["ha-01"],
+      "asset_ids": [
+        "ha-01"
+      ],
       "reason": "已停机（2026-10-20 实测全端口关闭）⇒ 不可达；且它**不在** config/assets.json（只在 04-ASSET-INVENTORY.csv 的家庭台账里）"
     }
   ],

@@ -13,7 +13,12 @@ SHA512 对官方 `SHA512SUMS` 校验通过；旧版留档 `preseed/debian-13.2.0
 | 预置文件 | `preseed/bot-06.seed` | `preseed/bot-07.seed` | `preseed/bot-08.seed` |
 | 网关 | 192.168.77.1（CPE） | 同左 | 同左 |
 | 规划角色 | 扩展池（待用户分配） | 扩展池（待用户分配） | 扩展池（待用户分配） |
-| root 口令 | `LLdBGV4DTweoUEmWHhegGL1yuEke` | `Sc12QbeEPiQMtteRJiifhjXmVvX8` | `XD2TnJXSjpdGPxhHB3ELFbtp2WeH` |
+| root 口令 | `<见 .secrets/bot-passwords.txt 的 bot-06 行>` | `<见 .secrets/bot-passwords.txt 的 bot-07 行>` | `<见 .secrets/bot-passwords.txt 的 bot-08 行>` |
+
+> 🔒 **2026-10-28 已移除明文口令（本卡曾把三条 root 口令明文入库）**
+> 原始口令**不在本仓**，改由 `.secrets/bot-passwords.txt`（600，不入 git）与密码管理器持有。
+> 取用：`grep '^bot-06' .secrets/bot-passwords.txt`（或直接读密码管理器）。
+> 本卡与任何 git 版本库**不再保存任何口令明文**；若口令已随本卡进入版本库历史，需按 F1 处置（轮换 + 评估历史外泄）。
 
 **预置文件已含（无需现场配置）：** 静态 IP + gw=192.168.77.1(CPE) + DNS(223.5.5.5/119.29.29.29) ｜ networkd 持久化 ｜ root SSH 公钥注入 ｜ `PermitRootLogin prohibit-password` ｜ chrony 指向 192.168.77.11 ｜ 阿里镜像 ｜ openssh-server。
 **好消息：** 本 seed 为**无网络安装**设计（ISO 自带全部包）——**CPE 当前下行故障不影响装机**；装机后 `bot-init.sh` 的 apt 环节需要 CPE 恢复（或暂缓到恢复后补跑）。

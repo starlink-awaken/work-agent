@@ -159,6 +159,18 @@
       "machine_id_measured_at": "2026-10-28",
       "asset_ref": "intel-mini-08",
       "notes": "2026-10-28 U盘13.7.0全新安装验收：4C/15Gi/根分区207G；apt相关初始化暂缓（CPE下行0故障），清单在机内 /etc/bot-init-pending；CPU 实测 i5-3210M（Ivy Bridge 2012，与老 fleet 同代，卖家宣称 i9 与实物不符）"
+    },
+    {
+      "ip": "192.168.77.109",
+      "hostname": "compute-i9-01",
+      "type": "bot",
+      "role": "idle",
+      "cpu_cores": 24,
+      "memory_gb": 32,
+      "os_version": "Ubuntu 24.04",
+      "machine_id": "15d58730b9484993ab3e2df17dc53ce2",
+      "machine_id_measured_at": "2026-11-02",
+      "asset_ref": "i9-14900"
     }
   ],
   "monitoring_thresholds": {
@@ -218,5 +230,6 @@
     "menu_show_status": true,
     "menu_show_nodes": true,
     "menu_show_alerts": true
-  }
+  },
+  "updated_at": null
 }

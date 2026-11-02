@@ -3515,7 +3515,7 @@ S586_MUTS = {
         None,
         'docs/2026-10-22-GLOBAL-ITERATION-PLAN.md'),
     'S13_plan_bot_contract_removed': (
-        "〔机检 `bot_pool.idle_declared_bots=7` @Mac-mini〕",
+        "〔机检 `bot_pool.idle_declared_bots=8` @Mac-mini〕",
         "（本波接上的声明已撤）",
         'docs/2026-10-22-GLOBAL-ITERATION-PLAN.md'),
 }

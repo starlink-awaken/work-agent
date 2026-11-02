@@ -60,7 +60,7 @@
 | **bot-05**（**PBS 宿主，不是 worker**） | 192.168.77.**25** | 跑 `proxmox-backup-api` / `proxmox-backup-proxy`，监听 **:8007**；⚠ **没有 `lb-worker` 目录**（无 `app.py`）、**无 `:8080`**（2026-10-23 经 MBP 只读实测）⇒ 登记为 `type: infra`，**不是执行池** |
 | MBP | 192.168.77.2 | 调度雏形 + 临时 NAT 出口（**重启即失效**）；**唯一能到达单位网的机器** |
 
-> **权威清单在 `scripts/ops_engine/config/ops_config.json`**（`nodes` **4** 项 ＋ **7** 台 bot 已登记在 `ops_config.json` 的 `bots_fleet`，单位域只读采集清单，已获单位域授权）。
+> **权威清单在 `scripts/ops_engine/config/ops_config.json`**（`nodes` **4** 项 ＋ **8** 台 bot 已登记在 `ops_config.json` 的 `bots_fleet`（⚠ **2026-11-02**：+compute-i9-01），单位域只读采集清单，已获单位域授权）。
 > ⚠ **`bots_fleet` 只放执行池**（`type: bot`）—— 基础设施机（`type: infra`）在 `nodes` 里，
 > **仍在监控覆盖内**（健康＋温度），但**不占派工容量**、**不在物理保护闸里被当成可牺牲的执行池**（§5.39）。
 > 它与 `config/assets.json`（家庭域 + 云端资产登记）**是两个域的两张表，不得合并** —— 见 `docs/DOC-LAYERS.md` §4.1/§4.4。

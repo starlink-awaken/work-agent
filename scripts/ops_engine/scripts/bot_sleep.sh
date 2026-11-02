@@ -51,8 +51,17 @@ if [ "$FORCE" != "--force" ]; then
 fi
 
 # 3. 记录 MAC 供唤醒使用（休眠后 ARP 会失效）
+# 2026-10-28 修复：原实现硬编码 /sys/class/net/enp2s0f0/address —— 该网卡名只对 bot-01..05
+#    （Macmini5,x / enp2s0f0）成立；bot-06..08 是 enp1s0f0，bot-05 还多一个 docker0，
+#    取错网卡会把**别的网卡的 MAC** 当成唤醒地址，魔术包打出去人也起不来。
+#    改为：按**默认路由所在的网卡**取 MAC —— 与"能不能出网"是同一个判据，不会取错。
+#    兜底顺序：默认路由网卡 → 第一个带全局 IPv4 的非 lo 网卡 → 第一个 ether 网卡（可能不是上行口，仅兜底）。
 MAC=$(ssh "${SSH_OPTS[@]}" -i "$KEY" "root@$IP" \
-  "cat /sys/class/net/enp2s0f0/address 2>/dev/null || ip link | awk '/ether/{print \$2; exit}'" 2>/dev/null)
+  "set -e; \
+   IF=\$(ip -o route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if(\$i==\"dev\") {print \$(i+1); exit}}' | head -1); \
+   if [ -z \"\$IF\" ]; then IF=\$(ip -o -4 addr show scope global 2>/dev/null | awk -F': ' '/^[0-9]+:/ {print \$2; exit}'); fi; \
+   if [ -n \"\$IF\" ] && [ -r \"/sys/class/net/\$IF/address\" ]; then cat \"/sys/class/net/\$IF/address\"; \
+   else ip link | awk '/ether/{print \$2; exit}'; fi" 2>/dev/null)
 if [ -n "${MAC:-}" ]; then
   echo "MAC=$MAC（唤醒需要；如失效可从节点侧重新取）"
 fi

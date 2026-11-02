@@ -17,7 +17,16 @@ done
 
 echo "==> 身份: $NAME"
 hostnamectl set-hostname "$NAME"
-mkdir -p /etc && printf 'name=%s\nrole=pending\nenrolled_at=%s\n' "$NAME" "$(date -Is)" > /etc/bot-identity
+# 2026-10-28 修复：原写法每次都写死 role=pending ⇒ **重跑 bot-init.sh 会把已分配的角色冲掉**。
+# 现在：已存在 /etc/bot-identity 就**保留原 role**（只刷新 enrolled_at），没有才新建。
+if [ -f /etc/bot-identity ]; then
+  PRIOR_ROLE=$(sed -n 's/^role=//p' /etc/bot-identity | head -1)
+  PRIOR_ROLE="${PRIOR_ROLE:-pending}"
+  printf 'name=%s\nrole=%s\nenrolled_at=%s\n' "$NAME" "$PRIOR_ROLE" "$(date -Is)" > /etc/bot-identity
+  echo "  保留已分配 role=$PRIOR_ROLE（不再重置为 pending）"
+else
+  mkdir -p /etc && printf 'name=%s\nrole=pending\nenrolled_at=%s\n' "$NAME" "$(date -Is)" > /etc/bot-identity
+fi
 if [ "$FRESH" = 1 ]; then
   rm -f /etc/machine-id && systemd-machine-id-setup
   rm -f /etc/ssh/ssh_host_* && ssh-keygen -A
@@ -42,8 +51,38 @@ timedatectl set-timezone Asia/Shanghai
 
 echo "==> 日志持久化"
 mkdir -p /var/log/journal && systemd-tmpfiles --create --prefix /var/log/journal 2>/dev/null || true
-grep -q SystemMaxUse /etc/systemd/journald.conf 2>/dev/null || sed -i 's/^#SystemMaxUse=.*/SystemMaxUse=300M/' /etc/systemd/journald.conf
+# 2026-10-28 修复：原写法 `grep -q SystemMaxUse /etc/systemd/journald.conf` 会命中**被注释的默认值行**
+#   （`#SystemMaxUse=`），于是 sed 恒被跳过 ⇒ **300M 上限从未生效**，日志实际按 systemd 默认
+#   （约磁盘 10%）走。改为只匹配**未注释**的生效行；没有生效行时才把注释行替换成生效值。
+if grep -qE '^[[:space:]]*SystemMaxUse=' /etc/systemd/journald.conf 2>/dev/null; then
+  echo "    journald SystemMaxUse 已生效，跳过"
+elif grep -qE '^[[:space:]]*#[[:space:]]*SystemMaxUse=' /etc/systemd/journald.conf 2>/dev/null; then
+  sed -i -E 's/^[[:space:]]*#[[:space:]]*SystemMaxUse=.*/SystemMaxUse=300M/' /etc/systemd/journald.conf
+  echo "    journald SystemMaxUse=300M 已写入"
+else
+  printf '\nSystemMaxUse=300M\n' >> /etc/systemd/journald.conf
+  echo "    journald SystemMaxUse=300M 已追加"
+fi
 systemctl restart systemd-journald
+# 自证：上限必须真的生效（**解析后的生效值**），不能只看文件里有没有那行。
+# 2026-10-28（R7 · M10）订正：原实现只是 `sed` 读 /etc/systemd/journald.conf 的文本 ——
+#   那是**装饰性自检**（读文件 ≠ 解析后的生效值，且 systemd 还可能叠加 drop-in）。
+#   改用 `systemd-analyze cat-config systemd/journald.conf` 取**合并后的生效配置**；
+#   工具不存在时回退到文件读取，并**明确标注回退**，不谎称已做合并解析。
+EFFECTIVE_MAXUSE=""
+if command -v systemd-analyze >/dev/null 2>&1; then
+  EFFECTIVE_MAXUSE=$(systemd-analyze cat-config systemd/journald.conf 2>/dev/null \
+    | sed -n -E 's/^[[:space:]]*SystemMaxUse=//p' | head -1)
+  echo "    生效校验: 合并配置解析 SystemMaxUse=${EFFECTIVE_MAXUSE:-<未设置>}"
+else
+  EFFECTIVE_MAXUSE=$(sed -n -E 's/^[[:space:]]*SystemMaxUse=//p' /etc/systemd/journald.conf | head -1)
+  echo "    生效校验(回退·未合并 drop-in): SystemMaxUse=${EFFECTIVE_MAXUSE:-<未设置>}"
+fi
+if [ -z "$EFFECTIVE_MAXUSE" ]; then
+  echo "    ⚠ 未读到生效的 SystemMaxUse —— 上限可能未真正生效，请人工核对"
+elif command -v journalctl >/dev/null 2>&1; then
+  echo "    生效校验: journalctl --disk-usage 实际占用上限 $(journalctl --disk-usage 2>/dev/null | head -1)"
+fi
 
 echo "==> SSH 加固（仅密钥）"
 if [ -n "$PUBKEY" ]; then
