@@ -2329,7 +2329,7 @@ class TestRealPortAttribution(unittest.TestCase):
         idx = PROBE.load_anchor_index(str(ROOT))
         self.assertEqual(reg['error'], None)
         self.assertEqual(idx['state'], 'READ')
-        self.assertEqual(idx['count'], 14)  # 2026-10-29: bot-06/07/08 入锚
+        self.assertEqual(idx['count'], 15)  # 2026-11-02: +i9-14900（compute-i9-01）；2026-10-29: bot-06/07/08 入锚
 
     def test_real_omlx_runs_on_three_machines(self):
         """⚠ 「端点层可连率 100%」的隐藏代价：**omlx 三台各一份**。"""
