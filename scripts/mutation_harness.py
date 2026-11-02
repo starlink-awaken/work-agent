@@ -314,6 +314,15 @@ GUARDS = {
               'tests.test_declaration_drift_sweep',
               'tests.test_red_attribution_audit',
               'tests.test_state_dir_hermeticity'],
+    # ⚠ ⚠ §5.173：回执报的『变了』还是≈恒真的 ⇒ ⇒ **【真源单一化 ＋ 出处面 ＋
+    #   六态 ＋ 四面趋势体检】**
+    #   ＋ ⚠ **两个维度不许折**（⚠ 状态 / 信任）＋ ⚠ **四种变化不许折**
+    #   （⚠ 真变了 / 只因出处变了 / 只有钟走了 / 自指）
+    # ⚠ ⚠ **一层跨四个文件**（⚠ 趋势体检 ＋ 回执 ＋ 真源 ＋ 读数包）
+    's5161': ['tests.test_readings_trend_audit',
+              'tests.test_readings_receipt_audit',
+              'tests.test_daily_readings',
+              'tests.test_state_dir_hermeticity'],
 }
 
 
@@ -2182,7 +2191,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5157': 'scripts/daily_reading_coverage_audit.py',
              's5158': 'scripts/readings_receipt_audit.py',
              's5159': 'scripts/gate_baseline_audit.py',
-             's5160': 'scripts/attribution_readiness_audit.py'}
+             's5160': 'scripts/attribution_readiness_audit.py',
+             's5161': 'scripts/readings_trend_audit.py'}
 
 
 S5126_MUTS = {
@@ -6703,8 +6713,10 @@ S5158_MUTS = {
         "VOLATILE_PATHS = frozenset()",
         'scripts/readings_receipt_audit.py'),
     # ⚠⚠⚥⚠▣ **剥易变字段那一步被摘掉** —— ⚠ 语义摘要 == 整包摘要
+    # ⚠⚠⚥ **⚠ §5.173：这一行的形状变了**（⚠ 现在还要剥【出处面】）
+    #   ⇒ ⇒ **旧锚点必须跟着真值走**（⚠ 否则点失效 ⇒ ⇒ 假绿）
     'S5158_04_the_volatile_stripping_was_removed': (
-        "            if path in VOLATILE_PATHS:\n                continue",
+        "            if path in VOLATILE_PATHS or path in extra_paths:\n                continue",
         "            if False:\n                continue",
         'scripts/readings_receipt_audit.py'),
     # ⚠⚠⚥⚠▣ **缺身份被当成「一样」** —— ⚠ 于是旧包（没身份）与新包可比
@@ -6714,17 +6726,17 @@ S5158_MUTS = {
         "    if False:",
         'scripts/readings_receipt_audit.py'),
     # ⚠⚠⚥⚠▣ **「不可比」被判成「可比」** —— ⚠ 跨树比较又回来了
+    # ⚠⚠⚥ **⚠ §5.173：可比性现在返回三态**（⚠ `kind`）⇒ ⇒ **锚点跟着真值走**
     'S5158_06_the_incomparable_folded_into_comparable': (
-        "    return (not reasons), reasons",
-        "    return True, reasons",
+        "    return (not reasons), reasons, kind",
+        "    return True, reasons, kind",
         'scripts/readings_receipt_audit.py'),
     # ⚠⚠⚥⚠▣ **指名要比的那两份不可比 ⇒ ⇒ 被折成「对上了」**
     #   ⇒ ⇒ ⚠ 那就是拿不可比的两份说「没变」
+    # ⚠⚠⚥ **⚠ §5.173：指名要比的那两份 ⇒ ⇒ 状态由【三态】决定**（⚠ 不许折）
     'S5158_07_the_named_incomparable_folded_into_compared': (
-        "        base['state'] = INCOMPARABLE\n"
-        "        base['note'] = '⚠ 指名要比的两份【不可比】",
-        "        base['state'] = COMPARED\n"
-        "        base['note'] = '⚠ 指名要比的两份【不可比】",
+        "        base['state'] = kind",
+        "        base['state'] = COMPARED",
         'scripts/readings_receipt_audit.py'),
     # ⚠⚠⚥⚠▣ **跳过的包被静默丢掉** —— ⚠ 于是没人知道它在那
     'S5158_08_the_skipped_bundle_was_dropped_silently': (
@@ -6740,9 +6752,11 @@ S5158_MUTS = {
         "                suspects.add(path)",
         'scripts/readings_receipt_audit.py'),
     # ⚠⚠⚥⚠▣ **「变了的字段路径」不记** —— ⚠ 于是真变化只剩一个数、点不出名
+    # ⚠⚠⚥ **⚠ §5.173：这一行的缩进变了**（⚠ 现在要分【出处路径】与【真变化路径】）
+    #   ⇒ ⇒ **旧锚点必须跟着真值走**
     'S5158_10_the_changed_paths_were_dropped': (
-        "                    changed_paths.append(path)",
-        "                    pass",
+        "                        changed_paths.append(path)",
+        "                        pass",
         'scripts/readings_receipt_audit.py'),
     # ⚠⚠⚥⚠▣ **包不带身份** —— ⚠ 于是回执永远判不了可比性
     'S5158_11_the_bundle_stopped_carrying_its_identity': (
@@ -6751,12 +6765,14 @@ S5158_MUTS = {
         'scripts/daily_readings.py'),
     # ⚠⚠⚥⚠▣ **⚠ 声明里的时间戳被登记成易变** —— ⚠ 于是【声明腐】被折成「没变」
     #   ⇒ ⇒ ⚠ **那是假绿**（⚠ 比恒真更坏）
+    # ⚠⚠⚥ **⚠ §5.173：易变面搬进了真源**（⚠ `_provenance.py`）⇒ ⇒ **锚点跟着真值走**
+    #   ⇒ ⇒ **⚠ 而回执从真源引 ⇒ ⇒ 这一改照样传播到回执 ⇒ ⇒ 假绿照样被抓**
     'S5158_12_a_declared_timestamp_was_registered_as_volatile': (
         "VOLATILE_FIELDS = (\n    ('provenance.measured_from',",
         "VOLATILE_FIELDS = (\n    ('baseline.declared_at',\n"
         "     '⚠ ⚠ 故意登记错：⚠ 声明里的时间戳被当成易变'),\n"
         "    ('provenance.measured_from',",
-        'scripts/readings_receipt_audit.py'),
+        'scripts/_provenance.py'),
     # ⚠⚠⚥⚠▣ **合同测试又敢写真机状态目录了** —— ⚠ 那个破口复活
     #   ⇒ ⇒ ⚠ 于是变异跑又把临时树的包装进真包目录
     'S5158_13_the_no_write_guard_was_removed_from_the_test': (
@@ -6959,6 +6975,101 @@ S5160_MUTS = {
         "                  lambda p: p.is_dir(),",
         "                  lambda p: p.is_file(),",
         'scripts/_retention.py'),
+
+}
+
+# ⚠⚠⚥⚠▣⚠▣ **§5.173 的层**：「回执报的『变了』还是≈恒真的」
+#   ⇒ ⇒ **【真源单一化 ＋ 出处面 ＋ 六态 ＋ 四面趋势体检】**
+#   ⚠ **这一层测的是【变化不许折】** —— ⚠ 不是「数得对不对」
+#   ⇒ ⇒ **真变了 / 只因出处变了 / 只有钟走了 / 自指** ⇒ ⇒ **四种不许折**
+#   ⇒ ⇒ **【没带身份】与【不可比】⇒ ⇒ 两种原因不许折**
+#   ⇒ ⇒ **【状态】与【能不能当趋势看】⇒ ⇒ 两个维度不许折**
+S5161_MUTS = {
+    # ⚠⚠⚥⚠▣ **「只因出处变了」恒为假** —— ⚠ 于是那 23 条被折进「真变了」
+    #   ⇒ ⇒ **⇒ 那个数又是≈恒真的**（⚠ 真机实测踩到过的那条病）
+    'S5161_01_the_environment_only_is_always_false': (
+        "            'environment_only': bool(semantic_changed and not content_changed),",
+        "            'environment_only': False,",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **「真变了」恒为假** —— ⚠ 于是真变化被折成「没变」⇒ ⇒ 假绿
+    'S5161_02_the_content_change_is_always_false': (
+        "            'content_changed': content_changed,",
+        "            'content_changed': False,",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **出处面被清空** —— ⚠ 于是剥不掉出处 ⇒ ⇒ 那 23 条又回来了
+    'S5161_03_the_environment_table_was_emptied': (
+        "ENVIRONMENT_PATHS = frozenset(path for path, _reason in ENVIRONMENT_FIELDS)",
+        "ENVIRONMENT_PATHS = frozenset()",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **「没带身份」被折成「不可比」** —— ⚠ 两种原因折成一个 ⇒ ⇒ 理由与事实不符
+    'S5161_04_the_unidentified_folded_into_incomparable': (
+        "            base['state'] = UNIDENTIFIED",
+        "            base['state'] = INCOMPARABLE",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **缺身份的那一份被跳过了** —— ⚠ 于是往前找更早的
+    #   ⇒ ⇒ **⇒ 中间那一截的差异就瞎了**（⚠ 真机实测：升级换版那天趋势断掉）
+    'S5161_05_the_unidentified_candidate_was_skipped': (
+        "                unidentified_skipped += 1",
+        "                unidentified_skipped += 0",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **环境变了恒为假** —— ⚠ 于是「换环境」被悄悄吃掉 ⇒ ⇒ 剥了就忘
+    'S5161_06_the_environment_change_is_always_false': (
+        "    changed = bool(e and l and e != l)",
+        "    changed = False",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **自指清单被清空** —— ⚠ 于是趋势体检自己的变化被算成「真变了」
+    'S5161_07_the_self_referential_list_was_emptied': (
+        "RECEIPT_DERIVED = ('readings_trend_audit',)",
+        "RECEIPT_DERIVED = ()",
+        'scripts/daily_readings.py'),
+    # ⚠⚠⚥⚠▣ **漏登记面的 `_raw` 约定被摘掉** —— ⚠ 于是漂移不再被点名
+    'S5161_08_the_raw_suffix_convention_was_dropped': (
+        "RAW_SUFFIX = '_raw'",
+        "RAW_SUFFIX = '_nothing'",
+        'scripts/readings_trend_audit.py'),
+    # ⚠⚠⚥⚠▣ **漏登记面不再点名** —— ⚠ 于是尺子自己悄悄退化没人知道
+    'S5161_09_the_unregistered_raw_was_never_named': (
+        "        if leaf.endswith(RAW_SUFFIX):",
+        "        if False:",
+        'scripts/readings_trend_audit.py'),
+    # ⚠⚠⚥⚠▣ **环境面只看包级** —— ⚠ 于是条目级那 22 条假变化看不见
+    'S5161_10_the_environment_face_ignored_the_entry_level': (
+        "        'changed': bool(bundle_changed or entry_changed),",
+        "        'changed': bundle_changed,",
+        'scripts/readings_trend_audit.py'),
+    # ⚠⚠⚥⚠▣ **信任恒为「可信」** —— ⚠ 于是「不能直接当趋势看」这句话没了
+    'S5161_11_the_trust_is_always_trusted': (
+        "        base['trust'] = NOISY",
+        "        base['trust'] = TRUSTED",
+        'scripts/readings_trend_audit.py'),
+    # ⚠⚠⚥⚠▣ **信任恒为「不可信」** —— ⚠ 于是干净的那一轮也被说成脏
+    'S5161_12_the_trust_is_always_noisy': (
+        "        base['trust'] = TRUSTED",
+        "        base['trust'] = NOISY",
+        'scripts/readings_trend_audit.py'),
+    # ⚠⚠⚥⚠▣ **状态恒为「对上了」** —— ⚠ 于是不可判 / 不可比都被折掉
+    'S5161_13_the_state_is_always_compared': (
+        "    base['state'] = receipt.get('state') or rra.UNJUDGEABLE",
+        "    base['state'] = rra.COMPARED",
+        'scripts/readings_trend_audit.py'),
+    # ⚠⚠⚥⚠▣ **理由面永远不抓折了的那种** —— ⚠ 于是「把缺口说成事实」没人看见
+    'S5161_14_the_folded_gap_was_never_flagged': (
+        "        if state != rra.INCOMPARABLE:",
+        "        if False:",
+        'scripts/readings_trend_audit.py'),
+    # ⚠⚠⚥⚠▣ **尺子咬不住 `_raw`** —— ⚠ 于是「疑似漏登记」一条都点不出来
+    #   ⇒ ⇒ **⇒ 这就是 §5.173 真机实测到的那条尺子缺牙**
+    'S5161_15_the_ruler_could_not_bite_the_raw_suffix': (
+        "    r'|_raw$', re.I)",
+        "    r'|$', re.I)",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠▣ **真源里的出处面被清空** —— ⚠ 于是回执剥不掉出处
+    #   ⇒ ⇒ **⇒ 而消费者与真源共用一张表 ⇒ ⇒ 这就是「抄一份」的下场**
+    'S5161_16_the_source_environment_table_was_emptied': (
+        "ENVIRONMENT_FIELDS = (\n    ('provenance.python_version_raw',",
+        "ENVIRONMENT_FIELDS = (\n    ('nothing.python_version_raw',",
+        'scripts/_provenance.py'),
+
 }
 
 
@@ -7024,7 +7135,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
     's5157': S5157_MUTS,
     's5158': S5158_MUTS,
     's5159': S5159_MUTS,
-    's5160': S5160_MUTS}
+    's5160': S5160_MUTS,
+    's5161': S5161_MUTS}
 
 
 

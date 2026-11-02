@@ -56,7 +56,15 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from _provenance import provenance  # noqa: E402  —— 读数出处的唯一真源
+# ⚠⚠⚥⚠▣ **§5.173：易变面 / 出处面也从那一份真源引**（⚠ 不许自己抄一份 ⇒ ⇒ 抄了就分叉）
+from _provenance import VOLATILE_FIELDS, ENVIRONMENT_FIELDS  # noqa: E402
 import daily_readings  # noqa: E402  —— 目录的唯一真源（⚠ 一个字节都不复制）
+
+#: ⚠⚠⚥⚠▣ **⚠ 「哪些条目的读数是由回执派生的」**（⚠ §5.173）——
+#: ⚠ **唯一真源在 `scripts/daily_readings.py`** ⇒ ⇒ **这里只是【引】**
+#: ⇒ ⇒ **为什么要知道它**：⚠ 那些条目的读数**每轮都变**（⚠ 它读的是上一轮）
+#:   ⇒ ⇒ **⇒ 它们变了【不是】体检结论变了** ⇒ ⇒ **⇒ 自指要单独报**（⚠ 不许折）
+RECEIPT_DERIVED = daily_readings.RECEIPT_DERIVED
 
 #: ⚠ **读数包的默认目录**（⚠ 仓外 ⇒ ⇒ **从 `daily_readings` 引**）
 #: ⚠⚠⚥ **⚠ 为什么不许自己写一份** —— ⚠ **两个副本 ⇒ ⇒ 改了一处就分叉**
@@ -74,35 +82,43 @@ DEGRADED = 'DEGRADED'
 #: ⚠ ⇒ ⇒ **⇒ 不可比 ≠ 没变**（⚠ 那是一句假话）⇒ ⇒ **⇒ 不许折成 `COMPARED`**
 INCOMPARABLE = 'INCOMPARABLE'
 
-#: ⚠⚠⚥⚠▣ **⚠ 易变字段表**（⚠ §5.170）——
-#: ⚠ **「变了」必须能拆开** ⇒ ⇒ **钟走了 ⇒⇒ 那不是读数变了**
-#: ⚠ ⇒ ⇒ ⚠ **逐条写明理由**（⚠ 仓库规矩：排除必须是登记，不是默认）
-#: ⚠ ⇒ ⇒ ⚠ **⚠ 键名是【叶子路径】的精确匹配**（⚠ `a.b` / `list[]`）
-VOLATILE_FIELDS = (
-    ('provenance.measured_from',
-     '⚠ 读数的测量时刻 ⇒ ⇒ 每次跑必变 ⇒ ⇒ 剥掉它'),
-    ('measured_from',
-     '⚠ 这一条自己的测量时刻（顶层）⇒ ⇒ 每次跑必变'),
-    ('measured_at',
-     '⚠ 测量时刻 ⇒ ⇒ 每次跑必变'),
-    ('now',
-     '⚠ 这一条自己的「现在」⇒ ⇒ 每次跑必变'),
-    ('receipts[].age_seconds',
-     '⚠ 回执的年龄 ⇒ ⇒ 每次跑必变'),
-    ('receipts[].observed_at',
-     '⚠ 观测时刻 ⇒ ⇒ 每次跑必变'),
-    ('receipts[].values.observed_at',
-     '⚠ 观测时刻 ⇒ ⇒ 每次跑必变'),
-)
+#: ⚠⚠⚥⚠▣ **⚠ §5.173 新增第六态：没带身份** ——
+#: ⚠ **「缺身份」≠「不是同一棵树」** ⇒ ⇒ **两种不同的原因 ⇒ ⇒ 不许折成一个状态**
+#: ⚠ ⇒ ⇒ **真机实测（§5.173）**：⚠ 旧版格式的包**没带 `tree_root`**
+#:   ⇒ ⇒ **而它其实是同一台机、同一棵树** ⇒ ⇒ **⇒ 那句话是「不可判」、不是「不可比」**
+#:   ⇒ ⇒ **⇒ 而回执原先把两者折进了同一个状态 ⇒ ⇒ 升级换版那天的趋势整个断掉**
+UNIDENTIFIED = 'UNIDENTIFIED'
 
-#: ⚠ **易变字段路径的集合**（⚠ 剥的时候按它走）
+#: ⚠⚠⚥⚠▣ **⚠ 易变面**（⚠ §5.170 立的 · ⚠ **§5.173 搬进真源**）——
+#: ⚠ **「变了」必须能拆开** ⇒ ⇒ **钟走了 ⇒⇒ 那不是读数变了**
+#: ⚠ **唯一真源在 `scripts/_provenance.py`** ⇒ ⇒ **这里只是【引】**（⚠ 不许自己抄一份）
+#: ⇒ ⇒ **⚠ 抄了的后果（真机实测 · §5.173）**：⚠ 抄的那份漏了 `python_version_raw`
+#: ⇒ ⇒ **⇒ 换解释器那天 ⇒ ⇒ 「变了」那个数≈恒真**（⚠ 而真源里白纸黑字写着它会变）
+#: ⚠ **⚠ 键名是【叶子路径】的精确匹配**（⚠ `a.b` / `list[]`）
+VOLATILE_FIELDS = VOLATILE_FIELDS
+
+#: ⚠ **易变面路径的集合**（⚠ 剥的时候按它走）
 VOLATILE_PATHS = frozenset(path for path, _reason in VOLATILE_FIELDS)
+
+#: ⚠⚠⚥⚠▣ **⚠ 出处面**（⚠ §5.173）—— ⇒ ⇒ **读数里「换环境才变」的字段**
+#: ⚠ **它不是「钟走了」** ⇒ ⇒ **不许折进易变面**（⚠ 那是一句假话）
+#: ⚠ ⇒ ⇒ **剥它的时候必须把「环境变了」报出来**（⚠ 不许剥了就忘）
+#: ⚠ **唯一真源在 `scripts/_provenance.py`** ⇒ ⇒ **这里只是【引】**
+ENVIRONMENT_FIELDS = ENVIRONMENT_FIELDS
+
+#: ⚠ **出处面路径的集合**
+ENVIRONMENT_PATHS = frozenset(path for path, _reason in ENVIRONMENT_FIELDS)
 
 #: ⚠⚠⚥ **⚠ 疑似【漏登记的易变字段】的形状**（⚠ §5.170）——
 #: ⚠ **变了、但路径末段长得像时间戳、却不在易变表里** ⇒ ⇒ **它很可能也是易变的**
 #: ⚠ ⇒ ⇒ **⇒ 点名它**（⚠ 不判红 —— ⚠ 但不许让它悄悄把「真变了」变成噪声）
+#: ⚠⚠⚥ **⚠ §5.173：这一条尺子【有缺牙】** ⇒ ⇒ **它咬不住 `_raw` 后缀**
+#:   ⇒ ⇒ **⇒ `python_version_raw` 变了 ⇒ ⇒ 它一条都没点名**（⚠ 真机实测：23 条假变化）
+#:   ⇒ ⇒ **⇒ 而本仓早就有「`_raw` = 原值、只许审计不许当身份」的约定**（§5.62 立的）
+#:   ⇒ ⇒ **⇒ 所以这里把 `_raw` 补进形状规则**
 VOLATILE_SUSPECT_RE = re.compile(
-    r'(^|_)(at|time|timestamp|date|age|seconds|elapsed|duration|now|stamp|from)$', re.I)
+    r'(^|_)(at|time|timestamp|date|age|seconds|elapsed|duration|now|stamp|from)$'
+    r'|_raw$', re.I)
 
 
 def list_bundles(out_dir=DEFAULT_DIR):
@@ -146,29 +162,53 @@ def leaf_paths(value, prefix=''):
     return out
 
 
-def strip_volatile(value, prefix=''):
-    """⚠ **剥掉易变字段**（⚠ 只剥**表里登记过的**那些 ⇒ ⇒ 别的差异一律留着）。
+def strip_fields(value, prefix='', extra_paths=()):
+    """⚠ **剥掉【易变面】**（⚠ 只剥**表里登记过的**那些 ⇒ ⇒ 别的差异一律留着）。
 
     ⚠⚠⚥ **⚠ 为什么要剥** —— ⚠ 实测（§5.170）：⚠ 上一版报的「读数变了 33/35」
     ⇒ ⇒ ⚠ **12 条只因 `provenance.measured_from`** ⇒ ⇒ **⇒ 那个数是恒真的**
     ⇒ ⇒ ⚠ **⇒ 剥掉它 ⇒ ⇒ 剩下的才是「读数本身变了」**
+
+    ⚠⚠⚥⚠▣ **⚠ §5.173：`extra_paths` 是【出处面】** ⇒ ⇒ **那不是「钟走了」**
+    ⇒ ⇒ **⇒ 剥它的时候必须另外把「环境变了」报出来**（⚠ 不许剥了就忘）
     """
     if isinstance(value, dict):
         out = {}
         for key, sub in value.items():
             path = ('%s.%s' % (prefix, key)) if prefix else key
-            if path in VOLATILE_PATHS:
+            if path in VOLATILE_PATHS or path in extra_paths:
                 continue
-            out[key] = strip_volatile(sub, path)
+            out[key] = strip_fields(sub, path, extra_paths)
         return out
     if isinstance(value, list):
-        return [strip_volatile(sub, '%s[]' % prefix) for sub in value]
+        return [strip_fields(sub, '%s[]' % prefix, extra_paths) for sub in value]
     return value
 
 
+def strip_volatile(value):
+    """⚠ **剥掉【易变面】**（⚠ 钟走了 ⇒ ⇒ 那不是读数变了）。"""
+    return strip_fields(value)
+
+
+def strip_content(value):
+    """⚠⚠⚥ **⚠ 剥掉【易变面 ＋ 出处面】** ⇒ ⇒ **剩下的才是「读数本身变了没有」**。
+
+    ⚠⚠⚥⚠▣ **⚠ §5.173 为什么要有这一层** —— ⚠ 真机实测（§5.173）：
+    ⚠ 解释器从 3.13.18 换到 3.15.2 ⇒ ⇒ **23 条读数只有 `provenance.python_version_raw` 变了**
+    ⇒ ⇒ **⇒ 那一面被登记成【钟走了】就完了 ⇒ ⇒ 「真变了」会被算成 33 ⇒ ⇒ 那个数还是≈恒真**
+    ⇒ ⇒ ⚠ **换解释器 ≠ 换结论** ⇒ ⇒ **⇒ 两面都得剥**
+    """
+    return strip_fields(value, extra_paths=ENVIRONMENT_PATHS)
+
+
 def semantic_digest(value):
-    """⚠ **语义摘要**（⚠ 剥掉易变字段之后的摘要）。"""
+    """⚠ **语义摘要**（⚠ 剥掉【易变面】之后的摘要 —— ⚠ §5.170 的口径）。"""
     return digest(strip_volatile(value))
+
+
+def content_digest(value):
+    """⚠⚠⚥ **⚠ 内容摘要**（⚠ 剥掉【易变面 ＋ 出处面】之后的摘要 ⇒ ⇒ **真变化**）。"""
+    return digest(strip_content(value))
 
 
 def _entries_by_name(bundle):
@@ -181,7 +221,12 @@ def _entries_by_name(bundle):
 
 
 def compare(earlier, later):
-    """⚠ **逐条比**（⚠ 状态 ＋ **语义摘要** ＋ **整包摘要**）。"""
+    """⚠ **逐条比**（⚠ 状态 ＋ **语义摘要** ＋ **内容摘要** ＋ **整包摘要**）。
+
+    ⚠⚠⚥⚠▣ **⚠ §5.173：变化不许折**（⚠ 一条变化属于哪一类 ⇒ ⇒ 要说清楚）
+    ⚠ **真变了**（⚠ 剥钟＋剥出处后仍不同）· ⚠ **只因出处变了** · ⚠ **只有钟走了** · ⚠ **没变**
+    ⚠ ⇒ ⇒ **⚠ 外加【自指】**（⚠ 那一条就是趋势体检自己 ⇒ ⇒ 它变是必然的 ⇒ ⇒ 不许当读数结论）
+    """
     before = _entries_by_name(earlier)
     after = _entries_by_name(later)
     rows = []
@@ -198,12 +243,17 @@ def compare(earlier, later):
         ap = (a or {}).get('payload')
         full_changed = bool(b and a and digest(bp) != digest(ap))
         semantic_changed = bool(b and a and semantic_digest(bp) != semantic_digest(ap))
+        content_changed = bool(b and a and content_digest(bp) != content_digest(ap))
         changed_paths = []
+        environment_paths = []
         if b and a:
             lb, la = leaf_paths(bp), leaf_paths(ap)
             for path in sorted(set(lb) | set(la)):
                 if lb.get(path) != la.get(path) and path not in VOLATILE_PATHS:
-                    changed_paths.append(path)
+                    if path in ENVIRONMENT_PATHS:
+                        environment_paths.append(path)
+                    else:
+                        changed_paths.append(path)
         rows.append({
             'name': name,
             'change': kind,
@@ -214,7 +264,16 @@ def compare(earlier, later):
             'semantic_changed': semantic_changed,
             # ⚠⚠⚥ **⚠ 「只有易变字段变了」是独立一态**（⚠ 不许折成「没变」）
             'volatile_only': bool(full_changed and not semantic_changed),
+            # ⚠⚠⚥⚠▣ **⚠ §5.173：「只有出处变了」也是独立一态**（⚠ 不许折进「钟走了」）
+            #   ⇒ ⇒ **真机实测**：⚠ 换解释器那天 23 条只差 `provenance.python_version_raw`
+            #   ⇒ ⇒ **⇒ 而把它折进「钟走了」就等于骗人**（⚠ 环境变了不是钟走了）
+            'environment_only': bool(semantic_changed and not content_changed),
+            # ⚠⚠⚥ **⚠ 「真变了」**（⚠ 剥钟＋剥出处后仍不同 ⇒ ⇒ 这才是读数结论变了）
+            'content_changed': content_changed,
+            # ⚠⚠⚥ **⚠ 自指**（⚠ 这一条就是趋势体检自己 ⇒ ⇒ 它每轮都变 ⇒ ⇒ 不许当结论）
+            'self_referential': name in RECEIPT_DERIVED,
             'changed_paths': changed_paths,
+            'environment_paths': environment_paths,
         })
     return rows
 
@@ -226,26 +285,68 @@ def comparability(earlier, later):
     - ⚠ **同一棵树**（⚠ `tree_root`）⇒ ⇒ **体检读的是仓里的文件 ⇒ ⇒ 树不同 ⇒ ⇒ 读的不是同一批文件**
     - ⚠ **同一台机**（⚠ `provenance.machine_id`）⇒ ⇒ **机器不同 ⇒ ⇒ 读数可能天生就不同**
     ⚠ ⇒ ⇒ ⚠ **⚠ 缺身份也算不可比**（⚠ 那是【不可判】⇒ ⇒ 不许当成「一样」）
+
+    ⚠⚠⚥⚠▣ **⚠ §5.173：这一段拆成了【三态】** ⇒ ⇒ **两种不同的原因不许折**
+    ⚠ **返回 `(ok, reasons, kind)`**（⚠ `kind` ∈ `COMPARABLE` / `UNIDENTIFIED` / `INCOMPARABLE`）
+    ⚠ ⇒ ⇒ **⚠ 已知的事实（不是同一台机 / 同一棵树）压过未知的缺口（没带身份）**
+    ⚠ ⇒ ⇒ **⇒ 理由要分开说**（⚠ 「缺身份」不是「不是同一棵树」—— ⚠ 那是两句不同的话）
     """
     reasons = []
+    gap = False
+    difference = False
     e_root = (earlier or {}).get('tree_root')
     l_root = (later or {}).get('tree_root')
     if not e_root or not l_root:
+        gap = True
         reasons.append('⚠ 两份包里有没带身份的（⚠ `tree_root` 缺）⇒ ⇒ 不可判')
     elif e_root != l_root:
+        difference = True
         reasons.append('⚠ 不是同一棵树（⚠ `%s` ≠ `%s`）⇒ ⇒ 读的不是同一批文件' % (e_root, l_root))
     e_machine = ((earlier or {}).get('provenance') or {}).get('machine_id')
     l_machine = ((later or {}).get('provenance') or {}).get('machine_id')
     if not e_machine or not l_machine:
+        gap = True
         reasons.append('⚠ 有一份包没带机器身份（⚠ `machine_id` 缺）⇒ ⇒ 不可判')
     elif e_machine != l_machine:
+        difference = True
         reasons.append('⚠ 不是同一台机（⚠ `%s` ≠ `%s`）⇒ ⇒ 读数可能天生就不同' % (e_machine, l_machine))
-    return (not reasons), reasons
+    if difference:
+        kind = INCOMPARABLE
+    elif gap:
+        kind = UNIDENTIFIED
+    else:
+        kind = COMPARED
+    return (not reasons), reasons, kind
+
+
+def environment_facts(earlier, later):
+    """⚠⚠⚥ **⚠ 这两份包是【在什么环境下】产的**（⚠ §5.173）——
+
+    ⚠ **换环境 ≠ 换结论** ⇒ ⇒ **⇒ 但比较必须带这个前提**（⚠ 不许剥了就忘）
+    ⚠ ⇒ ⇒ **真机实测（§5.173）**：⚠ mini 解释器从 3.13.18 换到 3.15.2
+    ⇒ ⇒ **⇒ 那天 23 条读数只差 `provenance.python_version_raw`** ⇒ ⇒ **⇒ 那是环境变了**
+    """
+    def _interp(bundle):
+        return (((bundle or {}).get('provenance') or {}).get('python_version_raw'))
+
+    e, l = _interp(earlier), _interp(later)
+    changed = bool(e and l and e != l)
+    return {
+        'earlier_python_version': e,
+        'later_python_version': l,
+        'changed': changed,
+        'note': ('⚠ 解释器从 `%s` 换到了 `%s` ⇒ ⇒ **这轮比较带这个前提**'
+                 '（⚠ 换环境 ≠ 换结论）' % (e, l)) if changed else None,
+    }
 
 
 def _empty_summary():
+    # ⚠⚠⚥⚠▣ **⚠ §5.173：summary 里【不许再放那个≈恒真的数】**
+    #   ⇒ ⇒ `semantic_changed`（剥钟后变了）**会含出处变化** ⇒ ⇒ 那个数还是≈恒真
+    #   ⇒ ⇒ **⇒ 它只留在每一条上（机器可查）⇒ ⇒ 摘要里的主数字是【真变了】**
     return {'compared': 0, 'state_changed': 0, 'payload_changed': 0,
-            'semantic_changed': 0, 'volatile_only': 0,
+            'content_changed': 0, 'environment_only': 0,
+            'volatile_only': 0, 'self_referential': 0,
             'added': 0, 'removed': 0}
 
 
@@ -270,6 +371,7 @@ def audit(out_dir=DEFAULT_DIR, earlier_path=None, later_path=None):
             'bundle_count': len(bundles),
             'earlier': None, 'later': None,
             'skipped': [],
+            'environment': {},
             'state': UNJUDGEABLE, 'entries': [], 'summary': {}, 'note': None}
 
     if later_path is None:
@@ -293,6 +395,7 @@ def audit(out_dir=DEFAULT_DIR, earlier_path=None, later_path=None):
     # ⚠⚠⚥ **⚠ 显式指定旧那一份时 ⇒ ⇒ 不许替用户换包**（⚠ 那是用户指名要的）
     unreadable_skipped = 0
     incomparable_skipped = 0
+    unidentified_skipped = 0
     if earlier_path is None and not explicit:
         for candidate in reversed(bundles[:-1]):
             payload, err = load_bundle(candidate)
@@ -301,16 +404,31 @@ def audit(out_dir=DEFAULT_DIR, earlier_path=None, later_path=None):
                 base['skipped'].append({'path': str(candidate),
                                         'reason': '⚠ 读不到 ⇒ ⇒ 不可判'})
                 continue
-            ok, reasons = comparability(payload, later)
+            ok, reasons, kind = comparability(payload, later)
             if ok:
                 earlier_path = candidate
+                break
+            if kind == UNIDENTIFIED:
+                # ⚠⚠⚥⚠▣ **⚠ §5.173：【缺身份】的那一份【不许跳过】**
+                #   ⇒ ⇒ 它是【最近的那一份】⇒ ⇒ 跳过它去看更早的
+                #   ⇒ ⇒ **⇒ 那是拿更旧的代替更近的 ⇒ ⇒ 中间那一截的差异就瞎了**
+                #   ⇒ ⇒ **⇒ 真机实测**：⚠ 升级换版那天就是这么断掉的
+                unidentified_skipped += 1
+                base['skipped'].append({'path': str(candidate),
+                                        'reason': '；'.join(reasons)})
                 break
             incomparable_skipped += 1
             base['skipped'].append({'path': str(candidate),
                                     'reason': '；'.join(reasons)})
 
     if earlier_path is None:
-        if incomparable_skipped:
+        if unidentified_skipped:
+            # ⚠⚠⚥ **⚠ 「没带身份」是【不可判】、不是【不可比】**（⚠ 两种原因不许折）
+            base['state'] = UNIDENTIFIED
+            base['note'] = ('⚠ 最近的那一份【没带身份】⇒ ⇒ **不可判**'
+                            '（⚠ 不可比 ≠ 没变 · ⚠ 被点名的 %d 份已逐条列出）'
+                            % len(base['skipped']))
+        elif incomparable_skipped:
             # ⚠⚠⚥ **⚠ 不可比比【读不到】更根本**（⚠ 读得到也用不了）⇒ ⇒ 报不可比
             base['state'] = INCOMPARABLE
             base['note'] = ('⚠ 目录里有包、⚠ 但没有一份与新那一份【可比】⇒ ⇒ '
@@ -340,23 +458,34 @@ def audit(out_dir=DEFAULT_DIR, earlier_path=None, later_path=None):
         base['summary'] = _empty_summary()
         return base
 
-    ok, reasons = comparability(earlier, later)
+    ok, reasons, kind = comparability(earlier, later)
     if not ok:
         # ⚠⚠⚥ **⚠ 指名要比的两份【不可比】** ⇒ ⇒ **不许拿它们说「没变」**
-        base['state'] = INCOMPARABLE
-        base['note'] = '⚠ 指名要比的两份【不可比】⇒ ⇒ **不可比 ≠ 没变**：%s' % '；'.join(reasons)
+        base['state'] = kind
+        base['note'] = ('⚠ 指名要比的两份【%s】⇒ ⇒ **不可比 ≠ 没变**：%s'
+                        % ('不可比' if kind == INCOMPARABLE else '没带身份',
+                           '；'.join(reasons)))
         base['summary'] = _empty_summary()
         return base
 
     rows = compare(earlier, later)
     base['state'] = COMPARED
+    # ⚠⚠⚥ **⚠ 环境面**（⚠ §5.173）—— ⇒ ⇒ **换环境 ≠ 换结论 ⇒ ⇒ 但比较带这个前提**
+    base['environment'] = environment_facts(earlier, later)
     base['entries'] = rows
     base['summary'] = {
         'compared': len(rows),
         'state_changed': len([r for r in rows if r['state_changed']]),
+        # ⚠⚠⚥ **⚠ 整包口径 ≈ 恒真**（⚠ 含钟走了 ⇒ ⇒ 只作参考 ⇒ ⇒ 不许当趋势看）
         'payload_changed': len([r for r in rows if r['payload_changed']]),
-        'semantic_changed': len([r for r in rows if r['semantic_changed']]),
+        # ⚠⚠⚥⚠▣ **⚠ 「真变了」**（⚠ §5.173）—— ⇒ ⇒ **这才是读数结论变了**
+        'content_changed': len([r for r in rows if r['content_changed']]),
+        # ⚠⚠⚥ **⚠ 「只因出处变了」**（⚠ 环境面 ⇒ ⇒ 独立一态 ⇒ ⇒ 不许折）
+        'environment_only': len([r for r in rows if r['environment_only']]),
+        # ⚠⚠⚥ **⚠ 「只有钟走了」**（⚠ §5.170 的那一态）
         'volatile_only': len([r for r in rows if r['volatile_only']]),
+        # ⚠⚠⚥ **⚠ 「自指」**（⚠ 趋势体检自己 ⇒ ⇒ 它变是必然的）
+        'self_referential': len([r for r in rows if r['self_referential']]),
         'added': len([r for r in rows if r['change'] == 'ADDED']),
         'removed': len([r for r in rows if r['change'] == 'REMOVED']),
     }
@@ -399,24 +528,40 @@ def render(data):
                         retention.get('remaining')))
     summary = data.get('summary') or {}
     if summary.get('compared'):
-        lines.append('比了 %s 条 · 状态变了 %s · **语义变了 %s** · 只有钟走了 %s · 新增 %s · 消失 %s'
+        lines.append('比了 %s 条 · 状态变了 %s · **真变了 %s** · 只因出处变了 %s · '
+                     '只有钟走了 %s · 新增 %s · 消失 %s'
                      % (summary.get('compared'), summary.get('state_changed'),
-                        summary.get('semantic_changed'), summary.get('volatile_only'),
-                        summary.get('added'), summary.get('removed')))
+                        summary.get('content_changed'), summary.get('environment_only'),
+                        summary.get('volatile_only'), summary.get('added'),
+                        summary.get('removed')))
         lines.append('⚠ 整包口径的「读数变了」是 %s 条（⚠ 含钟走了 ⇒ ⇒ 那个数≈恒真）'
                      % summary.get('payload_changed'))
+        if summary.get('self_referential'):
+            lines.append('   · ⚠ 其中 %s 条是【自指】（⚠ 趋势体检自己 ⇒ ⇒ 它变是必然的）'
+                         % summary.get('self_referential'))
+    environment = data.get('environment') or {}
+    if environment.get('changed'):
+        lines.append('⚠⚠⚥ %s' % environment.get('note'))
     for row in data.get('entries') or []:
-        if row.get('state_changed') or row.get('change') in ('ADDED', 'REMOVED') \
-                or row.get('semantic_changed'):
-            if row.get('semantic_changed'):
-                note = '（⚠ 语义变了：%s）' % '、'.join((row.get('changed_paths') or [])[:3])
-            elif row.get('volatile_only'):
-                note = '（⚠ 只有钟走了）'
-            else:
-                note = ''
-            lines.append('   · %-34s %-9s %s → %s%s'
-                         % (row.get('name'), row.get('change'),
-                            row.get('before_state'), row.get('after_state'), note))
+        # ⚠⚠⚥ **⚠ §5.173：四种变化不许折**（⚠ 每一类都要有自己的说法）
+        if row.get('content_changed'):
+            note = ('（⚠ **真变了**：%s）'
+                    % '、'.join((row.get('changed_paths') or [])[:3]))
+        elif row.get('environment_only'):
+            note = '（⚠ 只因出处变了）'
+        elif row.get('volatile_only'):
+            note = '（⚠ 只有钟走了）'
+        elif row.get('self_referential'):
+            note = '（⚠ 自指）'
+        else:
+            note = ''
+        if not (row.get('state_changed') or row.get('change') in ('ADDED', 'REMOVED')
+                or row.get('content_changed') or row.get('environment_only')
+                or row.get('volatile_only')):
+            continue
+        lines.append('   · %-34s %-9s %s → %s%s'
+                     % (row.get('name'), row.get('change'),
+                        row.get('before_state'), row.get('after_state'), note))
     suspects = summary.get('volatile_suspects') or []
     if suspects:
         lines.append('⚠⚠⚥ 疑似【漏登记的易变字段】（⚠ 变了、但不在易变表里）：')

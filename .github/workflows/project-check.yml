@@ -242,6 +242,11 @@ jobs:
       #   ⚠ **⚠ 这一步还钉住【生产者 ↔ 消费者】的形状**（⚠ 夹具不许验一个虚构的形状）
       - name: Validate attribution readiness audit contracts (offline, no machine state)
         run: python3 -B -m unittest discover -s tests -p test_attribution_readiness_audit.py -v
+      # ⚠ ⚠ §5.173：回执报的「变了」能不能当趋势看（⚠ 四面 ＋ 两个维度）
+      #   ⚠ **CI 上恒「读不到那本包」**（⚠ 它要吃仓外的读数包 ⇒ ⇒ CI 上没有
+      #   ⚠ ⇒ ⇒ **⇒ 不许折成「没问题」**）⇒ ⇒ **⇒ CI 上的真闸是【合同测试】**
+      - name: Validate readings trend audit contracts (offline, no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_readings_trend_audit.py -v
       - name: Validate AGENTS.md runtime contract registry
         run: python3 -B -m unittest discover -s tests -p test_agents_md_contracts.py -v
       - name: Validate CI contract (every test file is wired; deps have one source)

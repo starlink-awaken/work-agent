@@ -41,7 +41,7 @@ RECEIPT = load_module()
 
 
 def bundle(generated_at, entries, retention=None, tree_root='/fake/tree',
-           machine_id='Fake-machine'):
+           machine_id='Fake-machine', python_version='3.13.18'):
     """⚠ **造一份假包**（⚠ 形状对齐 `daily_readings` 的读数包）。
 
     ⚠⚠⚥ **⚠ §5.170：包要带身份**（⚠ `tree_root` ＋ `machine_id`）
@@ -53,7 +53,10 @@ def bundle(generated_at, entries, retention=None, tree_root='/fake/tree',
     out = {
         'tool': 'daily_readings',
         'generated_at': generated_at,
-        'provenance': {'machine_id': machine_id, 'machine_node': 'fake'},
+        'provenance': {'machine_id': machine_id, 'machine_node': 'fake',
+                        # ⚠⚠⚥ **⚠ §5.173：包级出处要带解释器版本**
+                        #   ⇒ ⇒ **⇒ 回执才判得了「环境变了」**（⚠ 真机的包就是带的）
+                        'python_version_raw': python_version},
         'tree_root': tree_root,
         'counts': counts,
         'entries': entries,
@@ -282,8 +285,11 @@ class VolatileContract(unittest.TestCase):
                    [entry('a', payload={'provenance': {'measured_from': 'T2'}, 'v': 1})]))
         self.assertEqual(data['state'], RECEIPT.COMPARED)
         self.assertEqual(data['summary']['payload_changed'], 1)
-        self.assertEqual(data['summary']['semantic_changed'], 0)
+        # ⚠⚠⚥ **⚠ §5.173：主数字是【真变了】**（⚠ 剥钟＋剥出处后仍不同）
+        self.assertEqual(data['summary']['content_changed'], 0)
         self.assertEqual(data['summary']['volatile_only'], 1)
+        # ⚠⚠⚥ **⚠ 那个≈恒真的数不许再出现在 summary 里**（⚠ §5.173 的教训）
+        self.assertNotIn('semantic_changed', data['summary'])
 
     def test_a_real_change_is_still_a_real_change(self):
         """⚠ **剥易变字段不许把真变化也剥掉**（⚠ 那就成了假绿）。"""
@@ -292,7 +298,7 @@ class VolatileContract(unittest.TestCase):
                    [entry('a', payload={'provenance': {'measured_from': 'T1'}, 'v': 1})]),
             bundle('2026-11-02T01:00:00Z',
                    [entry('a', payload={'provenance': {'measured_from': 'T2'}, 'v': 2})]))
-        self.assertEqual(data['summary']['semantic_changed'], 1)
+        self.assertEqual(data['summary']['content_changed'], 1)
         self.assertEqual(data['summary']['volatile_only'], 0)
         self.assertEqual(data['entries'][0]['changed_paths'], ['v'])
 
@@ -314,7 +320,7 @@ class VolatileContract(unittest.TestCase):
                    [entry('a', payload={'baseline': {'declared_at': 'X'}})]),
             bundle('2026-11-02T01:00:00Z',
                    [entry('a', payload={'baseline': {'declared_at': 'Y'}})]))
-        self.assertEqual(data['summary']['semantic_changed'], 1)
+        self.assertEqual(data['summary']['content_changed'], 1)
 
     def test_an_unregistered_volatile_field_is_named(self):
         """⚠⚠⚥ **疑似漏登记的易变字段要点名**（⚠ 不判红、⚠ 但不许藏）。"""
@@ -323,6 +329,39 @@ class VolatileContract(unittest.TestCase):
             bundle('2026-11-02T01:00:00Z', [entry('a', payload={'updated_at': 'T2'})]))
         self.assertIn('updated_at', data['summary']['volatile_suspects'])
 
+    def test_each_entry_carries_its_own_verdicts(self):
+        """⚠⚠⚥⚠▣ **每一条上的判据必须是真的摘要算出来的**（⚠ §5.173 的尺子补牙）。
+
+        ⚠ **⚠ 变异层抓到的 MISSED**：⚠ 变异把 `semantic_changed` 这个**字段**改成恒假
+        ⇒ ⇒ **⇒ 而没有任何一条测试读它** ⇒ ⇒ **⇒ 尺子缺牙**
+        ⇒ ⇒ **⇒ 「先问尺子够不够用」的答案：不够** ⇒ ⇒ **⇒ 这里补上**
+        """
+        data = self._two(
+            bundle('2026-11-01T01:00:00Z',
+                   [entry('a', payload={'provenance': {'measured_from': 'T1'}, 'v': 1})]),
+            bundle('2026-11-02T01:00:00Z',
+                   [entry('a', payload={'provenance': {'measured_from': 'T2'}, 'v': 2})]))
+        row = data['entries'][0]
+        # ⚠ 剥钟后变了 ⇒ ⇒ 「语义变了」必须是真的 ⇒ ⇒ 不许是恒假
+        self.assertTrue(row['semantic_changed'])
+        # ⚠ 剥钟＋剥出处后仍变了 ⇒ ⇒ 「真变了」
+        self.assertTrue(row['content_changed'])
+        self.assertFalse(row['volatile_only'])
+
+    def test_an_ordinary_path_is_not_named_as_a_volatile_suspect(self):
+        """⚠⚠⚥⚠▣ **尺子不许瞎报**（⚠ §5.173 的尺子补牙的【另一半】）。
+
+        ⚠ **⚠ 变异层抓到的 MISSED**：⚠ 那条尺子只钉住「要点名」
+        ⇒ ⇒ **⇒ 咬得越狠（什么都点名）它越满意** ⇒ ⇒ **⇒ 那一侧没有牙**
+        ⇒ ⇒ **⇒ 所以这里补上「不许瞎报」那一侧**（⚠ 尺子缺牙 ⇒ 先补尺子）
+        """
+        data = self._two(
+            bundle('2026-11-01T01:00:00Z',
+                   [entry('a', payload={'counts': {'declared_total': 1}})]),
+            bundle('2026-11-02T01:00:00Z',
+                   [entry('a', payload={'counts': {'declared_total': 2}})]))
+        self.assertEqual(data['summary']['volatile_suspects'], [])
+
     def test_the_machine_identity_is_not_volatile(self):
         """⚠ **换了机器 ⇒ ⇒ 是【真变化】**（⚠ 那不是钟走了）。"""
         data = self._two(
@@ -330,7 +369,209 @@ class VolatileContract(unittest.TestCase):
                    [entry('a', payload={'provenance': {'machine_id': 'M1'}})]),
             bundle('2026-11-02T01:00:00Z',
                    [entry('a', payload={'provenance': {'machine_id': 'M2'}})]))
-        self.assertEqual(data['summary']['semantic_changed'], 1)
+        self.assertEqual(data['summary']['content_changed'], 1)
+
+
+class EnvironmentContract(unittest.TestCase):
+    """⚠⚠⚥⚠▣ **§5.173：换环境 ≠ 换结论**（⚠ 出处面是【独立一面】）。
+
+    ⚠ **实测的由来**（⚠ 真机 · §5.173）：⚠ **mini 与 MBP 同一天、同一个数
+    「变了 33/35」** ⇒ ⇒ **成因完全相反**：
+    ⚠ - ⚠ mini：33 = **10 条真变化 ＋ 23 条只因换解释器**
+    ⚠ - ⚠ MBP：33 = **5 条真变化 ＋ 28 条只因钟走了**
+    ⇒ ⇒ **⇒ 那个数≈恒真** ⇒ ⇒ **⇒ 而真源早就写着 `python_version_raw` 会变**
+    ⇒ ⇒ **⇒ 根因不是回执算错了，是「什么东西易变」被复制成了第二份手抄清单**
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+
+    def _two(self, before, after):
+        (self.dir / 'readings-20261101T010000Z.json').write_text(
+            json.dumps(before, ensure_ascii=False), encoding='utf-8')
+        (self.dir / 'readings-20261102T010000Z.json').write_text(
+            json.dumps(after, ensure_ascii=False), encoding='utf-8')
+        return RECEIPT.audit(out_dir=str(self.dir))
+
+    def test_only_the_environment_changed_is_not_a_reading_change(self):
+        """⚠⚠⚥ **换了解释器 ⇒ ⇒ 不是「读数变了」**（⚠ 但也**不许说「没变」**）。"""
+        data = self._two(
+            bundle('2026-11-01T01:00:00Z',
+                   [entry('a', payload={'provenance': {'measured_from': 'T1',
+                                                      'python_version_raw': '3.13.18'},
+                                        'v': 1})]),
+            bundle('2026-11-02T01:00:00Z',
+                   [entry('a', payload={'provenance': {'measured_from': 'T2',
+                                                      'python_version_raw': '3.15.2'},
+                                        'v': 1})]))
+        self.assertEqual(data['state'], RECEIPT.COMPARED)
+        self.assertEqual(data['summary']['content_changed'], 0)
+        self.assertEqual(data['summary']['environment_only'], 1)
+
+    def test_the_environment_change_is_not_folded_into_the_clock(self):
+        """⚠⚠⚥⚠▣ **「环境变了」不许折进「钟走了」**（⚠ 那是两句不同的话）。
+
+        ⚠ **真机实测**：⚠ 换解释器那天 23 条只差 `provenance.python_version_raw`
+        ⇒ ⇒ **⇒ 而把它折进「钟走了」就等于骗人**
+        """
+        data = self._two(
+            bundle('2026-11-01T01:00:00Z',
+                   [entry('a', payload={'provenance': {'python_version_raw': '3.13.18'}})]),
+            bundle('2026-11-02T01:00:00Z',
+                   [entry('a', payload={'provenance': {'python_version_raw': '3.15.2'}})]))
+        self.assertEqual(data['summary']['environment_only'], 1)
+        self.assertEqual(data['summary']['volatile_only'], 0)
+
+    def test_the_environment_facts_are_reported(self):
+        """⚠⚠⚥ **换环境必须被报出来**（⚠ 剥了就忘 ⇒ ⇒ 那是骗人）。"""
+        data = self._two(
+            bundle('2026-11-01T01:00:00Z',
+                   [entry('a', payload={'provenance': {'python_version_raw': '3.13.18'}})],
+                   python_version='3.13.18'),
+            bundle('2026-11-02T01:00:00Z',
+                   [entry('a', payload={'provenance': {'python_version_raw': '3.15.2'}})],
+                   python_version='3.15.2'))
+        env = data['environment']
+        self.assertTrue(env['changed'])
+        self.assertEqual(env['earlier_python_version'], '3.13.18')
+        self.assertEqual(env['later_python_version'], '3.15.2')
+        self.assertTrue(env['note'])
+
+    def test_the_real_change_survives_an_environment_change(self):
+        """⚠⚠⚥ **剥出处不许把真变化也剥掉**（⚠ 那就成了假绿）。"""
+        data = self._two(
+            bundle('2026-11-01T01:00:00Z',
+                   [entry('a', payload={'provenance': {'python_version_raw': '3.13.18'},
+                                        'v': 1})]),
+            bundle('2026-11-02T01:00:00Z',
+                   [entry('a', payload={'provenance': {'python_version_raw': '3.15.2'},
+                                        'v': 2})]))
+        self.assertEqual(data['summary']['content_changed'], 1)
+        self.assertEqual(data['summary']['environment_only'], 0)
+        self.assertEqual(data['entries'][0]['changed_paths'], ['v'])
+
+    def test_the_environment_table_carries_a_reason_per_entry(self):
+        """⚠ **出处面必须逐条写明理由**（⚠ 排除不许是隐式的）。"""
+        self.assertGreater(len(RECEIPT.ENVIRONMENT_FIELDS), 0)
+        for path, reason in RECEIPT.ENVIRONMENT_FIELDS:
+            with self.subTest(path=path):
+                self.assertTrue(reason.strip(), '⚠ %s 没写理由' % path)
+
+    def test_the_tables_come_from_the_single_source(self):
+        """⚠⚠⚥⚠▣ **易变面 / 出处面必须来自真源**（⚠ §5.173 的病根）。
+
+        ⚠ **⚠ 抄一份 ⇒ ⇒ 就会分叉** ⇒ ⇒ **⇒ 而分叉的后果是【那个数≈恒真】**
+        ⇒ ⇒ **⇒ 真机实测**：⚠ 回执手抄的那份漏了 `python_version_raw`
+        ⇒ ⇒ **⇒ 换解释器那天 ⇒ ⇒ 「变了」报 33/35 ⇒ ⇒ **⇒ 那个数是恒真的**
+        """
+        import _provenance
+        self.assertIs(RECEIPT.VOLATILE_FIELDS, _provenance.VOLATILE_FIELDS)
+        self.assertIs(RECEIPT.ENVIRONMENT_FIELDS, _provenance.ENVIRONMENT_FIELDS)
+
+    def test_a_raw_key_is_a_volatile_suspect(self):
+        """⚠⚠⚥⚠▣ **尺子补牙**：⚠ `_raw` 后缀的键算成了真变化 ⇒ ⇒ 要被点名。
+
+        ⚠ **⚠ §5.173 的尺子有缺牙**：⚠ 原先那条正则咬不住 `_raw`
+        ⇒ ⇒ **⇒ 23 条假变化它一条都没点名**（⚠ 真机实测）
+        """
+        data = self._two(
+            bundle('2026-11-01T01:00:00Z', [entry('a', payload={'x_raw': 'A'})]),
+            bundle('2026-11-02T01:00:00Z', [entry('a', payload={'x_raw': 'B'})]))
+        self.assertIn('x_raw', data['summary']['volatile_suspects'])
+
+
+class UnidentifiedContract(unittest.TestCase):
+    """⚠⚠⚥⚠▣ **§5.173：「没带身份」不许折进「不可比」**（⚠ 两个原因不许折）。
+
+    ⚠ **真机实测**：⚠ 11-01 14:28 那轮回执报 `INCOMPARABLE`
+    ⇒ ⇒ **而它跳过的 6 份其实都是同一台机、同一棵树 —— 只是旧版格式没带 `tree_root`**
+    ⇒ ⇒ **⇒ 「不是同一棵树」这句话是假的**
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+
+    def _write(self, name, payload):
+        (self.dir / name).write_text(json.dumps(payload, ensure_ascii=False),
+                                      encoding='utf-8')
+
+    def test_the_two_states_are_not_the_same(self):
+        """⚠⚠⚥ **第六态不许是第五态的别名**（⚠ 那就是折）。"""
+        self.assertNotEqual(RECEIPT.UNIDENTIFIED, RECEIPT.INCOMPARABLE)
+
+    def test_the_latest_bundle_is_not_skipped_when_it_lacks_identity(self):
+        """⚠⚠⚥⚠▣ **缺身份的那一份【不许被跳过】**（⚠ §5.173 的第三个洞）。
+
+        ⚠ **⚠ 跳过它去看更早的 ⇒ ⇒ 中间那一截的差异就瞎了**
+        ⚠ ⇒ ⇒ **⇒ 而那正是升级换版那天趋势断掉的原因**
+        """
+        broken = bundle('2026-11-02T01:00:00Z', [entry('a')])
+        broken.pop('tree_root')
+        self._write('readings-20261101T010000Z.json',
+                    bundle('2026-11-01T01:00:00Z', [entry('a')]))
+        self._write('readings-20261102T010000Z.json', broken)
+        self._write('readings-20261103T010000Z.json',
+                    bundle('2026-11-03T01:00:00Z', [entry('a')]))
+        data = RECEIPT.audit(out_dir=str(self.dir))
+        self.assertEqual(data['state'], RECEIPT.UNIDENTIFIED)
+        self.assertIsNone(data['earlier'])
+        self.assertTrue(data['note'])
+
+    def test_comparability_returns_three_kinds(self):
+        """⚠⚠⚥ **可比性要分三态**（⚠ 两种原因不许折成一个）。"""
+        broken = bundle('2026-11-01T01:00:00Z', [entry('a')])
+        broken.pop('tree_root')
+        _ok, _reasons, kind = RECEIPT.comparability(
+            broken, bundle('2026-11-02T01:00:00Z', [entry('a')]))
+        self.assertEqual(kind, RECEIPT.UNIDENTIFIED)
+        _ok, _reasons, kind = RECEIPT.comparability(
+            bundle('2026-11-01T01:00:00Z', [entry('a')], tree_root='/tree/a'),
+            bundle('2026-11-02T01:00:00Z', [entry('a')], tree_root='/tree/b'))
+        self.assertEqual(kind, RECEIPT.INCOMPARABLE)
+        _ok, _reasons, kind = RECEIPT.comparability(
+            bundle('2026-11-01T01:00:00Z', [entry('a')]),
+            bundle('2026-11-02T01:00:00Z', [entry('a')]))
+        self.assertEqual(kind, RECEIPT.COMPARED)
+
+
+class SelfReferentialContract(unittest.TestCase):
+    """⚠⚠⚥⚠▣ **§5.173：自指要单独报**（⚠ 趋势体检自己每轮都变）。
+
+    ⚠ **⚠ 为什么**：⚠ 趋势体检的读数**依赖上一轮** ⇒ ⇒ **它变是必然的**
+    ⇒ ⇒ **⇒ 它变了【不是】体检结论变了** ⇒ ⇒ **⇒ 不许折进「真变了」**
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+
+    def _two(self, before, after):
+        (self.dir / 'readings-20261101T010000Z.json').write_text(
+            json.dumps(before, ensure_ascii=False), encoding='utf-8')
+        (self.dir / 'readings-20261102T010000Z.json').write_text(
+            json.dumps(after, ensure_ascii=False), encoding='utf-8')
+        return RECEIPT.audit(out_dir=str(self.dir))
+
+    def test_the_trend_audit_is_marked_self_referential(self):
+        """⚠⚠⚥ **趋势体检那一条要标出自指**（⚠ 否则每轮都有「假变化」）。"""
+        data = self._two(
+            bundle('2026-11-01T01:00:00Z',
+                   [entry('readings_trend_audit', payload={'v': 1})]),
+            bundle('2026-11-02T01:00:00Z',
+                   [entry('readings_trend_audit', payload={'v': 2})]))
+        self.assertTrue(data['entries'][0]['self_referential'])
+        self.assertEqual(data['summary']['self_referential'], 1)
+
+    def test_the_self_referential_source_is_the_single_source(self):
+        """⚠⚠⚥ **自指清单的唯一真源在 `daily_readings`**（⚠ 不许各写一份）。"""
+        import daily_readings
+        self.assertIs(RECEIPT.RECEIPT_DERIVED, daily_readings.RECEIPT_DERIVED)
+        self.assertIn('readings_trend_audit', daily_readings.RECEIPT_DERIVED)
 
 
 class ComparabilityContract(unittest.TestCase):
@@ -373,7 +614,8 @@ class ComparabilityContract(unittest.TestCase):
         self._write('readings-20261102T010000Z.json',
                     bundle('2026-11-02T01:00:00Z', [entry('a')]))
         data = RECEIPT.audit(out_dir=str(self.dir))
-        self.assertEqual(data['state'], RECEIPT.INCOMPARABLE)
+        # ⚠⚠⚥ **⚠ §5.173：缺身份是【不可判】、不是【不可比】**（⚠ 两种原因不许折）
+        self.assertEqual(data['state'], RECEIPT.UNIDENTIFIED)
 
     def test_the_latest_comparable_pair_is_used(self):
         """⚠⚠⚥ **取最近两份【可比的】**（⚠ 不是最近两份）⇒ ⇒ 中间那份不可比的被跳过。"""
@@ -443,7 +685,8 @@ class ComparabilityReasonContract(unittest.TestCase):
         self._write('readings-20261102T010000Z.json',
                     bundle('2026-11-02T01:00:00Z', [entry('a')]))
         data = RECEIPT.audit(out_dir=str(self.dir))
-        self.assertEqual(data['state'], RECEIPT.INCOMPARABLE)
+        # ⚠⚠⚥ **⚠ §5.173**：⚠ 缺身份 ⇒ ⇒ 报【没带身份】、不报【不可比】
+        self.assertEqual(data['state'], RECEIPT.UNIDENTIFIED)
         reasons = ' '.join(row.get('reason', '') for row in data['skipped'])
         self.assertIn('没带身份', reasons)
 

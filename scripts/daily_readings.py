@@ -74,6 +74,12 @@ NO_READING = 'NO_READING'
 #: ⚠ 形状：`(名字, 相对路径, 额外参数或 None, 跳过理由)`
 #: ⚠ ⚠ **不许把探针放进来**（⚠ 探针由 `declaration_drift_sweep.py` 那一层收）
 #: ⚠ ⚠ **不许在这里写 `--fail-on-*`**（⚠ 那是门禁面 ⇒ ⇒ 门禁面会动）
+#: ⚠⚠⚥⚠▣ **⚠ §5.173：【哪些条目的读数是由回执派生的】** ——
+#: ⚠ **唯一真源**（⚠ 回执从这儿引 ⇒ ⇒ 不许各写一份）
+#: ⚠ ⇒ ⇒ **为什么要知道它**：⚠ 那些条目的读数**每轮都变**（⚠ 它读的是上一轮）
+#:   ⇒ ⇒ **⇒ 它们变了【不是】体检结论变了** ⇒ ⇒ **⇒ 自指要单独报**（⚠ 不许折）
+RECEIPT_DERIVED = ('readings_trend_audit',)
+
 #: ⚠⚠⚥⚠▣ **⚠ §5.168：每一条【可跑的】都必须带 `--json`** ——
 #: ⚠ 原来一条都没带 ⇒ ⇒ **包里每一条的 `payload` 都是 `null`**
 #: ⇒ ⇒ ⚠ ⇒ **「调到了」≠「读到了」** ⇒ ⇒ 那是第五态 `NO_READING` 要管的事
@@ -109,6 +115,11 @@ AUDIT_REGISTRY = (
     ('invariant_audit', 'scripts/invariant_audit.py', ('--json',), None),
     ('model_residency_audit', 'scripts/model_residency_audit.py', ('--json',), None),
     ('pending_item_audit', 'scripts/pending_item_audit.py', ('--json',), None),
+    # ⚠⚠⚥⚠▣ **⚠ §5.173：回执的『变了』能不能当趋势看**（⚠ 「有读数、没回执」那半的治法）
+    #   ⚠ **它要吃那本包**（⚠ 仓外）⇒ ⇒ **⇒ 没有那份 ⇒ ⇒ 它报「不可判」**
+    #   ⚠ ⇒ ⇒ **不许折成「没发现问题」**（⚠ §5.171 的同一条纪律）
+    #   ⚠ ⚠⚠⚥ **⚠ 它是【回执的消费者】** ⇒ ⇒ **⇒ 「回执没有消费方」那条遗留结项**
+    ('readings_trend_audit', 'scripts/readings_trend_audit.py', ('--json',), None),
     ('release_closure_audit', 'scripts/release_closure_audit.py', ('--json',), None),
     ('release_manifest_audit', 'scripts/release_manifest_audit.py', ('--json',), None),
     ('release_unit_audit', 'scripts/release_unit_audit.py', ('--json',), None),
