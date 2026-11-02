@@ -797,7 +797,9 @@ def build_baseline(root=ROOT, now=None, observed_payloads=None):
         'schema': 1,
         'declared_at': _measured(now),
         'note': ('⚠ 静态段＝源码推导（机器无关）· ⚠ 机器段＝观测快照（必腐）'
-                 ' · ⚠ 「在册红」＝ 观测码落在该面红码集合里（⚠ 不是「非零」）'),
+                 ' · ⚠ 「在册红」＝ 观测码落在该面红码集合里（⚠ 不是「非零」）'
+                 ' · ⚠ §5.171：机器段【腐了是可见的】'
+                 '（⚠ 每天有一份更新的观测，由 `gate_baseline_audit` 与它对账）'),
         'semantics': semantics,
         'observed': observed,
         'accepted_red': accepted,

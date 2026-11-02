@@ -36,6 +36,9 @@ STATE_WRITING_SCRIPTS = {
                       '⇒ ⇒ **那是回执的输入** ⇒ ⇒ **污染它 ⇒ ⇒ 回执就在比垃圾**',
     'documents_change_audit': '⚠ 基线落在 `~/.local/state/work-agent/baselines/unit-domain/`'
                               '（⚠ 仓外）⇒ ⇒ 同族',
+    'opt_in_faces': '⚠ §5.171：观测产物落在 `~/.local/state/work-agent/face-observations/`'
+                    '（⚠ 仓外）⇒ ⇒ **那是「基线 vs 今天」的输入**'
+                    '⇒ ⇒ **污染它 ⇒ ⇒ 基线对账就在比垃圾**',
 }
 
 #: ⚠ **显式声明「不许写」的旗标**（⚠ 形状判据认它）
@@ -134,14 +137,16 @@ class StateDirHermeticityContract(unittest.TestCase):
                          '⚠⚠⚥ `--only` 那句又不带 %s 了（行 %s）' % (WRITE_GUARD, unguarded))
 
     def test_the_default_out_dirs_are_outside_the_repo(self):
-        """⚠ **真仓断言**：⚠ 那两个脚本的默认落点不许在仓内（⚠ 不然「污染」会变成「入库」）。"""
+        """⚠ **真仓断言**：⚠ 那几个脚本的默认落点不许在仓内（⚠ 不然「污染」会变成「入库」）。"""
         import sys
         sys.path.insert(0, str(ROOT / 'scripts'))
         import daily_readings
         import documents_change_audit
+        import opt_in_faces
         for label, raw in (('daily_readings', daily_readings.DEFAULT_OUT_DIR),
                            ('documents_change_audit',
-                            documents_change_audit.DEFAULT_BASELINE_DIR)):
+                            documents_change_audit.DEFAULT_BASELINE_DIR),
+                           ('opt_in_faces', opt_in_faces.DEFAULT_OBS_DIR)):
             with self.subTest(script=label):
                 try:
                     Path(raw).expanduser().relative_to(ROOT)

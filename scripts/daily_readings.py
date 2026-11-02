@@ -39,6 +39,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 
 import _bounded_read as _br  # noqa: E402 —— §5.115 的唯一真源（不许 subprocess.run(timeout=)）
+import _retention  # noqa: E402 —— §5.171：留存策略的唯一真源（不许两份实现）
 from _provenance import provenance  # noqa: E402 —— 读数的出处唯一真源
 
 #: ⚠ **每个体检的超时秒数**（⚠ 有界 ⇒ ⇒ 不许挂住整轮）
@@ -95,6 +96,11 @@ AUDIT_REGISTRY = (
     ('domain_boundary_audit', 'scripts/domain_boundary_audit.py', ('--json',), None),
     ('evidence_index_audit', 'scripts/evidence_index_audit.py', ('--json',), None),
     ('fleet_worker_drift_audit', 'scripts/fleet_worker_drift_audit.py', ('--json',), None),
+    # ⚠⚠⚥⚠▣ **⚠ §5.171：门禁基线体检**（⚠ 「这份基线此刻还成不成立」）
+    #   ⚠ **它要吃一份【今天的观测产物】**（⚠ `opt_in_faces.py --out-dir` 落的那份）
+    #   ⇒ ⇒ **⇒ 没有那份 ⇒ ⇒ 它报 `UNJUDGEABLE`**（⚠ 不许折成「没腐」）
+    #   ⇒ ⇒ **⇒ 而那份产物由每日编排前置产出（⚠ mini 的 cron ＋ MBP 的包装脚本）**
+    ('gate_baseline_audit', 'scripts/gate_baseline_audit.py', ('--json',), None),
     ('gate_semantics_audit', 'scripts/gate_semantics_audit.py', ('--json',), None),
     ('invariant_audit', 'scripts/invariant_audit.py', ('--json',), None),
     ('model_residency_audit', 'scripts/model_residency_audit.py', ('--json',), None),
@@ -242,30 +248,11 @@ def bundle_path(out_dir, stamp):
 def prune_bundles(out_dir=DEFAULT_OUT_DIR, keep=DEFAULT_KEEP_DAYS, incoming_name=None):
     """⚠⚠⚥⚠▣ **剪掉过期的读数包**（⚠ §5.169）—— ⇒ ⇒ **封顶**。
 
-    ⚠ **六条硬边界**（⚠ 改任何一条都要重想）——
-    ① ⚠ **只剪 `readings-*.json`**（⚠ **绝不碰 `latest.json`** ⇒ ⇒ 也绝不碰别的任何东西）
-    ② ⚠ **给新来的那份留一个位置** ⇒ ⇒ ⇒ **总数不超过 `keep`**
-    ③ ⚠ **剪的是【最旧】的**（⚠ 按文件名排 ⇒ ⇒ **时刻戳是字典序可排的**）
-    ④ ⚠ **剪了哪几个必须写出来**（⚠ 不许静默删）
-    ⑤ ⚠ **剪不掉不算失败**（⚠ 剪是清理 ⇒ ⇒ 清理失败不该毁掉这一轮读数）
-    ⑥ ⚠ **目录不存在 ⇒ ⇒ 剪 0 个**（⚠ 不许凭空造目录）
+    ⚠⚠⚥ **⚠ §5.171：留存策略提为共享实现**（⚠ `scripts/_retention.py`）
+      ⇒ ⇒ **⚠ 唯一实现不许复制**（⚠ 观测产物那一族用同一条规矩 ⇒ ⇒ 两族不许各写一份）
+      ⇒ ⇒ **⇒ 而 s5157 那三个锚点也一起搬到了共享实现那边**（⚠ 锚点必须跟着真值走）
     """
-    base = Path(os.path.expanduser(out_dir))
-    if not base.is_dir():
-        return {'pruned': [], 'kept': 0}
-    files = sorted(p for p in base.glob('readings-*.json') if p.is_file())
-    reserve = 0 if (incoming_name and incoming_name in [p.name for p in files]) else 1
-    limit = max(1, keep - reserve)
-    doomed = files[:max(0, len(files) - limit)]
-    pruned = []
-    for path in doomed:
-        try:
-            path.unlink()
-            pruned.append(path.name)
-        except OSError:
-            continue
-    remaining = len(files) - len(pruned) + (1 if reserve else 0)
-    return {'pruned': pruned, 'kept': remaining}
+    return _retention.prune_family(out_dir, 'readings-*.json', keep, incoming_name)
 
 
 def retention_receipt(pruned, keep):
@@ -273,11 +260,9 @@ def retention_receipt(pruned, keep):
 
     ⚠ **不许静默删**（⚠ 剪掉的那几个文件名要进包）
     ⚠ ⇒ ⇒ ⚠ 这就是「留存策略」的那份**可复核的回执**
+    ⚠⚠⚥ **⚠ §5.171：实现提为共享**（⚠ `scripts/_retention.py`）
     """
-    return {'keep': keep,
-            'pruned': list(pruned['pruned']),
-            'pruned_count': len(pruned['pruned']),
-            'remaining': pruned['kept']}
+    return _retention.retention_receipt(pruned, keep)
 
 
 def run_receipt(out_dir=DEFAULT_OUT_DIR, timeout=60):

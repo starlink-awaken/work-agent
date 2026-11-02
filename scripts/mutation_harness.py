@@ -299,6 +299,12 @@ GUARDS = {
     's5158': ['tests.test_readings_receipt_audit',
               'tests.test_daily_readings',
               'tests.test_state_dir_hermeticity'],
+    # ⚠ ⚠ §5.171：「基线腐了没人知道」⇒ ⇒ **「今天」这个输入必须真的存在**
+    #   ⚠ **四态不许折 ＋ 两个数不许折 ＋ 陈旧度不改变裁决 ＋ 产物那一环**
+    # ⚠ ⚠ **一层跨三个文件**（⚠ 门禁基线体检 ＋ 观测产物 ＋ 留存）
+    's5159': ['tests.test_gate_baseline_audit',
+              'tests.test_daily_readings',
+              'tests.test_state_dir_hermeticity'],
 }
 
 
@@ -2165,7 +2171,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5155': 'scripts/documents_change_audit.py',
              's5156': 'scripts/daily_reading_coverage_audit.py',
              's5157': 'scripts/daily_reading_coverage_audit.py',
-             's5158': 'scripts/readings_receipt_audit.py'}
+             's5158': 'scripts/readings_receipt_audit.py',
+             's5159': 'scripts/gate_baseline_audit.py'}
 
 
 S5126_MUTS = {
@@ -6586,22 +6593,27 @@ S5157_MUTS = {
         'scripts/daily_reading_coverage_audit.py'),
     # ⚠⚠⚥⚠▣ **留存被折成空操作** —— ⚠ 于是包还是一天比一天大
     #   ⇒ ⇒ ⚠ 「留存策略已落地」这句话是**假话**
+    # ⚠⚠⚥ **⚠ §5.171：这一步提为共享实现**（⚠ `scripts/_retention.py`）
+    #   ⇒ ⇒ **⇒ 锚点跟着真值走**（⚠ 否则点失效＝假绿）
     'S5157_04_the_prune_folded_into_a_no_op': (
         "    doomed = files[:max(0, len(files) - limit)]",
         "    doomed = []",
-        'scripts/daily_readings.py'),
+        'scripts/_retention.py'),
     # ⚠⚠⚥⚠▣ **剪的范围扩大成【整个目录】** —— ⚠ `latest.json` 会被剪掉
     #   ⇒ ⇒ ⚠ 那是最新的那一份的另一个名字 ⇒ ⇒ **剪掉它就等于剪掉今天**
+    # ⚠⚠⚥ **⚠ §5.171：族名由调用方给出**（⚠ 共享实现不再自己写死 `readings-*.json`）
+    #   ⇒ ⇒ **⇒ 锚点跟着真值走**
     'S5157_05_the_prune_widened_to_the_whole_directory': (
-        "    files = sorted(p for p in base.glob('readings-*.json') if p.is_file())",
-        "    files = sorted(p for p in base.glob('*.json') if p.is_file())",
+        "    return _retention.prune_family(out_dir, 'readings-*.json', keep, incoming_name)",
+        "    return _retention.prune_family(out_dir, '*.json', keep, incoming_name)",
         'scripts/daily_readings.py'),
     # ⚠⚠⚥⚠▣ **「剪了几份」被写成 0** —— ⚠ 剪了却不说
     #   ⇒ ⇒ ⚠ 留存回执在撒谎 ⇒ ⇒ **而它是那份回执的一部分**
+    # ⚠⚠⚥ **⚠ §5.171：这一步提为共享实现**（⚠ `scripts/_retention.py`）
     'S5157_06_the_pruned_count_lies': (
         "            'pruned_count': len(pruned['pruned']),",
         "            'pruned_count': 0,",
-        'scripts/daily_readings.py'),
+        'scripts/_retention.py'),
     # ⚠⚠⚥⚠▣ **回执那一步被拆掉** —— ⚠ **「有读数、没回执」原样回来**
     #   ⇒ ⇒ ⚠ §5.164 ⑤ 那句话又成立了
     'S5157_07_the_receipt_step_dropped': (
@@ -6743,6 +6755,108 @@ S5158_MUTS = {
 }
 
 
+# ⚠⚠⚥⚠▣⚠▣ **§5.171 的层**：「基线腐了没人知道」⇒ ⇒ **「今天」这个输入必须真的存在**
+#   ⚠ **这一层测的是【四态不许折 ＋ 两个数不许折 ＋ 陈旧度不改变裁决】** ——
+#   ⚠ **不是「基线对不对」** ⇒ ⇒ **读数会自己变** ⇒ ⇒ **判据只能管【形状与纪律】**
+S5159_MUTS = {
+    # ⚠⚠⚥⚠▣ **「比基线更新的才算今天」被折成「都算」** —— ⚠ 于是基线自己那一份
+    #   ⇒ ⇒ **比的是它自己** ⇒ ⇒ **⇒ 那个绿灯不作数**（⚠ 假绿）
+    'S5159_01_the_older_observation_counted_as_today': (
+        "    return new > base",
+        "    return True",
+        'scripts/gate_baseline_audit.py'),
+    # ⚠⚠⚥⚠▣ **「不可判」被折成「没腐」** —— ⚠ 那是一句假话
+    #   ⇒ ⇒ ⚠ 没有今天的观测 ⇒ ⇒ **不许折成「基线还好」**
+    'S5159_02_the_unjudgeable_folded_into_intact': (
+        "        out['verdict'] = UNJUDGEABLE",
+        "        out['verdict'] = INTACT",
+        'scripts/gate_baseline_audit.py'),
+    # ⚠⚠⚥⚠▣ **基线读不到被折成「还好」** —— ⚠ 「在册红」无据 ⇒ ⇒ 闸不能上线
+    'S5159_03_the_broken_baseline_folded_into_intact': (
+        "        out['verdict'] = BROKEN",
+        "        out['verdict'] = INTACT",
+        'scripts/gate_baseline_audit.py'),
+    # ⚠⚠⚥⚠▣ **「新出现的红」被折成 0** —— ⚠ 于是真事故候选被吞掉
+    #   ⇒ ⇒ ⚠ 那正是 §5.171 实测到的 **3 条新红**（⚠ mini）
+    'S5159_04_the_new_red_count_folded_into_zero': (
+        "        new_red_total += len(today['machines'][machine]['new_red'])",
+        "        new_red_total += 0",
+        'scripts/gate_baseline_audit.py'),
+    # ⚠⚠⚥⚠▣ **「已经不红」被折成 0** —— ⚠ 于是那 5 条假账没人销
+    'S5159_05_the_stale_accounts_count_folded_into_zero': (
+        "        stale_accounts_total += len(today['machines'][machine]['no_longer_red'])",
+        "        stale_accounts_total += 0",
+        'scripts/gate_baseline_audit.py'),
+    # ⚠⚠⚥⚠▣ **「该销账」那个条件被摘掉** —— ⚠ 于是账务卫生与事故候选分不开
+    #   ⇒ ⇒ ⚠ **两个数不许折**（⚠ §5.153 的老教训）
+    'S5159_06_the_accounts_stale_condition_dropped': (
+        "        if stale_accounts_total:\n"
+        "            conditions.append('ACCOUNTS_STALE')",
+        "        if False:\n"
+        "            conditions.append('ACCOUNTS_STALE')",
+        'scripts/gate_baseline_audit.py'),
+    # ⚠⚠⚥⚠▣ **悬空的调用被折成「没有」** —— ⚠ 观测里有、语义段里没有的那条被吞掉
+    'S5159_07_the_dangling_calls_folded_into_none': (
+        "        if face not in (semantics or {}):",
+        "        if False:",
+        'scripts/gate_baseline_audit.py'),
+    # ⚠⚠⚥⚠▣ **`--mode` 变体被当成悬空** —— ⚠ 同一个面的两种拼法是同一件事
+    #   ⇒ ⇒ ⚠ 把它当两件事 ⇒ ⇒ **就是 §5.153 那个老坑**
+    'S5159_08_the_mode_variant_treated_as_dangling': (
+        "        face = gsa.face_key(call.get('probe'), call.get('flag'))",
+        "        face = key",
+        'scripts/gate_baseline_audit.py'),
+    # ⚠⚠⚥⚠▣ **「陈旧」被折成「新鲜」** —— ⚠ 于是该刷新时没人知道
+    'S5159_09_the_stale_baseline_folded_into_fresh': (
+        "        return FRESH if age <= max_age else STALE",
+        "        return FRESH",
+        'scripts/gate_baseline_audit.py'),
+    # ⚠⚠⚥⚠▣ **读不到时刻被折成 0 天** —— ⚠ 「不知道」被折成「刚刚」
+    #   ⇒ ⇒ ⚠ **不知道 ≠ 0**（⚠ §5.60）
+    'S5159_10_the_unknown_age_folded_into_zero': (
+        "    if moment is None:\n        return None",
+        "    if moment is None:\n        return 0.0",
+        'scripts/gate_baseline_audit.py'),
+    # ⚠⚠⚥⚠▣ **静态段漂了被折成「对得上」** —— ⚠ 源码改了、基线没跟 ⇒ 没人看见
+    'S5159_11_the_static_drift_folded_into_match': (
+        "    state = MATCH if not (drifted or missing or extra) else DRIFT",
+        "    state = MATCH",
+        'scripts/gate_baseline_audit.py'),
+    # ⚠⚠⚥⚠▣ **内部不自洽被折成自洽** —— ⚠ 账本自己坏了 ⇒ 没人看见
+    'S5159_12_the_internal_drift_folded_into_consistent': (
+        "    state = arl.CONSISTENT if all(s == arl.CONSISTENT for s in states) else DRIFT",
+        "    state = arl.CONSISTENT",
+        'scripts/gate_baseline_audit.py'),
+    # ⚠⚠⚥⚠▣ **观测产物不落盘** —— ⚠ 于是「今天」这个输入根本不存在
+    #   ⇒ ⇒ ⚠ **根因就在这一步** ⇒ ⇒ 断链原样回来
+    'S5159_13_the_observation_artifact_was_not_written': (
+        "        with open(path, 'w', encoding='utf-8') as fh:\n"
+        "            fh.write(body)",
+        "        with open(path, 'w', encoding='utf-8') as fh:\n"
+        "            pass",
+        'scripts/opt_in_faces.py'),
+    # ⚠⚠⚥⚠▣ **`latest.json` 不写** —— ⚠ 读者一眼看不到今天那一份
+    'S5159_14_the_latest_pointer_stopped_being_written': (
+        "        with open(latest, 'w', encoding='utf-8') as fh:\n"
+        "            fh.write(body)",
+        "        with open(latest, 'w', encoding='utf-8') as fh:\n"
+        "            pass",
+        'scripts/opt_in_faces.py'),
+    # ⚠⚠⚥⚠▣ **观测产物的剪枝范围扩大成【整个目录】** —— ⚠ `latest.json` 会被剪掉
+    'S5159_15_the_observation_prune_widened_to_the_whole_directory': (
+        "    pruned = _retention.prune_family(base, 'faces-*.json', keep, incoming_name=name)",
+        "    pruned = _retention.prune_family(base, '*.json', keep, incoming_name=name)",
+        'scripts/opt_in_faces.py'),
+    # ⚠⚠⚥⚠▣ **观测产物的落点搬进仓内** —— ⚠ 读数变成了「未复核报告入库」
+    'S5159_16_the_observation_artifact_landed_inside_the_repo': (
+        "DEFAULT_OBS_DIR = os.path.join(os.path.expanduser('~'), '.local', 'state',\n"
+        "                               'work-agent', 'face-observations')",
+        "DEFAULT_OBS_DIR = os.path.join(os.path.expanduser('~'), 'Project',\n"
+        "                               'work-agent', 'face-observations')",
+        'scripts/opt_in_faces.py'),
+}
+
+
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
             'anchor': ANCHOR_MUTS, 'shared': SHARED_MUTS,
@@ -6803,7 +6917,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
     's5155': S5155_MUTS,
     's5156': S5156_MUTS,
     's5157': S5157_MUTS,
-    's5158': S5158_MUTS}
+    's5158': S5158_MUTS,
+    's5159': S5159_MUTS}
 
 
 

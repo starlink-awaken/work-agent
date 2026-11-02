@@ -118,7 +118,9 @@ DECLARED_NON_CANDIDATES = (
     ('scripts/ops_digest.py',
      '⚠ 它生成私有新报告（会写）⇒ ⇒ 不是「只产读数」那一层'),
     ('scripts/opt_in_faces.py',
-     '⚠ 它跑 **41 个 opt-in 门禁面** ⇒ ⇒ 会判红 ⇒ ⇒ 不是「只产读数」那一层'),
+     '⚠ 它跑 **41 个 opt-in 门禁面** ⇒ ⇒ 会判红 ⇒ ⇒ 不是「只产读数」那一层'
+     '；⚠ §5.171：它现在还是【采集器】（⚠ 落一份观测产物到仓外）'
+     '⇒ ⇒ **采集器与只读层是两层**（⚠ 同 `fleet_observe.py`）'),
     ('scripts/project_check.py',
      '⚠ 开发期工具（计划与源码自检）⇒ ⇒ 不产日常读数'),
     ('scripts/rehearse_card_migration.py',

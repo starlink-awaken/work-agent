@@ -328,12 +328,35 @@ class TestRealLedger(Base):
             self.assertEqual(m['faces_covered'], m['faces_total'], machine)
 
     def test_real_ledger_has_seven_direct_lookup_misses(self):
-        """⚠ **直查查空 7 条**（⚠ mini 4 + mbp 3）⇒ ⇒ 这就是「人查会查空」的规模。"""
-        self.assertEqual(self.data['summary']['direct_lookup_miss'], 7)
+        """⚠ **直查查空 8 条**（⚠ mini 5 + mbp 3）⇒ ⇒ 这就是「人查会查空」的规模。
+
+        ⚠⚠⚥ **⚠ §5.171 刷新了基线 ⇒ ⇒ 这一条从 7 变成了 8**（⚠ mini 多了一条
+        `model_gateway_probe::--mode offline --fail-on-declaration-drift` ⇒ ⇒ **它是新红**
+        ⇒ ⇒ **⇒ 而它带 `--mode` ⇒ ⇒ 于是它也是【直查查空】的一条**）
+        ⇒ ⇒ **⇒ 所以这一条【既钉绝对数、也钉关系】**（⚠ 绝对数会随基线刷新而变 · 关系不会）
+        """
+        self.assertEqual(self.data['summary']['direct_lookup_miss'], 8)
+        # ⚠⚠⚥ **⚠ 关系那一条**：⚠ 直查查空的那几条 **恰好**就是【带 `--mode` 的那几条】
+        total = 0
+        for machine, m in self.data['key_space'].items():
+            for key in m['direct_miss']:
+                self.assertIn('--mode', key,
+                              '⚠ 直查查空的那一条不带 `--mode` ⇒ ⇒ 那是【真断链】')
+                total += 1
+        self.assertEqual(self.data['summary']['direct_lookup_miss'], total)
+        self.assertGreater(total, 0,
+                           '⚠⚠⚥ 直查查空一条都没有 ⇒ ⇒ 那个洞不存在了')
 
     def test_real_ledger_fingerprint_is_missing_for_every_entry(self):
-        """⚠⚠⚥ **45 条在册红，观测指纹一条都没有**（⚠ ⇒ #100 的缺口）。"""
-        self.assertEqual(self.data['summary']['fingerprint_missing'], 45)
+        """⚠⚠⚥ **40 条在册红，观测指纹一条都没有**（⚠ ⇒ #100 的缺口）。
+
+        ⚠⚠⚥ **⚠ §5.171 刷新了基线 ⇒ ⇒ 这一条从 45 变成了 40**（⚠ 在册红 mini 22 ＋ mbp 18）
+        ⇒ ⇒ **⇒ 而「一条都没有」这件事【与总数无关】** ⇒ ⇒ **⇒ 所以关系那一条才是稳的**
+        """
+        self.assertEqual(self.data['summary']['fingerprint_missing'], 40)
+        self.assertEqual(self.data['summary']['fingerprint_missing'],
+                         self.data['summary']['stored_total'],
+                         '⚠⚠⚥ 指纹缺的那些 ≠ 在册红总数 ⇒ ⇒ 有一条居然有指纹了')
         for machine, m in self.data['era']['machines'].items():
             self.assertEqual(m['fingerprint_missing'], m['total'], machine)
             self.assertEqual(m['state'], ARLA.FINGERPRINT_MISSING, machine)
