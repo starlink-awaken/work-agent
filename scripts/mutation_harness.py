@@ -323,6 +323,11 @@ GUARDS = {
               'tests.test_readings_receipt_audit',
               'tests.test_daily_readings',
               'tests.test_state_dir_hermeticity'],
+    # ⚠ ⚠ §5.174：「套件全绿」这句话的【分母】
+    #   ⚠ **尺子缺口那一族**（⚠ 方法级 skip ＋ 运行时 skip ＋ 分母区间
+    #   ＋ 依赖面 ＋ 执行环境面）
+    #   ⚠ **一层跨三个文件**（⚠ 判据 ＋ 每日清单 ＋ CI 工作流）
+    's5162': ['tests.test_suite_denominator_audit'],
 }
 
 
@@ -2192,7 +2197,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5158': 'scripts/readings_receipt_audit.py',
              's5159': 'scripts/gate_baseline_audit.py',
              's5160': 'scripts/attribution_readiness_audit.py',
-             's5161': 'scripts/readings_trend_audit.py'}
+             's5161': 'scripts/readings_trend_audit.py',
+             's5162': 'scripts/suite_denominator_audit.py'}
 
 
 S5126_MUTS = {
@@ -7073,6 +7079,126 @@ S5161_MUTS = {
 }
 
 
+
+S5162_MUTS = {
+    # ⚠⚠⚥⚠▣ **⚠ §5.174：「套件全绿」这句话的【分母】** ——
+    #   ⚠ **尺子缺口那一族**（⚠ 方法级 skip ＋ 运行时 skip ＋ 分母区间 ＋ 依赖面 ＋ 环境面）
+    #   ⚠ **一层跨三个文件**（⚠ 判据 ＋ 每日清单 ＋ CI 工作流）
+    # ⚠⚠⚥⚠▣ **① 方法级 skip 不被数到** —— ⚠ 那正是 §5.151 结构上看不见的那一族
+    #   ⇒ ⇒ **⇒ 分母会少一截 ⇒ ⇒ 「全绿」又是分母不明的绿**
+    'S5162_01_the_method_level_skip_was_not_counted': (
+        "    if method is not None and getattr(method, '__unittest_skip__', False):",
+        "    if False:",
+        'scripts/suite_denominator_audit.py'),
+    # ⚠⚠⚥⚠▣ **② 方法级的理由被丢掉** —— ⚠ 「跳过了」不是一个结论，⚠「为什么跳」才是
+    'S5162_02_the_method_level_reason_was_dropped': (
+        "        reason = (getattr(method, '__unittest_skip_why__', '') or '') or reason",
+        "        reason = ''",
+        'scripts/suite_denominator_audit.py'),
+    # ⚠⚠⚥⚠▣ **③ 运行时 skip 点恒空** —— ⚠ 那一族整个不见了 ⇒ ⇒ 尺子缺口看不见了
+    'S5162_03_the_runtime_skip_points_were_never_found': (
+        "                if not reasons:",
+        "                if True:",
+        'scripts/suite_denominator_audit.py'),
+    # ⚠⚠⚥⚠▣ **④ 尺子缺口恒 NONE** —— ⚠ 于是「两把尺子有差」这件事被说成「没差」
+    'S5162_04_the_ruler_gap_was_always_none': (
+        "                'state': 'GAP' if runtime else 'NONE',",
+        "                'state': 'NONE',",
+        'scripts/suite_denominator_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑤ 分母给一个数** —— ⚠ 「区间」被折成「一个数」⇒ ⇒ 覆盖面又被藏起来
+    'S5162_05_the_denominator_gave_one_number_instead_of_an_interval': (
+        "    ran_lower = ran_upper - len(runtime_extra)",
+        "    ran_lower = ran_upper",
+        'scripts/suite_denominator_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑥ 同一处跳两次** —— ⚠ 装饰器已经跳了的那条又被扣一次 ⇒ ⇒ 下界不是下界
+    'S5162_06_the_already_skipped_point_was_counted_twice': (
+        "    for point in runtime:\n"
+        "        if '%s::%s' % (point['file'], point['scope']) in skipped_ids:\n"
+        "            continue\n"
+        "        runtime_extra.append(point)",
+        "    for point in runtime:\n"
+        "        runtime_extra.append(point)",
+        'scripts/suite_denominator_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑦ 版本漂折成 OK** —— ⚠ 「装上了」不等于「装的是那个版本」
+    #   ⚠ **这正是两台机今天的状态**（⚠ 6.0.3 vs 声明 `==6.0.2`）
+    'S5162_07_the_version_drift_was_folded_into_ok': (
+        "        return 'OK' if want == installed_version else 'VERSION_MISMATCH'",
+        "        return 'OK'",
+        'scripts/suite_denominator_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑧ 没钉版折成 OK** —— ⚠ 「不可判 ≠ 没变」
+    'S5162_08_the_unpinned_spec_was_folded_into_ok': (
+        "    # ⚠ **不是精确钉版 ⇒ ⇒ 判不了「对不对」⇒ ⇒ 报【不可判】，不许当对**\n"
+        "    return 'UNPINNED'",
+        "    # ⚠ **不是精确钉版 ⇒ ⇒ 判不了「对不对」⇒ ⇒ 报【不可判】，不许当对**\n"
+        "    return 'OK'",
+        'scripts/suite_denominator_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑨ 没装折成 OK** —— ⚠ mini 的 `python3.13` 今天就是没装
+    'S5162_09_the_missing_install_was_folded_into_ok': (
+        "        if not state.get('importable'):\n"
+        "            verdict = 'MISSING'",
+        "        if not state.get('importable'):\n"
+        "            verdict = 'OK'",
+        'scripts/suite_denominator_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑩ 环境漂折成匹配** —— ⚠ 「本机 3.15 vs CI 钉 3.13」被说成「一样」
+    'S5162_10_the_environment_drift_was_folded_into_a_match': (
+        "    else:\n"
+        "        state = 'DRIFT'",
+        "    else:\n"
+        "        state = 'MATCHES_CI'",
+        'scripts/suite_denominator_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑪ 读不到 CI 钉版折成匹配** —— ⚠ 不可判不许折成「匹配」
+    'S5162_11_the_unreadable_ci_pin_was_folded_into_a_match': (
+        "    if not pins:\n"
+        "        state = 'UNKNOWN'",
+        "    if not pins:\n"
+        "        state = 'MATCHES_CI'",
+        'scripts/suite_denominator_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑫ 分母总数恒 0** —— ⚠ 于是「跑了几条」永远是 0
+    'S5162_12_the_total_was_always_zero': (
+        "            total += suite.countTestCases()",
+        "            total += 0",
+        'scripts/suite_denominator_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑭ 跳过的理由恒空** —— ⚠ 只剩「跳过了」⇒ ⇒ 说不清为什么
+    'S5162_13_the_skip_reason_was_always_empty': (
+        "                        'reason': reason,",
+        "                        'reason': '',",
+        'scripts/suite_denominator_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑮ 装饰器面恒 0** —— ⚠ 于是共享尺子那一族也不见了
+    'S5162_14_the_decorator_face_count_was_always_zero': (
+        "                'faces_total': len(faces),",
+        "                'faces_total': 0,",
+        'scripts/suite_denominator_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑯ 声明面被清空** —— ⚠ 于是「声明了什么」变成空
+    'S5162_15_the_declared_items_were_emptied': (
+        "                'items': declared,",
+        "                'items': [],",
+        'scripts/suite_denominator_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑰ `sys.path` 不还原** —— ⚠ hermetic 靠隔离 ⇒ ⇒ 隔离没了
+    'S5162_16_the_sys_path_was_not_restored': (
+        "        sys.path[:] = saved_path",
+        "        pass",
+        'scripts/suite_denominator_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑱ 分发名⇒模块名那张表被清空** —— ⚠ 于是两边不再互为逆
+    'S5162_17_the_distribution_to_module_map_was_emptied': (
+        "DIST_TO_MODULE = {\n"
+        "    'pyyaml': 'yaml',\n"
+        "}",
+        "DIST_TO_MODULE = {\n"
+        "}",
+        'scripts/suite_denominator_audit.py'),
+    # ⚠⚠⚥⚠▣ **⑲ 每日清单那一行被改** —— ⚠ 读数落不进包里 ⇒ ⇒ 「调到了」≠「读到了」
+    'S5162_18_the_daily_manifest_entry_pointed_at_another_file': (
+        "    ('suite_denominator_audit', 'scripts/suite_denominator_audit.py', ('--json',), None),",
+        "    ('suite_denominator_audit', 'scripts/suite_denominator_audit_typo.py', ('--json',), None),",
+        'scripts/daily_readings.py'),
+    # ⚠⚠⚥⚠▣ **⑳ CI 接线被摘掉** —— ⚠ 判据写了没人跑 ⇒ ⇒ 等于没写
+    'S5162_19_the_ci_wiring_was_removed': (
+        "        run: python3 -B -m unittest discover -s tests -p test_suite_denominator_audit.py -v",
+        "        run: python3 -B -m unittest discover -s tests -p test_skip_surface_audit.py -v",
+        '.github/workflows/project-check.yml'),
+}
+
+
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
             'anchor': ANCHOR_MUTS, 'shared': SHARED_MUTS,
@@ -7136,7 +7262,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
     's5158': S5158_MUTS,
     's5159': S5159_MUTS,
     's5160': S5160_MUTS,
-    's5161': S5161_MUTS}
+    's5161': S5161_MUTS,
+    's5162': S5162_MUTS}
 
 
 

@@ -451,8 +451,21 @@ class TestRealRepo(unittest.TestCase):
     def setUp(self):
         self.data = CGRA.audit(root=str(ROOT), now='2026-10-28T05:30:00Z')
 
-    def test_the_real_repo_has_eight_script_steps(self):
-        self.assertEqual(self.data['counts']['ci_script_steps'], 8)
+    def test_the_real_repo_has_nine_script_steps(self):
+        """⚠⚠⚥ **⚠ §5.174：8 → 9**（⚠ **旧锚点必须跟着真值走**）。
+
+        ⚠ **新增的那一步**（⚠ 「Measure the suite denominator on CI」）是 **⚠ 只产读数** 的一步
+        ⇒ ⇒ **它永远绿** ⇒ ⇒ **⇒ 归 `unverifiable` 桶**（⚠ 「判不出来」⇒ ⇒ **不许折进别的桶**）。
+        """
+        self.assertEqual(self.data['counts']['ci_script_steps'], 9)
+
+    def test_the_reading_only_step_is_unverifiable(self):
+        """⚠⚠⚥ **⚠ 那一步恒绿 ⇒ ⇒ 归【判不出来】那一桶**（⚠ **不许折进「有闸」**）。"""
+        self.assertEqual(self.data['counts']['steps_unverifiable'], 1)
+        rows = [row for row in self.data['steps']
+                if row['bucket'] == CGRA.BUCKET_UNVERIFIABLE]
+        self.assertEqual([row['script'] for row in rows],
+                         ['suite_denominator_audit'])
 
     def test_the_real_repo_has_five_steps_with_a_face(self):
         self.assertEqual(self.data['counts']['steps_with_effective_face'], 5)

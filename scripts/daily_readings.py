@@ -138,6 +138,12 @@ AUDIT_REGISTRY = (
     ('section_pointer_audit', 'scripts/section_pointer_audit.py', ('--json',), None),
     ('self_limit_audit', 'scripts/self_limit_audit.py', ('--json',), None),
     ('skip_surface_audit', 'scripts/skip_surface_audit.py', ('--json',), None),
+    # ⚠⚠⚥⚠▣ **⚠ §5.174：「套件全绿」这句话的【分母】**（⚠ 绿是真的 ⇒ ⇒ 覆盖面是未知的）
+    #   ⚠ **它量的是【这台机这个解释器下】实际跑了几条 / 跳了几条**（⚠ 机器相关）
+    #   ⇒ ⇒ **⇒ CI 上那份【分母最确定】**（⚠ 钉 3.13 ＋ 装声明那份依赖）
+    #   ⇒ ⇒ **⇒ 而本机那份【分母最小】**（⚠ mini 的 `python3.13` 没装声明过的 PyYAML）
+    #   ⚠ **它只产读数、不判红**（⚠ ⇒ ⇒ 门禁面仍 41 · 探针数仍 13）
+    ('suite_denominator_audit', 'scripts/suite_denominator_audit.py', ('--json',), None),
     ('thermal_threshold_audit', 'scripts/thermal_threshold_audit.py', ('--json',), None),
     # ⚠ **这一条要两份观测产物才能跑**（⚠ `--earlier/--later`）⇒ ⇒ 本次跑不了
     # ⚠ ⇒ ⇒ **写成 SKIPPED ＋ 把原因写出来**（⚠ 不许假装它跑过 ⇒ ⇒ 不许折成「没发现问题」）
