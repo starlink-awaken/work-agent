@@ -39,6 +39,10 @@ STATE_WRITING_SCRIPTS = {
     'opt_in_faces': '⚠ §5.171：观测产物落在 `~/.local/state/work-agent/face-observations/`'
                     '（⚠ 仓外）⇒ ⇒ **那是「基线 vs 今天」的输入**'
                     '⇒ ⇒ **污染它 ⇒ ⇒ 基线对账就在比垃圾**',
+    'declaration_drift_sweep': '⚠ §5.172：采集快照落在'
+                               '`~/.local/state/work-agent/declaration-faces/`'
+                               '（⚠ 仓外）⇒ ⇒ **那是「红的归因」的输入**'
+                               '⇒ ⇒ **污染它 ⇒ ⇒ 归因就在比垃圾**',
 }
 
 #: ⚠ **显式声明「不许写」的旗标**（⚠ 形状判据认它）
@@ -143,10 +147,13 @@ class StateDirHermeticityContract(unittest.TestCase):
         import daily_readings
         import documents_change_audit
         import opt_in_faces
+        import declaration_drift_sweep
         for label, raw in (('daily_readings', daily_readings.DEFAULT_OUT_DIR),
                            ('documents_change_audit',
                             documents_change_audit.DEFAULT_BASELINE_DIR),
-                           ('opt_in_faces', opt_in_faces.DEFAULT_OBS_DIR)):
+                           ('opt_in_faces', opt_in_faces.DEFAULT_OBS_DIR),
+                           ('declaration_drift_sweep',
+                            declaration_drift_sweep.DEFAULT_COLLECT_DIR)):
             with self.subTest(script=label):
                 try:
                     Path(raw).expanduser().relative_to(ROOT)

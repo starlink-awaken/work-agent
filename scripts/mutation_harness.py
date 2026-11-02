@@ -305,6 +305,15 @@ GUARDS = {
     's5159': ['tests.test_gate_baseline_audit',
               'tests.test_daily_readings',
               'tests.test_state_dir_hermeticity'],
+    # ⚠ ⚠ §5.172：「落了产物」≠「产物里有那味原料」
+    #   ⚠ **四态不许折** ＋ ⚠ **天花板是【上限】** ＋ ⚠ **缺哪几个要逐个点名**
+    #   ⚠ ＋ ⚠ **两种缺口不许折**（⚠ 采集侧 / 形态侧）
+    #   ⚠ ＋ ⚠ **【生产者 ↔ 消费者】的形状必须真的对得上**（⚠ 夹具不许验虚构形状）
+    # ⚠ ⚠ **一层跨四个文件**（⚠ 就绪体检 ＋ 采集器 ＋ 归因 ＋ 留存）
+    's5160': ['tests.test_attribution_readiness_audit',
+              'tests.test_declaration_drift_sweep',
+              'tests.test_red_attribution_audit',
+              'tests.test_state_dir_hermeticity'],
 }
 
 
@@ -2172,7 +2181,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5156': 'scripts/daily_reading_coverage_audit.py',
              's5157': 'scripts/daily_reading_coverage_audit.py',
              's5158': 'scripts/readings_receipt_audit.py',
-             's5159': 'scripts/gate_baseline_audit.py'}
+             's5159': 'scripts/gate_baseline_audit.py',
+             's5160': 'scripts/attribution_readiness_audit.py'}
 
 
 S5126_MUTS = {
@@ -6595,8 +6605,10 @@ S5157_MUTS = {
     #   ⇒ ⇒ ⚠ 「留存策略已落地」这句话是**假话**
     # ⚠⚠⚥ **⚠ §5.171：这一步提为共享实现**（⚠ `scripts/_retention.py`）
     #   ⇒ ⇒ **⇒ 锚点跟着真值走**（⚠ 否则点失效＝假绿）
+    # ⚠⚠⚥ **⚠ §5.172：剪枝内核提成 `_prune`（⚠ 文件与目录共用那一套）**
+    #   ⇒ ⇒ **⇒ 变量名跟着真值走**（⚠ `files` → `entries`）⇒ ⇒ **锚点也必须跟着走**
     'S5157_04_the_prune_folded_into_a_no_op': (
-        "    doomed = files[:max(0, len(files) - limit)]",
+        "    doomed = entries[:max(0, len(entries) - limit)]",
         "    doomed = []",
         'scripts/_retention.py'),
     # ⚠⚠⚥⚠▣ **剪的范围扩大成【整个目录】** —— ⚠ `latest.json` 会被剪掉
@@ -6857,6 +6869,99 @@ S5159_MUTS = {
 }
 
 
+# ⚠⚠⚥⚠▣⚠▣ **§5.172 的层**：
+#   ⚠ **「落了产物」≠「产物里有那味原料」**
+#   ⚠ ＋ ⚠ **四态不许折** ＋ ⚠ **天花板是【上限】不是【实际可归因数】**
+#   ⚠ ＋ ⚠ **缺哪几个要逐个点名** ＋ ⚠ **两种缺口不许折**（⚠ 采集侧 / 形态侧）
+#   ⚠ ＋ ⚠ **【生产者 ↔ 消费者】的形状必须真的对得上**（⚠ 夹具不许验虚构形状）
+S5160_MUTS = {
+    # ⚠⚠⚥⚠▣ **「不可判」被折成「就绪」** —— ⚠ 那是一句假话
+    #   ⇒ ⇒ **⇒ 观测读不到 ⇒ ⇒ 归因链明明跑不起来 ⇒ ⇒ 判据说「跑得通」**
+    'S5160_01_the_unjudgeable_folded_into_ready': (
+        "        out['verdict'] = UNJUDGEABLE",
+        "        out['verdict'] = READY",
+        'scripts/attribution_readiness_audit.py'),
+    # ⚠⚠⚥⚠▣ **「跑不起来」被折成「跑得通、只是有缺口」** —— ⚠ 责任方不一样
+    'S5160_02_the_blocked_folded_into_partial': (
+        "        out['verdict'] = BLOCKED",
+        "        out['verdict'] = PARTIAL",
+        'scripts/attribution_readiness_audit.py'),
+    # ⚠⚠⚥⚠▣ **缺哪几个探针被折成「一个不缺」** —— ⚠ 洞藏在角落 ⇒ ⇒ 没人看见
+    'S5160_03_the_missing_probes_were_folded_into_none': (
+        "    missing = sorted(p for p in expected if p not in collected)",
+        "    missing = []",
+        'scripts/attribution_readiness_audit.py'),
+    # ⚠⚠⚥⚠▣ **采集有洞被折成「采全了」** —— ⚠ 差被藏起来
+    'S5160_04_the_collection_holes_folded_into_complete': (
+        "    elif missing or misshaped:",
+        "    elif False:",
+        'scripts/attribution_readiness_audit.py'),
+    # ⚠⚠⚥⚠▣ **采到了空气没被点名** —— ⚠ 那份里没有声明面 ⇒ ⇒ 归因读它等于读空气
+    'S5160_05_the_misshaped_probe_was_not_named': (
+        "        if found is None:\n            misshaped.append(name)",
+        "        if False:\n            misshaped.append(name)",
+        'scripts/attribution_readiness_audit.py'),
+    # ⚠⚠⚥⚠▣ **天花板被折成【全部红面】** —— ⚠ 缺口被藏起来
+    #   ⇒ ⇒ **⇒ 「够不着」的那些被算成「够得着」⇒ ⇒ 归因率被吹高**
+    'S5160_06_the_ceiling_counted_every_red_face': (
+        "        gap = None",
+        "        gap = GAP_SHAPE",
+        'scripts/attribution_readiness_audit.py'),
+    # ⚠⚠⚥⚠▣ **「没有红面」被折成「全部够得着」** —— ⚠ 分母是 0 ⇒ ⇒ 不可判
+    'S5160_07_the_no_red_faces_folded_into_reachable': (
+        "        state = NO_REDS",
+        "        state = REACHABLE",
+        'scripts/attribution_readiness_audit.py'),
+    # ⚠⚠⚥⚠▣ **采集侧的缺口被折成 0** —— ⚠ 责任方被藏起来
+    'S5160_08_the_collection_gap_count_folded_into_zero': (
+        "        'by_collection': len(by_collection),",
+        "        'by_collection': 0,",
+        'scripts/attribution_readiness_audit.py'),
+    # ⚠⚠⚥⚠▣ **「读不到」被折成「没有」** —— ⚠ 那是一句假话（⚠ §5.60）
+    'S5160_09_the_unreadable_folded_into_missing': (
+        "        states.append(UNREADABLE)",
+        "        states.append(MISSING)",
+        'scripts/attribution_readiness_audit.py'),
+    # ⚠⚠⚥⚠▣ **「该有几个探针」被折成 0** —— ⚠ 清单从实物推导这条被废掉了
+    'S5160_10_the_expected_probe_list_folded_into_empty': (
+        "    expected = expected_probe_names(root)",
+        "    expected = []",
+        'scripts/attribution_readiness_audit.py'),
+    # ⚠⚠⚥⚠▣ **采集产物不落盘** —— ⚠ 于是「声明面」这个输入根本不存在
+    #   ⇒ ⇒ **⇒ 根因原样回来**（⚠ 这正是 §5.172 实测到的那条病）
+    'S5160_11_the_collect_artifact_was_not_written': (
+        "                json.dump(body, fh, ensure_ascii=False)",
+        "                pass",
+        'scripts/declaration_drift_sweep.py'),
+    # ⚠⚠⚥⚠▣ **文件名丢了 `.py`** —— ⚠ 消费者按 `探针名 + '.py'` 找 ⇒ ⇒ 全部采不到
+    'S5160_12_the_probe_filename_lost_its_py_suffix': (
+        "        filename = '%s.py.json' % probe",
+        "        filename = '%s.json' % probe",
+        'scripts/declaration_drift_sweep.py'),
+    # ⚠⚠⚥⚠▣ **原始载荷被丢掉** —— ⚠ 于是那份采集产物里【没有声明面】
+    'S5160_13_the_raw_payload_was_dropped': (
+        "    if keep_payload:",
+        "    if False:",
+        'scripts/declaration_drift_sweep.py'),
+    # ⚠⚠⚥⚠▣ **每次都写同一个目录** —— ⚠ 昨天那份会冒充今天 ⇒ ⇒ 假绿
+    'S5160_14_every_run_shared_one_snapshot_dir': (
+        "    name = collect_snapshot_name(stamp)",
+        "    name = 'faces-fixed'",
+        'scripts/declaration_drift_sweep.py'),
+    # ⚠⚠⚥⚠▣ **「整个采集目录都不在」被折成「这个探针没采到」**
+    #   ⇒ ⇒ **两种理由被折成一种**（⚠ 责任方不一样）
+    'S5160_15_the_missing_collect_dir_folded_into_the_per_probe_reason': (
+        "                and not collect_present:",
+        "                and True:",
+        'scripts/red_attribution_audit.py'),
+    # ⚠⚠⚥⚠▣ **剪目录被改成剪文件** —— ⚠ 于是那一族快照一天比一天大
+    'S5160_16_the_dir_pruning_folded_into_file_pruning': (
+        "                  lambda p: p.is_dir(),",
+        "                  lambda p: p.is_file(),",
+        'scripts/_retention.py'),
+}
+
+
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
             'anchor': ANCHOR_MUTS, 'shared': SHARED_MUTS,
@@ -6918,7 +7023,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
     's5156': S5156_MUTS,
     's5157': S5157_MUTS,
     's5158': S5158_MUTS,
-    's5159': S5159_MUTS}
+    's5159': S5159_MUTS,
+    's5160': S5160_MUTS}
 
 
 

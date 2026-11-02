@@ -55,6 +55,8 @@ from _provenance import machine_node, provenance  # noqa: E402
 #   ⚠ **超时后调 `process.wait()`（无限等）** ⇒ ⇒ ⚠ **探针卡在不可中断 I/O 里时，
 #   ⚠ **巡检器自己跟着挂死**（⚠ **实测挂了 17 分钟**）⇒ ⇒ ✅ **⇒ 改用共享实现**
 import _bounded_read as _br  # noqa: E402  —— §5.113 的唯一真源
+# ⚠⚠⚥⚠▣ **§5.172：留存策略的唯一真源**（⚠ 不许在这里另写一份剪枝逻辑）
+import _retention  # noqa: E402
 from _declared_vs_measured import (  # noqa: E402  —— §5.84 的唯一真源
     dedupe_declarations,
     declared_metric_claim_map,
@@ -67,10 +69,22 @@ from _declared_vs_measured import (  # noqa: E402  —— §5.84 的唯一真源
 )
 
 __all__ = ['probe_names', 'run_probe', 'sweep', 'declared_universe',
-           'classify_paths', 'summarise', 'render', 'main']
+           'classify_paths', 'summarise', 'render', 'main',
+           'write_collect', 'collect_snapshot_name', 'DEFAULT_COLLECT_DIR']
 
 DEFAULT_TIMEOUT = 300
 DEFAULT_DEADLINE = 1200
+
+#: ⚠⚠⚥⚠▣⚠▣ **§5.172：采集产物的落点**（⚠ **仓外** ⇒ ⇒ 不进仓 ⇒ ⇒ 不触发「未复核报告入库」那条）
+#: ⚠ **为什么与观测产物分开放**（⚠ 两者都是读数、都是仓外、都是一族）——
+#:   ⚠ **观测产物那一族**（⚠ `face-observations/`）＝ **每个【面】跑一遍**（⚠ 49 次调用）
+#:   ⚠ **采集产物这一族**（⚠ `declaration-faces/`）＝ **每个【探针】跑一遍**（⚠ 13 次调用）
+#:   ⚠ ⇒ ⇒ **两者的粒度不同 ⇒ ⇒ 混在一个目录里就分不清「哪一份是声明面」**
+DEFAULT_COLLECT_DIR = os.path.join(os.path.expanduser('~'), '.local', 'state',
+                                   'work-agent', 'declaration-faces')
+
+#: ⚠ **留存份数**（⚠ 与读数包 / 观测产物同族 ⇒ ⇒ 14 份 ⇒ ⇒ 两周）
+DEFAULT_KEEP = 14
 
 # ⚠⚠⚥ **退出码**：0 = 本机无漂移 / 3 = 本机声明漂了 / 4 = 有洞（要 `--fail-on-hole`）/ 1 = 用法错
 EXIT_OK = 0
@@ -134,7 +148,8 @@ def probe_names(scripts_dir):
     return out
 
 
-def run_probe(name, scripts_dir, timeout=DEFAULT_TIMEOUT, python=None):
+def run_probe(name, scripts_dir, timeout=DEFAULT_TIMEOUT, python=None,
+              keep_payload=False):
     """跑一个探针的 `--json`，取它**自己算出来的**声明面。
 
     ⚠⚠⚥ **只取它自己的结论，不自己重算**（§4.9：没有读数总线）
@@ -209,11 +224,21 @@ def run_probe(name, scripts_dir, timeout=DEFAULT_TIMEOUT, python=None):
     res['not_mine'] = dm.get('not_mine') or []
     # ⚠⚠⚥ **「本机漂了吗」用共享实现那份判据**（§5.84：判定只有一份）
     res['drift'] = has_local_declaration_drift(dm)
+    # ⚠⚠⚥⚠▣⚠▣ **§5.172：把【原始载荷】留下来** ⇒ ⇒ **它就是那份采集产物**
+    #   ⚠ **为什么要留**：⚠ 上面那些字段是【重塑过的结论】⇒ ⇒ **而「声明面」本身
+    #     （⚠ `declared_vs_measured.checks` 的原文）被丢掉了** ⇒ ⇒ **⇒ 于是那份采集
+    #     产物没法造** ⇒ ⇒ **⇒ 于是 §5.154 那条「红的归因」永远采不到声明面**
+    #   ⚠ **⚠ 只在要落盘时才留**（⚠ 默认不留 ⇒ ⇒ **报告还是那份【结论报告】**）
+    if keep_payload:
+        res['payload'] = data
+        # ⚠⚠⚥ **⚠ 把【真的那条 argv】记下来**（⚠ 不许事后重拼）
+        #   ⇒ ⇒ **⇒ 采集产物里那份 `argv` 就是它【真的】被调用成什么样**
+        res['argv'] = [exe, script, '--json']
     return res
 
 
 def sweep(scripts_dir=None, names=None, timeout=DEFAULT_TIMEOUT, runner=None,
-          deadline=None):
+          deadline=None, keep_payload=False):
     """跑一遍探针的声明面 ⇒ **收上来**。
 
     ⚠⚖⚥ **runner 可注入** ⇒ ⇒ **合同测试不必真跑探针**（hermetic）。
@@ -225,7 +250,8 @@ def sweep(scripts_dir=None, names=None, timeout=DEFAULT_TIMEOUT, runner=None,
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'scripts')
     if names is None:
         names = probe_names(scripts_dir)
-    run = runner or (lambda n: run_probe(n, scripts_dir, timeout=timeout))
+    run = runner or (lambda n: run_probe(n, scripts_dir, timeout=timeout,
+                                          keep_payload=keep_payload))
     started = time.monotonic()
     results = []
     for n in names:
@@ -243,6 +269,87 @@ def sweep(scripts_dir=None, names=None, timeout=DEFAULT_TIMEOUT, runner=None,
                             'error': 'exception:%s' % type(exc).__name__,
                             'checks': [], 'other_machine': [], 'not_mine': []})
     return results
+
+
+def collect_snapshot_name(stamp=None):
+    """⚠⚠⚥⚠▣ **§5.172：采集快照那个目录的名字**（⚠ `faces-<stamp>`）。
+
+    ⚠ **与观测产物同族口径**（⚠ `opt_in_faces.observation_stamp`）⇒ ⇒ **时刻戳字典序可排**
+      ⇒ ⇒ **⇒ 「最新那一份」可以靠名字排出来**
+    """
+    if not stamp:
+        prov = provenance() or {}
+        stamp = str(prov.get('measured_from') or 'unknown')
+    return 'faces-%s' % str(stamp).replace(':', '').replace('-', '')
+
+
+def write_collect(results, out_dir=DEFAULT_COLLECT_DIR, keep=DEFAULT_KEEP,
+                  stamp=None):
+    """⚠⚠⚥⚠▣⚠▣ **§5.172：把这一轮探针的【声明面】落成一份采集产物**。
+
+    ⚠⚠⚥⚠▣ **⚠ 形状必须与【消费者】对齐 —— 这一条是本波的关键** ——
+      ⚠ **文件名**：`<探针名>.py.json`（⚠ 消费者按 `探针名 + '.py'` 找）
+      ⚠ **内容**：`{'argv': [...], 'returncode': N, 'payload': <探针自己的 JSON>}`
+      ⚠ **payload 里必须有** `declared_vs_measured.checks`（⚠ 那是归因的唯一依据）
+    ⇒ ⇒ **⇒ 这正是 `red_attribution_audit._collect_payloads` 期待的那份东西**
+    ⇒ ⇒ **⇒ 于是 §5.154 那条合同测试的夹具【第一次真的像生产里的东西】**
+    ⇒ ⇒ **⇒ 而在此之前 ⇒ ⇒ 它验的是一个【谁都不产出】的形状（⚠ 假绿）**
+
+    ⚠⚠⚥⚠▣ **⚠ 按次分目录**（⚠ `faces-<stamp>/`）——
+      ⚠ **为什么不能平铺**：⚠ 「今天没采到某个探针」⇒ ⇒ **必须是【今天那份里就没有它】**
+      ⇒ ⇒ **⇒ 若平铺 ⇒ ⇒ 昨天那个文件还在那儿 ⇒ ⇒ 归因会拿它当今天的** ⇒ ⇒ **假绿**
+    ⇒ ⇒ **⇒ 「每次一份、各自一份目录」不是洁癖 ⇒ ⇒ 是防【陈旧文件冒充今天】**
+
+    ⚠ **留存**引 `_retention` 那份唯一真源（⚠ 剪的是【目录】那一族）
+    ⚠ **落点在仓外**（⚠ 那是一份读数、不是声明 ⇒ ⇒ 声明才进仓）
+
+    ⚠ 返回 `{'path', 'name', 'probes', 'written', 'skipped', 'retention', 'reason'}`；
+      ⚠ **写不了 ⇒ ⇒ 返回原因、不许假装写了**
+    """
+    if _retention is None:
+        return {'path': None, 'name': None, 'probes': [], 'written': [],
+                'skipped': [], 'retention': None, 'reason': 'NO_SHARED_IMPL'}
+    base = os.path.expanduser(out_dir)
+    try:
+        os.makedirs(base, exist_ok=True)
+    except OSError as exc:
+        return {'path': None, 'name': None, 'probes': [], 'written': [],
+                'skipped': [], 'retention': None,
+                'reason': 'OUT_DIR_UNWRITABLE: %s' % exc}
+    name = collect_snapshot_name(stamp)
+    target = os.path.join(base, name)
+    try:
+        os.makedirs(target, exist_ok=True)
+    except OSError as exc:
+        return {'path': None, 'name': name, 'probes': [], 'written': [],
+                'skipped': [], 'retention': None,
+                'reason': 'SNAPSHOT_DIR_UNWRITABLE: %s' % exc}
+    written = []
+    skipped = []
+    probes = []
+    for res in results or []:
+        probe = str(res.get('probe') or '')
+        payload = res.get('payload')
+        if not probe or not isinstance(payload, dict):
+            skipped.append({'probe': probe,
+                            'reason': res.get('error') or 'no_payload'})
+            continue
+        probes.append(probe)
+        filename = '%s.py.json' % probe
+        body = {'argv': list(res.get('argv') or []),
+                'returncode': res.get('exit_code'),
+                'payload': payload}
+        try:
+            with open(os.path.join(target, filename), 'w', encoding='utf-8') as fh:
+                json.dump(body, fh, ensure_ascii=False)
+            written.append(filename)
+        except OSError as exc:
+            skipped.append({'probe': probe, 'reason': 'WRITE_FAILED: %s' % exc})
+    pruned = _retention.prune_family_dirs(base, 'faces-*', keep, incoming_name=name)
+    return {'path': target, 'name': name, 'probes': sorted(probes),
+            'written': sorted(written), 'skipped': skipped,
+            'retention': _retention.retention_receipt(pruned, keep),
+            'reason': 'OK'}
 
 
 def declared_universe(plan_path, node):
@@ -546,6 +653,14 @@ def main(argv=None, runner=None, plan_path=None, claim_map=None, node=None):
     ap.add_argument('--fail-on-hole', action='store_true',
                     help='有「洞」（读不到/没人认领/探针没跑起来）时退出码 4')
     ap.add_argument('--list', action='store_true', help='只列出会跑哪些探针')
+    # ⚠⚠⚥⚠▣⚠▣ **§5.172：把这一轮的【声明面】落成一份采集产物**
+    ap.add_argument('--collect-dir', default=None,
+                    help='⚠ §5.172：采集产物的落盘目录（⚠ 仓外）'
+                         '（⚠ 不给 ⇒ ⇒ 不落盘 ⇒ ⇒ 「声明面」这个输入就不存在）')
+    ap.add_argument('--keep', type=int, default=DEFAULT_KEEP,
+                    help='⚠ 采集产物留存份数（⚠ 默认 %d）' % DEFAULT_KEEP)
+    ap.add_argument('--no-write', action='store_true',
+                    help='⚠ 显式不许落盘（⚠ 形状判据认它 ⇒ ⇒ 合同测试不许写真机）')
     args = ap.parse_args(argv)
 
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -564,15 +679,41 @@ def main(argv=None, runner=None, plan_path=None, claim_map=None, node=None):
         plan_path = default_plan_path()
     universe = declared_universe(plan_path, node)
 
+    want_collect = bool(args.collect_dir) and not args.no_write
     results = sweep(scripts_dir=scripts_dir, names=names, timeout=args.timeout,
-                    runner=runner, deadline=args.deadline)
+                    runner=runner, deadline=args.deadline,
+                    keep_payload=want_collect)
     rows = classify_paths(universe, results, claim_map, node)
     summary = summarise(rows, universe=universe, results=results, node=node)
     summary['provenance'] = provenance()
     summary['claim_errors'] = claim_errors
     summary['claimers'] = claimers
+    # ⚠⚠⚥⚠▣⚠▣ **§5.172：落采集产物**（⚠ 落不了 ⇒ ⇒ **把原因写出来** ⇒ ⇒ 不许假装写了）
+    written = None
+    if args.no_write:
+        written = {'path': None, 'name': None, 'probes': [], 'written': [],
+                   'skipped': [], 'retention': None,
+                   'reason': '⚠ 显式不许写（`--no-write`）'}
+    elif args.collect_dir:
+        written = write_collect(results, args.collect_dir, args.keep)
+        summary['collect_artifact'] = written
+    if written is not None:
+        # ⚠⚠⚥⚠▣ **⚠ 这一行走 stderr**（⚠ 不许混进 stdout ⇒ ⇒ `--json` 那份必须是纯 JSON）
+        print('⚠ 采集产物：%s（%s）'
+              % (written.get('name') or '（没写）', written.get('reason')),
+              file=sys.stderr)
     if args.json:
-        print(json.dumps({'summary': summary, 'paths': rows, 'results': results},
+        # ⚠⚠⚥⚠▣⚠▣ **§5.172：报告里不塞【原始载荷】** ——
+        #   ⚠ **为什么**：⚠ 载荷是【证据】、结论才是【报告】⇒ ⇒ **两者不是一件事**
+        #   ⇒ ⇒ **⇒ 载荷落在采集产物里**（⚠ 路径写在这份报告的 `collect_artifact` 里）
+        #   ⇒ ⇒ **⇒ 而这份报告是【给人看的】⇒ ⇒ 几百 KB 的载荷会把它淹掉**
+        printable = []
+        for row in results:
+            item = dict((k, v) for k, v in row.items() if k != 'payload')
+            if 'payload' in row:
+                item['payload_note'] = '⚠ 原始载荷没进这份报告（⚠ 它在采集产物里）'
+            printable.append(item)
+        print(json.dumps({'summary': summary, 'paths': rows, 'results': printable},
                          ensure_ascii=False, indent=2, sort_keys=True))
     else:
         print(render(summary, rows))

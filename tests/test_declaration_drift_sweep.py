@@ -400,8 +400,11 @@ class TestExitCodes(unittest.TestCase):
             #   ⇒ ⇒ **全部落成「探针没跑起来」⇒ 断言全部落空（假绿）**
             argv = list(argv) + ['--probe', 'p']
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                # ⚠⚠⚥⚠▣ **⚠ §5.172：必须带 `--no-write`** ——
+                #   ⚠ 巡检器现在也是【采集器】⇒ ⇒ **会写仓外状态目录**
+                #   ⇒ ⇒ **⇒ 合同测试不许写真机**（⚠ §5.170 的形状判据认它）
                 rc = SWEEP.main(
-                    argv,
+                    argv + ['--no-write'],
                     runner=lambda name: _result(name, checks),
                     plan_path=path,
                     claim_map=claim_map if claim_map is not None else {},
@@ -488,7 +491,8 @@ class TestExitCodes(unittest.TestCase):
         out = io.StringIO()
         import contextlib
         with contextlib.redirect_stdout(out):
-            rc = SWEEP.main(['--list'])
+            # ⚠⚠⚥⚠▣ **⚠ §5.172：带 `--no-write`**（⚠ 巡检器也是采集器 ⇒ ⇒ 会写真机）
+            rc = SWEEP.main(['--list', '--no-write'])
         self.assertEqual(rc, SWEEP.EXIT_OK)
         self.assertIn('plan_coverage_probe', out.getvalue())
 
@@ -661,3 +665,184 @@ class BoundedRunnerContract(unittest.TestCase):
             self.assertLess(elapsed, 30,
                             '⚠ **巡检器不许被一个卡死的探针拖住** ⇒ ⇒ '
                             '**它必须自己回来**')
+
+
+# ══════════════════════════════════════════════════════════════════════
+# ⚠⚠⚥⚠▣⚠▣ **§5.172：采集产物** —— ⚠ 「声明面」这个输入第一次真的存在
+# ══════════════════════════════════════════════════════════════════════
+#
+# ⚠⚠⚥⚠▣ **⚠ 为什么这一族要单测** ——
+#   ⚠ **实测（§5.172）**：⚠ `red_attribution_audit` 要的那份采集产物
+#   ⇒ ⇒ **全仓没有任何一处产出它** ⇒ ⇒ **⇒ 那条判据永远 `SKIPPED`**
+#   ⇒ ⇒ **⇒ 而它的合同测试的夹具注释写着「同实际采集器一致」**
+#   ⇒ ⇒ **⇒ 而那个【实际采集器】此前不存在** ⇒ ⇒ **⇒ 夹具验的是一个虚构的形状**
+#   ⇒ ⇒ **⇒ 所以本族测的就是「生产者真的产出【消费者要的那个形状】」**
+class TestCollectArtifact(unittest.TestCase):
+    """⚠ **落一份采集快照**（⚠ 仓外 · 按次分目录 · 留存引 `_retention`）。"""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix='wa172-collect-')
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def _results(self):
+        """⚠ **一轮跑完的结果**（⚠ 带上原始载荷 ⇒ ⇒ 那就是采集产物的原料）。"""
+        payload = {'declared_vs_measured': {
+            'verdict': 'CONSISTENT',
+            'checks': [{'path': 'alpha.one', 'state': 'MATCH',
+                        'declared': 1, 'measured': 1}]},
+            'provenance': {'measured_from': '2026-11-02T00:00:00Z'}}
+        return [{'probe': 'alpha_probe', 'status': 'ok', 'verdict': 'CONSISTENT',
+                 'drift': False, 'detail': '', 'error': '', 'checks': [],
+                 'other_machine': [], 'not_mine': [],
+                 'argv': ['python', 'scripts/alpha_probe.py', '--json'],
+                 'exit_code': 0, 'payload': payload}]
+
+    def test_snapshot_dir_name_carries_the_stamp(self):
+        """⚠ **目录名带时刻戳**（⚠ 靠名字就能排出「最新那一份」）。"""
+        out = SWEEP.write_collect(self._results(), self.tmp,
+                                  stamp='2026-11-02T00:00:00Z')
+        self.assertEqual(out['name'], 'faces-20261102T000000Z')
+        self.assertTrue(os.path.isdir(out['path']))
+
+    def test_one_file_per_probe_named_after_the_probe(self):
+        """⚠⚠⚥ **文件名口径 = `<探针名>.py.json`**（⚠ 消费者按 `探针名 + '.py'` 找）。"""
+        out = SWEEP.write_collect(self._results(), self.tmp,
+                                  stamp='2026-11-02T00:00:00Z')
+        path = os.path.join(out['path'], 'alpha_probe.py.json')
+        self.assertTrue(os.path.isfile(path), '⚠ 采集产物没落成 %s' % path)
+
+    def test_the_file_carries_the_shape_the_consumer_expects(self):
+        """⚠⚠⚥⚠▣ **形状必须与消费者对齐**（⚠ `argv` / `returncode` / `payload`）。"""
+        out = SWEEP.write_collect(self._results(), self.tmp,
+                                  stamp='2026-11-02T00:00:00Z')
+        path = os.path.join(out['path'], 'alpha_probe.py.json')
+        with open(path, encoding='utf-8') as fh:
+            body = json.load(fh)
+        self.assertEqual(sorted(body.keys()), ['argv', 'payload', 'returncode'])
+        self.assertEqual(body['returncode'], 0)
+        self.assertIn('declared_vs_measured', body['payload'])
+        self.assertTrue(body['payload']['declared_vs_measured']['checks'])
+
+    def test_the_consumer_can_read_what_the_producer_wrote(self):
+        """⚠⚠⚥⚠▣⚠▣ **本波最关键的一条** ——
+        ⚠ **生产者产出的那份 ⇒ ⇒ 消费者读得出来**
+        ⇒ ⇒ **⇒ 于是 §5.154 那条合同测试的夹具【第一次真的像生产里的东西】**
+        """
+        import red_attribution_audit as RAA
+        out = SWEEP.write_collect(self._results(), self.tmp,
+                                  stamp='2026-11-02T00:00:00Z')
+        collected = RAA._collect_payloads(out['path'])
+        self.assertIn('alpha_probe.py', collected)
+        found = RAA._mismatch_paths(collected['alpha_probe.py'])
+        self.assertIsNotNone(found, '⚠ 消费者读不出声明面')
+        self.assertEqual(found[0], [])
+
+    def test_a_probe_without_a_payload_is_skipped_not_faked(self):
+        """⚠⚠⚥ **采不到的那一个 ⇒ ⇒ 跳过并写出来**（⚠ 不许造一份空的）。"""
+        results = self._results()
+        results.append({'probe': 'beta_probe', 'status': 'undecidable',
+                        'error': 'timeout', 'checks': []})
+        out = SWEEP.write_collect(results, self.tmp, stamp='2026-11-02T00:00:00Z')
+        self.assertEqual(out['written'], ['alpha_probe.py.json'])
+        self.assertEqual(out['skipped'][0]['probe'], 'beta_probe')
+        self.assertFalse(os.path.isfile(
+            os.path.join(out['path'], 'beta_probe.py.json')))
+
+    def test_each_run_gets_its_own_directory(self):
+        """⚠⚠⚥⚠▣ **每次一份、各自一份目录** ——
+        ⚠ **为什么**：⚠ 「今天没采到某个探针」⇒ ⇒ **必须是【今天那份里就没有它】**
+        ⇒ ⇒ **⇒ 若平铺 ⇒ ⇒ 昨天那个文件会被当成今天的** ⇒ ⇒ **假绿**
+        """
+        first = SWEEP.write_collect(self._results(), self.tmp,
+                                    stamp='2026-11-02T00:00:00Z')
+        second = SWEEP.write_collect(self._results(), self.tmp,
+                                     stamp='2026-11-03T00:00:00Z')
+        self.assertNotEqual(first['path'], second['path'])
+        self.assertTrue(os.path.isdir(first['path']))
+
+    def test_old_snapshots_are_pruned_and_the_pruning_is_reported(self):
+        """⚠⚠⚥ **留存封顶 ＋ 剪了哪几个必须写出来**（⚠ 不许静默删）。"""
+        for stamp in ('2026-10-30T00:00:00Z', '2026-10-31T00:00:00Z',
+                      '2026-11-01T00:00:00Z'):
+            SWEEP.write_collect(self._results(), self.tmp, stamp=stamp)
+        out = SWEEP.write_collect(self._results(), self.tmp,
+                                  stamp='2026-11-02T00:00:00Z', keep=2)
+        self.assertTrue(out['retention']['pruned'])
+        self.assertEqual(out['retention']['keep'], 2)
+        remaining = [n for n in os.listdir(self.tmp) if n.startswith('faces-')]
+        self.assertEqual(len(remaining), 2)
+
+    def test_unwritable_out_dir_is_reported_not_swallowed(self):
+        """⚠⚠⚥ **写不了 ⇒ ⇒ 把原因写出来**（⚠ 不许假装写了）。"""
+        # ⚠ **造一个【不可能建出来】的落点**（⚠ 它的爹是一个文件）
+        blocker = os.path.join(self.tmp, 'blocker')
+        with open(blocker, 'w', encoding='utf-8') as fh:
+            fh.write('not a directory')
+        out = SWEEP.write_collect(self._results(),
+                                  os.path.join(blocker, 'collect'),
+                                  stamp='2026-11-02T00:00:00Z')
+        self.assertIsNone(out['path'])
+        self.assertTrue(out['reason'])
+
+    def test_the_no_write_flag_writes_nothing(self):
+        """⚠⚠⚥⚠▣ **`--no-write` ⇒ ⇒ 一个字节都不许落**（⚠ §5.170 的形状判据）。"""
+        out = io.StringIO()
+        import contextlib
+        with contextlib.redirect_stdout(out):
+            rc = SWEEP.main(['--list', '--probe', 'p', '--no-write',
+                             '--collect-dir', self.tmp])
+        self.assertEqual(rc, SWEEP.EXIT_OK)
+        self.assertEqual([n for n in os.listdir(self.tmp)
+                          if n.startswith('faces-')], [])
+
+
+class TestProbeKeepsItsRawPayload(unittest.TestCase):
+    """⚠⚠⚥⚠▣⚠▣ **§5.172：探针跑完之后，【原始载荷】必须留下来** ——
+
+    ⚠⚠⚥ **⚠ 为什么这一族单独测** ——
+      ⚠ **实测（变异层 `s5160`）**：⚠ `S5160_13`（⚠「原始载荷被丢掉」）**MISSED**
+      ⇒ ⇒ **⇒ 尺子缺牙**：⚠ 上一族的测试都是**直接手搓结果**喂给 `write_collect`
+      ⇒ ⇒ **⇒ 于是【探针 → 载荷 → 落盘】那一段根本没人走**
+      ⇒ ⇒ **⇒ 而那一段正是根因所在**
+      ⇒ ⇒ **⇒ MISSED 先问「尺子够不够用」⇒ ⇒ **尺子补一颗牙**
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix='wa172-payload-')
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.script = os.path.join(self.tmp, 'fake_probe.py')
+        with open(self.script, 'w', encoding='utf-8') as fh:
+            fh.write('import json, sys\n'
+                     'print(json.dumps({"declared_vs_measured": '
+                     '{"verdict": "CONSISTENT", "checks": '
+                     '[{"path": "a.one", "state": "MATCH"}]}, '
+                     '"provenance": {"measured_from": "2026-11-02T00:00:00Z"}}))\n')
+
+    def test_the_raw_payload_is_kept_when_asked(self):
+        """⚠⚠⚥ **要落采集产物 ⇒ ⇒ 原始载荷必须留着**（⚠ 不许只留重塑过的结论）。"""
+        res = SWEEP.run_probe('fake_probe', self.tmp, keep_payload=True)
+        self.assertEqual(res['status'], 'ok')
+        self.assertIn('payload', res)
+        self.assertIn('declared_vs_measured', res['payload'])
+        self.assertTrue(res['payload']['declared_vs_measured']['checks'])
+
+    def test_the_payload_is_not_kept_by_default(self):
+        """⚠ **默认不留**（⚠ 报告保持轻 ⇒ ⇒ 载荷只落盘那一次）。"""
+        res = SWEEP.run_probe('fake_probe', self.tmp)
+        self.assertNotIn('payload', res)
+
+    def test_the_kept_payload_is_what_the_collect_writer_writes(self):
+        """⚠⚠⚥⚠▣ **【探针 → 载荷 → 落盘】那一段要真的走得通**（⚠ 变异层 `s5160` 的那颗牙）。"""
+        res = SWEEP.run_probe('fake_probe', self.tmp, keep_payload=True)
+        results = [dict(res, argv=['python', 'fake_probe.py', '--json'])]
+        out = SWEEP.write_collect(results, self.tmp, stamp='2026-11-02T00:00:00Z')
+        path = os.path.join(out['path'], 'fake_probe.py.json')
+        self.assertTrue(os.path.isfile(path), '⚠ 采集产物没落成 %s' % path)
+        with open(path, encoding='utf-8') as fh:
+            body = json.load(fh)
+        self.assertTrue(body['payload']['declared_vs_measured']['checks'])
+        # ⚠⚠⚥ **⇒ ⇒ 消费者读得出来**（⚠ 这一段此前【没人走】⇒ ⇒ 就是根因）
+        import red_attribution_audit as RAA
+        collected = RAA._collect_payloads(out['path'])
+        self.assertIn('fake_probe.py', collected)
+        self.assertIsNotNone(RAA._mismatch_paths(collected['fake_probe.py']))

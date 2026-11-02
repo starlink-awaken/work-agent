@@ -102,7 +102,9 @@ DECLARED_NON_CANDIDATES = (
     ('scripts/daily_readings.py',
      '⚠ **它就是被审的那个跑器** ⇒ ⇒ 不能自己审自己'),
     ('scripts/declaration_drift_sweep.py',
-     '⚠ 它收的是**探针** ⇒ ⇒ §5.164 硬边界 ③（清单里不许有探针）'),
+     '⚠ 它收的是**探针** ⇒ ⇒ §5.164 硬边界 ③（清单里不许有探针）'
+     '；⚠ §5.172：它现在还是【采集器】（⚠ 落一份采集快照到仓外）'
+     '⇒ ⇒ **采集器与只读层是两层**（⚠ 同 `opt_in_faces.py`）'),
     ('scripts/fleet_observe.py',
      '⚠ 它是**采集器**（会写采集产物）⇒ ⇒ 不是「只产读数」那一层'),
     ('scripts/kems_reflux_accept.py',

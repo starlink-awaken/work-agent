@@ -54,6 +54,72 @@ REASON_NOT_DRIFT_FACE = '这个面不是声明漂移面 ⇒ 它的形态逐面�
 REASON_NO_COLLECT = '没有这个探针的声明面读数 ⇒ 采不到'
 REASON_NO_DECLARED_FACE = '这个探针没有声明面 ⇒ 它不参与声明对账'
 REASON_ALL_UNKNOWN = '这个探针的声明面全是「归别的探针管」⇒ 判不了'
+#: ⚠⚠⚥⚠▣ **⚠ §5.172：整个采集目录都不在** ⇒ ⇒ **那是【采集缺失】不是【形态不可判】**
+#: ⚠ **为什么必须分开说**（⚠ §5.153 的老教训：理由不许折）——
+#:   ⚠ 「这个探针没采到」⇒ ⇒ **采集那一侧少了一个**
+#:   ⚠ 「采集目录整个没有」⇒ ⇒ **采集那一侧一次都没跑**（⚠ 或者跑失败了）
+#:   ⚠ ⇒ ⇒ **责任方不同 ⇒ ⇒ 处置也不同** ⇒ ⇒ **不许折成同一句话**
+REASON_NO_COLLECT_DIR = ('没有采集产物目录 ⇒ ⇒ 整个声明面都采不到'
+                          '（⚠ 这是【采集缺失】⇒ ⇒ 不是【形态不可判】）')
+
+#: ⚠⚠⚥⚠▣ **⚠ §5.172：两半输入的默认落点**（⚠ 仓外 ⇒ ⇒ 与另两族读数同处）
+#: ⚠ **观测产物那一族**（⚠ §5.171 落的）＝ **每个【面】跑一遍**
+DEFAULT_OBS_DIR = os.path.join(os.path.expanduser('~'), '.local', 'state',
+                               'work-agent', 'face-observations')
+#: ⚠ **采集产物那一族**（⚠ §5.172 落的）＝ **每个【探针】跑一遍**
+DEFAULT_COLLECT_ROOT = os.path.join(os.path.expanduser('~'), '.local', 'state',
+                                    'work-agent', 'declaration-faces')
+
+
+def latest_observation(obs_dir=DEFAULT_OBS_DIR):
+    """⚠⚠⚥⚠▣ **§5.172：最新的那份观测产物在哪**（⚠ 靠文件名倒序 ⇒ ⇒ 最新在前）。
+
+    ⚠⚠⚥ **只认 `faces-*.json`**（⚠ `latest.json` 必须排除 ⇒ ⇒ 它是同一份的另一个名字）
+      ⇒ ⇒ **⇒ 找不到 ⇒ ⇒ 返回 `None`**（⚠ **不许折成「今天没有红」**）
+    """
+    base = os.path.expanduser(obs_dir)
+    if not os.path.isdir(base):
+        return None
+    names = sorted(n for n in os.listdir(base)
+                   if n.startswith('faces-') and n.endswith('.json'))
+    if not names:
+        return None
+    return os.path.join(base, names[-1])
+
+
+def latest_collect_dir(collect_root=DEFAULT_COLLECT_ROOT):
+    """⚠⚠⚥⚠▣ **§5.172：最新的那份采集快照目录在哪**（⚠ `faces-<stamp>/`）。
+
+    ⚠⚠⚥ **找不到 ⇒ ⇒ 返回 `None`**（⚠ **不许折成「采到了」**）
+      ⇒ ⇒ **⚠ 而这一条是 §5.154 那条判据【真正卡住】的地方**
+      ⇒ ⇒ **⇒ 实测（§5.172）：这族产物此前【谁都不产出】⇒ ⇒ 它一直是 `None`**
+    """
+    base = os.path.expanduser(collect_root)
+    if not os.path.isdir(base):
+        return None
+    names = sorted(n for n in os.listdir(base)
+                   if n.startswith('faces-')
+                   and os.path.isdir(os.path.join(base, n)))
+    if not names:
+        return None
+    return os.path.join(base, names[-1])
+
+
+def resolve_inputs(obs_dir=DEFAULT_OBS_DIR, collect_root=DEFAULT_COLLECT_ROOT):
+    """⚠⚠⚥⚠▣ **§5.172：两半输入各自在哪** ⇒ ⇒ **解冻那一层用的就是它**。
+
+    ⚠ **返回** `{'observations':…, 'collect_dir':…, 'conditions':[…]}`
+      ⚠ **两半各自独立**（⚠ 一半缺了不许把另一半也折掉 ⇒ ⇒ **原因要分开写**）
+    """
+    observations = latest_observation(obs_dir)
+    collect_dir = latest_collect_dir(collect_root)
+    conditions = []
+    if observations is None:
+        conditions.append('NO_OBSERVATION')
+    if collect_dir is None:
+        conditions.append('NO_COLLECT')
+    return {'observations': observations, 'collect_dir': collect_dir,
+            'conditions': conditions}
 
 
 def _load_json(path):
@@ -160,6 +226,9 @@ def audit(observations=None, collect_dir=None, root=ROOT, now=None):
     calls = gsa.observed_calls(payload)
     red = gsa.accepted_red_calls(semantics, calls)
     collected = _collect_payloads(collect_dir)
+    # ⚠⚠⚥⚠▣ **⚠ §5.172：「整个采集目录都不在」与「这个探针没采到」是两件事**
+    #   ⇒ ⇒ **理由不许折**（⚠ 责任方不一样：⚠ 前者是采集侧一次都没跑）
+    collect_present = bool(collect_dir) and os.path.isdir(str(collect_dir))
     faces = []
     for key in sorted(red):
         call = calls.get(key) or {}
@@ -167,12 +236,28 @@ def audit(observations=None, collect_dir=None, root=ROOT, now=None):
         flag = str(call.get('flag') or '')
         body = collected.get('%s.py' % probe)
         attr, why, names = attribute_face(probe, flag, body)
+        if attr == ATTR_UNJUDGEABLE and why == REASON_NO_COLLECT \
+                and not collect_present:
+            why = REASON_NO_COLLECT_DIR
         faces.append({
             'face': key, 'probe': probe, 'flag': flag,
             'exit_code': call.get('exit_code'), 'shape': attr,
             'reason': why, 'mismatched_paths': names,
         })
     out['faces'] = faces
+    out['collect'] = {
+        'dir': str(collect_dir) if collect_dir else None,
+        'present': collect_present,
+        'probes': sorted(collected),
+        'probe_count': len(collected),
+    }
+    # ⚠⚠⚥ **⚠ 条件不许折成一个**（⚠ 逐条列出来 ⇒ ⇒ 读者一眼看到缺的是哪一半）
+    conditions = []
+    if not collect_present:
+        conditions.append('COLLECT_DIR_MISSING')
+    elif not collected:
+        conditions.append('COLLECT_EMPTY')
+    out['conditions'] = sorted(set(conditions))
     shapes = {ATTR_DECLARATION: 0, ATTR_NOT_DECLARATION: 0, ATTR_UNJUDGEABLE: 0}
     for row in faces:
         shapes[row['shape']] = shapes.get(row['shape'], 0) + 1
@@ -185,6 +270,7 @@ def audit(observations=None, collect_dir=None, root=ROOT, now=None):
         'attributable': judged,
         'attributable_rate': (judged / len(faces)) if faces else None,
         'collected_probes': len(collected),
+        'collect_present': collect_present,
     }
     return out
 
@@ -228,6 +314,14 @@ def render(data):
     out.append('  ⚠ 「红」不是一个数：⚠ **声明腐 / 不是声明腐 / 不可判**')
     out.append('  ⚠⚠⚥ **声明腐 ⇒ 实物是好的，是声明没跟上**（⚠ 修文档不是修机器）')
     out.append('  ⚠⚠⚥ **不可判 ⇒ 不是「没问题」，是「说不清」**（⚠ §5.60）')
+    collect = data.get('collect') or {}
+    out.append('  · 采集目录：%s（⚠ 在不在：%s · 采到 %d 个探针）'
+               % (collect.get('dir') or '（没给）',
+                  '在' if collect.get('present') else '⚠ 不在',
+                  collect.get('probe_count') or 0))
+    conditions = data.get('conditions') or []
+    if conditions:
+        out.append('  · 条件：%s' % '、'.join(conditions))
     return '\n'.join(out)
 
 
@@ -235,16 +329,39 @@ def main(argv=None):
     parser = argparse.ArgumentParser(
         description='「红」的归因体检（只读 · §5.154）')
     parser.add_argument('--observations', default=None,
-                        help='⚠ 一份观测快照（`opt_in_faces.py --json` 的产物）')
+                        help='⚠ 一份观测快照（`opt_in_faces.py --json` 的产物）'
+                             '（⚠ 不给 ⇒ ⇒ 取最新那一份）')
     parser.add_argument('--collect-dir', default=None,
-                        help='⚠ 每探针一份声明面 JSON 的目录')
+                        help='⚠ 每探针一份声明面 JSON 的目录'
+                             '（⚠ 不给 ⇒ ⇒ 取最新那一份采集快照）')
+    parser.add_argument('--obs-dir', default=DEFAULT_OBS_DIR,
+                        help='⚠ 观测产物目录（⚠ 仓外）')
+    parser.add_argument('--collect-root', default=DEFAULT_COLLECT_ROOT,
+                        help='⚠ 采集产物根目录（⚠ 仓外）')
     parser.add_argument('--root', default=str(ROOT))
     parser.add_argument('--json', action='store_true')
     args = parser.parse_args(argv)
 
-    data = audit(observations=args.observations,
-                 collect_dir=args.collect_dir,
+    # ⚠⚠⚥⚠▣ **§5.172：两半输入的默认解析** ⇒ ⇒ **日常入口不用手拼路径**
+    #   ⚠ **⚠ 解析不到就如实说**（⚠ `None` ⇒ ⇒ 「不可判」⇒ ⇒ **不许折成「没有红」**）
+    resolved = resolve_inputs(args.obs_dir, args.collect_root)
+    observations = args.observations or resolved['observations']
+    collect_dir = args.collect_dir or resolved['collect_dir']
+    if not observations:
+        print('⚠⚠⚥ **没有观测产物**（⚠ 找过：%s）⇒ ⇒ **不可判**（⚠ 不许折成「没有红」）'
+              % args.obs_dir, file=sys.stderr)
+    if not collect_dir:
+        print('⚠⚠⚥ **没有采集产物**（⚠ 找过：%s）⇒ ⇒ **整个声明面都采不到**'
+              % args.collect_root, file=sys.stderr)
+
+    data = audit(observations=observations,
+                 collect_dir=collect_dir,
                  root=args.root)
+    data['inputs'] = {
+        'observations': observations,
+        'collect_dir': collect_dir,
+        'conditions': resolved['conditions'],
+    }
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))
     else:

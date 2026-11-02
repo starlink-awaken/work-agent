@@ -236,6 +236,12 @@ jobs:
       #   ⚠ **CI 上恒「不可判」**（⚠ 它要吃一份【今天的观测产物】⇒ ⇒ CI 上没有 ⇒ ⇒ 不许折成「没腐」）
       - name: Validate gate baseline audit contracts (offline, no machine state)
         run: python3 -B -m unittest discover -s tests -p test_gate_baseline_audit.py -v
+      # ⚠⚠⚥ §5.172：**归因链就绪**（⚠ 「红的归因」那条链此刻跑不跑得通）
+      #   ⚠ **CI 上恒「跑不起来」**（⚠ 它要吃两份【机器上才有】的采集产物 ⇒ ⇒ CI 上没有
+      #   ⚠ ⇒ ⇒ **⇒ 不许折成「跑得通」**）⇒ ⇒ **⇒ CI 上的真闸是【合同测试】**
+      #   ⚠ **⚠ 这一步还钉住【生产者 ↔ 消费者】的形状**（⚠ 夹具不许验一个虚构的形状）
+      - name: Validate attribution readiness audit contracts (offline, no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_attribution_readiness_audit.py -v
       - name: Validate AGENTS.md runtime contract registry
         run: python3 -B -m unittest discover -s tests -p test_agents_md_contracts.py -v
       - name: Validate CI contract (every test file is wired; deps have one source)

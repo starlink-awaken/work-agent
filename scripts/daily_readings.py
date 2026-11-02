@@ -81,6 +81,10 @@ NO_READING = 'NO_READING'
 AUDIT_REGISTRY = (
     ('accepted_red_link_audit', 'scripts/accepted_red_link_audit.py', ('--json',), None),
     ('action_page_coverage_audit', 'scripts/action_page_coverage_audit.py', ('--json',), None),
+    # ⚠⚠⚥⚠▣ **⚠ §5.172：归因链就绪**（⚠ 「红的归因」那条链此刻跑不跑得通）
+    #   ⚠ **它要两半输入**：⚠ 观测产物（⚠ §5.171 落的）＋ 采集产物（⚠ §5.172 落的）
+    #   ⇒ ⇒ **⇒ 缺哪一半 ⇒ ⇒ 它就报「不可判」**（⚠ 不许折成「跑得通」）
+    ('attribution_readiness_audit', 'scripts/attribution_readiness_audit.py', ('--json',), None),
     ('backup_release_audit', 'scripts/backup_release_audit.py', ('--json',), None),
     ('backup_scope_audit', 'scripts/backup_scope_audit.py', ('--json',), None),
     ('candidate_source_audit', 'scripts/candidate_source_audit.py', ('--json',), None),
@@ -108,6 +112,13 @@ AUDIT_REGISTRY = (
     ('release_closure_audit', 'scripts/release_closure_audit.py', ('--json',), None),
     ('release_manifest_audit', 'scripts/release_manifest_audit.py', ('--json',), None),
     ('release_unit_audit', 'scripts/release_unit_audit.py', ('--json',), None),
+    # ⚠⚠⚥⚠▣ **⚠ §5.172：红的归因**（⚠ §5.154 立的那条 ⇒ ⇒ **今天解冻了**）
+    #   ⚠ **⚠ 为什么现在能跑**：⚠ 它的两半输入**终于都有了**
+    #   ⇒ ⇒ **观测那一半**：⚠ §5.171 落的产物（⚠ 每天一份）
+    #   ⇒ ⇒ **采集那一半**：⚠ §5.172 落的采集快照（⚠ 每探针一份声明面）
+    #   ⇒ ⇒ **⇒ 而此前它是【永远 SKIPPED】**（⚠ 因为那半采集产物【谁都不产出】）
+    #   ⚠ **⚠ 缺输入时它报「不可判」**（⚠ 不许折成「没有红」⇒ ⇒ 不许折成「没问题」）
+    ('red_attribution_audit', 'scripts/red_attribution_audit.py', ('--json',), None),
     ('resident_tick_audit', 'scripts/resident_tick_audit.py', ('--json',), None),
     ('restore_drill_audit', 'scripts/restore_drill_audit.py', ('--json',), None),
     ('rule_registry_scope_audit', 'scripts/rule_registry_scope_audit.py', ('--json',), None),
@@ -121,10 +132,11 @@ AUDIT_REGISTRY = (
     # ⚠ ⇒ ⇒ **写成 SKIPPED ＋ 把原因写出来**（⚠ 不许假装它跑过 ⇒ ⇒ 不许折成「没发现问题」）
     ('declaration_stability_audit', 'scripts/declaration_stability_audit.py', None,
      '⚠ 需要两份已存在的观测产物（`--earlier/--later`）⇒ ⇒ 本次没有 ⇒ ⇒ 不可判'),
-    # ⚠⚠⚥ **这一条与上面那条同型**（⚠ `--observations/--collect-dir` ⇒ ⇒ 要两份已有产物）
-    # ⚠ ⇒ ⇒ **它是 §5.154 立的那条「红的归因」** ⇒ ⇒ 不跑 ⇒ ⇒ 归因读数不会每天刷新
-    ('red_attribution_audit', 'scripts/red_attribution_audit.py', None,
-     '⚠ 需要两份已存在的观测产物（`--observations/--collect-dir`）⇒ ⇒ 本次没有 ⇒ ⇒ 不可判'),
+    # ⚠⚠⚥⚠▣ **⚠ §5.172：`red_attribution_audit` 从这里【搬走了】** ——
+    #   ⚠ 原来它在下面 ⇒ ⇒ 永远 `SKIPPED`（⚠ 理由写着「需要两份已存在的观测产物」）
+    #   ⇒ ⇒ **⚠ 而那个理由只对了一半**（⚠ 观测产物 §5.171 之后有了）
+    #   ⇒ ⇒ **⇒ 真正缺的是【采集产物】**（⚠ 没人产出）⇒ ⇒ **⇒ §5.172 补上了**
+    #   ⇒ ⇒ **⇒ 所以它现在【能跑】了 ⇒ ⇒ 挪到上面那一段去**
 )
 
 
