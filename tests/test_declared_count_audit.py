@@ -671,9 +671,10 @@ class TestRealRepoNoFalseRed(unittest.TestCase):
         reading = self._reading(('docs', 'DOC-LAYERS.md'))
         face = face_of(reading, 'anchored')
         got = sorted((r['key'], r['declared'][0]) for r in face['rows'])
+        # 2026-11-02: +i9-14900（compute-i9-01 入账）⇒ 14→15 / 26→27 / 11→12 · PROGRESS 有全量回执
         self.assertEqual(got, sorted([
-            ('anchor_total', 14), ('asset_total', 26), ('group_count', 3),
-            ('ops_node_total', 11), ('port_total', 21), ('work_lab_total', 11)]))
+            ('anchor_total', 15), ('asset_total', 27), ('group_count', 3),
+            ('ops_node_total', 12), ('port_total', 21), ('work_lab_total', 12)]))
 
     def test_the_new_family_does_not_touch_the_layer_document(self):
         """⚠⚠⚥ **新族的形状在在册文档里一处都没有**（⚠ 不然它会把那一册的读数带偏）。"""

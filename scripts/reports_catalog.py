@@ -14,6 +14,8 @@ from pathlib import Path
 
 GENERATED = {"README.md", "CATALOG.md", "source-catalog.json"}
 REVIEWED = {
+    '13fd3c66e0edc8386f76c66621f32ddf191299b1ad4f8af6aacbac3ec8d3ea31': 'BET-Y2Q4-T10-279 compute-i9-01 Phase 0 只读发现（2026-10-29，owner 授权落地 · 本会话产出）',
+    'f8269b6362d65f58aad54df04d4b076607dcfbbd4616b50c6f95ff8e2219faf8': 'BET-Y2Q4-T10-279 compute-i9-01 Phase 0/1 提案与阻断登记（2026-10-29，HOLD 状态 · 本会话产出）',
     'a42ae80fbfeb726c76e5fb8f9a12398fd839ab2de0c011b4ff5251207128e49c': '2026-10-25 CST全舰队只读深度检查快照（仓库/本机/探针/对机）；仅只读取证，未授予任何变更',
     'da07238defec15081c764129dce19e1461afd8530b6b0e5c4ae9851dda9cc736': '2026-10-24 CST只读证据：mini omlxc config.toml 三处死引用与 MBP state.db 请求账失血点（1090 次 no_candidate）；仅离线探针与 SSH 只读取数，未动任何配置，当前生产状态UNKNOWN',
     '9b36f5a4abb66497d99ddce44939e4dacfeacb47571fa7b881ac7df7c500673a': '2026-10-20 21:20 CST家庭侧点时盘点；仅审阅历史文档来源和范围，当前在线/隔离/业务状态UNKNOWN，未重新连接现场',

@@ -77,16 +77,16 @@ shasum -a 256 -c SHA256SUMS.txt
 
 ### 4.1 资产注册表的覆盖范围
 
-`config/assets.json`（schema `work-agent.assets/v1`）登记 26 项资产，但**观测范围**只覆盖 `home` 与 `cloud` 两个域。`work_lab`（单位实验网）的 **11 项**（`um870` / `um870-vm101` / `um870-vm102` ＋ `intel-mini-01..08`）**登记而不观测**：
+`config/assets.json`（schema `work-agent.assets/v1`）登记 27 项资产，但**观测范围**只覆盖 `home` 与 `cloud` 两个域。`work_lab`（单位实验网）的 **12 项**（+i9-14900）（`um870` / `um870-vm101` / `um870-vm102` ＋ `intel-mini-01..08`）**登记而不观测**：
 
 > ⚠ **2026-10-30 订正（§5.144）**：本节的条数声明此前**腐了** ⇒ ⇒ 实测
-> `config/assets.json` 是 **26** 项资产、其中 `work_lab` **11** 项（`um870` 三项 ＋
-> `intel-mini-01..08`）· `scripts/ops_engine/config/ops_config.json` 是 **11** 项
-> （`nodes` 4 台 ＋ `bots_fleet` 7 台）⇒ ⇒ 已按实物订正。
+> `config/assets.json` 是 **27** 项资产、其中 `work_lab` **12** 项（`um870` 三项 ＋
+> `intel-mini-01..08`）· `scripts/ops_engine/config/ops_config.json` 是 **12** 项
+> （`nodes` 4 台 ＋ `bots_fleet` 8 台；⚠ **2026-11-02**：+compute-i9-01）⇒ ⇒ 已按实物订正。
 > ⚠⚠⚥ **散文里的条数声明没有机器校核** ⇒ ⇒ **这一处是手工核的** ⇒ ⇒ 见
 > `tasks/USER-ACTIONS.md` #92。
 >
-| 字段 | 单位实验网十一项的取值 | 含义 |
+| 字段 | 单位实验网十二项的取值 | 含义 |
 |---|---|---|
 | `domain` | `work_lab` | 物理域标记，契约要求此类资产 `allowed_actions` 必须为空 |
 | `collection_policy` | `skip_pending_authorization` | 未经授权不采集；`fleet_observe.py` 对其零连接 |
@@ -124,8 +124,8 @@ shasum -a 256 -c SHA256SUMS.txt
 
 | 载体 | 位置 | 覆盖范围 | 当前状态 |
 |---|---|---|---|
-| 资产注册表 | `config/assets.json` | 26 项资产 + 覆盖边界声明 | ✅ 已生效（2026-10-21 补 `coverage` 段；**2026-10-23 订正 `intel-mini-01..05` 的域与逐机身份**） |
-| **机器锚点表** | `config/machine-anchors.json` | 跨线机器**身份**：`asset_id` ⇄ `fleet_name` ⇄ `hostname` ⇄ 物理身份（machine-id / IOPlatformUUID）⇄ 端点 | ✅ 已生效（2026-10-23，⚠ **14** 条锚点，**全部实测**） |
+| 资产注册表 | `config/assets.json` | 27 项资产 + 覆盖边界声明（⚠ **2026-11-02**：+i9-14900） | ✅ 已生效（2026-10-21 补 `coverage` 段；**2026-10-23 订正 `intel-mini-01..05` 的域与逐机身份**） |
+| **机器锚点表** | `config/machine-anchors.json` | 跨线机器**身份**：`asset_id` ⇄ `fleet_name` ⇄ `hostname` ⇄ 物理身份（machine-id / IOPlatformUUID）⇄ 端点 | ✅ 已生效（2026-10-23，⚠ **15** 条锚点，**全部实测**（⚠ **2026-11-02**：+i9-14900）） |
 | 跨线端口索引 | `config/ports.json` | fleet 资产端口 + 同名异服消歧 + **三层归属**（监听 / 服务 / 机器） | ✅ 已生效（2026-10-21 新建；**2026-10-23 按三台 Mac 实测订正并补登记：12 → 21 条**，新增 `forward_to` 标跨机转发） |
 | omostation 端口注册表 | `~/Workspace/protocols/port-registry.yaml` | eCOS 体系自身端口 | ⚠️ 只读引用（`reference-only`）；实验室与家庭端口**不写进**其域内声明 |
 | 健康/巡检契约 | `scripts/um870_monitor.sh`、`scripts/ops_engine/`、`ops/studio/health.py`、`scripts/fleet_observe.py` | `/health`、`/metrics`、只读采集 | ✅ 各自可用，未接入统一看板 |
@@ -137,15 +137,15 @@ shasum -a 256 -c SHA256SUMS.txt
 ### 4.4 Ops Engine 的节点清单归属（2026-10-21 补，防误并表）
 
 `scripts/ops_engine/` 是单位域的**第四个只读观测面**（launchd 常驻，5 分钟一周期），
-其节点清单在 **`scripts/ops_engine/config/ops_config.json`**（**11 项**：**PVE 宿主 / 两台执行 VM / 8 台 bot**（`bot-01..08`，⚠ `bot-05` 兼作 PBS 备份宿主））。
+其节点清单在 **`scripts/ops_engine/config/ops_config.json`**（**12 项**：**PVE 宿主 / 两台执行 VM / PBS 宿主 / 8 台 bot**（`bot-01..08` ＋ `compute-i9-01`，⚠ `bot-05` 兼作 PBS 备份宿主））。
 
 **它与 `config/assets.json` 是两个域的清单，不应合并：**
 
 | | `config/assets.json` | `scripts/ops_engine/config/ops_config.json` |
 |---|---|---|
-| 覆盖域 | 登记 26 项（**观测面**只覆盖 `home` + `cloud`；`work_lab` 11 项登记而不观测） | `work_lab`（单位实验网） |
+| 覆盖域 | 登记 27 项（**观测面**只覆盖 `home` + `cloud`；`work_lab` 12 项登记而不观测） | `work_lab`（单位实验网） |
 | 性质 | 资产登记 + 观测授权边界 | 只读采集目标清单 |
-| 单位域十一项 | **登记而不观测**（`collection_policy: skip_pending_authorization`） | 实际采集（已获单位域授权） |
+| 单位域十二项 | **登记而不观测**（`collection_policy: skip_pending_authorization`） | 实际采集（已获单位域授权） |
 | 冲突裁决 | `reports/UM870_AUDIT.md` + `tasks/PROGRESS.md` | 同左 |
 
 **若有人提议"把两边的节点列表统一成一张表"，先读 §4.1 的 `out_of_scope_note`：**
