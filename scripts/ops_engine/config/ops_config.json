@@ -170,7 +170,7 @@
       "os_version": "Ubuntu 24.04",
       "machine_id": "15d58730b9484993ab3e2df17dc53ce2",
       "machine_id_measured_at": "2026-11-02",
-      "asset_ref": "compute-i9-01"
+      "asset_ref": "i9-14900"
     }
   ],
   "monitoring_thresholds": {
