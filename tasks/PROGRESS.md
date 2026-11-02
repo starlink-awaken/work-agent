@@ -3114,3 +3114,48 @@ ops_config 注册 ✓。
 - **bot-06/08 的"上线又掉"现象解释**：挂起态（灯亮但 ping 不通）——魔术包一发就回，非故障。
 - ethtool 静态二进制已部署至 bot-06/07/28 三台（`/usr/local/sbin/ethtool`，来源 UM870 同版本），
   `wol-arm.service` 三台均已 active（开机自动武装 `wol g`）。
+
+## 2026-10-29 · compute-i9-01 Integration 目标订正
+
+- `[已核验]` 用户目标要求：rootless 容器、OMO TaskEnvelope/Claim/Lease/Runtime Adapter/Harness、单一任务控制面、首批 Worker ≤2、不得旁路派工或持久任务库。
+- `[已核验]` 现有 `services/lb-worker/worker.service` 为 root + systemd 裸服务；现有 `app.py` 虽包含部分 lease/并发守卫，但不是 OMO 原生 Runtime backend，不能直接作为最终接入。
+- `[HOLD]` 撤销本轮临时生成的 i9 首启脚本/安装步骤卡；不执行重装、清盘、写盘、网络或 OMO 原生状态动作。
+- `[待核实]` 下一步必须在 OMO 原生仓确认正式 Runtime backend、TaskEnvelope 扩展点、Claim/Lease 接线、rootless/container 能力、Harness 入口及批准源 SHA；完成前不进入 Phase 2。
+
+## 2026-10-29 晚 · compute-i9-01 USB 重制与装机准备（用户授权后）
+
+- **授权记录** `[用户陈述]`：用户明确授权"全面落地、做 U 盘、抹目标机装 Ubuntu、加快进度"；并经选项确认：①擦除 disk4（DataTraveler 248GB）制作启动盘 ②目标机抹除 Windows 装 Ubuntu。本条只覆盖 USB/装机准备；OMO 原生 Runtime 接入（Phase 2/3）仍按 BET-Y2Q4-T10-278 门禁逐批进行。
+- **U 盘首次写入** `[已验证]`：dd 1,166,827,520 B 至 /dev/rdisk4 成功、eject 正常——但源 ISO 本身残缺（见下），导致目标机 BIOS 不枚举启动项。
+- **"启动菜单无 U 盘"根因** `[已验证]`：`~/Downloads/ubuntu-24.04.5-live-server-amd64.iso` 为残缺下载——实测 1,166,827,520 B / 官方 4,080,486,400 B（≈28%），sha256 `92dbfc3a…` ≠ 官方 `97f3d7ff…`。镜像自带 GPT 声明 part1≈4.1GB，dd 只写入前段 ⇒ 备份 GPT 与 ESP 内容缺失 ⇒ 目标机固件判定盘无效。**U 盘制作流程本身无误，错在源文件。**
+- **ISO 修复** `[已验证]`：8 分段（510,060,800 B/段）× tuna/ustc/bfsu 并行下载 + 断点补齐（part4/part7 首轮整段失败，二轮循环补齐），合成后 sha256 = **`97f3d7ffb032c3eb3b23d2c8be9cc76e60c2c1f2c0146ba5ba9fe01cafae0fd8`**（与 releases SHA256SUMS 一致），大小 4,080,486,400 B，已替换坏文件并清理分段。
+- **新增 `scripts/write_ubuntu_usb.sh`**：SHA256 硬闸（不匹配拒绝写盘）＋ 目标盘强识别（只认外置可移除 DataTraveler 3.0，识别 0/多块拒绝）＋ 交互确认 ＋ dd ＋ sync ＋ eject；`bash -n` 通过。
+- **新增 `scripts/compute-i9-init.sh`**（目标机 Ubuntu 24.04 上执行）：改编自 bot-init.sh，沿用 `/etc/bot-identity` 身份约定、chrony(77.11+aliyun)、journald 300M 生效值校验、仅密钥 SSH（root+普通用户双通道）、可选 netplan 静态 IP（`--ip/--gw/--dns`）与 `--fresh-identity`；`bash -n` 通过。
+- **通道核验** `[已验证]`：MBP（`ssh mbp`）可达，um870 公钥已取出（`local-brain-um870`）；本机 clash 为全局接管（`--noproxy` 无直连出口，国内镜像一律走代理）。
+- **待人工（晨间清单见会话输出）**：sudo 重写 U 盘 → i9 现场装机（选内置 GW3500 512GB 整盘，勾 OpenSSH）→ 经 MBP 中转执行 compute-i9-init.sh → 回填指纹至台账。
+
+## 2026-11-02 · compute-i9-01 节点首次交付（Ubuntu 24.04.5 装机 + 初始化）
+
+- **装机** `[已验证]`：Ubuntu Server 24.04.5 装入 nvme0n1（Great Wall 512GB），IP `192.168.77.109`（DHCP），OpenSSH 就绪。安装 U 盘为 DataTraveler（完整版 ISO，sha256 官方一致）。
+- **初始化** `[已验证]`：`compute-i9-init.sh` 执行成功。指纹：machine_id `15d58730b9484993ab3e2df17dc53ce2` · kernel `6.8.0-147-generic` · CPU i9-14900HX 32 线程 · mem 31Gi · os Ubuntu 24.04.5 · identity `role=pending`（待主调度分配）· ssh `permitrootlogin without-password` · root+ops 双通道 um870 公钥。
+- **密码轮换** `[已验证]`：安装期密码（曾出现在会话记录）已作废，新密码存本机 `.secrets/compute-i9-01-ops-password`（600）。
+- **磁盘修正** `[已验证]`：subiquity 默认只给 100G LV——已 `lvextend -l +100%FREE` + `resize2fs` 在线扩容，`/` 现 466G（free 436G）。
+- **启动项清理** `[已验证]`：删除固件中失效的 Windows Boot Manager 条目；BootOrder 仅剩 Ubuntu(nvme) + USB；**安装 U 盘仍插在 i9 上（sda），拔除不影响启动**，"writable" 227G 分区为安装器持久化分区，属正常。
+- **待办**：① fleet 登记（`config/assets.json` / `machine-anchors.json` 归属 BET-Y2Q4-T10-278 写面，待认领后入账）② U 盘拔除 ③ 密码建议用户自管后再次轮换。
+
+## 2026-11-02 下午 · compute-i9-01 fleet 入账 + lb-worker 部署（用户授权"全面推进"）
+
+- **身份链闭环** `[已验证]`：ARP 复核 `.109 = 00:e0:4c:b5:03:41` 与 2026-10-28 登记一致 ⇒ 同一物理机；锚点 identity 从 `netbios_name=HX-C512`（随重装失效）升格为 `machine_id=15d58730b9484993ab3e2df17dc53ce2`。
+- **fleet 入账** `[已验证]`：`config/assets.json` + `config/machine-anchors.json` 原地升格旧条目 `i9-14900`（Windows 时代 UNKNOWN → Ubuntu 已验证事实）。**asset_id 保持 `i9-14900`**（`fleet_observe.py::ASSET_IDS` 代码天花板硬编码，注释明令不许靠改数据扩宽），`fleet_name/hostname = compute-i9-01`（锚点表职责即此映射）。授权字段按校验器契约回保守值：`control/billing/backup=UNKNOWN`、`collection_policy=skip_pending_authorization`——开 `read_system_facts` 采集需改 SSH_ALLOWLIST 代码白名单，**单独走授权**。校验：`fleet_observe.py --check-registry` → `REGISTRY_OK: 27 assets`；逐位对比确认 HEAD 前 23 条未动（bot-06/07/08 与 i9 为此前未提交工作区改动，非本次引入）。
+- **lb-worker 部署** `[已验证]`：`/opt/lb-worker/app.py`（repo 版）+ systemd unit（`CPUQuota=800% / MemoryMax=8G / TasksMax=400`，对齐"8 并发/8G"规划）；HMAC 鉴权开启（`LB_GUARD_AUTH=1`，secret 于 `/etc/lb-worker/auth-key` 600，对端 `.secrets/worker-token-109` 600）。**与 bot 池现状的差异**：bot 池 worker 均为 inactive，i9 为 active（`systemctl is-active` = active）。
+- **守卫链验证** `[已验证]`：`/health` → `ok=true, worker_id=compute-i9-01, protocol=lb-task/0.1, guards.auth=true`；`POST /jobs` 无签名 → **401**；错误签名 → **401**；正确 HMAC 签名 + `data_class=unit-restricted` → **400 协议边界拒绝**（"unit-restricted (protocol boundary rejection)"）——单位数据不进执行池的红线在 i9 上实测有效。
+- **派工注册** `[已验证]`：`ops_config.json bots_fleet` 增 `compute-i9-01`（24C/32G/Ubuntu 24.04，role=idle，type=bot）⇒ 执行池 8 台。**诚实话**：`daily_jobs.sh` 派工目标仍硬编码 101/102 两台 VM——i9 现为"已注册未派工"容量，改派工面是另一个决定，未动。
+- **项目检查** `[已验证]`：`project_check.py` → `PROJECT_CHECK_PASSED`（含 fleet registry validation）。
+
+## 2026-11-02 傍晚 · compute-i9-01 守卫全量化 + 端到端派工验证
+
+- **守卫全量化** `[已验证]`：i9 worker 增加 `LB_GUARD_LEASE=1`（state sqlite 默认路径）+ `LB_GUARD_CONCURRENCY=1` + `LB_MAX_CONCURRENCY=8` + `LB_QUEUE_MAX=16`；`/health` 实测 `auth/lease/concurrency=true, max_concurrency=8`。DOMAIN/TARGET/PERSIST/CANCEL 守卫**未开**（fleet 内无活体生产参考配置，语义风险大于收益，留 Phase 2）。
+- **端到端冒烟** `[已验证]`：HMAC 签名 + 弱口径租约（`lease_id` + 未来 `lease_expires_at`）派工 `print(6*7)` → `status=running` → 轮询 **`succeeded, exit=0, stdout=42`**。全链（签名→租约→data_class→执行→结果回读）在 i9 上闭环。
+- **租约口径备忘**：未配 `LB_LEASE_FILE` 时为弱口径（任何未过期 lease_id 可用）；ops-engine 接管签发后切强口径（文件只认登记 id）。
+- **CPU governor** `[已验证]`：`powersave → performance`，`cpu-performance.service`（oneshot）开机固化。
+- **重要发现（订正 11-01 误测）**：VM 101/102 worker 实为 **active + enabled**（unit 名 `worker.service`，FastAPI 0.2.1，X-Token 鉴权，`/health {"ok":true}`）——11-01 "UNREACHABLE" 是开机窗口期误测，派工链未断。**fleet 存在两代 worker 实现**：VM=FastAPI/X-Token（生产派工在用）、i9=repo 新版 stdlib/HMAC（P1 守卫）。协议不兼容 ⇒ **i9 接入 daily_jobs 需协议统一**（X-Token vs HMAC），归 BET-278 Phase 2 / lb-task 协议演进，不在本轮动。
+- **本轮未做（边界）**：daily_jobs 派工面未动；SSH_ALLOWLIST 采集授权未开；DOMAIN/TARGET/PERSIST/CANCEL 守卫未开——三项均为独立授权/Phase 2 决定。
