@@ -18527,7 +18527,7 @@ NameError: name 'PROBE' is not defined
 - ⚠ **全量套件**：⚠ **4133 项全绿**（⚠ skipped **48**）· ⚠ `project_check.py` ⇒ ⇒ **PASSED**
 - ⚠ **不变量**：⚠ **门禁面 41**（⚠ `gate_semantics_audit` ⇒ faces 41 · derived 41 · baseline_match 41 · no_red_code 0）· ⚠ **探针数 13** · ⚠ **清单 38**（⚠ 候选 38 · 已认领 38 · MISSING 0 · EXTRA 0 · UNCLASSIFIED 0 · 覆盖面体检 `COMPLETE`）· ⚠ **变异层 70 层 / 1092 点**
 - ⚠ **变异层复跑**：⚠ **s5154 7/7 · s5157 14/14 · s5158 13/13 · s5159 16/16 · s5160 16/16 · s5161 16/16** ⇒ ⇒ **82/82 全被抓住**（⚠ 0 等价 · 0 崩溃型）
-- ⚠ **CI**：⚠ run 块 **86 → 87** ⇒ ⇒ **探针数仍 13 · 门禁面仍 41**（⚠ 新步骤「Validate readings trend audit contracts (offline, no machine state)」）⇒ ⇒ **一跑绿：run `41455009068`**（⚠ `ebf0885` · 功能那笔）⇒ ⇒ **success**
+- ⚠ **CI**：⚠ run 块 **86 → 87** ⇒ ⇒ **探针数仍 13 · 门禁面仍 41**（⚠ 新步骤「Validate readings trend audit contracts (offline, no machine state)」）⇒ ⇒ **两跑绿：run `41455009068`**（⚠ `ebf0885` · 功能那笔）⇒ ⇒ **success** · ⚠ **run `41455940343`**（⚠ `5f77a2c` · 回填那两笔 ⇒ ⇒ **GitHub 把它们并成了 1 个 run**）⇒ ⇒ **success**
 - ⚠⚠⚥ **⚠ 整包端到端（mini · `readings-20261102T134500Z.json`）** —— ⚠ **清单 38 条真跑**：⚠ **37 `READING` ＋ 1 `SKIPPED` ＋ 0 `NONZERO` ＋ 0 `UNJUDGEABLE`**（⚠ `readings_trend_audit` 在清单里 · ⚠ `exit=0`）⇒ ⇒ **包级回执 `COMPARED`** ⇒ ⇒ **真变了 21 · 只因出处变了 13 · 自指 1**（⚠ **⚠ 自指第一次真出现** —— ⚠ 那一条就是趋势体检自己 ⇒ ⇒ 它每轮都变 ⇒ ⇒ **被单独标出来了**）
 - ⚠⚠⚥⚠▣ **⚠ 而这一轮又抓出一件【早就存在、只是没人看见】的事** —— ⚠ **⚠ 那个浮动指针**
   ⇒ ⇒ ⚠ **新包的回执当场报**：「⚠ 解释器从 **`3.15.2`** 换到了 **`3.13.18`**」⇒ ⇒ **⚠ 因为 cron 那条用 `/opt/homebrew/bin/python3`（＝3.15.2）⇒ ⇒ 而本波我手动用 3.13.18 跑了一份**
