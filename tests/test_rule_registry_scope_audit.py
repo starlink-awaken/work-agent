@@ -41,6 +41,11 @@ def load_module():
 
 RSA = load_module()
 
+#: ⚠ **出处块必须带全的那 7 个键**（⚠ §5.62 立的那一套 · ⚠ §5.177 把它钉成一条合同）
+PROVENANCE_KEYS = ('measured_from', 'machine_id', 'machine_node',
+                   'os_system', 'os_release', 'os_machine',
+                   'python_version_raw')
+
 # ─────────────────────────────────────────── 夹具（⚠ 必须像真的）
 
 FIXTURE_PLAN = """### 5.1 夹具节
@@ -226,6 +231,13 @@ class TestRealRepo(unittest.TestCase):
             self.assertEqual(len(norms), 1)
             self.assertEqual(len(found['lines']), len(titles))
 
+    def test_the_real_reading_carries_the_provenance_block(self):
+        """⚠⚠⚥⚠§ **真仓读数也必须是【块】形状** —— ⚠ 不是夹具好看就行。"""
+        data = RSA.with_provenance(self.data, RSA._parse_now('2026-10-28T06:45:00Z'))
+        self.assertIn('provenance', data)
+        self.assertNotIn('python_version_raw', data)
+        self.assertIn('python_version_raw', data['provenance'])
+
     def test_the_declaration_faces_are_a_subset_of_the_faces(self):
         pb = self.data['published']
         self.assertEqual(pb['declaration_faces'],
@@ -234,13 +246,29 @@ class TestRealRepo(unittest.TestCase):
     def test_the_reading_is_serialisable(self):
         json.dumps(self.data, ensure_ascii=False)
 
-    def test_the_reading_carries_its_provenance(self):
-        """⚠⚠⚥ **读数必须带出处** —— ⚠ measured_from ＋ machine_id。"""
-        data = dict(self.data)
-        data.update(RSA.provenance(RSA._parse_now('2026-10-28T06:45:00Z')))
-        self.assertIn('measured_from', data)
-        self.assertIn('machine_id', data)
-        self.assertIn('machine_node', data)
+    def test_the_provenance_is_a_block_not_a_flat_top_level(self):
+        """⚠⚠⚥⚠§ **§5.177：出处必须放在【`provenance` 块】里** —— ⚠ 不许平铺在顶层。
+
+        ⚠⚠⚥⚠§ **⚠ 为什么**（⚠ §5.173 真机实测 ＋ §5.177 真机复测）：
+          ⚠ 全仓读数里 **397** 条用块形状 · ⚠ **只有 `rule_registry_scope_audit` 一家平铺**
+          ⚠ ⇒ ⇒ 登记是【**精确路径**匹配】⇒ ⇒ `provenance.python_version_raw`
+          ⚠ **盖不住**平铺的那条 ⇒ ⇒ 那一条读数会被算成「真变化」
+          ⚠ ⇒ ⇒ **⇒ 形状统一（#128②）**
+        """
+        data = RSA.with_provenance(self.data, RSA._parse_now('2026-10-28T06:45:00Z'))
+        self.assertIn('provenance', data)
+        for key in PROVENANCE_KEYS:
+            with self.subTest(key=key):
+                self.assertNotIn(key, data, '⚠⚠ 出处不许平铺在顶层：%s' % key)
+                self.assertIn(key, data['provenance'])
+
+    def test_the_provenance_block_carries_every_key(self):
+        """⚠ **出处块必须带全那 7 个键** —— ⚠ 少一个就少一份可对账的出处。"""
+        prov = RSA.with_provenance({}, RSA._parse_now('2026-10-28T06:45:00Z'))['provenance']
+        for key in PROVENANCE_KEYS:
+            with self.subTest(key=key):
+                self.assertTrue(str(prov.get(key) or '').strip(),
+                                '⚠ 出处块缺键：%s' % key)
 
 
 class TestContract(unittest.TestCase):
@@ -302,6 +330,19 @@ class TestContract(unittest.TestCase):
         self.assertIn('import plan_coverage_probe', source)
         self.assertNotIn('RULE_DEF_RE = re.compile', source)
         self.assertNotIn('RULE_REF_RE = re.compile', source)
+
+    def test_the_script_puts_the_provenance_through_one_implementation(self):
+        """⚠⚠⚥ **⚠ 唯一实现不许复制** ⇒ ⇒ 出处的形状只有【一份】。
+
+        ⚠⚠⚥⚠§ **⚠ §5.177**：⚠ 合同测试以前**自己拼了一遍平铺形状**
+        ⇒ ⇒ **⇒ 那是在照抄那个 bug** ⇒ ⇒ **⇒ 形状收进 `with_provenance()` 一份**
+        ⇒ ⇒ **⇒ 测试与生产引同一份** ⇒ ⇒ **⇒ 改一处就够**
+        """
+        with io.open(SCRIPT, encoding='utf-8') as fh:
+            source = fh.read()
+        self.assertIn('def with_provenance(', source)
+        self.assertIn('data = with_provenance(', source)
+        self.assertNotIn('data.update(provenance(', source)
 
     def test_the_script_reports_the_scale_and_the_harm_separately(self):
         """⚠⚠⚥ **⚠ 规模 ≠ 危害** ⇒ ⇒ 必须分成两段报（⚠ 不许折成一个数）。"""

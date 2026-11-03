@@ -335,6 +335,10 @@ GUARDS = {
     's5163': ['tests.test_probe_provenance_contract',
               'tests.test_daily_readings',
               'tests.test_readings_receipt_audit'],
+    # ⚠ ⚠ §5.177：「出处」只许有一种形状 —— ⇒ ⇒ 体检 ＋ 真源 ＋ 出处面登记
+    #   ⚠ **一层跨三个文件**（⚠ 体检 ＋ 真源 ＋ 回执）
+    's5164': ['tests.test_rule_registry_scope_audit',
+              'tests.test_readings_receipt_audit'],
 }
 
 
@@ -2206,7 +2210,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5160': 'scripts/attribution_readiness_audit.py',
              's5161': 'scripts/readings_trend_audit.py',
              's5162': 'scripts/suite_denominator_audit.py',
-             's5163': 'scripts/_provenance.py'}
+             's5163': 'scripts/_provenance.py',
+             's5164': 'scripts/rule_registry_scope_audit.py'}
 
 
 S5126_MUTS = {
@@ -7293,6 +7298,62 @@ S5163_MUTS = {
 }
 
 
+S5164_MUTS = {
+    # ⚠⚠⚥⚠▣ **§5.177：「出处」只许有一种形状** ——
+    #   ⚠ 真机实测（§5.173 抓到 · §5.177 复测确认）：⚠ 全仓读数里 **397** 条用块形状
+    #   ⚠ ⚠ **只有 `rule_registry_scope_audit` 一家把出处平铺在顶层**
+    #   ⚠ ⇒ ⇒ 登记是【**精确路径**匹配】⇒ ⇒ `provenance.python_version_raw`
+    #   ⚠ **盖不住**平铺的那条 ⇒ ⇒ 那一条读数被算成「真变化」
+    #   ⚠ ⇒ ⇒ **⇒ 形状统一（#128②）**
+    # ⚠ **一层跨三个文件**（⚠ 体检 ＋ 真源 ＋ 出处面登记）
+    #
+    # ⚠⚠⚥⚠§ **① 平铺回来了** —— ⚠ 那个「精确路径盖不住」的病就回来了
+    'S5164_01_the_provenance_was_flattened_again': (
+        "    out['provenance'] = provenance(now)",
+        "    out.update(provenance(now))",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠§ **② 出处块被清空** —— ⚠ 「有出处」变成「有一个空壳」
+    'S5164_02_the_provenance_block_was_emptied': (
+        "    out['provenance'] = provenance(now)",
+        "    out['provenance'] = {}",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠§ **③ 漏了一个平铺键** —— ⚠ 只漏一个也盖不住
+    'S5164_03_one_flat_key_leaked_to_the_top_level': (
+        "    out['provenance'] = provenance(now)\n    return out",
+        "    out['provenance'] = provenance(now)\n"
+        "    out['measured_from'] = out['provenance'].get('measured_from')\n"
+        "    return out",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠§ **④ 入口不再走那一份实现** —— ⚠ 形状就分叉了
+    'S5164_04_the_main_path_stopped_going_through_the_one_implementation': (
+        "    data = with_provenance(audit(text), _parse_now(args.now))",
+        "    data = audit(text)",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠§ **⑤ 出处整个掉了** —— ⚠ 「读数必须自带出处」就没了
+    'S5164_05_the_provenance_was_dropped_entirely': (
+        "    out = dict(data)\n    out['provenance'] = provenance(now)\n    return out",
+        "    out = dict(data)\n    return out",
+        'scripts/rule_registry_scope_audit.py'),
+    # ⚠⚠⚥⚠§ **⑥ 平铺形状回到登记里** —— ⚠ 「两种形状」又被允许了
+    'S5164_06_the_flat_shape_came_back_into_the_registry': (
+        "ENVIRONMENT_FIELDS = (\n    ('provenance.python_version_raw',",
+        "ENVIRONMENT_FIELDS = (\n    ('python_version_raw',\n"
+        "     '\u26a0 \u26a0 \u5e73\u94fa\u56de\u5f52'),\n"
+        "    ('provenance.python_version_raw',",
+        'scripts/_provenance.py'),
+    # ⚠⚠⚥⚠§ **⑦ 出处块少一个键** —— ⚠ 少一个就少一份可对账的出处
+    'S5164_07_the_machine_node_key_was_dropped_from_the_provenance': (
+        "        'machine_node': node or 'unknown-host',\n",
+        "",
+        'scripts/_provenance.py'),
+    # ⚠⚠⚥⚠§ **⑧ 解释器那个键被改名** —— ⚠ 出处面登记立刻对不上
+    'S5164_08_the_python_version_key_was_renamed': (
+        "        'python_version_raw': platform.python_version(),",
+        "        'python_version': platform.python_version(),",
+        'scripts/_provenance.py'),
+}
+
+
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
             'anchor': ANCHOR_MUTS, 'shared': SHARED_MUTS,
@@ -7358,7 +7419,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
     's5160': S5160_MUTS,
     's5161': S5161_MUTS,
     's5162': S5162_MUTS,
-    's5163': S5163_MUTS}
+    's5163': S5163_MUTS,
+    's5164': S5164_MUTS}
 
 
 

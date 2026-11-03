@@ -466,6 +466,19 @@ class EnvironmentContract(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertTrue(reason.strip(), '⚠ %s 没写理由' % path)
 
+    def test_the_provenance_table_has_only_one_shape(self):
+        """⚠⚠⚥⚠§ **§5.177：出处面只许有一种形状** —— ⇒ ⇒ **不许再有平铺路径**。
+
+        ⚠⚠⚥⚠§ **⚠ 为什么**（⚠ §5.173 真机实测 ＋ §5.177 真机复测）：
+          ⚠ 登记是【**精确路径**匹配】⇒ ⇒ `provenance.python_version_raw`
+          ⚠ **盖不住**平铺在顶层的那条 ⇒ ⇒ 那一条读数会被算成「真变化」
+          ⚠ ⇒ ⇒ ⚠ §5.173 当时**登记**了平铺那条（治标）⇒ ⇒ **§5.177 把它拉齐成块**
+          ⚠ ⇒ ⇒ **⇒ 这一条登记随之作废** ⇒ ⇒ **⇒ 谁再平铺 ⇒ ⇒ 漏登记面当场抓到它**
+        """
+        flat = [path for path, _reason in RECEIPT.ENVIRONMENT_FIELDS
+                if not path.startswith('provenance.')]
+        self.assertEqual(flat, [], '⚠⚠ 出处面登记里还有平铺路径：%s' % flat)
+
     def test_the_tables_come_from_the_single_source(self):
         """⚠⚠⚥⚠▣ **易变面 / 出处面必须来自真源**（⚠ §5.173 的病根）。
 

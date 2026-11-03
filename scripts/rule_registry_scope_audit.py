@@ -304,6 +304,25 @@ def render(data):
 
 # ────────────────────────────────────────────────────── 入口
 
+def with_provenance(data, now=None):
+    """⚠⚠⚥⚠§ **把出处放进【`provenance` 块】** —— ⚠ **唯一实现**（⚠ 不许别处再拼一次形状）。
+
+    ⚠⚠⚥⚠§ **⚠ §5.177：为什么不许平铺** ——
+      ⚠ 真机实测（§5.173 抓到的 · §5.177 复测确认）：⚠ 全仓读数里 **397** 条用块形状
+      ⚠ ⚠ **只有 `rule_registry_scope_audit` 一家把出处平铺在顶层**
+      ⚠ ⇒ ⇒ 登记是【**精确路径**匹配】⇒ ⇒ `provenance.python_version_raw`
+      ⚠ **盖不住**平铺的那条 ⇒ ⇒ 那一条读数会被算成「真变化」
+      ⚠ ⇒ ⇒ **⇒ 形状统一（#128②）**
+
+    ⚠⚠⚥⚠§ **⚠ 「唯一实现不许复制」** ——
+      ⚠ 合同测试以前**自己拼了一遍平铺形状** ⇒ ⇒ **那是在照抄那个 bug**
+      ⇒ ⇒ **⇒ 形状收进这一份** ⇒ ⇒ 测试与生产引同一份 ⇒ ⇒ **改一处就够**
+    """
+    out = dict(data)
+    out['provenance'] = provenance(now)
+    return out
+
+
 def _read_plan(root):
     """⚠ **读方案文档** —— ⚠ 路径引 §5.103 那份（`_pcp.PLAN_DOC`）⇒ ⇒ **不复制路径**。
 
@@ -340,8 +359,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     text = _read_plan(args.root)
-    data = audit(text)
-    data.update(provenance(_parse_now(args.now)))
+    data = with_provenance(audit(text), _parse_now(args.now))
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))
     else:
