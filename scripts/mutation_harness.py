@@ -328,6 +328,13 @@ GUARDS = {
     #   ＋ 依赖面 ＋ 执行环境面）
     #   ⚠ **一层跨三个文件**（⚠ 判据 ＋ 每日清单 ＋ CI 工作流）
     's5162': ['tests.test_suite_denominator_audit'],
+    # ⚠ ⚠ §5.175：「读数对应哪一份代码」—— ⇒ ⇒ 而「代码变了」与「代码判不出来」是两件事
+    #   ⚠ **身份面**（⚠ 与 `tree_root` 同级 ⇒ ⇒ **不进 `provenance()`**）
+    #   ⚠ **三态不许折**（⚠ `CLEAN` / ⚠ **`DIRTY` ＝ 不可判** / ⚠ `UNKNOWN`）
+    # ⚠ **一层跨三个文件**（⚠ 真源 ＋ 读数包 ＋ 回执）
+    's5163': ['tests.test_probe_provenance_contract',
+              'tests.test_daily_readings',
+              'tests.test_readings_receipt_audit'],
 }
 
 
@@ -2198,7 +2205,8 @@ PROBE_MAP = {'deploy': 'scripts/model_gateway_probe.py',
              's5159': 'scripts/gate_baseline_audit.py',
              's5160': 'scripts/attribution_readiness_audit.py',
              's5161': 'scripts/readings_trend_audit.py',
-             's5162': 'scripts/suite_denominator_audit.py'}
+             's5162': 'scripts/suite_denominator_audit.py',
+             's5163': 'scripts/_provenance.py'}
 
 
 S5126_MUTS = {
@@ -7199,6 +7207,92 @@ S5162_MUTS = {
 }
 
 
+S5163_MUTS = {
+    # ⚠⚠⚥⚠▣ **⚠ §5.175：「读数对应哪一份代码」** ——
+    #   ⚠ **身份面**（⚠ 与 `tree_root` 同级 ⇒ ⇒ **不进 `provenance()`**）
+    #   ⚠ **三态不许折**（⚠ `CLEAN` / ⚠ **`DIRTY` ＝ 不可判** / ⚠ `UNKNOWN`）
+    #   ⚠ **一层跨三个文件**（⚠ 真源 ＋ 读数包 ＋ 回执）
+    #
+    # ⚠⚠⚥⚠§ **① `DIRTY` 被折成 `CLEAN`** —— ⚠ 那正是「代码判不出来」被折成「代码一样」
+    #   ⇒ ⇒ **⇒ 而读数对应的到底是哪一提交，就没人知道了**
+    'S5163_01_the_dirty_state_was_folded_into_clean': (
+        "        'code_state': CODE_STATE_DIRTY if dirty else CODE_STATE_CLEAN,",
+        "        'code_state': CODE_STATE_CLEAN,",
+        'scripts/_provenance.py'),
+    # ⚠⚠⚥⚠§ **② `UNKNOWN` 被折成 `CLEAN`** —— ⚠ 「读不到」被折成「一样」
+    'S5163_02_the_unknown_state_was_folded_into_clean': (
+        "CODE_STATE_UNKNOWN = 'UNKNOWN'",
+        "CODE_STATE_UNKNOWN = 'CLEAN'",
+        'scripts/_provenance.py'),
+    # ⚠⚠⚥⚠§ **③ 脏标志恒为假** —— ⚠ 于是工作树再脏也报「干净」
+    'S5163_03_the_dirty_flag_was_always_false': (
+        "        'git_dirty': dirty,\n",
+        "        'git_dirty': False,\n",
+        'scripts/_provenance.py'),
+    # ⚠⚠⚥⚠§ **④ 提交号恒为 `None`** —— ⚠ 那份读数就永远「对应不了一份代码」
+    'S5163_04_the_head_was_always_none': (
+        "    return {\n        'git_head': head,\n        'git_dirty': dirty,\n",
+        "    return {\n        'git_head': None,\n        'git_dirty': dirty,\n",
+        'scripts/_provenance.py'),
+    # ⚠⚠⚥⚠§ **⑤ reader 抛异常时被折成 `CLEAN`** —— ⚠ 「读不出来」不许折成「一样」
+    'S5163_05_the_reader_exception_was_folded_into_clean': (
+        "    except Exception:\n        return dict(UNKNOWN_CODE_IDENTITY)\n    head = ''\n",
+        "    except Exception:\n        return {'git_head': 'x', 'git_dirty': False, "
+        "'code_state': CODE_STATE_CLEAN}\n    head = ''\n",
+        'scripts/_provenance.py'),
+    # ⚠⚠⚥⚠§ **⑥ 退出码非 0 也当有效 HEAD** —— ⚠ `git` 失败时给出的 sha 不算数
+    'S5163_06_the_non_zero_exit_was_treated_as_a_valid_head': (
+        "    if getattr(head_proc, 'returncode', 1) != 0 or not head:\n",
+        "    if not head:\n",
+        'scripts/_provenance.py'),
+    # ⚠⚠⚥⚠§ **⑦ `status` 读不出来时被折成 `CLEAN`** —— ⚠ 「工作树脏不脏」读不出来
+    #   ⇒ ⇒ **⇒ 那份读数对应哪一提交仍然判不出来** ⇒ ⇒ ⇒ **⇒ 不可判**
+    'S5163_07_the_status_failure_was_folded_into_clean': (
+        "    except Exception:\n        return {'git_head': head, 'git_dirty': None, "
+        "'code_state': CODE_STATE_UNKNOWN}\n",
+        "    except Exception:\n        return {'git_head': head, 'git_dirty': False, "
+        "'code_state': CODE_STATE_CLEAN}\n",
+        'scripts/_provenance.py'),
+    # ⚠⚠⚥⚠§ **⑧ 读数包不再带代码身份** —— ⚠ 那份包就答不出「对应哪一份代码」
+    'S5163_08_the_bundle_stopped_carrying_the_code_identity': (
+        "        'code_identity': (dict(code_identity) if code_identity\n"
+        "                          else dict(UNKNOWN_CODE_IDENTITY)),\n",
+        "        'code_identity': {},\n",
+        'scripts/daily_readings.py'),
+    # ⚠⚠⚥⚠§ **⑨ 读数包默认按「干净」记** —— ⚠ 「没带身份」被折成「代码是干净的那个」
+    'S5163_09_the_bundle_defaulted_to_clean_instead_of_unknown': (
+        "                          else dict(UNKNOWN_CODE_IDENTITY)),\n",
+        "                          else {'git_head': 'x', 'git_dirty': False, "
+        "'code_state': 'CLEAN'}),\n",
+        'scripts/daily_readings.py'),
+    # ⚠⚠⚥⚠§ **⑩ 代码身份被塞进 `provenance()`** —— ⚠ 那里的字段会被回执逐条比对
+    #   ⇒ ⇒ ⇒ 而 `git_head` / `git_dirty` **既不是「钟走了」、也不是「换解释器了」**
+    #   ⇒ ⇒ ⇒ **⇒ 放进去就变成【假变化】**（⚠ §5.173 抓到的那个病）
+    'S5163_10_the_code_identity_was_put_inside_provenance': (
+        "        'provenance': provenance(),\n",
+        "        'provenance': dict(provenance(), "
+        "**dict(code_identity or UNKNOWN_CODE_IDENTITY)),\n",
+        'scripts/daily_readings.py'),
+    # ⚠⚠⚥⚠§ **⑪ 回执不再报出两份包的代码身份** —— ⚠ ⇒ ⇒ 那份差异就没人看得见了
+    'S5163_11_the_receipt_stopped_carrying_the_code_identity': (
+        "                     'code_identity': (later or {}).get('code_identity'),\n",
+        "                     'code_identity': None,\n",
+        'scripts/readings_receipt_audit.py'),
+    # ⚠⚠⚥⚠§ **⑫ `code_state` 这个键被摘掉** —— ⚠ 三态少了一态 ⇒ ⇒ 「可判不可判」没人判
+    'S5163_12_the_code_state_key_was_dropped': (
+        "    return {\n        'git_head': head,\n        'git_dirty': dirty,\n"
+        "        'code_state': CODE_STATE_DIRTY if dirty else CODE_STATE_CLEAN,\n    }\n",
+        "    return {\n        'git_head': head,\n        'git_dirty': dirty,\n    }\n",
+        'scripts/_provenance.py'),
+    # ⚠⚠⚥⚠§ **⑬ 「读不到代码身份」那一份被清空** —— ⚠ 「没带身份」连形状都没有了
+    'S5163_13_the_unknown_identity_constant_was_emptied': (
+        "UNKNOWN_CODE_IDENTITY = {\n    'git_head': None,\n    'git_dirty': None,\n"
+        "    'code_state': CODE_STATE_UNKNOWN,\n}\n",
+        "UNKNOWN_CODE_IDENTITY = {}\n",
+        'scripts/_provenance.py'),
+}
+
+
 MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
             'sheet': SHEET_MUTS, 'declared': DECLARED_MUTS,
             'anchor': ANCHOR_MUTS, 'shared': SHARED_MUTS,
@@ -7263,7 +7357,8 @@ MUTS_MAP = {'deploy': DEPLOY_MUTS, 'retract': RETRACT_MUTS,
     's5159': S5159_MUTS,
     's5160': S5160_MUTS,
     's5161': S5161_MUTS,
-    's5162': S5162_MUTS}
+    's5162': S5162_MUTS,
+    's5163': S5163_MUTS}
 
 
 

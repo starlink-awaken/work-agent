@@ -386,6 +386,8 @@ def audit(out_dir=DEFAULT_DIR, earlier_path=None, later_path=None):
                      'retention': (later or {}).get('retention'),
                      'tree_root': (later or {}).get('tree_root'),
                      'machine_id': ((later or {}).get('provenance') or {}).get('machine_id'),
+                     # ⚠⚠⚥⚠§ **§5.175：代码身份也带出来**（⚠ 只报、⚠ **不判可比不可比**）
+                     'code_identity': (later or {}).get('code_identity'),
                      'error': None if later else later_err}
     if later is None:
         base['state'] = UNJUDGEABLE
@@ -451,6 +453,8 @@ def audit(out_dir=DEFAULT_DIR, earlier_path=None, later_path=None):
                         'counts': (earlier or {}).get('counts'),
                         'tree_root': (earlier or {}).get('tree_root'),
                         'machine_id': ((earlier or {}).get('provenance') or {}).get('machine_id'),
+                        # ⚠⚠⚥⚠§ **§5.175：代码身份也带出来**（⚠ 只报、⚠ **不判可比不可比**）
+                        'code_identity': (earlier or {}).get('code_identity'),
                         'error': None if earlier else earlier_err}
     if earlier is None:
         base['state'] = DEGRADED
@@ -518,6 +522,23 @@ def render(data):
     if earlier.get('path'):
         lines.append('旧那一份：%s · %s'
                      % (earlier.get('generated_at'), earlier.get('path')))
+    # ⚠⚠⚥⚠§ **§5.175：两份包的【代码身份】都要报出来** ——
+    # ⚠ **而它【不参与可比性判定】**（⚠ **那是一条语义决策 ⇒ ⇒ 裁决在用户手上** ⇒ ⇒ 本波只报）
+    _later_code = later.get('code_identity') or {}
+    _earlier_code = earlier.get('code_identity') or {}
+    if _later_code or _earlier_code:
+        lines.append('代码身份：新 %s@%s · 旧 %s@%s'
+                     % (_later_code.get('code_state') or 'UNKNOWN',
+                        (_later_code.get('git_head') or '?')[:12],
+                        _earlier_code.get('code_state') or 'UNKNOWN',
+                        (_earlier_code.get('git_head') or '?')[:12]))
+        _lh = _later_code.get('git_head')
+        _eh = _earlier_code.get('git_head')
+        if _lh and _eh and _lh != _eh:
+            lines.append('   · ⚠ 两份包的代码身份不同 ⇒ ⇒ **那不是「读数变了」**'
+                         '（⚠ 而「代码变了算不算【不可比】」⇒ ⇒ **裁决在用户手上**）')
+        if _later_code.get('code_state') == 'DIRTY':
+            lines.append('   · ⚠ 新那一份工作树是脏的 ⇒ ⇒ 它对应哪一提交【不可判】')
     for row in data.get('skipped') or []:
         lines.append('⚠ 跳过一份（⚠ 不许静默跳过）：%s · %s'
                      % (row.get('path'), row.get('reason')))

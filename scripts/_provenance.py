@@ -42,9 +42,13 @@ from __future__ import annotations
 import datetime as _dt
 import os
 import platform
+import sys
+from pathlib import Path
 
 __all__ = ['machine_node', 'machine_id', 'os_identity', 'measured_from',
-           'provenance', 'VOLATILE_FIELDS', 'ENVIRONMENT_FIELDS']
+           'provenance', 'VOLATILE_FIELDS', 'ENVIRONMENT_FIELDS',
+           'code_identity', 'CODE_STATE_CLEAN', 'CODE_STATE_DIRTY',
+           'CODE_STATE_UNKNOWN', 'UNKNOWN_CODE_IDENTITY']
 
 #: ⚠⚠⚥⚠▣ **易变面**（§5.173）—— ⇒ ⇒ **读数里「每次跑必变」的字段**（⚠ 钟走了）
 #:
@@ -187,4 +191,93 @@ def provenance(now=None) -> dict:
         'os_machine': machine,
         # ⚠ 刻意的 `_raw` 后缀 —— 它**必然**随解释器变 ⇒ 只许审计，不许当身份
         'python_version_raw': platform.python_version(),
+    }
+
+
+# ⚠⚠⚥⚠§ **§5.175：代码身份（identity）** ——
+#
+# ⚠⚠⚥⚠§ **⚠ 它是【身份面】，不是【出处面】**（⚠ 两面不许折）——
+#: ⚠ **出处面**（`provenance()`）说的是「**哪台机 · 哪个解释器 · 哪个时刻**」
+#: ⇒ ⇒ **它从来不说「哪一份代码」**
+#: ⇒ ⇒ 而 cron 那条读的是【**工作树**】（⚠ §5.174 实测）⇒ ⇒ **未提交的改动会进包**
+#: ⇒ ⇒ ⇒ 同一份包对应哪一提交，**包本身判不出来**（⚠ 那就是 `#133` 那个洞）
+#: ⇒ ⇒ ⇒ 所以它是【身份面】⇒ ⇒ **与 `tree_root` / `machine_id` 同族**
+CODE_STATE_CLEAN = 'CLEAN'
+CODE_STATE_DIRTY = 'DIRTY'
+CODE_STATE_UNKNOWN = 'UNKNOWN'
+
+#: ⚠ **「读不到代码身份」的那一份**（⚠ §5.173 的第六态 `UNIDENTIFIED` 的同一种口径）
+UNKNOWN_CODE_IDENTITY = {
+    'git_head': None,
+    'git_dirty': None,
+    'code_state': CODE_STATE_UNKNOWN,
+}
+
+#: ⚠ **git 子命令的上限**（⚠ §5.115：只用 `run_compat` ⇒ 不用 `subprocess.run(timeout=)`）
+_CODE_TIMEOUT = 15
+
+
+def _git_reader():
+    """⚠ **迟一点再 import `_bounded_read`**（⚠ 这份真源被 13 个探针 import ⇒ ⇒ 不许在模块级拉依赖）。"""
+    try:
+        here = str(Path(__file__).resolve().parent)
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        import _bounded_read as _br  # noqa: E402  —— §5.115 的唯一真源
+
+        def reader(argv):
+            return _br.run_compat(argv, capture_output=True, text=True,
+                                   timeout=_CODE_TIMEOUT, check=False)
+        return reader
+    except Exception:      # pragma: no cover —— ⚠ 依赖不在 ⇒ ⇒ 读不到 ⇒ ⇒ 不可判
+        return None
+
+
+def code_identity(root=None, reader=None) -> dict:
+    """**代码身份**（§5.175）—— ⚠ 「这份读数对应哪一份代码」。
+
+    ⚠⚠⚥⚠§ **三态，不许折**：
+
+    | `code_state` | 含义 |
+    |---|---|
+    | `CLEAN` | ⚠ 工作树与 `HEAD` 一致 ⇒ ⇒ **代码身份可判**（= `git_head`） |
+    | `DIRTY` | ⚠ 工作树脏 ⇒ ⇒ **代码身份【不可判】** |
+    | `UNKNOWN` | ⚠ 读不到（⚠ 不是 git 仓 / git 失败）⇒ ⇒ **不可判** |
+
+    ⚠⚠⚥ **⚠ 为什么 `DIRTY` 是【不可判】而不是【变了】** ——
+    ⚠ 「不可判 ≠ 没变」（⚠ §5.170 的纪律）⇒ ⇒ **脏树那一份对应的是
+    「HEAD ＋ 未提交的改动」⇒ ⇒ 没有哪个提交号能代表它**
+    ⇒ ⇒ ⇒ 那是**判不出来**的事，**不是**一个「变了」的结论 ⇒ ⇒ **两者不许折**
+
+    ⚠⚠⚥⚠§ **⚠ 它【不许进 `provenance()`】** ——
+    ⚠ `provenance()` 的字段会被回执逐条比对（⚠ §5.173）⇒ ⇒ 而 `git_head` / `git_dirty`
+    **既不是「钟走了」、也不是「换解释器了」**（⚠ 两面都不许收）
+    ⇒ ⇒ ⇒ 放进去会变成**假变化**（⚠ 那正是 §5.173 抓到的那个病）
+    ⇒ ⇒ ⇒ **所以它是包顶层的独立一块**（⚠ 与 `tree_root` 同级）⇒ ⇒ **不参与字段比对**
+    """
+    base = Path(root) if root else Path(__file__).resolve().parents[1]
+    if reader is None:
+        reader = _git_reader()
+    if reader is None:
+        return dict(UNKNOWN_CODE_IDENTITY)
+    try:
+        head_proc = reader(['git', '-C', str(base), 'rev-parse', 'HEAD'])
+    except Exception:
+        return dict(UNKNOWN_CODE_IDENTITY)
+    head = ''
+    try:
+        head = (head_proc.stdout or '').strip()
+    except Exception:
+        head = ''
+    if getattr(head_proc, 'returncode', 1) != 0 or not head:
+        return dict(UNKNOWN_CODE_IDENTITY)
+    try:
+        status_proc = reader(['git', '-C', str(base), 'status', '--porcelain'])
+        dirty = bool((status_proc.stdout or '').strip())
+    except Exception:
+        return {'git_head': head, 'git_dirty': None, 'code_state': CODE_STATE_UNKNOWN}
+    return {
+        'git_head': head,
+        'git_dirty': dirty,
+        'code_state': CODE_STATE_DIRTY if dirty else CODE_STATE_CLEAN,
     }

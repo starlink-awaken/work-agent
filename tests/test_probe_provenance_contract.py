@@ -348,3 +348,104 @@ class MeasuredFromMustAcceptBothShapes(unittest.TestCase):
                 data = json.loads(buf.getvalue())
                 self.assertEqual(data['provenance']['measured_from'],
                                  '2026-01-02T03:04:05Z', name)
+
+
+class CodeIdentityContract(unittest.TestCase):
+    """⚠⚠⚥⚠§ **§5.175：代码身份**（⚠ **身份面**，⚠ 与 `provenance()` 同族但**不是**同一面）。
+
+    ⚠⚠⚥⚠§ **为什么要有这一维**（⚠ §5.174 实测出来的洞）：
+    ⚠ `provenance()` 只说「哪台机 · 哪个解释器 · 哪个时刻」
+    ⇒ ⇒ **从来不说「哪一份代码」**⇒ ⇒ 而 cron 那条读的是【工作树】
+    ⇒ ⇒ ⇒ 同一份读数包对应哪一提交，**包本身判不出来**（⚠ `#133` 那个洞）
+
+    ⚠⚠⚥ **⚠ 三态不许折**：`CLEAN`（可判）· `DIRTY`（**不可判**）· `UNKNOWN`（不可判）
+    """
+
+    def setUp(self):
+        self.mod = _load_provenance_module()
+
+    @staticmethod
+    def _reader(head='a' * 40, returncode=0, status='', head_rc=None,
+                boom_on=None):
+        """⚠ **假 reader**（⚠ 不读机器 ⇒ ⇒ hermetic）。
+
+        ⚠ **⚠ `head_rc` 非 0 时 stdout 仍然给得出 sha** ⇒ ⇒ **⇒ 那样才咬得住
+        「退出码非 0 也当有效 HEAD」那条变异**（⚠ 否则尺子量的是空气）
+        """
+        def reader(argv):
+            if boom_on and boom_on in argv:
+                raise RuntimeError('boom on %s' % boom_on)
+            if 'rev-parse' in argv:
+                rc = returncode if head_rc is None else head_rc
+                out = head
+            else:
+                rc = 0
+                out = status
+            return type('P', (), {'stdout': out, 'stderr': '',
+                                  'returncode': rc})()
+        return reader
+
+    def test_it_carries_three_keys(self):
+        ident = self.mod.code_identity(root='/tmp/whatever', reader=self._reader())
+        for key in ('git_head', 'git_dirty', 'code_state'):
+            self.assertIn(key, ident)
+
+    def test_a_clean_tree_is_clean(self):
+        ident = self.mod.code_identity(root='/tmp/whatever',
+                                       reader=self._reader(status=''))
+        self.assertEqual(ident['code_state'], self.mod.CODE_STATE_CLEAN)
+        self.assertIs(ident['git_dirty'], False)
+
+    def test_a_dirty_tree_is_unjudgeable_not_changed(self):
+        """⚠⚠⚥⚠§ **⚠ `DIRTY` 是【不可判】，不是「变了」** ——
+        ⚠ 脏树那一份对应的是「HEAD ＋ 未提交的改动」⇒ ⇒ **没有哪个提交号能代表它**。"""
+        ident = self.mod.code_identity(
+            root='/tmp/whatever', reader=self._reader(status=' M scripts/x.py'))
+        self.assertEqual(ident['code_state'], self.mod.CODE_STATE_DIRTY)
+        self.assertIs(ident['git_dirty'], True)
+        self.assertEqual(ident['git_head'], 'a' * 40)
+
+    def test_an_unreadable_tree_is_unknown(self):
+        """⚠⚠⚥ **⚠ 读不到 ⇒ ⇒ `UNKNOWN`**（⚠ 不可判 ≠ 没变）。"""
+        ident = self.mod.code_identity(
+            root='/tmp/whatever', reader=self._reader(head_rc=128))
+        self.assertEqual(ident['code_state'], self.mod.CODE_STATE_UNKNOWN)
+        self.assertIsNone(ident['git_head'])
+
+    def test_a_failing_status_is_unknown_not_clean(self):
+        """⚠⚠⚥⚠§ **⚠ `status` 读不出来 ⇒ ⇒ 也是【不可判】** —— ⚠ **不许折成 `CLEAN`**。
+
+        ⚠ **为什么**：⚠ 「HEAD 读到了」只说明【提交号】可判；⚠ 而「工作树脏不脏」
+        读不出来 ⇒ ⇒ **那份读数对应哪一提交仍然判不出来** ⇒ ⇒ ⇒ **⇒ 不可判**
+        """
+        ident = self.mod.code_identity(
+            root='/tmp/whatever', reader=self._reader(boom_on='status'))
+        self.assertEqual(ident['code_state'], self.mod.CODE_STATE_UNKNOWN)
+        self.assertIsNone(ident['git_dirty'])
+
+    def test_a_raising_reader_does_not_propagate(self):
+        """⚠⚠⚥ **⚠ 读不到不许炸**（⚠ 那是「读数包压根没落盘」的前奏）。"""
+        def boom(argv):
+            raise RuntimeError('boom')
+        ident = self.mod.code_identity(root='/tmp/whatever', reader=boom)
+        self.assertEqual(ident['code_state'], self.mod.CODE_STATE_UNKNOWN)
+
+    def test_it_is_not_part_of_provenance(self):
+        """⚠⚠⚥⚠§ **⚠ 身份面 ≠ 出处面**（⚠ 两面不许折）。
+
+        ⚠ **为什么**：⚠ `provenance()` 的字段会被回执逐条比对（⚠ §5.173）
+        ⇒ ⇒ 而 `git_head` / `git_dirty` **既不是「钟走了」、也不是「换解释器了」**
+        ⇒ ⇒ ⇒ 放进去会变成**假变化**（⚠ §5.173 抓到的那个病）
+        """
+        prov = self.mod.provenance()
+        for key in ('git_head', 'git_dirty', 'code_state'):
+            self.assertNotIn(key, prov,
+                             '⚠⚠ 代码身份进了 `provenance()` ⇒ ⇒ 回执会把它算成【真变化】')
+
+    def test_the_three_states_are_three_different_strings(self):
+        """⚠⚠⚥ **⚠ 三态不许折**（⚠ `CLEAN` / `DIRTY` / `UNKNOWN` 三句不同的话）。"""
+        states = {self.mod.CODE_STATE_CLEAN, self.mod.CODE_STATE_DIRTY,
+                  self.mod.CODE_STATE_UNKNOWN}
+        self.assertEqual(len(states), 3)
+        self.assertEqual(self.mod.UNKNOWN_CODE_IDENTITY['code_state'],
+                         self.mod.CODE_STATE_UNKNOWN)

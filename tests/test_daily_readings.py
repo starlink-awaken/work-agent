@@ -320,6 +320,56 @@ class BundleShapeContract(unittest.TestCase):
         self.assertIn(READINGS.SKIPPED, text)
 
 
+class CodeIdentityContract(unittest.TestCase):
+    """⚠⚠⚥⚠§ **§5.175：读数包要带上【代码身份】** ——
+
+    ⚠⚠⚥ **⚠ 它是【身份面】，不是【出处面】**（⚠ 两面不许折）：
+    ⚠ `provenance()` 说的是「哪台机 · 哪个解释器 · 哪个时刻」
+    ⇒ ⇒ **从来不说「哪一份代码」**⇒ ⇒ 而 cron 那条读的是【工作树】
+    ⇒ ⇒ ⇒ 同一份包对应哪一提交，**包本身判不出来**（⚠ 那就是 `#133` 那个洞）
+    """
+
+    def test_the_bundle_carries_code_identity(self):
+        bundle = READINGS.build_bundle(
+            [{'name': 'a', 'path': 'scripts/a.py', 'args': None,
+              'skip_reason': '⚠ x'}], runner=boom_runner)
+        self.assertIn('code_identity', bundle)
+        for key in ('git_head', 'git_dirty', 'code_state'):
+            self.assertIn(key, bundle['code_identity'])
+
+    def test_the_code_identity_defaults_to_unknown(self):
+        """⚠⚠⚥ **⚠ 没带身份 ⇒ ⇒ 是【不可判】，不是「没变」**（⚠ §5.173 的第六态口径）。"""
+        bundle = READINGS.build_bundle(
+            [{'name': 'a', 'path': 'scripts/a.py', 'args': None,
+              'skip_reason': '⚠ x'}], runner=boom_runner)
+        self.assertEqual(bundle['code_identity']['code_state'], 'UNKNOWN')
+        self.assertIsNone(bundle['code_identity']['git_head'])
+
+    def test_the_code_identity_is_not_inside_provenance(self):
+        """⚠⚠⚥⚠§ **⚠ 它【不许进 `provenance()`】** ——
+
+        ⚠ **理由**：⚠ `provenance()` 的字段会被回执逐条比对（⚠ §5.173）
+        ⇒ ⇒ 而 `git_head` / `git_dirty` **既不是「钟走了」、也不是「换解释器了」**
+        ⇒ ⇒ ⇒ 放进去会变成**假变化**（⚠ 那正是 §5.173 抓到的那个病）
+        ⇒ ⇒ ⇒ **所以它是包顶层的独立一块**（⚠ 与 `tree_root` 同级）
+        """
+        bundle = READINGS.build_bundle(
+            [{'name': 'a', 'path': 'scripts/a.py', 'args': None,
+              'skip_reason': '⚠ x'}], runner=boom_runner)
+        for key in ('git_head', 'git_dirty', 'code_state'):
+            self.assertNotIn(key, bundle['provenance'],
+                             '⚠⚠ `git_head` / `git_dirty` 进了 `provenance()` ⇒ ⇒ '
+                             '回执会把它算成【真变化】（⚠ 那是假变化）')
+
+    def test_the_render_names_the_code_state(self):
+        bundle = READINGS.build_bundle(
+            [{'name': 'a', 'path': 'scripts/a.py', 'args': None,
+              'skip_reason': '⚠ x'}], runner=boom_runner)
+        text = READINGS.render(bundle)
+        self.assertIn('代码身份', text)
+        self.assertIn('UNKNOWN', text)
+
+
 class RetentionContract(unittest.TestCase):
     """⚠⚠⚥⚠▣ **留存策略**（⚠ §5.169）—— ⚠ **每天落一份 ⇒ ⇒ 不封顶 ⇒ ⇒ 包会一天比一天大**。"""
 

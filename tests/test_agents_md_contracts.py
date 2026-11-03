@@ -350,3 +350,52 @@ class MutationVerificationContract(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class DeclaredTestCountsMustMatchTheStaticCount(unittest.TestCase):
+    """⚠⚠⚥⚠§ **§5.175：契约表里声明的【项数】不许漂** ——
+
+    ⚠⚠⚥ **⚠ 这条是【当场抓到真腐】才立的**（⚠ 实测 · 2026-11-03 · mini）：
+    ⚠ 契约表 **46 行**里有 **2 处**声明与实物对不上，⚠ 而**没有人报过**：
+      ⇒ ⇒ `tests/test_readings_receipt_audit.py` 声明 **47** · 静态口径 **48**
+      ⇒ ⇒ `tests/test_skip_surface_audit.py` 声明 **20** · 静态口径 **26**
+    ⇒ ⇒ ⇒ **⇒ 漏网口就在这儿**（⚠ 方案自审只扫**方案文档**、⚠ **不扫这张表**）
+    ⇒ ⇒ ⇒ **⇒ §4.9 不许加门禁 ⇒ ⇒ 用合同测试堵**
+
+    ⚠⚠⚥ **⚠ 口径**：⚠ 契约表自己写明的那句「**守卫口径＝静态 `def test_` 计数**」
+    ⇒ ⇒ ⇒ 那就是这台尺子 ⇒ ⇒ ⇒ 声明的数必须等于它数出来的数
+    ⚠ **而没有项数声明的行不在本条口径内**（⚠ 显式豁免 · ⚠ 不是漏登记）
+    """
+
+    @staticmethod
+    def _test_rows():
+        table, _body = split_sections(read_agents())
+        return [row for row in parse_table(table)
+                if row['path'].startswith('tests/')]
+
+    def test_every_declared_test_count_matches_the_static_count(self):
+        drift = []
+        for row in self._test_rows():
+            path = row['path']
+            declared = re.search(r'\*\*(\d+) 项\*\*', row['note'])
+            if not declared:
+                continue
+            target = ROOT / path
+            if not target.exists():
+                drift.append('%s：契约表有这一行 · ⚠ 仓里没有这个文件' % path)
+                continue
+            static = len(re.findall(r'^\s*def test_',
+                                     target.read_text(encoding='utf-8'), re.M))
+            if static != int(declared.group(1)):
+                drift.append('%s：声明 %s 项 · 静态口径 %s 项'
+                             % (path, declared.group(1), static))
+        self.assertEqual(drift, [],
+                         '⚠⚠ 契约表里的项数声明漂了（⚠ 声明腐）：\n%s' % '\n'.join(drift))
+
+    def test_the_check_actually_looked_at_the_rows(self):
+        """⚠⚠⚥ **⚠ 尺子不许对着空气量**（⚠ 那是「恒绿」的经典形状）。"""
+        checked = sum(1 for row in self._test_rows()
+                      if re.search(r'\*\*(\d+) 项\*\*', row['note']))
+        self.assertGreaterEqual(checked, 40,
+                                '⚠⚠ 契约表里带项数声明的测试行只剩 %s 条 ⇒ ⇒ '
+                                '这条尺子可能在量空气' % checked)

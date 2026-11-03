@@ -24,6 +24,7 @@ import io
 import json
 import os
 import plistlib
+import shutil
 import sys
 import tempfile
 import unittest
@@ -272,11 +273,58 @@ def _make_checkout_repo(path):
     return proc.stdout.decode('utf-8', 'replace').strip()
 
 
-def _add_submodule(parent, source, rel):
-    """⚠ 造一个【本地子模块】（⚠ 同一份 gitlink，⚠ 两个根各一份）。"""
-    _git(['-C', str(parent), '-c', 'protocol.file.allow=always',
-          '-c', 'user.email=t@example.invalid', '-c', 'user.name=t',
-          'submodule', 'add', '-q', str(source), rel])
+def _materialize_submodule(parent, rel, source, sha):
+    """⚠ 在 `parent/rel` 造一个【同形的子模块工作区】（⚠ 自带 git 目录）。
+
+    ⚠⚠⚥⚠§ **§5.175：这里【零 clone】** ⇒ ⇒ **零超时 ⇒ ⇒ 零连坐**
+    ⚠ **而判据读到的三样东西一样不少**（⚠ 都还是真 git 读出来的 ⇒ ⇒ **不是行为巧合**）：
+      ① `rev-parse HEAD` ⇒ ⇒ 指向**同一个 sha**（⚠ 两个根一致）
+      ② `status --porcelain` ⇒ ⇒ 检出根那份**脏**、安装位那份**干净**
+      ③ `.gitmodules` 里的 `path` ⇒ ⇒ 路径仍从仓里推导
+    """
+    sub = parent / rel
+    sub.mkdir(parents=True, exist_ok=True)
+    _git(['init', '-q', str(sub)])
+    # ⚠ 对象：直接从源仓复制（⚠ 源仓只有一个小文件 ⇒ 复制是廉价的 ⇒ ⇒ 仍然零 clone）
+    src_objects = source / '.git' / 'objects'
+    if src_objects.is_dir():
+        shutil.copytree(str(src_objects), str(sub / '.git' / 'objects'),
+                        dirs_exist_ok=True)
+    # ⚠ 索引：复制源仓的索引 ⇒ ⇒ `brain.py` 是【已跟踪】的
+    src_index = source / '.git' / 'index'
+    if src_index.is_file():
+        shutil.copyfile(str(src_index), str(sub / '.git' / 'index'))
+    # ⚠ HEAD 指向同一个 sha ⇒ ⇒ 两个根的子模块 HEAD 一致（⚠ 那正是本波要测的那条）
+    _git(['-C', str(sub), 'symbolic-ref', 'HEAD', 'refs/heads/master'])
+    _git(['-C', str(sub), 'update-ref', 'refs/heads/master', sha])
+    # ⚠ 工作区文件：复制源仓的内容（⚠ 与索引对得上 ⇒ ⇒ 干净）
+    for item in sorted(source.iterdir()):
+        if item.name == '.git' or not item.is_file():
+            continue
+        shutil.copyfile(str(item), str(sub / item.name))
+
+
+def _add_submodule(parent, source, rel, sha):
+    """⚠ 造一个【本地子模块】（⚠ 同一份 gitlink，⚠ 两个根各一份）。
+
+    ⚠⚠⚥⚠§ **§5.175：这里【不做 clone】** ——
+    ⚠ 原实现跑的是真的 `git submodule add`（⚠ 那是一次本地 clone）
+    ⇒ ⇒ **实测（MBP · 2026-11-02 · 负载 3.3～4.1）**：⚠ 它 **30 秒超时**
+    ⇒ ⇒ ⇒ **一个 `setUp` 里的异常连坐 22 条**（⚠ 全套 844 秒 ⇒ 平常 174 秒）
+    ⇒ ⇒ 而本仓的判据只读三样东西 ⇒ ⇒ ⇒ 那就按那三样【搭】出来 ⇒ ⇒ **零 clone**
+    ⚠⚠⚥ **⚠ 而这一步也订正了 `#132` 里我原来写的处置**（⚠ 「建一次、复用」）
+    ⇒ ⇒ **那会破坏测试隔离**（⚠ 这一族里有测试会**改/删**夹具里的 plist ⇒ ⇒ 共用一份 ⇒ ⇒ 后面的测试会读到前面改过的现场）
+    ⇒ ⇒ ⇒ **所以是「零 clone」，不是「建一次」**
+    """
+    with open(str(parent / '.gitmodules'), 'w', encoding='utf-8') as handle:
+        handle.write('[submodule "%s"]\n\tpath = %s\n\turl = %s\n'
+                     % (rel, rel, source))
+    _materialize_submodule(parent, rel, source, sha)
+    _git(['-C', str(parent), '-c', 'user.email=t@example.invalid',
+          '-c', 'user.name=t', 'add', '.gitmodules'])
+    _git(['-C', str(parent), '-c', 'user.email=t@example.invalid',
+          '-c', 'user.name=t', 'update-index', '--add', '--cacheinfo',
+          '160000,%s,%s' % (sha, rel)])
     _git(['-C', str(parent), '-c', 'user.email=t@example.invalid',
           '-c', 'user.name=t', 'commit', '-q', '-m', 'add submodule %s' % rel])
 
@@ -362,12 +410,15 @@ class FixtureBundle(object):
         _git(['-C', str(sub_src), 'add', '-A'])
         _git(['-C', str(sub_src), '-c', 'user.email=t@example.invalid',
               '-c', 'user.name=t', 'commit', '-q', '-m', 'brain'])
+        # ⚠⚠⚥⚠§ **§5.175：子模块的 sha 显式取出来**（⚠ 不 clone 了 ⇒ ⇒ 不再靠 clone 顺带产出它）
+        sub_sha = _git(['-C', str(sub_src), 'rev-parse',
+                        'HEAD']).stdout.decode('utf-8', 'replace').strip()
 
         # ⚠ git 仓（⚠ 检出根两个提交；⚠ 安装位【不知道】检出根的最新提交）
         self.checkout_head = _make_checkout_repo(self.checkout_root)
-        _add_submodule(self.checkout_root, sub_src, 'projects/omo')
+        _add_submodule(self.checkout_root, sub_src, 'projects/omo', sub_sha)
         _make_repo(self.install_root, {'a.txt': 'other\n'}, 'install side')
-        _add_submodule(self.install_root, sub_src, 'projects/omo')
+        _add_submodule(self.install_root, sub_src, 'projects/omo', sub_sha)
         # ⚠⚠⚥ 安装位是【detached 在某个 SHA 上】的独立 clone ⇒ ⇒ 与真机同形
         install_head = _git(['-C', str(self.install_root), 'rev-parse',
                              'HEAD']).stdout.decode('utf-8', 'replace').strip()
@@ -878,6 +929,79 @@ class TestAuditIntegration(unittest.TestCase):
         prov = self.data['provenance']
         self.assertIn('measured_from', prov)
         self.assertIn('machine_id', prov)
+
+
+class TestTheFixtureDoesNotClone(unittest.TestCase):
+    """⚠⚠⚥⚠§ **§5.175：夹具里【不许有真 clone】** ——
+
+    ⚠⚠⚥⚠§ **为什么**（⚠ 真机实测 · 2026-11-02 · MBP）：⚠ 真 `git submodule add`
+    是一次**本地 clone** ⇒ ⇒ 在负载高时 **30 秒超时**
+    ⇒ ⇒ ⇒ **一个 `setUp` 里的异常连坐 22 条**（⚠ 全套 844 秒 ⇒ 平常 174 秒）
+    ⇒ ⇒ 而判据只读三样东西 ⇒ ⇒ ⇒ 那就按那三样【搭】出来 ⇒ ⇒ **零 clone**
+
+    ⚠⚠⚥ **⚠ 而「零 clone」不许等于「少读一样东西」** ⇒ ⇒
+      ① `.gitmodules` 里的 `path` · ② 子模块的 `rev-parse HEAD` · ③ 子模块的 `status --porcelain`
+    ⇒ ⇒ ⇒ **三样都还是真 git 读出来的** ⇒ ⇒ ⇒ **不是行为巧合**（⚠ §5.52 的纪律）
+    """
+
+    def test_the_fixture_runs_no_submodule_command_at_all(self):
+        """⚠⚠⚥ **⚠ 运行期形状合同**（⚠ 不是静态 grep —— ⚠ 那会撞上它自己）。
+
+        ⚠ **判据**：⚠ 造夹具的整个过程里，⚠ **一条 `submodule` 子命令都不许跑**
+        ⇒ ⇒ ⇒ 真 clone 不可能发生 ⇒ ⇒ ⇒ 慢机器上不会 30 秒超时 ⇒ ⇒ ⇒ 不会连坐一族
+        """
+        calls = []
+        original = globals()['_git']
+
+        def spy(args, cwd=None):
+            calls.append(list(args))
+            return original(args, cwd=cwd)
+
+        globals()['_git'] = spy
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                FixtureBundle(tmp)
+        finally:
+            globals()['_git'] = original
+        offenders = [call for call in calls if 'submodule' in call]
+        self.assertEqual(offenders, [],
+                         '⚠⚠ 造夹具时又跑了 submodule 子命令（⚠ 那意味着真 clone）⇒ ⇒ '
+                         '慢机器上会 30 秒超时 ⇒ ⇒ 一个异常连坐一族（§5.175）：%s' % offenders)
+
+    def test_the_two_roots_share_one_gitlink_sha(self):
+        """⚠⚠⚥ **⚠ 两个根的子模块 HEAD 必须是同一个真 sha**（⚠ 不是 None、不是各编各的）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = FixtureBundle(tmp)
+            checkout_head = _git(['-C', str(bundle.checkout_root / 'projects' / 'omo'),
+                                  'rev-parse', 'HEAD']).stdout.decode('utf-8', 'replace').strip()
+            install_head = _git(['-C', str(bundle.install_root / 'projects' / 'omo'),
+                                 'rev-parse', 'HEAD']).stdout.decode('utf-8', 'replace').strip()
+        self.assertEqual(len(checkout_head), 40,
+                         '⚠⚠ 子模块 HEAD 不是真 sha：%r' % checkout_head)
+        self.assertEqual(checkout_head, install_head,
+                         '⚠⚠ 两个根的子模块 HEAD 不一致 ⇒ ⇒ 那不是「同一个 gitlink」')
+
+    def test_the_submodule_worktrees_are_really_dirty_and_clean(self):
+        """⚠⚠⚥ **⚠ 脏/干净仍由真 git 读出来**（⚠ 检出根那份脏 · ⚠ 安装位那份干净）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = FixtureBundle(tmp)
+            checkout_status = _git(['-C', str(bundle.checkout_root / 'projects' / 'omo'),
+                                    'status', '--porcelain']).stdout.decode('utf-8', 'replace')
+            install_status = _git(['-C', str(bundle.install_root / 'projects' / 'omo'),
+                                   'status', '--porcelain']).stdout.decode('utf-8', 'replace')
+        self.assertIn('local.py', checkout_status,
+                      '⚠⚠ 检出根那份子模块不脏 ⇒ ⇒ 判据读到的「两份真身」没了')
+        self.assertEqual(install_status.strip(), '',
+                         '⚠⚠ 安装位那份子模块也脏了：%r' % install_status)
+
+    def test_the_submodule_path_is_still_derived_from_gitmodules(self):
+        """⚠⚠⚥ **⚠ 路径不许写死**（⚠ 判据是从 `.gitmodules` 推出来的 ⇒ ⇒ 夹具必须真的写那份文件）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = FixtureBundle(tmp)
+            text = (bundle.checkout_root / '.gitmodules').read_text(encoding='utf-8')
+            paths = AUDIT._submodule_paths(bundle.checkout_root)
+        self.assertIn('path = projects/omo', text)
+        self.assertEqual(paths, ['projects/omo'])
 
 
 # ─────────────────────────────────────────────────── ⑥ 真仓断言

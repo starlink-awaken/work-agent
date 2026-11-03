@@ -41,6 +41,9 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 import _bounded_read as _br  # noqa: E402 —— §5.115 的唯一真源（不许 subprocess.run(timeout=)）
 import _retention  # noqa: E402 —— §5.171：留存策略的唯一真源（不许两份实现）
 from _provenance import provenance  # noqa: E402 —— 读数的出处唯一真源
+# ⚠⚠⚥⚠§ **§5.175：代码身份**（⚠ **身份面**，⚠ 与 `tree_root` 同族 ⇒ ⇒ **不进 `provenance()`**）
+from _provenance import code_identity as compute_code_identity  # noqa: E402
+from _provenance import UNKNOWN_CODE_IDENTITY  # noqa: E402
 
 #: ⚠ **每个体检的超时秒数**（⚠ 有界 ⇒ ⇒ 不许挂住整轮）
 DEFAULT_TIMEOUT = 120
@@ -243,8 +246,15 @@ def _default_runner(argv, timeout=None):
                            timeout=timeout or DEFAULT_TIMEOUT, check=False)
 
 
-def build_bundle(entries, timeout=DEFAULT_TIMEOUT, runner=None, tree_root=None):
-    """⚠ **读数包**（⚠ 一条一条跑 ⇒ ⇒ 每条各自的状态）。"""
+def build_bundle(entries, timeout=DEFAULT_TIMEOUT, runner=None, tree_root=None,
+                 code_identity=None):
+    """⚠ **读数包**（⚠ 一条一条跑 ⇒ ⇒ 每条各自的状态）。
+
+    ⚠⚠⚥⚠§ **§5.175：包带上【代码身份】** ——
+    ⚠ `code_identity` **默认不填** ⇒ ⇒ `UNKNOWN` ⇒ ⇒ 「**没带身份**」⇒ ⇒ **不可判**
+    （⚠ §5.173 的第六态 `UNIDENTIFIED` 的同一种口径 ⇒ ⇒ **不许折成「没变」**）
+    ⇒ ⇒ ⇒ **而填它的是 CLI**（⚠ 那是真机上的那一次）⇒ ⇒ ⇒ **合同测试因此还是 hermetic**
+    """
     results = [run_one(e, timeout=timeout, runner=runner) for e in entries]
     counts = {READING: 0, NONZERO: 0, UNJUDGEABLE: 0, SKIPPED: 0, NO_READING: 0}
     for row in results:
@@ -257,6 +267,12 @@ def build_bundle(entries, timeout=DEFAULT_TIMEOUT, runner=None, tree_root=None):
         # ⚠ **「这份包是哪台机、哪棵树跑出来的」** ⇒ ⇒ **回执才知道两份包【可比不可比】**
         # ⇒ ⇒ ⚠ **⇒ 而「可比」这件事从来没人判过** ⇒ ⇒ **⇒ 跨树比较会把路径差异算成「读数变了」**
         'tree_root': str(tree_root if tree_root is not None else ROOT),
+        # ⚠⚠⚥⚠§ **§5.175：再加一维——「哪一份代码」**（⚠ **身份面**，⚠ **不进 `provenance()`**）
+        # ⇒ ⇒ ⚠ **不进 `provenance()` 的理由**：⚠ 那里的字段会被回执逐条比对
+        # ⇒ ⇒ ⇒ 而 `git_head` / `git_dirty` **既不是「钟走了」、也不是「换解释器了」**
+        # ⇒ ⇒ ⇒ 放进去会变成**假变化**（⚠ §5.173 抓到的那个病）⇒ ⇒ ⇒ **所以是独立一块**
+        'code_identity': (dict(code_identity) if code_identity
+                          else dict(UNKNOWN_CODE_IDENTITY)),
         'counts': counts,
         'entries': results,
     }
@@ -334,6 +350,13 @@ def render(bundle):
     lines.append('出处：measured_from=%s · machine_id=%s · machine_node=%s'
                  % (prov.get('measured_from'), prov.get('machine_id'),
                     prov.get('machine_node')))
+    # ⚠⚠⚥⚠§ **§5.175：代码身份也要说人话**（⚠ **DIRTY ⇒ ⇒ 「对应哪一提交」不可判**）
+    ident = bundle.get('code_identity') or {}
+    lines.append('代码身份：%s · git_head=%s%s'
+                 % (ident.get('code_state') or 'UNKNOWN',
+                    (ident.get('git_head') or '?')[:12],
+                    ' · ⚠ 工作树脏 ⇒ ⇒ 这份读数对应哪一提交【不可判】'
+                    if ident.get('code_state') == 'DIRTY' else ''))
     lines.append('读数 %d 条 · 有读数 %d · 退出码非 0 %d · 不可判 %d · 本次没跑 %d · '
                  '⚠ 调到了却没读数 %d'
                  % (len(bundle.get('entries') or []), counts.get(READING, 0),
@@ -374,7 +397,9 @@ def main(argv=None):
     if not entries:
         print('⚠ 没有匹配的体检', file=sys.stderr)
         return 2
-    bundle = build_bundle(entries, timeout=args.timeout)
+    bundle = build_bundle(entries, timeout=args.timeout,
+                          # ⚠⚠⚥⚠§ **§5.175：CLI 这一步才填【代码身份】**（⚠ 合同测试不填 ⇒ ⇒ hermetic）
+                          code_identity=compute_code_identity(ROOT))
     if not args.no_write:
         incoming = 'readings-%s.json' % bundle_stamp(bundle)
         pruned = prune_bundles(args.out, keep=args.keep, incoming_name=incoming)

@@ -41,11 +41,15 @@ RECEIPT = load_module()
 
 
 def bundle(generated_at, entries, retention=None, tree_root='/fake/tree',
-           machine_id='Fake-machine', python_version='3.13.18'):
+           machine_id='Fake-machine', python_version='3.13.18',
+           code_identity=None):
     """⚠ **造一份假包**（⚠ 形状对齐 `daily_readings` 的读数包）。
 
     ⚠⚠⚥ **⚠ §5.170：包要带身份**（⚠ `tree_root` ＋ `machine_id`）
     ⇒ ⇒ **回执才知道两份包【可比不可比】**（⚠ 缺身份 ⇒ ⇒ 不可判 ⇒ ⇒ 不许当成「一样」）
+
+    ⚠⚠⚥⚠§ **§5.175：包还要带【代码身份】**（⚠ 与 `tree_root` 同级 ⇒ ⇒ **不进 `provenance()`**）
+    ⇒ ⇒ **默认给一份【脏】的**（⚠ 那是最能显形的一种 ⇒ ⇒ 「对应哪一提交」不可判）
     """
     counts = {}
     for row in entries:
@@ -58,6 +62,9 @@ def bundle(generated_at, entries, retention=None, tree_root='/fake/tree',
                         #   ⇒ ⇒ **⇒ 回执才判得了「环境变了」**（⚠ 真机的包就是带的）
                         'python_version_raw': python_version},
         'tree_root': tree_root,
+        'code_identity': (code_identity if code_identity is not None
+                          else {'git_head': 'b' * 40, 'git_dirty': True,
+                                'code_state': 'DIRTY'}),
         'counts': counts,
         'entries': entries,
     }
@@ -723,3 +730,73 @@ class ComparabilityReasonContract(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class CodeIdentityContract(unittest.TestCase):
+    """⚠⚠⚥⚠§ **§5.175：回执要报出两份包的【代码身份】** ——
+
+    ⚠⚠⚥ **⚠ 而它【不参与可比性判定】**（⚠ **「代码变了算不算【不可比】」⇒ ⇒ 那是一条语义决策
+    ⇒ ⇒ ⇒ 裁决在用户手上** ⇒ ⇒ ⇒ 本波只报、只让人看见）
+    ⚠⚠⚥⚠§ **⚠ 三态不许折**（⚠ `CLEAN` / `DIRTY` / `UNKNOWN` ⇒ ⇒ **DIRTY 是【不可判】**）
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+
+    def _write(self, name, payload):
+        path = self.dir / name
+        path.write_text(json.dumps(payload, ensure_ascii=False), encoding='utf-8')
+        return path
+
+    def _two(self, earlier, later):
+        self._write('readings-20261101T010000Z.json', earlier)
+        self._write('readings-20261102T010000Z.json', later)
+        return RECEIPT.audit(out_dir=str(self.dir))
+
+    def test_the_receipt_carries_the_code_identity_of_both_packages(self):
+        data = self._two(
+            bundle('2026-11-01T01:00:00Z', [entry('a')],
+                   code_identity={'git_head': 'a' * 40, 'git_dirty': False,
+                                  'code_state': 'CLEAN'}),
+            bundle('2026-11-02T01:00:00Z', [entry('a')],
+                   code_identity={'git_head': 'b' * 40, 'git_dirty': True,
+                                  'code_state': 'DIRTY'}))
+        self.assertEqual(data['earlier']['code_identity']['git_head'], 'a' * 40)
+        self.assertEqual(data['later']['code_identity']['git_head'], 'b' * 40)
+        self.assertEqual(data['later']['code_identity']['code_state'], 'DIRTY')
+
+    def test_the_render_names_the_code_identity(self):
+        data = self._two(
+            bundle('2026-11-01T01:00:00Z', [entry('a')],
+                   code_identity={'git_head': 'a' * 40, 'git_dirty': False,
+                                  'code_state': 'CLEAN'}),
+            bundle('2026-11-02T01:00:00Z', [entry('a')],
+                   code_identity={'git_head': 'b' * 40, 'git_dirty': True,
+                                  'code_state': 'DIRTY'}))
+        text = RECEIPT.render(data)
+        self.assertIn('代码身份', text)
+        self.assertIn('DIRTY', text)
+
+    def test_a_different_code_identity_is_reported_not_folded(self):
+        """⚠⚠⚥ **⚠ 代码身份不同 ⇒ ⇒ 那是【报出来】，不是【折进「变了」或「没变」】**。"""
+        data = self._two(
+            bundle('2026-11-01T01:00:00Z', [entry('a')],
+                   code_identity={'git_head': 'a' * 40, 'git_dirty': False,
+                                  'code_state': 'CLEAN'}),
+            bundle('2026-11-02T01:00:00Z', [entry('a')],
+                   code_identity={'git_head': 'b' * 40, 'git_dirty': False,
+                                  'code_state': 'CLEAN'}))
+        self.assertIn('代码身份不同', RECEIPT.render(data))
+
+    def test_the_code_identity_does_not_change_the_verdict(self):
+        """⚠⚠⚥⚠§ **⚠ 本波【不判不可比】**（⚠ 那条语义决策还在用户手上）⇒ ⇒ **判定不许变**。"""
+        data = self._two(
+            bundle('2026-11-01T01:00:00Z', [entry('a')],
+                   code_identity={'git_head': 'a' * 40, 'git_dirty': False,
+                                  'code_state': 'CLEAN'}),
+            bundle('2026-11-02T01:00:00Z', [entry('a')],
+                   code_identity={'git_head': 'b' * 40, 'git_dirty': True,
+                                  'code_state': 'DIRTY'}))
+        self.assertEqual(data['state'], RECEIPT.COMPARED)
