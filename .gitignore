@@ -41,3 +41,9 @@ scripts/ops_engine/data/
 # Serena MCP 本地索引缓存（工具产物，不入库）
 .serena/
 .playwright-cli/
+
+# 运行时自己的会话态（agent 运行期产物，不入库）
+# ⚠⚠⚥ 2026-11-04：它原本没被忽略 ⇒ ⇒ 【未跟踪文件也会让 git 判脏】
+#   ⇒ ⇒ 每日读数包的 code_identity 天天报 DIRTY ⇒ ⇒ 「代码身份不可判」成了常态
+#   ⇒ ⇒ 那正是 §5.175 想修的那个面 ⇒ ⇒ ⇒ 所以它必须不入库
+.omc/
