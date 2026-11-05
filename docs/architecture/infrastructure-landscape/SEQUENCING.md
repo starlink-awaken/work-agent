@@ -69,14 +69,30 @@ U01–U10 的定义以 `EVIDENCE_AND_SCENARIOS.md` 为准，这里不把它们�
 
 功能边界停在这里：15:54 本机 18081 在监听，经隧道请求 `/v1/models` 得到 HTTP 401。远端 8000 和 3000 在回环上开着。没有获准的推理成功回执。U02 仍然打开。未发布登记不对着冻结基线当成已部署。这次不吸收那份未提交 diff。
 
+## 2026-11-05T16:34:21+08:00 入口对照与 spine 一文件
+
+这一节补在 15:54 之后。没有重测三套根的指针，没有快进共享检出，没有改启动项，没有把安装位整树挪到 GitHub `689e347736481ce0bf86d5602e7b4b4fe9f04ed3`。
+
+安装位自己的对象库里没有 `689e347`。对照用 Workspace 检出对象库里已经有的 `3b85250d175988b47f36836d7f11935c11fce897` 与 `689e347736481ce0bf86d5602e7b4b4fe9f04ed3`。`git rev-list --count 3b85250..689e347` 为 84。
+
+点名入口里，这 84 个提交只改了 `scripts/tools/spine-daily-ingress.py`，差在 `0b67fac45451201a70847de7c2dda0f85885ddbe`。`lib/resident-role-tick.sh` 与 `bin/lib/repo_root.py` 在安装位磁盘、安装位 HEAD 和 GitHub 上是同一份字节。tick 从脚本自身目录推出仓库根，跑的是安装树。
+
+知行 `~/.local/share/zhixing-dashboard/current/live_server.py` 与 `bin/panorama/assets/host/live_server.py.asset` 在这两个提交上相同。检出路径仍写在 GitHub 的这份 asset 里。把安装位快进不会去掉这些路径。
+
+正在跑的 `~/.local/share/zhixing-dashboard/claims-observation/sampler.py` 是 4219 字节，里面写死 `WS = Path("/Users/xiamingxing/Workspace")`。仓库 asset `bin/claims-observation/sampler.py.asset` 在两个提交上相同，41661 字节，解析顺序是 `OMOSTATION_ROOT`、向上找父目录、再到 `~/Workspace`。正在跑的这份文件不是该 asset。更新安装位 git 树不会换掉 share 副本。
+
+随后只替换了安装位的 `scripts/tools/spine-daily-ingress.py`，字节来自 GitHub `689e347` 的 blob `f462f03406ca00980b29899fe08ae2a6b2a11da4`。模式 `0755`，11294 字节，sha256 `dcce05ed061f69b93f0874ae92403b00a34078b14081308ae3dd692f912efc89`。安装位 HEAD 仍是 `3b85250d175988b47f36836d7f11935c11fce897`。该路径在安装位工作区是未提交修改，`git diff --stat` 为 5 行新增、8 行删除。没有在安装位做提交。
+
+导入检查按 plist `com.omostation.spine-daily-ingress` 的 `OMOSTATION_STATE_ROOT=/Users/xiamingxing/.local/state/omostation/prod` 做了一次，没有执行 `--ingress`。`bin/lib` 可达。`code_root()` 解析到安装树 `~/.local/opt/omostation`。`state_root()` 解析到该 prod 状态目录。每天 08:00 的任务参数只有 `--ingress`，下次从安装树读信号。署名写入只在显式 `--sign` 时发生。这份修改挂在游离 HEAD 上。对安装位执行 checkout 或 reset 会回到旧的检出兜底。不要把它当成误脏清掉。
+
 ## 仍待单独批准
 
 下面留下的动作一次只做一件。本文件不批准它们。
 
-1. 三套根的运行对齐。上面只记录了差。安装位仍是 2026-10-29 的树。再改入口或码面属于既有 B4b，不在这里执行。共享检出的快进也不在这里执行。
+1. 三套根的运行对齐。上面只记录了差。安装位 HEAD 仍是 2026-10-29 的 `3b85250`。`scripts/tools/spine-daily-ingress.py` 这一处已按 16:34 那一节换成 GitHub 字节，并留在工作区，不在这里扩大。其余入口或码面仍属既有 B4b，不在这里执行。共享检出的快进也不在这里执行。
 2. U02 的处置。只读结论写在上面。要认作已部署，还要有核对过的安装 SHA 和一次获准的功能回执，并走原清单的治理流程。
 
-2026-11-05 已经落在主树上的文档是景观目录和读序（#206）。这一次只追加上面的复核。`feat/compute-i9-01-onboarding` 上多出来的提交，以及测量时已经脏的配置、脚本和测试，仍然不在这一轮。15:09 表里的落后/超前计数停在那个时刻，现网以本节为准。
+2026-11-05 已经落在主树上的文档是景观目录和读序（#206）。15:54 那一节只追加上面的复核。`feat/compute-i9-01-onboarding` 上多出来的提交，以及测量时已经脏的配置、脚本和测试，仍然不在这些轮次里。15:09 表里的落后/超前计数停在那个时刻。指针与 U02 以 15:54 那一节为准。入口对照与 spine 一文件以 16:34 那一节为准。
 
 S-A、S-B、S-C 仍是文档覆盖，不排在这些未批准动作前面。
 
