@@ -45,16 +45,40 @@
 
 U01–U10 的定义以 `EVIDENCE_AND_SCENARIOS.md` 为准，这里不把它们补成健康。景观文档在 2026-11-05 的读者审阅和 `scripts/project_check.py` 只覆盖文档与离线结构。网络、HA、部署、派工和恢复另计。
 
+## 2026-11-05T15:54:34+08:00 只读复核
+
+这一节补在上面 15:09 的表之后。15:40 读过的三套根，在这一时刻又对了一次指针。没有 fetch 共享检出，没有改启动项，没有把未提交登记写进主树。
+
+| 面 | 读数 |
+|---|---|
+| Workspace 检出 | `main` @ `0b67fac45451201a70847de7c2dda0f85885ddbe`。GitHub `main` 为 `689e347736481ce0bf86d5602e7b4b4fe9f04ed3`（#5056）。检出落后 10，超前 0，脏 21 行，都是已跟踪修改。15:40 时它记下的 `origin/main` 还是 `48aec00866a662ba6dba7119a46029162139705d`；15:54 这个指针已是 `689e347736481ce0bf86d5602e7b4b4fe9f04ed3`，与 GitHub 相同。检出 HEAD 没有动 |
+| 发布位 `~/.local/opt/omostation-publisher` | detached @ `689e347736481ce0bf86d5602e7b4b4fe9f04ed3`，与其 `origin/main` 和 GitHub 相同，工作树干净 |
+| 安装位 `~/.local/opt/omostation` | detached @ `3b85250d175988b47f36836d7f11935c11fce897`。它记录的 `origin/main` 仍是 `454f951b32a5fc21edb09710924963f5ad46f579`。脏 12 行。GitHub 比它超前 84。这个差数来自 15:40 的 compare：两头的 SHA 到 15:54 都没有变 |
+
+15:40 还扫过用户 LaunchAgents 以及系统 LaunchAgents / LaunchDaemons。47 份提到 omostation 的文件正文里没有 `/Users/xiamingxing/Workspace`。15:09 那句「43 份常驻 plist 仍指向检出」对这批文件不成立。角色 tick 用安装位的 `lib/resident-role-tick.sh`，按脚本自身路径取根，跑的是安装位这棵 2026-10-29 的树。知行 `live_server.py` 与 `sampler.py` 仍把状态路径写在检出上。15:54 没有重扫 plist，也没有读 launchctl 里已经加载的作业。
+
+### U02
+
+对照的是本仓 `origin/main` `a1400f6e556457806a0b3b3f9649b99fbffb1900`，以及本机检出 `feat/compute-i9-01-onboarding` @ `4952a6d649fffdf6122da6668f7fcc73e5371519`。两处已提交的 `config/`、`scripts/`、`tests/` 都不含 `unit-studio`。节点登记只在该检出的未提交 diff 里，涉及 `config/assets.json`、`config/machine-anchors.json`、`config/ports.json`、`scripts/fleet_observe.py`、`scripts/ops_engine/config/ops_config.json` 和两份测试。owner 文本写用户本人，`allowed_actions` 为空，`collection_policy` 为 `skip_pending_authorization`。同一份 diff 里，角色文本写推理栈未部署，端口登记把转发和 code-server 写成 active。
+
+15:54 经 LAN 的 SSH Host 做了一次只读连接。主机名是 `unit-studio-01`，平台 UUID 与 2026-11-02 的锚点一致。当场系统版本是 macOS 27.2，登记文本写的是 27.0。SSH 配置里 Host `unit-studio` 的地址和锚点里的 tailscale 端点不是同一个。这次没有改配置。
+
+安装 SHA 没有核对上。远端 `~/Project/work-agent` 目录在，但没有 `.git`。`~/.local/opt/omostation` 和 `~/Workspace` 不在。健康检查脚本在 `~/.local/share/work-agent/releases/ededb1300e66/ops/studio/health.py`。本机对象库有同前缀提交 `ededb1300e66113d8d06c2fa126517c8f07f7d88`（2026-10-19，`feat(studio): 补齐日常软件终端与按需容器环境`）。它不是 `origin/main` 的祖先，也没有任何分支包含它。release 目录没有修订标记，所以目录名不能当成已核对的安装 SHA。
+
+启动路径有三条。本机 LaunchAgent `com.local.unit-studio-tunnel` 运行 `/Users/xiamingxing/local-ops/bin/unit-studio-tunnel`，把 `127.0.0.1:18081` 转到远端 `127.0.0.1:8000`。远端 LaunchAgent `com.local.work-agent.studio-omlx` 运行 `/Users/xiamingxing/Applications/oMLX.app/Contents/MacOS/omlx-cli serve`，端口 8000，模型目录是 `~/.local/share/work-agent/models`。远端 `com.local.work-agent.studio-health` 运行上面那个 health.py。
+
+功能边界停在这里：15:54 本机 18081 在监听，经隧道请求 `/v1/models` 得到 HTTP 401。远端 8000 和 3000 在回环上开着。没有获准的推理成功回执。U02 仍然打开。未发布登记不对着冻结基线当成已部署。这次不吸收那份未提交 diff。
+
 ## 仍待单独批准
 
-下面两项一次只做一件，而且先只读。本文件不批准它们。
+下面留下的动作一次只做一件。本文件不批准它们。
 
-1. 三套根的 SHA 差。43 份常驻 plist 仍指向检出。把入口改到安装位属于既有 B4b，不在这里执行。
-2. U02：未发布的单位实验树不对着冻结基线当成已部署。
+1. 三套根的运行对齐。上面只记录了差。安装位仍是 2026-10-29 的树。再改入口或码面属于既有 B4b，不在这里执行。共享检出的快进也不在这里执行。
+2. U02 的处置。只读结论写在上面。要认作已部署，还要有核对过的安装 SHA 和一次获准的功能回执，并走原清单的治理流程。
 
-2026-11-05 已单独决定的只有文档这一轮：景观目录、根 `AGENTS.md` 的一条读序、`docs/START_HERE.md` 的景观段，从测量之后的 `origin/main` 另开文档分支。`feat/compute-i9-01-onboarding` 上相对测量时 `origin/main` 超前的 11 个提交，以及测量时已经脏的配置、脚本和测试，不在这一轮。上表的落后/超前计数停在 2026-11-05T15:09:59+08:00；其后 `origin/main` 又前进过，不以那两个数字当现网。
+2026-11-05 已经落在主树上的文档是景观目录和读序（#206）。这一次只追加上面的复核。`feat/compute-i9-01-onboarding` 上多出来的提交，以及测量时已经脏的配置、脚本和测试，仍然不在这一轮。15:09 表里的落后/超前计数停在那个时刻，现网以本节为准。
 
-S-A、S-B、S-C 仍是文档覆盖，不排在这三项前面。
+S-A、S-B、S-C 仍是文档覆盖，不排在这些未批准动作前面。
 
 ## 治理落点
 
