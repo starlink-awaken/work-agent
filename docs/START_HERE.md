@@ -8,6 +8,10 @@
 
 后续范围已扩展到reports全部材料、本地与云端机器、配置、硬件及算力持续运维。从[持续落地计划](ITERATION_PLAN.md)、[报告目录](../reports/README.md)、[资产与观测机制](FLEET_OPERATIONS.md)继续；Studio日常使用见[工作站说明](STUDIO_WORKSTATION.md)。
 
+## 基建分类与多中心服务全景
+
+[基建分类体系与多中心服务全景](architecture/infrastructure-landscape/README.md)将现有能力整理为三类部署域、七类资源池和四组十五个中心，包含服务目录、权威矩阵、证据缺口与场景验收。跨平面先读哪一面、谁可以写，见[顺序契约](architecture/infrastructure-landscape/SEQUENCING.md)。本目录属于分类规划，不变更既有项目、正式工作状态、分域授权或部署权威；候选位置与历史记录不代表现网已建成或已验收。
+
 ## 阅读顺序
 
 1. [资料版本与权威](../materials/README.md)：先明确什么是设计、样例和真实部署。
