@@ -639,7 +639,7 @@ class TestDeclaredLayer(unittest.TestCase):
         """⚠⚠⚥ **声明漂移只进报告层，不进退出码**（§5.85 决定 ③）———
         ⚠ **CI 上的读数必然与本机不同 ⇒ 进退出码就是恒红**。"""
         with tempfile.TemporaryDirectory() as tmp:
-            plan = _write(os.path.join(tmp, 'plan.md'), _plan_with_declared(7))
+            plan = _write(os.path.join(tmp, 'plan.md'), _plan_with_declared(4242))
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 rc = PROBE.main(['--mode', 'reachability', '--plan', plan,

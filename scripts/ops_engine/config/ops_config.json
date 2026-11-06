@@ -69,6 +69,23 @@
       "machine_id": "da1a4197f5c14fcebb7e31680e98d111",
       "machine_id_measured_at": "2026-10-23",
       "asset_ref": "intel-mini-05"
+    },
+    {
+      "ip": "192.168.77.102",
+      "hostname": "DH4300PLUS-F517",
+      "type": "infra",
+      "role": "storage",
+      "os_version": "UGOS Pro (Debian 12 容器化, kernel 6.1.84 aarch64)",
+      "cpu_cores": 8,
+      "memory_gb": 7,
+      "ssh_user": "xiamingxing",
+      "key_path": "~/.ssh/id_ed25519_um870",
+      "notes": "单位实验网存储中心（绿联 DH4300PLUS）。⚠ type=infra ⇒ **不占派工容量**、不进物理保护闸的可牺牲面。⚠ **网络 1GbE 单口**；4 盘位（已用 2）+ 1×M.2 NVMe 槽（空）；⚠ **USB 外接盘不能进 RAID 池** ⇒ 两块 12.7TB 只能各自独立卷、**互为镜像不可得**；⚠ NFS(2049)/SMB(445)/iSCSI target **均未开放**；⚠ 承载 um870 迁出的备份纵深池（sdd 上 11G vzdump，2026-10-27→10-31）⇒ **um870 的 backup-hdd 存储指向已失效**，恢复后须重指向。⚠ 磁盘实测见 config/machine-anchors.json#ugnas-unit 与 local-ops/runbooks/rb-008-ugnas-storage-center.md",
+      "mac": "6c:1f:f7:ae:44:d0",
+      "asset_ref": "ugnas-unit",
+      "machine_id": "267b3dd4c6686e7ff86e25db74572171",
+      "machine_id_measured_at": "2026-11-06",
+      "measured_at": "2026-11-06"
     }
   ],
   "bots_fleet": [
@@ -231,5 +248,5 @@
     "menu_show_nodes": true,
     "menu_show_alerts": true
   },
-  "updated_at": null
+  "updated_at": "2026-11-06"
 }

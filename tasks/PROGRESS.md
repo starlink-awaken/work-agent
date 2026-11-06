@@ -3180,3 +3180,15 @@ ops_config 注册 ✓。
 - 三道坑排掉：端口冲突 / env 注入 / **item-id 是 base64 相对路径**（CLI help 一行小字）
 - **episode_127ae8669c70 已创建**（真实素材：morning-briefing 层违规卡），Pending confirmation
 - **剩 ③confirm ④draft ⑤feedback 三步只能用户本人走**（裁决人证）—— 已记 todo 待用户执行
+
+## 2026-11-06 上午 · 绿联 DH4300PLUS 接入单位域（存储中心起步）+ um870 备份池迁移
+
+- **新设备登记** `[已验证]`：单位实验网新装**绿联 DH4300PLUS**（UGOS Pro · Debian 12 容器化 · 8 核 · 7 GiB · eMMC 29.2G）· `192.168.77.102` · MAC `6c:1f:f7:ae:44:d0` · host key ED25519 `SHA256:ZfOBgyFC1q1hBZldWEeGPo/DtMFP6TR/yv8T3kHWOsw` · **4 盘位（已用 2）+ 1×M.2 NVMe 槽（空）** · **网络 1000 Mbps（1GbE 单口）**。身份用 UGOS 的 `/etc/machine-id`（`267b3dd4…`，NAS 无 IOPlatformUUID）。
+- **盘况** `[已验证]`：`sda`+`sdb` = WD40EFRX-68WT0N0 4TB 红盘 ×2 → **RAID1** → btrfs 卷 3.6T（**已用仅 1.3G** ⇒ 此刻是换 RAID 级别的最佳窗口）· `sdc`/`sdd` = **12.7TB ×2 经 RTL9201 USB 桥**（外接 ⇒ **不能进 RAID 池** ⇒ 只能各自独立卷、**互为镜像不可得**）· 其中 `sdd` 载 **11G vzdump 历史备份**（2026-10-27→11-05，来自 um870 的 `backup-hdd`）⇒ **数据没丢**。
+- **登记口径** `[已验证]`：`config/assets.json` 增 `ugnas-unit`（**单位域 ⇒ 登记而不观测**：规格字段留空 · `allowed_actions` 空 · `control/billing/backup` 保持 UNKNOWN · **端点与凭据不进注册表**（契约禁止）⇒ 实测事实落在单位域台账 + 锚点表）· `config/machine-anchors.json` 增同名锚点（身份＝machine_id）· `scripts/ops_engine/config/ops_config.json` 增 `type: infra / role: storage` 条目（**不占派工容量**）· `fleet_observe.py` 的 `ASSET_IDS` 同步（**不进 SSH_ALLOWLIST** ⇒ 采集器对它零连接）。
+- **声明面按实物订正** `[已验证]`：资产 27→28 · 锚点 15→16 · 单位域族 12→13 · ops 节点 12→13 · 规格为空 2→3（DOC-LAYERS + 方案文档 §4.4/§7 + 各处行文声明 + 〔机检〕声明）；两份文档的 anchored 面均 **INTACT**。
+- **um870 备份纵深池从系统盘迁走（真事故，已修）** `[已验证]`：两块 SATA 盘搬去 NAS 后，`backup-hdd`（`dir` 类型）**没有变红**，悄悄落在 **94G 的 `pve-root`** 上（已用 17G）⇒ 按每天 101+102 两份 ≈ 2.4G 算 ⇒ **约 30 天写满系统盘**。修法：新建 `/mnt/pve/backup-staging/hdd`（在独立 393G `pve-backup--staging` 卷上）→ `cp -a` 搬运历史（字节数两边一致）→ 改 `storage.cfg` 路径（备份 `storage.cfg.pre-move-20261106-112856`）→ 删旧目录。**结果**：系统盘 17G→6.6G（空闲 73G→83G）· 20 个 dump 完整保留 · `vzdump 102 --storage backup-hdd` 实跑 21 秒成功。
+- **⚠ 13T 纵深尚未恢复** `[已验证]`：真正的纵深要等 **NAS 开 NFS 导出 bulk-14t（~12.7T）** 后再把 `backup-hdd` 指过去。
+- **um870 扩内存条退货** `[已验证]`：新条有问题已退货 ⇒ 内存退回 **29 GiB** ⇒ 「64G 扩 VM」的前提消失 ⇒ **结论：不加新 VM**（内存只剩 ~9G 未分配 · CPU 8 核已超配 10 vCPU · 存储反而不紧：vm-fast 1.86T 用 0.36%）⇒ 要算力走 i9-14900（32G/32T，已在跑）与 unit-studio（M5 Max 64G，已到货但推理栈未部署）。
+- **um870 那块 1TB 机械盘的来历** `[已验证]`：它是**家里小米 NAS 的盘**（GPT+exfat · 内容仅 13M macOS 元数据 · 绿联 USB-SATA 桥）⇒ 插到 um870 后**未挂载**、PVE 没用它；家里 NAS 拔盘后**仍存活**（80/443/5000 通）。⇒ 两边的盘是「互换」的。
+- **失联根因订正** `[已验证]`：此前写的「静态地址随硬件变更失效」**是错的** —— um870 恢复上电后 `.10` 立刻就通 ⇒ 那次只是**换内存期间没上电/没接线**。
