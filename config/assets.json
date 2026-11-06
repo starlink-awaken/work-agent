@@ -693,6 +693,33 @@
       "backup": "UNKNOWN",
       "allowed_actions": [],
       "collection_policy": "skip_pending_authorization"
+    },
+    {
+      "asset_id": "unit-studio",
+      "kind": "physical",
+      "domain": "work_lab",
+      "role": "单位实验网推理/算力节点（Mac Studio M5 Max 64G，与家庭 studio-01 同规格双胞胎）；2026-11-02 到货接入，owner = 用户本人；主机名 unit-studio-01；推理栈（magpie/omlx/LM Studio）未部署，等用途拍板",
+      "ssh_alias": null,
+      "authority_path": "tasks/PROGRESS.md",
+      "observed_specs": {
+        "dmi_product": "Mac17,14",
+        "cpu": "Apple M5 Max",
+        "cpu_cores": 18,
+        "memory_gib": 64,
+        "storage_gib": 926,
+        "os": "macOS 27.0",
+        "mac": "bc:89:c1:d8:b6:83",
+        "io_platform_uuid": "35B0E1A6-B9DE-5465-8DF6-0DCDD18AD035",
+        "serial": "VJ0QJJ4XQJ",
+        "open_ports": "22（SSH，密钥）、5900（VNC）"
+      },
+      "observed_at": "2026-11-02T16:30:00+08:00",
+      "reachability": "REACHABLE（SSH 密钥通道 um870 key）",
+      "control": "UNKNOWN",
+      "billing": "UNKNOWN",
+      "backup": "UNKNOWN",
+      "allowed_actions": [],
+      "collection_policy": "skip_pending_authorization"
     }
   ]
 }

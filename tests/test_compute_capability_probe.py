@@ -1084,7 +1084,7 @@ class TestPerAssetFreshness(unittest.TestCase):
             encoding='utf-8'))
         h = PROBE.assets_health(assets.get('assets') or [],
                                ttl_hours=24)
-        self.assertEqual(h['total'], 28)  # 2026-11-06: +ugnas-unit（单位域绿联 NAS）；2026-11-02: +i9-14900 升格入账
+        self.assertEqual(h['total'], 29)  # 2026-11-06: +unit-studio +ugnas-unit；2026-11-02: +i9-14900
         self.assertGreater(h['observed_at_stale'], 0)
 
 
@@ -1165,9 +1165,9 @@ class TestDeclaredSection588(Fixture):
         assets = PROBE.load_assets(str(ROOT))
         allowed, denied = PROBE.authorised_assets(
             assets.get('assets') or [], assets.get('in_scope_domains'))
-        self.assertEqual(assets.get('count'), 28)  # 2026-11-06: +ugnas-unit  # 2026-11-02: +i9-14900 升格入账
+        self.assertEqual(assets.get('count'), 29)  # 2026-11-06: +unit-studio +ugnas-unit  # 2026-11-02: +i9-14900 升格入账
         self.assertEqual(len(allowed), 12)
-        self.assertEqual(len(denied), 16)  # 2026-11-06: +ugnas-unit  # 2026-11-02: +i9-14900（skip_pending_authorization）
+        self.assertEqual(len(denied), 17)  # 2026-11-06: +unit-studio +ugnas-unit（skip_pending_authorization）
 
 
 # ── §5.100：读数降级必须显式（PyYAML 维度） ─────────────────────────────

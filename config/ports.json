@@ -1,6 +1,6 @@
 {
   "schema_version": "work-agent.ports/v1",
-  "updated_at": "2026-10-23",
+  "updated_at": "2026-11-03T03:49:24Z",
   "purpose": "跨线端口索引与同名异服消歧。只登记 fleet 资产自身的监听事实，不授予任何监听/绑定/放行动作",
   "scope_note": "本表覆盖家庭域与单位实验网域的资产端口；omostation / eCOS 体系自身的端口声明由 ~/Workspace/protocols/port-registry.yaml 负责，本表不覆盖、不复制、不替代。",
   "external_registries": [
@@ -372,6 +372,58 @@
         "relation": "not_registered",
         "resolution": "omostation 注册表未登记 8006；单位实验网端口不纳入其域内声明。",
         "action": "无需改 omostation；如需跨线查得，由本表承接。"
+      }
+    },
+    {
+      "port": 18081,
+      "asset_id": "mbp",
+      "service": "omlx-tunnel-unit",
+      "domain": "work_lab",
+      "transport": "http",
+      "bind": "127.0.0.1",
+      "status": "active",
+      "note": "MBP 监听 18081 经 LAN 转发至 unit-studio:8000 (oMLX M5 Max 64G 高速推理)。",
+      "forward_to": "unit-studio:8000",
+      "external_registration": {
+        "registry": "omostation",
+        "registered_as": null,
+        "relation": "not_checked",
+        "resolution": "单位网 Lab 双机协同端口登记",
+        "action": "已登记，保持与 aictl services.yaml 对齐"
+      }
+    },
+    {
+      "port": 3000,
+      "asset_id": "unit-studio-01",
+      "service": "code-server",
+      "domain": "work_lab",
+      "transport": "http",
+      "bind": "0.0.0.0",
+      "status": "active",
+      "note": "Mac Studio 移动端/局域网 Web IDE 控制面 (code-server 4.112.0)。",
+      "external_registration": {
+        "registry": "omostation",
+        "registered_as": null,
+        "relation": "not_checked",
+        "resolution": "移动端控制台",
+        "action": "已登记"
+      }
+    },
+    {
+      "port": 8080,
+      "asset_id": "compute-i9-01",
+      "service": "lb-worker",
+      "domain": "work_lab",
+      "transport": "http",
+      "bind": "0.0.0.0",
+      "status": "active",
+      "note": "i9-14900HX 24C/32T 高性能异步任务与 Docker 容器执行守护进程 (lb-task/0.1 协议)。",
+      "external_registration": {
+        "registry": "omostation",
+        "registered_as": null,
+        "relation": "not_checked",
+        "resolution": "单位网高性能 CPU 节点任务执行端口",
+        "action": "已登记"
       }
     }
   ],
