@@ -11,6 +11,7 @@
 - [原生巡检N2候选](ops/native-fleet/n2/README.md)、[N3离线候选](ops/native-fleet/n3/README.md)及[读者合同](docs/FLEET_CACHE_READER_PLAN.md)：候选尚未替换活跃入口。
 - [完整巡检版本候选](ops/native-fleet/n4/README.md)与[安装切换计划](docs/NATIVE_FLEET_RELEASE_PLAN.md)：MBP非活跃目录已准备，尚未启用周期链。
 - [人工输入与历史待办](tasks/USER-ACTIONS.md)：已完成的机器配置不再重复要求；账户、设备身份和真实业务输入各自补证。
+- [Respire 共享记忆四机核验](docs/2026-11-06-RESPIRE-FLEET-VERIFICATION.md)：mini / compute-i9-01 / studio / MBP 的记忆链路与服务端现状，含 MBP 故障根因链与 macOS 27 的 launchd 域结论。
 
 本地静态检查与被动汇总入口（无参数不连接机器）：
 
