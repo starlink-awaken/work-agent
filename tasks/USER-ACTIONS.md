@@ -15,6 +15,7 @@
   > **同期进展：** Ops Engine v0.2 的 Bark 通道已改为读同一份 `.secrets/push-url`（不再另设配置项），
   > 标准库实现、告警防抖 600s 就绪 —— **凭据一录入即生效，无需改代码**（本次已验证）。
   > **代价（原已确认接受）：** 巡检能发现故障但告警出不去 —— **已随本配置解除**。
+  > **⚠ 2026-11-06 复核发现并已修复**：⚠ 那份 `.secrets/push-url` **只在 mini 上**（`/Users/xiamingxing/Project/work-agent/.secrets/push-url`，Oct 26 写入）⇒ ⚠ **MBP 上一直没有** ⇒ ⚠ MBP 侧的巡检/简报/备份告警**手机推送实际是断的**（只落本地日志）⇒ ⚠ 已按「两机同一份 .secrets」的既有模式（`pve-token` / `worker-token-*` 都是两台各一份）补到 MBP（权限 600 · `.gitignore` 第 1 行 `.secrets/` 覆盖 · 不入库）⇒ ⚠ 直连实测 `{"code":200,"message":"success"}` ⇒ ⚠ `runtime-guard` 的告警现在真能到手机（自检日志：`推送已投递（通道: bark=ok）`）。
 - [x] **3b. DeepSeek 密钥轮换（P1，2026-10-25 登记自 fleet 深度检查）**：明文 `sk-7e07…` 存在于 `~/.claude/LIFEOS/USER/CONFIG/settings.user.json`（源头，在 dotfiles 仓内）· `~/.claude/settings.json`（生成物）· `~/.config/magpie/providers.json`（＋`.bak` 另有 3 把历史明文：`sk-iVW8S2…`/`sk-magpie…`/`sk-vfguar…`）· MBP 同名文件同步副本。
   > **✅ 2026-10-25 完成：** 用户在平台作废 `sk-7e07…` 并在 magpie 更新。Agent 终验 [已验证]：① 旧 key 平台侧已作废（`/v1/models` 实测 `Authentication Fails ****384b`）② magpie DeepSeek 条目用 `sk-7370…3176`（**另一把活 key**，实测返回模型列表 ✓——`sk-7370` 与 `sk-7e07` 是两把并存 key，前者未轮换且仍有效）③ magpie 占位符已换新（`phiv2qoa` → `ley2kibv`/`rs2wcv2n`，vault 脱敏在收敛）④ Keychain 临时条目已删 ⑤ MBP settings.json 已无旧指纹。
   > **遗留（低风险，不阻塞）**：源头 `settings.user.json` 与 providers.json 偶见 `sk-7e07` 竞态中间态（magpie 后台改写窗口）；`.bak` 里 3 把**其他服务**历史 key（kimi/magpie-key/openrouter 等，非 DeepSeek）——现行文件同款在用，属 magpie 正常存储非泄漏面。
@@ -3782,6 +3783,13 @@
 ## 🟢 云端盘点（有账号就能查）
 
 - [ ] **10. VPS 清单**：每台厂商/配置/到期时间/现有用途/是否有重要数据（7–10 台，不用全查，先列名字和用途）
+- [ ] **137. 家庭网段的 DHCP 静态保留（y7000p / mini）** —— 路由器端一次操作（小米路由器 `http://192.168.31.180` 之外的 `http://192.168.31.1` 网关后台）：y7000p `40:C2:BA:7D:58:10` → `192.168.31.36`、mini `d0:11:E5:0C:E6:40` → `192.168.31.237`；**不阻塞现有功能**（推理链只依赖 Tailscale 地址）
+  > - ⚠ **为什么**：⚠ 推理链**当前只依赖 Tailscale 地址**（omlxc 配置里登记的都是 `100.64.x`）⇒ ⇒ **不做也不影响现有功能**；⚠ 这一步是**防将来踩坑**（以后若新增「按 LAN 直连」的入口，DHCP 换地址就会断）。
+  > - ⚠ **路由器**：⚠ **小米路由器**（OpenWrt/luci）· 管理地址 `http://192.168.31.1` · 家庭网段 `192.168.31.0/24` · 网关 `192.168.31.1`。
+  > - ⚠ **做法**：⚠ 浏览器开 `http://192.168.31.1`（**用你自己的管理密码**）→ ⚠ 新版 miwifi：`高级设置`→`网络设置`→`DHCP 服务`→`静态 IP 分配`→`添加`；⚠ luci：`网络`→`接口`→`LAN`→`DHCP 服务器`→`静态租约`→`添加` → ⚠ 填上表里两条 → ⚠ 保存后让两台机续租（各重启一次最省事）。
+  > - ⚠ **两个坑**：⚠ ① **不许在主机里写静态 IP**（会和 DHCP 池冲突）；⚠ ② **先在后台看到当前地址再填**（DHCP 若已换过地址，填错等于把设备推到别的地址上）。
+  > - ⚠ **怎么验**：⚠ Agent 侧 `arp -an | grep -E '192\.168\.31\.(36|237)'` 核对 MAC↔IP 绑定。
+  > - ⚠ **配套文档**：`local-ops/runbooks/rb-007-inference-node-persistence-and-network-boundary.md` §4（同一事项的运行手册版）。
 
 ## 说明
 

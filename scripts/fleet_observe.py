@@ -33,7 +33,11 @@ SSH_ALLOWLIST = frozenset({
     'bd-bj', 'bwg2', 'bwg3', 'hk-vm',
 })
 ASSET_IDS = frozenset({'mini', 'y7000p', 'embp2014', 'um870', 'nas',
-                       'um870-vm101', 'um870-vm102', 'i9-14900'} | set(SSH_ALLOWLIST) |
+                       'um870-vm101', 'um870-vm102', 'i9-14900',
+                       # ⚠ 2026-11-06：+ugnas-unit（单位实验网存储中心，绿联 DH4300PLUS）——
+                       # ⚠ 单位域资产 ⇒ 登记而不观测（collection_policy=skip_pending_authorization ·
+                       # ⚠ allowed_actions 空 · control/billing/backup 保持 UNKNOWN）· **不进 SSH_ALLOWLIST**
+                       'ugnas-unit'} | set(SSH_ALLOWLIST) |
                       {f'intel-mini-{i:02d}' for i in range(1, 9)})
 # No variable input is interpolated into the remote shell program.
 FACT_COMMAND = r'''LC_ALL=C

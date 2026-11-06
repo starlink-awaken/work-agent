@@ -1,6 +1,6 @@
 {
   "schema_version": "work-agent.assets/v1",
-  "updated_at": "2026-11-02",
+  "updated_at": "2026-11-06",
   "purpose": "资产事实与只读观测注册，不是正式Broker任务状态或生产Writer",
   "authority_roots": {
     "work-agent": "repository root",
@@ -672,6 +672,22 @@
       },
       "observed_at": "2026-11-02T14:00:00+08:00",
       "reachability": "REACHABLE（SSH 密钥通道 um870 key）",
+      "control": "UNKNOWN",
+      "billing": "UNKNOWN",
+      "backup": "UNKNOWN",
+      "allowed_actions": [],
+      "collection_policy": "skip_pending_authorization"
+    },
+    {
+      "asset_id": "ugnas-unit",
+      "kind": "physical",
+      "domain": "work_lab",
+      "role": "单位实验网存储中心（绿联 DH4300PLUS / UGOS Pro，4 盘位 + 1×M.2）；2026-11-06 经已授权 SSH 只读盘点实测：2×4TB 红盘 RAID1(btrfs 3.6T) + 2×12.7TB USB 外接（其一载 um870 历史 vzdump）；⚠ **只 1GbE 单口**；⚠ **USB 外接盘不能进 RAID 池**；NFS/SMB 尚未开放。⚠ 本表**不登记端点与凭据**（注册表契约禁止）⇒ 端点与实测事实见 ops_config.json 单位域台账、config/machine-anchors.json#ugnas-unit 与 local-ops/runbooks/rb-008-ugnas-storage-center.md",
+      "ssh_alias": null,
+      "authority_path": "scripts/ops_engine/config/ops_config.json",
+      "observed_specs": {},
+      "observed_at": "2026-11-06T11:05:00+08:00",
+      "reachability": "UNKNOWN",
       "control": "UNKNOWN",
       "billing": "UNKNOWN",
       "backup": "UNKNOWN",
