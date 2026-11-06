@@ -3230,3 +3230,11 @@ ops_config 注册 ✓。
 - **两块盘的搬家是「互换」** `[已验证]`：um870 的两块 SATA（其一载 11G vzdump）→ 单位绿联 NAS；**家里小米 NAS 的 1TB 机械盘**（WDC WD10EZEX-60WN4A2 · GPT+exfat · 内容仅 13M macOS 元数据）→ 插到 um870（**未挂载**、未被 PVE 使用）。家里 NAS 拔盘后**仍存活**（80/443/5000 通；445 本就未开）。
 - **um870 现状** `[已验证]`：`lsblk -d` 仅两块 NVMe（Kingston 954G＝**系统盘** nvme1n1 · Lexar 1.9T＝vm-fast nvme0n1）+ sda 1T 机械盘（USB 桥 · 空）。⚠ **这台机器没有 SATA 控制器**（`lspci` 无 SATA）⇒ 大盘只能走 USB-SATA 桥 ⇒ **不宜做备份落点**（断连＝副本不完整）。
 - **结论：不加新 VM** `[已验证]`：内存 29G 里 20G 已被 101/102 预留（只剩 ~9G 未分配）· CPU 8 核已超配（6+4=10 vCPU）· 存储反而不紧（vm-fast 1.86T 用 0.36%）⇒ **瓶颈是 CPU 与内存，不是盘**；要算力应走 i9-14900（32G/32T，已在跑）与 unit-studio（M5 Max 64G，已到货但推理栈未部署）。
+
+## 2026-11-06 上午 · um870 那块 1TB 机械盘改成 scratch（本地热数据位）
+
+- **盘的身份与健康** `[已验证]`：WDC WD10EZEX-60WN4A2（WD Blue 1TB · **7200rpm** · SATA3.1）· 通电 **10829h** · SMART overall **PASSED** · 重分配/待定/不可修复/CRC 计数**全 0** ⇒ 盘体本身可继续承载。原为**家里小米 NAS 的盘**（GPT · sda1 vfat(EFI) 200M ＋ sda2 exfat `HDD-1T`，内容仅 13M macOS 元数据）⇒ 插到 um870 后一直**未挂载**、PVE 未引用。
+- **改造** `[已验证]`：① 取证备份（`/root/sda-forensics/old-sfdisk.txt` ＋ `old-first-1MiB.bin`，可原样还原旧分区表）② `sgdisk --zap-all` → GPT 单分区 → `mkfs.ext4 -L scratch-1t -m 0`（**留 5% 给 root**，免 root 耗尽）③ 挂 `/mnt/pve/scratch` · fstab 用 `UUID=… defaults,nofail,noatime`（**盘不在也不挡开机**）④ **1 GiB 落盘 + 读回 SHA256 逐字一致**（`14c04f29…`）⑤ 挂载 916G 可用，`pvesm status` 全绿、PVE 未受影响。
+- ⚠ **同时清掉两条失效的 fstab 条目** `[已验证]`：盘搬到 NAS 后，`/mnt/pve/backup-hdd`（UUID `41f208d2…`）与 `/mnt/hdd-data`（UUID `a2f2d57b…`，= NAS 的 sdc）仍留在 um870 的 fstab 里 ⇒ 每次开机都会去挂不存在的盘（`nofail` 不挡启动，但属噪声与错挂风险）⇒ 已移除并复核 **fstab 每个 UUID 在本机都存在**（现仅剩 `pve-backup--staging` 与 `scratch` 两条）。
+- **职责定位** `[已验证]`：这块盘**不做备份落点**（USB 机械盘断连 = 副本不完整）⇒ 它的用途是 **um870 本地热数据位**：下载缓存、构建产物、模型权重中转、VM 镜像准备区 ⇒ 与「NAS 没有 M.2 ⇒ 热数据不放 NAS」的取舍配套。
+- **备份链现状** `[已验证]`：`backup-hdd` 与 `backup-staging` 现同在 393G 的 `pve-backup--staging` 卷（`backup-hdd` 指向其 `hdd/` 子目录）⇒ 22:00 的每日 vzdump 仍写**本地**，**13T 纵深要等 NAS 开 NFS 导出 bulk-14t 后再指过去**。
