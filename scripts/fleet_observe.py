@@ -34,6 +34,9 @@ SSH_ALLOWLIST = frozenset({
 })
 ASSET_IDS = frozenset({'mini', 'y7000p', 'embp2014', 'um870', 'nas',
                        'um870-vm101', 'um870-vm102', 'i9-14900',
+                       # ⚠ 2026-11-06：+unit-studio（单位实验网 Mac Studio M5 Max 64G @ 192.168.77.112）——
+                       # ⚠ 单位域资产 ⇒ 登记而不观测 · **不进 SSH_ALLOWLIST**
+                       'unit-studio',
                        # ⚠ 2026-11-06：+ugnas-unit（单位实验网存储中心，绿联 DH4300PLUS）——
                        # ⚠ 单位域资产 ⇒ 登记而不观测（collection_policy=skip_pending_authorization ·
                        # ⚠ allowed_actions 空 · control/billing/backup 保持 UNKNOWN）· **不进 SSH_ALLOWLIST**

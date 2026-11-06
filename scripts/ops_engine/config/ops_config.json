@@ -86,6 +86,21 @@
       "machine_id": "267b3dd4c6686e7ff86e25db74572171",
       "machine_id_measured_at": "2026-11-06",
       "measured_at": "2026-11-06"
+    },
+    {
+      "ip": "192.168.77.112",
+      "hostname": "unit-studio-01",
+      "type": "host",
+      "role": "infer",
+      "os_version": "macOS 27.0",
+      "cpu_cores": 18,
+      "memory_gb": 64,
+      "ssh_user": "xiamingxing",
+      "key_path": "~/.ssh/id_ed25519",
+      "notes": "单位实验网 Mac Studio M5 Max 64G 推理节点",
+      "machine_id": "35B0E1A6-B9DE-5465-8DF6-0DCDD18AD035",
+      "machine_id_measured_at": "2026-11-02",
+      "asset_ref": "unit-studio"
     }
   ],
   "bots_fleet": [

@@ -419,6 +419,42 @@
         "machine_id": "267b3dd4c6686e7ff86e25db74572171",
         "measured_at": "2026-11-06"
       }
+    },
+    {
+      "anchor_id": "unit-studio-01",
+      "asset_id": "unit-studio",
+      "fleet_name": "unit-studio-01",
+      "hostname": "unit-studio-01",
+      "domain": "work_lab",
+      "endpoints": {
+        "primary": "192.168.77.112",
+        "primary_kind": "unit_lab",
+        "others": [
+          {
+            "kind": "tailscale",
+            "endpoint": "100.90.191.45"
+          }
+        ]
+      },
+      "identity": {
+        "kind": "io_platform_uuid",
+        "value": "35B0E1A6-B9DE-5465-8DF6-0DCDD18AD035"
+      },
+      "measured": {
+        "via": "2026-11-02 ssh 密钥通道 + system_profiler（只读）",
+        "model": "Mac17,14",
+        "cpu": "Apple M5 Max",
+        "cpu_cores": 18,
+        "memory_gib": 64,
+        "os": "macOS 27.0",
+        "serial": "VJ0QJJ4XQJ",
+        "mac": "bc:89:c1:d8:b6:83",
+        "storage": "内置 926G (806G 可用) + 外置 NVMe Model 盘 931G (/Volumes/Model/models, oMLX 模型专用)",
+        "model_dirs": [
+          "/Users/xiamingxing/.local/share/work-agent/models",
+          "/Volumes/Model/models"
+        ]
+      }
     }
   ],
   "not_anchored": [

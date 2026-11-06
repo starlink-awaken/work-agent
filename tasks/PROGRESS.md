@@ -3192,3 +3192,41 @@ ops_config 注册 ✓。
 - **um870 扩内存条退货** `[已验证]`：新条有问题已退货 ⇒ 内存退回 **29 GiB** ⇒ 「64G 扩 VM」的前提消失 ⇒ **结论：不加新 VM**（内存只剩 ~9G 未分配 · CPU 8 核已超配 10 vCPU · 存储反而不紧：vm-fast 1.86T 用 0.36%）⇒ 要算力走 i9-14900（32G/32T，已在跑）与 unit-studio（M5 Max 64G，已到货但推理栈未部署）。
 - **um870 那块 1TB 机械盘的来历** `[已验证]`：它是**家里小米 NAS 的盘**（GPT+exfat · 内容仅 13M macOS 元数据 · 绿联 USB-SATA 桥）⇒ 插到 um870 后**未挂载**、PVE 没用它；家里 NAS 拔盘后**仍存活**（80/443/5000 通）。⇒ 两边的盘是「互换」的。
 - **失联根因订正** `[已验证]`：此前写的「静态地址随硬件变更失效」**是错的** —— um870 恢复上电后 `.10` 立刻就通 ⇒ 那次只是**换内存期间没上电/没接线**。
+
+## 2026-11-02 晚 · 全面优化收口（PR 合并 / 声明面对账 / dotfiles 同步 / Mac Studio 发现）
+
+- **PR 全部落库** `[已验证]`：omostation#5010 MERGED（BET-Y2Q4-T10-279 spec 绑定 · **撞号订正：T10-278 已被 main 侧「同机双根决策」占用，重取 T10-279**，spec digest 同步）；work-agent#205 MERGED（compute-i9-01 交付全量回执 + 前会话遗留 8 文件入库）。
+- **CI 修复链（声明面对账七层）** `[已验证]`：每次 push 揭示下一层合同，逐层对齐——① fleet registry（asset_id 回退代码天花板 `i9-14900`、control/policy 回保守值）② §5.152 底片（§4.5 声明 8 须在同行读数列可寻：`7→8` 最小改写，读数列 416≤420）③ mutation harness s586/S13 锚点同步 ④ model_gateway 锚点计数 14→15 ⑤ compute_capability 真仓 27/12/15 ⑥ declared_count 六失败（DOC-LAYERS 锚点 14→15、资产 26→27、work_lab 11→12、ops 节点 11→12、单位域十二项、历史句「anchors ＝ 14」破形）⑦ pinning 期望 (15,27,3,12,21,12)。**最终 `PROJECT_CHECK_PASSED` + 本地全量 4045 测试仅余 2 失败**（node_alerts ×2——本机 `~/.localbrain-bot-expected-offline` owner 裁决名单泄漏进单测夹具，CI 无此文件不受影响；§5.54 hermetic 欠账另立）。
+- **两机实测进声明** `[已验证]`：§4.4 五元组 @mbp 27/12/15/16/**24**、@Mac-mini 27/12/15/16/**22**（mini 侧经 `ssh mini python3.13 compute_capability_probe --json` 实测；omlxcd 表 mini 2 / MBP 4 是两机差集来源）。
+- **重复锚点清除** `[已验证]`：bot-06/07/08 的旧 `intel-mini-06/07/08` 锚点与 `bot-XX` 锚点为同一物理身份（7b500810… 等），删除三份旧条目（anchors 18→15），`bot-XX` 条目以 `asset_id=intel-mini-XX` 保持资产链。
+- **dotfiles 同步** `[已验证]`：体系已成熟（per-host `dot/hosts/{Mac-mini,macbook-pro-brew}` + MBP↔mini bare 互推 + `sync-drift.py check` 守卫 launchd）。本轮：合并 mini 工作树未推提交 a7bc0f1/2782736（.omc ignore + magpie agy wrapper）→ drift OK；iTerm2 DynamicProfiles（ssh-fleet.json/studio.json）入管 `dot/shared/iterm2-dynamic/` 软链生效，e778bec 已推 mini。
+- **Mac Studio（单位，.110）发现** `[已验证]`：UP、SSH 22 开放、VNC 5900 开放、MAC `bc:89:c1:d8:b6:83`；um870 公钥未授权（xiamingxing/ops/admin 三用户名 BatchMode 均拒）。**等 owner 提供管理员用户名后 ssh-copy-id 接管**。
+- **边界（未做）**：daily_jobs 派工面未动（X-Token vs HMAC 协议统一归 Phase 2）；SSH_ALLOWLIST 采集授权未开；node_alerts 测试 hermetic 化未做；新主机 dotfiles host 条目（unit i9 / unit Studio）等接入后建。
+
+## 2026-11-06 上午 · um870（exec-host-01）计划性关机，为扩内存
+
+- **用户指令** `[已验证]`：用户要求「关一下 um870」，用于**扩展内存**（非故障处置）。
+- **关机前状态** `[已验证]`（`ssh um870` 实测）：宿主 `exec-host-01` · up 1 天 17:04 · **内存 29 GiB 总量 / 4 used / 24 available** · load 0.00；VM **101 vm-code-01 running（12288 MB）**、**102 vm-browser-01 running（8192 MB）**；`pvesh get /cluster/backup` 显示每日备份 `daily-botpool`（vmid 101,102，21:00）与 `daily-botpool-hdd`（22:00），**关机时无备份进程在跑**。
+- **在途任务核查** `[已验证]`：MBP 侧 `~/Results/localbrain/2026-11-06/` 三份回执（`fx.json` / `weather.json` / `102-browser-check.json`）**时间戳均为 08:00** ⇒ 08:00 的每日派工已完成，无在途任务被打断。
+- **执行动作** `[已验证]`：`ssh um870 'shutdown -h now'`（先 echo + sleep 5 提示）⇒ **15 秒内 SSH 不可达**；两个 worker 的 `:8080/health` 同时 **000**；`ping 192.168.77.10` **100% 丢包** ⇒ 宿主已下电，VM 随之停止。
+- **影响面（关机期间）**：① 单位实验网的两个执行节点（worker 101/102）不可用 ⇒ MBP 的 `daily_jobs.sh` 派工会失败，直到宿主重新上电并 `qm start 101 102`；② **每日 21:00 的 `daily-botpool` 备份会错过一轮**（`keep-last 3` 保留策略下最多少一份）；③ PVE Web UI（:8006）随宿主不可达。
+- **恢复步骤（扩完内存后）**：物理上电 → 等 PVE 自启（SSH 约 1–2 分钟）→ `qm start 101 && qm start 102` → 复核 `curl http://192.168.77.11:8080/health` 与 `.12:8080/health` 返回 200 → 确认 `pvesh get /cluster/backup` 的 next-run 已顺延到下一档。
+
+## 2026-11-06 上午 · um870 扩内存 → 备份纵深池物理迁移 → 绿联 NAS 存储中心（进行中）
+
+- **um870 扩内存并关机** `[已验证]`：用户指令关机扩内存 ⇒ `ssh um870 'shutdown -h now'` ⇒ 15 秒内 SSH 不可达、两个 worker `:8080` 同时 000、ping 100% 丢包 ⇒ 关机前确认过当日 08:00 派工已完成、无在途任务、无备份在跑（详见本文件上一条记录）。
+- **⚠ 扩容后 um870 失联** `[已验证]`：开机后**没有拿到任何地址** —— 192.168.77.0/24 全段无一台开 8006(PVE UI)；`.10` 的 22/8006 全不通；从 bot-06 / compute-i9-01 读 ARP 表也**无 um870 条目** ⇒ ⚠ **2026-11-06 订正（上一条的根因判断是错的）**：um870 恢复上电后 **`.10` 立刻就通**（ping + 22）⇒ ⇒ **静态地址配置本身没问题**（`/etc/network/interfaces` 里 `iface vmbr0 inet static / address 192.168.77.10/24` 一直是正确的）⇒ ⇒ **当时的失联只是「机器在换内存期间没上电/没接线」**，**不是**网卡名变化、也不是租约漂移 ⇒ ⇒ **原先写的「静态地址随硬件变更失效 ⇒ 改 DHCP + 路由器保留」这条结论不成立**（那条做法本身无害、仍值得做，但**它不是本次事故的根因**，不要拿它当已验证的结论引用）。**待用户提供控制台 `ip -br a` / `ip -br link` / `cat /etc/network/interfaces`**。长期修法：**改 DHCP + 路由器做保留**（本次事故的根因类别）。
+- **备份纵深池的物理位置变了** `[已验证]`：用户把 um870 上那块 **12.7TB** 盘拔下来插进了单位新装的**绿联 NAS**。⚠ **那块盘不是「无关紧要」** —— 它承载 um870 的 `backup-hdd` 存储（`pvesm add dir /mnt/pve/backup-hdd`，见本文件 2026-10 月记录）：NAS 上 `sdd/dump/` 里是 **2026-10-27 → 10-31 每日 vzdump 产物**（VM101 ~790–820M/份、VM102 ~1.2G/份，合计 **11G**）⇒ **数据没丢**，但 **um870 的 `backup-hdd` 存储指向已失效** ⇒ 21:00/22:00 两个备份任务会失败 ⇒ **um870 回来后必须重指向**（见 runbook §4）。
+- **绿联 NAS 实测清单** `[已验证]`（`ssh xiamingxing@192.168.77.102`，只读）：**DH4300PLUS** · UGOS Pro（Debian 12 容器化 · kernel 6.1.84 · aarch64）· 8 核 · 7 GiB · eMMC 29.2G 系统盘 · **网卡 1000 Mbps（1GbE 单口）** · 4×SATA 盘位（已用 2：sda/sdb = WD40EFRX-68WT0N0 4TB 红盘，**RAID1 → btrfs 3.6T，已用仅 1.3G**；空 2 位）· 1×M.2 NVMe 槽（空）· 外接：sdc 12.7TB 空、sdd 12.7TB 载 11G vzdump（均 RTL9201 USB 桥）· 端口 22/80/443/5443/9443/9999，**NFS(2049)/SMB(445)/iSCSI target 均未开放** · host key ED25519 `SHA256:ZfOBgyFC1q1hBZldWEeGPo/DtMFP6TR/yv8T3kHWOsw` · MAC `6c:1f:f7:ae:44:d0`。
+- **备份链中段现状** `[已验证]`：PBS 在 bot-05(192.168.77.25) **以 Docker 容器跑着**（`proxmox-backup-server` 镜像，up 42h，8007 由容器内 proxy 监听 ⇒ ⚠ **不是 systemd 单元** ⇒ 用 `systemctl is-active` 判会误报 inactive）；datastore1 在其 **238G SSD**（`/var/lib/proxmox-backup`，仅 290M 已用，**可用 ~206G**）；⚠ **um870 至今未注册为 PBS 客户端** ⇒ 「PVE → PBS」这一段**尚未真正建立**。
+- **登记** `[已验证]`：`config/machine-anchors.json` 新增 `ugnas-unit`（MAC 作身份，NAS 无 machine-id）；`config/assets.json` 新增 `ugnas-unit`（domain=work_lab，allowed_actions=read/inventory）。
+- **待办**：① 下午 2 块 4TB 红盘到货 ⇒ 删 pool1（仅 1.3G，代价最低的窗口）重建 **4 盘 RAID5**；② 两块 14TB 建**独立卷**（USB 外接盘**不能进 RAID 池** ⇒ 互为镜像不可得 ⇒ 只放可再生数据）；③ M.2 做独立热数据卷（**不做存储池写缓存**，消费级 NVMe 掉电有损坏整池风险）；④ 开 NFS（给 PVE/PBS）+ SMB（给 Mac 侧），NFS 注意 UID/GID 对齐；⑤ 路由器给 `.102` 做 DHCP 保留；⑥ **UPS**（RAID5 重建期断电＝高风险）；⑦ um870 恢复后把 `backup-hdd` 重指向 NAS 的 NFS 导出或本地 1T 盘，并把 um870 注册为 PBS 客户端。详细步骤见 `local-ops/runbooks/rb-008-ugnas-storage-center.md`。
+
+## 2026-11-06 上午 · um870 恢复上电 + 备份纵深池从系统盘迁到独立卷（已验证）
+
+- **um870 恢复** `[已验证]`：`.10` ping + 22 立刻通 ⇒ ⚠ **上一条写的「静态地址失效」根因是错的，已订正**（那次只是没上电/没接线）。内存退回 **29 GiB**（新条已退货）⇒ 「64G 扩 VM」的前提消失。
+- **⚠ 备份纵深池落在系统盘上（真事故，已修）** `[已验证]`：两块 SATA 盘搬去单位绿联 NAS 后，`backup-hdd`（`dir` 类型）**没有变红**，它悄悄落在 **94G 的 `pve-root`** 上（已用 17G，其中 11G 是 10-27→11-05 的 vzdump）⇒ 按每天 101+102 两份 ≈ 2.4G 算 ⇒ **约 30 天写满系统盘**，而 22:00 的备份任务每天都在往里写。**修法**：新建 `/mnt/pve/backup-staging/hdd`（在独立的 393G `pve-backup--staging` 卷上）→ `cp -a` 搬运历史（字节数 10780425185 两边一致）→ 改 `/etc/pve/storage.cfg` 的 `backup-hdd` 路径（备份 `storage.cfg.pre-move-20261106-112856`）→ 删旧目录。**结果**：系统盘 17G→6.6G（空闲 73G→83G）· 20 个 dump 完整保留 · `vzdump 102 --storage backup-hdd` 实跑 **21 秒成功** ⇒ 端到端验证通过。
+- **⚠ 13T 纵深尚未恢复** `[已验证]`：`backup-hdd` 现在与 `backup-staging` 同卷（各自报 393G/30G）⇒ 真正纵深要等 **NAS 开 NFS 导出 bulk-14t（~12.7T）** 后再把 `backup-hdd` 指过去。
+- **两块盘的搬家是「互换」** `[已验证]`：um870 的两块 SATA（其一载 11G vzdump）→ 单位绿联 NAS；**家里小米 NAS 的 1TB 机械盘**（WDC WD10EZEX-60WN4A2 · GPT+exfat · 内容仅 13M macOS 元数据）→ 插到 um870（**未挂载**、未被 PVE 使用）。家里 NAS 拔盘后**仍存活**（80/443/5000 通；445 本就未开）。
+- **um870 现状** `[已验证]`：`lsblk -d` 仅两块 NVMe（Kingston 954G＝**系统盘** nvme1n1 · Lexar 1.9T＝vm-fast nvme0n1）+ sda 1T 机械盘（USB 桥 · 空）。⚠ **这台机器没有 SATA 控制器**（`lspci` 无 SATA）⇒ 大盘只能走 USB-SATA 桥 ⇒ **不宜做备份落点**（断连＝副本不完整）。
+- **结论：不加新 VM** `[已验证]`：内存 29G 里 20G 已被 101/102 预留（只剩 ~9G 未分配）· CPU 8 核已超配（6+4=10 vCPU）· 存储反而不紧（vm-fast 1.86T 用 0.36%）⇒ **瓶颈是 CPU 与内存，不是盘**；要算力应走 i9-14900（32G/32T，已在跑）与 unit-studio（M5 Max 64G，已到货但推理栈未部署）。

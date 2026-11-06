@@ -26,7 +26,12 @@ backup_dir="$target_home/Library/Application Support/WorkAgent/backups/$stamp"
 
 if ! /usr/bin/xcode-select -p >/dev/null 2>&1; then
   /usr/bin/touch /tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress
-  /usr/sbin/softwareupdate --install 'Command Line Tools for Xcode 27.0-27.0'
+  clt_label=$(/usr/sbin/softwareupdate --list 2>&1 | grep -i "Label: Command Line Tools" | sed 's/^[ *]*Label: //' | head -n 1)
+  if [[ -n "$clt_label" ]]; then
+    /usr/sbin/softwareupdate --install "$clt_label"
+  else
+    /usr/sbin/softwareupdate --install 'Command Line Tools for Xcode 27.0-27.0' || /usr/bin/xcode-select --install
+  fi
 fi
 /usr/bin/xcode-select -p
 /usr/bin/xcrun --find clang
