@@ -560,6 +560,31 @@ authrestart [-inputplist] [-delayminutes number_of_minutes_to_delay] [-verbose]
 | dotfiles | 两机同一提交 `b34f7aa` · 生成器自带测试 12 pass / 0 fail |
 | MBP 的 claude | `/v1/models` → 200 · **真实模型请求成功**（`auto/glm-5.3` → `zcode/GLM-5.3`） |
 
+## 2026-11-07 22:00–22:20 增量：清单汇总的入口补齐（本仓 PR #220）
+
+上一段把「节点对账」做完之后，还差最后一环：**汇总结果有没有一个「能被人找到」的入口**。三机对账的产出都在 fleet-ops（`generated/INVENTORY.md`），但**本仓 AGENTS.md 没指过去** ⇒ ⇒ **做了但找不到 = 没做**。
+
+| 动作 | 落在哪 | 状态 |
+|---|---|---|
+| fleet-ops README 加「看全部机器清单(可读版)」入口 | `~/Project/fleet-ops/README.md` | ✅ `f7e40b6`（已推 origin） |
+| fleet-ops 基线文档补两条实测条目 | `~/Project/fleet-ops/docs/MACOS-BASELINE.md` | ✅ `f7e40b6`（已推 origin） |
+| 本仓 AGENTS.md 指向该清单 + 契约表登记该路径 | `~/Project/work-agent/AGENTS.md` | ✅ PR #220 |
+| 两机 fleet-ops 对齐到同一提交 | `f7e40b6` | ✅ mini = MBP（MBP 走 `ssh://mini/…` 取对象，实测可行） |
+
+⚠⚠⚥ **顺带订正了三个「文档比现实旧」的地方**（都是**快照过期**，不是新故障）：
+
+1. ⚠ **「共 22 台主机」→ 29 台** —— 溯源结果：22 是 **2026-10-25 的旧数**（SSOT 当时 22→23）⇒ 此后清单随「bot 群纳管 / unit-studio 更名 / `tencent-light-01` 纳管」等**自然长到 29** ⇒ ⇒ ⚠ **注意：是清单自己长出来的，不是本轮对账加的**（本轮对账**台数 29→29 未变**，只补了别名与可达方式）。
+2. ⚠ **采集覆盖 27 台（不是 29）** —— ⚠ **`lab-gw-01`「设计中」与 `muse`「未纳管」不在采集范围** ⇒ ⇒ **不可达 ≠ 不存在**（四态不许折）。⚠ **2026-11-07 21:57 实测**：**25 up / 1 down（`embp2014` ⇒ ssh 100.65.44.118:22 超时）/ 1 skipped（`y7000p` ⇒ windows/optional）**。
+3. ⚠ **「`control-01` 与 `infer-01` 磁盘 82–83% 已到 warn」已回落** —— ⚠ **21:57 实测 60% / 54%** ⇒ ⇒ **旧文那条报警已作废**，别再照着它排查。
+
+⚠⚠⚥ **Include 规则已精确化（三机逐一核过，写进 fleet-ops 基线文档）**：
+
+- **合法形态 ①**：直接放在文件最前面（mini：第 2 行）
+- **合法形态 ②**：放在一个 `Match all` 块里、且该 `Match all` 在所有 `Host` 块之前（Studio：第 33–34 行）
+- **非法形态**：落在某个具体 `Host <名字>` 块内部 ⇒ ⇒ **变成条件包含** ⇒ 它自己的 `Host` 段**完全不生效**（MBP 之前就踩在这 ⇒ **整份 fleet ssh 配置一直是哑的**）
+
+⚠⚠⚥ **MBP 的 git→github 不通，也补进 fleet-ops 文档了**（因为**替代路径要靠 ssh 反连 mini ⇒ 依赖上面那条 Include 修复** ⇒ **两条坑是叠在一起的**）：`git fetch` rc=124 超时但 `curl` 首页 200 ⇒ **不是网络不通，是 git 协议这条路径不通** ⇒ 根因 = git 全局 github 代理指向已死的 `127.0.0.1:7890`（已清）⇒ 替代路径 = `git fetch ssh://mini/Users/xiamingxing/<repo> main` + `git merge --ff-only FETCH_HEAD`（**本轮实测可行**）⇒ ⇒ **push 方向**：MBP 的改动先在 MBP 提交 → mini 取对象合并 → 由 mini 推 origin。
+
 ## 未决项
 
 1. ~~**MBP 外置盘仍需物理重插**~~ → **2026-11-07 15:0x 复核后改成「断电重插，两块都卡死」**：挂载确实做成了（`diskutil mount /dev/disk9s1` ⇒ **`/Volumes/Model` 挂上了**，1.9Ti · 67% 已用），⚠ **但挂上 ≠ 可用** —— `ls` 挂死、`dd` 读第一个 4KB 块就 **`Interrupted system call`**、`fsck_apfs -l -n` 连容器裸设备都打不开 ⇒ ⇒ **设备级 I/O 卡死**；⚠ **USB 那块（`/Volumes/MODEL-STORE`）同样卡死** ⇒ **两块 2TB SSD 都废了**。`diskutil eject` 两块都报 ejected 但设备仍留在 IOKit ⇒ **软件层救不了，必须物理断电**。⇒ 物理三步与后续验证写在 **USER-ACTIONS `#142`**。
