@@ -4,7 +4,13 @@
 # 作用：轮询 MBP 可达 → 复验外置介质 → 打印结论
 set -u
 MBP="${MBP_HOST:-mbp}"
-SCRIPT="$(dirname "$0")/respire_mbp_external_volume_check.sh"
+# ⚠ 脚本自身位置（用绝对路径解析 ⇒ 从任何 cwd 跑都找得到同目录的那个脚本）
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT="$HERE/respire_mbp_external_volume_check.sh"
+if [ ! -f "$SCRIPT" ]; then
+  echo "⚠ 找不到复验脚本: $SCRIPT" >&2
+  exit 1
+fi
 
 echo "等待 MBP 重启回来（最多 12 分钟）…"
 for i in $(seq 1 24); do

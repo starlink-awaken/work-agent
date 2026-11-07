@@ -1849,6 +1849,8 @@
   > **处置顺序（订正后 · 请照这个做）**：
   > ① **先重启 MBP**（不用拔插、不用密码；`sudo shutdown -r now` 或图形界面重启都行 —— ⚠ 重启会断 Respire 链路几分钟，mini 侧看护会在 MBP 回来后把 supervisor 拉回）；
   > ② 回来告诉我一声，我立刻复验：`diskutil mount` → **裸 `open()` 是否还挂** → `ls` → **验 11 条 oMLX 软链是否解析**；
+  >    （⚠ **你也可能自己就能验**：本仓 `scripts/respire_mbp_external_volume_recheck.sh` 会**等 MBP 回来 → 等 60 秒让外置设备重新枚举完 → 自动复验并打印「活了/还没好」**；
+  >    在 mini 上跑 `bash scripts/respire_mbp_external_volume_recheck.sh` 即可 —— 它已装到 MBP 的 `~/.local/bin/mbp-external-volume-check.sh`）；
   > ③ **只有重启后仍然卡**，才需要你在 MBP 旁做物理操作：拔插 **RTL9210B-CG** 那个 USB 扩展坞的电源/线缆（复位桥接芯片）＋ 拔插 **PCIe Lexar 那块**的 Thunderbolt/PCIe 线；
   > ④ **到那一步仍然卡**，才轮到「介质是不是真坏了」的判断（需 `sudo fsck_apfs -l -n`，**且要区分「卡死」与「坏道」—— 这两者的处置完全不同**）。
   > **关于密码**：⚠ **挂载不需要密码**（`diskutil mount` 以控制台用户身份直接成功，本轮实测）；重启也不需要我这边有密码（你在 MBP 上执行即可）。
