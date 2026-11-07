@@ -324,6 +324,127 @@ plist 与说明存档在 `ops/respire/launch/`。
 
 `scripts/respire_mbp_external_volume_check.sh`：① **硬编码 `/dev/diskN`**（设备号会漂 ⇒ 挂死卷根本没卸掉、一直留在 `/Volumes`，**违反了「不留悬着读的挂载点」**）→ 改成动态枚举；② **`diskutil mount` 挂整盘**（APFS 容器的卷根本挂不上 ⇒ **那几轮探针是残缺的**）→ 改成 `mountDisk`；③ **卸载时无差别卸 `/Volumes` 下所有卷**（会误卸 Disk Image 协议的农场盘）→ 改用 `BusProtocol` 判据（实测：外置物理盘 = USB/PCI-Express/Thunderbolt；磁盘映像 = `Disk Image`；内盘 = `Internal=true`）。
 
+## 2026-11-07 20:22–20:35 增量：`fdesetup authrestart` 整机断电复位 —— **外置介质已修复**（处置顺序第 4 版）
+
+> ⚠⚠⚥ **这一段把上面那段彻底作废**：不是「物理拔插」，而是 **Apple 自带的 `fdesetup authrestart`** 做到了**无人值守的整机断电重启**。
+
+### ① 突破口（本机 `man fdesetup` 原文）
+
+```
+authrestart [-inputplist] [-delayminutes number_of_minutes_to_delay] [-verbose]
+     If FileVault is enabled on the current volume, it restarts the
+     system, bypassing the initial unlock.
+     ... Once authrestart is authenticated, it launches shutdown(8) and,
+     upon successful unlock, the unlock key will be removed.
+```
+
+⇒ ⇒ **「重启 = 永久失联」这个结论，在 `authrestart` 面前不成立**（它绕过初始解锁）。
+⚠ 代价（Apple 自己标注）：**「FileVault protections are reduced during authenticated restarts」** —— 解锁密钥会多存一份到内存 + SMC，**解锁成功后自动清除**。
+
+**本机前置全部成立**：`fdesetup supportsauthrestart` → **`true`**（非 root 即可查）· macOS **27.2** · `fdesetup list` → **`xiamingxing` / `admin` 都是 FileVault 授权用户**（ESCROW 为空）。
+
+### ② 两个必须记住的坑
+
+| 坑 | 症状 | 正解 |
+|---|---|---|
+| **plist 少了 `Username` 键** | `Error: Authentication failed.` | **必须同时给 `Username` + `Password`**（⚠ **sudo 只要密码、FileVault 要「谁+密码」**） |
+| **不知道 `-delayminutes` 的语义** | 直接重启 = 把机器赌上去 | **`0` = 立即重启、`-1` = 只上膛不重启** ⇒ ⚠ **先用 `-1` 验证认证，再用 `0` 真重启** |
+
+### ③ 执行与结果
+
+- 20:22:13 `authrestart` 认证通过 ⇒ 打印 `Shutdown NOW!` / `System shutdown time has arrived`
+- 20:22:21 断线 ⇒ **约 20:23 自动上电** ⇒ ⚠ **FileVault 用 SMC 里那把密钥【自动解锁成功】**（**Agent 的公钥直接登录即证**）
+- **20:29 复验：三个外置卷全部 `open OK`**
+
+| 路径 | 故障期 | **断电重启后** |
+|---|---|---|
+| `/Volumes/Model`（PCIe Lexar） | open 挂死 | **open OK** ✅ |
+| `/Volumes/MODEL-STORE`（USB RTL9210B-CG） | open 挂死 | **open OK** ✅ |
+| `/Volumes/USBDISPLAY`（8.3MB 显示适配器） | open 挂死 | **open OK** ✅ |
+| `/Volumes/Model/LMStudio` | open 挂死 | **open OK** ✅ |
+| 11 条 oMLX 软链 | 指向坏盘 | **可解析 11 · 断链 0** ✅ |
+
+⚠ **设备号全变**（Lexar `disk8→disk6`、UDISK `disk10→disk8`）⇒ **外置设备被真正重新枚举** ⇒ ⇒ **证实卡住的是「USB4/雷雳主控那一层」**；⚠ **而睡眠不碰它**（睡眠后设备号没变、故障原封不动）⇒ ⇒ **「睡眠 ≠ 断电复位」这条得到实证**。
+
+### ④ 我自己 20:22 的一处误判（已订正）
+
+当时看到「无 ping 回应 + 22/5900/4000 全关」就判定机器**只是关机没上电** ⇒ **其实它在启动** ⇒ ⇒ **教训：判「机器断电」之前必须先区分「没上电」与「在启动」** —— 要一起看 ① Tailscale 的 `offline, last seen` ② 同网段端口扫 ③ **等够时间**（本例启动耗时约 1 分钟）。
+
+### ⑤ 重启后的遗留（只影响自动运维，不影响外置介质）
+
+| 项 | 状态 | 原因 |
+|---|---|---|
+| 外置介质 | ✅ **全部修复** | 断电复位复位了 USB4 主控 |
+| Respire runtime | ✅ 在跑 | ⚠ **master password 不在钥匙串里**，在 `~/.rsrs/respire-credentials.env`（600 明文）⇒ **supervisor 自己读它拉起，不需要图形登录** |
+| Tailscale | ❌ logged out | 无图形登录 ⇒ **ClashX Meta 没起来 ⇒ `127.0.0.1:7890` 无人监听 ⇒ `tailscaled` 走代理连不上控制面**（⚠ `Health: ["You are logged out … proxyconnect tcp: dial tcp 127.0.0.1:7890: connect: connection refused"]`；⚠ **控制面直连不可达（curl 超时 10 秒）、走代理 302 正常 ⇒ 代理是必需品，不能靠清系统代理绕过**） |
+| mini 侧看护 | ⚠ 暂时够不着 | 它靠 `ssh mbp`（Tailscale）⇒ Tailscale 回来即恢复 |
+
+⇒ **剩下一件事 = 在 MBP 图形界面登录一次**（⚠ 路径已备好：mini 上 `ssh -N -L 5901:192.168.77.100:5900 studio-01` ⇒ Screen Sharing 连 `vnc://localhost:5901`）。
+
+### ⑥ 这一波的完整因果链（可直接复用的方法论）
+
+1. 症状：**目录 `open()` 永不返回**（`sample` ⇒ 2393/2393 帧全在 `open$NOCANCEL`），而 `stat`/`statvfs` 秒回 ⇒ **不是坏道**。
+2. 范围：**所有物理外置介质的卷都卡，内盘与磁盘映像都正常** ⇒ **故障在「外置介质这一层」**。
+3. 载体：**USB4/雷雳主控**（三块盘分属三条枝干，症状一致 ⇒ 共同上游是主控）。
+4. ❌ 卸载重挂（残根点）· ❌ `diskutil eject`（设备仍留 IOKit）· ❌ **睡眠/唤醒**（主控在常供电域，睡眠不碰它）· ❌ 清用户态守护进程（fskit/Spotlight 层，无效）。
+5. ✅ **整机断电复位**（`fdesetup authrestart`）⇒ **主控真正重新初始化 ⇒ 三块盘全部复活、设备号全变**。
+
+⇒ **可复用结论：判定「外置介质这一层僵住」时，睡眠不是复位手段 —— 要断电；而 Apple silicon 上的断电重启可以用 `fdesetup authrestart` 在无人值守下完成。**
+
+## 2026-11-07 20:35–20:52 增量：代理无头接管 —— **Tailscale 回来、看护闭环补上**（处置顺序第 5 版）
+
+### ① 起点：上一节留下的唯一阻塞项
+
+上一节（第 4 版）留下的只有一件事：**MBP 停在登录窗口 ⇒ 无图形会话 ⇒ ClashX Meta（菜单栏 GUI 应用）没起来 ⇒ 系统代理指向的 `127.0.0.1:7890` 无人监听 ⇒ `tailscaled` 连不上控制面 ⇒ 节点 logged out ⇒ mini 侧看护够不着它**。
+⚠ 当时的口径是「**需要人在 MBP 图形界面登录一次**」⇒ ⇒ **本节把这个前提消掉了**。
+
+### ② 突破口：代理内核可以脱离 GUI 单独跑
+
+| 查证项 | 读数 | 含义 |
+|---|---|---|
+| ClashX Meta 的 App 包内可执行文件 | 只有 `Contents/MacOS/ClashX Meta` + 一个 ProxyConfigHelper | ⚠ **没有独立核心二进制** ⇒ **它的内核内嵌在 GUI 进程里** ⇒ 没有图形会话就绑不上 7890 |
+| Homebrew | **`/opt/homebrew/bin/mihomo` = Mihomo Meta 1.19.33 darwin arm64** | ✅ **内核可以脱离 GUI 单独跑** |
+| 配置 `~/.config/clash/profiles/work.yaml` | `mixed-port: 7890` · `tun.enable: false` · `dns.listen: 127.0.0.1:6053` · **无 `proxy-providers`** | ✅ **静态出口 ⇒ 无需联网拉订阅 ⇒ 无图形会话也能起**；⚠ `tun` 关 ⇒ 不与 GUI 抢 utun；⚠ DNS 端口 >1024 ⇒ 不需要 sudo |
+| `mihomo -t` 校验 | `configuration file … test is successful` | ✅ 配置本身可用 |
+
+### ③ 落地与效果（20:37 实测）
+
+新脚本 `scripts/respire_mbp_headless_proxy.sh`（已部署到 MBP 的 `~/.local/bin/mbp-headless-proxy.sh`，⚠ **两处 sha256 逐字相同** ⇒ 仓内是权威副本）：
+
+- 无头内核监听 `127.0.0.1:7890` ⇒ **`tailscaled` 立刻连上控制面**（Health 从「logged out … connection refused」变成 `BackendState: Running`）；
+- **mini 上 `ssh mbp` 直连恢复**（节点 `100.68.80.44` active · relay `bjc`）⇒ **看护恢复自愈**；
+- ⚠ **让位机制**：脚本轮询 ClashX Meta GUI 进程（**1 秒粒度**）⇒ **GUI 一出现就停掉无头内核并退出**，把 7890 交回 GUI 托管（⚠ 粒度要快 —— ClashX Meta 的内核内嵌在 GUI 进程里、它自己也要绑 7890 ⇒ 必须我们先松手）。
+
+### ④ 闭环补全：看护加兜底通道 + 保代理
+
+⚠ **原来的看护只能走 Tailscale** ⇒ 而 Tailscale 又依赖那个代理 ⇒ **MBP 再重启一次就会永久瞎**（代理起不来 ⇒ 看护够不着 ⇒ 没人拉代理 ⇒ 循环卡死）。
+⇒ 本次给看护加了**兜底通道** `ssh -J studio-01 192.168.77.100`（跳板进办公室网段的 LAN 地址），并让看护**顺手保代理在跑**。实测矩阵：
+
+| 场景 | 判据读数 | 结果 |
+|---|---|---|
+| 主通道正常 | `supervisor 在 [primary(mbp)]` | ✅ |
+| 主通道不可解析（快速失败） | `supervisor 在 [fallback(studio-01->192.168.77.100)]` | ✅ 兜底接管 |
+| **主通道超时（真实形态）** | 同上，**24 秒**内完成 | ✅ 兜底接管 |
+| **代理被杀**（内核 + 守护一起停） | 看护下一轮拉起 ⇒ 7890 重新有人监听 | ✅ 自愈 |
+
+### ⑤ 两个必须记住的机制订正
+
+1. ⚠⚠⚥ **代理是「（重）连控制面时必需」，不是「持续必需」**：实测**杀掉无头内核后 Tailscale 仍然在线**（`tailscaled` 已建立的连接还在）⇒ ⇒ 「代理没了 ⇒ 节点立刻 logged out」**不成立**；**真正 logged out 的是【重启后要重新连控制面】那一刻** ⇒ ⇒ **看护要保的是「下次重连时它在」**。
+2. ⚠ **记忆链路的判定必须分三层（不许折）**：
+   - ① **常驻 runtime**：`rsrs --runtime-internal` 与 `--core-worker-internal` **在跑** ⇒ supervisor 用凭据文件里的明文口令注入启动 ⇒ **不依赖图形会话** ✅；
+   - ② **CLI 级探针**：⚠⚠⚥ **无图形会话时登录钥匙串是锁着的**（`security show-keychain-info` → `User interaction is not allowed.`）⇒ `rsrs` 取不到本地会话密钥（它要**五把**：PASS/SECRET/KDF_SALT/WRAPPED_URK/URK_NONCE）⇒ CLI 一律报 `need RSRS_PASS (master password)` ⇒ ⇒ **那是【读不到】，不是【链路坏了】**；
+   - ③ **探针已改**：仓内复验脚本第 7 节改成三分态如实报告（⚠ 之前它把这条直接印成 `status=fail` ⇒ **是探针选错了，不是链路坏了**）。
+
+### ⑥ 最终验收（20:47）
+
+- `/Volumes/Model`、`/Volumes/MODEL-STORE`、`/Volumes/USBDISPLAY`、`/Volumes/Model/LMStudio` —— **全部 `open OK`**；
+- **11 条 oMLX 软链 11/11 可解析 · 断链 0**；
+- 挂载点已清理（不留悬着读的挂载点）；
+- supervisor（1051）+ 两条 runtime 进程在跑；Tailscale `BackendState: Running`；7890 有人监听。
+
+⇒ **本轮闭环：外置介质已修复 · 代理能无头接管 · Tailscale 回来 · 看护两条通道 + 保代理 ⇒ 自动运维不再依赖人到场。**
+⇒ **剩下的只有「锦上添花」= 有空时在 MBP 图形界面登录一次**（目的只剩【用户级 LaunchAgent 加载】与【让 GUI 接管代理】，**不再是为了 Tailscale**）。
+
 ## 未决项
 
 1. ~~**MBP 外置盘仍需物理重插**~~ → **2026-11-07 15:0x 复核后改成「断电重插，两块都卡死」**：挂载确实做成了（`diskutil mount /dev/disk9s1` ⇒ **`/Volumes/Model` 挂上了**，1.9Ti · 67% 已用），⚠ **但挂上 ≠ 可用** —— `ls` 挂死、`dd` 读第一个 4KB 块就 **`Interrupted system call`**、`fsck_apfs -l -n` 连容器裸设备都打不开 ⇒ ⇒ **设备级 I/O 卡死**；⚠ **USB 那块（`/Volumes/MODEL-STORE`）同样卡死** ⇒ **两块 2TB SSD 都废了**。`diskutil eject` 两块都报 ejected 但设备仍留在 IOKit ⇒ **软件层救不了，必须物理断电**。⇒ 物理三步与后续验证写在 **USER-ACTIONS `#142`**。
@@ -333,6 +454,7 @@ plist 与说明存档在 `ops/respire/launch/`。
    > ③ **不只是这两块盘**：连 8.3MB 的 USB 显示适配器小盘也挂死，而内盘与磁盘映像正常 ⇒ **是「物理外置介质这一层」的统一故障**；
    > ④ 介质健康度**没有坏道证据**（SMART Verified + macOS 自跑的 `fsck_apfs` 结果 Success）。
    > ⇒ ⇒ **处置顺序改为：先重启 MBP → 复验 → 仍卡才物理拔插 → 再不行才谈坏道**（详见上方 RCA 段与 USER-ACTIONS `#142`）。
+   > ⚠⚠⚥⚠⚥ **2026-11-07 20:22–20:52 最终订正（见上方两段增量）**：本条**已关闭** —— ① 整机断电复位（`fdesetup authrestart`，无人值守）**已修好外置介质**（20:29 与 20:47 两次复验全 OK）；② 物理拔插**已退为「复发时的备用手段」**，照做页在 `docs/2026-11-07-MBP-EXTERNAL-RESET-RUNBOOK.md`；③ 「重启不可执行」这个前提也已被 `authrestart` 打破（不必人到键盘前敲 FileVault 密码）。
    > ⚠⚠⚥⚠⚥⚠⚥ **2026-11-07 19:00–19:25 再订正（见上方「19:00–19:25 增量」段）**：上面那条处置顺序**也已被推翻** ——
    > ① **「先重启」不可执行**（不是不建议）：MBP 不在用户身边 + **无 MDM escrow key** ⇒ **重启 = 永久失联**（FileVault pre-boot 解锁界面 ⇒ 系统起不来）；
    > ② **替代方案「睡眠/唤醒」已实测证伪**：**真挂起 77 秒**后 `/Volumes/Model`、`/Volumes/MODEL-STORE`、`/Volumes/Model/LMStudio` **仍然 `open()` 挂死**（设备号没变 ⇒ 外置设备根本没被重新枚举）；
@@ -342,7 +464,8 @@ plist 与说明存档在 `ops/respire/launch/`。
 3. ~~`~/.local/bin/clash-speed` 包装脚本缺失~~ —— **2026-11-07 已按用户裁决落地**（补软链 → dry-run「无变化」→ 放手）。
    ⚠ 连带修掉 `clashctl` 软链缺失（它在 `notify()` 里被调，缺失会让脚本在写状态之前崩 ⇒ 判定窗口被吃掉）。
    详见上方「2026-11-07 14:25–14:35 增量」。
-4. MBP 的 `rsrs runtime status` 在无图形会话时不可用（该命令必然要查 gui 域），属系统限制；图形登录后自动恢复。headless 下用 `rsrs doctor` + supervisor 日志代替。
+4. ⚠ **MBP 的 `rsrs runtime status` 在无图形会话时不可用**（该命令必然要查 gui 域 ⇒ 实测报 `launchctl current-user operation failed (exit 125)`），属系统限制；图形登录后自动恢复。
+   ⚠⚠⚥ **2026-11-07 20:52 口径细化（不许折）**：headless 下判定记忆链路要**分三层** —— ① **常驻 runtime 在不在**（`rsrs --runtime-internal` + `--core-worker-internal` ⇒ supervisor 用凭据文件注入口令启动 ⇒ **不依赖图形会话** ✅）；② **CLI 级探针通不通**（⚠ **登录钥匙串在无图形会话时是锁着的** ⇒ `rsrs` 取不到本地会话密钥 ⇒ 一律报 `need RSRS_PASS (master password)` ⇒ ⇒ **【读不到】≠【链路坏了】**）；③ **探针已改成三分态如实报告**（仓内复验脚本第 7 节）。
 5. `~/Workspace` 的两个 clone 都**没有 push**；要不要推 origin 需要先与 origin/main 整合，等用户定。
 6. 插件的两处上游缺陷无法提 PR（该包不在公共 npm 仓库，`npm view` 404），留档 + 重放脚本是当前唯一可靠手段。
 7. **MBP 的 `crontab` 写入损坏**（机器级）：`/usr/lib/cron/{tmp,tabs}` 权限与时间戳与 `/usr/lib/cron` 其余部分不同步，
@@ -364,6 +487,8 @@ plist 与说明存档在 `ops/respire/launch/`。
    > - ⇒ ⇒ **请只做物理拔插**：① 拔插 **RTL9210B-CG** 那个 USB 扩展坞的电源/线缆（复位桥接芯片）；② **PCIe Lexar 那块**拔插 Thunderbolt/PCIe 线。
    > - ⚠ **这两步不需要重启、不需要解锁 FileVault、连接不断** ⇒ ⇒ **比整机断电重启好**（后者要有人在键盘上敲密码，否则机器失联）。
    > - ③ 回来告诉我一声，我跑 `scripts/respire_mbp_external_volume_recheck.sh` 自动复验；④ **仍卡才谈坏道**（`sudo fsck_apfs -l -n`，且必须区分「卡死」与「坏道」）。
+   > ⚠⚠⚥ **2026-11-07 20:22–20:52：本条已退场** —— 外置介质**已修复**（断电复位生效，无需任何物理操作）⇒ ⇒ **物理拔插只在「复发时」才是备用手段**，照做页保留在 `docs/2026-11-07-MBP-EXTERNAL-RESET-RUNBOOK.md`。
+3. ⚠ **仅剩一个可选的用户动作（不是物理操作，也不阻塞任何自动运维）**：**在 MBP 图形界面登录一次**（Screen Sharing 连 `vnc://localhost:5901`，端口转发 `ssh -N -f -L 5901:192.168.77.100:5900 studio-01`）—— 目的只剩【加载用户级 LaunchAgent】与【让 ClashX GUI 接管代理】；⚠ **不再是为了 Tailscale**（20:37 起代理已能无头接管 ⇒ Tailscale 已回来 ⇒ 看护已恢复）。
 2. ⚠ **本轮把两个挂死的卷都卸载了**（`/Volumes` 现在只剩 `ThinkRail` 与 `USBDISPLAY`）⇒ ⇒ **不留悬着读的挂载点** ⇒ ⇒ **不会有进程卡在 `open()` 上**（那正是 11-06 那次 8 小时 Respire 记忆中断的根因）。⚠ 设备号会漂（`disk4`/`disk8` 是本次枚举顺序）⇒ **判身份按物理盘型号**，别按设备号。⚠ **密码**：挂载**不需要**密码；只有 `fsck`/裸设备读写需要 root ⇒ 那种请在 MBP 的终端里自己跑（sudo 票据按 tty 计）。
 
 ## 复现命令
