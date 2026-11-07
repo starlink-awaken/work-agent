@@ -124,6 +124,8 @@
 | `~/Workspace` | 双机 | 是 | omostation 大脑仓；crontab 25 条指向它 |
 | `scripts/rehearse_card_migration.py` | 双机 | 是 | **回灌预演**（§5.37）：在 **SSOT 副本**上真跑一遍 `cmd_migrate`；⚠ **会执行**被检查的代码 ⇒ 只在沙箱副本上跑、**不接 CI** |
 | `scripts/respire_mbp_supervisor_watchdog.sh` | 双机 | 是 | **mini 侧看护**（2026-11-07）：每 5 分钟 SSH 到 MBP，按 pidfile ＋ `kill -0` 判 supervisor 在不在，不在就拉起；⚠ **MBP 的 crontab 写入已损坏**、gui 域 LaunchAgent 只在图形会话存在时才有 ⇒ 这条是那两层的兜底；⚠ 判据**不用 `pgrep -f`**（会匹配到调用它的那条命令行本身）；登记面在 omostation 的 `.omo/cron/registry.yaml`（`work-agent-respire-mbp-watchdog`） |
+| `/Library/LaunchDaemons/com.tailscale.brew.plist` | MBP | 否 | ⚠ **MBP 的 Tailscale 开机自启凭据**（§5.79 第 1 环订正）—— **系统级 LaunchDaemon**（root 跑 · PPID=1）⇒ ⇒ **开机即起、不依赖图形登录** ⇒ ⇒ **这是「MBP 重启后我能连上」的三个前提之一**；⚠ **前提是 FileVault 已解锁**（`fdesetup status` → `FileVault is On.`）⇒ ⇒ **解锁前 launchd 不起 ⇒ 它也不起 ⇒ 远程彻底断**；⚠ **mini 侧那个 `com.omostation.tailscale-heartbeat` 是用户级 LaunchAgent**（gui/501 ⇒ 依赖图形登录）⇒ **它只是心跳、不是隧道本体** |
+
 | `scripts/respire_mbp_external_volume_recheck.sh` | 双机 | 是 | ⚠ **mini 侧的一键复验包装**（2026-11-07 新增）—— **轮询等 MBP 重启回来**（最多 12 分钟）→ **再等 60 秒让外置设备重新枚举完** → 转调上面的复验脚本；⚠ **在 mini 上跑**（它是 SSH 客户端侧的东西）⇒ 契约表里它是「双机存在」但**功能只对 mini 有意义** |
 | `scripts/respire_mbp_external_volume_check.sh` | 双机 | 是 | ⚠ **MBP 外置介质复验脚本**（⚠ **脚本文件两台机都有，但只在 MBP 上跑** —— mini 侧用 `ssh mbp` 转发）（2026-11-07 15:20 新增）—— 跑在 **MBP 上**（mini 用 `ssh mbp` 转发）：**按物理盘型号**列盘（⚠ 设备号会漂）· **裸 `open()` 判定卷还卡不卡**（核心判据：卡死的卷 `open()` 永不返回 ⇒ 探针**必须带硬超时**）· 挂载后再判一次（**挂载态才是真实使用态**）· 验 oMLX 软链（⚠ **只解链、绝不 stat 目标** —— 卡死的卷上 stat 会挂住）· 收尾**卸载全部挂载点**（不留悬着读）· 末尾验 Respire 链路 |
 | `~/.local/log/` | 双机 | 是 | local-ops cron 日志目录 |
@@ -766,6 +768,11 @@
       - ⇒ ⇒ **结论**：**不是「盘坏了」，也不是「必须物理断电」** ⇒ **处置顺序 = 先重启 MBP（重新枚举 PCIe/USB、重建这条僵住的通路）→ 复验 → 仍卡才物理拔插 → 再不行才谈坏道**。
         ⚠ **「卡死」≠「坏道」**：坏道 = 某些块读不出来（`EIO`、SMART 掉级、fsck 报坏块）；卡死 = 设备整体不响应但**元数据读得到**（`open()` 不返回、readdir EINTR、**SMART 仍 Verified、fsck 判 Success**）⇒ **本轮实测全部落在「卡死」那一侧**。
         ⚠ **方法论教训（可复用）**：「同一现象在多个对象上出现」有两种解释 —— 「这些对象都坏了」vs「**测量方式在这台机上失真**」；上一轮只测故障对象、没测**健康对照** ⇒ 把尺子坏了读成了东西坏了 ⇒ **判「设备坏了」之前必须先在同一台机上打一次健康对照**。
+      - ⚠⚠⚥⚠⚥ **处置这条时必须知道：MBP 的 FileVault 是开的**（`fdesetup status` → `FileVault is On.`）⇒ ⇒ **重启后机器停在 pre-boot 解锁界面**，**系统卷未解开 ⇒ launchd 不起 ⇒ Tailscale 与 sshd 都不起 ⇒ 远程彻底断**
+        ⇒ ⇒ ⚠ **「重启后连不上」的原因是「没解锁」，不是「重启本身」** ⇒ ⚠ **mini 侧看护救不了这个**（它靠 SSH ⇒ sshd 没起来就是死的）；
+        ⇒ ⇒ ⚠ **不需要关 FileVault**（安全降级；且 macOS 上关闭需 root ＋ 整卷解密，代价远大于敲一次密码）；
+        ⇒ ⇒ ⚠ **解锁之后【不需要图形登录】** —— 已逐条核对三个前提：Tailscale = **系统级 LaunchDaemon**（`/Library/LaunchDaemons/com.tailscale.brew.plist`，root 跑、PPID=1）· sshd 在 **system 域**（`system/com.openssh.sshd`，不在 gui/501）· 公钥在 `authorized_keys`（持久）
+        ⇒ ⇒ ⇒ **所以「重启优先」这个方案要配一句人话：重启后【有人要在 MBP 键盘上敲一次密码】**，敲完隧道与 SSH 自己起来，我就能连上复验。
       - ⚠ **回写**：证据与复验步骤见 `docs/2026-11-06-RESPIRE-FLEET-VERIFICATION.md` 的「2026-11-07 15:20–16:00 增量」段；处置顺序见 `tasks/USER-ACTIONS.md` **#142**。
       现在降级为「**一次未复现、未查清的观测**」⇒ ⇒ ⚠ **`Model` 卷的 UUID `74AFF121` 在整份 `fsck_apfs` 日志里 0 条**
       ⇒ ⇒ **从未被判过不干净**；⚠⚠⚠ **但 macOS 只在卷被卸载时才跑 fsck ⇒ 「没有痕迹」≠「没坏过」**
