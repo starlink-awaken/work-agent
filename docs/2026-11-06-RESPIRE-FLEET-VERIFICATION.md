@@ -445,6 +445,121 @@ authrestart [-inputplist] [-delayminutes number_of_minutes_to_delay] [-verbose]
 ⇒ **本轮闭环：外置介质已修复 · 代理能无头接管 · Tailscale 回来 · 看护两条通道 + 保代理 ⇒ 自动运维不再依赖人到场。**
 ⇒ **剩下的只有「锦上添花」= 有空时在 MBP 图形界面登录一次**（目的只剩【用户级 LaunchAgent 加载】与【让 GUI 接管代理】，**不再是为了 Tailscale**）。
 
+## 2026-11-07 21:05–21:20 增量：**MBP 的 magpie 无头化** —— claude 的 `ECONNREFUSED` 根因与解
+
+### ① 症状（用户在 MBP 上跑 claude 时贴回来的）
+
+```text
+▐▛███▛█   Claude Code v2.1.318
+▝▜██████▀  auto/GLM-5.3[1m] with max effort · API Usage Billing
+▝▝   ▝▝   ~/Project/work-agent
+▸ API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)
+```
+
+⚠ 报的是 `ECONNREFUSED` ⇒ **连的是本机某个端口被拒**，不是远端超时。
+
+### ② 根因（三步各查一次，缺一不可）
+
+| 步 | 查证 | 读数 |
+|---|---|---|
+| ① claude 要连谁 | `~/.claude/settings.json` | ⚠ **`ANTHROPIC_BASE_URL = http://127.0.0.1:3425`**（**本地**端口） |
+| ② 3425 是谁 | mini 上 `lsof` | **magpie 应用**（`/Applications/magpie.app/Contents/MacOS/magpie`）监听 `*:3425` ⇒ **它是本地 Claude 路由器** |
+| ③ MBP 上 3425 有没有主 | MBP 上 `lsof` | ❌ **无人监听**（⇒ ECONNREFUSED）⇒ ⚠ **magpie 根本没在跑**（对比：mini 上 PID 37131 在跑、监听 3425 ⇒ claude 正常） |
+
+⚠⚠⚥ **顺带排除「被墙」这个误判**：同一时刻在 MBP 上
+`curl --noproxy '*' https://api.anthropic.com/v1/models` → **403**（403 = **到了服务端**，只是没带令牌）⇒ ⇒
+**直连是通的** ⇒ ⇒ **问题纯粹是「本地 3425 没人在听」** ⇒ ⇒ **清系统代理、清环境变量都没用**。
+
+### ③ 为什么 magpie 起不来（和 Respire supervisor 同一堵墙）
+
+| 事实 | 读数 |
+|---|---|
+| MBP 的 magpie LaunchAgent | `com.yetone.magpie` · `LimitLoadToSessionType = Aqua` · `ProcessType = Interactive` · `ProgramArguments = [.../magpie, tray]` · `RunAtLoad = true` |
+| MBP 当前的 launchd 状态 | `launchctl list \| grep magpie` → **空**（⚠ **Aqua 域只在图形会话存在时才有** ⇒ 没有图形会话 ⇒ 这个作业根本不在册） |
+| MBP 控制台 | `console = root`（**停在登录窗口**） |
+
+⇒ ⇒ **与 Respire supervisor 完全同构**：gui 域依赖图形会话 ⇒ 没有图形会话 ⇒ 谁都不起。
+
+### ④ 解法：`magpie serve`（magpie 自带的「只跑网关」模式）
+
+⚠ **magpie 二进制自己就把三种模式写在 `--help` 里**（`magpie --help` 可直接读到）：
+
+| 模式 | 能否脱离图形会话 | 实测 |
+|---|---|---|
+| `magpie tray` / `magpie`（GUI） | ❌ | Aqua 域作业 ⇒ 无图形会话起不来 |
+| `magpie tui` | ❌ | ⚠ **要真 TTY** ⇒ `could not open a new TTY: open /dev/tty: device not configured` |
+| **`magpie serve`** | ✅ | **只跑网关，不需要桌面**（同族还有 `magpie web --gateway`） |
+
+⇒ **真源在 dotfiles 仓**：`~/dotfiles/bin/magpie-gateway-ensure.sh`（拉起 + 判就绪）+ `~/dotfiles/bin/magpie-gateway-supervise.sh`（60s 脱离式守护循环）⇒ **本仓不另造第二份**（避免「两份实现」漂移）。
+⚠⚠⚥ **那套脚本自己也有一个真因级 bug**（2026-11-07 21:20 实测）：旧实现是「`script -q /dev/null` 起 `magpie tui` → **`sleep 2` 就判就绪**」⇒ **必然判失败**（TUI 要先跑插件目录拉取，几十秒才绑端口）⇒ 守护每 60s 重拉 ⇒ 实例总被中途杀掉 ⇒ **端口永远起不来** ⇒ ⇒ **这才是「脚本明明在位、网关却一直是死的」的真因（脚本在位 ≠ 起得来）**。
+⇒ **已修（并在 dotfiles 提交）**：默认改用 **`magpie serve`**（不需要 PTY）· 拉起后**轮询等就绪**（`MAGPIE_READY_TIMEOUT`，默认 45s）· serve 没绑上再退到 tui · 存活判定仍用 **TCP `nc -z`**（IO 卡顿时 HTTP 会超时误判成「网关已死」）。
+⚠ **实测（MBP，修后）**：**4 秒内 3425 就绪** · `/v1/models` → 200 · `/v1/messages` → 400 带业务错误 · **真实模型请求**（`model=auto/glm-5.3` → 实际路由到 `zcode/GLM-5.3`）返回正常 ⇒ ⇒ **claude 链路打通**。
+⚠ **「让位」判据**：GUI 版 magpie 一出现（它也要绑 3425）⇒ 无头实例要退出；⚠ **判「GUI 版在不在」不能只用 pgrep** —— **无头实例的命令行同样以 magpie 二进制开头**（`... /MacOS/magpie serve`）⇒ 必须按参数区分。
+
+### ⑤ 验收（21:15–21:17）
+
+- 3425 有主：`magpie serve` PID 19593 监听 `*:3425` ⇒ `/v1/models` → **200** · `/` → **200** · `/v1/messages` → **400 带业务错误**（说明接口在应答，不是拒绝连接）；
+- **端到端真实请求**（用该机 `~/.claude/settings.json` 里的 token，请求 `model=auto/glm-5.3`）⇒ **拿到真实模型响应**（`"model":"zcode/GLM-5.3"` · `usage.input_tokens=19`）⇒ ⇒ **claude 链路打通**；
+- **自愈演练**：把 `magpie serve` 与它的守护一起杀掉 ⇒ 3425 无人监听 ⇒ **mini 侧看护下一轮即拉起**（新 PID 23851 · `/v1/models` → 200）⇒ ⇒ **闭环**；
+- ⚠ **21:20–21:25 收敛到 dotfiles 事实源后复验**：由 dotfiles 的 `magpie-gateway-supervise.sh`（脱离式守护循环）持有 3425 ⇒ `/v1/models` → 200 ⇒ **真实请求（`auto/glm-5.3` → `zcode/GLM-5.3`）再次成功** ⇒ ⇒ **本仓看护只负责「把 dotfiles 的守护拉起来」，不再自造实现**。
+
+### ⑥ 这一波的连带结论
+
+1. ⚠ **「ECONNREFUSED」先查本机端口，再谈墙** —— 本次误判风险很高（错误文案自己就写着 "a firewall or proxy may be blocking it"）。
+2. ⚠ **同一个「无图形会话」根因，一口气打掉三样东西**：代理 7890（Tailscale 隧道）· magpie 网关 3425（claude）· Respire supervisor（记忆链路）⇒ ⇒ **凡是靠 Aqua 域 LaunchAgent 起的服务，都得准备无头替代**。
+3. ⚠ **看护现在是三职责**：代理 · magpie 网关 · supervisor；每样各判「端口有没有人监听」，各有独立状态文件（共用会互相顶掉 ⇒ 每轮都判成「变了」⇒ 刷屏）。
+
+## 2026-11-07 21:30–22:00 增量：机器节点对账 —— ssh 配置 / iTerm2 profile / dotfile 三条线
+
+### ① 对账口径
+
+| 数据源 | 数量 | 说明 |
+|---|---|---|
+| SSOT `fleet-ops/inventory/hosts.toml` | **29 台**（名字宇宙 47） | 唯一事实源 |
+| mini 实际可解析的 ssh 别名 | 65 | `~/.ssh/config` + `Include` 的生成物 |
+| MBP 实际可解析的 ssh 别名 | 65 | 同上 |
+| dotfiles `sharedconf/ClashConfig/fleet.yaml` | **16 台** | iTerm2 profile 的事实源（⚠ **与 hosts.toml 是两套**，别混） |
+
+⚠ 对账前先说清：**SSOT 与 fleet.yaml 是两份不同的清单**（前者管运维与 ssh，后者管 iTerm2 呈现）⇒ 本轮分别对账。
+
+### ② ⚠⚠⚥ 最值钱的一条：`Include` 落在 Host 块里 ⇒ 整段**静默失效**
+
+- **现象**：MBP 上 `ssh -G mbp-master` 解析不出地址（= 别名本身），而同一份生成文件**单独**用 `-F` 解析完全正常。
+- **根因**：MBP 的 `~/.ssh/config` 把 `Include ~/Project/fleet-ops/generated/ssh_config.fleet` 放在**第 52 行、且落在 `Host tencent-sv` 块内部**（没有终止的 Host 行）⇒ ⇒ **整份 fleet ssh 配置在 MBP 上一直是哑的**（fleet 独有别名 `ai-infer-01` / `mac-studio` / `mbp-master` 全部解析不出来）。
+- **受控实验（ssh 实测）**：`Include` 在 `Host` 块**内部** ⇒ 它自己的 Host 段**完全不生效**（`zzz-a` → 不解析）；放**顶层** ⇒ 生效（`zzz-a` → 1.1.1.1）。
+- **修法**：Include 移到文件**最前面**（第一个 Host 块之前）—— mini 本来就在第 2 行 ⇒ **两机语义一致**。
+- ⚠ **代价**：生成优先 ⇒ 同名别名的**地址**由清单决定（`embp2014` 从手写的旧家网段 192.168.31.195 改成 tailnet 100.65.44.118 ⇒ **这是改进**）；但同名别名的**手写参数**（User/Port/ProxyJump）会被生成段盖掉 ⇒ **需要特殊参数就别在清单里登记同名**。
+- ⚠ **诊断口诀**：`ssh -v -G <别名> | grep 'Reading configuration data'` 看有没有读到生成文件 ⇒ **读到 ≠ 生效**；再看 `ssh -G <别名> | grep hostname` 是不是还是别名本身（是 ⇒ 那段没生效）。
+
+### ③ ⚠ MBP 的 git 到 github 不通 ⇒ 改走「从 mini 取 git 对象」
+
+- 实测：`git fetch` **超时**（rc=124）；但 `curl https://github.com` 能通 ⇒ ⇒ **不是网络不通，是 git 协议层被卡**。
+- 顺带挖出：MBP 的 git 全局配了 `http.https://github.com.proxy = http://127.0.0.1:7890`，而**那条代理到 github 是不通的**（走代理 `000` / 直连 `200`）⇒ ⇒ **留着它 = 本机所有 git 拉取必然失败** ⇒ 已清（dotfiles 的 `dot/hosts/macbook-pro-brew/gitconfig` 也同步去掉了）。
+- **可用替代路径**（实测可行）：`git fetch ssh://mini/Users/xiamingxing/<repo> main` + `git merge --ff-only FETCH_HEAD` ⇒ 走 Tailscale 传 git 对象，**不经 github** ⇒ fleet-ops / dotfiles 都是这么同步的。
+
+### ④ iTerm2 车队 profile：与 fleet.yaml 对齐
+
+- 漂移（生成器自检直接报）：清单有而 NAMES 缺 `[studio-home, unit-studio, compute-i9]`；NAMES 有而清单缺 `[gcp]`。
+- 修：NAMES 补三台、去 `gcp`（实例 34.58.87.36 **端口实测不通** ⇒ 确已下线；mini 的 ssh config 里那个 `gcp` 别名也一并清掉）；`labelFor` 加「单位」域分支（此前一律显示成 `VPS`）。
+- ⚠ **两机各自生成**（各自的 `ssh -G` 决定「走不走代理」的徽标）⇒ **不用互拷**，各生成各的 ⇒ `--check` 语义一致即可。
+
+### ⑤ dotfile 收敛：两机本来就分叉了
+
+- MBP 的 dotfiles 检出**更新**（`fleet.yaml` 多了 `tencent-light-01` · NAMES 也已按同方向改过 · 旧 swiftbar 插件已退役 · MBP gitconfig 里的失效代理已去）⇒ **mini 那份是旧的**。
+- 收敛路径：MBP 侧提交 ⇒ **mini 从 MBP 取 git 对象合并**（方向是 MBP → mini，与「mini 为中枢」的直觉相反，⚠ **因为这次是 MBP 更新**）⇒ 冲突只在 iTerm2 的 NAMES 表 ⇒ 解成**并集 + 事实化显示名** ⇒ 推送 origin ⇒ MBP 再从 mini 取一次 ⇒ **两机同一提交 `b34f7aa`**。
+- ⚠ **显示名订正**：`studio-home` 原拟叫「家Studio」⇒ ⚠ **它 2026-11-07 已从家庭搬到单位** ⇒ 改成 `Studio(单位·103)`；`unit-studio` → `Studio(单位·112)`（按 LAN 尾号区分，避免「家/单位」两个名字分不出哪台）。
+
+### ⑥ 验收
+
+| 项 | 结果 |
+|---|---|
+| 两机 ssh 别名解析 | **65 个别名 · 0 不一致**（改动前：mini 52 / MBP 64，且 MBP 的 fleet 段整体失效） |
+| SSOT 对账 | 补 10 个缺失别名 + 标注 3 处命名误导（`studio-02` 系列实指 studio-01 · `embp2014` 旧家网段 · `mbp-backup` 实指 embp2014） |
+| fleet-ops | `make gen` 生成 4 个文件（含**新增的 `generated/INVENTORY.md` 可读清单**）· `make test` ⇒ Ran 90 tests OK |
+| iTerm2 | 两机各自生成 · 17 个 Profile · `--check` 语义一致 |
+| dotfiles | 两机同一提交 `b34f7aa` · 生成器自带测试 12 pass / 0 fail |
+| MBP 的 claude | `/v1/models` → 200 · **真实模型请求成功**（`auto/glm-5.3` → `zcode/GLM-5.3`） |
+
 ## 未决项
 
 1. ~~**MBP 外置盘仍需物理重插**~~ → **2026-11-07 15:0x 复核后改成「断电重插，两块都卡死」**：挂载确实做成了（`diskutil mount /dev/disk9s1` ⇒ **`/Volumes/Model` 挂上了**，1.9Ti · 67% 已用），⚠ **但挂上 ≠ 可用** —— `ls` 挂死、`dd` 读第一个 4KB 块就 **`Interrupted system call`**、`fsck_apfs -l -n` 连容器裸设备都打不开 ⇒ ⇒ **设备级 I/O 卡死**；⚠ **USB 那块（`/Volumes/MODEL-STORE`）同样卡死** ⇒ **两块 2TB SSD 都废了**。`diskutil eject` 两块都报 ejected 但设备仍留在 IOKit ⇒ **软件层救不了，必须物理断电**。⇒ 物理三步与后续验证写在 **USER-ACTIONS `#142`**。

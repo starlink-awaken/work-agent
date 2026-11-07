@@ -1904,6 +1904,17 @@
   > - **⑥ 记忆链路口径必须分三层（不许折）**：① **常驻 runtime 在不在** —— ✅ 在（`rsrs --runtime-internal` + `--core-worker-internal`，口令由 supervisor 从凭据文件注入 ⇒ **不依赖图形会话**）；② **CLI 级探针通不通** —— ⚠⚠⚥ **无图形会话时【登录钥匙串是锁着的】**（`security show-keychain-info` → `User interaction is not allowed.`）⇒ `rsrs` 取不到本地会话密钥（它要**五把**：PASS/SECRET/KDF_SALT/WRAPPED_URK/URK_NONCE）⇒ CLI 一律报 `need RSRS_PASS (master password)` ⇒ ⇒ **那是【读不到】，不是【链路坏了】** ⇒ **仓内复验脚本第 7 节已改成三分态如实报告**（⚠ 之前它直接把这条印成 `status=fail` ⇒ **是探针选错了**）。
   > - **⑦ 最终验收（20:47）**：`/Volumes/Model`、`/Volumes/MODEL-STORE`、`/Volumes/USBDISPLAY`、`/Volumes/Model/LMStudio` **全部 `open OK`** · **11 条 oMLX 软链 11/11 可解析 · 断链 0** · 挂载点已清理（不留悬着读）· supervisor 与两条 runtime 进程都在跑。
   > - **⇒ 本条现在的状态**：**外置介质故障 ✅ 已修复** · **自动运维 ✅ 已闭环** · **只剩「锦上添花」= 有空时在 MBP 图形界面登录一次**（⚠ 目的只剩【用户级 LaunchAgent 加载】与【让 GUI 接管代理】，**不再是为了 Tailscale**；⚠ **不做也不影响任何自动运维**）。
+- [x] **143. MBP 上 claude 报 `ECONNREFUSED` —— 不是被墙，是 magpie 没跑**（2026-11-07 21:05 实测 → **21:15 已解决**，**P1**）
+  > **症状**：你在 MBP 上用 claude（`auto/GLM-5.3[1m]`）发消息 ⇒ `API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)`。
+  > **根因（三步各查一次）**：
+  > - ① **claude 要连谁**：`~/.claude/settings.json` ⇒ ⚠ **`ANTHROPIC_BASE_URL = http://127.0.0.1:3425`**（**本地**端口 ⇒ 所以报的是「连接被拒」不是超时）；
+  > - ② **3425 是谁**：**magpie 应用**（mini 上实测 PID 37131 监听 `*:3425` ⇒ 它是本地 Claude 路由器）；
+  > - ③ **MBP 上 3425 有没有主**：❌ **无人监听** ⇒ **magpie 根本没在跑**（⇒ 与 mini 对照差异 = **magpie 在 mini 跑、在 MBP 没跑**）。
+  > ⚠⚠⚥ **顺带排掉「被墙」**：同一时刻 MBP 上直连 `api.anthropic.com` 返回 **403**（403 = **到了服务端**）⇒ ⇒ **直连是通的** ⇒ ⇒ **清系统代理/清环境变量都没用**，问题纯粹是「本地 3425 没人在听」。
+  > **为什么 magpie 起不来**：和 Respire supervisor **同一堵墙** —— GUI 版 magpie 由 **Aqua 域** LaunchAgent（`com.yetone.magpie` · `LimitLoadToSessionType=Aqua`）拉起 ⇒ **无图形会话 ⇒ 该作业根本不在 launchd 名册里**（`launchctl list | grep magpie` 为空）⇒ ⇒ **没图形会话 ⇒ 起不来**。
+  > **解法（不需要图形登录）**：magpie 自带 **`magpie serve`**（只跑网关、不需要桌面；⚠ `magpie tui` **要真 TTY** ⇒ 实测报 `could not open a new TTY` ⇒ 不可用）⇒ ⚠ **真源在 dotfiles 仓**：`~/dotfiles/bin/magpie-gateway-ensure.sh`（拉起 + 判就绪）+ `magpie-gateway-supervise.sh`（60s 脱离式守护循环）⇒ **本仓不另造第二份**；⚠⚠⚥ **那套脚本自己也有个真因级 bug**：旧实现「起 tui → `sleep 2` 就判就绪」⇒ **必然判失败**（TUI 要几十秒才绑端口）⇒ 守护每 60s 重拉 ⇒ **端口永远起不来** ⇒ ⇒ **这才是「脚本明明在位、网关却一直是死的」的真因（脚本在位 ≠ 起得来）** ⇒ **已修**：默认用 `magpie serve` + **轮询等就绪**（`MAGPIE_READY_TIMEOUT`，默认 45s）· serve 没绑上再退 tui · 存活判定仍用 TCP `nc -z`。
+  > **验收**：3425 有主 ⇒ `/v1/models` → **200** · `/v1/messages` → **400 带业务错误**（在应答，不是拒连）⇒ **端到端真实请求（`model=auto/glm-5.3`）拿到真实模型响应**（`model=zcode/GLM-5.3`）⇒ ⇒ **claude 链路打通**；⚠ **自愈演练**：杀掉网关与守护 ⇒ **mini 侧看护下一轮即拉起**（新 PID · 200）；⚠ **21:20 收敛到 dotfiles 事实源后复验仍通过**（由 dotfiles 的脱离式守护持有 3425）。
+  > **⇒ 本条现在的状态**：**✅ 已解决**；⚠ **代价**：MBP 现在**没有图形会话** ⇒ Aqua 域的服务（magpie GUI、用户级 LaunchAgent）都不会自动起 ⇒ **要它们起得来，仍需你在这台机上图形登录一次**（走 Screen Sharing 连 `vnc://localhost:5901`；⚠ 那条通道实测是通的：RFB 握手正常、MBP 侧 `screensharingd` 在画帧）。
 
 ## 🟢 家庭侧盘点（2026-10-20 已由 Agent 只读完成，见 `reports/HOME-INVENTORY-20261020.md`）
 
