@@ -774,7 +774,16 @@
         ⇒ ⇒ ⚠ **不需要关 FileVault**（安全降级；且 macOS 上关闭需 root ＋ 整卷解密，代价远大于敲一次密码）；
         ⇒ ⇒ ⚠ **解锁之后【不需要图形登录】** —— 已逐条核对三个前提：Tailscale = **系统级 LaunchDaemon**（`/Library/LaunchDaemons/com.tailscale.brew.plist`，root 跑、PPID=1）· sshd 在 **system 域**（`system/com.openssh.sshd`，不在 gui/501）· 公钥在 `authorized_keys`（持久）
         ⇒ ⇒ ⇒ **所以「重启优先」这个方案要配一句人话：重启后【有人要在 MBP 键盘上敲一次密码】**，敲完隧道与 SSH 自己起来，我就能连上复验。
-      - ⚠ **回写**：证据与复验步骤见 `docs/2026-11-06-RESPIRE-FLEET-VERIFICATION.md` 的「2026-11-07 15:20–16:00 增量」段；处置顺序见 `tasks/USER-ACTIONS.md` **#142**。
+      - ⚠ **回写**：证据与复验步骤见 `docs/2026-11-06-RESPIRE-FLEET-VERIFICATION.md` 的「2026-11-07 15:20–16:00 增量」段；处置顺序见 `tasks/USER-ACTIONS.md` **#142**；⚠ **现场照做的一页纸见 `docs/2026-11-07-MBP-EXTERNAL-RESET-RUNBOOK.md`**（拔哪三样、别拔什么、禁令清单）。
+      - ⚠⚠⚥ **2026-11-07 19:40 补充：拔插的对象已经物理定位清楚（照着设备认，不认端口号）** —— MBP 的三块外置介质分属**三条不同的 USB 枝干**，且 ⚠ **其中两条枝干上挂着网卡**（**MBP 没有内置网口，`en0` = ASIX `AX88179A` USB 2.5G 网卡，`192.168.77.100` 就靠它**）⇒ ⇒ **「拔整只扩展坞的上行线」会把网一起拔掉** ⇒ **只拔设备自己那一头**：
+        | | 设备 | 认法 | 归属枝干 | 拔掉的影响 |
+        |---|---|---|---|---|
+        | **A** | Lexar 2TB NVMe（`/Volumes/Model`） | 叫 **TB504 mini** 的 USB4 小扩展坞，插在雷雳口上 | Thunderbolt Bus 1 · Receptacle 2 | 无感 |
+        | **B** | RTL9210B-CG 2TB（`/Volumes/MODEL-STORE`） | USB-SATA/NVMe 转接盒 | 4-Port USB 3.0 Hub ②（⚠ **同一只 hub 上有 2.5G 网卡**） | 无感（但别拔 hub 上行线） |
+        | **C** | 8.3MB `UDISK`（`/Volumes/USBDISPLAY`） | USB 显示/视频类小适配器 | USB3.1 Hub ①（⚠ **AX88179A 网卡是它的兄弟节点**） | ⚠ 桌面屏可能黑一下（实测那三块屏走 `Port-USB-C@3` 的 DisplayPort，**不经它**）⇒ 插回即恢复 |
+        ⚠ **每个拔掉后等 10 秒再插回去**（让端口/桥接芯片真正复位）；⚠ **拔插过程中网络会闪断几秒**（网卡被连带复位）⇒ Tailscale/SSH 会自己回来。
+      - ⚠ **「cua-driver 是不是元凶」的排除结论（2026-11-07 19:45 实测）**：**不是，不要 kill** —— ① 它**不持有任何块设备/USB 句柄**（`lsof` 只有 3 条标准流，都指向空设备）；② 它的线程**没卡住**（`serve` = AppKit 事件循环里正常跑 `CA::Transaction::flush` 绘光标叠加层；`mcp` = tokio 正常 park）；③ **MBP 上的 cua 实例全部是 11-07 07:30 之后才启动的，而故障 11-06 就已存在** ⇒ **比故障晚了一天多**；④ **同款 `cua-driver serve` 在 mini 上从 11-05 20:35 连跑 1 天 23 小时，USB 全程健康** ⇒ 本身无害。
+        ⇒ ⇒ **kill 它只会白白打断 MBP 上正在跑的 ChatGPT computer-use 会话（`cua-repl` / `node_repl`）与光标叠加层，不会释放任何挂起的传输**（⚠ 实测**五个外置盘设备节点全部无人持有** ⇒ **根本不存在"该 kill 哪个进程"这个选项**）。
       - ⚠⚠⚥⚠⚥⚠⚥ **2026-11-07 19:00–19:25 再订正（处置顺序第三次改写）：上面那句「处置顺序 = 先重启 MBP」既【不可执行】、其替代方案也已被【实测证伪】** ⇒ ⇒ **现在唯一有效的复位手段是【物理拔插】**（整机断电重启是更强的复位，但那条要人到场解锁 FileVault）。
         - ⚠ **为什么「先重启」不可执行**（不是「不建议」，是**做不到**）：MBP 在办公室（LAN `192.168.77.100` · 有线），**人不在它旁边**；`profiles status -type enrollment` → **MDM enrollment: No**（**无 escrow key ⇒ 远程解锁 FileVault 不可能**）；FileVault On ＋ 无自动登录 ⇒ **重启后停在 pre-boot 解锁界面 ⇒ launchd 不起 ⇒ Tailscale/sshd 都不起** ⇒ ⇒ **「重启」= 永久失联**（⚠ **连 WoL 唤醒也救不了：它只会停在解锁界面，系统根本没起来**）。
         - ⚠ **替代方案「睡眠/唤醒」已实测证伪**（19:16–19:25 实测）：在**干净的挂载态**下用 root 执行 `pmset sleepnow` ⇒ **真的挂起了 77 秒**（进程被冻结 77s、19:18:23 自行恢复）⇒ ⇒ **醒来后立刻复验：`/Volumes/Model` 与 `/Volumes/MODEL-STORE` 仍然 `open()` 挂死** ⇒ ⇒ **睡眠/唤醒修不好这个故障**（⚠ **设备号没变 ⇒ 外置设备没有被重新枚举** ⇒ USB4/雷雳主控在常供电域、睡眠不碰它）。

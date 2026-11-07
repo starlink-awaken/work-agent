@@ -1880,6 +1880,11 @@
   > **⑥ 可并行的绕过路（不需要任何人到场，随时可做）**：**MBP 的 11 条 oMLX 软链里有 10 条指向那两块坏盘**（⚠ **不是原先以为的 4 个**）⇒ **mini 的 `/Volumes/Lex` 上有同一套镜像库、其中 9 个目标目录都在**（总约 34GB；⚠ **唯一 mini 上没有的是 `coding-next`**）⇒ ⇒ **把权重复制到 MBP 内盘（剩余 817GiB）并改指软链，可直接救回 9/10 个模型**，代价约 1.8 小时（实测 mini→MBP 吞吐约 5.3MB/s，走 DERP 中继）。
   > ⚠ **本轮做过的机器级动作（已全部回滚/收拾干净）**：root 执行 `pmset sleepnow` 一次（真挂起 77 秒后自行恢复）· `pmset schedule cancelall` 清过一次唤醒事件（⚠ **系统自有的 `acmd.alarm` / `calaccessd` 定时器已被它们自己的守护进程自动重新登记**，实测无残留）· 终止过 `screensharingd` 与 `caffeinate`（⚠ **屏幕共享客户端已在 mini 上断开，你可以随时重开 Screen Sharing.app**；`com.apple.screensharing => enabled` 未被改动）· **密码文件已从 mini 抹除**（`~/.mbp-sudo-pass` 先覆写后删除）。
   > ⚠ **本轮修掉我自己写的三个脚本 bug**（`scripts/respire_mbp_external_volume_check.sh`）：**硬编码 `/dev/diskN`**（设备号会漂 ⇒ 挂死卷根本没卸掉，一直留在 `/Volumes`，违反了「不留悬着读的挂载点」）· **`diskutil mount` 挂整盘**（APFS 容器的卷根本挂不上 ⇒ 那几轮探针是残缺的，必须 `mountDisk`）· **卸载时无差别卸 `/Volumes` 下所有卷**（会误卸 Disk Image 协议的农场盘 ⇒ 改用 `BusProtocol` 判据：外置物理盘 = USB/PCI-Express/Thunderbolt、磁盘映像 = `Disk Image`、内盘 = `Internal=true`）。
+  > ⚠⚠⚥ **2026-11-07 19:40 补记：拔插这件事已经定成「用户下次到办公室自己做」，现场照做的一页纸在 `docs/2026-11-07-MBP-EXTERNAL-RESET-RUNBOOK.md`**（拔哪三样、怎么认、别拔什么、四条禁令、拔完等多久、回来告诉我一声）。
+  > ⚠ **要拔的三样（认设备，不认端口号）**：**A** = 叫 **TB504 mini** 的 USB4 小扩展坞（Lexar 2TB）· **B** = USB-SATA/NVMe 转接盒（RTL9210B-CG 2TB）· **C** = USB 显示/视频类小适配器（8.3MB `UDISK`）。
+  > ⚠⚠⚥ **两条雷（写进指南了）**：① ⚠ **MBP 没有内置网口** —— `en0` 就是 ASIX `AX88179A` 这只 USB 2.5G 网卡（`192.168.77.100` 靠它）⇒ **别拔整只扩展坞的上行线**（会连带把网拔掉），**只拔设备自己那一头**；② ⚠ **拔插时网络会闪断几秒**（网卡被连带复位）⇒ Tailscale/SSH 会自己回来，**不用管**。
+  > ⚠ **权重复制本轮不做**（2026-11-07 19:40 用户裁决：等拔插后一次性解决）⇒ ⇒ **MBP 上 11 条 oMLX 软链里 10 条仍指向坏盘**，这 10 个模型在拔插完成前不可用（⚠ 拔插成功即自动恢复，不需要额外动作）。
+  > ⚠ **「cua-driver 是不是元凶」的排除结论**：**不是，不要 kill** —— 它不持有任何块设备/USB 句柄、线程没卡住、**MBP 上的实例 11-07 才启动（故障 11-06 就已存在）**、且同款驱动在 mini 上连跑 1 天 23 小时 USB 全程健康；⚠ 实测**五个外置盘设备节点全部无人持有** ⇒ **不存在"该 kill 哪个进程"这个选项**。
 
 ## 🟢 家庭侧盘点（2026-10-20 已由 Agent 只读完成，见 `reports/HOME-INVENTORY-20261020.md`）
 
