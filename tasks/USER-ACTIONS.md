@@ -1823,21 +1823,37 @@
   > **实测印证**：mini 的 `/Volumes/Model` 与 `/Volumes/Model/LMStudio` **都不存在**；11 条软链现在指向 **`/Volumes/Lex/omlx-weights/**`**（**逐条可解析**）⇒ **mini 的本地推理挂在 Lex 上**。
   > **已做的订正**：AGENTS.md 契约表 `/Volumes/Model` 与 `/Volumes/Model/LMStudio/**` 由「双机 · 存在」改成 **「MBP 归属 · mini 上不存在」** ⇒ **合同测试由红转绿（14/14）**；§5.78 另起一条 2026-11-07 订正段（旧过程记录一字未改）。
   > ⚠ **顺带纠正我自己的一个说法**：上一版写「保持声明不变、插回即自愈」⇒ **那是在为一个不存在的前提找解** ⇒ ⇒ **正确的做法是把声明改成事实**（契约表登记的是【路径→主机归属】，不是【当前插拔状态】）。
-- [ ] **142. MBP 的两块外置 2TB SSD 都卡死了 —— 需要物理断电重插**（2026-11-07 实测，**P1**）
-  > **你的更正已核实**：**MBP 的外置盘是插着的** ⇒ 实测 `/dev/disk4` = **RTL9210B-CG**（USB · 2TB）与 `/dev/disk8` = **Lexar NM1090 PRO 2TB**（PCIe）**两块都在枚举里**。
-  > **但两块都读不了**（这是本轮实测的新事实，比原先记的更严重）：
-  > - `diskutil mount /dev/disk9s1`（卷名 **`Model`**）⇒ **挂载成功**（`/dev/disk9s1 on /Volumes/Model`，1.9Ti · 67% 已用）；
-  >   ⚠ **但 `ls /Volumes/Model/` 挂死**（连测 3 次全超时），`ls /Volumes/Model/LMStudio` 同样挂死；
-  > - **读设备层更直接**：`dd if=/dev/disk9s1 bs=4096 count=1` ⇒ **`Interrupted system call`** ⇒ **连第一个 4KB 块都读不出来**；
-  > - `fsck_apfs -l -n /dev/disk9s1` ⇒ **`device /dev/rdisk9 failed to open with error: Interrupted system call`** ⇒ 连容器裸设备都打不开；
-  > - ⚠ **USB 那块也一样**：`diskutil mountDisk /dev/disk4` ⇒ 挂出 **`/Volumes/MODEL-STORE`**（与仓里记录同名），**readdir 同样挂死**。
-  > ⇒ ⇒ **两块盘都是【设备级 I/O 卡死】，不是「没插」也不是「没挂」**；挂载/卸载/eject 这类 VFS 操作全都正常，**只有真实 I/O 会 EINTR**。
-  > ⇒ ⇒ **软件层救不了**：`diskutil eject` 两块都报 ejected，但**设备仍留在 IOKit 里**（GPT 结构还在）⇒ **必须物理断电重插**（断电才能复位桥接芯片/PCIe 链路）。
-  > **物理步骤（需要你在 MBP 旁操作）**：
-  > ① 拔插 **RTL9210B-CG** 那个 USB 扩展坞的电源/线缆（断电复位桥接芯片）；
-  > ② **PCIe Lexar 那块**：拔插扩展坞的 Thunderbolt/PCIe 线，**若不重新枚举就重启 MBP**（重启会重新枚举 PCIe）；
-  > ③ 回来告诉我一声，我接着做：`diskutil mount` → `ls /Volumes/Model` → **验 11 条 oMLX 软链是否解析** → `ls /Volumes/MODEL-STORE` → 必要时 `sudo fsck_apfs -l -n`。
-  > **关于密码**：⚠ **挂载不需要密码**（`diskutil mount` 以控制台用户身份直接成功，本轮实测）。
+- [ ] **142. MBP 的外置介质卡在目录 `open()` —— 先重启 MBP（不必拔插）**（2026-11-07 实测，**P1**）　　（⚠⚠⚥ **标题已订正**：原题「两块外置 2TB SSD 都卡死了 —— 需要物理断电重插」**不成立**，详见下方订正段）
+  > ⚠⚠⚥ **2026-11-07 15:20–16:00 订正（同一晚，证据更全）：本条的「设备级 I/O 卡死 ⇒ 必须物理断电」判定建立在一个【被证伪的测量】上 ⇒ ⇒ 「必须物理断电重插」这个结论【降级】，处置顺序改为【先重启 MBP，物理拔插退到第二步】**。
+  > **订正的依据（这一段是本条最重要的事）**：
+  > - **上一轮的核心证据是 `dd if=/dev/disk9s1` 报 `Interrupted system call`（EINTR）⇒ 推断「设备级 I/O 死」**。
+  >   ⚠⚠⚥ **本轮把同一个探针打到【健康内盘】上，它也报 EINTR**：`dd if=/dev/rdisk0`（内盘 · 整机正在跑的盘）⇒ **`Interrupted system call`**；
+  >   `dd if=/dev/disk3s1`（内盘已挂卷）⇒ 同样 EINTR；**只有普通文件 `/etc/hosts` 读得动**。
+  >   ⇒ ⇒ **这个 EINTR 是【MBP 这台机上裸设备读的普遍表现】，不是「这两块盘坏了」的证据** ⇒ **尺子坏了**（§5.60：先问「尺子坏了还是东西坏了」）。
+  >   ⇒ ⚠ **对照组**：同一探针在 **mini** 上报的是 `Permission denied`（mini 用户不在 `operator` 组 ⇒ 根本进不到 I/O 层）⇒ **两机读数不可直接对比**。
+  > - **真正的症状是「目录 `open()` 永不返回」，不是「读不到数据」**：`sample` 抓挂住的 `ls` 的调用栈 ⇒ **2393/2393 采样帧全在 `open$NOCANCEL` → `__open_nocancel`**（`fts_build → __opendir2 → open`）⇒ **卡在 `open()` 系统调用里**，不是卡在 readdir。
+  >   ⇒ **分层实测（同一台机、同一时刻）**：
+  >   | 操作 | `/Volumes/Macintosh HD`（内盘） | `/Volumes/Model`（PCIe 外置） |
+  >   |---|---|---|
+  >   | `stat`（getattrlist） | OK | **OK**（0s） |
+  >   | `statvfs`（statfs） | OK | **OK**（bsize/blocks 都读得到） |
+  >   | 裸 `open(dir, O_RDONLY)` | OK | **挂死（>10s 不返回）** |
+  >   | `listdir`（readdir） | OK（22 项） | **EINTR** |
+  >   ⚠⚠⚥ **这条最关键**：**`stat` 和 `statvfs` 都秒回**（元数据层正常、能读到容量）⇒ ⇒ **文件系统结构本身是好的、能挂载、能读元数据** ⇒ ⇒ **不是「盘坏了」**（坏盘/坏道不会表现为「元数据读得到、只有目录 open 卡住」）。
+  > - ⚠ **而且不是这两块盘的问题**：`/Volumes/USBDISPLAY`（**USB 显示适配器的 8.3MB 小盘**，跟 2TB SSD 毫无关系）**同样 open() 挂死**；`/Volumes/MODEL-STORE`（USB 那块 2TB）**同样挂死**；
+  >   而 `/Volumes/Macintosh HD`（内盘）与 `/Volumes/ThinkRail`（**Disk Image 协议 · 非物理外置**）**open() 正常** ⇒ ⇒ **凡是【物理外置介质】上的卷都卡，内置与磁盘映像都正常** ⇒ ⇒ **这是【MBP 这台机上外置介质这一层的统一故障】，不是「两块盘同时坏」**。
+  > - **介质健康度是好的**：PCIe Lexar `SMART Status: Verified`（`system_profiler SPNVMeDataType` 也读出 `Link Width x4 / Link Speed 16.0 GT/s / S.M.A.R.T. status: Verified`）；**macOS 自己在 15:38–15:44 对该卷跑过的 `fsck_apfs` 结果是 `Success`**（`storagekitd` 日志 `repairdisk_fsck.verify.end: IsOK=1 AgrSig="Success"`）⇒ ⇒ **没有坏道证据，也没有「判过不干净」**。
+  > - **无僵死进程、无内核错误**：`ps` 里 **0 个 D/U 态线程**；近 6 小时 error 级日志里 **0 条** disk/nvme/usb/apfs 错误（只有 launchd/biomesyncd 的噪音）。
+  > - **顺带排除一个怀疑**：CleanMyMac 的 `GetAPFSVolumeRole error`（10 分钟 180 条）看着像元凶 ⇒ **杀进程后复测，Model 的 open() 仍挂死** ⇒ **它只是受害者，不是元凶**。
+  > ⇒ ⇒ **新的结论**：**不是「盘坏了」，也不是「必须物理断电」；是 MBP 上「物理外置介质」的 I/O 通路整体僵住（挂载/元数据正常，只有目录 open 卡死）** ⇒ ⇒ **最省事的复位手段是【重启 MBP】** —— 它会重新枚举 PCIe/USB、把这条僵住的通路整体重建。
+  > **处置顺序（订正后 · 请照这个做）**：
+  > ① **先重启 MBP**（不用拔插、不用密码；`sudo shutdown -r now` 或图形界面重启都行 —— ⚠ 重启会断 Respire 链路几分钟，mini 侧看护会在 MBP 回来后把 supervisor 拉回）；
+  > ② 回来告诉我一声，我立刻复验：`diskutil mount` → **裸 `open()` 是否还挂** → `ls` → **验 11 条 oMLX 软链是否解析**；
+  >    （⚠ **你也可能自己就能验**：本仓 `scripts/respire_mbp_external_volume_recheck.sh` 会**等 MBP 回来 → 等 60 秒让外置设备重新枚举完 → 自动复验并打印「活了/还没好」**；
+  >    在 mini 上跑 `bash scripts/respire_mbp_external_volume_recheck.sh` 即可 —— 它已装到 MBP 的 `~/.local/bin/mbp-external-volume-check.sh`）；
+  > ③ **只有重启后仍然卡**，才需要你在 MBP 旁做物理操作：拔插 **RTL9210B-CG** 那个 USB 扩展坞的电源/线缆（复位桥接芯片）＋ 拔插 **PCIe Lexar 那块**的 Thunderbolt/PCIe 线；
+  > ④ **到那一步仍然卡**，才轮到「介质是不是真坏了」的判断（需 `sudo fsck_apfs -l -n`，**且要区分「卡死」与「坏道」—— 这两者的处置完全不同**）。
+  > **关于密码**：⚠ **挂载不需要密码**（`diskutil mount` 以控制台用户身份直接成功，本轮实测）；重启也不需要我这边有密码（你在 MBP 上执行即可）。
   > 只有 `fsck`/裸设备读写这类需要 root 的动作才要密码 ⇒ **那种请在 MBP 的终端里自己跑**（macOS 的 sudo 票据默认按 tty 计，我的 SSH 会话拿不到你终端里的票据）；
   > 或者你在 MBP 上先 `sudo -v` 之后我再试（窗口期约 5 分钟）。
   > ⚠ **当前状态已收拾干净**：两个挂死的卷都已卸载（`/Volumes` 下只剩 `ThinkRail` 与 `USBDISPLAY`），**不留悬着读的挂载点** ⇒ 不会再有进程卡在 `open()` 上（那正是 11-06 那次 8 小时记忆中断的根因）。

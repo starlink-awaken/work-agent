@@ -124,12 +124,14 @@
 | `~/Workspace` | 双机 | 是 | omostation 大脑仓；crontab 25 条指向它 |
 | `scripts/rehearse_card_migration.py` | 双机 | 是 | **回灌预演**（§5.37）：在 **SSOT 副本**上真跑一遍 `cmd_migrate`；⚠ **会执行**被检查的代码 ⇒ 只在沙箱副本上跑、**不接 CI** |
 | `scripts/respire_mbp_supervisor_watchdog.sh` | 双机 | 是 | **mini 侧看护**（2026-11-07）：每 5 分钟 SSH 到 MBP，按 pidfile ＋ `kill -0` 判 supervisor 在不在，不在就拉起；⚠ **MBP 的 crontab 写入已损坏**、gui 域 LaunchAgent 只在图形会话存在时才有 ⇒ 这条是那两层的兜底；⚠ 判据**不用 `pgrep -f`**（会匹配到调用它的那条命令行本身）；登记面在 omostation 的 `.omo/cron/registry.yaml`（`work-agent-respire-mbp-watchdog`） |
+| `scripts/respire_mbp_external_volume_recheck.sh` | 双机 | 是 | ⚠ **mini 侧的一键复验包装**（2026-11-07 新增）—— **轮询等 MBP 重启回来**（最多 12 分钟）→ **再等 60 秒让外置设备重新枚举完** → 转调上面的复验脚本；⚠ **在 mini 上跑**（它是 SSH 客户端侧的东西）⇒ 契约表里它是「双机存在」但**功能只对 mini 有意义** |
+| `scripts/respire_mbp_external_volume_check.sh` | 双机 | 是 | ⚠ **MBP 外置介质复验脚本**（⚠ **脚本文件两台机都有，但只在 MBP 上跑** —— mini 侧用 `ssh mbp` 转发）（2026-11-07 15:20 新增）—— 跑在 **MBP 上**（mini 用 `ssh mbp` 转发）：**按物理盘型号**列盘（⚠ 设备号会漂）· **裸 `open()` 判定卷还卡不卡**（核心判据：卡死的卷 `open()` 永不返回 ⇒ 探针**必须带硬超时**）· 挂载后再判一次（**挂载态才是真实使用态**）· 验 oMLX 软链（⚠ **只解链、绝不 stat 目标** —— 卡死的卷上 stat 会挂住）· 收尾**卸载全部挂载点**（不留悬着读）· 末尾验 Respire 链路 |
 | `~/.local/log/` | 双机 | 是 | local-ops cron 日志目录 |
 | `~/.local/bin/` | 双机 | 是 | 本机可执行入口（`clash-*.sh` 等） |
 | `~/.config/l4-kernel/` | MBP | 否 | Documents 域清单的投影之一（真源在 `@公共/_control/`）；**只在 MBP 上**，mini 没有 |
 | `~/Documents` | 双机 | 是 | 知识库根；`KOS_L4_ROOT` 与 cockpit `L4_DOCUMENTS_ROOT` 默认都指向它 |
 | `/usr/bin/python3` | 双机 | 是 | macOS 系统解释器（3.9.6）；脚本用系统 Python 是为绕开本地网络隐私的代码签名归属 |
-| `/Volumes/Model` | MBP | 否 | ⚠⚠⚥ **oMLX App 的权重外置卷**（§5.78）—— APFS `Model` 1.7 TB（容器 `disk7`）⇒ 整盘 = **Lexar NM1090 PRO 2TB · External · PCIe**（MBP 的那块 **PCIe Lexar 盘** · ⚠ 设备号会漂 ⇒ **判身份按物理盘**）；⚠⚠⚥ **2026-11-07 订正**：**mini 上已没有这个卷**（原 1.0 TB 的 `My Passport` 机械盘已退役，权重**全部挪到 `/Volumes/Lex`** ⇒ 实测 mini 的软链指向 `/Volumes/Lex/omlx-weights/**` 且逐条可解析）⇒ ⇒ 「**同名不等于同物**」那条仍然成立，只是**现在只剩 MBP 这一处还叫这个名字**；⚠ **MBP 上该盘 2026-11-07 处于未挂载态**（盘在枚举里，该盘**无文件系统** ⇒ 挂载点不在）⇒ **那 4 个单点模型此刻不可达** |
+| `/Volumes/Model` | MBP | 否 | ⚠⚠⚥ **oMLX App 的权重外置卷**（§5.78）—— APFS `Model` 1.7 TB（容器 `disk7`）⇒ 整盘 = **Lexar NM1090 PRO 2TB · External · PCIe**（MBP 的那块 **PCIe Lexar 盘** · ⚠ 设备号会漂 ⇒ **判身份按物理盘**）；⚠⚠⚥ **2026-11-07 订正**：**mini 上已没有这个卷**（原 1.0 TB 的 `My Passport` 机械盘已退役，权重**全部挪到 `/Volumes/Lex`** ⇒ 实测 mini 的软链指向 `/Volumes/Lex/omlx-weights/**` 且逐条可解析）⇒ ⇒ 「**同名不等于同物**」那条仍然成立，只是**现在只剩 MBP 这一处还叫这个名字**；⚠⚠⚥ **2026-11-07 15:20 订正**：那句「该盘**无文件系统**」是**错的** —— 该盘**有 APFS 文件系统**（容器 `Model`）⇒ **能挂载成功**（`diskutil mount` 实测成功、`stat`/`statvfs` 秒回、**macOS 自跑的 `fsck_apfs` 判 Success**）⇒ **不是「盘没挂/没有文件系统」，而是「挂上了、但目录 `open()` 挂死」**（§5.79 第 1 环订正）⇒ **那 4 个单点模型此刻仍不可达，但原因是「读不到」不是「没挂」** |
 | `/Volumes/Lex` | mini | 是 | ⚠⚠⚥ **mini 的外置卷**（§5.78/§5.79）—— 物理盘 `AppleAPFSMedia` · **USB** · ⚠ **`SMART Status: Not Supported`**（⇒ **「读不到」≠「坏了」**）· ⚠⚠⚥ **2026-11-07 复核：mini 的模型权重与 `rsrs` 数据都已挪到这块盘上**（`/Volumes/Lex/omlx-weights/**` 逐条可解析）⇒ ⇒ **mini 的本地推理能力现在挂在 Lex 上**|
 | `/Volumes/Model/LMStudio/**` | MBP | 否 | ⚠ **App 软链指向的权重根**（§5.78）—— 断链的父目录多在**作者目录不存在**处（`FileNotFoundError` ⇒ **可判定为断链**，不是「不可判」）· ⚠⚠⚥ **2026-11-07 订正**：mini 侧不再有 Model 卷 ⇒ **mini 的对应软链已改指 `/Volumes/Lex/omlx-weights/**`** |
 | `~/.local/share/omlxc/releases/v3.0.14/app-models` | MBP | 否 | ⚠ **oMLX App 的模型根**（§5.78）—— **机器本地投影**（故意 `.gitignore`）⇒ ⇒ **只报告它的状态，不许当权威**（权威是仓库那份 `models-active/`） |
@@ -137,6 +139,9 @@
 | `~/omlx/app-models` | mini | 是 | ⚠ **mini 的 oMLX App 模型根**（§5.78）—— ⚠ **与 MBP 的 `~/.local/share/omlxc/releases/*/app-models` 形态不同** ⇒ ⇒ **探针必须读 `settings.json` 的字段、不许硬编码路径** |
 | `/var/log/fsck_apfs_error.log` | 双机 | 是 | ⚠⚠⚠ **APFS 取证日志**（§5.79）—— ⚠ **名字骗人：里面全是 `result=0` 的行** ⇒ ⇒ **判据只能看内容**；⚠ **判据必须按卷 UUID**（⚠ **`/dev/rdiskN` 会漂**） |
 | `/Volumes/Macintosh HD` | 双机 | 是 | ⚠ **启动卷的软链别名**（指向 `/`，§5.79）⇒ ⇒ **它不是「另一个卷」** ⇒ ⇒ **软链一律跳过**（否则同一块盘被数成两个） |
+| `/Volumes/MODEL-STORE` | MBP | 否 | ⚠ **MBP 的 USB 外置卷名**（§5.79 第 1 环订正）—— 物理盘 = **RTL9210B-CG · USB**（⚠ 设备号会漂 ⇒ **判身份按物理盘**）· ⚠⚠⚥ **2026-11-07 实测：与 PCIe 那块同样卡在目录 `open()`** ⇒ ⇒ **判「设备坏了」之前必须先在同一台机上打健康对照** |
+| `/Volumes/USBDISPLAY` | MBP | 否 | ⚠ **MBP 的 USB 显示适配器小卷**（§5.79 第 1 环订正）—— ⚠⚠⚥ **2026-11-07 实测：它也卡在目录 `open()`** ⇒ ⇒ **它与两块 2TB SSD 毫无关系却同症状** ⇒ ⇒ **这是「物理外置介质这一层」的统一故障，不是「盘坏了」** |
+| `/Volumes/ThinkRail` | MBP | 否 | ⚠ **MBP 的 Disk Image 协议卷**（§5.79 第 1 环订正）—— ⚠⚠⚥ **2026-11-07 实测：它的目录 `open()` 正常** ⇒ ⇒ **它是「非物理外置」的对照组** ⇒ ⇒ **内盘 + 磁盘映像都正常、只有物理外置盘卡** |
 | `/var/log/fsck_apfs.log` | 双机 | 是 | ⚠ **APFS 检查详情日志**（§5.79）—— ⚠ **按 `rdiskN` 分行，而编号会漂** ⇒ ⇒ **只能当辅助证据**（权威归属按 UUID） |
 | `/opt/homebrew/bin/python3.13` | 双机 | 是 | Homebrew 的 **3.13** 解释器（mini **3.13.16** / MBP **3.13.17**）—— ⚠ **规划「入口层」在 MBP 上解析到的就是它**（`interpreter_verdict=OK`），而 **mini 上解析到 `/usr/bin/python3`（3.9.6）⇒ `TOO_OLD`** ⇒ **同一个入口两机一活一死**（§5.57 · 推广规则第一百零四版） |
 | `/usr/bin` | 双机 | 是 | cron / launchd 的**搜索路径首段**（`channel_probe` 用它解析裸 `python3`）⇒ ⚠⚠ **它的 `python3` 版本因机器而异**（macOS 3.9.6 · Ubuntu 3.12）⇒ **判定不许依赖它** ⇒ 路径**可注入**（§5.52） |
@@ -702,6 +707,12 @@
       ⇒ ⇒ 实测 mini 的软链现在指向 **`/Volumes/Lex/omlx-weights/**`**（逐条可解析）⇒ ⇒ 「**同名不等于同物**」依然成立，
       **只是现在只剩 MBP 这一处还叫这个名字**。
       ⚠⚠⚥ **MBP 侧同时变了**：`/Volumes/Model` **当前不在挂载点里** —— 那块 **Lexar NM1090 PRO 2TB · PCIe**（⚠ 设备号会漂 ⇒ 判身份按物理盘）**盘在枚举里、但无文件系统**
+      ⚠⚠⚥ **2026-11-07 15:20 再订正（同一晚，证据更全）**：上面那句「**盘在枚举里、但无文件系统**」也是**错的** ——
+      那块 Lexar **有 APFS 文件系统**（容器 `Model`）⇒ **能挂载成功**（`diskutil mount` 实测成功）、`stat`/`statvfs` **秒回**、
+      **macOS 自跑的 `fsck_apfs` 判 `Success`** ⇒ ⇒ **不是「无文件系统」也不是「盘没挂」**；
+      ⚠⚠⚥ **真实症状是「挂上了、但目录 `open()` 挂死」**（§5.79 第 1 环订正：不是盘坏了、不是坏道，是 MBP 上「物理外置介质」这一层的统一故障）
+      ⇒ ⇒ **「MBP 的本地模型此刻不可达」这个结论仍然成立**（权重确实读不出来），⚠ **但归因要改**：**不是「盘没挂」，是「挂上了但读不出来」**
+      ⇒ ⇒ ⇒ **处置顺序：先重启 MBP → 复验 → 仍卡才物理拔插 → 再不行才谈坏道**（USER-ACTIONS **#142**）。
       ⇒ ⇒ **MBP 的 oMLX 软链此刻指向一个不存在的路径** ⇒ ⇒ **MBP 的本地模型此刻不可达**
       （⚠⚠⚥ **这不是「盘坏了」，是「盘没挂」** —— 用户 2026-11-07 复核：MBP 的外置盘**是插着的**）。
       ⇒ ⇒ 契约表已同步订正（`/Volumes/Model` 与 `/Volumes/Model/LMStudio/**` 改为 **MBP 归属 · mini 上不存在**）。
@@ -737,6 +748,25 @@
       ⇒ ⇒ **与 `#48` 同病**：「守卫不跑 ⇒ 没人看见」。
   - ⚠⚠⚠⚠⚠ **§5.79：第 12 面「卷的身份 + 取证痕迹」**（**只读** · 扩展同一层）
     - ⚠⚠⚠⚠⚠ **它订正了根因链的第 1 环** —— §5.44/§5.77 写的「**外置卷 `/Volumes/Model` 的文件系统卡死**」
+    - ⚠⚠⚥⚠⚥ **2026-11-07 15:20–16:00 订正：第 1 环从【不可判】升为【已判】，且判的方向与「文件系统坏了」相反** ——
+      上一段说它是「一次未复现、未查清的观测」；本轮**在 MBP 上复现了**，并查清了：
+      - ⚠⚠⚥ **症状不是「文件系统卡死/坏掉」，而是「卡在目录 `open()`」** —— `sample` 抓挂住的 `ls`：
+        **2393/2393 采样帧全在 `open$NOCANCEL → __open_nocancel`**（`fts_children → fts_build → __opendir2 → open`）⇒ **卡在 `open()` 系统调用内部**，不是 readdir。
+      - ⚠⚠⚥ **文件系统结构是好的** —— 同一台机同一时刻分层实测：`stat`（getattrlist）**秒回**、**`statvfs` 秒回**（bsize/blocks 都读得到）、
+        `diskutil mount` **成功**、**macOS 自己在 15:38–15:44 对该卷跑过的 `fsck_apfs` 结果是 `Success`**（`storagekitd` 日志 `repairdisk_fsck.verify.end: IsOK=1`）
+        ⇒ ⇒ **能挂载、能读元数据、fsck 判干净** ⇒ ⇒ **不是「卷坏了」**；⚠ **介质健康度也没有坏道证据**（PCIe Lexar `SMART Status: Verified`）。
+      - ⚠⚠⚥⚠⚥ **上一轮那条「设备级 I/O 卡死」的判定建立在一个【被证伪的测量】上** ——
+        它的核心证据是「对目标块设备读第一个块报 `Interrupted system call`（EINTR）」⇒ **同一个探针打到【健康内盘】上也报 EINTR**
+        （MBP 的**内置系统盘**本体 + 它已挂载的系统卷，两条都 EINTR）⇒ ⇒ **这个 EINTR 是「MBP 上裸设备读的普遍表现」，不是「这两块盘坏了」的证据**
+        （⚠ **设备号会漂 ⇒ 这里不写裸设备号**，判身份一律按物理盘型号）
+        ⇒ ⇒ ⚠⚠ **尺子坏了**（§5.60：先问「尺子坏了还是东西坏了」）；⚠ **mini 侧同一探针报 `Permission denied`**（mini 用户不在 `operator` 组 ⇒ 根本进不到 I/O 层）⇒ **两机读数不可直接对比**。
+      - ⚠⚠⚥ **也不是「那两块盘同时坏」** —— 实测 `/Volumes/USBDISPLAY`（**USB 显示适配器的 8.3MB 小盘**，与 2TB SSD 毫无关系）**同样 open() 挂死**；
+        而 `/Volumes/Macintosh HD`（内盘）与 `/Volumes/ThinkRail`（**Disk Image 协议**）**open() 正常**
+        ⇒ ⇒ **凡是【物理外置介质】上的卷都卡，内置与磁盘映像都正常** ⇒ ⇒ **这是【MBP 上外置介质这一层】的统一故障**。
+      - ⇒ ⇒ **结论**：**不是「盘坏了」，也不是「必须物理断电」** ⇒ **处置顺序 = 先重启 MBP（重新枚举 PCIe/USB、重建这条僵住的通路）→ 复验 → 仍卡才物理拔插 → 再不行才谈坏道**。
+        ⚠ **「卡死」≠「坏道」**：坏道 = 某些块读不出来（`EIO`、SMART 掉级、fsck 报坏块）；卡死 = 设备整体不响应但**元数据读得到**（`open()` 不返回、readdir EINTR、**SMART 仍 Verified、fsck 判 Success**）⇒ **本轮实测全部落在「卡死」那一侧**。
+        ⚠ **方法论教训（可复用）**：「同一现象在多个对象上出现」有两种解释 —— 「这些对象都坏了」vs「**测量方式在这台机上失真**」；上一轮只测故障对象、没测**健康对照** ⇒ 把尺子坏了读成了东西坏了 ⇒ **判「设备坏了」之前必须先在同一台机上打一次健康对照**。
+      - ⚠ **回写**：证据与复验步骤见 `docs/2026-11-06-RESPIRE-FLEET-VERIFICATION.md` 的「2026-11-07 15:20–16:00 增量」段；处置顺序见 `tasks/USER-ACTIONS.md` **#142**。
       现在降级为「**一次未复现、未查清的观测**」⇒ ⇒ ⚠ **`Model` 卷的 UUID `74AFF121` 在整份 `fsck_apfs` 日志里 0 条**
       ⇒ ⇒ **从未被判过不干净**；⚠⚠⚠ **但 macOS 只在卷被卸载时才跑 fsck ⇒ 「没有痕迹」≠「没坏过」**
       ⇒ ⇒ **那一环是【不可判】，不是【否证】**；⚠ **主结论不受影响**（根因不依赖第 1 环；**恢复 ± 67 秒**是独立证据）。
