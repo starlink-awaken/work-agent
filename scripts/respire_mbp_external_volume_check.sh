@@ -114,12 +114,31 @@ ls -1 /Volumes
 
 echo
 echo "########## [7] Respire 链路是否正常（重启后自愈验证） ##########"
-ps -eo pid,ppid,etime,command 2>/dev/null | grep -E "[r]espire-supervisor|[r]srs runtime run" | head -5
-echo "--- 记忆链路 ---"
-# ⚠ `rsrs` 不在非交互 SSH 的默认 PATH 里 ⇒ 用绝对路径（mini 侧是 ~/.rsrs/bin/）
+ps -eo pid,ppid,etime,command 2>/dev/null | grep -E "[r]espire-supervisor|[r]srs runtime run|[r]srs --runtime-internal|[r]srs --core-worker-internal" | head -6
+echo "--- 记忆链路（常驻 runtime）---"
+# ⚠ 判据分三层，**不许折**：常驻进程在不在 / CLI 探针通不通 / 能不能判。
+# ⚠ 2026-11-07 20:47 实测：无图形会话时 **登录钥匙串是锁着的**
+#   （`security show-keychain-info` → "User interaction is not allowed."）
+#   ⇒ `rsrs` 取不到本地会话密钥（它要五把：PASS/SECRET/KDF_SALT/WRAPPED_URK/URK_NONCE）
+#   ⇒ CLI 一律报 `need RSRS_PASS (master password)`。
+#   ⚠⚠⚥ **那是【读不到】，不是【链路坏了】** —— 不许折成「记忆链路故障」。
 RSRS_BIN="$HOME/.rsrs/bin/rsrs"
 if [ -x "$RSRS_BIN" ]; then
-  "$RSRS_BIN" sync --json 2>&1 | head -c 400; echo
+  # ⚠ `rsrs` 不在非交互 SSH 的默认 PATH 里 ⇒ 用绝对路径（mini 侧是 ~/.rsrs/bin/）
+  out="$("$RSRS_BIN" sync --json 2>&1 | head -c 400)"
+  echo "$out"
+  case "$out" in
+    *'"status":"ok"'*)
+      echo "  ⇒ CLI 探针：链路通 ✓"
+      ;;
+    *"need RSRS_PASS"*|*"no local session"*|*"need RSRS_SECRET"*)
+      kc="$(security show-keychain-info "$HOME/Library/Keychains/login.keychain-db" 2>&1 | head -1)"
+      echo "  ⇒ CLI 探针：【不可判定】—— rsrs 缺本地会话密钥（钥匙串：${kc:-未知}）"
+      echo "     ⚠ 这是【读不到】不是【链路坏了】⇒ 链路健康看上面的常驻进程 + runtime 目录写入时间"
+      ;;
+  esac
 else
   echo "  ⚠ 未找到 $RSRS_BIN"
 fi
+echo "--- runtime 目录最近写入 ---"
+ls -ld "$HOME/.rsrs/runtime" 2>/dev/null
