@@ -179,7 +179,7 @@ plist 与说明存档在 `ops/respire/launch/`。
 
 ## 未决项
 
-1. ~~**MBP 外置盘仍需物理重插**~~ —— **2026-11-07 复核后作废**：用户指出 **MBP 的外置盘是插着的** ⇒ 实测证实：`/dev/disk4`（**RTL9210B-CG** · USB 2TB）与 `/dev/disk8`（**Lexar NM1090 PRO 2TB** · PCIe）**两块都在枚举里**；⚠ **但两块都没有文件系统 ⇒ 没有挂载点** ⇒ ⇒ **问题是「没挂」不是「没插」**。⇒ **要做的是挂载那块 PCIe Lexar 盘**（`diskutil mount` 或拔插一次唤醒容器），挂上后先确认 `ls /Volumes/Model` 能列目录。⇒ ⚠ **`/Volumes/Model` 现在不存在**（14:04 时还在、21 个条目）⇒ **MBP 的 oMLX 软链此刻指向不存在的路径 ⇒ 本地模型此刻不可达**。已立 **USER-ACTIONS `#142`**。
+1. ~~**MBP 外置盘仍需物理重插**~~ → **2026-11-07 15:0x 复核后改成「断电重插，两块都卡死」**：挂载确实做成了（`diskutil mount /dev/disk9s1` ⇒ **`/Volumes/Model` 挂上了**，1.9Ti · 67% 已用），⚠ **但挂上 ≠ 可用** —— `ls` 挂死、`dd` 读第一个 4KB 块就 **`Interrupted system call`**、`fsck_apfs -l -n` 连容器裸设备都打不开 ⇒ ⇒ **设备级 I/O 卡死**；⚠ **USB 那块（`/Volumes/MODEL-STORE`）同样卡死** ⇒ **两块 2TB SSD 都废了**。`diskutil eject` 两块都报 ejected 但设备仍留在 IOKit ⇒ **软件层救不了，必须物理断电**。⇒ 物理三步与后续验证写在 **USER-ACTIONS `#142`**。
 2. **Respire 空间档案留在内盘**，不再迁回外置盘：该卷只有几百 KB 数据，却让一次桥接芯片挂死造成 8 小时记忆中断；外置盘在 MBP 上只当大文件/模型仓用。
 3. ~~`~/.local/bin/clash-speed` 包装脚本缺失~~ —— **2026-11-07 已按用户裁决落地**（补软链 → dry-run「无变化」→ 放手）。
    ⚠ 连带修掉 `clashctl` 软链缺失（它在 `notify()` 里被调，缺失会让脚本在写状态之前崩 ⇒ 判定窗口被吃掉）。
@@ -198,8 +198,8 @@ plist 与说明存档在 `ops/respire/launch/`。
 
 ## 需要物理操作的事项
 
-1. ~~**MBP 外置盘需断电重插**~~ —— **2026-11-07 复核后改为「挂载」**：盘**是插着的**（`/dev/disk4` RTL9210B-CG · `/dev/disk8` Lexar NM1090 PRO PCIe，**两块都在枚举里**）⇒ ⇒ **不用重插**，只需让那块 PCIe Lexar 盘**重新挂上**，再确认 `ls /Volumes/Model` 能正常列目录。
-2. ⚠ **本轮实测：当前没有任何陈旧 mount**（`/Volumes` 下只剩 `ThinkRail` 与 `USBDISPLAY`，`Model`/`MODEL-STORE` 都不在）⇒ ⇒ **不需要 `diskutil unmountDisk force`**；直接挂载即可。⚠ 设备号会漂（`disk4`/`disk8` 是本次枚举顺序）⇒ **判身份按物理盘型号**，别按设备号。
+1. **MBP 两块外置 2TB SSD 都要断电重插**（2026-11-07 实测）：盘**是插着的**（`/dev/disk4` RTL9210B-CG USB · `/dev/disk8` Lexar NM1090 PRO PCIe，**两块都在枚举里**）⇒ ⇒ **挂载做得到、但设备级 I/O 卡死**（读第一个块就 EINTR）⇒ ⇒ **不是「挂一下」的事，是「断电复位」的事**：① 拔插 RTL9210B-CG 那个 USB 扩展坞（断电复位桥接芯片）；② PCIe Lexar 那块拔插 Thunderbolt/PCIe 线，**不重新枚举就重启 MBP**；③ 回来我接着做 `diskutil mount` → `ls` → 验 11 条 oMLX 软链 → 必要时 `sudo fsck_apfs -l -n`。
+2. ⚠ **本轮把两个挂死的卷都卸载了**（`/Volumes` 现在只剩 `ThinkRail` 与 `USBDISPLAY`）⇒ ⇒ **不留悬着读的挂载点** ⇒ ⇒ **不会有进程卡在 `open()` 上**（那正是 11-06 那次 8 小时 Respire 记忆中断的根因）。⚠ 设备号会漂（`disk4`/`disk8` 是本次枚举顺序）⇒ **判身份按物理盘型号**，别按设备号。⚠ **密码**：挂载**不需要**密码；只有 `fsck`/裸设备读写需要 root ⇒ 那种请在 MBP 的终端里自己跑（sudo 票据按 tty 计）。
 
 ## 复现命令
 

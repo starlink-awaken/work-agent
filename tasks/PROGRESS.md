@@ -3333,3 +3333,26 @@ ops_config 注册 ✓。
   - **已做**：核验报告的未决项 #1 与「需要物理操作的事项」①② 全部按事实改写（**作废「断电重插」**、改为「挂载」，
     并注明**当前没有任何陈旧 mount** ⇒ **不需要 `diskutil unmountDisk force`**）；已立 **USER-ACTIONS `#142`**。
   - ⚠ **判身份按物理盘型号，不按设备号** —— `disk4`/`disk8` 是本次枚举顺序，**会漂**（仓内早有「`/dev/rdiskN` 会漂」的同类告警）。
+
+## 2026-11-07 下午 · MBP 外置盘：挂上了，但**设备级读不出来** ⇒ 两块盘都卡死，需物理断电
+
+- **动作**（经用户点头执行）：在 MBP 上挂载那块**已插入的 PCIe Lexar 盘** ⇒ `diskutil mount /dev/disk9s1` **成功**
+  （`/dev/disk9s1 on /Volumes/Model`，1.9Ti · 67% 已用；⚠ **卷名是 `Model` 不是 `Lex`** —— `Lex` 是 **mini** 那块 USB 盘的名字）。
+- **⚠⚠⚥ 但挂上 ≠ 可用 —— 三层证据说明它是【设备级卡死】** `[已验证]`：
+  | 检查 | 结果 |
+  |---|---|
+  | `ls /Volumes/Model/` | **挂死**（连测 3 次全超时）；`ls /Volumes/Model/LMStudio` 同样挂死 |
+  | `dd if=/dev/disk9s1 bs=4096 count=1` | **`Interrupted system call`** ⇒ **连第一个 4KB 块都读不出** |
+  | `fsck_apfs -l -n /dev/disk9s1` | **`device /dev/rdisk9 failed to open: Interrupted system call`** ⇒ 连容器裸设备都打不开 |
+  | 挂载/卸载/eject 这类 VFS 操作 | **全部正常**（`diskutil mount`/`unmount`/`eject` 都成功）⇒ **只有真实 I/O 会 EINTR** |
+- **⚠⚠⚥ 比原先记录更严重**：**USB 那块也一样卡死** —— `diskutil mountDisk /dev/disk4` 挂出 **`/Volumes/MODEL-STORE`**（与仓里记录同名），
+  **readdir 同样挂死** ⇒ ⇒ **两块 2TB SSD 都废了**（原先只记了 RTL9210B-CG 那块）。
+- **软件层已到极限**：`diskutil eject` 两块都报 ejected，但**设备仍留在 IOKit 里**（GPT 结构还在、`ioreg` 里 RTL9210B-CG 仍 registered/active）
+  ⇒ ⇒ **必须物理断电重插**（断电才能复位桥接芯片 / PCIe 链路）⇒ 已把**可执行的三步**写进 USER-ACTIONS **#142**。
+- **⚠ 收拾干净了**：两个挂死的卷都已**卸载**，`/Volumes` 现在只剩 `ThinkRail` 与 `USBDISPLAY`
+  ⇒ ⇒ **不留悬着读的挂载点** ⇒ 不会有进程卡在 `open()` 上（**那正是 11-06 那次 8 小时 Respire 记忆中断的根因**）。
+- **密码这件事**：⚠ **挂载不需要密码**（控制台用户直接成功）；只有 `fsck`/裸设备读写才要 root
+  ⇒ 那种动作请在 **MBP 的终端**里自己跑（macOS 的 sudo 票据按 tty 计 ⇒ 我的 SSH 会话拿不到你终端里的票据）。
+- **剩下的连带后果**：MBP 的 oMLX 软链（10/11 指向 `/Volumes/Model/LMStudio/**`）此刻仍指向读不出来的路径
+  ⇒ ⇒ **MBP 的本地模型仍不可用** ⇒ **那 4 个单点模型（§5.78 判据）此刻 100% 不可用**；
+  ⚠ **`~/.lmstudio/models` 那条路不依赖外置卷**（内部盘）⇒ **LM Studio 内部模型仍可用**。
