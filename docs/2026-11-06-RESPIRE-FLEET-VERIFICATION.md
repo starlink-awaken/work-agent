@@ -318,6 +318,8 @@ plist 与说明存档在 `ops/respire/launch/`。
 - 终止过 `screensharingd` 与 `caffeinate` —— ⚠ **屏幕共享客户端已在 mini 上断开，可随时重开 Screen Sharing.app**（`com.apple.screensharing => enabled` 未被改动）；
 - **密码文件已从 mini 抹除**（先覆写后删除）。
 
+⚠ **睡眠窗口内 mini 侧看护的表现（正确）**：睡眠期间 `~/.local/log/respire-watchdog.log` **只记了一条** `[2026-11-07 19:20:10] mbp 不可达，本轮跳过（不判故障）`；醒来后**没有**「supervisor 不在 ⇒ 拉起」⇒ ⇒ **看护机制没有把一次睡眠误判成故障、也没有误拉起**（⚠ **这正是「不可达 ≠ 不存在」那条纪律在真实睡眠窗口里的验证**）。
+
 ### ⑦ ⚠ 本轮修掉我自己写的三个脚本 bug
 
 `scripts/respire_mbp_external_volume_check.sh`：① **硬编码 `/dev/diskN`**（设备号会漂 ⇒ 挂死卷根本没卸掉、一直留在 `/Volumes`，**违反了「不留悬着读的挂载点」**）→ 改成动态枚举；② **`diskutil mount` 挂整盘**（APFS 容器的卷根本挂不上 ⇒ **那几轮探针是残缺的**）→ 改成 `mountDisk`；③ **卸载时无差别卸 `/Volumes` 下所有卷**（会误卸 Disk Image 协议的农场盘）→ 改用 `BusProtocol` 判据（实测：外置物理盘 = USB/PCI-Express/Thunderbolt；磁盘映像 = `Disk Image`；内盘 = `Internal=true`）。
