@@ -124,6 +124,7 @@
 | `~/Workspace` | 双机 | 是 | omostation 大脑仓；crontab 25 条指向它 |
 | `scripts/rehearse_card_migration.py` | 双机 | 是 | **回灌预演**（§5.37）：在 **SSOT 副本**上真跑一遍 `cmd_migrate`；⚠ **会执行**被检查的代码 ⇒ 只在沙箱副本上跑、**不接 CI** |
 | `scripts/respire_mbp_supervisor_watchdog.sh` | 双机 | 是 | **mini 侧看护**（2026-11-07）：每 5 分钟 SSH 到 MBP，按 pidfile ＋ `kill -0` 判 supervisor 在不在，不在就拉起；⚠ **MBP 的 crontab 写入已损坏**、gui 域 LaunchAgent 只在图形会话存在时才有 ⇒ 这条是那两层的兜底；⚠ 判据**不用 `pgrep -f`**（会匹配到调用它的那条命令行本身）；登记面在 omostation 的 `.omo/cron/registry.yaml`（`work-agent-respire-mbp-watchdog`） |
+| `scripts/respire_mbp_external_volume_recheck.sh` | 双机 | 是 | ⚠ **mini 侧的一键复验包装**（2026-11-07 新增）—— **轮询等 MBP 重启回来**（最多 12 分钟）→ **再等 60 秒让外置设备重新枚举完** → 转调上面的复验脚本；⚠ **在 mini 上跑**（它是 SSH 客户端侧的东西）⇒ 契约表里它是「双机存在」但**功能只对 mini 有意义** |
 | `scripts/respire_mbp_external_volume_check.sh` | 双机 | 是 | ⚠ **MBP 外置介质复验脚本**（⚠ **脚本文件两台机都有，但只在 MBP 上跑** —— mini 侧用 `ssh mbp` 转发）（2026-11-07 15:20 新增）—— 跑在 **MBP 上**（mini 用 `ssh mbp` 转发）：**按物理盘型号**列盘（⚠ 设备号会漂）· **裸 `open()` 判定卷还卡不卡**（核心判据：卡死的卷 `open()` 永不返回 ⇒ 探针**必须带硬超时**）· 挂载后再判一次（**挂载态才是真实使用态**）· 验 oMLX 软链（⚠ **只解链、绝不 stat 目标** —— 卡死的卷上 stat 会挂住）· 收尾**卸载全部挂载点**（不留悬着读）· 末尾验 Respire 链路 |
 | `~/.local/log/` | 双机 | 是 | local-ops cron 日志目录 |
 | `~/.local/bin/` | 双机 | 是 | 本机可执行入口（`clash-*.sh` 等） |
