@@ -1,0 +1,11 @@
+--- a/memory-tools.mjs
++++ b/memory-tools.mjs
+@@ -5,7 +5,7 @@
+ const WRITE = new Set(['remember', 'update'])
+ export const TOOL = {
+   type: 'function', name: 'respire_memory',
+-  description: 'Run rsrs memory commands. args are CLI arguments without --client-only or --json. Read policy with prompt, recall titles and show candidates before writing. Use update for the same subject, or remember with --title and --parent for a new important fact. Diary reads are bounded historical references, not verified evidence. Use only for history or insufficient/conflicting main memories. Unsupported Runtime commands must not trigger whole-diary fallback. No force, merge, credential, runtime or configuration changes.',
++  description: 'Run rsrs memory commands. args are CLI arguments without --client-only or --json. ARGUMENT SHAPE: every option that takes a value must be passed as two separate array items, for example ["--importance","trivial"] and ["--title","some title"] - never merge an option and its value, and never write --option=value. The record body is the FIRST positional argument of remember, for example ["<body text>","--importance","trivial","--title","<title>"]; there is no --body, --content or --text option. Read policy with prompt, recall titles and show candidates before writing. Use update for the same subject, or remember with --title and --parent for a new important fact. Diary reads are bounded historical references, not verified evidence. Use only for history or insufficient/conflicting main memories. Unsupported Runtime commands must not trigger whole-diary fallback. No force, merge, credential, runtime or configuration changes.',
+   inputSchema: { type: 'object', properties: { command: { type: 'string', enum: [...READ, ...WRITE] }, args: { type: 'array', items: { type: 'string' } } }, required: ['command', 'args'], additionalProperties: false },
+ }
+ 

@@ -1,8 +1,17 @@
 {
   "schema": "reports-source-catalog/v1",
-  "observed_at": "2026-10-22T08:55:29.687208+00:00",
+  "observed_at": "2026-11-06T13:46:26.457232+00:00",
   "scope": "材料审议与配置/功能证据索引；非生产验收",
   "sources": [
+    {
+      "relative_path": "FLEET-DEEP-CHECK-20261025.md",
+      "classification": "document",
+      "bytes": 3877,
+      "sha256": "a42ae80fbfeb726c76e5fb8f9a12398fd839ab2de0c011b4ff5251207128e49c",
+      "materials_matches": [],
+      "review_status": "REVIEWED",
+      "scope": "2026-10-25 CST全舰队只读深度检查快照（仓库/本机/探针/对机）；仅只读取证，未授予任何变更"
+    },
     {
       "relative_path": "HOME-INVENTORY-20261020.md",
       "classification": "document",
@@ -11,6 +20,15 @@
       "materials_matches": [],
       "review_status": "REVIEWED",
       "scope": "2026-10-20 21:20 CST家庭侧点时盘点；仅审阅历史文档来源和范围，当前在线/隔离/业务状态UNKNOWN，未重新连接现场"
+    },
+    {
+      "relative_path": "OMLXC-DEAD-REFS-20261024.md",
+      "classification": "document",
+      "bytes": 5584,
+      "sha256": "da07238defec15081c764129dce19e1461afd8530b6b0e5c4ae9851dda9cc736",
+      "materials_matches": [],
+      "review_status": "REVIEWED",
+      "scope": "2026-10-24 CST只读证据：mini omlxc config.toml 三处死引用与 MBP state.db 请求账失血点（1090 次 no_candidate）；仅离线探针与 SSH 只读取数，未动任何配置，当前生产状态UNKNOWN"
     },
     {
       "relative_path": "PROJECT-STATUS-20261021-1600.md",
@@ -38,6 +56,60 @@
       "materials_matches": [],
       "review_status": "REVIEWED",
       "scope": "UM870历史盘点报告；当前设备状态未重新现场验证"
+    },
+    {
+      "relative_path": "evidence/mutation-harness-s588-s06.log",
+      "classification": "runtime_log",
+      "bytes": 343,
+      "sha256": "d6d08c8f4e6804af2879fa734f2ea612f12e936d8283da89143020724646fb4f",
+      "materials_matches": [],
+      "review_status": "UNREVIEWED",
+      "scope": "未知新增来源，仅建立索引；未审阅、未授权、未证明可信"
+    },
+    {
+      "relative_path": "evidence/pr55-full-tests.log",
+      "classification": "runtime_log",
+      "bytes": 9398,
+      "sha256": "9e75b02c618fffece56d314024bd0986d8f5ffae165c72bd80f89280b6739ad8",
+      "materials_matches": [],
+      "review_status": "UNREVIEWED",
+      "scope": "未知新增来源，仅建立索引；未审阅、未授权、未证明可信"
+    },
+    {
+      "relative_path": "evidence/pr55-plan-probe.log",
+      "classification": "runtime_log",
+      "bytes": 14155,
+      "sha256": "95ebe5a99c242c6673d811eaabedd3362e1c30a228092f68716d1bb069ca561c",
+      "materials_matches": [],
+      "review_status": "UNREVIEWED",
+      "scope": "未知新增来源，仅建立索引；未审阅、未授权、未证明可信"
+    },
+    {
+      "relative_path": "evidence/section-598/README.md",
+      "classification": "document",
+      "bytes": 524,
+      "sha256": "875bdd7944c2951c2a3a7515f24b254946066c2620eeadb6a53e417c75367977",
+      "materials_matches": [],
+      "review_status": "UNREVIEWED",
+      "scope": "未知新增来源，仅建立索引；未审阅、未授权、未证明可信"
+    },
+    {
+      "relative_path": "evidence/section-598/compute_capability_after_fix.tsv",
+      "classification": "unknown",
+      "bytes": 56,
+      "sha256": "7b97e4ff93ccff96459a5dabd39dc3c02f73fecce2827d1336841371ccf69619",
+      "materials_matches": [],
+      "review_status": "UNREVIEWED",
+      "scope": "未知新增来源，仅建立索引；未审阅、未授权、未证明可信"
+    },
+    {
+      "relative_path": "evidence/section-598/opt-in-results.tsv",
+      "classification": "unknown",
+      "bytes": 248,
+      "sha256": "4b6f657aa057fbd25d74accbb7ca81ffd126d057e86e13a3ddc2e1e38c4aa527",
+      "materials_matches": [],
+      "review_status": "UNREVIEWED",
+      "scope": "未知新增来源，仅建立索引；未审阅、未授权、未证明可信"
     },
     {
       "relative_path": "home-agent-plan-v3.zip",
@@ -117,35 +189,18 @@
       ],
       "review_status": "REVIEWED",
       "scope": "全量PDF沿既有文本副本语义审议；未逐页视觉验收"
-    },
-    {
-      "relative_path": "OMLXC-DEAD-REFS-20261024.md",
-      "classification": "document",
-      "bytes": 5584,
-      "sha256": "da07238defec15081c764129dce19e1461afd8530b6b0e5c4ae9851dda9cc736",
-      "materials_matches": [],
-      "review_status": "REVIEWED",
-      "scope": "2026-10-24 CST 只读证据：mini omlxc config.toml 三处死引用 + MBP state.db 请求账失血点（1090 次 no_candidate）；仅离线只读探针与 SSH 只读取数，未动任何配置，当前生产状态 UNKNOWN"
-    },
-    {
-      "relative_path": "FLEET-DEEP-CHECK-20261025.md",
-      "classification": "document",
-      "bytes": 3877,
-      "sha256": "a42ae80fbfeb726c76e5fb8f9a12398fd839ab2de0c011b4ff5251207128e49c",
-      "materials_matches": [],
-      "review_status": "REVIEWED",
-      "scope": "2026-10-25 CST 全舰队只读快照：仓库/mini运行态/13探针/3对机；未动任何配置；两个P1分别归用户轮换与并行会话"
     }
   ],
   "local_evidence_summary": {
-    "observed_at": "2026-10-22T08:55:29.687208+00:00",
-    "count": 131,
+    "observed_at": "2026-11-06T13:46:26.457232+00:00",
+    "count": 138,
     "classifications": {
-      "document": 16,
+      "archive": 1,
+      "document": 19,
       "runtime_log": 5,
-      "structured_evidence": 84,
-      "text_evidence": 2,
-      "unknown": 24
+      "structured_evidence": 85,
+      "text_evidence": 3,
+      "unknown": 25
     },
     "excludes": "catalog-*.json generated private manifests"
   }
