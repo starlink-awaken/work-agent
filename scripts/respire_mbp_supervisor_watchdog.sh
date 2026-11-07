@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
-# mini 侧看护：周期检查 MBP 的 Respire supervisor，不在就把它拉起来；
-# 并且保证「无图形会话时的代理」在跑 —— 它是主通道的前置条件。
+# mini 侧看护：周期检查 MBP 上的三件事，缺了就补上：
+#   ① 无头代理（7890）—— 它是【主通道的前置条件】（tailscaled 要靠它连控制面）；
+#   ② magpie 网关（3425）—— claude 的 `ANTHROPIC_BASE_URL` 指向它，缺了 claude 直接 ECONNREFUSED；
+#   ③ Respire supervisor。
 #
 # 为什么需要它（2026-11-07）：
 #   MBP 的 supervisor 现在由 gui 域 LaunchAgent（com.local.respire-supervisor-ensure）兜底，
 #   但 **gui 域只在图形会话存在时才有** ⇒ MBP 重启后若没有图形登录，没人拉起它。
 #   而那台机的 crontab 写入已损坏（`Interrupted system call`）⇒ 装不了自举条目。
 #   mini 从不睡眠（pmset: sleep=0）⇒ 由 mini 每 5 分钟检查一次。
+#   ⚠ **同理**：magpie 的 GUI 应用（`com.yetone.magpie`，也是 Aqua 域）没图形会话也起不来
+#   ⇒ 它的 3425 网关就没人 ⇒ claude 直接连不上（实测 2026-11-07 21:05）。
 #
 # 两条通道（2026-11-07 20:35 起）：
 #   ① 主通道   = `ssh mbp`（走 Tailscale，100.68.80.44）。
@@ -39,6 +43,7 @@ export PATH="/usr/sbin:/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin:$PATH"
 LOG="${RESPIRE_WATCHDOG_LOG:-$HOME/.local/log/respire-watchdog.log}"
 STATE_FILE="${RESPIRE_WATCHDOG_STATE:-$HOME/.local/state/respire-watchdog.state}"
 PROXY_STATE_FILE="${RESPIRE_WATCHDOG_PROXY_STATE:-$HOME/.local/state/respire-watchdog-proxy.state}"
+GATEWAY_STATE_FILE="${RESPIRE_WATCHDOG_GATEWAY_STATE:-$HOME/.local/state/respire-watchdog-gateway.state}"
 TARGET="${RESPIRE_WATCHDOG_TARGET:-mbp}"
 FALLBACK_JUMP="${RESPIRE_WATCHDOG_FALLBACK_JUMP:-studio-01}"
 FALLBACK_HOST="${RESPIRE_WATCHDOG_FALLBACK_HOST:-192.168.77.100}"
@@ -77,6 +82,18 @@ note_proxy() {  # $1 = 状态标记
   if [ "$cur" != "$prev" ]; then
     log "$cur"
     printf '%s' "$cur" >"$PROXY_STATE_FILE"
+  fi
+}
+
+note_gateway() {  # $1 = 状态标记
+  local cur="$1 [$CHANNEL]"
+  local prev=""
+  if [ -f "$GATEWAY_STATE_FILE" ]; then
+    prev="$(cat "$GATEWAY_STATE_FILE" 2>/dev/null || true)"
+  fi
+  if [ "$cur" != "$prev" ]; then
+    log "$cur"
+    printf '%s' "$cur" >"$GATEWAY_STATE_FILE"
   fi
 }
 
@@ -132,7 +149,37 @@ if run_remote '
   esac
 fi
 
-# ── ② supervisor ─────────────────────────────────────────────
+# ── ② magpie 网关（claude 的 ANTHROPIC_BASE_URL 指向它）────────
+# ⚠ 无图形会话 ⇒ GUI 版 magpie 起不来（Aqua 域 LaunchAgent 只在图形会话存在时才有）
+#   ⇒ 3425 无人监听 ⇒ claude 的 `http://127.0.0.1:3425` 直接 ECONNREFUSED（实测 21:05）。
+#   ⇒ 由 dotfiles 的既有守护接管（`magpie-gateway-supervise.sh` ⇒ 它调 ensure.sh 拉
+#     `magpie tui`；⚠ 事实源在 dotfiles 仓，本仓不另造一份 —— 避免「两份实现」漂移）。
+if run_remote '
+  if lsof -nP -iTCP:3425 -sTCP:LISTEN >/dev/null 2>&1; then echo UP; exit 0; fi
+  if pgrep -f "[m]agpie-gateway-supervise" >/dev/null 2>&1; then echo RUNNING; exit 0; fi
+  if [ -x "$HOME/.local/bin/magpie-gateway-supervise.sh" ]; then echo DOWN; else echo MISSING; fi
+'; then
+  case "$REMOTE_OUT" in
+    UP)
+      note_gateway "magpie 网关在（3425 有人监听）"
+      ;;
+    RUNNING)
+      # 守护循环还活着 ⇒ 它下一轮（≤60s）会把网关拉起来 ⇒ 本轮不用动。
+      note_gateway "magpie 网关暂空（守护循环在跑 ⇒ 下一轮自愈）"
+      ;;
+    DOWN)
+      log "magpie 网关未在跑（通道=$CHANNEL）⇒ 拉起 dotfiles 的守护循环"
+      run_remote 'nohup ~/.local/bin/magpie-gateway-supervise.sh >/dev/null 2>&1 </dev/null &' >/dev/null
+      sleep 5
+      note_gateway "magpie 网关守护已拉起"
+      ;;
+    MISSING)
+      note_gateway "⚠ 目标机上没有 magpie 网关守护（需从 dotfiles 仓部署 bin/magpie-gateway-supervise.sh）"
+      ;;
+  esac
+fi
+
+# ── ③ supervisor ─────────────────────────────────────────────
 if run_remote '
   pid=$(cat ~/.local/state/respire-supervisor.pid 2>/dev/null || true)
   if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then echo ALIVE; exit 0; fi
