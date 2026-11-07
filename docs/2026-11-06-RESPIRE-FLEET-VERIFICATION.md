@@ -31,7 +31,11 @@ MBP 今日 16:39 图形会话结束（停在登录窗口），此后 Respire 命
 ## macOS 27 的 launchd 域结论（可复用）
 
 - `launchctl bootstrap user/<uid>` → `5: Input/output error`（mini / MBP 一致）；`launchctl bootstrap gui/<uid>` → 成功（state=running）。
-- `launchctl load -w` 在此系统上不真正装载作业，只写 disabled map —— 用 `launchctl print user/<uid>` 查服务列表会误判为「已装载」（该命令输出里同时含 disabled map 段）。
+- ⚠⚠⚥ **2026-11-07 订正**：`launchctl load -w` **不是「不真正装载」** —— 它**确实装载了，而且作业真跑**（探针写出了两行时间戳）。
+  此前那条判断的来源是：用 `launchctl print user/<uid>` 查服务列表，而这个命令的输出**同时含 disabled map 段**
+  ⇒ 于是把「user 域里没查到」误读成「没装载」。
+  ⚠ **但它并没有绕开域限制**：`load -w` 在这台机上**同样落进 `gui/501`**（`launchctl print gui/501/<label>` 命中且作业真跑）
+  ⇒ ⇒ **结论不变、只是理由要换**：`gui/501` 仍是**唯一**可装载作业的域，两种机制同证。
 - `runtime run --managed <id> --installation-root <path>` 是 launchd 专用入口，脱离 launchd 启动会秒退且无任何输出；裸 `runtime run` 才能脱离运行。
 - `rsrs runtime status` 会去查当前用户域的 launchd 注册，无图形会话时必然报 `exit 125`；此时应改看 `rsrs doctor` 与 supervisor 日志。
 
@@ -102,19 +106,100 @@ SHAREDMODEL/SHAREDWORK 误报成掉线并累加失败计数（studio 首次 cron
 修完后 studio 的失败计数回落 0，且从 cron 上下文写外置卷的 `.keepalive` 标记**成功**
 （launchd 上下文会被 TCC 拒，cron 上下文反而能写）。
 
+## 2026-11-07 14:00–14:20 增量：MBP 的 crontab 写入损坏 ⇒ supervisor 兜底改走 launchd
+
+**触发**：上一段「mini 守护兜底」用 cron 每 5 分钟引导 supervisor。同一套办法搬到 MBP 时装不上 —— 因为**那台的 crontab 写入是坏的**。
+
+### 故障本体（机器级，非本仓脚本）
+
+```
+crontab: tmp/tmp.XXXXXX: Interrupted system call
+```
+
+- 装回**完全相同**的内容同样失败 ⇒ 与内容无关。
+- 报错路径 `tmp/tmp.XXXXXX` 是**相对路径**，且**改 `TMPDIR`、改 cwd 都一样** ⇒ 是 macOS `crontab` 二进制内部的固定写法，不是环境问题。
+- `/usr/lib/cron/tmp` 与 `/usr/lib/cron/tabs` 都是 `drwx------ root wheel`、**2026-11-05 17:33 新建**，与 `/usr/lib/cron` 其余部分（2026-10-23 安装态）**不同步**。
+- 修它要 root，而该机**没有免密 sudo** ⇒ **本轮不修**，只绕开。
+- ⚠ **连带后果**：该机的 crontab **从此装不进任何新条目** ⇒ 任何新增周期作业都必须走 launchd。
+
+### 落地方式
+
+新增 `com.local.respire-supervisor-ensure`（gui/501 域，`StartInterval=300`，
+`ProgramArguments` = 引导器 `~/.local/bin/respire-supervisor-ensure.sh`），
+plist 与说明存档在 `ops/respire/launch/`。
+
+⚠⚠⚥ **`AbandonProcessGroup=true` 是这个方案成立的前提**：这个作业的**主进程是短命的**（只负责把 supervisor 拉起来就退出），
+而 launchd 默认在主进程退出时**杀掉整个进程组** ⇒ 不设这个键，刚拉起的 supervisor 会跟着一起死 ⇒ 引导器等于没装。
+
+### 验收（实测，非推断）
+
+| 检查 | 结果 |
+|---|---|
+| SIGKILL 模拟崩溃 → `launchctl kickstart` | **6 秒内拉回新 supervisor**（89148 → 90808），pidfile 同步写回 |
+| 新进程会被 launchd 连带杀掉吗 | **不会** —— T+118s 仍在，`PPID=1`（已脱离 launchd 进程组）⇒ `AbandonProcessGroup` 生效 |
+| runtime 是否被牵连 | **未断** —— 21536 全程在跑，15169 一直在听 |
+| 记忆链路 | `rsrs sync` → `status=ok converged=true local=10 remote=10 matched=true conflicts=0` |
+| 凭据面 | gui 域 / user 域的 `RSRS_SUPER`/`RSRS_PASS` 命中 **0 / 0** |
+| 该机 crontab | **62 行（非空）本轮未改动** |
+
+⚠ **测「拉回」不能用 SIGTERM**：supervisor 的 `trap 'rm -f "$PIDFILE"' EXIT INT TERM`
+**只删 pidfile、不退出** ⇒ SIGTERM 实质被忽略（且 bash 要等前台 `sleep 60` 结束才处理它）
+⇒ 测真实故障只能用 `kill -9`。本轮第一次验证就是被这一点误导的。
+
+### 本轮顺手刷掉的一处陈旧登记
+
+`config/runtime-snapshot.json` 的两份机器条目上一份都是 **2026-10-31**，已攒了 7 天的漂移：
+
+| 字段 | mini（10-31 → 11-07） | MBP（10-31 → 11-07） |
+|---|---|---|
+| LaunchAgent 总数 | 44 → **58** | 83 → **97** |
+| `com.local.*` | 11 → **23** | 19 → **26** |
+| `com.fleetops.*` | 3 → **5** | 2 → **3** |
+| crontab 总数 | 14 → **51** | 40 → **58** |
+| crontab → Workspace | 6 → **36** | 25 → **45** |
+| crontab → `~/.local/bin/` | 3 → **3** | 11 → **0** |
+
+⇒ 刷后 `runtime_snapshot_audit.py` 的 verdict 由 **DRIFT 转 INTACT**。
+⚠ **caliber 字段里的裸数字也得一起刷**（那句「目录条目数 87 ≠ 已安装数 83」同样会腐 ⇒ 现为 **102 ≠ 97**）⇒ ⇒ **只刷数不刷口径，口径那一句就开始说谎**。
+
+## 2026-11-07 14:25–14:35 增量：经用户裁决后的三项落地
+
+| 项 | 决定 | 落地与实测 |
+|---|---|---|
+| **clash-speed 软链缺失** | 补回软链 → dry-run 验一轮 → 放手 | 软链 `~/.local/bin/clash-speed → dotfiles/…/clash_speed.py` 已建（照农场范式）。**dry-run**（cron 同一解释器）实测 5 个节点 **8.8–10.7 Mbps ⇒ 「无变化」** ⇒ 不会停任何节点。⚠ 但 dry-run **只拦「停用＋deploy＋通知」，测量照样计入「连续两次」计数** ⇒ 真跑那轮**恢复分支**被触发：**搬瓦工2-VMess-IPv6（10.7/10.2）** ＋ **HKVM-Reality（9.4/9.2）** 放回并 **已 deploy**；慢的 **腾讯云硅谷-Reality（0.1–0.5）** 保持停用。**运行时核对**：停用语义是「从分组里摘除」⇒ 腾讯云硅谷只剩在 GLOBAL 全量列表、已不在任何路由分组；两个恢复节点已回到 AI服务/大流量/池-搬瓦工2-CF优选 |
+| **MBP 重启后无图形登录 ⇒ supervisor 无人拉起** | 加 mini 侧 SSH 看护 | 本仓 `scripts/respire_mbp_supervisor_watchdog.sh`（每 5 分钟）：判据用 **pidfile + `kill -0`**（⚠ 不用 `pgrep -f` —— 它会匹配到调用它的那条命令行本身）；**MBP 不可达时静默跳过、不判故障**。**实测**：`kill -9` 后 **4.2 秒拉回**（新 pid 42799）、runtime 全程未断。mini crontab 已**精确追加**该行（其余 52 行逐字未变）；登记面在 omostation `.omo/cron/registry.yaml`（`work-agent-respire-mbp-watchdog`，PR #5128） |
+| **`/Volumes/Model` 契约行** | 保持声明不变 | mini 现在**只插着 USB 那块 Lex 盘**（`/dev/disk4` · 2.0 TB），**没有名为 `Model` 的卷** ⇒ 合同测试红 1 条（⚠ **该红在 HEAD 上同样复现** ⇒ 与本轮无关）。运行时不受影响：mini 的模型权重软链实际指向 **`/Volumes/Lex/omlx-weights/…`**（在挂、逐条可解析）。⇒ **把那块 PCIe 盘插回 mini 即自愈**（USER-ACTIONS #141） |
+
+⚠⚠⚥ **顺带修掉一个「守卫自己搞坏自己状态」的缺陷**：`clash_speed.py` 的 `notify()` 调 `~/.local/bin/clashctl`，
+而 **mini 上也不存在** ⇒ 抛异常 ⇒ **脚本在写状态文件之前就退出** ⇒ 状态文件丢一轮读数
+⇒ 「连续两次」的判定窗口被吃掉。已补软链 `~/.local/bin/clashctl → dotfiles/…/clashctl.py`
+（与 MBP 那份 **sha256 逐字相同**）⇒ 复跑无异常、状态正常落盘。
+⇒ **教训**：`clash-speed` 与 `clashctl` 是**同一次漏项的两半** —— 软链农场少一条，脚本就在调用点崩；
+崩在写状态之前 ⇒ 不只是「少个通知」，是**判定窗口被吃掉**。
+
 ## 未决项
 
-1. **MBP 外置盘仍需物理重插**（见下节）；重插后先确认 `ls /Volumes/MODEL-STORE` 能列目录，再考虑是否需要 `diskutil unmountDisk force /dev/disk4` 清掉陈旧 mount。
+1. ~~**MBP 外置盘仍需物理重插**~~ —— **2026-11-07 复核后作废**：用户指出 **MBP 的外置盘是插着的** ⇒ 实测证实：`/dev/disk4`（**RTL9210B-CG** · USB 2TB）与 `/dev/disk8`（**Lexar NM1090 PRO 2TB** · PCIe）**两块都在枚举里**；⚠ **但两块都没有文件系统 ⇒ 没有挂载点** ⇒ ⇒ **问题是「没挂」不是「没插」**。⇒ **要做的是挂载那块 PCIe Lexar 盘**（`diskutil mount` 或拔插一次唤醒容器），挂上后先确认 `ls /Volumes/Model` 能列目录。⇒ ⚠ **`/Volumes/Model` 现在不存在**（14:04 时还在、21 个条目）⇒ **MBP 的 oMLX 软链此刻指向不存在的路径 ⇒ 本地模型此刻不可达**。已立 **USER-ACTIONS `#142`**。
 2. **Respire 空间档案留在内盘**，不再迁回外置盘：该卷只有几百 KB 数据，却让一次桥接芯片挂死造成 8 小时记忆中断；外置盘在 MBP 上只当大文件/模型仓用。
-3. `~/.local/bin/clash-speed` 包装脚本缺失，其 cron 行按原样保留但一直报错；补回包装脚本等于恢复"自动停用低带宽节点"的行为（会改节点配置并 deploy），需用户点头。
+3. ~~`~/.local/bin/clash-speed` 包装脚本缺失~~ —— **2026-11-07 已按用户裁决落地**（补软链 → dry-run「无变化」→ 放手）。
+   ⚠ 连带修掉 `clashctl` 软链缺失（它在 `notify()` 里被调，缺失会让脚本在写状态之前崩 ⇒ 判定窗口被吃掉）。
+   详见上方「2026-11-07 14:25–14:35 增量」。
 4. MBP 的 `rsrs runtime status` 在无图形会话时不可用（该命令必然要查 gui 域），属系统限制；图形登录后自动恢复。headless 下用 `rsrs doctor` + supervisor 日志代替。
 5. `~/Workspace` 的两个 clone 都**没有 push**；要不要推 origin 需要先与 origin/main 整合，等用户定。
 6. 插件的两处上游缺陷无法提 PR（该包不在公共 npm 仓库，`npm view` 404），留档 + 重放脚本是当前唯一可靠手段。
+7. **MBP 的 `crontab` 写入损坏**（机器级）：`/usr/lib/cron/{tmp,tabs}` 权限与时间戳与 `/usr/lib/cron` 其余部分不同步，
+   修它要 root 而该机无免密 sudo ⇒ **本轮只绕开（改走 launchd）、未修**。
+   ⚠ 后果：**该机装不进任何新 cron 条目** ⇒ 今后新增周期作业一律走 launchd。
+8. ~~**MBP 重启后若无图形登录，supervisor 不会被拉起**~~ —— **2026-11-07 已按用户裁决落地**：
+   ① 图形登录后自愈（launchd 自动装载 `~/Library/LaunchAgents/` 里的作业）；
+   ② **mini 侧每 5 分钟 SSH 过去兜底**（mini `sleep=0` 从不睡眠）—— 脚本 `scripts/respire_mbp_supervisor_watchdog.sh`，
+   实测 `kill -9` 后 **4.2 秒拉回**、runtime 全程未断。
+   ⚠ 三层兜底的分工：gui 域 LaunchAgent（图形会话内）→ mini 侧看护（跨会话/跨重启）→ 手工 SSH（最后手段）。
 
 ## 需要物理操作的事项
 
-1. **MBP 外置盘需断电重插**：`/Volumes/MODEL-STORE` 所在 USB 桥接芯片已挂死，拔插该扩展坞（或该盘）让桥接芯片复位，再确认 `ls /Volumes/MODEL-STORE` 能正常列目录。挂死期间 APFS 写路径无效。
-2. 重插后 macOS 可能仍挂着一个陈旧 mount，需要 `diskutil unmountDisk force /dev/disk4` 后再重新挂载；本轮未执行，因为该动作涉及未挂载数据。
+1. ~~**MBP 外置盘需断电重插**~~ —— **2026-11-07 复核后改为「挂载」**：盘**是插着的**（`/dev/disk4` RTL9210B-CG · `/dev/disk8` Lexar NM1090 PRO PCIe，**两块都在枚举里**）⇒ ⇒ **不用重插**，只需让那块 PCIe Lexar 盘**重新挂上**，再确认 `ls /Volumes/Model` 能正常列目录。
+2. ⚠ **本轮实测：当前没有任何陈旧 mount**（`/Volumes` 下只剩 `ThinkRail` 与 `USBDISPLAY`，`Model`/`MODEL-STORE` 都不在）⇒ ⇒ **不需要 `diskutil unmountDisk force`**；直接挂载即可。⚠ 设备号会漂（`disk4`/`disk8` 是本次枚举顺序）⇒ **判身份按物理盘型号**，别按设备号。
 
 ## 复现命令
 
