@@ -1785,6 +1785,51 @@
   > 「**不算矛盾，只算缺口**」⇒ 退出 0 ⇒ 断言不成立。
   > ⇒ 现在这 4 条已加 **`@requires_yaml`** ⇒ **缺依赖时带理由跳过** ⇒ **两边都 0 红**。
 
+- [ ] **138. MBP 的 `crontab` 写入损坏 —— 机器级，需 root 才能修**（2026-11-07 实测，**P1**）
+  > **症状**：任何 `crontab <file>` 都报 `crontab: tmp/tmp.XXXXXX: Interrupted system call` —— 装回**完全相同**的内容也一样失败 ⇒ 与内容无关。
+  > **根因**：`/usr/lib/cron/tmp` 与 `/usr/lib/cron/tabs` 都是 `drwx------ root wheel`、**2026-11-05 17:33 新建**，
+  > 与 `/usr/lib/cron` 其余部分（2026-10-23 安装态）不同步 ⇒ ⇒ **该机装不进任何新的 cron 条目**。
+  > **本轮已绕开**：MBP 的 Respire supervisor 兜底改走 launchd（gui 域 · `StartInterval=300` · 实测拉回成功 · 验收见 `ops/respire/launch/README.md`）
+  > ⇒ **功能不受影响**，但**这台机今后加不了新的 cron 条目**。
+  > **要修需要**：用 root 把那两个目录的权限与状态修回系统原状（该机**无免密 sudo**）⇒ **要么你给一次 sudo，要么让管理员修**。
+  > ⚠ **不修的后果只有一条**：加不了新 cron 条目；**既有 62 条仍照原节奏跑**（读得到，不受影响）。
+- [x] **139. MBP 重启后若没有图形登录，supervisor 不会被拉起**（gui 域限制，**P2**）—— **2026-11-07 已按「加 mini 侧看护」落地**
+  > **事实**：`launchctl bootstrap user/501` 在该机一律 EIO；legacy `launchctl load -w` 虽然**能装载且作业真跑**，但**同样落进 `gui/501`**
+  > ⇒ ⇒ **`gui/501` 是唯一可装载作业的域**，而 **gui 域只在图形会话存在时才有**。
+  > ⇒ **图形登录即自愈**（launchd 会自动装载 `~/Library/LaunchAgents/` 里的作业）；**没有图形登录就不会拉起**。
+  > ✅ **已落地（经用户点头选②）**：本仓 `scripts/respire_mbp_supervisor_watchdog.sh` —— mini 每 5 分钟 SSH 到 MBP，
+  > 按 **pidfile ＋ `kill -0`** 判 supervisor 在不在，不在就拉起。
+  > ⚠ **判据不用 `pgrep -f`**（会匹配到调用它的那条命令行本身 ⇒ 永远判「在」）；**MBP 不可达时静默跳过、不判故障**。
+  > **实测**：`kill -9` 后 **4.2 秒拉回**（新 pid 42799）· runtime 全程未断 · 不可达目标静默跳过并记「不可达」。
+  > **登记面**：omostation `.omo/cron/registry.yaml` 的 `work-agent-respire-mbp-watchdog`（PR 见本仓记录）；
+  > mini crontab 已装该行（其余 52 行逐字未变）。
+  > **临时手工拉起**：`ssh mbp 'nohup ~/.local/bin/respire-supervisor.sh >>~/Library/Logs/respire-supervisor.log 2>&1 &'`
+- [x] **140. `~/.local/bin/clash-speed` 包装脚本缺失 —— 补回等于让一个「从未生效过」的行为开始生效**（2026-11-07 复核，**P2**）—— **2026-11-07 已按「补回软链 → dry-run 验一轮 → 放手」落地**
+  > **实测订正上一波的记法**：它在 **mini 的 crontab 里**（**不是 studio**）—— 第 2/3 行每 20 分钟调一次 `/opt/homebrew/bin/python3 ~/.local/bin/clash-speed {active,sweep}`。
+  > ⚠ **它从未成功跑过一次**：无 `~/.local/state/clash-speed.json`、无 `clash-speed.log` ⇒ `clash-speed.err` 已 **1056 行**报错（`No such file or directory`）≈ **断了 14 天**。
+  > **源在 dotfiles**：`~/dotfiles/sharedconf/ClashConfig/scripts/clash_speed.py`（可执行）—— 缺的只是 `~/.local/bin/` 软链农场里的那一条（其余 33 个都是软链）。
+  > ✅ **已落地**：软链 `~/.local/bin/clash-speed → dotfiles/.../clash_speed.py` 已建（照农场范式）。
+  > **dry-run 那一轮**（用 cron 同一个解释器）：实测 5 个节点 **8.8–10.7 Mbps** ⇒ **「无变化」** ⇒ **不会停任何节点**。
+  > ⚠ **dry-run 只拦「停用＋deploy＋通知」，测量照样计入「连续两次」的计数** —— 所以第二轮真跑时**恢复分支**被触发：
+  > **搬瓦工2-VMess-IPv6（10.7/10.2）** ＋ **HKVM-Reality（9.4/9.2）** 从自动停用清单里放回并 **已 deploy**；
+  > 慢的 **腾讯云硅谷-Reality（0.1–0.5）** 保持停用 ⇒ **停用语义按设计生效**（`build.py` 是「从分组里摘除」不是「从配置里删除」，
+  > 运行时核对：该节点只剩在 GLOBAL 全量列表里，**已不在任何路由分组**；两个恢复节点已回到 AI服务/大流量/池-搬瓦工2-CF优选）。
+  > ⚠ **顺带修掉一个会让状态丢失的缺陷**：真跑时 `notify()` 调 `~/.local/bin/clashctl`（mini 上也不存在）⇒ 抛异常 ⇒
+  > **脚本在写状态文件之前就退出**（状态文件丢一轮读数）。已补软链 `~/.local/bin/clashctl → dotfiles/.../clashctl.py`
+  > （与 MBP 上那份 **sha256 逐字相同**）⇒ 复跑无异常、状态正常落盘。
+  > ⇒ **这条不再挂待办**；⚠ 剩下的只是「推送通道未配」（`clashctl notify` 提示没配 webhook/TG）⇒ **macOS 本地通知仍会弹**。
+- [x] **141. `/Volumes/Model` 在 mini 上的归属 —— 前提被推翻，按事实订正**（2026-11-07，**P3**）
+  > **你的更正**：**mini 上已经没有 Model 盘了，模型权重与 `rsrs` 数据都挪到了 Lex** ⇒ ⇒ **「把 PCIe 盘插回 mini」这个前提不成立**（那块盘已退役，不是「没插」）。
+  > **实测印证**：mini 的 `/Volumes/Model` 与 `/Volumes/Model/LMStudio` **都不存在**；11 条软链现在指向 **`/Volumes/Lex/omlx-weights/**`**（**逐条可解析**）⇒ **mini 的本地推理挂在 Lex 上**。
+  > **已做的订正**：AGENTS.md 契约表 `/Volumes/Model` 与 `/Volumes/Model/LMStudio/**` 由「双机 · 存在」改成 **「MBP 归属 · mini 上不存在」** ⇒ **合同测试由红转绿（14/14）**；§5.78 另起一条 2026-11-07 订正段（旧过程记录一字未改）。
+  > ⚠ **顺带纠正我自己的一个说法**：上一版写「保持声明不变、插回即自愈」⇒ **那是在为一个不存在的前提找解** ⇒ ⇒ **正确的做法是把声明改成事实**（契约表登记的是【路径→主机归属】，不是【当前插拔状态】）。
+- [ ] **142. MBP 的 PCIe Lexar 盘：盘在枚举里，但当前未挂载**（2026-11-07 复核，**P2**）
+  > **你的更正**：**MBP 的外置盘是插着的** ⇒ ⇒ **原先那条「需物理重插」的判断作废**（它建立在「盘被拔了」的假设上）。
+  > **实测**：MBP 上 `/dev/disk4` = **RTL9210B-CG**（USB · 2.0 TB SSD）与 `/dev/disk8` = **Lexar NM1090 PRO 2TB**（**PCIe**）**两块都在枚举里**；⚠ **但两块都没有文件系统** ⇒ **没有挂载点** ⇒ ⇒ **`/Volumes/Model` 当前不存在**（14:04 时还在、21 个条目）。
+  > ⇒ ⇒ **MBP 的 oMLX 软链此刻指向一个不存在的路径** ⇒ ⇒ **MBP 的本地模型此刻不可达**（⚠ **不是「盘坏了」，是「盘没挂」**）。
+  > **要做的**：把那块 PCIe Lexar 盘挂上（`diskutil mount` 或拔插一次唤醒容器）⇒ 挂载后先确认 `ls /Volumes/Model` 能列目录。
+  > ⚠ **别跑全量 `install-cron-plane.py --install`** 无关；⚠ 但**挂载前不要改契约表** —— `/Volumes/Model` 行写的是【MBP 归属】这一稳定事实，不是「此刻挂没挂」。
+
 ## 🟢 家庭侧盘点（2026-10-20 已由 Agent 只读完成，见 `reports/HOME-INVENTORY-20261020.md`）
 
 

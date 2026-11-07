@@ -50,6 +50,16 @@ CLI 的业务失败（例如要更新的日记片段已不存在）返回的是*
 该包**不在公共 npm 仓库**（`npm view` 返回 404），属私有/本地分发渠道，因此没有上游 PR 可提；
 留档 + 重放脚本是当前唯一可靠的保存方式。
 
+## 机器级兜底（不在本目录）
+
+插件补丁之外，MBP 上还有一套**机器级**的 Respire 兜底（supervisor 与 launchd 周期引导作业），
+它不是插件问题，另档在 [`launch/README.md`](launch/README.md)：
+
+- 为什么 MBP 不用 cron（该机 `crontab` **写入已损坏**：`Interrupted system call`）
+- macOS 27 的域结论（`user/501` 装不进去，`gui/501` 是唯一可写域）
+- `AbandonProcessGroup=true` 为什么是前提（否则 launchd 会连带杀掉刚拉起的 supervisor）
+- 验收回执与手工拉起命令
+
 ## 不含密钥
 
 本目录只含源码差异与脚本，不含 super 密码、token 或任何凭据。

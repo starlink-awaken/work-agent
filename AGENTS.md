@@ -123,14 +123,15 @@
 | `$HOME/Project/work-agent` | 双机 | 是 | 脚本路径基准 |
 | `~/Workspace` | 双机 | 是 | omostation 大脑仓；crontab 25 条指向它 |
 | `scripts/rehearse_card_migration.py` | 双机 | 是 | **回灌预演**（§5.37）：在 **SSOT 副本**上真跑一遍 `cmd_migrate`；⚠ **会执行**被检查的代码 ⇒ 只在沙箱副本上跑、**不接 CI** |
+| `scripts/respire_mbp_supervisor_watchdog.sh` | 双机 | 是 | **mini 侧看护**（2026-11-07）：每 5 分钟 SSH 到 MBP，按 pidfile ＋ `kill -0` 判 supervisor 在不在，不在就拉起；⚠ **MBP 的 crontab 写入已损坏**、gui 域 LaunchAgent 只在图形会话存在时才有 ⇒ 这条是那两层的兜底；⚠ 判据**不用 `pgrep -f`**（会匹配到调用它的那条命令行本身）；登记面在 omostation 的 `.omo/cron/registry.yaml`（`work-agent-respire-mbp-watchdog`） |
 | `~/.local/log/` | 双机 | 是 | local-ops cron 日志目录 |
 | `~/.local/bin/` | 双机 | 是 | 本机可执行入口（`clash-*.sh` 等） |
 | `~/.config/l4-kernel/` | MBP | 否 | Documents 域清单的投影之一（真源在 `@公共/_control/`）；**只在 MBP 上**，mini 没有 |
 | `~/Documents` | 双机 | 是 | 知识库根；`KOS_L4_ROOT` 与 cockpit `L4_DOCUMENTS_ROOT` 默认都指向它 |
 | `/usr/bin/python3` | 双机 | 是 | macOS 系统解释器（3.9.6）；脚本用系统 Python 是为绕开本地网络隐私的代码签名归属 |
-| `/Volumes/Model` | 双机 | 是 | ⚠⚠⚠ **oMLX App 的权重外置卷**（§5.78）—— APFS `Model` 1.7 TB（容器 `disk7`）⇒ 整盘 = **Lexar NM1090 PRO 2TB · External · PCIe**；⚠ **10/11 个模型的权重在上面** ⇒ ⇒ **那盘一挂 ⇒ 4 个单点模型 100% 不可用** |
-| `/Volumes/Lex` | mini | 是 | ⚠⚠⚠ **mini 的另一个外置卷**（§5.78/§5.79）—— 物理盘 `AppleAPFSMedia` · **USB** · ⚠ **`SMART Status: Not Supported`**（⇒ **「读不到」≠「坏了」**）|
-| `/Volumes/Model/LMStudio/**` | 双机 | 是 | ⚠ **App 软链指向的权重根**（§5.78）—— 断链的父目录多在**作者目录不存在**处（`FileNotFoundError` ⇒ **可判定为断链**，不是「不可判」） |
+| `/Volumes/Model` | MBP | 否 | ⚠⚠⚥ **oMLX App 的权重外置卷**（§5.78）—— APFS `Model` 1.7 TB（容器 `disk7`）⇒ 整盘 = **Lexar NM1090 PRO 2TB · External · PCIe**（MBP 的那块 **PCIe Lexar 盘** · ⚠ 设备号会漂 ⇒ **判身份按物理盘**）；⚠⚠⚥ **2026-11-07 订正**：**mini 上已没有这个卷**（原 1.0 TB 的 `My Passport` 机械盘已退役，权重**全部挪到 `/Volumes/Lex`** ⇒ 实测 mini 的软链指向 `/Volumes/Lex/omlx-weights/**` 且逐条可解析）⇒ ⇒ 「**同名不等于同物**」那条仍然成立，只是**现在只剩 MBP 这一处还叫这个名字**；⚠ **MBP 上该盘 2026-11-07 处于未挂载态**（盘在枚举里，该盘**无文件系统** ⇒ 挂载点不在）⇒ **那 4 个单点模型此刻不可达** |
+| `/Volumes/Lex` | mini | 是 | ⚠⚠⚥ **mini 的外置卷**（§5.78/§5.79）—— 物理盘 `AppleAPFSMedia` · **USB** · ⚠ **`SMART Status: Not Supported`**（⇒ **「读不到」≠「坏了」**）· ⚠⚠⚥ **2026-11-07 复核：mini 的模型权重与 `rsrs` 数据都已挪到这块盘上**（`/Volumes/Lex/omlx-weights/**` 逐条可解析）⇒ ⇒ **mini 的本地推理能力现在挂在 Lex 上**|
+| `/Volumes/Model/LMStudio/**` | MBP | 否 | ⚠ **App 软链指向的权重根**（§5.78）—— 断链的父目录多在**作者目录不存在**处（`FileNotFoundError` ⇒ **可判定为断链**，不是「不可判」）· ⚠⚠⚥ **2026-11-07 订正**：mini 侧不再有 Model 卷 ⇒ **mini 的对应软链已改指 `/Volumes/Lex/omlx-weights/**`** |
 | `~/.local/share/omlxc/releases/v3.0.14/app-models` | MBP | 否 | ⚠ **oMLX App 的模型根**（§5.78）—— **机器本地投影**（故意 `.gitignore`）⇒ ⇒ **只报告它的状态，不许当权威**（权威是仓库那份 `models-active/`） |
 | `~/.lmstudio/models` | 双机 | 是 | LM Studio 的模型目录（**内部盘**）⇒ ⇒ **LM Studio 那条路不依赖外置卷**（§5.78） |
 | `~/omlx/app-models` | mini | 是 | ⚠ **mini 的 oMLX App 模型根**（§5.78）—— ⚠ **与 MBP 的 `~/.local/share/omlxc/releases/*/app-models` 形态不同** ⇒ ⇒ **探针必须读 `settings.json` 的字段、不许硬编码路径** |
@@ -696,6 +697,14 @@
       「`2TB SSD Media`」是**容器名**、是假数**）⇒ ⇒ **同一个挂载点名在两台机上指两块完全不同的物理盘**
       ⇒ ⇒ **「同名不等于同物」** ⇒ ⇒ **两台机的本地权重都在各自的外置盘上**（⚠ **mini 7/7 · MBP 10/11**）；
       ⚠ **LM Studio 那条路不依赖外置卷**（模型在 `~/.lmstudio/models`，内部盘）。
+    - ⚠⚠⚥⚠⚣ **2026-11-07 订正（两台机实测）**：上面「⚠⚠⚠ **mini 上 `/Volumes/Model` 也挂着**（**1.0 TB** · **USB**）」**已不成立**
+      ⇒ ⇒ **mini 上已经没有 Model 卷**（原 `My Passport 264F` 机械盘已退役；**模型权重与 `rsrs` 数据都挪到了 `/Volumes/Lex`**）
+      ⇒ ⇒ 实测 mini 的软链现在指向 **`/Volumes/Lex/omlx-weights/**`**（逐条可解析）⇒ ⇒ 「**同名不等于同物**」依然成立，
+      **只是现在只剩 MBP 这一处还叫这个名字**。
+      ⚠⚠⚥ **MBP 侧同时变了**：`/Volumes/Model` **当前不在挂载点里** —— 那块 **Lexar NM1090 PRO 2TB · PCIe**（⚠ 设备号会漂 ⇒ 判身份按物理盘）**盘在枚举里、但无文件系统**
+      ⇒ ⇒ **MBP 的 oMLX 软链此刻指向一个不存在的路径** ⇒ ⇒ **MBP 的本地模型此刻不可达**
+      （⚠⚠⚥ **这不是「盘坏了」，是「盘没挂」** —— 用户 2026-11-07 复核：MBP 的外置盘**是插着的**）。
+      ⇒ ⇒ 契约表已同步订正（`/Volumes/Model` 与 `/Volumes/Model/LMStudio/**` 改为 **MBP 归属 · mini 上不存在**）。
     - ⚠⚠⚠ **单点故障判据**：**只有一个落点**的模型，其权重又在外置卷上 ⇒ ⇒ **那个卷一挂 ⇒ 这个模型 100% 不可用**
       ⇒ ⇒ 实测 **MBP 4 个**（`baai-bge-reranker-v2-m3-mlx-fp16` · `coding-next` · `mythos-fast` · `vision`）**· mini 1 个**。
       ⚠⚠⚠ **这一格是「同名匹配」出来的下界** —— **App 的模型名与路由表的 `model_id` 不是同一个命名空间**

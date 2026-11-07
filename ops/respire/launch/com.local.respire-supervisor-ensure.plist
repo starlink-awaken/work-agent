@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  MBP 专用：Respire supervisor 的兜底引导（launchd 路径）。
+
+  为什么是 launchd 而不是 cron：
+    MBP 的 crontab **写入**已损坏 —— 装回完全相同的内容也报
+    `crontab: tmp/tmp.XXXXXX: Interrupted system call`。
+    /usr/lib/cron/tmp 与 /usr/lib/cron/tabs 是 700 root 且与 /usr/lib/cron 其余部分
+    （Oct 23 安装态）不同步，修它需要 root，而该机没有免密 sudo。
+    ⇒ 这台机器上唯一可装载作业的域是 gui/<uid>（user/<uid> 的 bootstrap 一律 EIO）。
+
+  为什么必须有 AbandonProcessGroup：
+    这个作业的**主进程是短命的** —— 它只负责在 supervisor 不在时把它拉起来，
+    然后自己退出。若不设该键，launchd 会在主进程退出时杀掉**整个进程组**，
+    连带把刚拉起的 supervisor 一起杀掉 ⇒ 引导器等于没装。
+    AbandonProcessGroup=true 让 launchd 不接管进程组的生死，
+    supervisor 随即成为孤儿（PPID=1），能跨登出存活。
+
+  幂等性：脚本用 pidfile 判断 supervisor 是否在跑（不用 pgrep ——
+  pgrep -f 会匹配到调用它的那条命令行本身，结果永远判定为"已在跑"）。
+  ⇒ 作业每 5 分钟跑一次，重复执行无副作用。
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.local.respire-supervisor-ensure</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>/Users/xiamingxing/.local/bin/respire-supervisor-ensure.sh</string>
+  </array>
+  <key>StartInterval</key>
+  <integer>300</integer>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>AbandonProcessGroup</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>/Users/xiamingxing/Library/Logs/respire-supervisor-ensure.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/xiamingxing/Library/Logs/respire-supervisor-ensure.err.log</string>
+</dict>
+</plist>
