@@ -262,6 +262,66 @@ plist 与说明存档在 `ops/respire/launch/`。
 上一轮只测了故障对象（两块外置盘），没测**健康对照**（内盘）⇒ 把「尺子坏了」读成了「东西坏了」。
 ⇒ **判「设备坏了」之前，必须先在同一台机上打一次健康对照**（本例：内盘 `dd` + 内盘 `ls`）。
 
+## 2026-11-07 19:00–19:25 增量：复位尝试的实测结果（**「先重启」不可执行、「睡眠/唤醒」已证伪 ⇒ 只剩物理拔插**）
+
+> ⚠⚠⚥ **这一段是上一段的续**：上一段把处置顺序改成「先重启 MBP → 复验 → 仍卡才物理拔插」。**本段把这条路走完了，结论是它走不通。**
+
+### ① 「重启」为什么做不到（不是不建议）
+
+| 前提 | 实测 |
+|---|---|
+| 人在哪 | MBP = 办公室 `192.168.77.100`（有线）；你 = 家里的 mini `192.168.31.x` ⇒ **两个网段**，mini → MBP 的三个备用 LAN IP 全不通 |
+| FileVault | `fdesetup status` → `FileVault is On.`；**无自动登录** ⇒ 重启后停在 **pre-boot 解锁界面** ⇒ **系统卷未解开 ⇒ launchd 不起 ⇒ Tailscale/sshd 都不起** |
+| 能否远程解锁 | `profiles status -type enrollment` → `Enrolled via DEP: No` / `MDM enrollment: No` ⇒ **无 escrow key ⇒ 远程解锁不可能** |
+
+⇒ ⇒ **「重启」= 永久失联**（⚠ **WoL 也救不了**：唤醒后仍停在解锁界面，系统根本没起来 ⇒ 隧道依然不通）。
+
+### ② 「睡眠/唤醒」实测：**真的睡了 77 秒，但故障原封不动**
+
+19:16:39 用 root 执行 `pmset sleepnow`（前置：三个挂死的外置卷已全部卸载、`PreventSystemSleep` 断言为 0、RTC 唤醒排到 +5 分钟）⇒
+**复位脚本进程被冻结 77 秒**（19:18:23 自行恢复）⇒ 醒来后脚本自动跑复验：
+
+| 路径 | 睡眠前 | **睡眠恢复后** |
+|---|---|---|
+| `/Volumes/Macintosh HD`（内盘） | open OK | **open OK** |
+| `/Volumes/ThinkRail`（Disk Image 协议） | open OK | **open OK** |
+| `/Volumes/Model`（PCIe Lexar） | open 挂死 | **open 挂死** |
+| `/Volumes/MODEL-STORE`（USB RTL9210B-CG） | open 挂死 | **open 挂死** |
+| `/Volumes/Model/LMStudio` | open 挂死 | **open 挂死** |
+
+⚠ **设备号没变** ⇒ **外置设备没有被重新枚举** ⇒ **USB4/雷雳主控在常供电域，睡眠不碰它** ⇒ ⇒ **睡眠这条路修不好这个故障**。
+
+### ③ 同轮排除的其他手段
+
+- **全新挂载点仍挂死** —— `diskutil mountDisk` 挂出**新的** `/Volumes/Model`（旧的已强制卸载）后立刻探针 ⇒ **仍挂死** ⇒ ⇒ **不是「挂载点中毒」，是设备/驱动层**。
+- **`diskutil eject` 无效** —— 三块外置物理盘都报 `ejected`，但**设备仍留在 IOKit 枚举里**。
+- **用户态没有可重启的 USB 块设备守护进程** —— `launchctl list` 只有 `com.apple.usbnotificationagent` 与 `com.apple.DiskArbitrationAgent` ⇒ **存储栈在内核里 ⇒ Software 层没有把手**。
+
+### ④ 「睡眠被拒」的两个机制（供复用）
+
+1. **`screensharingd` 的 `PreventSystemSleep` 断言会静默否决 root 的 `pmset sleepnow`** —— `pmset sleepnow` 照样打印 `Sleeping now...`，但机器不睡。
+   ⚠ **只杀服务端的 `screensharingd` 没用**：mini 上的 Screen Sharing.app 会在 **~2 秒内自动重连**、把它复活、断言重新挂上。
+   ⇒ **必须先在【客户端侧】断开屏幕共享**，再杀服务端，再 `sleepnow`。
+2. **自排的 RTC 唤醒离 `sleepnow` 太近会把睡眠腰斩** —— 排了 5 秒后的唤醒 ⇒ 睡 5 秒就醒 ⇒ 看起来像「没睡成」。
+   ⇒ **每次复位前必须 `pmset schedule cancelall` 清掉旧闹钟**（⚠ **正确语法不带参数**：`pmset schedule cancelall wake` 会报 Usage 错误）。
+
+### ⑤ 并行的一条绕过路（不需要任何人到场）
+
+- **MBP 的 11 条 oMLX 软链里有 10 条指向那两块坏盘**（⚠ **不是原先以为的 4 个**）。
+- **mini 的 `/Volumes/Lex` 上有同一套镜像库**，其中 **9 个目标目录都在**（合计约 34GB；⚠ **唯一 mini 上没有的是 `coding-next` / `Qwen3-Coder-Next-MLX-4bit`**）。
+- MBP 内盘剩余 **817GiB** ⇒ **把权重复制到内盘并改指软链，可救回 9/10 个模型**，代价约 **1.8 小时**（实测 mini→MBP 吞吐约 **5.3MB/s**，`tailscale ping` 显示走 **DERP(bjc)** 中继、非直连）。
+
+### ⑥ 本轮做过的机器级动作（已全部收拾干净）
+
+- root 执行 `pmset sleepnow` 一次（**真挂起 77 秒**后自行恢复）；
+- `pmset schedule cancelall` 清过一次唤醒事件 —— ⚠ **系统自有的 `acmd.alarm` / `calaccessd` 定时器已被它们自己的守护进程自动重新登记**，实测无残留；
+- 终止过 `screensharingd` 与 `caffeinate` —— ⚠ **屏幕共享客户端已在 mini 上断开，可随时重开 Screen Sharing.app**（`com.apple.screensharing => enabled` 未被改动）；
+- **密码文件已从 mini 抹除**（先覆写后删除）。
+
+### ⑦ ⚠ 本轮修掉我自己写的三个脚本 bug
+
+`scripts/respire_mbp_external_volume_check.sh`：① **硬编码 `/dev/diskN`**（设备号会漂 ⇒ 挂死卷根本没卸掉、一直留在 `/Volumes`，**违反了「不留悬着读的挂载点」**）→ 改成动态枚举；② **`diskutil mount` 挂整盘**（APFS 容器的卷根本挂不上 ⇒ **那几轮探针是残缺的**）→ 改成 `mountDisk`；③ **卸载时无差别卸 `/Volumes` 下所有卷**（会误卸 Disk Image 协议的农场盘）→ 改用 `BusProtocol` 判据（实测：外置物理盘 = USB/PCI-Express/Thunderbolt；磁盘映像 = `Disk Image`；内盘 = `Internal=true`）。
+
 ## 未决项
 
 1. ~~**MBP 外置盘仍需物理重插**~~ → **2026-11-07 15:0x 复核后改成「断电重插，两块都卡死」**：挂载确实做成了（`diskutil mount /dev/disk9s1` ⇒ **`/Volumes/Model` 挂上了**，1.9Ti · 67% 已用），⚠ **但挂上 ≠ 可用** —— `ls` 挂死、`dd` 读第一个 4KB 块就 **`Interrupted system call`**、`fsck_apfs -l -n` 连容器裸设备都打不开 ⇒ ⇒ **设备级 I/O 卡死**；⚠ **USB 那块（`/Volumes/MODEL-STORE`）同样卡死** ⇒ **两块 2TB SSD 都废了**。`diskutil eject` 两块都报 ejected 但设备仍留在 IOKit ⇒ **软件层救不了，必须物理断电**。⇒ 物理三步与后续验证写在 **USER-ACTIONS `#142`**。
@@ -271,6 +331,11 @@ plist 与说明存档在 `ops/respire/launch/`。
    > ③ **不只是这两块盘**：连 8.3MB 的 USB 显示适配器小盘也挂死，而内盘与磁盘映像正常 ⇒ **是「物理外置介质这一层」的统一故障**；
    > ④ 介质健康度**没有坏道证据**（SMART Verified + macOS 自跑的 `fsck_apfs` 结果 Success）。
    > ⇒ ⇒ **处置顺序改为：先重启 MBP → 复验 → 仍卡才物理拔插 → 再不行才谈坏道**（详见上方 RCA 段与 USER-ACTIONS `#142`）。
+   > ⚠⚠⚥⚠⚥⚠⚥ **2026-11-07 19:00–19:25 再订正（见上方「19:00–19:25 增量」段）**：上面那条处置顺序**也已被推翻** ——
+   > ① **「先重启」不可执行**（不是不建议）：MBP 不在用户身边 + **无 MDM escrow key** ⇒ **重启 = 永久失联**（FileVault pre-boot 解锁界面 ⇒ 系统起不来）；
+   > ② **替代方案「睡眠/唤醒」已实测证伪**：**真挂起 77 秒**后 `/Volumes/Model`、`/Volumes/MODEL-STORE`、`/Volumes/Model/LMStudio` **仍然 `open()` 挂死**（设备号没变 ⇒ 外置设备根本没被重新枚举）；
+   > ③ **同轮排除**：全新挂载点仍挂死、`diskutil eject` 无效、用户态无可重启的 USB 块设备守护进程。
+   > ⇒ ⇒ **处置顺序第 3 版：物理拔插（唯一有效手段）→ 复验 → 整机断电重启（需人到场敲 FileVault 密码）→ 再不行才谈坏道**；⚠ **另有一条不需要任何人到场的绕过路**：把权重从 mini 的 `/Volumes/Lex` 复制到 MBP 内盘并改指软链（**可救回 9/10 个模型**）。
 2. **Respire 空间档案留在内盘**，不再迁回外置盘：该卷只有几百 KB 数据，却让一次桥接芯片挂死造成 8 小时记忆中断；外置盘在 MBP 上只当大文件/模型仓用。
 3. ~~`~/.local/bin/clash-speed` 包装脚本缺失~~ —— **2026-11-07 已按用户裁决落地**（补软链 → dry-run「无变化」→ 放手）。
    ⚠ 连带修掉 `clashctl` 软链缺失（它在 `notify()` 里被调，缺失会让脚本在写状态之前崩 ⇒ 判定窗口被吃掉）。
@@ -292,6 +357,11 @@ plist 与说明存档在 `ops/respire/launch/`。
 1. **MBP 两块外置 2TB SSD 都要断电重插**（2026-11-07 实测）：盘**是插着的**（`/dev/disk4` RTL9210B-CG USB · `/dev/disk8` Lexar NM1090 PRO PCIe，**两块都在枚举里**）⇒ ⇒ **挂载做得到、但设备级 I/O 卡死**（读第一个块就 EINTR）⇒ ⇒ **不是「挂一下」的事，是「断电复位」的事**：① 拔插 RTL9210B-CG 那个 USB 扩展坞（断电复位桥接芯片）；② PCIe Lexar 那块拔插 Thunderbolt/PCIe 线，**不重新枚举就重启 MBP**；③ 回来我接着做 `diskutil mount` → `ls` → 验 11 条 oMLX 软链 → 必要时 `sudo fsck_apfs -l -n`。
    > ⚠⚠⚥ **2026-11-07 15:20–16:00 订正**：本条的「设备级 I/O 卡死 ⇒ 必须断电」**已被推翻**（依据见上方 RCA 段：那个 EINTR 在健康内盘上同样出现 ⇒ 尺子坏了；`stat`/`statvfs` 秒回 ⇒ 文件系统结构是好的；连 8.3MB 的 USB 显示适配器小盘也卡 ⇒ 是外置介质这一层的统一故障；SMART Verified + fsck Success ⇒ 无坏道证据）。
    > ⇒ ⇒ **物理断电重插退到第二步**：**先重启 MBP**（重新枚举 PCIe/USB、重建这条僵住的通路）→ 复验 → **仍卡才**拔插扩展坞供电与 TB/PCIe 线 → **再不行**才谈坏道。
+   > ⚠⚠⚥⚠⚥⚠⚥ **2026-11-07 19:00–19:25 再订正（见上方「19:00–19:25 增量」段）**：本条现在是**唯一有效的复位手段**，且**比「整机断电重启」更安全** ——
+   > - ⚠ **「先重启」已出局**（不可执行：不在人身边 + 无 escrow key ⇒ **永久失联**）；⚠ **「睡眠/唤醒」已实测证伪**（真睡 77 秒也不恢复）。
+   > - ⇒ ⇒ **请只做物理拔插**：① 拔插 **RTL9210B-CG** 那个 USB 扩展坞的电源/线缆（复位桥接芯片）；② **PCIe Lexar 那块**拔插 Thunderbolt/PCIe 线。
+   > - ⚠ **这两步不需要重启、不需要解锁 FileVault、连接不断** ⇒ ⇒ **比整机断电重启好**（后者要有人在键盘上敲密码，否则机器失联）。
+   > - ③ 回来告诉我一声，我跑 `scripts/respire_mbp_external_volume_recheck.sh` 自动复验；④ **仍卡才谈坏道**（`sudo fsck_apfs -l -n`，且必须区分「卡死」与「坏道」）。
 2. ⚠ **本轮把两个挂死的卷都卸载了**（`/Volumes` 现在只剩 `ThinkRail` 与 `USBDISPLAY`）⇒ ⇒ **不留悬着读的挂载点** ⇒ ⇒ **不会有进程卡在 `open()` 上**（那正是 11-06 那次 8 小时 Respire 记忆中断的根因）。⚠ 设备号会漂（`disk4`/`disk8` 是本次枚举顺序）⇒ **判身份按物理盘型号**，别按设备号。⚠ **密码**：挂载**不需要**密码；只有 `fsck`/裸设备读写需要 root ⇒ 那种请在 MBP 的终端里自己跑（sudo 票据按 tty 计）。
 
 ## 复现命令
