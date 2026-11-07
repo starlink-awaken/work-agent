@@ -1823,12 +1823,24 @@
   > **实测印证**：mini 的 `/Volumes/Model` 与 `/Volumes/Model/LMStudio` **都不存在**；11 条软链现在指向 **`/Volumes/Lex/omlx-weights/**`**（**逐条可解析**）⇒ **mini 的本地推理挂在 Lex 上**。
   > **已做的订正**：AGENTS.md 契约表 `/Volumes/Model` 与 `/Volumes/Model/LMStudio/**` 由「双机 · 存在」改成 **「MBP 归属 · mini 上不存在」** ⇒ **合同测试由红转绿（14/14）**；§5.78 另起一条 2026-11-07 订正段（旧过程记录一字未改）。
   > ⚠ **顺带纠正我自己的一个说法**：上一版写「保持声明不变、插回即自愈」⇒ **那是在为一个不存在的前提找解** ⇒ ⇒ **正确的做法是把声明改成事实**（契约表登记的是【路径→主机归属】，不是【当前插拔状态】）。
-- [ ] **142. MBP 的 PCIe Lexar 盘：盘在枚举里，但当前未挂载**（2026-11-07 复核，**P2**）
-  > **你的更正**：**MBP 的外置盘是插着的** ⇒ ⇒ **原先那条「需物理重插」的判断作废**（它建立在「盘被拔了」的假设上）。
-  > **实测**：MBP 上 `/dev/disk4` = **RTL9210B-CG**（USB · 2.0 TB SSD）与 `/dev/disk8` = **Lexar NM1090 PRO 2TB**（**PCIe**）**两块都在枚举里**；⚠ **但两块都没有文件系统** ⇒ **没有挂载点** ⇒ ⇒ **`/Volumes/Model` 当前不存在**（14:04 时还在、21 个条目）。
-  > ⇒ ⇒ **MBP 的 oMLX 软链此刻指向一个不存在的路径** ⇒ ⇒ **MBP 的本地模型此刻不可达**（⚠ **不是「盘坏了」，是「盘没挂」**）。
-  > **要做的**：把那块 PCIe Lexar 盘挂上（`diskutil mount` 或拔插一次唤醒容器）⇒ 挂载后先确认 `ls /Volumes/Model` 能列目录。
-  > ⚠ **别跑全量 `install-cron-plane.py --install`** 无关；⚠ 但**挂载前不要改契约表** —— `/Volumes/Model` 行写的是【MBP 归属】这一稳定事实，不是「此刻挂没挂」。
+- [ ] **142. MBP 的两块外置 2TB SSD 都卡死了 —— 需要物理断电重插**（2026-11-07 实测，**P1**）
+  > **你的更正已核实**：**MBP 的外置盘是插着的** ⇒ 实测 `/dev/disk4` = **RTL9210B-CG**（USB · 2TB）与 `/dev/disk8` = **Lexar NM1090 PRO 2TB**（PCIe）**两块都在枚举里**。
+  > **但两块都读不了**（这是本轮实测的新事实，比原先记的更严重）：
+  > - `diskutil mount /dev/disk9s1`（卷名 **`Model`**）⇒ **挂载成功**（`/dev/disk9s1 on /Volumes/Model`，1.9Ti · 67% 已用）；
+  >   ⚠ **但 `ls /Volumes/Model/` 挂死**（连测 3 次全超时），`ls /Volumes/Model/LMStudio` 同样挂死；
+  > - **读设备层更直接**：`dd if=/dev/disk9s1 bs=4096 count=1` ⇒ **`Interrupted system call`** ⇒ **连第一个 4KB 块都读不出来**；
+  > - `fsck_apfs -l -n /dev/disk9s1` ⇒ **`device /dev/rdisk9 failed to open with error: Interrupted system call`** ⇒ 连容器裸设备都打不开；
+  > - ⚠ **USB 那块也一样**：`diskutil mountDisk /dev/disk4` ⇒ 挂出 **`/Volumes/MODEL-STORE`**（与仓里记录同名），**readdir 同样挂死**。
+  > ⇒ ⇒ **两块盘都是【设备级 I/O 卡死】，不是「没插」也不是「没挂」**；挂载/卸载/eject 这类 VFS 操作全都正常，**只有真实 I/O 会 EINTR**。
+  > ⇒ ⇒ **软件层救不了**：`diskutil eject` 两块都报 ejected，但**设备仍留在 IOKit 里**（GPT 结构还在）⇒ **必须物理断电重插**（断电才能复位桥接芯片/PCIe 链路）。
+  > **物理步骤（需要你在 MBP 旁操作）**：
+  > ① 拔插 **RTL9210B-CG** 那个 USB 扩展坞的电源/线缆（断电复位桥接芯片）；
+  > ② **PCIe Lexar 那块**：拔插扩展坞的 Thunderbolt/PCIe 线，**若不重新枚举就重启 MBP**（重启会重新枚举 PCIe）；
+  > ③ 回来告诉我一声，我接着做：`diskutil mount` → `ls /Volumes/Model` → **验 11 条 oMLX 软链是否解析** → `ls /Volumes/MODEL-STORE` → 必要时 `sudo fsck_apfs -l -n`。
+  > **关于密码**：⚠ **挂载不需要密码**（`diskutil mount` 以控制台用户身份直接成功，本轮实测）。
+  > 只有 `fsck`/裸设备读写这类需要 root 的动作才要密码 ⇒ **那种请在 MBP 的终端里自己跑**（macOS 的 sudo 票据默认按 tty 计，我的 SSH 会话拿不到你终端里的票据）；
+  > 或者你在 MBP 上先 `sudo -v` 之后我再试（窗口期约 5 分钟）。
+  > ⚠ **当前状态已收拾干净**：两个挂死的卷都已卸载（`/Volumes` 下只剩 `ThinkRail` 与 `USBDISPLAY`），**不留悬着读的挂载点** ⇒ 不会再有进程卡在 `open()` 上（那正是 11-06 那次 8 小时记忆中断的根因）。
 
 ## 🟢 家庭侧盘点（2026-10-20 已由 Agent 只读完成，见 `reports/HOME-INVENTORY-20261020.md`）
 
