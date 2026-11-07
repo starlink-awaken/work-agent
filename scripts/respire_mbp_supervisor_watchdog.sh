@@ -38,6 +38,7 @@ export PATH="/usr/sbin:/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin:$PATH"
 
 LOG="${RESPIRE_WATCHDOG_LOG:-$HOME/.local/log/respire-watchdog.log}"
 STATE_FILE="${RESPIRE_WATCHDOG_STATE:-$HOME/.local/state/respire-watchdog.state}"
+PROXY_STATE_FILE="${RESPIRE_WATCHDOG_PROXY_STATE:-$HOME/.local/state/respire-watchdog-proxy.state}"
 TARGET="${RESPIRE_WATCHDOG_TARGET:-mbp}"
 FALLBACK_JUMP="${RESPIRE_WATCHDOG_FALLBACK_JUMP:-studio-01}"
 FALLBACK_HOST="${RESPIRE_WATCHDOG_FALLBACK_HOST:-192.168.77.100}"
@@ -54,6 +55,7 @@ CHANNEL="none"
 REMOTE_OUT=""
 
 # 只在「状态或通道变化时」记一行 —— 避免每 5 分钟刷屏。
+# ⚠ 代理与 supervisor 各用一份状态文件 —— 共用会互相顶掉对方 ⇒ 每轮都判成「变了」⇒ 又刷屏。
 note_state() {  # $1 = 状态标记
   local cur="$1 [$CHANNEL]"
   local prev=""
@@ -63,6 +65,18 @@ note_state() {  # $1 = 状态标记
   if [ "$cur" != "$prev" ]; then
     log "$cur"
     printf '%s' "$cur" >"$STATE_FILE"
+  fi
+}
+
+note_proxy() {  # $1 = 状态标记
+  local cur="$1 [$CHANNEL]"
+  local prev=""
+  if [ -f "$PROXY_STATE_FILE" ]; then
+    prev="$(cat "$PROXY_STATE_FILE" 2>/dev/null || true)"
+  fi
+  if [ "$cur" != "$prev" ]; then
+    log "$cur"
+    printf '%s' "$cur" >"$PROXY_STATE_FILE"
   fi
 }
 
@@ -93,20 +107,27 @@ run_remote() {  # $1 = 远端命令
 # ⇒ 节点 logged out ⇒ 主通道死 ⇒ 必须有人把代理拉起来，通道才可能活。
 # ⚠ 无头内核用的是静态出口（不需要联网拉订阅）⇒ 无图形会话也能起。
 if run_remote '
-  if pgrep -f "[m]ihomo" >/dev/null 2>&1; then echo UP; exit 0; fi
+  if lsof -nP -iTCP:7890 -sTCP:LISTEN >/dev/null 2>&1; then echo UP; exit 0; fi
+  if pgrep -f "[C]lashX Meta.app/Contents/MacOS" >/dev/null 2>&1; then echo GUI; exit 0; fi
   if [ -x "$HOME/.local/bin/mbp-headless-proxy.sh" ]; then echo DOWN; else echo MISSING; fi
 '; then
   case "$REMOTE_OUT" in
     UP)
-      :
+      note_proxy "代理在（7890 有人监听）"
+      ;;
+    GUI)
+      # ⚠ ClashX 的内核【内嵌在 GUI 进程里】⇒ 我们的无头守护会主动让位 ⇒ 拉不起来
+      #   ⇒ 这一档只能靠人看一眼 ClashX（它的 dashboard 在 9090）。
+      note_proxy "⚠ ClashX GUI 在跑但 7890 无人监听（无头内核会自动让位 ⇒ 需人看一眼 ClashX）"
       ;;
     DOWN)
       log "无头代理未在跑（通道=$CHANNEL）⇒ 拉起"
       run_remote 'nohup ~/.local/bin/mbp-headless-proxy.sh >>~/.local/share/mbp-headless-proxy.out 2>&1 </dev/null &' >/dev/null
       sleep 3
+      note_proxy "代理已拉起"
       ;;
     MISSING)
-      log "⚠ 目标机上没有无头代理脚本 ⇒ 需部署 scripts/respire_mbp_headless_proxy.sh"
+      note_proxy "⚠ 目标机上没有无头代理脚本（需部署 scripts/respire_mbp_headless_proxy.sh）"
       ;;
   esac
 fi

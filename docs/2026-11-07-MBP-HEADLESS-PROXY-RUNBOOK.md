@@ -70,12 +70,13 @@ ssh -o BatchMode=yes mbp 'echo TAILSCALE_OK'      # 从 mini 直连
 
 ---
 
-## ⚠ 四个容易踩的坑
+## ⚠ 五个容易踩的坑
 
 1. ⚠ **代理是「（重）连控制面时必需」，不是「持续必需」** —— 实测**杀掉内核后 Tailscale 仍然在线**（已建立的连接还在）⇒ ⇒ **「代理没了节点立刻 logged out」不成立**；**真正 logged out 的是重启后重新连控制面那一刻** ⇒ **看护要保的是「下次重连时它在」**。
 2. ⚠ **别让两个内核抢 7890** —— ClashX Meta 的内核**内嵌在 GUI 进程里**、它自己也要绑 7890 ⇒ 无头守护必须**先松手** ⇒ 脚本轮询 GUI 进程（**1 秒粒度**）并退出。
-3. ⚠ **别用 `external-controller: 9090`** —— ClashX 也要那个端口 ⇒ 无头内核改到 `9091`（脚本里 `-ext-ctl`）。
-4. ⚠ **别把「CLI 报 `need RSRS_PASS`」当成记忆链路坏了** —— 无图形会话时**登录钥匙串是锁着的**（`security show-keychain-info` → `User interaction is not allowed.`）⇒ `rsrs` 取不到本地会话密钥（它要五把）⇒ **那是【读不到】不是【坏了】**；常驻 runtime（`rsrs --runtime-internal`）由 supervisor 从凭据文件注入口令启动 ⇒ **不依赖图形会话** ✅。
+3. ⚠ **别用 `pgrep mihomo` 当「代理在不在」的判据** —— ClashX 的内核**内嵌在 GUI 进程里**（不是独立进程）⇒ 用户一旦图形登录接管，`pgrep` 就匹配不到 ⇒ 看护会误判「代理没跑」并反复拉起一个立刻让位退出的守护（每 5 分钟一次噪声）。⇒ **判据用「7890 到底有没有人监听」**（`lsof -nP -iTCP:7890 -sTCP:LISTEN`），看护脚本已按此实现，并把「ClashX 在跑但 7890 没人监听」单列为**需人看一眼**的一档。
+4. ⚠ **别用 `external-controller: 9090`** —— ClashX 也要那个端口 ⇒ 无头内核改到 `9091`（脚本里 `-ext-ctl`）。
+5. ⚠ **别把「CLI 报 `need RSRS_PASS`」当成记忆链路坏了** —— 无图形会话时**登录钥匙串是锁着的**（`security show-keychain-info` → `User interaction is not allowed.`）⇒ `rsrs` 取不到本地会话密钥（它要五把）⇒ **那是【读不到】不是【坏了】**；常驻 runtime（`rsrs --runtime-internal`）由 supervisor 从凭据文件注入口令启动 ⇒ **不依赖图形会话** ✅。
 
 ---
 
