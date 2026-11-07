@@ -37,9 +37,12 @@ PY
 
 echo
 echo "########## [3] 尝试挂载两块物理外置盘 ##########"
+# ⚠ 挂载会卡在故障盘上 ⇒ 必须带硬超时
+# ⚠ 必须用 mountDisk 而不是 mount：APFS 容器的卷（diskNs1）挂在整盘下，
+#    `diskutil mount <整盘>` 会报 "failed to mount ... use mountDisk"，卷根本挂不上
 for d in $(diskutil list 2>/dev/null | grep -E "^/dev/disk[0-9]+ \(external, physical\)" | grep -oE "^/dev/disk[0-9]+"); do
   echo "--- $d ---"
-  diskutil mount "$d" 2>&1 | head -2
+  perl -e 'alarm 30; exec @ARGV' diskutil mountDisk "$d" 2>&1 | head -2
 done
 
 echo
@@ -48,7 +51,8 @@ python3 - <<'PY' 2>&1
 import os, signal, errno
 def alarm(s,f): raise TimeoutError()
 signal.signal(signal.SIGALRM, alarm)
-for p in ["/Volumes/Macintosh HD", "/Volumes/Model", "/Volumes/MODEL-STORE"]:
+for p in ["/Volumes/Macintosh HD", "/Volumes/ThinkRail", "/Volumes/Model",
+          "/Volumes/MODEL-STORE", "/Volumes/USBDISPLAY", "/Volumes/Model/LMStudio"]:
     if not os.path.isdir(p):
         print(f"  {p:24s} 未挂载"); continue
     signal.alarm(12)
@@ -83,10 +87,29 @@ fi
 
 echo
 echo "########## [6] 清理：不留悬着读的挂载点 ##########"
-diskutil unmount /dev/disk9s1 >/dev/null 2>&1
-diskutil unmount /dev/disk5   >/dev/null 2>&1
-diskutil unmountDisk /dev/disk4 >/dev/null 2>&1
-diskutil unmountDisk /dev/disk8 >/dev/null 2>&1
+# ⚠ 不要硬编码 /dev/diskN —— 设备号会漂（2026-11-07 实测：硬编码导致挂死卷根本没卸掉，
+#    外置卷一直留在 /Volumes，powerd 因此一直持有 ExternalMedia 断言）
+# ⚠ 也不能无差别卸载 /Volumes 下所有卷 —— 磁盘映像挂载（如 ThinkRail 农场盘）不是外置物理盘，
+#    卸掉会影响推理服务。
+# ⚠ 判据用 BusProtocol（实测）：外置物理盘 = USB / PCI-Express / Thunderbolt；
+#    磁盘映像 = "Disk Image"；内盘 = Internal=true。设备号会漂 ⇒ 一律动态取。
+is_external_physical_mount() {
+  local mp="$1" bus internal
+  bus=$(diskutil info -plist "$mp" 2>/dev/null | plutil -extract BusProtocol raw - 2>/dev/null)
+  internal=$(diskutil info -plist "$mp" 2>/dev/null | plutil -extract Internal raw - 2>/dev/null)
+  [ "$internal" = "false" ] || return 1
+  [ -n "$bus" ] || return 1
+  [ "$bus" = "Disk Image" ] && return 1
+  return 0
+}
+for mp in $(mount | perl -ne 'print "$1\n" if m{ on (/Volumes/.*?) \(}'); do
+  if is_external_physical_mount "$mp"; then
+    echo "  unmount force $mp"
+    perl -e 'alarm 25; exec @ARGV' diskutil unmount force "$mp" 2>&1 | head -1
+  else
+    echo "  跳过（非外置物理盘，如磁盘映像）: $mp"
+  fi
+done
 ls -1 /Volumes
 
 echo

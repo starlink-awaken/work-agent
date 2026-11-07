@@ -1823,7 +1823,7 @@
   > **实测印证**：mini 的 `/Volumes/Model` 与 `/Volumes/Model/LMStudio` **都不存在**；11 条软链现在指向 **`/Volumes/Lex/omlx-weights/**`**（**逐条可解析**）⇒ **mini 的本地推理挂在 Lex 上**。
   > **已做的订正**：AGENTS.md 契约表 `/Volumes/Model` 与 `/Volumes/Model/LMStudio/**` 由「双机 · 存在」改成 **「MBP 归属 · mini 上不存在」** ⇒ **合同测试由红转绿（14/14）**；§5.78 另起一条 2026-11-07 订正段（旧过程记录一字未改）。
   > ⚠ **顺带纠正我自己的一个说法**：上一版写「保持声明不变、插回即自愈」⇒ **那是在为一个不存在的前提找解** ⇒ ⇒ **正确的做法是把声明改成事实**（契约表登记的是【路径→主机归属】，不是【当前插拔状态】）。
-- [ ] **142. MBP 的外置介质卡在目录 `open()` —— 先重启 MBP（不必拔插）**（2026-11-07 实测，**P1**）　　（⚠⚠⚥ **标题已订正**：原题「两块外置 2TB SSD 都卡死了 —— 需要物理断电重插」**不成立**，详见下方订正段）
+- [ ] **142. MBP 的外置介质卡在目录 `open()` —— 唯一有效的复位是【物理拔插】（重启不可执行、睡眠已证伪）**（2026-11-07 19:25 实测，**P1**）　　（⚠⚠⚥⚠⚥ **标题第 3 次订正**：原题「两块外置 2TB SSD 都卡死了 —— 需要物理断电重插」**不成立**（那是尺子坏了的读数）→ 第 2 版「先重启 MBP（不必拔插）」**也不成立**（**重启不可执行 ＋ 睡眠替代方案已实测证伪**）⇒ ⇒ **现在唯一有效的复位是物理拔插**，详见下方订正段）
   > ⚠⚠⚥ **2026-11-07 15:20–16:00 订正（同一晚，证据更全）：本条的「设备级 I/O 卡死 ⇒ 必须物理断电」判定建立在一个【被证伪的测量】上 ⇒ ⇒ 「必须物理断电重插」这个结论【降级】，处置顺序改为【先重启 MBP，物理拔插退到第二步】**。
   > **订正的依据（这一段是本条最重要的事）**：
   > - **上一轮的核心证据是 `dd if=/dev/disk9s1` 报 `Interrupted system call`（EINTR）⇒ 推断「设备级 I/O 死」**。
@@ -1862,6 +1862,24 @@
   > 只有 `fsck`/裸设备读写这类需要 root 的动作才要密码 ⇒ **那种请在 MBP 的终端里自己跑**（macOS 的 sudo 票据默认按 tty 计，我的 SSH 会话拿不到你终端里的票据）；
   > 或者你在 MBP 上先 `sudo -v` 之后我再试（窗口期约 5 分钟）。
   > ⚠ **当前状态已收拾干净**：两个挂死的卷都已卸载（`/Volumes` 下只剩 `ThinkRail` 与 `USBDISPLAY`），**不留悬着读的挂载点** ⇒ 不会再有进程卡在 `open()` 上（那正是 11-06 那次 8 小时记忆中断的根因）。
+  > ⚠⚠⚥⚠⚥⚠⚥ **2026-11-07 19:00–19:25 再订正（处置顺序第 3 版）：「先重启 MBP」这条【不可执行】，而它的替代方案「睡眠/唤醒」【已被实测证伪】⇒ ⇒ 唯一有效的复位手段是【物理拔插】**。
+  > **① 为什么「重启」是做不到，而不是不建议**：
+  > - MBP 在办公室（LAN `192.168.77.100` · 有线），**人不在它旁边**（你在家的 mini 是 `192.168.31.x` ⇒ 两个网段，mini 到 MBP 的备用 LAN IP 全不通）。
+  > - `profiles status -type enrollment` → **MDM enrollment: No** ⇒ **无 escrow key ⇒ 远程解锁 FileVault 不可能**。
+  > - FileVault On ＋ 无自动登录 ⇒ **重启后停在 pre-boot 解锁界面 ⇒ 系统卷未解开 ⇒ launchd 不起 ⇒ Tailscale 与 sshd 都不起** ⇒ ⇒ **「重启」= 永久失联**（⚠ **连 WoL 也救不了**：唤醒后只会停在解锁界面，系统没起来 ⇒ 隧道依然不通）。
+  > **② 「睡眠/唤醒」已被实测证伪**（19:16–19:25 实测，全过程留了日志）：
+  > - 在**干净的挂载态**（挂死卷已全部卸载）下用 root 执行 `pmset sleepnow` ⇒ **真的挂起了 77 秒**（复位脚本进程被冻结 77s、19:18:23 自行恢复）⇒ ⇒ **醒来后立刻复验：`/Volumes/Model`、`/Volumes/MODEL-STORE`、`/Volumes/Model/LMStudio` 仍然 `open()` 挂死**。
+  > - ⚠ **设备号没变** ⇒ **外置设备没有被重新枚举** ⇒ **USB4/雷雳主控在常供电域，睡眠不碰它** ⇒ ⇒ **睡眠这条路修不好这个故障**（⚠ 这条同时也排除了「短暂挂起就够」的想法）。
+  > **③ 同轮排除的其他手段**：**全新挂载点仍挂死**（`diskutil mountDisk` 挂出新的 `/Volumes/Model` 后立刻探针 ⇒ 仍挂死 ⇒ **不是「挂载点中毒」，是设备/驱动层**）；**`diskutil eject` 无效**（报 ejected 但设备仍留在 IOKit）；**用户态没有可重启的 USB 块设备守护进程**（`launchctl list` 只有 `usbnotificationagent` 与 `DiskArbitrationAgent` ⇒ 存储栈在内核里 ⇒ **Software 层没有把手**）。
+  > **④ 「睡眠被拒」的两个机制（供下次别再踩）**：① `screensharingd` 持有的 `PreventSystemSleep` 断言会**静默否决** root 的 `pmset sleepnow` ⇒ **必须先在【客户端侧】断开屏幕共享**（⚠ **只杀服务端的 `screensharingd` 没用 —— 客户端会在 ~2 秒内自动重连把它复活**）；② **自排的 RTC 唤醒离 `sleepnow` 太近会把睡眠腰斩**（⚠ 5 秒 ⇒ 看起来像「没睡成」）⇒ **每次复位前必须 `pmset schedule cancelall` 清旧闹钟**（⚠ **正确语法不带参数**：`cancelall wake` 会报 Usage 错误）。
+  > **⑤ 处置顺序（第 3 版 · 请照这个做）**：
+  > ① **在 MBP 旁做物理拔插**：拔插 **RTL9210B-CG** 那个 USB 扩展坞的电源/线缆 ＋ **PCIe Lexar 那块**的 Thunderbolt/PCIe 线 —— ⚠ **不需要重启、不需要解锁 FileVault、连接不断**（这是它比「整机断电重启」好的地方）；
+  > ② 拔插后告诉我一声，我在 mini 侧跑 `scripts/respire_mbp_external_volume_recheck.sh` 自动复验；
+  > ③ **若整机有人到场**，断电重启是更强的复位（⚠ 但**必须有人在键盘上敲 FileVault 密码**，否则机器失联）；
+  > ④ **到那一步仍卡**，才轮到「介质是不是真坏了」（需 `sudo fsck_apfs -l -n`，且必须区分「卡死」与「坏道」—— 处置完全不同）。
+  > **⑥ 可并行的绕过路（不需要任何人到场，随时可做）**：**MBP 的 11 条 oMLX 软链里有 10 条指向那两块坏盘**（⚠ **不是原先以为的 4 个**）⇒ **mini 的 `/Volumes/Lex` 上有同一套镜像库、其中 9 个目标目录都在**（总约 34GB；⚠ **唯一 mini 上没有的是 `coding-next`**）⇒ ⇒ **把权重复制到 MBP 内盘（剩余 817GiB）并改指软链，可直接救回 9/10 个模型**，代价约 1.8 小时（实测 mini→MBP 吞吐约 5.3MB/s，走 DERP 中继）。
+  > ⚠ **本轮做过的机器级动作（已全部回滚/收拾干净）**：root 执行 `pmset sleepnow` 一次（真挂起 77 秒后自行恢复）· `pmset schedule cancelall` 清过一次唤醒事件（⚠ **系统自有的 `acmd.alarm` / `calaccessd` 定时器已被它们自己的守护进程自动重新登记**，实测无残留）· 终止过 `screensharingd` 与 `caffeinate`（⚠ **屏幕共享客户端已在 mini 上断开，你可以随时重开 Screen Sharing.app**；`com.apple.screensharing => enabled` 未被改动）· **密码文件已从 mini 抹除**（`~/.mbp-sudo-pass` 先覆写后删除）。
+  > ⚠ **本轮修掉我自己写的三个脚本 bug**（`scripts/respire_mbp_external_volume_check.sh`）：**硬编码 `/dev/diskN`**（设备号会漂 ⇒ 挂死卷根本没卸掉，一直留在 `/Volumes`，违反了「不留悬着读的挂载点」）· **`diskutil mount` 挂整盘**（APFS 容器的卷根本挂不上 ⇒ 那几轮探针是残缺的，必须 `mountDisk`）· **卸载时无差别卸 `/Volumes` 下所有卷**（会误卸 Disk Image 协议的农场盘 ⇒ 改用 `BusProtocol` 判据：外置物理盘 = USB/PCI-Express/Thunderbolt、磁盘映像 = `Disk Image`、内盘 = `Internal=true`）。
 
 ## 🟢 家庭侧盘点（2026-10-20 已由 Agent 只读完成，见 `reports/HOME-INVENTORY-20261020.md`）
 
