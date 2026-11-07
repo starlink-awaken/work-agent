@@ -1847,7 +1847,12 @@
   > - **顺带排除一个怀疑**：CleanMyMac 的 `GetAPFSVolumeRole error`（10 分钟 180 条）看着像元凶 ⇒ **杀进程后复测，Model 的 open() 仍挂死** ⇒ **它只是受害者，不是元凶**。
   > ⇒ ⇒ **新的结论**：**不是「盘坏了」，也不是「必须物理断电」；是 MBP 上「物理外置介质」的 I/O 通路整体僵住（挂载/元数据正常，只有目录 open 卡死）** ⇒ ⇒ **最省事的复位手段是【重启 MBP】** —— 它会重新枚举 PCIe/USB、把这条僵住的通路整体重建。
   > **处置顺序（订正后 · 请照这个做）**：
-  > ① **先重启 MBP**（不用拔插、不用密码；`sudo shutdown -r now` 或图形界面重启都行 —— ⚠ 重启会断 Respire 链路几分钟，mini 侧看护会在 MBP 回来后把 supervisor 拉回）；
+  > ① **先重启 MBP**（不用拔插；`sudo shutdown -r now` 或图形界面重启都行 —— ⚠ 重启会断 Respire 链路几分钟，mini 侧看护会在 MBP 回来后把 supervisor 拉回）；
+  >    ⚠⚠⚥⚠⚥ **但必须有人在 MBP 键盘上输一次 FileVault 密码**（2026-11-07 18:36 实测补正）：**MBP 的 FileVault 是开的**（`fdesetup status` → `FileVault is On.`；内盘系统卷与数据卷都标 `FileVault: Yes (Unlocked)`）⇒ ⇒ **重启后机器会停在【pre-boot 解锁界面】**，**在那之前系统卷没解开 ⇒ launchd 不起 ⇒ Tailscale 与 sshd 都不起 ⇒ 远程彻底断**。
+  >    ⇒ ⚠ **不是「重启后我就连不上」，是「重启后你必须在机器前敲一次密码，我才能连上」**；⚠ **mini 侧看护救不了这个**（它靠 SSH ⇒ sshd 没起来就是死的）。
+  >    ⇒ ⚠ **【不需要关 FileVault】** —— 那是安全降级（这台机存着共享记忆凭据与模型权重），且 macOS 上关闭要 root＋整卷解密，代价远大于「重启后敲一次密码」。
+  >    ⇒ ⇒ **正确做法**：重启 → **在 MBP 键盘上用你的账号密码解锁**（`xiamingxing` 或 `admin` 任一授权用户）→ 等系统起来 → 告诉我一声，我立刻复验。
+  >    ⚠ 顺带核对过：**重启后我能连上的三个前提都成立** —— ① Tailscale 是 `/Library/LaunchDaemons/com.tailscale.brew.plist`（**系统级 LaunchDaemon**、root 跑、PPID=1）② sshd 在 **system 域**（`system/com.openssh.sshd`，不在 gui/501）③ 我的公钥在 `~/.ssh/authorized_keys`（4 条，持久）⇒ ⇒ **解锁之后不需要你图形登录，隧道与 SSH 会自己起来。**
   > ② 回来告诉我一声，我立刻复验：`diskutil mount` → **裸 `open()` 是否还挂** → `ls` → **验 11 条 oMLX 软链是否解析**；
   >    （⚠ **你也可能自己就能验**：本仓 `scripts/respire_mbp_external_volume_recheck.sh` 会**等 MBP 回来 → 等 60 秒让外置设备重新枚举完 → 自动复验并打印「活了/还没好」**；
   >    在 mini 上跑 `bash scripts/respire_mbp_external_volume_recheck.sh` 即可 —— 它已装到 MBP 的 `~/.local/bin/mbp-external-volume-check.sh`）；

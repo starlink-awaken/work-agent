@@ -240,8 +240,13 @@ plist 与说明存档在 `ops/respire/launch/`。
 **不是「盘坏了」，也不是「必须物理断电」** —— 是 **MBP 上「物理外置介质」的 I/O 通路整体僵住**
 （挂载正常、元数据正常，只有目录 `open()` 卡死）。
 
-1. **先重启 MBP**（不拔插、不用密码）：重启会重新枚举 PCIe/USB、把这条僵住的通路整体重建。
+1. **先重启 MBP**（不拔插）：重启会重新枚举 PCIe/USB、把这条僵住的通路整体重建。
    ⚠ 重启会断 Respire 链路几分钟 ⇒ mini 侧看护会在 MBP 回来后把 supervisor 拉回。
+   ⚠⚠⚥⚠⚥ **但重启后必须有人在 MBP 键盘上输一次 FileVault 密码**（2026-11-07 18:36 实测）：
+   **MBP 的 FileVault 是开的**（`fdesetup status` → `FileVault is On.`）⇒ 重启后机器停在 **pre-boot 解锁界面**，
+   **系统卷未解开 ⇒ launchd 不起 ⇒ Tailscale 与 sshd 都不起 ⇒ 远程彻底断** ⇒ ⇒ **「重启后我连不上」的原因是「没解锁」，不是「重启本身」**。
+   ⇒ **不需要关 FileVault**（安全降级 + 关闭需 root 与整卷解密，代价远大于敲一次密码）；
+   ⇒ **解锁之后不需要图形登录**（已逐条核对：Tailscale 是系统级 LaunchDaemon、sshd 在 system 域、公钥在 `authorized_keys`）。
 2. 复验：`diskutil mount` → **裸 `open()` 是否还挂** → `ls` → **验 11 条 oMLX 软链是否解析**。
 3. **只有重启后仍卡** ⇒ 才做物理操作（拔插 RTL9210B-CG 扩展坞供电 + 拔插 PCIe Lexar 的 TB/PCIe 线）。
 4. **到那步仍卡** ⇒ 才轮到「介质是否真坏」的判断（需 `sudo fsck_apfs -l -n`），
