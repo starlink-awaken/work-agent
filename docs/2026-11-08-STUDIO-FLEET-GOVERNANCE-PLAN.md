@@ -63,8 +63,8 @@
 | 维度 | studio-01 | unit-studio-01 |
 |---|---|---|
 | **launchd** | **全部未加载**：`~/Library/LaunchAgents/` 实存 **4 个** plist（`ai.multica.daemon` / `com.google.GoogleUpdater.wake` / `com.user.mount-shared-disks` / `com.yetone.magpie.serve`），但 `launchctl list` 里**无任何第三方 `com.*`/`ai.*` 作业** ⇒ 全部哑火〔本轮实测；⚠ 探针A 报「14 个」与实测不符〕 | `com.user.splash-server` 在役（KeepAlive SuccessfulExit=false，ThrottleInterval 15）〔探针B〕 |
-| **实际监管者** | 每分钟 cron 的 `ensure-studio-services.sh` ＋ 脱离式 `magpie-gateway-supervise.sh`（PID 16504，Nov 7 12:51 起，PPID=1）〔本轮实测〕 | launchd（splash）；其余无 |
-| **omlx 自愈** | ✅ **已实证有效**：`mlx.log` 首行即 `[2026-11-08 20:24:01] Starting oMLX on 0.0.0.0:8000...`，omlx 进程 lstart = **20:24:01**（完全吻合）⇒ **哨兵当分钟把它拉起**；`mlx.log` 20:39 仍在写、`mlx.error.log` 已 3.8 MB 无轮转。⚠ **探针A「哨兵日志 0 字节 / omlx 无监管者」结论不成立**〔本轮实测推翻〕 | omlx 由谁监管**未查明**〔探针B〕 |
+| **实际监管者** | ⚠⚠⚥ **三个，且互相冲突**（T-A20 实测，见 `docs/2026-11-08-STUDIO-OMLX-SUPERVISOR-DIAGNOSIS.md`）：① 每分钟 cron 的 `ensure-studio-services.sh`（⚠ **它是唯一把 omlx 拉起来过的那个**）② ⚠ **root 级的 system LaunchDaemon `/Library/LaunchDaemons/com.local.work-agent.studio-omlx.plist`**（⚠ plist mtime = **Nov 8 20:23** · ⚠ `KeepAlive{SuccessfulExit=false}` ＋ `ThrottleInterval=30` ⇒ ⇒ **它永远抢不到那个端口 ⇒ 每 30 秒失败重试**）③ 脱离式 `magpie-gateway-supervise.sh`（PID 16504，Nov 7 12:51 起，PPID=1）⚠ **它只管 magpie，不管 omlx**〔本轮实测〕 | launchd（splash）；其余无 |
+| **omlx 自愈** | ⚠⚠⚥ **改判：不是「已实证有效」，是【自愈能力未经实证】**（T-A20 实测，2026-11-08 22:30~23:00）：`mlx.log` 首行 `[2026-11-08 20:24:01] Starting oMLX on 0.0.0.0:8000...` 确实与进程 lstart 吻合 ⇒ ⇒ **但那一句是 cron 哨兵自己的 echo ⇒ ⇒ 它是【哨兵第一次真的成功】，不是「无人干预下的自愈」**；⚠ **决定性反证**：`mlx.log`／`mlx.error.log`（⚠ **所有监管者唯一的输出口**）在 **2026-11-07 06:09:39 → 2026-11-08 20:24:05** 之间**零输出** ⇒ ⇒ **那 37 小时（关机 11-07 06:09 ＋ 重启 07:02 ⇒ omlx 随关机而死）里 omlx 一次都没起来，也没有任何监管者把它拉起来** ⇒ ⇒ ⚠ **「重启后自愈」从未被实证**；⚠ 探针A「哨兵日志 0 字节 / omlx 无监管者」结论**部分成立**（⚠ 哨兵日志确实空 · ⚠ 但确实有监管者，⚠ 只是它 37 小时没生效）〔T-A20 诊断，见 §11.8 ＋ 诊断文档〕 | omlx 由谁监管**未查明**〔探针B〕 |
 | **magpie 自愈** | ✅ `magpie tui` 20:24:04 由 `magpie-gateway-supervise.sh`（PID 16504）拉起 ⇒ 与 omlx **同一分钟**恢复 ⇒ 20:24 前后大概率有一次会话/机器重启，**两个监管者都把服务拉回来了**〔本轮实测〕 | — |
 | **keepwarm** | ⚠ `keepwarm.log`：`[2026-11-07 05:59:21] ⚠ omlx/Qwen3.6-27B-MLX-4bit keep-warm error: HTTP Error 401: Unauthorized` ⇒ **keepwarm 探 omlx 不带 key**（与 `health.py` 同源缺陷）；且 `[2026-11-08 20:38:35] ✗ 钥匙串里没有 fleet-ops/magpie-gateway(钥匙串未解锁?),本轮跳过` ⇒ **因无人登录导致钥匙串锁住 ⇒ keepwarm 事实上长期跳过**〔本轮实测〕 | — |
 | **dotfiles** | 有，**`7416b7e`，落后 mini 21 个提交**，`sharedconf/ClashConfig/` 是**旧布局**（无 `ssot/`、无 `dist/`）〔本轮实测〕。`dot/hosts/studio-01/` **存在**，`apply.sh --print-map` **可跑**（靠 `hostname -s` 回退，本机无 `.host` 文件）〔本轮实测〕⇒ 缺口是**落后 21 提交**（缺三分离改造、缺 `magpie serve` 修复），不是「未纳入农场」 | **没有 dotfiles 仓** ⇒ 完全不在配置治理链内〔本轮实测〕；`dot/hosts/unit-studio*` 在上游也不存在 ⇒ 一旦克隆，`apply.sh` 会因**无 host 目录直接报错退出**〔本轮实测〕 |
@@ -187,6 +187,8 @@ flowchart LR
 | 1.3 | unit-studio-01 整机带出 `.secrets/` | A | A3 | — |
 | 1.3 | studio-01 **4 个 plist 存在但全未加载**（不是「服务不可用」—— cron 哨兵 ＋ 脱离式 supervise 已兜底） | A | A4 | — |
 | 1.3 | studio-01 哨兵脚本**身份注释污染**（写 `unit-studio-02`） | A | A4 | — |
+| **A-D20** | ⚠⚠⚥ **studio-01 的 omlx 有【两个互相打架的监管者】**：⚠ cron 哨兵（用户级 · 60s · 靠 `lsof` 判活）拉起了唯一活着的实例；⚠ **root 级的 system LaunchDaemon**（`KeepAlive{SuccessfulExit=false}` ＋ `ThrottleInterval=30`）**永远抢不到那个端口** ⇒ ⇒ **每 30 秒失败重试**（⚠ 实测 `runs = 277` · `last exit code = 3` · 65 秒内新增 2 次 `Address already in use`）⇒ ⇒ **`mlx.error.log` 已 3.98 MB 且仍在涨**（⚠ 无轮转）〔T-A20 实测〕 | studio-01 的 `/Library/LaunchDaemons/` ＋ crontab | A4 | P-5 |
+| **A-D21** | ⚠⚠⚥ **监管面的失败【不留痕】**：⚠ crontab 那一行是 `... ensure-studio-services.sh >/dev/null 2>&1` ⇒ ⇒ **哨兵失败多少次，日志里一个字都没有** ⇒ ⇒ **11-07 那 37 小时的空窗至今查不出原因**（⚠ 三条证据链分别被「无日志」「非 root 不可见」「被丢弃」挡住）⇒ ⇒ **观测缺陷比服务缺陷更致命**〔T-A20 实测〕 | studio-01 的 crontab ＋ 哨兵脚本 | A4 | — |
 | 1.3 | studio-01 **日志无上界**（`mlx.error.log` 3.8 MB）+ keepwarm **401** 与**钥匙串未解锁跳过** | A | A4 | — |
 | 1.3 | unit-studio-01 splash 脚本仓外 + 硬编码绝对路径 + 旧 `run-splash.sh` 撞端口 | A | A4 | — |
 | 1.3 | 运行态 release 无 manifest/SHA 溯源；unit-studio-01 的 work-agent 不是 git 仓 | A | A4 | — |
@@ -245,8 +247,8 @@ flowchart LR
 
 | ID | 仓 | 机器 | 动作 | 验收判据 | 回退 |
 |---|---|---|---|---|---|
-| **T-A20** | work-agent | studio-01 | **根因已定案（不必再诊断「哨兵哑没哑」）**：实测 `mlx.log` 首行 `[2026-11-08 20:24:01] Starting oMLX on 0.0.0.0:8000...` 与 omlx 进程 lstart 完全吻合 ⇒ **哨兵在役、自愈有效**；`magpie tui` 20:24:04 亦被 `magpie-gateway-supervise.sh` 拉起 ⇒ 两者同一分钟恢复。本任务**只补一件事**：查明 20:24 那次掉线的触发源（自动重启？用户登出？电源事件？）并留档 | 产出一份**带证据**的触发源结论（不是猜测）写进本仓文档；若查不到，如实写「触发源未查明，但自愈有效性已实证」 | 只读诊断 ⇒ 无需回退 |
-| **T-A21** | dotfiles | studio-01 | **保住自愈（不是「恢复自愈」）**：① 哨兵脚本头部 `# 24/7 Service Sentinel for unit-studio-02 (headless resilience)` 的**身份注释订正**为 studio-01（这正是 A-D4 身份污染的源头）；② 哨兵判活用的是 `lsof -nP -iTCP:8000` —— 在**无免密 sudo** 机型上只能看**本用户**进程 ⇒ 须在脚本里写明「omlx 必须以本用户运行」这一前提（实测成立：`python3.1`/PID 19702/USER=xiamingxing）；③ `mlx.log` 的 `--host 0.0.0.0` 绑定决策留档 | 脚本头部注释与主机名一致；脚本内含「lsof 只见本用户」的前提说明；**不改任何监听行为**（不把 `--host` 收窄，避免影响 3425/3437 同机共存） | 恢复脚本 `.bak-<ts>`；注释改动无运行时影响 |
+| **T-A20** | work-agent | studio-01 | ⚠⚠⚥ **已实施（只读诊断）** —— ⚠ **触发源＝2026-11-07 06:09 关机 ＋ 07:02 重启**（`last` ＋ `kern.boottime` ＋ 日志时间戳三者吻合）；⚠ **但结论改判**：`mlx.log` 首行 `[2026-11-08 20:24:01] Starting oMLX on 0.0.0.0:8000...` **是 cron 哨兵自己的 echo** ⇒ ⇒ **那是【哨兵第一次成功】，不是「自愈」**；⚠ **决定性反证**：`mlx.log`／`mlx.error.log`（⚠ 所有监管者唯一的输出口）在 **11-07 06:09:39 → 11-08 20:24:05** 之间**零输出** ⇒ ⇒ **37 小时里 omlx 一次都没起来**；⚠ **顺带查出两个新病**：A-D20（两个监管者抢端口 ⇒ 每 30 秒失败重试 ⇒ 日志 3.98 MB 且仍在涨）＋ A-D21（监管面失败不留痕 ⇒ 37 小时空窗查不出原因） | ✅ **交付物**：`docs/2026-11-08-STUDIO-OMLX-SUPERVISOR-DIAGNOSIS.md`（⚠ 12 条证据 ＋ 时间线 ＋ 「已查明 / 未查明」分栏 ＋ 两条互斥修法路线）⇒ ⇒ **验收判据已满足**（⚠ 且比原判据多给了一层：⚠ 原判据预设「自愈有效性已实证」，⚠ 实测**证伪**了它） | 只读诊断 ⇒ 无需回退（⚠ **两台 studio 状态一个字都没改**） |
+| **T-A21** | dotfiles | studio-01 | ⚠⚠⚥ **前提已被 T-A20 改判 ⇒ 措辞作废**（⚠ 原文是「保住自愈（不是恢复自愈）」⇒ ⇒ **自愈从未被实证** ⇒ ⇒ 现在要保住的是【一个 37 小时没生效过的机制】）⇒ ⇒ **① 先补观测再谈保住**（⚠ 见 T-A28）；② 哨兵脚本头部 `# 24/7 Service Sentinel for unit-studio-02 (headless resilience)` 的**身份注释订正**为 studio-01（这正是 A-D4 身份污染的源头）；③ 哨兵判活用的是 `lsof -nP -iTCP:8000 -sTCP:LISTEN` —— ⚠ **它只认「有没有人在听 8000」⇒ ⇒ 会被任何占着 8000 的东西骗过**（⚠ T-A20 实测：⚠ 这正是 37 小时空窗的三种可能之一）⚠ ⇒ 须在脚本里写明「omlx 必须以本用户运行」这一前提（实测成立：`omlx-server`/PID 19702/USER=xiamingxing）；④ `mlx.log` 的 `--host 0.0.0.0` 绑定决策留档 | 脚本头部注释与主机名一致；脚本内含「lsof 只见本用户」＋「判活会被占端口者骗过」两条前提说明；**不改任何监听行为**（不把 `--host` 收窄，避免影响 3425/3437 同机共存）；⚠ **判活语义的改造归 T-A28/T-A29**（⚠ 那是行为改动 ⇒ 须放行） | 恢复脚本 `.bak-<ts>`；注释改动无运行时影响 |
 | **T-A22** | work-agent / dotfiles | studio-01 | **清理悬空与错名**：`com.local.omlx-port-forward`（磁盘无 plist）删除残留引用；`com.local.work-agent.studio-proxy` 的 `192.168.31.237` 改为从 `hosts.toml` 派生的当前地址；`com.user.omlx-smart-gateway` 若确认不存在则从文档/清单移除；⚠ 4 个**存在但未加载**的 plist（`ai.multica.daemon` / `com.google.GoogleUpdater.wake` / `com.user.mount-shared-disks` / `com.yetone.magpie.serve`）逐个定性：启用 / 归档 / 删除（**不默认启用** —— cron 哨兵已在兜底） | 全仓 grep `192.168.31.237` 于 studio 相关上下文**无命中**；`launchctl list` 中无悬空 label；4 个 plist 各自有一句定性结论落纸 | `git revert`；plist 恢复 `.bak-<ts>` |
 | **T-A23** | dotfiles | unit-studio-01 | **splash 启动脚本归仓**：`~/.local/bin/serve-splash-qwen27b.sh` 移入 dotfiles（参数化：模型目录/端口/绑定地址走配置，不再硬编码 `app-splash-mac26-arm64@8` 与绝对路径）；`com.user.splash-server.plist` 改指向仓内副本；**旧 `run-splash.sh` 移走**（会以 `0.0.0.0:8001` 撞现役端口） | 重启后 8001 仍**只绑 `100.124.50.75`**（`netstat` 确认）；`~/.local/bin/` 下不再有 `run-splash.sh` | 恢复 `~/Library/LaunchAgents/com.user.splash-server.plist.bak-<ts>` 并 `launchctl bootstrap` 回旧脚本 |
 | **T-A24** | work-agent | unit-studio-01 | **运行态可溯源**：`~/Project/work-agent` 不是 git 仓 ⇒ 改为从 mini/fleet 拉取的真仓；部署记录写清 commit | `git -C ~/Project/work-agent rev-parse HEAD` 可执行且能在 fleet 侧查到该 commit；`~/.local/share/work-agent/releases/<id>/` 有 manifest（承接 T-A13） | 保留旧目录为 `.bak-<ts>`，不删；切回旧目录即可 |
@@ -255,6 +257,12 @@ flowchart LR
 | **T-A27** | dotfiles / work-agent | studio-01 | **keepwarm 的两个缺陷**：① `HTTP Error 401: Unauthorized` ⇒ keepwarm 探 omlx **不带 key**（与 T-A11 的 `health.py` 同源）⇒ 合并修复；② `钥匙串里没有 fleet-ops/magpie-gateway(钥匙串未解锁?),本轮跳过` ⇒ **无人登录 ⇒ 钥匙串锁住 ⇒ keepwarm 事实上长期跳过** ⇒ 决策：改成不依赖钥匙串的凭据来源，或接受跳过并留档 | keepwarm 不再返回 401；钥匙串跳过要么被消除、要么被显式记为「已知限制」 | 恢复脚本 `.bak-<ts>` |
 
 > ⚠ **风险已下调（相对初稿）**：初稿把「studio-01 的 omlx 无监管者、重启后能否自愈未知」列为本轮最高风险。**实测推翻**：哨兵 `Starting oMLX` 痕迹与进程 lstart 完全吻合 ⇒ **自愈在 20:24 已被现场实证**。因此 T-A21 由「恢复自愈」改为「**保住自愈 + 治身份注释 + 加日志轮转**」，**不再需要 kill 进程做破坏性验证**（已有实证，代价高于收益；如仍要复测，须单独放行）。
+
+> ⚠⚠⚥⚠§ **⚠⚠⚥ T-A20 之后：上面那段「风险已下调」的前提被改判**（⚠ **2026-11-08 22:30~23:00 实测**）—— ⚠ 「自愈在 20:24 已被现场实证」**不成立**（⚠ 那一句是 cron 哨兵自己的 echo ⇒ ⇒ 是【哨兵第一次成功】；⚠ 且 **37 小时里 omlx 一次都没起来**）⇒ ⇒ **风险不是「下调」，是【换了一种形态】**：⚠ 从「无监管者」变成「**有监管者，但它 37 小时没生效，而且失败不留痕**」⇒ ⇒ ⇒ ⇒ **观测缺口比服务缺口更致命**（⚠ A-D21）⇒ ⇒ **T-A21 的「保住自愈」措辞作废**（⚠ 先补观测，再谈保住）⇒ ⇒ ⚠ **并且新查出 A-D20：两个监管者抢同一个端口 ⇒ 每 30 秒失败重试 ⇒ 日志还在涨**。
+
+| **T-A28** | dotfiles | studio-01 | ⚠ **先补监管面的观测**（⚠ 只加观测、不改行为）：① 哨兵**判活结果落盘**（⚠ 记「判活成/败 ＋ 当时看到的占用者」）；② ⚠ **破掉 crontab 的 `>/dev/null 2>&1`**（⚠ 让它失败时能出声）；③ 哨兵判活**认身份不认端口**（⚠ 见 T-A21 ③） | 哨兵每次执行都留下一条记录；判活失败时能看到「当时是谁占着 8000」 | 低（⚠ 只加观测） | `git revert`；crontab 行恢复原样 |
+| **T-A29** | work-agent / dotfiles | studio-01 | ⚠⚠⚥ **止住 30 秒重试风暴（A-D20）**：⚠⚠ **两条互斥路线 ⇒ 需用户裁决（P-5）** —— ⚠ **甲**：留 daemon、撤 cron 哨兵（⚠ 需 sudo · ⚠ 要重做 `KeepAlive` 语义 · ⚠ launchd 无「判活」原语 ⇒ 需 wrapper）⚠ **乙**：留 cron 哨兵、撤 daemon（⚠ 需 sudo · ⚠ `launchctl bootout system/...`）⚠ **两条都解决不了那 37 小时**（⚠ 那是 T-A28 的活） | `launchctl print system/com.local.work-agent.studio-omlx` 不再 `spawn scheduled`；`mlx.error.log` 不再以 30 秒/次的速度增长；⚠ **omlx 仍只跑一个实例且端口 8000 仍在听** | 中（⚠ 动 launchd / crontab ⇒ 需 sudo ⇒ 需放行） | ⚠ daemon 侧：`~/Library/Application Support/WorkAgent/backups/` 里有 **3** 份 10-19 的 plist 备份 ＋ 重新 `bootstrap`；⚠ crontab 侧：恢复原行 |
+| **T-A30** | work-agent | mini | ⚠ **把「监管者的自愈能力」变成机检**：⚠ ⚠ **判据＝「哨兵或 daemon 在【上次被拉起之后】留下过一次【成功启动】的痕迹」**（⚠ **不是**「端口现在在听」——⚠ 那正是 T-A21 ③ 那个**被骗过**的判活）⚠ ⇒ ⇒ **口径与 `studio_ledger_anchor_audit` 同族**（⚠ 读到 ≠ 生效 ⇒ ⇒ 「端口在」不等于「它是被监管者拉起来的」） | 采集器新增「监管面成功痕迹」一项；⚠ 与实测日志对齐后能指出「上一次自愈成功是什么时候」 | 低（⚠ 只读 + 判定在 payload 里） | `git revert` |
 
 ---
 
@@ -303,7 +311,7 @@ flowchart LR
 | **批次 0**（可直接做） | 本方案文档入仓；T-A09/T-A10（只读采集脚本 + 日读登记）；A2 批次里只改观测代码的部分（T-A11/T-A12/T-A13） | 零运行时风险（只影响本仓与只读采集） | 无需放行 |
 | **批次 1**（台账写） | T-A01 ~ T-A08 | 低（只改台账与生成物，不影响运行时）；但 **T-A06 与 T-A07 需单独确认**：前者改 dotfiles 真源的字段结构，后者改 dotfiles 的端点引用方式（涉及 8 个文件） | 层 A 内部 |
 | **批次 2**（凭据与权限） | T-A14 ~ T-A19 | 中（动凭据/权限/远端文件） | 逐条放行；T-A18 只清点、T-A19 才删 |
-| **批次 3**（监管面） | T-A20（触发源诊断·只读）→ T-A21（保住自愈·治注释与前提）→ T-A22/T-A23（清理归仓）→ T-A24/T-A25（可溯源）→ T-A26/T-A27（日志轮转 + keepwarm） | **中**（自愈已实证 ⇒ 剩余动作以观测与治污为主；T-A23 仍碰 launchd，单独放行） | T-A20 交触发源结论；**不做破坏性自愈复测**（已有 20:24 实证，代价高于收益）；T-A23 单独放行 |
+| **批次 3**（监管面） | T-A20（触发源诊断·只读）✅ → **T-A28（监管面补观测）** → **P-5 裁决** → **T-A29（止住 30 秒重试风暴）** → T-A21（治注释与前提）→ T-A22/T-A23（清理归仓）→ T-A24/T-A25（可溯源）→ T-A26/T-A27（日志轮转 + keepwarm） | ⚠⚠⚥ **中 → 高**（⚠ T-A20 查出【两个监管者抢同一个端口】⇒ ⇒ 风暴**仍在继续**⇒ ⇒ **日志仍在涨**） | ⚠ T-A20 交触发源结论（✅ 已交，⚠ 且**改判了一条前提**）；⚠ **T-A29 需 P-5 裁决**；⚠ **不做破坏性自愈复测**（⚠ 自愈**从未被实证** ⇒ ⇒ 若要复测 ⇒ ⚠ **须单独放行**）；⚠ T-A23 单独放行 |
 | **批次 4**（层 B 分发） | T-B01 ~ T-B11 | 中（改配置、重启代理内核） | **层 A 全部验收通过**；T-B10 依赖 P-3 裁决 |
 | **批次 5**（iCloud 退只写） | T-B12 ~ T-B15 | 中（动 iCloud 目录名 ⇒ 影响其他已同步设备） | 批次 4 通过；**必须先做 T-B13 只读导出** |
 | **批次 6**（残留清理） | T-B16（删除部分）、T-B17 | 低但不可逆 | 单独放行 |
@@ -331,7 +339,7 @@ flowchart LR
 
 ### P-2 · studio-01 要不要把服务监管迁到 launchd（域缺失怎么绕）
 
-**实测已把这个问题降级**：cron 哨兵 ＋ 脱离式 supervise 在 2026-11-08 20:24 的一次会话/机器重启后**成功把 omlx 与 magpie 拉回**（`mlx.log` 的 `Starting oMLX` 痕迹与进程 lstart 同为 20:24:01）⇒ **现状是够用的**。
+⚠⚠⚥ **⚠ T-A20 之后，这段前提已被改判**（⚠ 2026-11-08 22:30~23:00 实测）：① 20:24:01 把 omlx 拉回来的是 **cron 哨兵**（⚠ 那句 `Starting oMLX` 是哨兵自己的 echo）⇒ ⇒ **不是「脱离式 supervise」**（⚠ 它只管 magpie）；② ⚠ **在 2026-11-07 06:09 关机 ＋ 07:02 重启之后，omlx 有 37 小时一次都没起来** ⇒ ⇒ **「现状是够用的」不成立**；③ ⚠ 而且现状是**两个监管者抢同一个端口**（⚠ root 级 daemon 每 30 秒失败重试）⇒ ⇒ **现状并不安静**。
 
 事实：**无 gui/501 域、无免密 sudo** ⇒ mini/MBP 的 `launchctl bootstrap gui/501` 走不通。
 候选：(a) **维持现状**（已实证有效，成本最低）⇒ **建议**；
@@ -339,6 +347,8 @@ flowchart LR
 (c) 要求用户到场登录一次以生成 gui 域，再装 launchd（依赖人工到场）。
 
 ⚠ 迁 launchd 的**真实收益**是「开机自启 ＋ 不用每分钟轮询 ＋ 日志统一管」，**代价**是失去「脱离式、无登录会话也能跑」的可靠性。**若无明确需求，建议不迁**（本方案不代定）。
+
+⚠⚠⚥ **⚠ 但 T-A20 查出一条新事实**：⚠ **studio-01 现在【已经有一个 system LaunchDaemon】**（⚠ `/Library/LaunchDaemons/com.local.work-agent.studio-omlx.plist` · ⚠ `UserName=xiamingxing` · ⚠ `RunAtLoad=true` · ⚠ `KeepAlive{SuccessfulExit=false}` · ⚠ `ThrottleInterval=30`）⇒ ⇒ **「迁不迁 launchd」这个问题已经部分被现实回答了**：⚠ **它迁了，而且迁出来的那个正在每 30 秒失败一次** ⇒ ⇒ ⚠ **所以本题真正要裁的不是「要不要 launchd」，而是「留哪一个监管者」** ⇒ ⇒ **见 P-5**。
 
 ### P-3 · 两台 studio 的代理凭据范围
 
@@ -348,6 +358,23 @@ studio-01 现在**完全没有代理**（7890 全关）；unit-studio-01 有 mih
 (b) 给 studio 单独开一套服务端凭据（需在服务端加节点，工作量更大）；
 (c) studio-01 不接代理（保持无出口），unit-studio-01 单独凭据。
 **建议 (c)**（studio-01 无出口需求时不扩面），**但由用户定**。
+
+### P-5 · studio-01 的两个监管者留哪一个（T-A20 新增，⚠ **本轮不代定**）
+
+**已备事实**（⚠ 全部来自 T-A20 的只读实测，⚠ 证据链见诊断文档）：
+
+| 监管者 | 归属 | 判活方式 | 节拍 | 现状 |
+|---|---|---|---|---|
+| **cron 哨兵** `ensure-studio-services.sh` | 用户级（⚠ crontab `* * * * *`） | ⚠ `lsof -nP -iTCP:8000 -sTCP:LISTEN`（⚠ **只认「有没有人在听」**） | 60 s | ⚠ **它是唯一把 omlx 拉起来过的那个**（20:24:01）· ⚠ 但 **37 小时没生效** · ⚠ **失败不留痕**（`>/dev/null 2>&1`） |
+| **system LaunchDaemon** `com.local.work-agent.studio-omlx` | ⚠ **root 拥有**（`/Library/LaunchDaemons/`）· ⚠ `UserName=xiamingxing` | ⚠ 无（⚠ launchd 只看退出码） | ⚠ `ThrottleInterval=30` | ⚠ **永远抢不到端口**（端口被哨兵那个实例占着）⇒ ⇒ **`runs = 277` · `last exit code = 3` · 每 30 秒一次 EADDRINUSE** ⇒ ⇒ `mlx.error.log` **3.98 MB 且仍在涨** |
+
+**候选**（⚠ 两条互斥 ⇒ ⇒ **选一条就等于选另一种监管形态**）：
+- ⚠ **甲：留 daemon、撤 cron 哨兵** —— ⚠ 要重做 `KeepAlive` 语义（⚠ launchd 没有「判活」原语 ⇒ 需 wrapper 或让 omlx 占用端口时**干净退出 0**）⚠ ⚠ **而 `SuccessfulExit=false` 的原意正是避开「退出 0 就不再拉起」这个坑** ⇒ ⇒ **改语义要实测**；
+- ⚠ **乙：留 cron 哨兵、撤 daemon** —— ⚠ `launchctl bootout system/com.local.work-agent.studio-omlx`（⚠ **需 sudo**）⚠ ⚠ **代价：失去开机自启**（⚠ 无 gui 域 ⇒ launchd 用户域也受限 ⇒ cron 仍是唯一自启路径）；
+- ⚠ **丙：两个都留，但先止住风暴**（⚠ 例如把 daemon 的 `ThrottleInterval` 提到几小时、并在端口已被占用时干净退出）⇒ ⇒ **最保守**，⚠ 但也只是**把噪音变小**，不解决「两个监管者」这个结构。
+
+⚠ **本项阻塞**：T-A29（止住 30 秒重试风暴）· T-A26（日志轮转的优先级）· T-A28（哨兵观测的形态）。
+⚠ **本项【不】解决**那 37 小时空窗的成因（⚠ 那是 T-A28 的活，且三条证据链都被权限/日志策略挡住 ⇒ ⇒ **不猜**）。
 
 ### P-4 · mini 的 WebDAV 分发面是否需要为 studio 扩容
 
@@ -519,3 +546,32 @@ mini 的 `magpie-webdav` 在 `100.64.110.118:8090`，两台 studio 均可达（4
 - ⚠ **零新门禁面**（⚠ **门禁面仍 41 · 探针数仍 13**）· ⚠ **零新真相源**（⚠ 台账仍是 fleet-ops `hosts.toml`，⚠ 锚点仍是本仓 `config/machine-anchors.json`）。
 
 ⚠ **回退方式**：⚠ 两条都是**新增文件** ⇒ ⇒ `git revert` 那个 PR 即回到原状；⚠ **对两台 studio 零副作用**（⚠ 全程只读）。
+
+### 11.8 T-A20：触发源诊断 —— ⚠ **结论改判了一条既有前提**（2026-11-08 已实施 · 只读）
+
+**交付物**：`docs/2026-11-08-STUDIO-OMLX-SUPERVISOR-DIAGNOSIS.md`（⚠ 12 条证据 ＋ 时间线 ＋ 「已查明 / 未查明」分栏 ＋ 两条互斥修法路线）。
+
+⚠ **触发源（已查明）**：⚠ **2026-11-07 06:09 关机 ＋ 07:02 重启** ⇒ ⇒ `last`（shutdown/reboot）＋ `kern.boottime` ＋ 日志最后一条时间戳**三者吻合** ⇒ ⇒ omlx 随关机而死。
+
+⚠⚠⚥ **但结论改判**：⚠ 方案里那句「**自愈在 20:24 已被现场实证**」**不成立** ——
+
+| 原判断 | 新证据 | 改判 |
+|---|---|---|
+| ⚠ `mlx.log` 首行 `20:24:01` ＋ 进程 lstart 吻合 ⇒ **自愈实证** | ⚠ 那一句 `[2026-11-08 20:24:01] Starting oMLX on 0.0.0.0:8000...` **是 cron 哨兵脚本自己的 echo**（`ensure-studio-services.sh:19`）⇒ ⇒ 那是【哨兵第一次真的成功】，⚠ **不是「无人干预下的自愈」** | ⚠ **自愈能力【未经实证】** |
+| ⚠ 「探针A：omlx 无监管者」不成立 | ⚠ 确实有监管者（cron 哨兵）⚠ 但 ⚠ **37 小时里一次都没生效** | ⚠ 探针A **部分成立**（⚠ 哨兵日志确实空 · ⚠ 但有监管者） |
+| ⚠ 「脱离式 supervise ＋ cron 哨兵双保险」 | ⚠ `magpie-gateway-supervise.sh` **只管 magpie**（`INTERVAL=60`）⇒ ⇒ **兜底 omlx 的只有 cron 一个** | ⚠ **订正** |
+
+⚠⚠⚥ **决定性反证（一条）**：`mlx.log`／`mlx.error.log` **是所有监管者唯一的输出口**（⚠ 哨兵与 daemon 的**全部历史版本**，⚠ 含 10-19 的三份备份 plist，都写这两个文件）⇒ ⇒ 两份文件在 **2026-11-07 06:09:39 → 2026-11-08 20:24:05** 之间**零输出** ⇒ ⇒ **那 37 小时里没有任何 omlx 进程在跑**（⚠ 不是「日志没开」，是「进程不在」）。
+
+⚠⚠⚥ **顺带查出两个新病（方案里原本没有）**：
+
+| 编号 | 病 | 证据 | 阻塞于 |
+|---|---|---|---|
+| ⚠ **A-D20** | ⚠⚠⚥ **两个监管者抢同一个端口**：cron 哨兵（用户级 · 60s · `lsof` 判活）拉起了唯一活着的实例；⚠ **root 级的 system LaunchDaemon**（`KeepAlive{SuccessfulExit=false}` ＋ `ThrottleInterval=30`）**永远抢不到** ⇒ ⇒ **每 30 秒失败重试** | ⚠ `launchctl print system/com.local.work-agent.studio-omlx` ⇒ `state = spawn scheduled` · **`runs = 277`** · `last exit code = 3`；⚠ **实测 65 秒内新增 2 次 `Address already in use`**；⚠ `mlx.error.log` **3,977,363 字节且仍在涨** | ⚠ **P-5**（T-A29） |
+| ⚠ **A-D21** | ⚠⚠⚥ **监管面的失败不留痕**：crontab 那一行 `... >/dev/null 2>&1` ⇒ ⇒ **哨兵失败多少次，日志里一个字都没有** ⇒ ⇒ **37 小时空窗至今查不出原因** | ⚠ crontab 行原文；⚠ 三个候选成因分别被「无日志」「非 root 不可见」「被丢弃」挡住 ⇒ ⇒ **不猜** | —（T-A28） |
+
+⚠ **未查明（⚠ 如实标出）**：⚠ **那 37 小时里哨兵为什么没把 omlx 拉起来** —— ⚠ 三种可能都还开着：**(a)** 8000 被某个**身份不明**的东西占着 ⇒ `lsof` 判活被骗过（⚠ 那东西在所有日志里零痕迹）；**(b)** cron 在那段时间没执行那一行（⚠ cron 自己的执行日志非 root 不可见）；**(c)** 哨兵执行了但静默失败（⚠ 输出被 `/dev/null` 吃掉）⇒ ⇒ **三者都不可判 ⇒ ⇒ 按 T-A20 的验收口径「查不到就如实写」落纸**。
+
+⚠ **新增三条任务**：**T-A28**（监管面补观测 · 低风险）· **T-A29**（止住 30 秒重试风暴 · ⚠ **需 P-5 裁决**）· **T-A30**（把「监管者的自愈能力」变成机检 · 判据＝「上一次被拉起后留下过一次**成功启动**的痕迹」⚠ **不是**「端口现在在听」——⚠ 那正是会被骗过的那个判活）。
+
+⚠ **本波【没做】什么**（⚠ 诚实边界）：⚠ **全程只读** ⇒ ⇒ **studio-01 的状态一个字都没改**（⚠ daemon 还在每 30 秒重试，⚠ **因为止住它是写动作** ⇒ ⇒ 须放行）；⚠ **没有做破坏性复测**（⚠ kill omlx 验证自愈 ⇒ ⚠ 风险动作 ⇒ ⚠ 须单独放行）；⚠ **没有改任何台账**。
