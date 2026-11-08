@@ -31,6 +31,7 @@
 | 17 | `sched_health_check.py` 查不出 crontab 重复 | 中 | 增 `cron_duplicate_lines()` + 7 项单元测试 + 接进 CI 工作流 | ✅ |
 | 18 | 陈旧远端跟踪分支 35 → 15；prunable worktree | 低 | `git fetch --prune` + `git worktree prune` | ✅ |
 | 19 | 两个 `*.plist.pre-local-ops` 遗留文件躺在 LaunchAgents 目录 | 低 | 移出到 `~/.local/state/launchagents-legacy-backup-20261108/` | ✅ |
+| 20 | dotfiles 仓内 **34 条符号链接全是仓外绝对路径**（`/Users/<用户名>/…`）⇒ 换用户名/换家目录/换机静默断链；且两机技能库安装面不同 ⇒ 仓库自带 **3 条悬空链接**（mini 缺 `Browser`，MBP 缺 `Media`/`Utilities`） | 中 | ① 34 条目标一律改**相对路径**（改写前后逐条比对解析结果零变化）② 新增事实源 `state/symlink-farm.json`（`target`/`kind`/`present_on`）③ 新增门禁 `bin/symlink-farm.test.ts`（五条契约：索引↔清单一一对应、target 与 blob 逐字一致、目标必须相对、`present_on` 只能登记已声明机器、**现场实测 ⇔ 声明一致**） | ✅ dotfiles `fdf4313` · 门禁 12 → **17 pass** · 两机同提交、门禁双机全绿 |
 
 ---
 
@@ -90,7 +91,8 @@ zg 升到 0.3.0 后管理命令加了 `--` 前缀。**两个地方还在用旧�
 |---|---|---|
 | MBP 的 `omlx` 配置列了本机不存在的后端端点 | `mbp-m5-max-128g-*` 指向 `127.0.0.1:18080`（无监听）；远端后端在 MBP 上无法授权 ⇒ 守护每轮探测都报 `LM Studio transport is unreachable`（~100KB/分钟） | **已用日志轮转兜住**（不再撑爆磁盘）；根因属拓扑配置，需另行定夺 |
 | `com.local.magpie-webdav` 的 launchd 监管 | 该作业的 launchd job 状态卡死（bootout/bootstrap/enable/kickstart 都试过，仍不 spawn） | 服务 **UP**（脱离式实例，`PROPFIND → 401`）；⚠ **代价：崩溃/重启后不会自动回来**，需重拉 |
-| MBP 的 work-agent 检出 | HEAD `7f3065e` 落后、且有 62 处未提交改动（另一条 claude 会话的在途工作区） | **按用户裁决：不碰，只在报告标注** |
+| MBP 的 work-agent 检出 | HEAD `7f3065e` 落后、且有 **63** 处未提交改动（另一条 claude 会话的在途工作区） | **按用户裁决：不碰，只在报告标注**。本轮只做了**不动工作区**的两件事：① 修复被误删的 `origin/main` 跟踪引用（此前一次失败 fetch 的 prune 把它删了，`origin/HEAD` 悬空）② 从 mini 取对象 ⇒ `origin/main` = `267bb89`，**HEAD 与工作区一律未动**。⚠ 远端 32 个变更文件中有 **7 个**与在途改动重叠（`AGENTS.md`/`.omo/STATE.md`/`docs/NEXT-PLAN.md`/`tasks/PROGRESS.md`/`tasks/USER-ACTIONS.md` 等）⇒ **必须由那会话先收口，再 ff** |
+| dotfiles 的 `sharedconf/Skills-Common/web-access` 子模块工作树有本地改动 | `SKILL.md` 的技能描述被本地改写为「所有联网操作统一入口」；上游 `eze-is/web-access` **没有**这条改动（已核 `origin/main`），而做成子模块内的本地提交又会让 gitlink 指向上游不存在的 commit ⇒ 新机 clone 落空 | **有意脏**（非回归）：维持「上游 submodule + 本地工作树补丁」现状，已在 `docs/SYNC-MATRIX.md` v1.13 留档 |
 | `muse` 的真实地址 | `100.90.203.0` 主机位全 0（疑网段地址） | 需在 tailnet 控制面确认；清单里已标「地址形态待核」 |
 | `studio-home-lan` 兜底别名 | 仍在 MBP 手写 ssh config 里 | `studio-lan` 已进 SSOT；**这一条**要么一并登记、要么在 MBP 单删 |
 | 远端 14 个未合并分支 | 疑为其他会话的活工作 | **不删**（未合并 ⇒ 可能是活工作） |
@@ -100,7 +102,7 @@ zg 升到 0.3.0 后管理命令加了 `--` 前缀。**两个地方还在用旧�
 ## 四、门禁与验收
 
 **work-agent**：`project_check` PASSED(61) · `reports_catalog --check` PASS(138) · 契约测试 14/14 OK ·
-全量 unittest **Ran 4210 tests OK (skipped=7)**（本批改动后复跑；⚠ 首轮曾红 2 项，见下）。
+全量 unittest **Ran 4213 tests OK (skipped=7)**（本批改动后复跑；⚠ 首轮曾红 2 项，见下）。
 
 ⚠⚠⚥ **一处我自己的失误，如实记录**：我给 `sched_health_check.py` 的新函数补合同测试时，
 **第一版测试直接调了 `main()`，而生产路径在命中问题时会调 `scripts/push_alert.sh` ⇒ 真往手机推 Bark**
@@ -116,7 +118,7 @@ zg 升到 0.3.0 后管理命令加了 `--` 前缀。**两个地方还在用旧�
 
 **fleet-ops**：`make gen` 写入 4 个生成物 · `make check` 同步 · `make test` **Ran 93 tests OK**（原 90 + 新增 3）· `make lint` 无告警。
 
-**dotfiles**：`bun test bin/` ⇒ 12 pass / 0 fail。
+**dotfiles**：`bun test bin/` ⇒ **17 pass / 0 fail**（原 12 + 新增 5 条符号链接农场契约）· 两机同提交 `fdf4313` · 仓内绝对路径符号链接 **34 → 0**。
 
 **local-ops**：`bash -n` 通过；MBP 部署副本 sha256 与仓内一致。
 
@@ -126,7 +128,7 @@ zg 升到 0.3.0 后管理命令加了 `--` 前缀。**两个地方还在用旧�
 
 ---
 
-## 五、复查时该记住的四条
+## 五、复查时该记住的六条
 
 1. **崩溃循环作业的判据是「端口有没有人监听」，不是「有没有那个进程」** —— GUI 内核内嵌在 GUI 进程里，进程判据会失配。
 2. **孤儿进程比崩溃循环更隐蔽**：launchd 已卸载而进程未退 ⇒ 端口被占 ⇒ 新实例永远绑不上 ⇒ 且那个孤儿本身可能已经**不响应**（本轮 8090 就是：占着端口但 `PROPFIND → 000`）。
@@ -136,3 +138,7 @@ zg 升到 0.3.0 后管理命令加了 `--` 前缀。**两个地方还在用旧�
    但**没有**「不许真推送」的约定 ⇒ ⇒ 我这次测试真推了 Bark ⇒ ⇒ **现已补上**：
    `tests/test_no_outbound_push.py`（§5.176）用 AST 形状钉住「不许引用推送脚本」与
    「调有推送出口的守卫必须封 PUSH」⇒ ⇒ **这条口径从此机器判，不再靠人记**。
+6. **仓内的绝对路径符号链接是「换机静默断链」的种子**：它不会让 `git status` 变红，
+   只在工具真去读的时候才发现链接没了 ⇒ ⇒ **链接目标要相对**（可移植），
+   且**「哪台机器装了什么」必须写成声明并与现场对账**（本轮：清单 `state/symlink-farm.json`
+   + 门禁 `bin/symlink-farm.test.ts`，现场与声明不符即红）⇒ ⇒ **别让「机器差异」藏在 git 里**。
