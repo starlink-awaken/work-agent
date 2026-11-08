@@ -94,6 +94,10 @@
 | **A-D13** | **dotfiles 才是 studio 地址的硬编码大户**：12 处写死 `100.74.244.58`（studio-01 的 tailnet），含 `bin/tcp-bridge.py`（`13425→:3425`、`11234→:1234`）、`bin/desktop-task-worker.py`、`menubar/{projector.py,hub.30s.sh,parts/sync-magpie-cluster.py,parts/magpie-metrics-stat.py}`、`dot/hosts/macbook-pro-brew/zshrc`（3 个 alias）⇒ **端点真源在第三处失守** | `dotfiles/`（全仓） | 〔本轮实测〕 |
 | **A-D14** | `dotfiles/docs/SYNC-MATRIX.md:104` 写「Studio 没有 `dot/hosts/studio-01/` 目录 → `apply.sh` 直接报错退出」⇒ **该陈述已过期**（实测目录存在、`--print-map` 可跑） | `dotfiles/docs/SYNC-MATRIX.md` | 〔本轮实测〕vs〔台账〕 |
 | **A-D15** | `bin/tcp-bridge.py` 的 `11234 → 100.74.244.58:1234` 指向 **studio-01 的 LM Studio**，而 studio-01 **现在没有 1234 监听**（应用未装/未跑）⇒ 该转发是**死的** | `dotfiles/bin/tcp-bridge.py` | 〔本轮实测〕vs〔探针A〕 |
+| **A-D16** | **两台 studio 共用同一把 omlx 凭据**：`~/.omlx/admin_api_key` 与 `~/.omlx/settings.json` 的 `auth.api_key` 在两机**指纹完全相同**（`3739e91e257b`），`auth.secret_key` 也同（`d93313f93e65`）⇒ **一把钥匙失守 ⇒ 两机同时失守**；且 `auth.allow_unauthenticated_inference = False` ⇒ **无鉴权探针必然 401** | 两台 studio 的 `~/.omlx/` | 〔本轮实测〕 |
+| **A-D17** | **CI 绿 ≠ 本地绿**：CI 跑 `python3 -B -m unittest`（`-B` ⇒ `sys.dont_write_bytecode=True`）⇒ ⇒ 审计导入夹具时**不落** `__pycache__` ⇒ 本地 pytest（无 `-B`）**落** ⇒ ⇒ `test_the_audit_writes_nothing` 在 **CI 绿、本地红** ⇒ **一条环境依赖的假绿**（已修，见 §11） | `.github/workflows/project-check.yml` ＋ `scripts/suite_denominator_audit.py` | 〔本轮实测〕 |
+| **A-D18** | **两台 studio 的 release 是【互相拷贝】的，不是各机构建的**：两机的 `~/.local/share/work-agent/releases/` 下**同样 4 个目录**（`0c2996f` / `5108c309db1c` / `be0d7cac5278` / `ededb1300e66`），**路径与 mtime 完全一致**；⚠ 且**每个 release 目录内只有 `config/` 与 `ops/`、没有任何 manifest**，⚠ **`release-staging/` 目录根本不存在** ⇒ ⇒ **`build-release.py` 的 staged manifest 从未被写过** ⇒ ⇒ **release 机制在这两台机上被整个绕过** ⇒ ⇒ **「运行态对应哪个 commit」无从证明**（T-A13 要补的就是这个洞：manifest 必须**落在 release 目录内**，这样拷贝也带着它） | 两台 studio 的 `~/.local/share/work-agent/releases/` | 〔本轮实测〕 |
+| **A-D19** | **CI 的绿里藏着「不可判」**：`scripts/model_gateway_probe.py --mode offline --fail-on-config-drift` 在 **CI（ubuntu、无本机 omlxc 配置）报 `UNDECIDED` ⇒ 绿**；在 **mini 上真跑则报 3 处 `route_name_missing` ⇒ rc=2 ⇒ 红**（⚠ **main 上同样红** ⇒ 既有问题，非本轮引入）⇒ ⇒ **CI 那一步的绿不代表「无漂移」，只代表「读不到本机配置」**（⚠ **不可判 ≠ 没问题**）⇒ ⇒ **教训：凡「靠本机配置才判得了」的门禁，CI 上恒绿 ⇒ 它的绿没有信息量** | `.github/workflows/project-check.yml` ＋ `scripts/model_gateway_probe.py` | 〔本轮实测〕 |
 
 ### 1.5 巡检口径缺陷
 
@@ -390,3 +394,39 @@ mini 的 `magpie-webdav` 在 `100.64.110.118:8090`，两台 studio 均可达（4
 - `fleet-ops/inventory/hosts.toml` —— 端点唯一真源
 - `fleet-ops/docs/NETWORK.md` —— 实验网拓扑与 tailnet 策略
 - `dotfiles/sharedconf/ClashConfig/README.md` —— SSOT / 分发 / 备份三分离的权威说明
+
+---
+
+## 11. 实施进展
+
+> ⚠ **本节是滚动账**：⚠ 每次实施完就往这里落一条（⚠ **不回头改已合入的判断**，⚠ 改了就写清「被谁推翻」）。
+
+### 11.1 批次 0（无需放行）—— 2026-11-08 已实施
+
+| 任务 | 状态 | 做了什么 |
+|---|---|---|
+| **T-A11**（`health.py` 假阴性 + `node_id` 串机） | ✅ **已实施** | ① 探针**带鉴权**（读 `~/.omlx/admin_api_key`，⚠ **密钥只进 HTTP 头**，不进 argv、不进回执）；② **401/403 单独成态**（`REACHABLE_AUTH_REQUIRED` / `REACHABLE_AUTH_REJECTED`）⇒ **不再被折成「不可达」**；③ `node_id` **不再硬编码** ⇒ 解析链 `WORK_AGENT_NODE_ID` → `~/.local/share/work-agent/node-id`（每机自持，**PROVEN**）→ `config/studio.json`（**DECLARED**，⚠ 区分不了机器）→ 主机名（**HOSTNAME**），回执带 `identity.{node_id_source,node_id_state,node_id_conflict}`；④ 新增 20 条合同测试（`tests/test_studio_health_probe.py`，⚠ 回环临时后端 ⇒ 不碰真机） |
+| **附带修掉一条红门禁** | ✅ **已实施** | `scripts/suite_denominator_audit.py::_load_module` 用 `exec_module` 导入夹具 ⇒ **导入机制会往【被体检的那棵树】里写 `__pycache__`** ⇒ **违反该审计自己声明的「只读」** ⇒ 根因在审计侧 ⇒ 修审计（加载期间压掉字节码写入 ＋ 用完还原）＋ 补 2 条精确回归测试 ⇒ **本地红转绿** |
+
+> ⚠ **T-A11 顺带进的两处契约登记**（⚠ 本仓的「不许腐」纪律）：
+> ⚠ ① `AGENTS.md` 契约表新增两行（⚠ **正文里出现的路径型 token 必须先进表**）：`~/.omlx/admin_api_key`（⚠ 主机＝studio · **mini 上不存在**）＋ `~/.local/share/work-agent/node-id`（⚠ 同上）；
+> ⚠ ② 散文里新增 §5.901 条目 ＋ 同步 `tests/test_suite_denominator_audit.py` 的**声明数 52 → 54**（⚠ 静态口径）**/ 实际数 43 → 45**（⚠ unittest 口径）⇒ ⇒ **「声明数与静态数必须一致」那条判据不许腐**。
+
+> ⚠ **T-A11 的实测依据**（2026-11-08，两台 studio 均实测）：
+> `no-auth = 401` / `bearer-right = 200` / `bearer-wrong = 401` ⇒
+> **旧探针在两台机上都是恒假阴性**（⚠ **探针只报了 unit-studio-01，studio-01 同样如此**）。
+
+> ⚠ **A-D17 的教训**（⚠ **值得单独立条纪律**）：
+> ⚠ **CI 绿 ≠ 本地绿** —— CI 跑 `python3 -B`（`sys.dont_write_bytecode=True`）⇒ 审计导入夹具**不落**字节码 ⇒ 绿；
+> ⚠ 本地 pytest（**无 `-B`**）⇒ **落** ⇒ 红。
+> ⇒ ⚠ **同一条判据在两套执行器下行为不同** ⇒ ⚠ **凡是涉及「会不会写文件」的判据，都不许依赖执行器的默认行为** ⇒ ⇒ **要么显式声明，要么显式关掉**。
+
+### 11.2 批次 0 剩余
+
+- **T-A09 / T-A10**：只读事实采集脚本 ＋ 日读登记（⚠ 未实施）
+- **T-A12**：有界读的**语义等价**判据（⚠ **AST 安全不变量那半仓内已有** ⇒ 本任务补的是「同一组行为判据跑两份实现」那一半）
+- **T-A13**：release 目录写 manifest（文件清单 ＋ SHA256）并在 install 侧校验
+
+### 11.3 待放行
+
+批次 1~6 全部待用户逐批放行（⚠ 见 §6）。⚠ **P-1（`unit-studio-01` 角色）仍留空**，⚠ 阻塞 T-A06 / T-A01 / T-B10 / T-A18 / T-A19。
