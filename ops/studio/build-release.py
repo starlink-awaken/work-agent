@@ -53,6 +53,93 @@ REVIEW_SETS = {
     'gateway': GATEWAY_RELEASE_FILES,
 }
 
+#: ⚠⚠⚥⚠▣ **release 目录自带的 manifest**（⚠ **让 release 能自己证明自己**）
+#:
+#: ⚠ **为什么必须有它**（⚠ **2026-11-08 实测**）：
+#:   ⚠ **staged manifest 只落在 `release-staging/<id>/`**（⚠ 那在 release **外面**）
+#:   ⇒ ⇒ **release 目录本身【没有任何东西能说明它是谁】**
+#:   ⇒ ⇒ **实测两台 studio 的 4 个 release 目录【互相拷贝】（路径与 mtime 完全一致）**
+#:   ⇒ ⇒ **且 `release-staging/` 根本不存在** ⇒ ⇒ **构建机制在那两台机上被整个绕过**
+#:   ⇒ ⇒ **⇒ 「运行态对应哪个 commit」无从证明**（⚠ 那正是 T-A24 / T-A25 要补的洞）
+#:
+#: ⚠ **它【不是】自证清白**（⚠ **信任链不许因此放松**）：
+#:   ⚠ **install 侧依然只认「调用方评审过的 manifest」**（⚠ `install-monitor.py` 的
+#:     `--reviewed-source-manifest`）⇒ ⇒ **本文件只解决【事后可核】，不解决【事前把关】**
+#:   ⚠ **两者角色不同**：⚠ 评审 manifest 是【装之前的那道关】；本文件是【装完之后的那张收据】
+RELEASE_MANIFEST_NAME = 'release-manifest.json'
+
+#: ⚠ **release manifest 的 schema**（⚠ 变了就要升版本）
+RELEASE_MANIFEST_SCHEMA = 'work-agent.release-manifest/v1'
+
+
+def release_manifest_bytes(release_id: str, source_root: str,
+                           manifest: dict) -> bytes:
+    """⚠ **release 目录内那份 manifest 的字节** ⇒ **必须是确定的**。
+
+    ⚠⚠⚥ **⚠ 为什么【不许】在里面写构建时刻**：
+      ⚠ **同一份源码构建两次 ⇒ 字节必须完全相同** ⇒ ⇒ 否则「重跑一次构建」就会
+      ⚠ **把一个已部署的 release 判成漂移** ⇒ ⇒ **那不是漂移，那是噪声**
+      ⇒ ⇒ ✅ **⇒ 时间戳只进结果 payload，不进文件**
+    """
+    payload = {
+        'schema': RELEASE_MANIFEST_SCHEMA,
+        'release_id': release_id,
+        'source_root': source_root,
+        'files': dict(sorted(manifest.items())),
+    }
+    return (json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True)
+            + '\n').encode('utf-8')
+
+
+def write_release_manifest(target: Path, payload: bytes, replace: bool = False) -> Path:
+    """⚠ **把 manifest 写进 release 目录**。
+
+    ⚠⚠⚥ **⚠ 什么时候允许覆盖**：
+      ⚠ **收据必须如实描述 release 的当前内容** ⇒ ⇒ **构建器刚往 release 里写了文件
+      （⚠ 例如给老 release 补齐 gateway 文件）⇒ ⇒ 收据必须跟着更新** ⇒ ⇒ **否则那张
+      旧收据就在说谎**（⚠ 说「这个 release 只有 6 个文件」而它其实有 12 个）
+      ⇒ ⇒ ✅ **⇒ `replace=True` 只给【构建器自己刚改过这个 release】的那一条路用**
+    ⚠ **其余情况只许新建**（⚠ 收据被【别人】改过 ⇒ 那是要报出来的漂移，不是该抹平的噪声）
+    """
+    destination = target / RELEASE_MANIFEST_NAME
+    if destination.is_symlink():
+        raise ValueError('Release manifest must not be a symlink')
+    if destination.exists():
+        if not replace:
+            raise ValueError('Release manifest already exists; this builder never overwrites')
+        temporary = destination.with_name(destination.name + '.tmp')
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, 'wb') as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, destination)
+        return destination
+    _require_no_symlink_ancestor(destination.parent, target.parent)
+    fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, 'wb') as stream:
+        stream.write(payload)
+        stream.flush()
+        os.fsync(stream.fileno())
+    return destination
+
+
+def verify_release_manifest(target: Path, payload: bytes) -> str:
+    """⚠ **只读核对已部署 release 自带的 manifest** ⇒ **VERIFIED / ABSENT**。
+
+    ⚠⚠⚥ **⚠ `ABSENT` 不许折成 `VERIFIED`**（⚠ **「没有」≠「一致」**）
+      ⇒ ⇒ **老 release（构建机制被绕过时留下的）就是 `ABSENT`**
+      ⇒ ⇒ **本函数只报，不补写**（⚠ **不许改动已部署的 release**）
+    """
+    destination = target / RELEASE_MANIFEST_NAME
+    if destination.is_symlink():
+        raise ValueError('Release manifest must not be a symlink')
+    if not destination.exists():
+        return 'ABSENT'
+    if destination.read_bytes() != payload:
+        raise ValueError('Deployed release manifest differs from the current source')
+    return 'VERIFIED'
+
 
 def _run_git(source_root: Path, *arguments: str) -> str:
     result = subprocess.run(['git', '-C', str(source_root), *arguments],
@@ -149,6 +236,13 @@ def build_release(*, source_root: Path, home: Path, staging_root: Path | None = 
         'target_root': str(target),
         'staged_manifest': str(staged_manifest),
         'apply': apply,
+        # ⚠⚠⚥ **⚠ release 目录自带的那份 manifest 的状态**（⚠ 取值见下）
+        #   `PLANNED_NO_WRITE` —— 干跑，没写
+        #   `WRITTEN`         —— 新建的 release 刚落了收据
+        #   `VERIFIED`        —— 既有 release 的收据与当前源码一致
+        #   `ABSENT`          —— 既有 release **没有**收据（⚠ **≠ 一致**）
+        'release_manifest': 'PLANNED_NO_WRITE',
+        'release_manifest_path': str(target / RELEASE_MANIFEST_NAME),
     }
     if not apply:
         result['outcome'] = 'PLANNED_NO_WRITE'
@@ -209,6 +303,12 @@ def build_release(*, source_root: Path, home: Path, staging_root: Path | None = 
                     os.fsync(stream.fileno())
                 if digest_bytes(destination.read_bytes()) != manifest[relative]:
                     raise RuntimeError('Release copy verification failed')
+            # ⚠⚠⚥⚠▣ **release 目录自带 manifest**（⚠ 让 release 能自己证明自己）
+            #   ⚠ **只在这一支写**（⚠ 新建的 release ⇒ 内容刚刚定下来 ⇒ 收据此刻才成立）
+            release_payload = release_manifest_bytes(release_id, str(source_root), manifest)
+            write_release_manifest(target, release_payload)
+            result['release_manifest'] = 'WRITTEN'
+            result['release_manifest_path'] = str(target / RELEASE_MANIFEST_NAME)
         except BaseException:
             if target.exists():
                 shutil.rmtree(target)
@@ -246,6 +346,19 @@ def build_release(*, source_root: Path, home: Path, staging_root: Path | None = 
                     for destination in reversed(materialized):
                         destination.unlink(missing_ok=True)
                     raise
+            # ⚠⚠⚥⚠▣ **既有 release ⇒ 只核对，不改写**
+            #   ⚠ **老 release（构建机制被绕过时留下的）没有这份 manifest**
+            #   ⇒ ⇒ **只报 `ABSENT`**（⚠ **「没有」≠「一致」** ⇒ ⇒ **不许折成 `VERIFIED`**）
+            #   ⇒ ⇒ **也不许补写**（⚠ **不许改动已部署的 release**）
+            release_payload = release_manifest_bytes(release_id, str(source_root), manifest)
+            if gateway_missing:
+                # ⚠⚠⚥ **⚠ 刚刚往这个 release 里补了文件 ⇒ 收据必须跟着更新**
+                #   （⚠ **否则那张旧收据就在说谎** —— ⚠ 说只有 6 个文件而它其实有 12 个）
+                write_release_manifest(target, release_payload, replace=True)
+                result['release_manifest'] = 'REPLACED'
+            else:
+                result['release_manifest'] = verify_release_manifest(target, release_payload)
+            result['release_manifest_path'] = str(target / RELEASE_MANIFEST_NAME)
         except BaseException:
             staged_manifest.unlink(missing_ok=True)
             raise
