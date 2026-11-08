@@ -1,0 +1,310 @@
+"""**两台 studio 的只读事实采集器** 的合同测试（hermetic）
+
+⚠⚠⚥ **hermetic** —— ⚠ **夹具自带假的远端输出 ＋ 假的 runner**
+⇒ ⇒ ⚠ **不连任何机器** ⇒ ⇒ ⚠ **两台机跑出来的数必须一样**。
+
+⚠⚠⚥⚠▣ **⚠ 这条测试要钉住的是【四态纪律】与【凭据边界】** ——
+⚠ ① ⚠ **不可达 ≠ 不存在**（⚠ 连不上 ⇒ ⇒ **不许折成「它没有这些服务」**）
+⚠ ② ⚠ **读不到 ≠ 坏了**（⚠ 输出为空 ⇒ ⇒ **不可判**）
+⚠ ③ ⚠ **读到 ≠ 生效**（⚠ 端口在听 ≠ 服务能用）
+⚠ ④ ⚠ **凭据只报存在性/权限/大小 ⇒ ⇒ 永不回显任何凭据值**
+
+⚠⚠⚥ **真仓只钉关系，不钉绝对数** —— ⚠ **每加一条判定就红是不许的**。
+"""
+from __future__ import annotations
+
+import importlib.util
+import io
+import json
+import sys
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / 'scripts' / 'studio_facts_collect.py'
+
+sys.path.insert(0, str(ROOT / 'scripts'))
+
+spec = importlib.util.spec_from_file_location('studio_facts_collect', SCRIPT)
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+
+#: ⚠ **一份【形状真的】远端输出**（⚠ 标签 ＋ 块 ＋ 原始行）
+SAMPLE_OUTPUT = '\n'.join([
+    '@@HOSTNAME@@studio-01',
+    '@@OS@@27.0.1',
+    '@@MODEL@@Mac17,14',
+    '@@MEM@@68719476736',
+    '@@UPTIME@@1794006127',
+    '@@IOUUID@@7A3A3F59-17DA-5746-9094-56107F662243',
+    '@@TS@@192.168.77.103 100.74.244.58',
+    '@@LAUNCHD_COUNT@@527',
+    '@@LAUNCHD_THIRD_PARTY@@',
+    'com.user.mihomo.plist',
+    '@@LISTEN@@',
+    '*.8000',
+    '127.0.0.1.3437',
+    '100.74.244.58.3425',
+    '@@PLISTS@@',
+    'com.user.mihomo.plist',
+    '@@CRON@@',
+    '*/5 * * * * /usr/bin/true',
+    '@@REPOS@@',
+    '@@REPO@@dotfiles|7416b7e2|0',
+    '@@REPO@@Project/work-agent|8d3daa12|4',
+    '@@REPO@@Project/fleet-ops|ABSENT|0',
+    '@@SECRET_FILES@@',
+    '@@SECRET@@.omlx/admin_api_key|present|-rw-------|55',
+    '@@SECRET@@.config/mihomo/config.yaml|absent|-|-',
+    '@@DONE@@',
+])
+
+
+def _fake_runner(payload_text=SAMPLE_OUTPUT, status='OK', ran=True):
+    """⚠ **假的 SSH 出口**（⚠ 只回放夹具 ⇒ ⇒ 不碰网络）。"""
+    def runner(argv, input=None, timeout=None):
+        return {'status': status, 'stdout': payload_text, 'stderr': '',
+                'returncode': 0 if status == 'OK' else None, 'ran': ran}
+    return runner
+
+
+class ParseShapeContract(unittest.TestCase):
+    """⚠ **解析面** —— ⚠ 标签驱动、⚠ 不靠行序。"""
+
+    def test_identity_fields_are_parsed(self):
+        facts = mod.parse_host_output(SAMPLE_OUTPUT)
+        self.assertEqual(facts['identity']['hostname'], 'studio-01')
+        self.assertEqual(facts['identity']['io_platform_uuid'],
+                         '7A3A3F59-17DA-5746-9094-56107F662243')
+        self.assertEqual(facts['identity']['model'], 'Mac17,14')
+        self.assertEqual(facts['identity']['boot_time'], '1794006127')
+
+    def test_addresses_are_split(self):
+        facts = mod.parse_host_output(SAMPLE_OUTPUT)
+        self.assertEqual(facts['identity']['addresses'],
+                         ['192.168.77.103', '100.74.244.58'])
+
+    def test_listening_ports_are_sorted_and_bound(self):
+        facts = mod.parse_host_output(SAMPLE_OUTPUT)
+        ports = [item['port'] for item in facts['listening']]
+        self.assertEqual(ports, [3425, 3437, 8000])
+        binds = {item['port']: item['bind'] for item in facts['listening']}
+        self.assertEqual(binds[8000], '*')
+        self.assertEqual(binds[3437], '127.0.0.1')
+
+    def test_blocks_are_parsed_by_tag_not_by_line_order(self):
+        """⚠⚠⚥ **⚠ 块的位置变了也照样解析得对**（⚠ 远端输出顺序不该是契约）。"""
+        lines = SAMPLE_OUTPUT.splitlines()
+        # ⚠ **把 LISTEN 块整段挪到 PLISTS 块前面**（⚠ 块内仍是「标签在前、行在后」）
+        moved = (lines[:lines.index('@@LISTEN@@')] + lines[lines.index('@@PLISTS@@'):]
+                 + lines[lines.index('@@LISTEN@@'):lines.index('@@PLISTS@@')])
+        a = mod.parse_host_output(SAMPLE_OUTPUT)
+        b = mod.parse_host_output('\n'.join(moved))
+        self.assertEqual(a['listening'], b['listening'])
+        self.assertEqual(a['crontab'], b['crontab'])
+        self.assertEqual(a['repos'], b['repos'])
+        self.assertEqual(a['credential_files'], b['credential_files'])
+        self.assertEqual(a['launchd']['plist_names'], b['launchd']['plist_names'])
+
+    def test_scalar_fields_are_keyed_by_tag_not_by_position(self):
+        """⚠⚠⚥ **⚠ 标量字段按标签取**（⚠ 谁在前谁在后都一样）。"""
+        lines = SAMPLE_OUTPUT.splitlines()
+        scalars = [ln for ln in lines if ln.startswith('@@')
+                   and not ln.startswith('@@LISTEN@@')
+                   and not ln.startswith('@@PLISTS@@')
+                   and not ln.startswith('@@CRON@@')
+                   and not ln.startswith('@@LAUNCHD_THIRD_PARTY@@')
+                   and not ln.startswith('@@REPOS@@')
+                   and not ln.startswith('@@SECRET_FILES@@')]
+        reversed_scalars = list(reversed(scalars))
+        a = mod.parse_host_output(SAMPLE_OUTPUT)
+        b = mod.parse_host_output('\n'.join(reversed_scalars))
+        self.assertEqual(a['identity'], b['identity'])
+        self.assertEqual(a['launchd']['total'], b['launchd']['total'])
+
+    def test_crontab_and_plists_go_to_their_own_blocks(self):
+        facts = mod.parse_host_output(SAMPLE_OUTPUT)
+        self.assertEqual(facts['crontab'], ['*/5 * * * * /usr/bin/true'])
+        self.assertEqual(facts['launchd']['plist_names'], ['com.user.mihomo.plist'])
+
+    def test_repos_are_parsed_with_head_and_dirty(self):
+        facts = mod.parse_host_output(SAMPLE_OUTPUT)
+        self.assertEqual(facts['repos']['dotfiles']['head'], '7416b7e2')
+        self.assertEqual(facts['repos']['Project/work-agent']['dirty'], '4')
+        self.assertEqual(facts['repos']['Project/fleet-ops']['head'], 'ABSENT')
+
+    def test_credential_files_carry_state_mode_and_size_only(self):
+        facts = mod.parse_host_output(SAMPLE_OUTPUT)
+        entry = facts['credential_files']['.omlx/admin_api_key']
+        self.assertEqual(set(entry.keys()), {'state', 'mode', 'size'})
+        self.assertEqual(entry['state'], 'present')
+        self.assertEqual(entry['mode'], '-rw-------')
+        self.assertEqual(entry['size'], '55')
+
+
+class ListenParsingContract(unittest.TestCase):
+    """⚠ **监听地址那一列的切分**（⚠ IPv4 地址里也有点 ⇒ ⇒ 按【最后一个点】切）。"""
+
+    def test_a_wildcard_bind_is_split(self):
+        self.assertEqual(mod._parse_listen('*.8000'), ('*', 8000))
+
+    def test_an_ipv4_bind_is_split_at_the_last_dot(self):
+        self.assertEqual(mod._parse_listen('127.0.0.1.3437'), ('127.0.0.1', 3437))
+        self.assertEqual(mod._parse_listen('100.74.244.58.3425'), ('100.74.244.58', 3425))
+
+    def test_a_garbage_line_yields_none_instead_of_a_guess(self):
+        self.assertIsNone(mod._parse_listen('no-port-here'))
+        self.assertIsNone(mod._parse_listen(''))
+        self.assertIsNone(mod._parse_listen(None))
+
+
+class FourStateContract(unittest.TestCase):
+    """⚠⚠⚥ **四态纪律** —— ⚠ **不可达 ≠ 不存在** · ⚠ **读不到 ≠ 坏了**。"""
+
+    def test_an_empty_output_is_unreadable_not_read(self):
+        facts = mod.parse_host_output('')
+        self.assertEqual(facts['state'], 'UNREADABLE')
+        self.assertEqual(facts['listening'], [])
+
+    def test_a_truncated_output_says_so(self):
+        truncated = '\n'.join(SAMPLE_OUTPUT.splitlines()[:-3])
+        facts = mod.parse_host_output(truncated)
+        self.assertNotIn('跑完了', facts['detail'])
+
+    def test_an_unreachable_host_reports_unreachable(self):
+        facts = mod.collect_host('studio-01', runner=_fake_runner(status='TIMEOUT'))
+        self.assertEqual(facts['state'], 'UNREACHABLE')
+        self.assertEqual(facts['listening'], [])
+        self.assertEqual(facts['identity'], {})
+
+    def test_a_process_that_never_ran_is_not_a_reading(self):
+        facts = mod.collect_host('studio-01', runner=_fake_runner(ran=False))
+        self.assertEqual(facts['state'], 'UNREACHABLE')
+
+    def test_a_reachable_host_reads(self):
+        facts = mod.collect_host('studio-01', runner=_fake_runner())
+        self.assertEqual(facts['state'], 'READ')
+        self.assertEqual(facts['identity']['hostname'], 'studio-01')
+
+    def test_one_unreachable_host_does_not_erase_the_other(self):
+        """⚠⚠⚥ **⚠ 一台机读不到 ⇒ 不许把另一台也折掉**。"""
+        calls = {'n': 0}
+
+        def runner(argv, input=None, timeout=None):
+            calls['n'] += 1
+            if argv[-3] == 'studio-01':
+                return {'status': 'TIMEOUT', 'stdout': '', 'stderr': '',
+                        'returncode': None, 'ran': False}
+            return _fake_runner()(argv, input=input, timeout=timeout)
+
+        payload = mod.collect(hosts=('studio-01', 'unit-studio-01'), runner=runner)
+        self.assertEqual(payload['hosts']['studio-01']['state'], 'UNREACHABLE')
+        self.assertEqual(payload['hosts']['unit-studio-01']['state'], 'READ')
+        self.assertEqual(payload['summary']['reachable'], 1)
+        self.assertEqual(payload['summary']['unreachable'], 1)
+
+    def test_an_exception_on_one_host_does_not_kill_the_others(self):
+        def runner(argv, input=None, timeout=None):
+            if argv[-3] == 'studio-01':
+                raise RuntimeError('boom')
+            return _fake_runner()(argv, input=input, timeout=timeout)
+
+        payload = mod.collect(hosts=('studio-01', 'unit-studio-01'), runner=runner)
+        self.assertEqual(payload['hosts']['studio-01']['state'], 'UNREACHABLE')
+        self.assertEqual(payload['hosts']['unit-studio-01']['state'], 'READ')
+
+    def test_an_unreadable_identity_is_unjudgeable(self):
+        """⚠⚠⚥ **⚠ SSH 跑通了但没读到身份 ⇒ 不可判**（⚠ 不是「它没有这些服务」）。"""
+        facts = mod.collect_host('studio-01', runner=_fake_runner(payload_text='@@DONE@@'))
+        self.assertEqual(facts['state'], 'UNREADABLE')
+
+
+class CredentialBoundaryContract(unittest.TestCase):
+    """⚠⚠⚥⚠▣ **⚠ 凭据边界** —— ⚠ **永不回显任何凭据值**。"""
+
+    def test_the_remote_script_never_cats_a_file(self):
+        self.assertNotIn('cat ', mod.REMOTE_SCRIPT)
+        self.assertNotIn('cat\t', mod.REMOTE_SCRIPT)
+
+    def test_the_remote_script_only_probes_existence_and_permissions(self):
+        """⚠⚠⚥ **⚠ 凭据面只许 `ls -ld` ＋ `wc -c`**（⚠ 不许读内容）。"""
+        secret_block = mod.REMOTE_SCRIPT.split('@@SECRET_FILES@@')[1]
+        self.assertIn('ls -ld', secret_block)
+        self.assertIn('wc -c', secret_block)
+        self.assertNotIn('cat', secret_block)
+
+    def test_the_payload_carries_a_credential_policy(self):
+        payload = mod.collect(hosts=('studio-01',), runner=_fake_runner())
+        self.assertIn('存在性', payload['credential_policy'])
+        self.assertIn('永不回显', payload['credential_policy'])
+
+    def test_no_credential_value_appears_in_the_parsed_payload(self):
+        """⚠⚠⚥ **⚠ 采集结果里不许出现任何凭据内容**（⚠ 只许 state/mode/size）。"""
+        facts = mod.parse_host_output(SAMPLE_OUTPUT)
+        for entry in facts['credential_files'].values():
+            self.assertEqual(set(entry.keys()), {'state', 'mode', 'size'})
+
+
+class SeamsAndInvariantsContract(unittest.TestCase):
+    """⚠ **注入缝与恒定不变量**（⚠ 退出码恒 0 · ⚠ 远端脚本走 stdin）。"""
+
+    def test_the_remote_script_is_fed_through_stdin_not_argv(self):
+        """⚠⚠⚥ **⚠ 脚本不许进 argv**（⚠ argv 会在 `ps` 里公开）。"""
+        seen = {}
+
+        def runner(argv, input=None, timeout=None):
+            seen['argv'] = list(argv)
+            seen['input'] = input
+            return _fake_runner()(argv, input=input, timeout=timeout)
+
+        mod.collect_host('studio-01', runner=runner)
+        self.assertEqual(seen['argv'][-2:], ['sh', '-s'])
+        self.assertNotIn(mod.REMOTE_SCRIPT, seen['argv'])
+        self.assertEqual(seen['input'], mod.REMOTE_SCRIPT)
+
+    def test_the_exit_code_is_always_zero(self):
+        """⚠⚠⚥ **⚠ 判定写在 payload 里**（⚠ 退出码不承载「探到了什么」）。"""
+        original = mod.collect
+        mod.collect = lambda *a, **k: {'hosts': {'studio-01': {'state': 'UNREACHABLE',
+                                                               'detail': 'x'}},
+                                       'summary': {'requested': 1, 'reachable': 0,
+                                                   'unreachable': 1}}
+        try:
+            buffer = io.StringIO()
+            with redirect_stdout(buffer):
+                code = mod.main(['--json'])
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads(buffer.getvalue())['hosts']['studio-01']['state'],
+                             'UNREACHABLE')
+        finally:
+            mod.collect = original
+
+    def test_the_json_flag_emits_machine_readable_output(self):
+        original = mod.collect
+        mod.collect = lambda *a, **k: {'hosts': {}, 'summary': {'requested': 0,
+                                                                'reachable': 0,
+                                                                'unreachable': 0}}
+        try:
+            buffer = io.StringIO()
+            with redirect_stdout(buffer):
+                mod.main(['--json'])
+            self.assertIsInstance(json.loads(buffer.getvalue()), dict)
+        finally:
+            mod.collect = original
+
+    def test_the_default_hosts_are_the_two_studios(self):
+        self.assertEqual(mod.DEFAULT_HOSTS, ('studio-01', 'unit-studio-01'))
+
+    def test_the_script_does_not_touch_the_remote_in_a_writing_way(self):
+        """⚠⚠⚥ **⚠ 远端只跑只读命令**（⚠ 不许 install / launchctl load / rm / chmod）。"""
+        for forbidden in ('launchctl load', 'launchctl unload', 'launchctl bootstrap',
+                          'rm ', 'chmod', 'chown', 'defaults write', 'kill ',
+                          'shutdown', 'brew install', 'git push', 'git pull',
+                          'git checkout', 'git reset', 'npm install'):
+            self.assertNotIn(forbidden, mod.REMOTE_SCRIPT)
+
+
+if __name__ == '__main__':
+    unittest.main()
