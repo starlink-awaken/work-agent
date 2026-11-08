@@ -1,6 +1,6 @@
 {
   "schema_version": "work-agent.ports/v1",
-  "updated_at": "2026-11-08T07:40:00Z",
+  "updated_at": "2026-11-09T06:55:00Z",
   "purpose": "跨线端口索引与同名异服消歧。只登记 fleet 资产自身的监听事实，不授予任何监听/绑定/放行动作",
   "scope_note": "本表覆盖家庭域与单位实验网域的资产端口；omostation / eCOS 体系自身的端口声明由 ~/Workspace/protocols/port-registry.yaml 负责，本表不覆盖、不复制、不替代。",
   "external_registries": [
@@ -30,8 +30,8 @@
   },
   "overlap_policy": "同一端口在不同主机或不同服务上不构成冲突，但必须显式消歧并写明各自归属；只有同一主机同一端口被两个不同服务同时占用才是真冲突。",
   "measured_at": "2026-10-23",
-  "revalidated_at": "2026-11-08",
-  "measurement_scope": "2026-10-23 三台 Mac 实测（mini / mbp / studio）：逐机 lsof -iTCP -sTCP:LISTEN ⇒ 监听端口与背后进程逐条核对；单位实验网仍取 2026-10-21 盘点读数。⚠ 2026-11-08 复测：mini 与 MBP 各跑一遍 lsof（监听面）+ nc/curl（可达面），家庭网外的单位实验网端点改由 MBP（192.168.77.x）复测 ⇒ 订正 4 条过期登记（mini:8000 / mini:9222 / mini:18080 / nas:5000）。⚠ 测活必须带 `curl --noproxy '*'`：本机 7890 代理会把『连不上』答成 502 ⇒ 假阳性。",
+  "revalidated_at": "2026-11-09",
+  "measurement_scope": "2026-10-23 三台 Mac 实测（mini / mbp / studio）：逐机 lsof -iTCP -sTCP:LISTEN ⇒ 监听端口与背后进程逐条核对；单位实验网仍取 2026-10-21 盘点读数。⚠ 2026-11-08 复测：mini 与 MBP 各跑一遍 lsof（监听面）+ nc/curl（可达面），家庭网外的单位实验网端点改由 MBP（192.168.77.x）复测 ⇒ 订正 4 条过期登记（mini:8000 / mini:9222 / mini:18080 / nas:5000）。⚠ 测活必须带 `curl --noproxy '*'`：本机 7890 代理会把『连不上』答成 502 ⇒ 假阳性。⚠ 2026-11-08/09 补测（两台 studio，mini 侧只读 SSH ＋ netstat ＋ lsof ＋ launchctl print，经 `scripts/studio_facts_collect.py` 采集）：studio-01 在听 22/88/443/445/3425/3437/5900/8000；unit-studio-01 在听 22/88/445/3000/3773/5000/5900/6053/7000/7890/9090/8001/17800-17819 等；⚠ **8000 在 unit-studio-01 上不在监听**（进程在、端口闭）· ⚠ **7890 在 studio-01 上不在监听**。⚠ 测活仍必须带 `curl --noproxy '*'`（本机 7890 代理会把「连不上」答成 502 ⇒ 假阳性）。",
   "ports": [
     {
       "port": 1234,
@@ -363,15 +363,49 @@
       "service": "omlx",
       "domain": "home",
       "transport": "http",
-      "bind": "127.0.0.1",
+      "bind": "*",
       "status": "active",
-      "note": "studio 本机 omlx-server（oMLX 0.6.4）监听口，2026-10-23 实测（lsof：python3.1 监听 127.0.0.1:8000）。⚠ **原登记写的是「studio 的 omlx-cli 原生 CLI 监听口 18080」—— 实测 studio 上 18080 无监听**；18080 实际在 **mini** 上、且是**转发端口**（见 mini 的 omlx-tunnel 条目）。与 config/studio.json 的 backend_port=8000 一致。",
+      "note": "studio 本机 omlx-server 监听口。⚠ 2026-11-08/09 实测（netstat ＋ lsof）：`*.8000` ⇒ 绑的是 **0.0.0.0 全接口**（lsof：python3.1 PID 19702 `TCP *:8000 (LISTEN)`）⇒ ⇒ 原登记的 `127.0.0.1` 与 fleet-ops 端点台账 note 里那句「只绑 tailnet 地址」**都被实测推翻**（⚠ 当时从 MBP 侧看到的 No route to host 是路由/防火墙层现象，不是绑定层）。⚠ 另：⚠ 该机有【两个监管者抢同一个端口】（cron 哨兵 ＋ root 级 LaunchDaemon KeepAlive）⇒ 每 30 秒一次 EADDRINUSE ⇒ `mlx.error.log` 3.98 MB 且仍在涨（详见 docs/2026-11-08-STUDIO-OMLX-SUPERVISOR-DIAGNOSIS.md）。⚠ 与 config/studio.json 的 backend_port=8000 一致。",
       "forward_to": null,
       "external_registration": {
         "registry": "omostation",
         "registered_as": null,
         "relation": "not_checked",
         "resolution": "本波（§5.41）只读实测了**本机监听事实**；omostation 的 port-registry.yaml 随 ~/Workspace 落后 126 commit 未同步 ⇒ **未核** ⇒ 不猜",
+        "action": "仅登记；待 W0-5 整仓同步窗口后与 omostation 注册表对账"
+      }
+    },
+    {
+      "port": 3437,
+      "asset_id": "studio",
+      "service": "magpie-bun",
+      "domain": "home",
+      "transport": "http",
+      "bind": "127.0.0.1",
+      "status": "active",
+      "note": "studio 本机 magpie 插件宿主（bun）监听口。⚠ 2026-11-08/09 实测（netstat）：`127.0.0.1.3437` 在听 ⇒ 只绑本机、不跨机可达。⚠ 端点台账（fleet-ops）本轮已补登同名端点。",
+      "external_registration": {
+        "registry": "omostation",
+        "registered_as": null,
+        "relation": "not_checked",
+        "resolution": "⚠ 本轮只读实测了【本机监听事实】；omostation 的 port-registry.yaml 随 ~/Workspace 落后 126 commit 未同步 ⇒ **未核** ⇒ 不猜",
+        "action": "仅登记；待 W0-5 整仓同步窗口后与 omostation 注册表对账"
+      }
+    },
+    {
+      "port": 7890,
+      "asset_id": "studio",
+      "service": "clash-meta",
+      "domain": "home",
+      "transport": "http",
+      "bind": "*",
+      "status": "inactive",
+      "note": "⚠ 2026-11-08/09 实测：**studio-01 上 7890 全程不在听** ⇒ 本机【完全没有代理出口】 ⇒ 登记为 inactive （⚠ 不是 active！——**读到 ≠ 生效**的反面：**没读到就是没在跑**）。⚠ 代理凭据范围因此与 studio-01 无关（见方案 P-3）。",
+      "external_registration": {
+        "registry": "omostation",
+        "registered_as": null,
+        "relation": "not_checked",
+        "resolution": "⚠ 本轮只读实测了【本机监听事实】；omostation 的 port-registry.yaml 随 ~/Workspace 落后 126 commit 未同步 ⇒ **未核** ⇒ 不猜",
         "action": "仅登记；待 W0-5 整仓同步窗口后与 omostation 注册表对账"
       }
     },
@@ -412,7 +446,7 @@
     },
     {
       "port": 3000,
-      "asset_id": "unit-studio-01",
+      "asset_id": "unit-studio",
       "service": "code-server",
       "domain": "work_lab",
       "transport": "http",
@@ -425,6 +459,74 @@
         "relation": "not_checked",
         "resolution": "移动端控制台",
         "action": "已登记"
+      }
+    },
+    {
+      "port": 8000,
+      "asset_id": "unit-studio",
+      "service": "omlx",
+      "domain": "work_lab",
+      "transport": "http",
+      "bind": "100.124.50.75",
+      "status": "inactive",
+      "note": "⚠⚠⚥ 2026-11-08/09 实测（netstat ＋ curl）：**8000 不在监听** —— omlx 进程在（PID 22189）但 `*.8000` 是 CLOSED、curl 000 ⇒ ⇒ 【**进程活着 ≠ 端口在**】⇒ ⇒ 登记为 inactive（⚠ **不许写成 active**：⚠ 那是「声明 ≠ 实物」）。⚠ 端口不听的成因（监管者未查明）归批次 3 的只读诊断。⚠ 端点台账（fleet-ops）本轮同步登记为 planned 并写明同一事实。",
+      "external_registration": {
+        "registry": "omostation",
+        "registered_as": null,
+        "relation": "not_checked",
+        "resolution": "⚠ 本轮只读实测了【本机监听事实】；omostation 的 port-registry.yaml 随 ~/Workspace 落后 126 commit 未同步 ⇒ **未核** ⇒ 不猜",
+        "action": "仅登记；待 W0-5 整仓同步窗口后与 omostation 注册表对账"
+      }
+    },
+    {
+      "port": 8001,
+      "asset_id": "unit-studio",
+      "service": "splash",
+      "domain": "work_lab",
+      "transport": "http",
+      "bind": "100.124.50.75",
+      "status": "active",
+      "note": "⚠ 2026-11-08/09 实测（netstat）：`100.124.50.75.8001` 在听（模型 incoai/Qwen3.8-27B-Splash）⇒ ⚠ **只绑 tailnet 口** —— 同机 LAN `192.168.77.112:8001` 实测 closed ⇒ ⇒ 跨机只能走 tailnet。⚠⚠⚥ **安全注记**：该服务【无鉴权】且以 `--allowed-host *` 启动 ⇒ ⇒ 任何能到 tailnet 口的主体（⚠ 含本机上的其它进程与同 tailnet 的其它设备）都能白用这台机的推理 ⇒ ⇒ **它不是「安全因为不外露」，它是「安全只因为 tailnet 本身要认证」** ⇒ ⇒ 端口暴露面随 tailnet 成员变化。",
+      "external_registration": {
+        "registry": "omostation",
+        "registered_as": null,
+        "relation": "not_checked",
+        "resolution": "⚠ 本轮只读实测了【本机监听事实】；omostation 的 port-registry.yaml 随 ~/Workspace 落后 126 commit 未同步 ⇒ **未核** ⇒ 不猜",
+        "action": "仅登记；待 W0-5 整仓同步窗口后与 omostation 注册表对账"
+      }
+    },
+    {
+      "port": 7890,
+      "asset_id": "unit-studio",
+      "service": "clash-meta",
+      "domain": "work_lab",
+      "transport": "http",
+      "bind": "*",
+      "status": "active",
+      "note": "⚠ 2026-11-08/09 实测（netstat）：`*.7890` 与 `127.0.0.1.7890` 都在听 ⇒ mihomo 内核在役；⚠ 该机同时是【Tailscale 出口 / 代理跳板】（有 gui 域 ⇒ 有人在用）⇒ ⇒ 它是单位实验网里唯一有代理出口的机器。⚠ 凭据面：`~/.config/mihomo/config.yaml` 644 且含 `secret:` ⇒ 权限待订正（批次 2）。",
+      "external_registration": {
+        "registry": "omostation",
+        "registered_as": null,
+        "relation": "not_checked",
+        "resolution": "⚠ 本轮只读实测了【本机监听事实】；omostation 的 port-registry.yaml 随 ~/Workspace 落后 126 commit 未同步 ⇒ **未核** ⇒ 不猜",
+        "action": "仅登记；待 W0-5 整仓同步窗口后与 omostation 注册表对账"
+      }
+    },
+    {
+      "port": 9090,
+      "asset_id": "unit-studio",
+      "service": "clash-meta-controller",
+      "domain": "work_lab",
+      "transport": "http",
+      "bind": "127.0.0.1",
+      "status": "active",
+      "note": "⚠ 2026-11-08/09 实测（netstat）：`127.0.0.1.9090` 在听 ⇒ mihomo 外部控制器 ⇒ ⚠ **只绑本机** ⇒ 不跨机可达。",
+      "external_registration": {
+        "registry": "omostation",
+        "registered_as": null,
+        "relation": "not_checked",
+        "resolution": "⚠ 本轮只读实测了【本机监听事实】；omostation 的 port-registry.yaml 随 ~/Workspace 落后 126 commit 未同步 ⇒ **未核** ⇒ 不猜",
+        "action": "仅登记；待 W0-5 整仓同步窗口后与 omostation 注册表对账"
       }
     },
     {
