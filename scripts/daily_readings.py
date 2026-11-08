@@ -118,6 +118,12 @@ AUDIT_REGISTRY = (
     ('invariant_audit', 'scripts/invariant_audit.py', ('--json',), None),
     ('model_residency_audit', 'scripts/model_residency_audit.py', ('--json',), None),
     ('pending_item_audit', 'scripts/pending_item_audit.py', ('--json',), None),
+    # ⚠⚠⚥⚠§ **端口漂移的那条链**（2026-11-08）
+    #   ⚠ **端点/端口的唯一真源在 fleet-ops**（`inventory/hosts.toml`）⇒ 本仓 `config/ports.json`
+    #     退成语义层（域 / 转发 / 同名异服消歧）+ 指针 ⇒ ⇒ **两份事实的漂移必须机器判**
+    #   ⚠ 它读的是**兄弟仓的 JSON 投影**（不碰 TOML）⇒ 解释器 3.9 也能跑
+    #   ⚠ 台账读不到 ⇒ 它报「不可判」（`verdict=unjudgeable`）⇒ ⇒ **不许折成「没漂移」**
+    ('ports_ledger_reconcile_audit', 'scripts/ports_ledger_reconcile_audit.py', ('--json',), None),
     # ⚠⚠⚥⚠▣ **⚠ §5.173：回执的『变了』能不能当趋势看**（⚠ 「有读数、没回执」那半的治法）
     #   ⚠ **它要吃那本包**（⚠ 仓外）⇒ ⇒ **⇒ 没有那份 ⇒ ⇒ 它报「不可判」**
     #   ⚠ ⇒ ⇒ **不许折成「没发现问题」**（⚠ §5.171 的同一条纪律）

@@ -155,6 +155,11 @@ jobs:
         run: python3 -B -m unittest discover -s tests -p test_self_limit_audit.py -v
       - name: Validate pending-item audit contracts (offline, no machine state)
         run: python3 -B -m unittest discover -s tests -p test_pending_item_audit.py -v
+      # ⚠ 端口漂移那条链的合同测试（2026-11-08）
+      #   ⚠ **hermetic**（夹具自带假台账 ＋ 假本表 ＋ 假仓根）⇒ ⇒ 两台机跑出来必须一样
+      #   ⚠ 它判的是「本表语义层 × fleet-ops 台账」的漂移：红/黄/绿/信息四档
+      - name: Validate ports-ledger reconcile audit contracts (offline, no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_ports_ledger_reconcile_audit.py -v
       - name: Validate evidence-index audit contracts (offline, no machine state)
         run: python3 -B -m unittest discover -s tests -p test_evidence_index_audit.py -v
       - name: Validate invariant audit contracts (offline, no machine state)

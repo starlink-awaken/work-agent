@@ -168,3 +168,52 @@ zg 升到 0.3.0 后管理命令加了 `--` 前缀。**两个地方还在用旧�
    链路的协议层问题（HTTP/2 协商）只会在后者暴露 ⇒ ⇒ 判据要用**真 fetch**。
    且 **fetch 失败会反噬 ref**（悬空 symref ⇒ `origin/main` 被删）⇒ ⇒ **排查 fetch 失败时，
    顺手确认 `origin/main` 还在**（本轮 MBP 四仓都中过招，现已幂等）。
+
+---
+
+## 六、第二轮（2026-11-08 下午）：端点/端口收口 · 配置三分离 · 凭据边界补洞
+
+### 6.1 端点/端口：唯一真源落到 fleet-ops，本仓退为「语义层 + 指针」
+
+**病**：端口此前散在 **5 处**（本仓 `config/ports.json` · fleet-ops `hosts.toml` · omlxc `config.toml` 的 `[[backends]]` · `omlx-smart-gateway.py` 的 endpoint pool · Clash `fleet.yaml`）⇒ 改一处必漏另一处 ⇒ 本轮现场又吃到一次：本表里 `mini:8000` / `mini:9222` / `mini:18080` / `nas:5000` **四条仍标 `active`**，而 2026-11-08 实测**本机已无监听 / 不可达**。
+
+**处置**（用户 2026-11-08 拍板「fleet-ops `hosts.toml` = 唯一端点/端口真源」）：
+- **fleet-ops**：`inventory/hosts.toml` 收进 2026-11-08 实测的端点；bind 白名单从「该机登记过的地址」扩到含**多 LAN 地址**（`lan_ips`），**其余校验一条不放宽**（IPv6 / id 重复 / 端口越界 / socket 冲突照旧拦）。
+- **本仓**：`config/ports.json` 退成**语义层** —— 域归属 / `forward_to`（转发端口）/ 同名异服消歧 / 外部注册关系；末尾新增 `endpoint_ledger` **指针块**（真源路径 + 对账器 + 状态词表）。
+- **漂移由机器判**：新增 `scripts/ports_ledger_reconcile_audit.py` ＋ `tests/test_ports_ledger_reconcile_audit.py`（11 项 hermetic 合同测试）——
+  **红**＝真漂移/真冲突 · **黄**＝需人工裁决 · **绿**＝一致或已知历史登记 · **信息**＝台账有本表无（台账是事实全集、本表是语义子集 ⇒ 不判红）。
+  ⚠ **它已登记进日读清单**（`daily_readings.AUDIT_REGISTRY`）⇒ **每天自动跑一次** ⇒ 漂移不必靠人记得。
+  ⚠ 退出码按仓内体检惯例：**默认恒 0**、判定写在 payload（`verdict` = `aligned`/`drift`/`unjudgeable`），`--strict` 才「红了就退」；台账读不到 ⇒ payload 报 `unjudgeable`（**不可判**，不许折成「没漂移」）。
+  ⚠ 台账补登后实测：**红 0 / 黄 0 / 绿 24 / 信息 27**（facts 层 39 条端点 vs 本表 24 条语义登记）。
+
+### 6.2 四条过期登记的订正（机器判的第一次实战）
+
+| 条目 | 2026-10-23 登记 | 2026-11-08 实测 | 处置 |
+|---|---|---|---|
+| `mini:8000` omlx | active | lsof 全表无 8000 | 改 `inactive`（保留登记作历史事实；复起后改回） |
+| `mini:9222` chrome-remote-debugging | active | lsof 全表无 9222 | 改 `inactive` |
+| `mini:18080` omlx-tunnel | active | mini 无监听（隧道未跑）；**MBP 的 18080 是原生 `omlx-smart-gateway`** | 改 `inactive` ＋ 写明**同端口异服异机**，按机器+服务名消歧 |
+| `nas:5000` nas-admin-api | active | 同 LAN 的 mini 实测 80/443/5000/445/22 **全 closed** ＋ ping 100% 丢包 | 改 `unreachable`（**不可达 ≠ 不存在**，疑关机/离线） |
+
+⚠ 顺带查明：`um870:8006` / `compute-i9-01:8080` / `unit-studio-01:3000` 从 mini 不可达，但**从 MBP（192.168.77.x 实验网内）实测全 OPEN** ⇒ **跨网不可达是拓扑常态，不是服务缺失**；`unit-studio-01` 的 `8001` 则相反 —— tailnet `100.124.50.75:8001` OPEN、LAN `.112:8001` closed ⇒ 只能走 tailnet。
+
+### 6.3 Clash 配置：三分离收口
+
+**SSOT 进 git（dotfiles）→ mini 发布到 WebDAV → 各机拉取生效 → iCloud 退为只写备份**（用户拍板）：
+- cron：mini `09:05/21:05` 发布 · MBP `09:20/21:20` 拉取 · 两机 `09:30 / 09:40` iCloud 备份。
+- 实测：mini 发布 3 场景**回读校验一致**；MBP 拉取后三场景 sha256 与发布面**逐条一致**（此前 mini/MBP/iCloud 三处漂移 rules）⇒ **单一真源成立**；两机备份面自检「无真凭据」通过。
+
+### 6.4 凭据边界：自查出的一处真泄露（**我自己引入的**）
+
+- `d37ff1f` 模板化 `ssot/servers/*/export.txt` 时，**6 个真 UUID 以明文进了 git**，且 5 处 `${…}",` 把 JSON 的**字段名一起吃掉**（`"privateKey"` / `"password"`）⇒ 文件成了**坏 JSON**。
+- **根因**：lint 只扫 `ssot/` **顶层**的 `.yaml` ⇒ 子目录的 `.txt` 从没被看过 ⇒ **门禁是假绿**。
+- 处置：真 UUID 全占位化 ＋ 字段名补回（5 段 JSON 现全部可解析）＋ 新增 2 个凭据键（真值收进两机 600 文件，共 12 键）＋ lint 改为**递归扫全类型文件**、按**值形态**判 UUID 并识别 JSON 形态凭据。
+- 回归：新门禁喂旧文件 ⇒ **报 6 条错**（证明能拦住）；客户端生成物**逐字节不变**（三个场景 sha256 与改动前一致）。
+
+## 七、复查时该记住的四条（补 §五）
+
+8. **测活必须带 `curl --noproxy '*'`**：本机 7890 代理会把「连不上」答成 **502** ⇒ **假阳性**。本轮 nas 的「502」就是这么来的，加 `--noproxy` 后是 `000` ＋ 全端口 closed ＋ ping 全丢。
+9. **不可达 ≠ 不存在，跨网不可达 ≠ 服务缺失**：单位实验网（192.168.77.0/24）里的端点从家庭网（192.168.31.0/24）必然不可达 ⇒ 判定必须**从网内那台机复测**（本轮 um870 / compute-i9-01 / unit-studio-01 三条都是这样被判回来的）。
+10. **模板化必须连字段名一起占位**：整行正则替换 `"privateKey": "xxx",` ⇒ 只留下 `${KEY}",` ⇒ **字段名被吃掉、JSON 变坏** ⇒ 判据是**把占位替换成假值后 JSON 仍能解析**。
+11. **门禁只扫顶层目录 = 假绿**：本次 `export.txt` 的真 UUID 一路溜进 git，根因就是 lint 没递归 ⇒ 门禁的**覆盖面**和它的**规则**同等重要。
+12. **文档里的「条数」与实物耦合 ⇒ 改条数会假红**：本仓 `declared_count_audit` 会拿文档里写的「ports.json（N 条）」去对账 ⇒ 本轮**刻意保持 24 条**（只改状态与说明），把「事实增量」放进台账而非本表。
