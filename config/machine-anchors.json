@@ -1,6 +1,6 @@
 {
   "schema_version": "work-agent.machine-anchors/v1",
-  "updated_at": "2026-11-06",
+  "updated_at": "2026-11-09",
   "purpose": "跨线机器身份锚点表：把「同一台机器的多种叫法」与「它的物理身份」钉在一起",
   "purpose_note": "本表不授予任何动作，也不裁决在线状态 —— 它只回答一个问题：这几处写法是不是同一台机器。",
   "why": "§5.40 实测：权威清单 ops_config.json 原本只用 IP + hostname 认机器（两者都可改），物理身份（machine-id / IOPlatformUUID）只活在一份已经腐烂的台账 CSV 里；家庭域注册表 assets.json 的 intel-mini-01..05 更是逐机无线、domain 还写成了 home（实物在单位实验网）。⇒ 一台机器有 2–4 种叫法、且「哪个叫法对应哪台」靠编号对应去猜。",
@@ -74,13 +74,14 @@
       "anchor_id": "studio-01",
       "asset_id": "studio",
       "fleet_name": null,
-      "hostname": "xiamingacStudio",
+      "hostname": "studio-01",
       "domain": "home",
       "endpoints": {
         "primary": "100.74.244.58",
         "primary_kind": "tailscale",
         "others": [
-          "192.168.31.167"
+          "192.168.77.103",
+          "192.168.77.104"
         ]
       },
       "identity": {
@@ -88,13 +89,20 @@
         "value": "7A3A3F59-17DA-5746-9094-56107F662243"
       },
       "measured": {
-        "via": "ssh studio（只读）",
+        "via": "ssh studio-01（只读 · mini 侧实测）",
         "model": "Mac17,14",
         "cpu": "Apple M5 Max",
         "cpu_cores": 18,
         "memory_gib": 64,
-        "os": "macOS 27.0.1"
-      }
+        "os": "macOS 27.0.1",
+        "addresses_measured": [
+          "192.168.77.103",
+          "192.168.77.104",
+          "100.74.244.58"
+        ]
+      },
+      "measured_at": "2026-11-08",
+      "note": "⚠ 2026-11-08 订正：hostname 由 `xiamingacStudio` 改为实测的 `studio-01`；`endpoints.others` 删掉已迁离的家庭旧网地址 `192.168.31.167`、补上实测的单位网地址 `192.168.77.103` / `192.168.77.104`。⚠ 物理身份（IOPlatformUUID）与 tailnet 主地址未变 ⇒ 【仍是同一台机器】。⚠ 实测依据：`scripts/studio_facts_collect.py`（只读 SSH 采集）。"
     },
     {
       "anchor_id": "exec-host-01",
@@ -432,7 +440,7 @@
         "others": [
           {
             "kind": "tailscale",
-            "endpoint": "100.90.191.45"
+            "endpoint": "100.124.50.75"
           }
         ]
       },
@@ -441,20 +449,27 @@
         "value": "35B0E1A6-B9DE-5465-8DF6-0DCDD18AD035"
       },
       "measured": {
-        "via": "2026-11-02 ssh 密钥通道 + system_profiler（只读）",
+        "via": "ssh unit-studio-01（只读 · mini 侧实测）",
         "model": "Mac17,14",
         "cpu": "Apple M5 Max",
         "cpu_cores": 18,
         "memory_gib": 64,
-        "os": "macOS 27.0",
+        "os": "macOS 27.2",
         "serial": "VJ0QJJ4XQJ",
         "mac": "bc:89:c1:d8:b6:83",
         "storage": "内置 926G (806G 可用) + 外置 NVMe Model 盘 931G (/Volumes/Model/models, oMLX 模型专用)",
         "model_dirs": [
           "/Users/xiamingxing/.local/share/work-agent/models",
           "/Volumes/Model/models"
+        ],
+        "addresses_measured": [
+          "192.168.77.112",
+          "100.124.50.75",
+          "192.168.46.141"
         ]
-      }
+      },
+      "measured_at": "2026-11-08",
+      "note": "⚠ 2026-11-08 订正：tailscale 端点由旧值 `100.90.191.45` 改为实测的 `100.124.50.75`（旧值是迁网前的历史地址 ⇒ 实测不在 ⇒ 陈旧登记）。⚠ 物理身份（IOPlatformUUID）与 LAN 主地址未变 ⇒ 【仍是同一台机器】。⚠ 实测依据：`scripts/studio_facts_collect.py`（只读 SSH 采集）。"
     }
   ],
   "not_anchored": [

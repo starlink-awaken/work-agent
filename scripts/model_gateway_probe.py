@@ -1153,6 +1153,12 @@ def load_port_registry(root, ports_rel=PORTS_CONFIG):
                'host': p.get('host'),
                'asset_id': p.get('asset_id'), 'bind': p.get('bind'),
                'service': p.get('service'), 'domain': p.get('domain'),
+               # ⚠⚠⚥ **2026-11-09 补** —— `status` 以前被丢掉 ⇒ ⇒
+               #   「这台机器上**这个服务**是不是**真在跑**」**结构上答不了**
+               #   ⇒ ⇒ 「同一服务多机各一份」只能数**声明**、数不出**在跑**
+               #   ⇒ ⇒ 计划中的端点（例：单位那台的 omlx:8000 = inactive）
+               #      会被算成「多一份在跑」⇒ ⇒ **读到 ≠ 生效**。
+               'status': p.get('status'),
                'forward_to': p.get('forward_to')}
         every.append(row)
         note = (p.get('note') or '') + ' ' + (p.get('service') or '') \
@@ -2626,12 +2632,24 @@ def load_anchor_index(root, rel=ANCHOR_CONFIG):
         if not asset_id:
             continue
         eps = a.get('endpoints') or {}
+        # ⚠⚠⚥ **2026-11-09 补** —— `endpoints.others` 在锚点表里有**两种形状**：
+        #   ① `"others": ["192.168.77.103", …]`（纯地址串）
+        #   ② `"others": [{"kind": "tailscale", "endpoint": "100.124.50.75"}]`（带 kind）
+        #   ⇒ 旧实现只认 ① ⇒ ⇒ ② 的那台机器的地址**根本没进端点集合**
+        #   ⇒ ⇒ 它的端口只要绑在那个地址上就会被判成「绑在别的机器上」⇒ ⇒ **假红**。
+        others = []
+        for e in (eps.get('others') or []):
+            if isinstance(e, dict):
+                val = e.get('endpoint')
+            else:
+                val = e
+            if val:
+                others.append(val)
         by_asset[asset_id] = {
             'anchor_id': a.get('anchor_id'), 'asset_id': asset_id,
             'hostname': a.get('hostname'), 'domain': a.get('domain'),
             'primary': eps.get('primary'),
-            'endpoints': [e for e in ([eps.get('primary')] + list(eps.get('others') or []))
-                          if e],
+            'endpoints': [e for e in ([eps.get('primary')] + others) if e],
         }
     return {'error': None, 'by_asset': by_asset, 'source': rel,
             'state': 'READ', 'count': len(by_asset)}
@@ -2646,19 +2664,30 @@ def attribute_ports(ports, anchor_index):
       * **锚点表归属** ＝ 这台机器在系统里是谁
 
     **判据边界**：**矛盾判红、缺口只报告**（读不到 ≠ 不存在）。
+
+    ⚠⚠⚥ **2026-11-09 补一个轴** ——「同一服务多机各一份」以前**只数声明**：
+      * `service_instances` / `multi_instance_services` ⇒ **声明面**（谁**登记**了这个服务）
+      * `active_service_instances` / `active_multi_instance_services` ⇒ **在跑面**
+        （谁的登记状态是 `active` ⇒ 即**实测在监听**）
+    ⇒ ⇒ 为什么必须分开：单位实验网那台（`unit-studio`）本轮登记了 `omlx:8000`
+      但实测**端口不在监听**（`inactive`）⇒ ⇒ 只数声明会把它算成
+      「多一份在跑的 omlx」⇒ ⇒ **读到 ≠ 生效** ⇒ ⇒ **治理读数会被计划态撑大**。
     """
     rows = []
     drift = []
     gaps = []
     fanout = {}
+    active_fanout = {}
     seen = {}
     for p in ports or []:
         asset_id = p.get('asset_id')
         service = p.get('service')
         port = p.get('port')
+        status = p.get('status')
         machine = (anchor_index or {}).get(asset_id)
         row = {'asset_id': asset_id, 'service': service, 'port': port,
-               'bind': p.get('bind'), 'verdict': 'CONSISTENT', 'problems': []}
+               'bind': p.get('bind'), 'status': status,
+               'verdict': 'CONSISTENT', 'problems': []}
         if machine is None:
             row['verdict'] = 'UNVERIFIABLE'
             row['problems'].append('asset_unknown')
@@ -2669,7 +2698,16 @@ def attribute_ports(ports, anchor_index):
             row['machine'] = machine.get('anchor_id')
             row['hostname'] = machine.get('hostname')
             bind = p.get('bind') or ''
-            if _IP_RE.match(bind):
+            if bind in ('*', '0.0.0.0', '::'):
+                # ⚠⚠⚥ **全接口绑定** ⇒ ⇒ **不指向任何一台具体机器**
+                #   ⇒ ⇒ 监听归属**不可核** ⇒ ⇒ 判矛盾就是**假红**（同回环）。
+                #   ⚠ 2026-11-09 实测踩到：`0.0.0.0` 被当成「绑在别的机器上」
+                #   ⇒ ⇒ 旧实现只把 `*` 放过去、没把 `0.0.0.0` 放过去 ⇒ ⇒ **同一个意思两种判**。
+                row['problems'].append('bind_any')
+                gaps.append({'kind': 'port_bind_any',
+                             'detail': '%s:%s 绑在全接口 %s ⇒ 不指向任何一台具体机器 ⇒ '
+                                       '监听归属**不可核**' % (asset_id, port, bind)})
+            elif _IP_RE.match(bind):
                 if bind in ('127.0.0.1', '::1'):
                     # ⚠ **回环绑定不指向任何一台具体机器** ⇒ 只能判「不可核」，
                     #    **判矛盾就是假红**（§5.41 自身抓到的错判）。
@@ -2705,9 +2743,15 @@ def attribute_ports(ports, anchor_index):
                                     % (asset_id, port, seen[key], service)})
         seen.setdefault(key, service)
         fanout.setdefault(service, []).append(asset_id)
+        # ⚠ **只有 `active` 才算「在跑」** —— `inactive` / `unreachable` /
+        #   **缺 status**（读不到）⇒ 一律**不算在跑**（读不到 ≠ 生效）。
+        if status == 'active':
+            active_fanout.setdefault(service, []).append(asset_id)
         rows.append(row)
     instances = {svc: sorted(set(assets)) for svc, assets in fanout.items()}
     multi = {svc: assets for svc, assets in instances.items() if len(assets) > 1}
+    active_instances = {svc: sorted(set(assets)) for svc, assets in active_fanout.items()}
+    active_multi = {svc: assets for svc, assets in active_instances.items() if len(assets) > 1}
     return {'rows': rows, 'drift': drift, 'gaps': gaps,
             'total': len(rows),
             'attributed': sum(1 for r in rows if r.get('machine')),
@@ -2715,7 +2759,10 @@ def attribute_ports(ports, anchor_index):
             'forwarded': sum(1 for r in rows if r.get('forward_to')),
             'service_instances': instances,
             'multi_instance_services': multi,
-            'multi_instance_count': len(multi)}
+            'multi_instance_count': len(multi),
+            'active_service_instances': active_instances,
+            'active_multi_instance_services': active_multi,
+            'active_multi_instance_count': len(active_multi)}
 
 
 # ── 采集（同一份脚本，本机与对机） ──────────────────────────────────
@@ -6256,9 +6303,12 @@ def render(data):
                  f"已归一 **{s.get('ports_attributed')}** · "
                  f"不可判 **{s.get('ports_unverifiable')}** · "
                  f"跨机转发 **{s.get('ports_forwarded')}** · "
-                 f"**同一服务多机各一份 {s.get('service_multi_instance')} 个**")
+                 f"**同一服务多机各一份 {s.get('service_multi_instance')} 个**"
+                 f"（⚠ **在跑面** {pa.get('active_multi_instance_count', 0)} 个）")
     for svc, assets in sorted((pa.get('multi_instance_services') or {}).items()):
-        lines.append(f"    · 服务 `{svc}` 在 **{len(assets)} 台**机器上各有实例：{assets}")
+        active = (pa.get('active_multi_instance_services') or {}).get(svc) or []
+        lines.append(f"    · 服务 `{svc}` **声明**在 **{len(assets)} 台**机器上各有实例：{assets}"
+                     f" ⇒ 其中**实测在跑**的是：{active or '（无）'}")
     for r in pa.get('rows') or []:
         if r.get('verdict') == 'FORWARDED':
             lines.append(f"    · {r['asset_id']}:{r['port']} 监听在 {r['asset_id']}"

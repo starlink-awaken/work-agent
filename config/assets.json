@@ -1,6 +1,6 @@
 {
   "schema_version": "work-agent.assets/v1",
-  "updated_at": "2026-11-06",
+  "updated_at": "2026-11-09",
   "purpose": "资产事实与只读观测注册，不是正式Broker任务状态或生产Writer",
   "authority_roots": {
     "work-agent": "repository root",
@@ -698,7 +698,7 @@
       "asset_id": "unit-studio",
       "kind": "physical",
       "domain": "work_lab",
-      "role": "单位实验网推理/算力节点（Mac Studio M5 Max 64G，与家庭 studio-01 同规格双胞胎）；2026-11-02 到货接入，owner = 用户本人；主机名 unit-studio-01；推理栈（magpie/omlx/LM Studio）未部署，等用途拍板",
+      "role": "单位实验网推理主力（2026-11-08 用户裁决 P-1）—— 推理栈【已部署】：splash :8001（只绑 tailnet 口，在役）＋ code-server :3000（Web IDE 控制面）＋ mihomo :7890/:9090（兼本机 Tailscale 出口跳板）＋ omlx :8000（⚠ 进程在、端口未监听）",
       "ssh_alias": null,
       "authority_path": "tasks/PROGRESS.md",
       "observed_specs": {
@@ -707,19 +707,21 @@
         "cpu_cores": 18,
         "memory_gib": 64,
         "storage_gib": 926,
-        "os": "macOS 27.0",
+        "os": "macOS 27.2",
         "mac": "bc:89:c1:d8:b6:83",
         "io_platform_uuid": "35B0E1A6-B9DE-5465-8DF6-0DCDD18AD035",
         "serial": "VJ0QJJ4XQJ",
-        "open_ports": "22（SSH，密钥）、5900（VNC）"
+        "open_ports": "22（SSH，密钥）、3000（code-server）、8001（splash，只绑 tailnet 口）、7890 + 9090（mihomo）、17800-17819 等（LM Studio 槽位）",
+        "open_ports_note": "⚠ 2026-11-08/09 实测（netstat）：**8000 不在监听** —— omlx 进程在 但 *.8000 是 CLOSED、curl 000 ⇒ 【进程活着 ≠ 端口在】；⚠ 另实测到第三块地址（未登记进台账 ⇒ 只作观测 ⇒ 地址本身归锚点表/台账管，资产注册表不收 IP）"
       },
-      "observed_at": "2026-11-02T16:30:00+08:00",
-      "reachability": "REACHABLE（SSH 密钥通道 um870 key）",
+      "observed_at": "2026-11-09T06:55:00+08:00",
+      "reachability": "REACHABLE（SSH 密钥通道 · 2026-11-08/09 mini 侧实测可直连）",
       "control": "UNKNOWN",
       "billing": "UNKNOWN",
       "backup": "UNKNOWN",
       "allowed_actions": [],
-      "collection_policy": "skip_pending_authorization"
+      "collection_policy": "skip_pending_authorization",
+      "note": "⚠ 2026-11-08/09 订正：原 role 写「推理栈（magpie/omlx/LM Studio）未部署，等用途拍板」⇒ 【已被实测推翻】（3000 / 8001 / 7890 / 9090 都在听）；用途已由用户裁决（P-1 = 单位实验网推理主力）。⚠⚠⚥ **授权面刻意不动**：`collection_policy` 仍是 `skip_pending_authorization`、`allowed_actions` 仍是空 ⇒ ⇒ **本表不许被改来掩盖矛盾** ⇒ ⇒ 本轮确实对它做了只读采集（SSH + netstat + launchctl）这件事【与授权面不一致】⇒ ⇒ **如实记为待裁决**（批次 2/3），**不许擅自改成 authorized_read_only** —— 改授权字段等于自我授权。⚠ 仍然待办：整机带出 `~/Project/work-agent/.secrets/`（批次 2 裁决）、`~/.config/mihomo/config.yaml` 与 `~/.config/code-server/config.yaml` 权限 644（批次 2）、无 dotfiles 仓（批次 4）、`~/Project/work-agent` 不是 git 仓（批次 3 T-A24）。"
     }
   ]
 }

@@ -181,6 +181,7 @@ flowchart LR
 | A-D10 ~ A-D12 | 悬空 launchd label / 写死旧地址 / TS 版本不一致 | A | A1 | — |
 | **A-D13** | **dotfiles 硬编码 studio 地址 12 处**（端点真源第三处失守） | A | A1 | — |
 | **A-D14, A-D15** | dotfiles 文档陈述过期 + `tcp-bridge` 的死转发 | A | A1 | — |
+| **A-D22** | ⚠ **local-ops `config/aictl/services.yaml` 仍是第三份机器事实**，且 `unit_studio.direct_host` 是**陈旧地址**（登记 `.110` · 实测 `.112`） | A | **A4**（不在 dotfiles 射程内 ⇒ 归批次 4） | — |
 | 1.5 | `health.py` 假阴性 + `node_id` 串机 | A | A2 | — |
 | 1.6 | 凭据外泄 **C-1 / C-2 / C-3**（C-3 为 git 内泄） | A | A3 | — |
 | 1.3 | studio-01 权限不齐（644 含 secret/password） | A | A3 | — |
@@ -309,7 +310,7 @@ flowchart LR
 | 批次 | 内容 | 风险 | 放行门槛 |
 |---|---|---|---|
 | **批次 0**（可直接做） | 本方案文档入仓；T-A09/T-A10（只读采集脚本 + 日读登记）；A2 批次里只改观测代码的部分（T-A11/T-A12/T-A13） | 零运行时风险（只影响本仓与只读采集） | 无需放行 |
-| **批次 1**（台账写） | T-A01 ~ T-A08 | 低（只改台账与生成物，不影响运行时）；但 **T-A06 与 T-A07 需单独确认**：前者改 dotfiles 真源的字段结构，后者改 dotfiles 的端点引用方式（涉及 8 个文件） | 层 A 内部 |
+| ✅ **批次 1**（台账写）**2026-11-09 已实施** | T-A01 ~ T-A08（⚠ 全部 8 条一起放行 · ⚠ 实施账见 **§11.9**） | 低（只改台账与生成物，不影响运行时）；**T-A06 与 T-A07 已单独确认并实施** | 层 A 内部 |
 | **批次 2**（凭据与权限） | T-A14 ~ T-A19 | 中（动凭据/权限/远端文件） | 逐条放行；T-A18 只清点、T-A19 才删 |
 | **批次 3**（监管面） | T-A20（触发源诊断·只读）✅ → **T-A28（监管面补观测）** → **P-5 裁决** → **T-A29（止住 30 秒重试风暴）** → T-A21（治注释与前提）→ T-A22/T-A23（清理归仓）→ T-A24/T-A25（可溯源）→ T-A26/T-A27（日志轮转 + keepwarm） | ⚠⚠⚥ **中 → 高**（⚠ T-A20 查出【两个监管者抢同一个端口】⇒ ⇒ 风暴**仍在继续**⇒ ⇒ **日志仍在涨**） | ⚠ T-A20 交触发源结论（✅ 已交，⚠ 且**改判了一条前提**）；⚠ **T-A29 需 P-5 裁决**；⚠ **不做破坏性自愈复测**（⚠ 自愈**从未被实证** ⇒ ⇒ 若要复测 ⇒ ⚠ **须单独放行**）；⚠ T-A23 单独放行 |
 | **批次 4**（层 B 分发） | T-B01 ~ T-B11 | 中（改配置、重启代理内核） | **层 A 全部验收通过**；T-B10 依赖 P-3 裁决 |
@@ -575,3 +576,42 @@ mini 的 `magpie-webdav` 在 `100.64.110.118:8090`，两台 studio 均可达（4
 ⚠ **新增三条任务**：**T-A28**（监管面补观测 · 低风险）· **T-A29**（止住 30 秒重试风暴 · ⚠ **需 P-5 裁决**）· **T-A30**（把「监管者的自愈能力」变成机检 · 判据＝「上一次被拉起后留下过一次**成功启动**的痕迹」⚠ **不是**「端口现在在听」——⚠ 那正是会被骗过的那个判活）。
 
 ⚠ **本波【没做】什么**（⚠ 诚实边界）：⚠ **全程只读** ⇒ ⇒ **studio-01 的状态一个字都没改**（⚠ daemon 还在每 30 秒重试，⚠ **因为止住它是写动作** ⇒ ⇒ 须放行）；⚠ **没有做破坏性复测**（⚠ kill omlx 验证自愈 ⇒ ⚠ 风险动作 ⇒ ⚠ 须单独放行）；⚠ **没有改任何台账**。
+
+---
+
+### 11.9 批次 1（台账写）—— 2026-11-09 已实施
+
+⚠⚠⚥ **本批次的授权**：用户 2026-11-09 拍板 **「全 8 条一起」**（⚠ 含 dotfiles 的 T-A06/T-A07/T-A08）
++ ⚠ **P-1 裁决**（`unit-studio-01` ＝ 单位实验网推理主力）+ ⚠ **P-5 裁决**（去掉 daemon 的 `KeepAlive`）。
+
+| ID | 仓 | 落地物 | 验收读数（2026-11-09 实测） |
+|---|---|---|---|
+| **T-A01** | fleet-ops | `inventory/hosts.toml`：studio-01 / unit-studio-01 的 `notes` 写实测（监听面 / 监管面 / 触发源 / 37 小时空窗 / 错名废弃）；补登端点：`unit-studio-01-mihomo-mixed`(7890 active) · `unit-studio-01-mihomo-controller`(9090 active) · `unit-studio-01-omlx`(8000 **planned**) · `studio-01-magpie-plugin-host`(3437 active)；订正 `studio-01-omlx` 的 bind 陈述 | `inventory_gen.py --write` 后 `--check` rc=0；unittest **122 项全绿**；PR **#6** CI 绿 |
+| **T-A02** | fleet-ops | studio-01 的 aliases 移除历史错名（`studio-02` / `studio-02-lan` / `unit-studio-02` / `unit-studio-02-lan` / `unit-studio-02-ts`） | 两台 studio 仍可直连；`studio-02` **已不再解析** |
+| **T-A03** | work-agent | `config/machine-anchors.json`：studio-01 的 hostname `xiamingacStudio`→`studio-01`、others 换单位网地址；unit-studio-01 的 tailscale others `100.90.191.45`→`100.124.50.75`；两条都补 `measured_at` | IOPlatformUUID 与实测**逐字一致**（`7A3A…` / `35B0…`） |
+| **T-A04** | work-agent | `config/assets.json`：unit-studio 的 role 改写为「单位实验网推理主力」＋ 补实测 `os` / `open_ports` / `observed_at` | ⚠ **授权面一个字没动**（见下）；`fleet_observe` **REGISTRY_OK**（⚠ 资产注册表**不许含 IPv4** ⇒ 地址全归锚点表/台账） |
+| **T-A05** | work-agent | `config/ports.json`：studio:8000 的 bind `127.0.0.1`→`*`（实测 0.0.0.0）；新增 studio:3437 · studio:7890(**inactive** · 实测不在听) · unit-studio:8000(**inactive** · 进程在、端口闭) · :8001(active · 无鉴权) · :7890(active) · :9090(active)；⚠ **曾** 24 → 30 条（⚠ **2026-11-09 那一跳** · ⚠ 本行是【实施账】⇒ 记的是【当时】的数） | `ports_ledger_reconcile_audit` **aligned（红 0 / 黄 0）**；`docs/DOC-LAYERS.md` 与 `docs/2026-10-22-GLOBAL-ITERATION-PLAN.md` 的条数声明同步为 **30** |
+| **T-A06** | dotfiles | `sharedconf/ClashConfig/fleet.yaml`：studio-home / unit-studio 两条**删掉 `ip` / `ts_ip` / `services`** ⇒ 只留角色/区域/SSH 别名/凭据面 ⇒ 加 `facts_ref` 指向 fleet-ops；角色按 P-1 改写（⚠ omlx:8000 改标 planned） | `grep -nE '^\s+(ip\|ts_ip):' fleet.yaml` 的 studio 条目**为空**；`build.py --check` **rc=0**；消费者（fleet-watch / clash-inventory）**缺字段时经派生口取** ⇒ **派生失败只影响 detail，不影响 up/down** |
+| **T-A07** | dotfiles | 新增 `bin/fleet_endpoint.py`（**端点地址的唯一派生口** · **不持任何地址字面量**）＋ 11 处硬编码全部改为派生 | 全仓 `grep '100\.74\.244\.58'` **代码路径 0 命中**（只剩注释/文档）；bun test **17 pass / 0 fail**；dotfiles 直推 main（`29453df`） |
+| **T-A08** | dotfiles | `docs/SYNC-MATRIX.md` 两处陈旧陈述订正；`tcp-bridge` 的 `11234 → :1234` 标注为**按需启用**（2026-11-08 实测该机不在听） | `DOTFILES_HOST=studio-01 bash bin/apply.sh --print-map` **rc=0 · 5 条映射**（⇒ 旧句「没有 `dot/hosts/studio-01/` 目录 → apply.sh 报错」**已过期**） |
+
+⚠⚠⚥ **本批次被「配置变更」逼出来的三个探针真缺陷**（⚠ **不是顺手改的** ⇒ 是**登记两台 studio 的端口之后**暴露的）：
+
+1. ⚠ **`attribute_ports` 只数「声明」不数「在跑」** ⇒ ⇒ unit-studio 的 `omlx:8000`（**inactive**）被算成「多一份在跑的 omlx」⇒ ⇒ **读到 ≠ 生效** ⇒ ⇒ 新增 `active_service_instances` / `active_multi_instance_services`（⚠ 只有 `status == active` 才算在跑；⚠ **缺 status ＝ 读不到 ⇒ 也不算在跑**）；
+2. ⚠ **锚点表 `endpoints.others` 有两种形状**（字符串数组 vs `{"kind": …, "endpoint": …}` 对象数组）⇒ ⇒ 旧实现只认字符串 ⇒ ⇒ **另一种的机器地址根本没进端点集合** ⇒ ⇒ 它的端口被判成「绑在别的机器上」⇒ ⇒ **假红**；
+3. ⚠ **`0.0.0.0`（全接口）被当成「绑在别的机器上」判矛盾**，而 `*` 却放行 ⇒ ⇒ **同一个意思两种判** ⇒ ⇒ 两者现在**都判【不可核】**（⚠ 同回环）。
+
+⚠⚠⚥ **授权面刻意回退**（⚠ **不许用改表来掩盖矛盾**）：
+⚠ `config/assets.json` 的 `collection_policy` / `allowed_actions` **保持原样**（`skip_pending_authorization` / 空）
+⇒ ⇒ **本轮确实对它做了只读采集**这件事**与授权面不一致** ⇒ ⇒ **如实记为待裁决**（批次 2/3）
+⇒ ⇒ ⚠ **改授权字段 ＝ 自我授权** ⇒ ⇒ 不做。
+⚠ 另：资产注册表**不许含 IPv4** ⇒ ⇒ 地址只落在锚点表 ＋ fleet-ops 台账里。
+
+⚠ **门禁基线**：⚠ 探针源码改了 ⇒ `docs/GATE-BASELINE.json` 里那 **4 个面**的 `probe_sha256` **只换 sha**（⚠ **`observed` 一个字节没动**）⇒ ⇒ `gate_semantics_audit` 回到 **CONSISTENT（41/41）**。
+
+⚠ **本批次对两台 studio 的写动作：零**（⚠ 全程只读采集；⚠ 止住 root 级 daemon 的重试风暴仍待 T-A29 放行）。
+
+⚠ **T-A29 的 runbook 已出**（⚠ P-5 已定：**去 daemon 的 `KeepAlive`、保留 `RunAtLoad`**）：
+⚠ `docs/2026-11-09-STUDIO-OMLX-KEEPALIVE-RUNBOOK.md` —— ⚠ **含前置核对 · 五步执行 · 四条验收判据 · 分钟级回退**
+⚠ （⚠ ⚠ **两台 studio 无免密 sudo** ⇒ ⇒ **脚本写不了 ⇒ ⇒ 只能出 runbook 由用户执行**）
+⚠ ⚠ **顺序建议**：⚠ 先做 T-A28（哨兵补观测）再动它 ⇒ ⇒ 否则风暴止住了、但「为什么那次没起来」仍查不出。

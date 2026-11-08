@@ -2259,6 +2259,17 @@ class TestPortAttribution(unittest.TestCase):
         self.assertEqual(out['drift'], [])
         self.assertIn('port_bind_loopback', {g['kind'] for g in out['gaps']})
 
+    def test_wildcard_bind_is_gap_not_conflict(self):
+        """⚠⚠⚥ **全接口绑定（`*` / `0.0.0.0`）不指向任何一台机器** ⇒ 判矛盾就是**假红**。
+
+        ⚠ 2026-11-09 实测踩到：`0.0.0.0` 被判成「绑在别的机器上」⇒ ⇒ **假红**
+        ⇒ ⇒ 旧实现只放行 `*`、没放行 `0.0.0.0` ⇒ ⇒ **同一个意思两种判**。
+        """
+        for bind in ('*', '0.0.0.0'):
+            out = PROBE.attribute_ports([self.port(bind=bind)], self.INDEX)
+            self.assertEqual(out['drift'], [], 'bind=%s ⇒ 判成了矛盾' % bind)
+            self.assertIn('port_bind_any', {g['kind'] for g in out['gaps']})
+
     def test_unknown_asset_is_unverifiable_not_conflict(self):
         out = PROBE.attribute_ports(
             [self.port(asset_id='nas', bind='192.168.31.180')], self.INDEX)
@@ -2297,6 +2308,41 @@ class TestPortAttribution(unittest.TestCase):
         self.assertEqual(out['multi_instance_services']['omlx'],
                          ['mini', 'studio'])
 
+    def test_inactive_declaration_is_not_counted_as_running(self):
+        """⚠⚠⚥ **计划态 ≠ 在跑** —— `inactive` 的登记不许算进「在跑面」。
+
+        ⚠ 2026-11-09 实测出来的病：单位实验网那台登记了 `omlx:8000` 但
+        **端口不在监听** ⇒ ⇒ 只数声明 ⇒ 治理读数会说「多一份在跑的 omlx」
+        ⇒ ⇒ **读到 ≠ 生效** ⇒ ⇒ 声明面与在跑面必须分开报。
+        """
+        out = PROBE.attribute_ports(
+            [self.port(status='active'),
+             self.port(asset_id='studio', bind='100.74.244.58',
+                       status='inactive')],
+            self.INDEX)
+        self.assertEqual(out['multi_instance_services']['omlx'], ['mini', 'studio'])
+        self.assertEqual(out['active_service_instances']['omlx'], ['mini'])
+        self.assertNotIn('omlx', out['active_multi_instance_services'])
+        self.assertEqual(out['active_multi_instance_count'], 0)
+
+    def test_missing_status_is_not_counted_as_running(self):
+        """⚠ **读不到 ≠ 生效** —— 没有 status 的登记不许算「在跑」。"""
+        out = PROBE.attribute_ports(
+            [self.port(status='active'), self.port(asset_id='studio',
+                                                    bind='100.74.244.58')],
+            self.INDEX)
+        self.assertEqual(out['multi_instance_services']['omlx'], ['mini', 'studio'])
+        self.assertEqual(out['active_service_instances']['omlx'], ['mini'])
+
+    def test_anchor_index_reads_both_shapes_of_other_endpoints(self):
+        """⚠ **锚点表里 `others` 有两种形状** —— 只认一种 ⇒ 另一种的机器地址丢失
+        ⇒ ⇒ 它的端口会被判成「绑在别的机器上」⇒ ⇒ **假红**。"""
+        idx = PROBE.load_anchor_index(str(ROOT))
+        unit = idx['by_asset'].get('unit-studio') or {}
+        self.assertIn('100.124.50.75', unit.get('endpoints') or [])
+        self.assertEqual(unit.get('endpoints'),
+                         ['192.168.77.112', '100.124.50.75'])
+
     def test_single_instance_service_is_not_multi(self):
         """⚠ 只有**一台**机器有的服务**不算**「多机各一份」——
         否则这个读数会把几乎所有服务都算进去，读数就废了。"""
@@ -2331,14 +2377,21 @@ class TestRealPortAttribution(unittest.TestCase):
         self.assertEqual(idx['state'], 'READ')
         self.assertEqual(idx['count'], 17)  # +unit-studio-01（单位 Studio 192.168.77.112）+ugnas-unit（PR#209）  # 2026-11-06: +ugnas-unit（绿联 NAS 存储中心）
 
-    def test_real_omlx_runs_on_three_machines(self):
-        """⚠ 「端点层可连率 100%」的隐藏代价：**omlx 三台各一份**。"""
+    def test_real_omlx_is_declared_on_four_machines_and_running_on_two(self):
+        """⚠⚠⚥ **「多机各一份」必须分【声明面】与【在跑面】**（⚠ 读到 ≠ 生效）。
+
+        ⚠ 2026-11-09 订正：单位实验网那台（`unit-studio`）本轮登记了 `omlx:8000`
+        （台账里是 `planned`、本表里是 `inactive`）⇒ ⇒ **声明 4 台 / 在跑 2 台**；
+        ⚠ `mini` 的 8000 自 2026-11-08 复测起也是 `inactive` ⇒ 它走 18080 转发口。
+        """
         reg = PROBE.load_port_registry(str(ROOT))
         idx = PROBE.load_anchor_index(str(ROOT))
         out = PROBE.attribute_ports(reg.get('all_ports') or [],
                                     idx.get('by_asset') or {})
         self.assertEqual(out['multi_instance_services'].get('omlx'),
-                         ['mbp', 'mini', 'studio'])
+                         ['mbp', 'mini', 'studio', 'unit-studio'])
+        self.assertEqual(out['active_multi_instance_services'].get('omlx'),
+                         ['mbp', 'studio'])
 
     def test_real_tunnel_port_is_forwarded_to_studio(self):
         """⚠ mini:18080 是**转发端口**（`ssh -L 18080:127.0.0.1:8000 studio`）。"""

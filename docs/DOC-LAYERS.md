@@ -126,7 +126,7 @@ shasum -a 256 -c SHA256SUMS.txt
 |---|---|---|---|
 | 资产注册表 | `config/assets.json` | 29 项资产 + 覆盖边界声明（⚠ **2026-11-02**：+i9-14900） | ✅ 已生效（2026-10-21 补 `coverage` 段；**2026-10-23 订正 `intel-mini-01..05` 的域与逐机身份**） |
 | **机器锚点表** | `config/machine-anchors.json` | 跨线机器**身份**：`asset_id` ⇄ `fleet_name` ⇄ `hostname` ⇄ 物理身份（machine-id / IOPlatformUUID）⇄ 端点 | ✅ 已生效（2026-10-23，⚠ **17** 条锚点，**全部实测**（⚠ **2026-11-02**：+i9-14900）） |
-| 跨线端口索引 | `config/ports.json` | fleet 资产端口 + 同名异服消歧 + **三层归属**（监听 / 服务 / 机器） | ✅ 已生效（2026-10-21 新建；**2026-10-23 按三台 Mac 实测订正并补登记：12 → 24 条**，新增 `forward_to` 标跨机转发；⚠ **2026-11-08 退为语义层**：端口事实的真源移到 fleet-ops `inventory/hosts.toml`，本表留域/转发/消歧 ＋ `endpoint_ledger` 指针，漂移由 `scripts/ports_ledger_reconcile_audit.py` 机器判） |
+| 跨线端口索引 | `config/ports.json` | fleet 资产端口 + 同名异服消歧 + **三层归属**（监听 / 服务 / 机器） | ✅ 已生效（2026-10-21 新建；⚠ **条数演进 12 → 24 → 30 条**（⚠ 2026-10-23 按三台 Mac 实测订正并补登记 12 → 24；⚠ 2026-11-08/09 两台 studio 只读实测补登记 24 → 30 —— 新增 unit-studio-01 的 8000/8001/7890/9090 与 studio 的 3437/7890，并订正 studio:8000 的 bind —— 实测是 0.0.0.0 全接口、不是 127.0.0.1），新增 `forward_to` 标跨机转发；⚠ **2026-11-08 退为语义层**：端口事实的真源移到 fleet-ops `inventory/hosts.toml`，本表留域/转发/消歧 ＋ `endpoint_ledger` 指针，漂移由 `scripts/ports_ledger_reconcile_audit.py` 机器判） |
 | omostation 端口注册表 | `~/Workspace/protocols/port-registry.yaml` | eCOS 体系自身端口 | ⚠️ 只读引用（`reference-only`）；实验室与家庭端口**不写进**其域内声明 |
 | 健康/巡检契约 | `scripts/um870_monitor.sh`、`scripts/ops_engine/`、`ops/studio/health.py`、`scripts/fleet_observe.py` | `/health`、`/metrics`、只读采集 | ✅ 各自可用，未接入统一看板 |
 
