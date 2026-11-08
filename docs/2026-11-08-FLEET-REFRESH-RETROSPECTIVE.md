@@ -146,7 +146,21 @@ oMLX serve(1632)与 magpie-gw(16942) 实为**launchd 收养的孤儿进程**—�
 
 **执行中突发**：tencent-sv 整机失联(ping 不通, 它是 Reality 主出口+**外部看门狗宿主**——"监控者无人监控"盲区当场应验); tencent-light-01 ping 通但 22 超时(sshd 层)。均待用户控制台查。
 
-## 十、沉淀的可复用知识
+## 十、第三轮复验落地（2026-11-09 凌晨：tencent-sv 失联回归 + 三看门狗）
+
+1. **失联回归**：tencent-sv / tencent-light-01 双双恢复（暂时性抖动）；watchdog 链最后记录
+   `RECOVER fleet-collect` 印证链路活着。教训成立：失联窗口内外部告警裸奔。
+2. **audit 误报澄清**：tencent-sv/sh 实测均 `permitrootlogin without-password`（已收紧态）——
+   audit 报 "root=yes" 系误报，以 `sshd -T` 为准，零动作。
+3. **18080 配置债清偿**：tencent-sv firewalld 移除 18080 放行（无服务监听纯债），reality 8443 复验无恙。
+4. **CF token 图谱定型**：token A `0fe2d249…`（bj-aly + tencent-light 同一把）、
+   token B `e32b8eea…`（aly 独立）——共两把三处；light 12 月撤收后自动收敛为两处独立。
+5. **三看门狗体系上线**：`watchdogs()` 机制本就支持逗号多宿主（设计前瞻），mini
+   `~/.config/fleet-ops/watchdog` 修正为 `tencent-sv,tencent-light-01,bd-bj`（首改时踩了
+   无尾换行粘连坑，printf 重写修复）；bd-bj 三件套经 MBP 中转部署（凭据不落屏）+ cron */5。
+   **此后任一看门狗宿主失联，告警链双冗余兜底**。
+
+## 十一、沉淀的可复用知识
 
 1. **诊断口诀**：TS 用 `tailscale ping`；ssh 用 `-v` 看指纹；launchd 先看 `managername` 和域存在性；
    心跳类故障先分层（shell 层 → 进程层 → 业务层 → 依赖层）。
