@@ -1,0 +1,521 @@
+# 三机治理方案：mini(control-01) + studio-01 + unit-studio-01
+
+> 状态：**待放行 · 只出方案不做写动作**
+> 日期：2026-11-08（事实采集窗口 2026-11-08 19:00–20:26 CST）
+> 上一轮样板：[`2026-11-08-SYSTEM-OPTIMIZATION-REPORT.md`](2026-11-08-SYSTEM-OPTIMIZATION-REPORT.md) §6–§9（配置三分离 / 台账对账 / 凭据轮换实录）
+> 适用真源：**端点与机器事实 = `fleet-ops/inventory/hosts.toml`**；**配置 SSOT = `dotfiles/sharedconf/ClashConfig/ssot/`**；**观测与对账 = 本仓 `work-agent`**
+> 本轮**不新增真源**，**不代替用户做角色裁决**，**不对两台 studio 做任何写动作**。
+
+---
+
+## 0. 本轮定位
+
+本轮是**规划轮**，不是实施轮。交付物是三样：一份目标架构、一份任务清单、一份分批放行顺序。
+所有写动作（装 launchd、改配置、重启服务、改路由、轮换凭据）**一律等用户逐批放行**。
+
+用户已拍板的六项前提（不再讨论）：
+
+| # | 决策 | 本方案的落法 |
+|---|---|---|
+| D1 | 层 A（事实层）与层 B（配置层）分两批 | 第 4/5 节；层 A 全部验收通过才放行层 B |
+| D2 | iCloud 退为**只写备份**（两台 studio 同步执行） | §5 批次 B3；先只读导出留档再改写路径 |
+| D3 | 方案落 work-agent `docs/`，走 PR + squash | 本文件；fleet-ops 侧只承接台账变更 |
+| D4 | 任务粒度＝**仓 + 目标机器 + 验收判据 + 回退方式**，可独立验收 | 第 5 节任务表，每条自带判据与回退 |
+| D5 | 分批放行：只读/零风险可直接做；装 launchd / 改配置 / 重启服务 / 改路由须逐批放行 | 第 6 节放行顺序 |
+| D6 | `unit-studio-01` 角色**留待用户拍板**，本轮只做治理面 | §7 待拍板项 P-1（本文不代定） |
+
+---
+
+## 1. 事实基线（机器判定）
+
+> 口径：不可达≠不存在 · 读不到≠坏了 · 读到≠生效 · 脚本在位≠起得来。
+> 来源标记：**〔本轮实测〕**＝2026-11-08 本会话只读复测；**〔探针A〕**＝studio-01 只读探针回报；**〔探针B〕**＝unit-studio-01 只读探针回报；**〔台账〕**＝仓内文件。
+
+### 1.1 三机身份
+
+| 项 | mini(control-01) | studio-01 | unit-studio-01 |
+|---|---|---|---|
+| OS | macOS 27.0 | macOS **27.0.1**〔探针A〕 | macOS **27.2**〔探针B〕 |
+| 硬件 | M4 Pro / 24 GiB | M5 Max / 64 GiB | M5 Max / 64 GiB |
+| 磁盘 | — | 926 GiB（可用 766） | 926 GiB（可用 807）+ 外置 `/Volumes/Model` 931 GiB |
+| tailnet | `100.64.110.118` | `100.74.244.58` | **`100.124.50.75`**〔探针B〕 |
+| LAN | `192.168.31.237` | `192.168.77.103` | `192.168.77.112` |
+| 登录会话 | 有 | **无 gui/501 域**〔探针A〕 | 有 gui 域，1 个登录会话〔探针B〕 |
+| 免密 sudo | 有 | **无**〔探针A〕 | **无**〔探针B〕 |
+| tailnet 自机名 | `mini-home-01` | `studio-home-01` | `unit-studio-01` |
+
+### 1.2 监听面（实测）
+
+| 端口 | studio-01 | unit-studio-01 | mini |
+|---|---|---|---|
+| 8000 omlx | ✅ `*:8000`，带 admin key，42 模型 | ✅ `*:8000`，**无 key → `/v1/models` 401** | — |
+| 8001 splash | ❌ 未监听 | ✅ **只绑 `100.124.50.75`**，无鉴权、`--allowed-host *` | — |
+| 3000 code-server | ❌ 未监听 | ✅ `*:3000`，302→登录 | — |
+| 3425 magpie | ✅ IPv6 通配，`/v1/models` 200 | ❌ 不存在 | — |
+| 3437 magpie-bun | ✅ `127.0.0.1` | ❌ | — |
+| 7890 / 9090 mihomo | ❌ **全关** | ✅ 在听（7890 双监听：mihomo IPv6 `*` + sshd-sess IPv4 `127.0.0.1`）〔探针B〕 | ✅ |
+| 1234 LM Studio | ❌ | ❌ 应用未装 | — |
+
+> ⚠ studio-01 无免密 sudo ⇒ `lsof` 只能看本用户进程，上表用 `netstat -an -p tcp` 兜底。
+
+### 1.3 治理面（这是本轮的问题核心）
+
+| 维度 | studio-01 | unit-studio-01 |
+|---|---|---|
+| **launchd** | **全部未加载**：`~/Library/LaunchAgents/` 实存 **4 个** plist（`ai.multica.daemon` / `com.google.GoogleUpdater.wake` / `com.user.mount-shared-disks` / `com.yetone.magpie.serve`），但 `launchctl list` 里**无任何第三方 `com.*`/`ai.*` 作业** ⇒ 全部哑火〔本轮实测；⚠ 探针A 报「14 个」与实测不符〕 | `com.user.splash-server` 在役（KeepAlive SuccessfulExit=false，ThrottleInterval 15）〔探针B〕 |
+| **实际监管者** | 每分钟 cron 的 `ensure-studio-services.sh` ＋ 脱离式 `magpie-gateway-supervise.sh`（PID 16504，Nov 7 12:51 起，PPID=1）〔本轮实测〕 | launchd（splash）；其余无 |
+| **omlx 自愈** | ✅ **已实证有效**：`mlx.log` 首行即 `[2026-11-08 20:24:01] Starting oMLX on 0.0.0.0:8000...`，omlx 进程 lstart = **20:24:01**（完全吻合）⇒ **哨兵当分钟把它拉起**；`mlx.log` 20:39 仍在写、`mlx.error.log` 已 3.8 MB 无轮转。⚠ **探针A「哨兵日志 0 字节 / omlx 无监管者」结论不成立**〔本轮实测推翻〕 | omlx 由谁监管**未查明**〔探针B〕 |
+| **magpie 自愈** | ✅ `magpie tui` 20:24:04 由 `magpie-gateway-supervise.sh`（PID 16504）拉起 ⇒ 与 omlx **同一分钟**恢复 ⇒ 20:24 前后大概率有一次会话/机器重启，**两个监管者都把服务拉回来了**〔本轮实测〕 | — |
+| **keepwarm** | ⚠ `keepwarm.log`：`[2026-11-07 05:59:21] ⚠ omlx/Qwen3.6-27B-MLX-4bit keep-warm error: HTTP Error 401: Unauthorized` ⇒ **keepwarm 探 omlx 不带 key**（与 `health.py` 同源缺陷）；且 `[2026-11-08 20:38:35] ✗ 钥匙串里没有 fleet-ops/magpie-gateway(钥匙串未解锁?),本轮跳过` ⇒ **因无人登录导致钥匙串锁住 ⇒ keepwarm 事实上长期跳过**〔本轮实测〕 | — |
+| **dotfiles** | 有，**`7416b7e`，落后 mini 21 个提交**，`sharedconf/ClashConfig/` 是**旧布局**（无 `ssot/`、无 `dist/`）〔本轮实测〕。`dot/hosts/studio-01/` **存在**，`apply.sh --print-map` **可跑**（靠 `hostname -s` 回退，本机无 `.host` 文件）〔本轮实测〕⇒ 缺口是**落后 21 提交**（缺三分离改造、缺 `magpie serve` 修复），不是「未纳入农场」 | **没有 dotfiles 仓** ⇒ 完全不在配置治理链内〔本轮实测〕；`dot/hosts/unit-studio*` 在上游也不存在 ⇒ 一旦克隆，`apply.sh` 会因**无 host 目录直接报错退出**〔本轮实测〕 |
+| **Clash 配置面** | **双源并存**：iCloud `SharedConf/ClashConfig/`（自带 `.git` + `config.yaml` + `ssot/` + `dist/`）vs git 真源 `~/dotfiles/sharedconf/ClashConfig/`（**无 config.yaml**）〔探针A〕 | mihomo **原生 home dir** `~/.config/mihomo/`（`config.yaml` 15383 B + `cache.db` + `GeoSite.dat`），**无 ClashX Meta 应用**，二进制 `/opt/homebrew/bin/mihomo`〔本轮实测〕 |
+| **iCloud 备份通道** | `SharedConf/ClashConfig/` 仍是**双写源** | `SharedConf/ClashConfig-backup/` 已存在，但内含 iCloud 冲突副本（`build 2.py`、`ssot 2/`）〔本轮实测〕 ⇒ 备份通道**已被污染** |
+| **运行态版本溯源** | release 快照 `~/.local/share/work-agent/releases/ededb1300e66/`，**无 manifest/SHA** | 同上；且 `~/Project/work-agent` **不是 git 仓** ⇒ 无法证明部署对应哪个 commit〔探针B〕 |
+| **凭据文件权限** | — | ⚠ `~/.config/mihomo/config.yaml` **644**（含 `secret:`）、`~/.config/code-server/config.yaml` **644**（含 password）；`~/.omlx/*`、`~/.config/work-agent/env.zsh` 为 600〔探针B〕 |
+| **整机带出的秘密** | — | ⚠ `~/Project/work-agent/.secrets/`（700，含 6 个 600 文件：bot-passwords / pve-token / worker-token-*）被整体拷到单位外机器〔探针B〕 |
+| **端口可达性** | 〔本轮实测〕`curl` 到 mini WebDAV `8090` → **401（服务在、需鉴权）** ✅ | 同左 ✅ |
+
+### 1.4 台账漂移（层 A 要修的对象）
+
+| 编号 | 漂移 | 位置 | 证据 |
+|---|---|---|---|
+| A-D1 | `unit-studio-01` tailnet 锚点登记 `100.90.191.45`，实测 `100.124.50.75` | `work-agent/config/machine-anchors.json` | 〔探针B〕 |
+| A-D2 | `studio-01` 的 `endpoints.others` 仍是 `192.168.31.167`（家庭旧网，已失效） | `work-agent/config/machine-anchors.json` | 〔台账〕+〔探针A〕 |
+| A-D3 | `studio-01` hostname 登记 `xiamingacStudio`，实测 `studio-01` | `machine-anchors.json` | 〔探针A〕 |
+| A-D4 | 身份三重不一致：hostname `studio-01` / TS 名 `studio-home-01` / 哨兵脚本注释 `unit-studio-02` | 〔探针A〕指认的三处来源（`hostname`、Tailscale、`ensure-studio-services.sh` 注释） | 〔探针A〕 |
+| A-D5 | `fleet-ops/inventory/hosts.toml` 的 `studio-01` 别名里挂着 **`studio-02*` / `unit-studio-02*` 历史错名**（实测这些错名全部指向 studio-01 本机） | `hosts.toml` | 〔台账〕+〔探针A〕 |
+| A-D6 | `config/assets.json` 对 `unit-studio` 写「**推理栈未部署**」，现场是 omlx+splash+code-server 在役 | `assets.json:28` | 〔台账〕vs〔探针B〕 |
+| A-D7 | `config/ports.json` 对 `unit-studio` 只登记 3000，实际有 8000/8001/7890/9090 | `config/ports.json` | 〔台账〕vs〔探针B〕 |
+| A-D8 | `dotfiles/sharedconf/ClashConfig/fleet.yaml` **自带机器事实**（ip / ts_ip / services 端口），与 `hosts.toml` 构成**第二份机器事实** | `fleet.yaml` | 〔本轮实测〕 |
+| A-D9 | `dotfiles` fleet.yaml 的 `unit-studio` 角色已写成「单位推理主力」—— **等于替用户预判了待拍板项** | `fleet.yaml:228` | 〔台账〕 |
+| A-D10 | `com.local.work-agent.studio-proxy` 写死 `192.168.31.237`（家庭旧网），单位网内不可达 | 〔探针A〕（待复核） | 〔探针A〕 |
+| A-D11 | Tailscale client 版本不一致（`1.104.2-tc3430f0d2` vs `1.104.1-t7f4efe814`） | 〔探针A〕 | 〔探针A〕 |
+| A-D12 | `com.local.omlx-port-forward` 是**悬空 label**（磁盘无 plist）；`com.user.omlx-smart-gateway` 全机不存在 | 〔探针A〕 | 〔探针A〕 |
+| **A-D13** | **dotfiles 才是 studio 地址的硬编码大户**：12 处写死 `100.74.244.58`（studio-01 的 tailnet），含 `bin/tcp-bridge.py`（`13425→:3425`、`11234→:1234`）、`bin/desktop-task-worker.py`、`menubar/{projector.py,hub.30s.sh,parts/sync-magpie-cluster.py,parts/magpie-metrics-stat.py}`、`dot/hosts/macbook-pro-brew/zshrc`（3 个 alias）⇒ **端点真源在第三处失守** | `dotfiles/`（全仓） | 〔本轮实测〕 |
+| **A-D14** | `dotfiles/docs/SYNC-MATRIX.md:104` 写「Studio 没有 `dot/hosts/studio-01/` 目录 → `apply.sh` 直接报错退出」⇒ **该陈述已过期**（实测目录存在、`--print-map` 可跑） | `dotfiles/docs/SYNC-MATRIX.md` | 〔本轮实测〕vs〔台账〕 |
+| **A-D15** | `bin/tcp-bridge.py` 的 `11234 → 100.74.244.58:1234` 指向 **studio-01 的 LM Studio**，而 studio-01 **现在没有 1234 监听**（应用未装/未跑）⇒ 该转发是**死的** | `dotfiles/bin/tcp-bridge.py` | 〔本轮实测〕vs〔探针A〕 |
+| **A-D16** | **两台 studio 共用同一把 omlx 凭据**：`~/.omlx/admin_api_key` 与 `~/.omlx/settings.json` 的 `auth.api_key` 在两机**指纹完全相同**（`3739e91e257b`），`auth.secret_key` 也同（`d93313f93e65`）⇒ **一把钥匙失守 ⇒ 两机同时失守**；且 `auth.allow_unauthenticated_inference = False` ⇒ **无鉴权探针必然 401** | 两台 studio 的 `~/.omlx/` | 〔本轮实测〕 |
+| **A-D17** | **CI 绿 ≠ 本地绿**：CI 跑 `python3 -B -m unittest`（`-B` ⇒ `sys.dont_write_bytecode=True`）⇒ ⇒ 审计导入夹具时**不落** `__pycache__` ⇒ 本地 pytest（无 `-B`）**落** ⇒ ⇒ `test_the_audit_writes_nothing` 在 **CI 绿、本地红** ⇒ **一条环境依赖的假绿**（已修，见 §11） | `.github/workflows/project-check.yml` ＋ `scripts/suite_denominator_audit.py` | 〔本轮实测〕 |
+| **A-D18** | **两台 studio 的 release 是【互相拷贝】的，不是各机构建的**：两机的 `~/.local/share/work-agent/releases/` 下**同样 4 个目录**（`0c2996f` / `5108c309db1c` / `be0d7cac5278` / `ededb1300e66`），**路径与 mtime 完全一致**；⚠ 且**每个 release 目录内只有 `config/` 与 `ops/`、没有任何 manifest**，⚠ **`release-staging/` 目录根本不存在** ⇒ ⇒ **`build-release.py` 的 staged manifest 从未被写过** ⇒ ⇒ **release 机制在这两台机上被整个绕过** ⇒ ⇒ **「运行态对应哪个 commit」无从证明**（T-A13 要补的就是这个洞：manifest 必须**落在 release 目录内**，这样拷贝也带着它） | 两台 studio 的 `~/.local/share/work-agent/releases/` | 〔本轮实测〕 |
+| **A-D19** | **CI 的绿里藏着「不可判」**：`scripts/model_gateway_probe.py --mode offline --fail-on-config-drift` 在 **CI（ubuntu、无本机 omlxc 配置）报 `UNDECIDED` ⇒ 绿**；在 **mini 上真跑则报 3 处 `route_name_missing` ⇒ rc=2 ⇒ 红**（⚠ **main 上同样红** ⇒ 既有问题，非本轮引入）⇒ ⇒ **CI 那一步的绿不代表「无漂移」，只代表「读不到本机配置」**（⚠ **不可判 ≠ 没问题**）⇒ ⇒ **教训：凡「靠本机配置才判得了」的门禁，CI 上恒绿 ⇒ 它的绿没有信息量** | `.github/workflows/project-check.yml` ＋ `scripts/model_gateway_probe.py` | 〔本轮实测〕 |
+
+### 1.5 巡检口径缺陷
+
+- `ops/studio/health.py`：**无鉴权**去探 omlx `/v1/models` ⇒ unit-studio-01 得 401 被吞 ⇒ **恒报 `NOT_RUNNING_OR_UNREACHABLE`（假阴性）**〔探针B〕。
+- `ops/studio/health.py` 与 `ops/studio/config/studio.json`：**`node_id` 硬编码 `ai-infer-01`** ⇒ 两台 studio 的回执**互相串机**〔探针B〕。
+- `ops/studio/health.py`：`subprocess.run(timeout=)` 的 POSIX 挂死陷阱已被修（有界执行 + 轮询杀），但该文件是**第二份有界读实现**（仓里 `scripts/_bounded_read.py` 是第一份），两份判据须同时钉住。
+
+### 1.6 本轮新产生的凭据外泄（必须轮换）
+
+| 编号 | 泄露物 | 泄露途径 | 影响面 |
+|---|---|---|---|
+| C-1 | unit-studio-01 的 mihomo `secret:` **明文** | 只读探针用一条含 `secret` 的 `grep -nE` 锚点把值回显进转录〔探针B〕 | unit-studio-01 的 mihomo 控制面 |
+| C-2 | mini `~/.config/clash.meta/webdav.creds` 的 `WEBDAV_PASS` **明文** | **本会话自己的掩码正则失效**（`sed -E 's/(=.*\|:).*/\1<masked>/'` 只吃掉了值的后半段，前缀仍留在输出里） | mini + MBP 的 WebDAV 分发面；两台 studio 若接入亦受影响 |
+| **C-3** | **magpie 网关 API key（`sk-magpie-key-…`）明文**，出现在 dotfiles **当前文件 3 处**（`dot/hosts/macbook-pro-brew/zshrc` ×3 alias、`bin/desktop-task-worker.py`），且**已进入 git 历史**（3 个提交引入：`fc55bd3` / `d9f6c9d` / `3cd91a3`） | 本轮扫描发现时回显（已即时掩码，但前缀与文件位置已进转录）⇒ **git 内泄 + 转录内泄，双重** | studio-01 的 magpie `:3425` 及其 fast-bridge `:13425`；`desktop-task-worker.py` 的调用方 |
+
+> ⚠ **教训固化**：凭据探针只报「存在性 + 权限 + 长度/指纹前缀」，**永不回显值**；掩码必须**整行替换**（`s/=.*/=<masked>/`），不能只替换分隔符后的部分。
+> ⚠ C-1、C-2 **尚未进入 git**（C-1 在远端机本地文件；C-2 在 mini 本地 600 文件）⇒ 属**转录内泄**，处理方式是**轮换**。
+> ⚠ **C-3 不同**：它**本来就在 git 里** ⇒ 属**仓库内泄**，处理方式与上一轮一致：**轮换 + 占位化**，**不洗历史**（历史里那串 key 视为永久失效）。
+
+---
+
+## 2. 目标架构
+
+### 2.1 事实层（层 A）
+
+```mermaid
+flowchart LR
+  H[fleet-ops/inventory/hosts.toml<br/>唯一真源:机器身份·端点·端口] -->|tools/inventory_gen.py| G[fleet-ops/generated/*]
+  G --> W[work-agent/config/ports.json<br/>语义层:域·转发·消歧]
+  W --> R[scripts/ports_ledger_reconcile_audit.py<br/>机器判漂移] --> D[daily_readings 日读清单]
+  H -.机器事实不再复制.-> F[dotfiles fleet.yaml<br/>只留场景映射]
+  W --> A[work-agent/config/assets.json<br/>资产登记]
+  W --> M[work-agent/config/machine-anchors.json<br/>身份锚点]
+```
+
+**规则**：`hosts.toml` 只增一次；`fleet.yaml` **不再承载机器事实**（只留 Clash 场景/组映射）；`work-agent` 三份表退为**语义与观测层**，由对账脚本机器判漂移。
+
+### 2.2 配置层（层 B）
+
+```mermaid
+flowchart LR
+  S[dotfiles/sharedconf/ClashConfig/ssot/<br/>SSOT 真源·模板化无凭据] --> B[build.py 注入本机凭据]
+  C1[~/.config/clash.meta/credentials.yaml<br/>600·mini+MBP] --> B
+  C2[~/.config/mihomo/credentials.yaml<br/>600·unit-studio-01] --> B
+  B --> D[dist/{home,work,travel}.yaml]
+  D --> P[mini 发布者<br/>clash-publish-webdav.sh<br/>09:05 / 21:05]
+  P --> W[WebDAV 100.64.110.118:8090/clash<br/>分发面·只认这一条路]
+  W --> L1[studio-01 拉取生效]
+  W --> L2[unit-studio-01 拉取生效]
+  W --> BAK[iCloud SharedConf/ClashConfig-backup/<br/>只写备份·不再读回]
+```
+
+**规则**：
+1. **mini = 唯一发布者**；两台 studio 从 mini 拉，**不从 iCloud 读回**。
+2. **凭据各机自持**：SSOT 与 git 里只有 `${NAME}` 占位；每台机自己落 600 的 `credentials.yaml`。⇒ studio 要用哪套节点凭据，是**待拍板项 P-3**。
+3. **运行时产物留本机**：模型权重、omlx 缓存、code-server 工作区、外置盘一律留各机，不进同步面。
+4. **iCloud 只写**：先只读导出留档，再改写路径；导出物只含**已脱敏**配置，不含凭据。
+
+### 2.3 监管面（两台 studio 各走各的）
+
+> ⚠ **不能照抄 mini/MBP 的 launchd 做法**：studio-01 **没有 gui/501 域**、无免密 sudo ⇒ `launchctl bootstrap gui/501` 这条路在这台机上走不通。
+> ⚠ **但也别急着换**：studio-01 的 cron 哨兵 ＋ 脱离式 supervise **已被实测证明能在一次会话/机器重启后把 omlx 与 magpie 拉回**（20:24 现场）⇒ 监管面**不是当前痛点**，治理目标应是「**保住现状 + 补可观测 + 治日志**」，而不是「换成 launchd」。
+
+| 目标 | studio-01 | unit-studio-01 |
+|---|---|---|
+| 服务监管 | **保留** cron 哨兵（每分钟 `ensure-studio-services.sh`）＋ 脱离式 `magpie-gateway-supervise.sh`；launchd 归位属**可选优化**（4 个 plist 存在但全未加载，**不默认启用**） | splash 已有 launchd 监管；其余服务监管缺口需单独立项 |
+| 自愈判据 | ✅ **已满足**（实证：`mlx.log` 的 `Starting oMLX` 痕迹与 omlx 进程 lstart 同为 20:24:01；magpie 20:24:04 同分钟恢复）⇒ 后续只做**回归观测**，不再做破坏性验证 | 同左（待定监管者） |
+| 遗留缺口 | 哨兵脚本**身份注释污染**（写着 `unit-studio-02`）；`mlx.error.log` 3.8 MB **无轮转**；keepwarm 因**钥匙串未解锁**长期跳过 + 探 omlx **不带 key** | — |
+| 风险标注 | ⚠ **本轮风险已下调**：初稿列为最高风险的那条「omlx 无监管者」**被实测推翻**；当前剩余风险集中在**凭据与配置面**（C-1~C-3、权限、iCloud 双源），不在监管面 | — |
+
+---
+
+## 3. 问题清单（按主题）
+
+| 编号 | 问题 | 层 | 批次 | 阻塞于 |
+|---|---|---|---|---|
+| A-D1 ~ A-D3 | 身份锚点过期（unit tailnet / studio LAN / hostname） | A | A1 | — |
+| A-D4, A-D5 | studio-01 身份三重不一致 + `hosts.toml` 别名污染 | A | A1 | — |
+| A-D6, A-D7 | `assets.json` / `ports.json` 对 unit-studio 与现场相反 | A | A1 | — |
+| A-D8, A-D9 | `fleet.yaml` 第二份机器事实 ＋ 替用户预判角色 | A | A1 | P-1 |
+| A-D10 ~ A-D12 | 悬空 launchd label / 写死旧地址 / TS 版本不一致 | A | A1 | — |
+| **A-D13** | **dotfiles 硬编码 studio 地址 12 处**（端点真源第三处失守） | A | A1 | — |
+| **A-D14, A-D15** | dotfiles 文档陈述过期 + `tcp-bridge` 的死转发 | A | A1 | — |
+| 1.5 | `health.py` 假阴性 + `node_id` 串机 | A | A2 | — |
+| 1.6 | 凭据外泄 **C-1 / C-2 / C-3**（C-3 为 git 内泄） | A | A3 | — |
+| 1.3 | studio-01 权限不齐（644 含 secret/password） | A | A3 | — |
+| 1.3 | unit-studio-01 整机带出 `.secrets/` | A | A3 | — |
+| 1.3 | studio-01 **4 个 plist 存在但全未加载**（不是「服务不可用」—— cron 哨兵 ＋ 脱离式 supervise 已兜底） | A | A4 | — |
+| 1.3 | studio-01 哨兵脚本**身份注释污染**（写 `unit-studio-02`） | A | A4 | — |
+| 1.3 | studio-01 **日志无上界**（`mlx.error.log` 3.8 MB）+ keepwarm **401** 与**钥匙串未解锁跳过** | A | A4 | — |
+| 1.3 | unit-studio-01 splash 脚本仓外 + 硬编码绝对路径 + 旧 `run-splash.sh` 撞端口 | A | A4 | — |
+| 1.3 | 运行态 release 无 manifest/SHA 溯源；unit-studio-01 的 work-agent 不是 git 仓 | A | A4 | — |
+| 1.3 | studio-01 dotfiles 落后 21 提交 | B | B1 | — |
+| 1.3 | unit-studio-01 完全没有 dotfiles 仓 | B | B2 | — |
+| 1.3 | studio-01 ClashConfig 双源并存 | B | B1 | — |
+| 1.3 | unit-studio-01 mihomo 原生目录 vs ClashX Meta 布局 | B | B2 | P-3 |
+| 1.3 | iCloud 备份通道已被冲突副本污染 | B | B3 | — |
+| 1.3 | studio-01 残留面（`.orig` 一整套、`.bak-*`、旧 release、`magpie-tui.out` 989KB 不轮转） | B | B3 | — |
+
+---
+
+## 4. 层 A：事实层任务清单
+
+> 每条：**仓** / **机器** / **验收判据** / **回退方式**。全部为只读或台账写，**不动运行时**。
+
+### A1 — 台账订正（可立即做，零运行时风险）
+
+| ID | 仓 | 机器 | 动作 | 验收判据 | 回退 |
+|---|---|---|---|---|---|
+| **T-A01** | fleet-ops | mini | `hosts.toml`：`unit-studio-01` 的 `notes` 补 2026-11-08 实测（tailnet `100.124.50.75`、在役 8000/8001/3000/7890/9090）；`studio-01` 的 `notes` 补 gui 域缺失、无免密 sudo、launchd 哑火 | `python3 tools/inventory_gen.py --write` 后 `git diff --stat` 仅 `inventory/hosts.toml` + `generated/*`；**校验命令用 `python3 tools/inventory_gen.py --check`（校验 + 比对 `generated/` 是否与清单同步，退出码 0）** —— ⚠ `fleetlib.validate()` 是**库函数不是 CLI**，别写成 `fleetlib.py validate` | `git revert <commit>`；生成物由 `inventory_gen.py` 重新生成即可复原 |
+| **T-A02** | fleet-ops | mini | `hosts.toml`：`studio-01` 别名表**移除** `studio-02*` / `unit-studio-02*` 历史错名；保留它们的地方改为在 `notes` 里写明「历史错名，已废弃，见 §X」 | `grep -c 'unit-studio-02' inventory/hosts.toml` = 0（`notes` 除外）；`generated/ssh_config.fleet` 里不再生成 `Host studio-02` 块 | 同 T-A01 |
+| **T-A03** | work-agent | mini | `config/machine-anchors.json`：修 unit-studio-01 的 tailscale 端点（`100.90.191.45` → `100.124.50.75`）；修 studio-01 的 `endpoints.others`（删 `192.168.31.167`，加 `192.168.77.103`）与 `hostname`（`xiamingacStudio` → `studio-01`）；每条补 `measured_at` | `python3 -c "json.load(...)"` 通过；`scripts/ports_ledger_reconcile_audit.py --json` 报 `aligned`（或明确列出剩余红项及原因） | `git revert` |
+| **T-A04** | work-agent | mini | `config/assets.json`：`unit-studio` 条目 role 改为与现场一致（推理栈**已部署**：omlx 8000 / splash 8001 / code-server 3000 / mihomo 7890·9090），补 `observed_at=2026-11-08` 与 `mac`/`io_platform_uuid` 实测值 | 同上 JSON 校验；对账脚本 `aligned` | `git revert` |
+| **T-A05** | work-agent | mini | `config/ports.json`：补 unit-studio-01 的 8000/8001/7890/9090 与 studio-01 的 3425/3437/8000/7890；**8001 标 `bind=100.124.50.75` 且 `status=inactive`/`active` 按实测**，并显式写「无鉴权 ＋ `--allowed-host *`」的风险注记 | 对账脚本逐条判定为绿/信息，**无红项** | `git revert` |
+| **T-A06** | dotfiles | mini（直推 main） | `sharedconf/ClashConfig/fleet.yaml`：**删除机器事实字段**（`ip` / `ts_ip` / `services` 端口清单）改由 fleet-ops 生成或标注「机器事实见 fleet-ops/hosts.toml」；保留 Clash 场景/组映射 | `grep -nE '^\s+(ip\|ts_ip):' fleet.yaml` 中 studio 相关条目为空；`build.py` 仍能生成三份 dist（`bash build.py --check` 通过） | `git revert`（dotfiles 直推 ⇒ 用 `git revert` 或 `git reset --hard <prev>`） |
+| **T-A07** | dotfiles | mini（直推 main） | **硬编码 studio 地址收敛**：12 处 `100.74.244.58`（`bin/tcp-bridge.py`、`bin/desktop-task-worker.py`、`menubar/projector.py`、`menubar/hub.30s.sh`、`menubar/parts/sync-magpie-cluster.py`、`menubar/parts/magpie-metrics-stat.py`、`dot/hosts/macbook-pro-brew/zshrc` ×3）改为**从单一处派生**（读 fleet-ops 生成的端点，或读本机 `.host`/配置），不再逐处写死 | 全仓 `grep -rn '100\.74\.244\.58' --exclude-dir=.git .` **只命中文档/注释**，代码路径 0 命中；端点变更后这些脚本能自动跟随（用一次改值演练验证） | `git revert`（dotfiles 直推） |
+| **T-A08** | dotfiles | mini（直推 main） | **陈旧陈述与死转发订正**：① `docs/SYNC-MATRIX.md:104` 写「Studio 没有 `dot/hosts/studio-01/` 目录 → `apply.sh` 直接报错退出」⇒ **实测已过期**（目录存在、`--print-map` 可跑），改为反映现状并注明依据；② `bin/tcp-bridge.py` 的 `11234 → 100.74.244.58:1234` 指向 studio-01 **当前不存在的** LM Studio ⇒ 标注为「按需启用」或移除 | `grep -n 'dot/hosts/studio-01' docs/SYNC-MATRIX.md` 的表述与实测一致；`tcp-bridge.py` 中 `11234` 条目有明确启用条件 | `git revert` |
+| **T-A09** | work-agent | mini | 新增只读脚本 `scripts/studio_facts_collect.py`：经 SSH 采集两台 studio 的「身份 + 监听 + 监管 + 三仓 HEAD」四项，输出 JSON，**只报存在性与权限，绝不回显凭据值** | 对两台 studio 各跑一次成功产出 JSON；脚本源码里 grep 不到 `secret`/`password`/`token` 的取值语句 | 删除脚本文件即可（新增文件无副作用） |
+| **T-A10** | work-agent | mini | 在 `scripts/daily_readings.py` 的 `AUDIT_REGISTRY` 登记 T-A09 的采集 + 一条新审计「studio 台账锚点 vs 实测」 | 次日日读清单里出现该条目且 `verdict` 可判 | `git revert` |
+
+> **A1 的门禁**：T-A01~T-A10 全部完成后，跑 `python3 scripts/ports_ledger_reconcile_audit.py --json`，**必须 `verdict=aligned` 或只剩有明确说明的黄/红项**（不得有「读不到→折成没漂移」的情况）。此判据不过，层 A 不放行。
+
+### A2 — 巡检口径修正（只改观测代码，不动被观测机）
+
+| ID | 仓 | 机器 | 动作 | 验收判据 | 回退 |
+|---|---|---|---|---|---|
+| **T-A11** | work-agent | mini（代码）+ unit-studio-01（实测验证） | `ops/studio/health.py`：① omlx 探针支持**带鉴权**（从本机 600 的 `~/.omlx/admin_api_key` 读，走 stdin/文件，**不入 argv、不回显**）；无 key 时 payload 明确标 `AUTH_REQUIRED_OR_UNREACHABLE` 而**不是** `NOT_RUNNING_OR_UNREACHABLE`；② `node_id` 改为**从 `config/studio.json` 读取**，不再硬编码 `ai-infer-01` | 在 unit-studio-01 上跑 release 里的 `health.py`：回执 `service.status` 能区分「401 需鉴权」与「端口不通」；回执 `node_id` = 该机实际 id；**两份实现（有界读）判据同时钉住** | `git revert`；release 侧靠 `build-release.py` 重建新 release id（**不覆盖旧 release**） |
+| **T-A12** | work-agent | mini | `ops/studio/health.py` 与 `scripts/_bounded_read.py` 的**有界读判据统一**：抽成一处可测断言，两份实现各跑同一组判据 | `pytest tests/ -k bounded`（或等价选择器）全绿；两份实现判据表一致 | `git revert` |
+| **T-A13** | work-agent | mini | `ops/studio/build-release.py`：release 目录**写 manifest**（文件清单 + SHA256），并在 `install-*.py` 侧校验 | 新建一个 release 后，目录下有 `release-manifest.json`；任一文件字节改动后校验脚本报红 | `git revert`；新 release 目录直接删除（旧 release 不受影响） |
+
+### A3 — 凭据与权限边界（**写动作，需放行**）
+
+| ID | 仓 | 机器 | 动作 | 验收判据 | 回退 |
+|---|---|---|---|---|---|
+| **T-A14** | — | unit-studio-01 | **轮换 C-1**：mihomo controller `secret` 换新（随机生成，本机只落 600 文件）；重载 mihomo 使其生效 | 新 secret 访问 `127.0.0.1:9090` 返回 200；**旧 secret 返回 401**；新 secret 文件权限 600 | 恢复旧 `config.yaml` 备份（`.bak-<ts>`）并重启 mihomo ⇒ 旧 secret 恢复生效 |
+| **T-A15** | — | mini + MBP | **轮换 C-2**：WebDAV 分发面口令换新；mini 与 MBP 各自更新本地 `~/.config/clash.meta/webdav.creds`（600） | 新口令发布/拉取成功（mini 发布回读校验一致；MBP `clash-pull-webdav.sh --check` 报「已是最新」）；**旧口令 401** | 恢复旧 `webdav.creds` 备份 ⇒ 旧口令恢复；服务端保留旧用户至验证通过后删除 |
+| **T-A16** | dotfiles | studio-01 + mini | **轮换 C-3（magpie key，git 内泄）**：① 在 studio-01 的 magpie 服务端**换新** API key；② dotfiles 的 `dot/hosts/macbook-pro-brew/zshrc`（2 处 alias）与 `bin/desktop-task-worker.py` 里的明文 key 改为**占位符**（`${MAGPIE_API_KEY}`）＋ 运行时从本机 600 文件读；③ 同步更新 mini/MBP 上引用该 key 的本地配置 | 新 key 能正常调用 `100.74.244.58:3425/v1`；**旧 key 返回 401**；dotfiles 全仓 `grep 'sk-magpie-key-'` **0 命中**；`desktop-task-worker.py` 不再含字面量 | key 侧：服务端恢复旧 key 备份即回；代码侧：`git revert`（dotfiles 直推）。⚠ **git 历史里的那串 key 视为永久失效，不洗历史** |
+| **T-A17** | — | unit-studio-01 | 权限收紧：`~/.config/mihomo/config.yaml` 644→600；`~/.config/code-server/config.yaml` 644→600（若 code-server 需读，按其服务账号另行定） | `ls -l` 显示 600；**服务重启后功能正常**（mihomo 7890/9090 在听；code-server 3000 仍返回 302→登录） | `chmod` 回原值 |
+| **T-A18** | — | unit-studio-01 | `.secrets/` 处置：清点 `~/Project/work-agent/.secrets/` 6 个文件的**用途与消费方**，产出「保留 / 轮换 / 移除」清单 | 清单成文；每项有明确处置结论 | 本任务**只清点不删** ⇒ 天然可回退 |
+| **T-A19** | — | unit-studio-01 | 按 T-A18 结论执行凭据轮换/移除（**删除类动作须单独放行**） | 旧凭据在服务端失效（各服务返回 401/拒绝）；本机对应文件不存在或为空 | 从轮换前备份恢复（**备份本身是新的风险源**，须 600 + 事后删除） |
+
+> ⚠ **T-A14/T-A15/T-A16 的次序**：先轮换服务端 → 再换客户端 → 最后验旧值失效。**不得**先删旧值后配新值。
+
+### A4 — 监管面（**高风险，逐条放行**）
+
+| ID | 仓 | 机器 | 动作 | 验收判据 | 回退 |
+|---|---|---|---|---|---|
+| **T-A20** | work-agent | studio-01 | **根因已定案（不必再诊断「哨兵哑没哑」）**：实测 `mlx.log` 首行 `[2026-11-08 20:24:01] Starting oMLX on 0.0.0.0:8000...` 与 omlx 进程 lstart 完全吻合 ⇒ **哨兵在役、自愈有效**；`magpie tui` 20:24:04 亦被 `magpie-gateway-supervise.sh` 拉起 ⇒ 两者同一分钟恢复。本任务**只补一件事**：查明 20:24 那次掉线的触发源（自动重启？用户登出？电源事件？）并留档 | 产出一份**带证据**的触发源结论（不是猜测）写进本仓文档；若查不到，如实写「触发源未查明，但自愈有效性已实证」 | 只读诊断 ⇒ 无需回退 |
+| **T-A21** | dotfiles | studio-01 | **保住自愈（不是「恢复自愈」）**：① 哨兵脚本头部 `# 24/7 Service Sentinel for unit-studio-02 (headless resilience)` 的**身份注释订正**为 studio-01（这正是 A-D4 身份污染的源头）；② 哨兵判活用的是 `lsof -nP -iTCP:8000` —— 在**无免密 sudo** 机型上只能看**本用户**进程 ⇒ 须在脚本里写明「omlx 必须以本用户运行」这一前提（实测成立：`python3.1`/PID 19702/USER=xiamingxing）；③ `mlx.log` 的 `--host 0.0.0.0` 绑定决策留档 | 脚本头部注释与主机名一致；脚本内含「lsof 只见本用户」的前提说明；**不改任何监听行为**（不把 `--host` 收窄，避免影响 3425/3437 同机共存） | 恢复脚本 `.bak-<ts>`；注释改动无运行时影响 |
+| **T-A22** | work-agent / dotfiles | studio-01 | **清理悬空与错名**：`com.local.omlx-port-forward`（磁盘无 plist）删除残留引用；`com.local.work-agent.studio-proxy` 的 `192.168.31.237` 改为从 `hosts.toml` 派生的当前地址；`com.user.omlx-smart-gateway` 若确认不存在则从文档/清单移除；⚠ 4 个**存在但未加载**的 plist（`ai.multica.daemon` / `com.google.GoogleUpdater.wake` / `com.user.mount-shared-disks` / `com.yetone.magpie.serve`）逐个定性：启用 / 归档 / 删除（**不默认启用** —— cron 哨兵已在兜底） | 全仓 grep `192.168.31.237` 于 studio 相关上下文**无命中**；`launchctl list` 中无悬空 label；4 个 plist 各自有一句定性结论落纸 | `git revert`；plist 恢复 `.bak-<ts>` |
+| **T-A23** | dotfiles | unit-studio-01 | **splash 启动脚本归仓**：`~/.local/bin/serve-splash-qwen27b.sh` 移入 dotfiles（参数化：模型目录/端口/绑定地址走配置，不再硬编码 `app-splash-mac26-arm64@8` 与绝对路径）；`com.user.splash-server.plist` 改指向仓内副本；**旧 `run-splash.sh` 移走**（会以 `0.0.0.0:8001` 撞现役端口） | 重启后 8001 仍**只绑 `100.124.50.75`**（`netstat` 确认）；`~/.local/bin/` 下不再有 `run-splash.sh` | 恢复 `~/Library/LaunchAgents/com.user.splash-server.plist.bak-<ts>` 并 `launchctl bootstrap` 回旧脚本 |
+| **T-A24** | work-agent | unit-studio-01 | **运行态可溯源**：`~/Project/work-agent` 不是 git 仓 ⇒ 改为从 mini/fleet 拉取的真仓；部署记录写清 commit | `git -C ~/Project/work-agent rev-parse HEAD` 可执行且能在 fleet 侧查到该 commit；`~/.local/share/work-agent/releases/<id>/` 有 manifest（承接 T-A13） | 保留旧目录为 `.bak-<ts>`，不删；切回旧目录即可 |
+| **T-A25** | work-agent | studio-01 | **运行态可溯源**：同样把 `~/Project/work-agent` 纳入真仓管理（当前 4 项在途，含 2 个未跟踪 `.bak-20261103-115429`） | 该目录 `git status` 干净或仅剩已解释项；能读出 HEAD | 同上 |
+| **T-A26** | dotfiles | studio-01 | **日志无上界**：`mlx.error.log` 已 **3.8 MB**、`keepwarm.log` 240 KB、`health.log` 194 KB，**全部无轮转**（`mlx.error.log` 20:39 仍在写）⇒ 加轮转（`newsyslog` 或仓内既有约定） | 每个日志文件大小有上界；轮转配置成文；轮转后服务仍正常（8000/3425/3437 在听） | 移除轮转配置；`.gz` 旧文件保留 |
+| **T-A27** | dotfiles / work-agent | studio-01 | **keepwarm 的两个缺陷**：① `HTTP Error 401: Unauthorized` ⇒ keepwarm 探 omlx **不带 key**（与 T-A11 的 `health.py` 同源）⇒ 合并修复；② `钥匙串里没有 fleet-ops/magpie-gateway(钥匙串未解锁?),本轮跳过` ⇒ **无人登录 ⇒ 钥匙串锁住 ⇒ keepwarm 事实上长期跳过** ⇒ 决策：改成不依赖钥匙串的凭据来源，或接受跳过并留档 | keepwarm 不再返回 401；钥匙串跳过要么被消除、要么被显式记为「已知限制」 | 恢复脚本 `.bak-<ts>` |
+
+> ⚠ **风险已下调（相对初稿）**：初稿把「studio-01 的 omlx 无监管者、重启后能否自愈未知」列为本轮最高风险。**实测推翻**：哨兵 `Starting oMLX` 痕迹与进程 lstart 完全吻合 ⇒ **自愈在 20:24 已被现场实证**。因此 T-A21 由「恢复自愈」改为「**保住自愈 + 治身份注释 + 加日志轮转**」，**不再需要 kill 进程做破坏性验证**（已有实证，代价高于收益；如仍要复测，须单独放行）。
+
+---
+
+## 5. 层 B：配置层任务清单
+
+> 层 B 的前置门禁：**层 A 全部验收通过**（尤其 A1 的 `aligned` 判据与 T-A11 的巡检口径修正）。层 B 的每一批都是**写动作**，逐批放行。
+
+### B1 — studio-01 接入配置治理
+
+| ID | 仓 | 机器 | 动作 | 验收判据 | 回退 |
+|---|---|---|---|---|---|
+| **T-B01** | dotfiles | studio-01 | **同步落后 21 个提交**（注意：本机 `dot/hosts/studio-01/` **已存在**、`apply.sh --print-map` **已可跑** —— 缺口是**提交落后**，不是「未纳入农场」）：`git fetch origin && git log --oneline HEAD..origin` 逐条看冲突面；先 `--dry-run` 的方式确认，再快进/变基 | `git -C ~/dotfiles status` 干净；`HEAD` = `origin/main` 的 `696615f` 之后（含三分离改造与 `magpie serve` 修复）；`sharedconf/ClashConfig/ssot/` 出现 | 同步前 `git bundle create ~/dotfiles.bak-<ts>.bundle --all`；异常时 `git reset --hard <同步前 SHA>` |
+| **T-B02** | dotfiles | studio-01 | **消双源**：iCloud `SharedConf/ClashConfig/` 里那份自带 `.git` 的副本**只读导出留档**（含 `config.yaml`/`ssot/`/`dist/`，**脱敏后**），然后从 iCloud 删除该目录，让 iCloud 只保留 `ClashConfig-backup/` | 导出物留档在 studio-01 本机 + 归档进本仓 `docs/`（脱敏版）；iCloud 上 `SharedConf/ClashConfig/` 不存在，`SharedConf/ClashConfig-backup/` 存在且**无 `.git`** | 导出物未删前可反向拷回 iCloud；导出物本身是备份 ⇒ 天然可回退 |
+| **T-B03** | dotfiles | studio-01 | **装 mihomo**（studio-01 现在 7890/9090 全关）：装 `/opt/homebrew/bin/mihomo`（对齐 unit-studio-01 的形态）＋ 落 `~/.config/mihomo/` 目录结构 | `mihomo -v` 可执行；`~/.config/mihomo/` 存在且权限 700/600 | Homebrew 卸载即可回到「无代理」状态；配置目录可整体删除 |
+| **T-B04** | dotfiles | studio-01 | **接入 WebDAV 拉取**：落 `~/.config/mihomo/webdav.creds`（600，含 `WEBDAV_USER/PASS/BASE`）＋ `~/.config/mihomo/credentials.yaml`（600，含 `CLASH_API_SECRET`）；跑 `clash-pull-webdav.sh`（`CLASH_META_DIR=~/.config/mihomo`） | 拉取后 `~/.config/mihomo/config.yaml` 的 sha256 与 WebDAV 上一致；`netstat` 见 7890/9090 LISTEN；`curl -x 127.0.0.1:7890` 出网 200 | 脚本自带 `.bak-<ts>` 备份 ⇒ 恢复备份即可；删除 `~/.config/mihomo/` 回到无代理状态 |
+| **T-B05** | dotfiles | studio-01 | **拉取生效**的幂等性验证：连跑两次 `clash-pull-webdav.sh`，第二次必须报「已是最新」且**不重启**内核 | 第二次日志含「已是最新」，`mihomo` PID 不变 | — |
+| **T-B06** | dotfiles | studio-01 | cron 化：`clash-pull-webdav.sh` 定时（如 `09:20`/`21:20`，与 MBP 对齐）＋ 每日 `--check` 巡检 | `crontab -l` 见两条；次日 `--check` 日志报「已是最新」或列出差异 | `crontab` 恢复 `.bak-<ts>` |
+
+### B2 — unit-studio-01 接入配置治理
+
+| ID | 仓 | 机器 | 动作 | 验收判据 | 回退 |
+|---|---|---|---|---|---|
+| **T-B07** | dotfiles | unit-studio-01 | **首次落地 dotfiles**：该机**无 dotfiles 仓** ⇒ 从 mini 的裸仓克隆（`mini-ts:.git-remotes/dotfiles.git`），路径 `~/dotfiles`，与其它机同构。⚠ **同时必须在 dotfiles 新增 `dot/hosts/unit-studio-01/` 目录**（上游**没有**该目录 ⇒ `apply.sh` 会因 `no host dir` **直接报错退出**） | `git -C ~/dotfiles rev-parse HEAD` = `696615f` 或其后代；`git status` 干净；`bash ~/dotfiles/bin/apply.sh --print-map` **退出码 0**（不再报 `no host dir`） | 本任务前该路径不存在 ⇒ 撤除克隆即回到未接入态；新增的 host 目录由 `git revert` 撤除 |
+| **T-B08** | dotfiles | unit-studio-01 | **收敛 mihomo 目录形态**：该机已用 mihomo 原生 home `~/.config/mihomo/`（**没有 ClashX Meta 应用**）⇒ 统一采用**原生形态**（`CLASH_META_DIR=~/.config/mihomo`），**不装 ClashX Meta GUI** | 拉取脚本解析出的生效路径 = `~/.config/mihomo/config.yaml`；7890/9090 仍 LISTEN | 保留现有 `~/.config/mihomo/config.yaml.bak-<ts>`；必要时还原 |
+| **T-B09** | dotfiles | unit-studio-01 | **接入 WebDAV 拉取**：落 `~/.config/mihomo/webdav.creds` + `credentials.yaml`（600）；跑拉取 | 同 T-B04 | 同 T-B04 |
+| **T-B10** | dotfiles | unit-studio-01 | ⚠ **凭据范围裁决后的落地**：该机是否使用与 mini/MBP 相同的节点凭据，取决于待拍板项 **P-3**。在 P-3 未决前，**只落分发链路，不落真凭据** | `credentials.yaml` 存在但**不含**真 uuid/secret（或含占位）；拉取脚本可跑通结构校验 | 删除该文件即回到未接入态 |
+| **T-B11** | dotfiles | unit-studio-01 | cron 化拉取（同 T-B06） | 同 T-B06 | 同 T-B06 |
+
+### B3 — iCloud 退为只写备份（**排在最后**）
+
+| ID | 仓 | 机器 | 动作 | 验收判据 | 回退 |
+|---|---|---|---|---|---|
+| **T-B12** | dotfiles | mini | 在 `clash-backup-icloud.sh` 侧确认写入目标**只有** `SharedConf/ClashConfig-backup/`；新增**只写**断言（脚本不得再从 iCloud 读回配置） | 脚本源码 grep 不到从 `SharedConf/ClashConfig/`（非 backup 目录）读配置的语句；`build.py` 的 lint 门禁红过一次 | `git revert`（dotfiles 直推） |
+| **T-B13** | dotfiles | 两台 studio | **只读导出留档**：把两台 studio 上 iCloud `SharedConf/ClashConfig/` 的现状**只读导出**（内容 + 清单 + 时间戳），**脱敏**（凭据占位化）后归档进本仓 `docs/` | 导出物成文（含「导出于何时、来自哪台机、清单是什么」）；导出过程**无任何写动作** | 只读 ⇒ 无需回退 |
+| **T-B14** | dotfiles | 两台 studio | **清理 iCloud 旧通道**：把 `SharedConf/ClashConfig/` 改名为 `SharedConf/ClashConfig-legacy-<ts>/`（**不直接删**），让备份脚本写入 `ClashConfig-backup/` | iCloud 上 `SharedConf/` 下只剩 `ClashConfig-backup/`（只写）与 `ClashConfig-legacy-<ts>/`（历史留存）；备份脚本在 `ClashConfig-backup/` 落新文件 | 重命名回去即可（保留期 ≥ 2 周后再议删除） |
+| **T-B15** | dotfiles | 两台 studio | **备份通道去污染**：`ClashConfig-backup/` 里的 iCloud 冲突副本（`build 2.py`、`ssot 2/`、`README 2.md` 等）**清点并归档**（移入 `archive/`），只保留单一命名 | `ClashConfig-backup/` 内无 `* 2.*` / `* 2/` 类冲突副本；清单成文 | 冲突副本移入 `archive/` 仍在本目录树内 ⇒ 可回退 |
+| **T-B16** | — | studio-01 | **残留面收敛**：`~/.config/studio-setup-backup-20261023/`（一整套 `.orig`）、`~/.omlx/settings.json.bak-*`、`~/.config/magpie/` 7 个 `.bak*`、3 个更旧 release 目录 —— 先**只读清点 + 归档**，**删除单独放行** | 清点表成文（每个残留的用途、体积、最后修改时间） | 归档 ⇒ 可回退 |
+| **T-B17** | dotfiles | studio-01 | **日志轮转**：`magpie-tui.out`（989 KB，靠脚本自截断而非轮转）改成标准轮转 | `newsyslog` 或等价配置存在；文件大小有上界 | 恢复原脚本 |
+
+---
+
+## 6. 分批放行顺序
+
+| 批次 | 内容 | 风险 | 放行门槛 |
+|---|---|---|---|
+| **批次 0**（可直接做） | 本方案文档入仓；T-A09/T-A10（只读采集脚本 + 日读登记）；A2 批次里只改观测代码的部分（T-A11/T-A12/T-A13） | 零运行时风险（只影响本仓与只读采集） | 无需放行 |
+| **批次 1**（台账写） | T-A01 ~ T-A08 | 低（只改台账与生成物，不影响运行时）；但 **T-A06 与 T-A07 需单独确认**：前者改 dotfiles 真源的字段结构，后者改 dotfiles 的端点引用方式（涉及 8 个文件） | 层 A 内部 |
+| **批次 2**（凭据与权限） | T-A14 ~ T-A19 | 中（动凭据/权限/远端文件） | 逐条放行；T-A18 只清点、T-A19 才删 |
+| **批次 3**（监管面） | T-A20（触发源诊断·只读）→ T-A21（保住自愈·治注释与前提）→ T-A22/T-A23（清理归仓）→ T-A24/T-A25（可溯源）→ T-A26/T-A27（日志轮转 + keepwarm） | **中**（自愈已实证 ⇒ 剩余动作以观测与治污为主；T-A23 仍碰 launchd，单独放行） | T-A20 交触发源结论；**不做破坏性自愈复测**（已有 20:24 实证，代价高于收益）；T-A23 单独放行 |
+| **批次 4**（层 B 分发） | T-B01 ~ T-B11 | 中（改配置、重启代理内核） | **层 A 全部验收通过**；T-B10 依赖 P-3 裁决 |
+| **批次 5**（iCloud 退只写） | T-B12 ~ T-B15 | 中（动 iCloud 目录名 ⇒ 影响其他已同步设备） | 批次 4 通过；**必须先做 T-B13 只读导出** |
+| **批次 6**（残留清理） | T-B16（删除部分）、T-B17 | 低但不可逆 | 单独放行 |
+
+> ⚠ **批次 5 的连带风险**：iCloud `SharedConf/` 是**多设备共享容器**。改名前必须确认没有第三台设备（如家人 MBP、`embp2014`）也在读写它；本轮探针只覆盖了两台 studio 与 mini/MBP。
+
+---
+
+## 7. 待拍板项（本轮不代定）
+
+### P-1 · `unit-studio-01` 的角色（用户裁决，本方案留空）
+
+已备事实（供裁决）：该机**同时**是
+① 推理节点（omlx 8000 在役，16G 模型在内置盘 `~/.local/share/work-agent/models/`）、
+② Web IDE 控制面（code-server 3000 在役，有登录会话）、
+③ Tailscale 出口 / 代理跳板（mihomo 7890·9090 在跑，本机有 gui 域 ⇒ 有人用）、
+④ splash 推理服务（8001，只绑 tailnet）。
+候选角色：推理节点 / studio-01 替补热备 / 单位实验网推理主力 / 开发编译机。
+
+**该裁决阻塞的条目**：
+- T-A06 的 `fleet.yaml` 角色字段（现已预写「单位推理主力」⇒ 需按裁决改）；
+- T-A01 的 `hosts.toml` `role` / `tier` / `zone` 字段；
+- T-B10 的凭据范围（是否给这台机分发节点凭据）；
+- T-A18/T-A19 中 `.secrets/` 的最终处置（若是纯开发机，可放宽）。
+
+### P-2 · studio-01 要不要把服务监管迁到 launchd（域缺失怎么绕）
+
+**实测已把这个问题降级**：cron 哨兵 ＋ 脱离式 supervise 在 2026-11-08 20:24 的一次会话/机器重启后**成功把 omlx 与 magpie 拉回**（`mlx.log` 的 `Starting oMLX` 痕迹与进程 lstart 同为 20:24:01）⇒ **现状是够用的**。
+
+事实：**无 gui/501 域、无免密 sudo** ⇒ mini/MBP 的 `launchctl bootstrap gui/501` 走不通。
+候选：(a) **维持现状**（已实证有效，成本最低）⇒ **建议**；
+(b) 装到 `user/<uid>` 域（studio-01 的 user 域存在，但只有 apple 自带作业 ⇒ 可试）；
+(c) 要求用户到场登录一次以生成 gui 域，再装 launchd（依赖人工到场）。
+
+⚠ 迁 launchd 的**真实收益**是「开机自启 ＋ 不用每分钟轮询 ＋ 日志统一管」，**代价**是失去「脱离式、无登录会话也能跑」的可靠性。**若无明确需求，建议不迁**（本方案不代定）。
+
+### P-3 · 两台 studio 的代理凭据范围
+
+studio-01 现在**完全没有代理**（7890 全关）；unit-studio-01 有 mihomo 且承担出口跳板。
+若给它们分发与 mini/MBP 相同的节点凭据 ⇒ **同一份代理口令会出现在三台机器上**，其中两台会被带进单位实验网。
+候选：(a) 复用同一套凭据（最省事，扩散面最大）；
+(b) 给 studio 单独开一套服务端凭据（需在服务端加节点，工作量更大）；
+(c) studio-01 不接代理（保持无出口），unit-studio-01 单独凭据。
+**建议 (c)**（studio-01 无出口需求时不扩面），**但由用户定**。
+
+### P-4 · mini 的 WebDAV 分发面是否需要为 studio 扩容
+
+mini 的 `magpie-webdav` 在 `100.64.110.118:8090`，两台 studio 均可达（401＝服务在）。但 tailnet 只有一个节点入网（mini），studio 走 tailnet 拉取 ⇒ **流量全部穿 tailnet**；若 studio-01/unit-studio-01 与 mini 之间带宽紧张或单位网策略限制，需评估改走 LAN 直连或加中继。此项待用户在网络层确认后定。
+
+---
+
+## 8. 本方案的证据边界
+
+| 已确认（可复现） | 依据 |
+|---|---|
+| 两台 studio 的身份、监听面、监管面、dotfiles 状态、iCloud 内容、WebDAV 可达 | 2026-11-08 只读实测 + 两份探针回报 |
+| **studio-01 的服务自愈已实证**：`mlx.log` 记录 `[2026-11-08 20:24:01] Starting oMLX on 0.0.0.0:8000...`，omlx 进程 lstart 同为 20:24:01 ⇒ 哨兵当分钟拉起；`magpie tui` 20:24:04 同分钟由 `magpie-gateway-supervise.sh` 拉起。⚠ **初稿据探针A 判为「无监管者 / 自愈未知 / 本轮最高风险」，实测推翻** | 2026-11-08 20:39 只读实测（`mlx.log` 痕迹 ＋ `ps lstart` ＋ `netstat` 三方对齐） |
+| mini 侧三仓 HEAD、端点对账 `aligned`、Clash 三分离链路可跑通 | 2026-11-08 实测 |
+| 跨仓引用面：work-agent 活跃引用点 = `config/{machine-anchors,ports,assets,studio}.json` + `scripts/fleet_observe.py` + 两个测试；fleet-ops = `inventory/hosts.toml` + `generated/*` + `docs/*`；**dotfiles 反而是硬编码大户**——12 处 `100.74.244.58` ＋ `fleet.yaml` 的 `ip`/`ts_ip`/`services` 机器事实 | 2026-11-08 grep 扫描（⚠ 首次扫描用了错误路径 `~/Project/dotfiles`，该目录不存在；已在 `~/dotfiles` 重扫修正） |
+
+| 未验证 / 证据缺口 | 影响 |
+|---|---|
+| 2026-11-08 20:24 那次**掉线的触发源**（自动重启？用户登出？电源事件？） | 未查明 ⇒ **不影响**「自愈有效」的结论（已被实证），但影响「该盯电源还是该盯登出」⇒ T-A20 补齐 |
+| unit-studio-01 的 omlx **由谁监管** | 未查明 |
+| `com.local.work-agent.studio-proxy` 写死 `192.168.31.237` | 探针陈述，**本会话未独立复核** ⇒ T-A22 执行前须复核 |
+| studio-01 旧 `run-splash.sh` 撞端口 | 探针陈述；本会话未复核（studio-01 实测 8001 未监听，脚本未在役） |
+| unit-studio-01 的 7890 IPv4 双监听（sshd-sess） | 探针陈述，本会话未复核 |
+| `studio-01` 的 `~/Project/work-agent` 4 项在途内容 | 未逐项读（只读探针给出计数） |
+| iCloud `SharedConf/` 是否还有第三台设备在读写 | 未盘点 ⇒ T-B14 的前置条件待确认 |
+| mini 的 `magpie-webdav` 的鉴权模型与并发上限 | 未查明 ⇒ P-4 |
+| 第三个只读探针（跨仓治理引用扫描） | 已由本会话自扫替代；该探针长时间无输出后被取消 |
+
+---
+
+## 9. 与既有体系的衔接
+
+- **沿用上一轮样板**：三分离（SSOT→发布→拉取→iCloud 只写备份）、端点台账唯一真源、机器判漂移、凭据轮换实录——全部沿用，**不发明新机制**。
+- **对齐已有脚本能力**：`clash-publish-webdav.sh` / `clash-pull-webdav.sh` 已支持 `CLASH_META_DIR` / `CLASH_WEBDAV_CREDS` 覆盖 ⇒ 两台 studio **无需改脚本**，只需用环境变量指到 `~/.config/mihomo`（**该复用已核实**）。
+- **对齐已有巡检**：`scripts/ports_ledger_reconcile_audit.py` 已在 `daily_readings.AUDIT_REGISTRY` ⇒ 层 A 的漂移判据沿用同一出口。
+- **对齐已有身份**：台账身份继续用 `machine-anchors.json` 的 `anchor_id`（`studio-01` / `unit-studio-01` 已存在）⇒ 与 fleet-ops `hosts.toml` 的 `id` 同名对齐。
+
+---
+
+## 10. 关联文档
+
+- [`2026-11-08-SYSTEM-OPTIMIZATION-REPORT.md`](2026-11-08-SYSTEM-OPTIMIZATION-REPORT.md) —— 上一轮体检与配置三分离实录
+- [`STUDIO_WORKSTATION.md`](STUDIO_WORKSTATION.md) —— studio 工作站既有约定
+- `fleet-ops/inventory/hosts.toml` —— 端点唯一真源
+- `fleet-ops/docs/NETWORK.md` —— 实验网拓扑与 tailnet 策略
+- `dotfiles/sharedconf/ClashConfig/README.md` —— SSOT / 分发 / 备份三分离的权威说明
+
+---
+
+## 11. 实施进展
+
+> ⚠ **本节是滚动账**：⚠ 每次实施完就往这里落一条（⚠ **不回头改已合入的判断**，⚠ 改了就写清「被谁推翻」）。
+
+### 11.1 批次 0（无需放行）—— 2026-11-08 已实施
+
+| 任务 | 状态 | 做了什么 |
+|---|---|---|
+| **T-A11**（`health.py` 假阴性 + `node_id` 串机） | ✅ **已实施** | ① 探针**带鉴权**（读 `~/.omlx/admin_api_key`，⚠ **密钥只进 HTTP 头**，不进 argv、不进回执）；② **401/403 单独成态**（`REACHABLE_AUTH_REQUIRED` / `REACHABLE_AUTH_REJECTED`）⇒ **不再被折成「不可达」**；③ `node_id` **不再硬编码** ⇒ 解析链 `WORK_AGENT_NODE_ID` → `~/.local/share/work-agent/node-id`（每机自持，**PROVEN**）→ `config/studio.json`（**DECLARED**，⚠ 区分不了机器）→ 主机名（**HOSTNAME**），回执带 `identity.{node_id_source,node_id_state,node_id_conflict}`；④ 新增 20 条合同测试（`tests/test_studio_health_probe.py`，⚠ 回环临时后端 ⇒ 不碰真机） |
+| **附带修掉一条红门禁** | ✅ **已实施** | `scripts/suite_denominator_audit.py::_load_module` 用 `exec_module` 导入夹具 ⇒ **导入机制会往【被体检的那棵树】里写 `__pycache__`** ⇒ **违反该审计自己声明的「只读」** ⇒ 根因在审计侧 ⇒ 修审计（加载期间压掉字节码写入 ＋ 用完还原）＋ 补 2 条精确回归测试 ⇒ **本地红转绿** |
+
+> ⚠ **T-A11 顺带进的两处契约登记**（⚠ 本仓的「不许腐」纪律）：
+> ⚠ ① `AGENTS.md` 契约表新增两行（⚠ **正文里出现的路径型 token 必须先进表**）：`~/.omlx/admin_api_key`（⚠ 主机＝studio · **mini 上不存在**）＋ `~/.local/share/work-agent/node-id`（⚠ 同上）；
+> ⚠ ② 散文里新增 §5.901 条目 ＋ 同步 `tests/test_suite_denominator_audit.py` 的**声明数 52 → 54**（⚠ 静态口径）**/ 实际数 43 → 45**（⚠ unittest 口径）⇒ ⇒ **「声明数与静态数必须一致」那条判据不许腐**。
+
+> ⚠ **T-A11 的实测依据**（2026-11-08，两台 studio 均实测）：
+> `no-auth = 401` / `bearer-right = 200` / `bearer-wrong = 401` ⇒
+> **旧探针在两台机上都是恒假阴性**（⚠ **探针只报了 unit-studio-01，studio-01 同样如此**）。
+
+> ⚠ **A-D17 的教训**（⚠ **值得单独立条纪律**）：
+> ⚠ **CI 绿 ≠ 本地绿** —— CI 跑 `python3 -B`（`sys.dont_write_bytecode=True`）⇒ 审计导入夹具**不落**字节码 ⇒ 绿；
+> ⚠ 本地 pytest（**无 `-B`**）⇒ **落** ⇒ 红。
+> ⇒ ⚠ **同一条判据在两套执行器下行为不同** ⇒ ⚠ **凡是涉及「会不会写文件」的判据，都不许依赖执行器的默认行为** ⇒ ⇒ **要么显式声明，要么显式关掉**。
+
+### 11.2 批次 0 剩余
+
+- **T-A09 / T-A10**：只读事实采集脚本 ＋ 日读登记（✅ **已实施**，见 11.7）—— ⚠ 这是批次 0 里**最大的一块**（⚠ 新采集器 ＋ 新体检 ＋ 合同测试 ＋ 日读登记 ＋ CI 接线 ＋ 契约表登记）
+- **T-A12**：有界读的**语义等价**判据（✅ **已实施**，见 11.6）
+- **T-A13**：release 目录自带 manifest（✅ **已实施**，见 11.3）
+
+### 11.3 T-A13：release 自带收据（2026-11-08 已实施）
+
+**为什么要它**（⚠ A-D18 的现场）：⚠ 两台 studio 的 4 个 release 目录**互相拷贝**（路径与 mtime 完全一致）、⚠ 目录内**没有任何 manifest**、⚠ **`release-staging/` 根本不存在** ⇒ ⇒ **构建机制在那两台机上被整个绕过** ⇒ ⇒ **「运行态对应哪个 commit」无从证明**。
+
+**改法**（`ops/studio/build-release.py`）：
+
+| 动作 | 行为 |
+|---|---|
+| **新建 release** | 在 release 目录内写 `release-manifest.json`（600 原子写）⇒ 内容＝`schema` + `release_id` + `source_root` + **`files`（路径→SHA256）** |
+| **给老 release 补齐 gateway 文件** | ⚠ **收据跟着更新**（⚠ 否则那张旧收据就在说谎——说只有 6 个文件而它其实有 12 个） |
+| **既有且完整的 release** | ⚠ **只核对，不改写**（⚠ 收据被**别人**改过 ⇒ 那是要报出来的漂移，不是该抹平的噪声） |
+| **既有但没有收据的老 release** | ⚠ 报 **`ABSENT`**（⚠ **「没有」≠「一致」**）⇒ ⇒ **不许补写**（⚠ 不许改动已部署的 release） |
+
+⚠ **收据里【不许】写构建时刻** ⇒ 否则「重跑一次构建」就会把一个已部署的 release 判成漂移（⚠ 那不是漂移，那是噪声）⇒ ⇒ **同一份源码构建两次 ⇒ 字节必须完全相同**。
+
+⚠ **信任链没有放松**：⚠ install 侧**依然只认「调用方评审过的 manifest」**（⚠ `--reviewed-source-manifest`）⇒ ⇒ **本文件只解决【事后可核】，不解决【事前把关】**。
+
+### 11.4 附带：把「本地镜像 CI」变成一条可执行命令
+
+⚠ **AGENTS.md 原话是「CI 跑的就是这两条」**（⚠ `project_check.py` ＋ `unittest discover`）—— ⚠ **事实不对**：⚠ CI 还有 **9 个脚本步骤不在 `unittest discover` 里** ⇒ ⇒ **只跑 pytest 会漏** ⇒ ⚠ **2026-11-08 实测因此多花一轮 CI 往返**（⚠ 本地 pytest 全绿 ＋ CI 红）。
+
+⇒ 改法：⚠ 新增 **`scripts/local_ci_mirror.sh`**（⚠ 可执行 ＋ 已登记进契约表）⇒ ⚠ 跑 CI 的**两个面**，并把**「已知本机/CI 差异」单独列出**（⚠ 那一类在 CI 上恒绿 ⇒ ⇒ **它们的绿没有信息量** ⇒ ⇒ 不该混进失败数）⇒ ⚠ AGENTS.md 改为指向这一条命令。
+
+### 11.5 待放行
+
+批次 1~6 全部待用户逐批放行（⚠ 见 §6）。⚠ **P-1（`unit-studio-01` 角色）仍留空**，⚠ 阻塞 T-A06 / T-A01 / T-B10 / T-A18 / T-A19。
+
+### 11.6 T-A12：有界读的【语义等价】判据（2026-11-08 已实施）
+
+**背景**：⚠ 仓里**已经有**「两份有界实现不许分叉」的合同（⚠ `tests/test_bounded_subprocess_contract.py`）—— ⚠ 但它钉的是**形状**（⚠ 超时后必须 `kill()` ＋ `wait()` 必须带 `timeout=`）⇒ ⇒ **它抓得住「忘了杀」**（⚠ 那是最贵的一类 bug）⇒ ⇒ **但它抓不住「两份实现的【行为】不一样」**（⚠ ⚠ 形状对了、语义分叉了 ⇒ 它照样绿）。
+
+⇒ 新增 `tests/test_bounded_read_semantics_contract.py`（5 项）⇒ ⚠ **把同一组行为判据同时压在两份实现上**（⚠ 仓内共享实现 ＋ 随 release 下发的自包含副本）：
+
+| 场景 | 判据 |
+|---|---|
+| 成功 | 输出被拿到 |
+| 退出码非 0 | ⚠ **输出仍然被拿到**（⚠ 「跑过了」与「退出码是 0」是两件事） |
+| 超时 | ⚠ **立刻返回** ＋ 输出为空（⚠ 挂住 ＝ 巡检器挂住 ＝ 假绿来源） |
+| 进程压根起不来 | 判失败（⚠ **不许折成「超时」，也不许折成「跑过了」**） |
+
+⚠ **判据按【可观察行为】写，不按【返回类型】写** —— ⚠ 两份实现回 `dict` / `(out, err)` ⇒ ⇒ **不许把「返回类型一样」当判据**（⚠ 那会逼着人改形状 ⇒ 而形状不是这次要统一的东西）⇒ ⇒ **只问「同一个场景下两边的可观察结论是否一致」**。
+
+⚠ **⚠ 判据自己也得有效**：⚠ 另有一条断言「超时场景必须真的超时」⇒ ⇒ **否则上面那条可能只是因为「进程秒退」而绿 ⇒ ⇒ 它什么也没钉住**。
+
+### 11.7 T-A09 / T-A10：只读事实采集 ＋ 台账锚点对账（2026-11-08 已实施）
+
+**为什么它排在批次 0 的最后一块**（⚠ 这是批次 0 里最大的一块）：⚠ 前面几波（T-A11 / T-A12 / T-A13）改的都是**仓内的观测代码**；⚠ 而这一条要回答的是**更靠上游的问题** —— ⚠ **「那台机此刻到底在跑什么」** ⇒ ⇒ **而机器上没有这句话的权威来源** ⇒ ⇒ **只能自己采**。
+
+⚠ **缺口长什么样**（⚠ 这是本条的立论）：⚠ 仓里已经有两条对账链，⚠ 但**它们都对不到「实物」**：
+
+| 链 | 比的是 | 缺什么 |
+|---|---|---|
+| `ports_ledger_reconcile_audit` | 本仓语义层 × fleet-ops 台账 | ⚠ **两份都是【声明】** ⇒ 实物不在链里 |
+| `runtime_snapshot_audit` | 快照册 × 实物 | ⚠ 快照册是**手写的** ⇒ 没人核过它还对不对 |
+
+⇒ ⇒ **「台账说 active」与「机器上真在跑」之间，没有任何机检** ⇒ ⇒ ⚠ **而这正是本轮 A-D1（台账 vs 实测）那类漂移能长期藏着的原因**。
+
+**两个新增件**（⚠ 都在 `scripts/`，⚠ 都是**只读**）：
+
+| 件 | 角色 | 干什么 | 硬边界 |
+|---|---|---|---|
+| `scripts/studio_facts_collect.py` | **采集器** | 经 SSH 采「身份（⚠ 含 `io_platform_uuid`）＋ 监听 ＋ 监管 ＋ 三仓 HEAD ＋ 凭据文件的存在性/权限/大小」 | ⚠ **远端一个字都不改** · ⚠ 远端脚本走 **stdin**（⚠ 不进 argv）· ⚠ **永不回显任何凭据值**（⚠ 绝不 `cat` 任何 secret 文件）· ⚠ 退出码恒 0 |
+| `scripts/studio_ledger_anchor_audit.py` | **体检** | 「台账锚点 vs 实测」逐条对账 | ⚠ **红＝台账标 active 而实测不在听** · ⚠ **黄＝需人工裁决** · ⚠ **实测多出来的端口只作信息**（⚠ 不判红）· ⚠ 退出码恒 0 |
+
+⚠⚠⚥ **⚠ 名字面与物理身份面不许折**：⚠ `studio-01` 的锚点表里 hostname 还写着 `xiamingacStudio`，⚠ 而实测是 `studio-01` ⇒ ⇒ **名字可改** ⇒ ⇒ **只作信息**；⚠ 「是不是同一台机器」由 **IOPlatformUUID** 说了算 ⇒ ⇒ ⚠ **两台都对得上**。
+
+⚠ **真机读数（2026-11-08 · 两台 studio 均实测 · ⚠ 全程零写动作）**：
+
+| 面 | `studio-01` | `unit-studio-01` |
+|---|---|---|
+| ⚠ 物理身份 | ✅ `7A3A3F59-17DA-5746-9094-56107F662243`（与锚点表逐字一致） | ✅ `35B0E1A6-B9DE-5465-8DF6-0DCDD18AD035`（与锚点表逐字一致） |
+| ⚠ 台账标 active 的端点 | ✅ 8000（omlx）· ✅ 3425（magpie） | ✅ 3000（code-server）· ✅ 8001（splash） |
+| ⚠ 黄（陈旧登记） | ⚠ `192.168.31.167`（旧家网地址） | ⚠ `100.90.191.45`（旧 tailnet 地址） |
+| ⚠ 其它 | ⚠ 3437（magpie-bun）在听但台账未登记（⚠ **信息，不判红**） | ⚠ 7890 / 9090 / 5000 / 7000 等在听但未登记（⚠ **信息，不判红**） |
+
+⇒ ⇒ **裁决 `aligned`**（⚠ 红 0）· ⚠ **黄 2**（⚠ 锚点表的地址登记陈旧 ⇒ ⇒ **归批次 1「台账订正」**）。
+
+⚠⚠⚥ **⚠ 本波【没做】什么**（⚠ 诚实边界 —— ⚠ 别把「体检做出来了」读成「病治好了」）：
+
+1. ⚠ **台账那侧一个字都没改** ⇒ ⇒ **那 2 条陈旧地址登记还在原地**（⚠ 要等批次 1 放行）；
+2. ⚠ **`unit-studio-01:8000` 仍不在端点台账里**（⚠ `hosts.toml` 的 note 说有 oMLX :8000 · ⚠ 但端点表没有这一条）⇒ ⇒ **本体检判它「台账未登记」而不是「台账腐」**（⚠ 四态纪律）⇒ ⇒ **真正的病是【进程活着但端口不监听】**（⚠ 那是 T-A20 的活 · ⚠ 批次 3 · ⚠ 只读触发源诊断）；
+3. ⚠ **两台 studio 的监管面**（⚠ plist 装了没加载 · ⚠ keepwarm 401）**不在本体检的判定范围**（⚠ 采集器采到了，⚠ 但判据留给 T-A11/T-A20）；
+4. ⚠ **本仓的凭据轮换**（⚠ C-1~C-3）**不在本条范围**（⚠ 那是写动作 · ⚠ 要放行）。
+
+**接线（⚠ 纪律面）**：
+
+- ⚠ `scripts/daily_readings.py` 的 `AUDIT_REGISTRY` 新增 **2** 条 ⇒ ⇒ **清单 38 → 42**（⚠ 期间涨的 2 条没回写散文 ⇒ ⇒ 本波一并订正）；
+- ⚠ `scripts/daily_reading_coverage_audit.py` 的**额外候选表**新增 `scripts/studio_facts_collect.py`（⚠ 名字不叫 `_audit.py` ⇒ ⇒ **要显式登记**，⚠ 否则落「归属没人判」⇒ ⇒ CI 红）⇒ ⇒ **候选 42 · 清单 42 · 已认领 42 · 未认领 0 · 归属没人判 0**；
+- ⚠ 新增合同测试 **2** 份（⚠ `tests/test_studio_facts_collect.py` **28 项** · ⚠ `tests/test_studio_ledger_anchor_audit.py` **26 项** · ⚠ 两者 hermetic）⇒ ⇒ **CI 新增 2 个 run 块**；
+- ⚠ **零新门禁面**（⚠ **门禁面仍 41 · 探针数仍 13**）· ⚠ **零新真相源**（⚠ 台账仍是 fleet-ops `hosts.toml`，⚠ 锚点仍是本仓 `config/machine-anchors.json`）。
+
+⚠ **回退方式**：⚠ 两条都是**新增文件** ⇒ ⇒ `git revert` 那个 PR 即回到原状；⚠ **对两台 studio 零副作用**（⚠ 全程只读）。

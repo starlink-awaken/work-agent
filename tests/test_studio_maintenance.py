@@ -603,6 +603,60 @@ class ReleaseBuilder(unittest.TestCase):
             path = target / relative
             self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), expected)
 
+    def test_a_new_release_carries_its_own_manifest(self):
+        """⚠⚠⚥⚠▣ **⚠ release 目录必须自带收据**（⚠ §5.902）。
+
+        ⚠ **实测（2026-11-08）**：⚠ 两台 studio 的 4 个 release 目录**互相拷贝**
+        （路径与 mtime 完全一致）⚠ 且 **`release-staging/` 根本不存在**
+        ⇒ ⇒ **构建机制被整个绕过** ⇒ ⇒ **release 目录里没有任何东西能说明它是谁**
+        ⇒ ⇒ **⇒ 收据必须落在 release 目录【里面】**（⚠ 落在外面 ⇒ 拷贝就丢了）。
+        """
+        result = release_builder.build_release(source_root=self.source, home=self.home, apply=True)
+        self.assertEqual(result['release_manifest'], 'WRITTEN')
+        path = Path(result['target_root']) / 'release-manifest.json'
+        self.assertTrue(path.is_file())
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        payload = json.loads(path.read_text())
+        self.assertEqual(payload['schema'], 'work-agent.release-manifest/v1')
+        self.assertEqual(payload['release_id'], self.release_id)
+        self.assertEqual(payload['files'], self.hashes())
+
+    def test_the_release_manifest_bytes_are_deterministic(self):
+        """⚠⚠⚥ **⚠ 同一份源码构建两次 ⇒ 字节必须完全相同**。
+
+        ⚠ **为什么**：⚠ 收据里若含构建时刻 ⇒ **重跑一次构建**就会把一个**已部署的**
+        ⚠ release 判成漂移 ⇒ ⇒ **那不是漂移，那是噪声** ⇒ ⇒ **时间戳不许进文件**。
+        """
+        first = release_builder.build_release(source_root=self.source, home=self.home, apply=True)
+        blob = (Path(first['target_root']) / 'release-manifest.json').read_bytes()
+        second = release_builder.build_release(source_root=self.source, home=self.home,
+                                               apply=True, staging_root=self.home / 'staging-2')
+        self.assertEqual(second['release_manifest'], 'VERIFIED')
+        self.assertEqual((Path(second['target_root']) / 'release-manifest.json').read_bytes(), blob)
+
+    def test_an_existing_release_without_a_manifest_is_absent_not_patched(self):
+        """⚠⚠⚥⚠▣ **⚠「没有」≠「一致」**（⚠ 不许折）⇒ 且 **不许补写**。
+
+        ⚠ **老 release（构建机制被绕过时留下的）就是没有收据的**
+        ⇒ ⇒ **只报 `ABSENT`** ⇒ ⇒ **不许往已部署的 release 里补文件**
+        （⚠ **那会改掉一个已经部署过的 release 的字节** ⇒ ⇒ **审计就说不清了**）。
+        """
+        first = release_builder.build_release(source_root=self.source, home=self.home, apply=True)
+        target = Path(first['target_root'])
+        (target / 'release-manifest.json').unlink()
+        second = release_builder.build_release(source_root=self.source, home=self.home,
+                                               apply=True, staging_root=self.home / 'staging-2')
+        self.assertEqual(second['release_manifest'], 'ABSENT')
+        self.assertFalse((target / 'release-manifest.json').exists())
+
+    def test_a_tampered_release_manifest_is_refused(self):
+        """⚠⚠⚥ **⚠ 收据被改过 ⇒ 必须报出来**（⚠ 不许装作没看见）。"""
+        first = release_builder.build_release(source_root=self.source, home=self.home, apply=True)
+        path = Path(first['target_root']) / 'release-manifest.json'
+        path.write_text('{"tampered": true}\n')
+        with self.assertRaises((ValueError, RuntimeError, SystemExit)):
+            release_builder.build_release(source_root=self.source, home=self.home, apply=True)
+
     def test_review_manifests_are_exact_operation_sets(self):
         full = self.hashes()
         health = release_builder.build_release(

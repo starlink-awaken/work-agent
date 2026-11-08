@@ -224,12 +224,29 @@ def runtime_skip_points(root=ROOT):
 # ⚠⚠⚥⚠▣ ⑤ **分母面** —— ⚠ **动态实测**
 def _load_module(path, alias):
     """⚠ **按路径加载一个模块**（⚠ **唯一名字** ⇒ ⇒ **不污染 `sys.modules`** ⇒ ⇒
-    ⇒ 夹具里的假测试模块**不会顶掉真仓的真模块**）。"""
+    ⇒ 夹具里的假测试模块**不会顶掉真仓的真模块**）。
+
+    ⚠⚠⚥⚠▣⚠▣ **⚠ 为什么必须压掉字节码写入**（⚠ **这是「只读」契约的兑现点**）：
+      ⚠ **`exec_module()` 会走导入机制** ⇒ ⇒ **它会在【被审计的目录里】
+        落下 `__pycache__/*.pyc`** ⇒ ⇒ **审计就往它正在体检的那棵树里写东西**
+        ⇒ ⇒ ⚠ **那直接违反本审计自己声明的「只读」**（⚠ `test_the_audit_writes_nothing`
+        就是在钉这条 ⇒ ⇒ ⚠ **以前这条测试是红的** ⇒ ⇒ **而根因在审计侧、不在测试侧**）
+      ⚠ ⇒ ⇒ ✅ **⇒ 加载期间临时置 `sys.dont_write_bytecode = True`**
+        ⇒ ⇒ **导入机制就不写 `.pyc` 了** ⇒ ⇒ **审计真的什么都不写**
+      ⚠ **只覆盖这一次加载**（⚠ 用完立刻还原 ⇒ ⇒ 不影响进程里其他导入）
+    """
     spec = importlib.util.spec_from_file_location(alias, str(path))
     if spec is None or spec.loader is None:
         raise ImportError('cannot load %s' % path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        # ⚠⚠⚥ **⚠ 无论加载成功还是抛错，都必须还原**（⚠ 不许把全局标志漏在 True 上
+        #   ⇒ 那会让本进程后续所有导入都停止写字节码 ⇒ ⇒ 副作用外溢）
+        sys.dont_write_bytecode = previous
     return module
 
 

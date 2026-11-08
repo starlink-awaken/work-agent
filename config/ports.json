@@ -1,6 +1,6 @@
 {
   "schema_version": "work-agent.ports/v1",
-  "updated_at": "2026-11-03T03:49:24Z",
+  "updated_at": "2026-11-08T07:40:00Z",
   "purpose": "跨线端口索引与同名异服消歧。只登记 fleet 资产自身的监听事实，不授予任何监听/绑定/放行动作",
   "scope_note": "本表覆盖家庭域与单位实验网域的资产端口；omostation / eCOS 体系自身的端口声明由 ~/Workspace/protocols/port-registry.yaml 负责，本表不覆盖、不复制、不替代。",
   "external_registries": [
@@ -11,9 +11,27 @@
       "relationship": "reference-only"
     }
   ],
+  "endpoint_ledger": {
+    "role": "pointer",
+    "source_of_truth": {
+      "repo": "fleet-ops",
+      "file": "inventory/hosts.toml",
+      "generated": "generated/ports.json",
+      "note": "⚠ **端点/端口的唯一真源在 fleet-ops**（2026-11-08 用户拍板）。本表退成**语义层**：域 / 转发 / 同名异服消歧 / 外部注册关系；**端口事实不再在本表复制一份** ⇒ 避免『改一处漏三处』。"
+    },
+    "reconciler": "scripts/ports_ledger_reconcile_audit.py",
+    "reconciled_at": "2026-11-08",
+    "reconciliation_note": "⚠ 漂移**由机器判**：逐条比对由 `scripts/ports_ledger_reconcile_audit.py` 出（红=真漂移/真冲突；黄=需人工裁决；绿=一致或已知历史登记；信息=台账有本表无，属事实全集与语义子集之差）。⚠ 它已登记进**日读清单**（`daily_readings.AUDIT_REGISTRY`）⇒ 每天自动跑一次 ⇒ 漂移不必靠人记得。⚠ 退出码惯例：默认恒 0、判定在 payload（`verdict` = aligned/drift/unjudgeable）；`--strict` 才「红了就退」。⚠ 四态纪律：不可达≠不存在、读不到≠没漂移 ⇒ 台账读不到时 payload 报 `unjudgeable`，不许折成「没漂移」。",
+    "status_vocabulary": {
+      "active": "本表声称该端点当前在位 ⇒ 若台账查无此端点即判红",
+      "inactive": "本表曾登记、2026-11-08 实测已无监听 ⇒ 保留登记作历史事实",
+      "unreachable": "本机/同网段实测连不上，但**不可达≠不存在**（疑关机/离线）⇒ 待实物确认"
+    }
+  },
   "overlap_policy": "同一端口在不同主机或不同服务上不构成冲突，但必须显式消歧并写明各自归属；只有同一主机同一端口被两个不同服务同时占用才是真冲突。",
   "measured_at": "2026-10-23",
-  "measurement_scope": "2026-10-23 三台 Mac 实测（mini / mbp / studio）：逐机 lsof -iTCP -sTCP:LISTEN ⇒ 监听端口与背后进程逐条核对；单位实验网仍取 2026-10-21 盘点读数",
+  "revalidated_at": "2026-11-08",
+  "measurement_scope": "2026-10-23 三台 Mac 实测（mini / mbp / studio）：逐机 lsof -iTCP -sTCP:LISTEN ⇒ 监听端口与背后进程逐条核对；单位实验网仍取 2026-10-21 盘点读数。⚠ 2026-11-08 复测：mini 与 MBP 各跑一遍 lsof（监听面）+ nc/curl（可达面），家庭网外的单位实验网端点改由 MBP（192.168.77.x）复测 ⇒ 订正 4 条过期登记（mini:8000 / mini:9222 / mini:18080 / nas:5000）。⚠ 测活必须带 `curl --noproxy '*'`：本机 7890 代理会把『连不上』答成 502 ⇒ 假阳性。",
   "ports": [
     {
       "port": 1234,
@@ -209,8 +227,8 @@
       "domain": "home",
       "transport": "http",
       "bind": "127.0.0.1",
-      "status": "active",
-      "note": "mini 本机 omlx-server（2026-10-23 实测 python3.1 监听 127.0.0.1:8000）。⚠ **同一服务在三台机器上各有一份实例**（mini / mbp / studio）⇒ 「端点层可连率 100%」的**隐藏代价是三份常驻内存**（实测约 8.7 GB + 10 GB + 19 GB）。",
+      "status": "inactive",
+      "note": "mini 本机 omlx-server（2026-10-23 实测 python3.1 监听 127.0.0.1:8000）。⚠ **同一服务在三台机器上各有一份实例**（mini / mbp / studio）⇒ 「端点层可连率 100%」的**隐藏代价是三份常驻内存**（实测约 8.7 GB + 10 GB + 19 GB）。⚠⚠ **2026-11-08 复测订正：mini 上已无 8000 监听**（lsof 全表无 8000）⇒ status 改 `inactive`，登记保留作历史事实；**不可达/无监听 ≠ 服务不存在**（可能未启动）⇒ 复起后请改回 `active`。",
       "external_registration": {
         "registry": "omostation",
         "registered_as": null,
@@ -226,8 +244,8 @@
       "domain": "home",
       "transport": "http",
       "bind": "*",
-      "status": "active",
-      "note": "Chrome 远程调试口。",
+      "status": "inactive",
+      "note": "Chrome 远程调试口。⚠⚠ **2026-11-08 复测订正：mini 上已无 9222 监听**（lsof 全表无 9222）⇒ status 改 `inactive`；**未开调试参数启动 ≠ 该功能不存在** ⇒ Chrome 带 `--remote-debugging-port` 起后请改回 `active`。",
       "external_registration": {
         "registry": "omostation",
         "registered_as": "kairon / omo / cockpit（conflicts_resolved 已列）",
@@ -277,8 +295,8 @@
       "domain": "home",
       "transport": "http",
       "bind": "127.0.0.1 + [::1]",
-      "status": "active",
-      "note": "⚠ **转发端口，不是服务端口**：2026-10-23 实测 `ssh -o BatchMode=yes -fN -L 18080:127.0.0.1:8000 studio`（PID 79232）⇒ **监听归属 mini、服务归属 studio**（studio 的 omlx-server）。⇒ 「端口在哪台机上」≠「服务在哪台机上」——**这是 §5.41 新增的第三种归属**。",
+      "status": "inactive",
+      "note": "⚠ **转发端口，不是服务端口**：2026-10-23 实测 `ssh -o BatchMode=yes -fN -L 18080:127.0.0.1:8000 studio`（PID 79232）⇒ **监听归属 mini、服务归属 studio**（studio 的 omlx-server）。⇒ 「端口在哪台机上」≠「服务在哪台机上」——**这是 §5.41 新增的第三种归属**。⚠⚠ **2026-11-08 复测订正：mini 上已无 18080 监听**（隧道未跑）⇒ status 改 `inactive`。⚠⚠⚥ **同端口在 MBP 上是另一个服务**：MBP 的 18080 是**原生** omlx-smart-gateway（launchd 作业 com.user.omlx-smart-gateway，台账 infer-01-omlx-smart-gateway），**不是**隧道 ⇒ 同端口异服异机，**必须按机器+服务名消歧**，不得按端口号互推。",
       "forward_to": "studio:8000",
       "external_registration": {
         "registry": "omostation",
@@ -312,8 +330,8 @@
       "domain": "home",
       "transport": "http",
       "bind": "*",
-      "status": "active",
-      "note": "小米 NAS 管理/API，无 SSH。注意 MBP 本机 5000 由 macOS ControlCenter 占用，与 NAS 非同一主机。",
+      "status": "unreachable",
+      "note": "小米 NAS 管理/API，无 SSH。注意 MBP 本机 5000 由 macOS ControlCenter 占用，与 NAS 非同一主机。⚠⚠ **2026-11-08 复测订正：从 mini（同 LAN 192.168.31.237）实测 192.168.31.180 的 80/443/5000/445/22 全 closed + ping 100% 丢包** ⇒ status 改 `unreachable`。⚠⚠⚥ **不可达 ≠ 不存在**：2026-10-22 盘点还是 HTTP_VERIFIED（容量接口曾 451）⇒ 更可能是**关机/离线**而非拆除 ⇒ 待实物确认后回填。",
       "external_registration": {
         "registry": "omostation",
         "registered_as": null,

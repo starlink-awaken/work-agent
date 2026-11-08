@@ -19,6 +19,10 @@ jobs:
         run: python3 -B -m unittest discover -s tests -p test_mutation_harness.py -v
       - name: Validate Studio maintenance contracts (mocked)
         run: python3 -B -m unittest discover -s tests -p test_studio_maintenance.py -v
+      - name: Validate Studio health probe contracts (offline, no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_studio_health_probe.py -v
+      - name: Validate bounded-read semantics across both copies (offline, no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_bounded_read_semantics_contract.py -v
       - name: Validate existing gateway dependency contracts (mocked)
         run: python3 -B -m unittest discover -s tests -p test_gateway_existing_dependencies.py -v
       - name: Validate assertion reachability contracts (§5.151)
@@ -155,6 +159,21 @@ jobs:
         run: python3 -B -m unittest discover -s tests -p test_self_limit_audit.py -v
       - name: Validate pending-item audit contracts (offline, no machine state)
         run: python3 -B -m unittest discover -s tests -p test_pending_item_audit.py -v
+      # ⚠ 端口漂移那条链的合同测试（2026-11-08）
+      #   ⚠ **hermetic**（夹具自带假台账 ＋ 假本表 ＋ 假仓根）⇒ ⇒ 两台机跑出来必须一样
+      #   ⚠ 它判的是「本表语义层 × fleet-ops 台账」的漂移：红/黄/绿/信息四档
+      - name: Validate ports-ledger reconcile audit contracts (offline, no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_ports_ledger_reconcile_audit.py -v
+      # ⚠⚠⚥ §5.178：**两台 studio 的只读事实采集器**（⚠ hermetic ⇒ ⇒ CI 上不连任何机器）
+      #   ⚠ **CI 上恒绿**（⚠ 夹具自带假远端输出 ＋ 假 runner ⇒ ⇒ 不读真机）
+      #   ⚠ **它不是探针**（⚠ 文件名不是 `*_probe.py` ⇒ ⇒ 探针数仍 13）
+      #   ⚠ **它不带任何 `--fail-on-*`**（⚠ ⇒ ⇒ 门禁面仍 41）
+      - name: Validate studio facts collector contracts (hermetic; no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_studio_facts_collect.py -v
+      # ⚠⚠⚥ §5.178：**「台账锚点 vs 实测」的对账体检**（⚠ hermetic ⇒ ⇒ CI 上恒绿）
+      #   ⚠ **真仓断言才是 CI 上的真闸**（⚠ 四态不许折：⚠ 不可达 ≠ 不存在）
+      - name: Validate studio ledger anchor audit contracts (hermetic; no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_studio_ledger_anchor_audit.py -v
       - name: Validate evidence-index audit contracts (offline, no machine state)
         run: python3 -B -m unittest discover -s tests -p test_evidence_index_audit.py -v
       - name: Validate invariant audit contracts (offline, no machine state)

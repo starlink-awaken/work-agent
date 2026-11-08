@@ -118,6 +118,12 @@ AUDIT_REGISTRY = (
     ('invariant_audit', 'scripts/invariant_audit.py', ('--json',), None),
     ('model_residency_audit', 'scripts/model_residency_audit.py', ('--json',), None),
     ('pending_item_audit', 'scripts/pending_item_audit.py', ('--json',), None),
+    # ⚠⚠⚥⚠§ **端口漂移的那条链**（2026-11-08）
+    #   ⚠ **端点/端口的唯一真源在 fleet-ops**（`inventory/hosts.toml`）⇒ 本仓 `config/ports.json`
+    #     退成语义层（域 / 转发 / 同名异服消歧）+ 指针 ⇒ ⇒ **两份事实的漂移必须机器判**
+    #   ⚠ 它读的是**兄弟仓的 JSON 投影**（不碰 TOML）⇒ 解释器 3.9 也能跑
+    #   ⚠ 台账读不到 ⇒ 它报「不可判」（`verdict=unjudgeable`）⇒ ⇒ **不许折成「没漂移」**
+    ('ports_ledger_reconcile_audit', 'scripts/ports_ledger_reconcile_audit.py', ('--json',), None),
     # ⚠⚠⚥⚠▣ **⚠ §5.173：回执的『变了』能不能当趋势看**（⚠ 「有读数、没回执」那半的治法）
     #   ⚠ **它要吃那本包**（⚠ 仓外）⇒ ⇒ **⇒ 没有那份 ⇒ ⇒ 它报「不可判」**
     #   ⚠ ⇒ ⇒ **不许折成「没发现问题」**（⚠ §5.171 的同一条纪律）
@@ -141,6 +147,20 @@ AUDIT_REGISTRY = (
     ('section_pointer_audit', 'scripts/section_pointer_audit.py', ('--json',), None),
     ('self_limit_audit', 'scripts/self_limit_audit.py', ('--json',), None),
     ('skip_surface_audit', 'scripts/skip_surface_audit.py', ('--json',), None),
+    # ⚠⚠⚥⚠§ **§5.178：两台 studio 的【只读事实采集器】**（2026-11-08）
+    #   ⚠ **它只产读数、不判红**（⚠ 退出码恒 0 ⇒ 判定写在 payload 里）
+    #   ⚠ **远端只读**（⚠ `hostname` / `sysctl` / `ioreg` / `netstat` / `launchctl` /
+    #     `crontab` / `git rev-parse`）⇒ ⇒ **不改两台 studio 的任何状态**
+    #   ⚠⚠⚥ **⚠ 凭据边界**：⚠ 只采【存在性 ＋ 权限 ＋ 大小】⇒ ⇒ **永不回显任何凭据值**
+    #   ⚠ **远端脚本走 stdin**（⚠ 不进 argv ⇒ ⇒ 不落在任何进程的命令行里）
+    #   ⚠ **四态不许折**：⚠ 不可达 ⇒ `UNREACHABLE` ⇒ ⇒ **不许折成「它没有这些服务」**
+    ('studio_facts_collect', 'scripts/studio_facts_collect.py', ('--json',), None),
+    # ⚠⚠⚥⚠§ **§5.178：「台账锚点 vs 实测」的对账体检**（2026-11-08）
+    #   ⚠ **它补的是既有链条上缺的那一环**：⚠ 前两条对账链比的都是【声明 × 声明】
+    #   ⚠ ⇒ ⇒ **实物一直不在链里** ⇒ ⇒ 本条是【台账 × 机器上的实测事实】
+    #   ⚠ **红＝台账标 active 的端点实测不在听**（⚠ 真漂移）· ⚠ **黄＝需人工裁决**
+    #   ⚠ **实测多出来的端口只作信息**（⚠ 台账不必穷举 ⇒ ⇒ **不判红**）
+    ('studio_ledger_anchor_audit', 'scripts/studio_ledger_anchor_audit.py', ('--json',), None),
     # ⚠⚠⚥⚠▣ **⚠ §5.174：「套件全绿」这句话的【分母】**（⚠ 绿是真的 ⇒ ⇒ 覆盖面是未知的）
     #   ⚠ **它量的是【这台机这个解释器下】实际跑了几条 / 跳了几条**（⚠ 机器相关）
     #   ⇒ ⇒ **⇒ CI 上那份【分母最确定】**（⚠ 钉 3.13 ＋ 装声明那份依赖）

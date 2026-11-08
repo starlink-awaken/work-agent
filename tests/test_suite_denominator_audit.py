@@ -409,6 +409,29 @@ class TestFixtureShapes(unittest.TestCase):
         after = sorted(str(p) for p in self.tmp.rglob('*'))
         self.assertEqual(before, after)
 
+    def test_the_audit_leaves_no_bytecode_cache_behind(self):
+        """⚠⚠⚥⚠▣ **⚠「只读」的兑现点**：⚠ 审计把夹具模块 `exec_module()` 进来 ⇒ ⇒
+        ⚠ **导入机制本会往【被体检的那棵树】里落 `__pycache__/*.pyc`** ⇒ ⇒
+        ⚠ **那等于审计往它正在体检的目录里写东西** ⇒ ⇒ ⚠ **违反本审计声明的只读契约**。
+
+        ⚠ **根因在审计侧**（⚠ `scripts/suite_denominator_audit.py::_load_module`）⇒ ⇒
+        ⚠ **修法是加载期间压掉字节码写入**（⚠ 不是改这条测试去迁就审计）。
+        """
+        self.audit()
+        caches = sorted(str(p) for p in self.tmp.rglob('__pycache__'))
+        self.assertEqual(caches, [],
+                         '审计在体检目录里留下了字节码缓存：%s' % (caches,))
+        pycs = sorted(str(p) for p in self.tmp.rglob('*.pyc'))
+        self.assertEqual(pycs, [],
+                         '审计在体检目录里留下了 .pyc：%s' % (pycs,))
+
+    def test_the_audit_restores_the_bytecode_switch_after_loading(self):
+        """⚠⚠⚥ **⚠ 全局标志不许漏在 True 上**（⚠ 那会让本进程后续所有导入
+        都停止写字节码 ⇒ ⇒ **副作用外溢到审计之外**）。"""
+        before = sys.dont_write_bytecode
+        self.audit()
+        self.assertEqual(sys.dont_write_bytecode, before)
+
     def test_the_audit_leaves_sys_path_untouched(self):
         """⚠⚠⚥⚠▣ **⚠ hermetic 靠隔离**：⚠ 被导入的夹具模块会自己改 `sys.path`
         ⇒ ⇒ **必须整体还原**（⚠ 只还原自己插的那一条【不够】）。"""
