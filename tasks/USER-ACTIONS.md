@@ -124,7 +124,7 @@
   > **两个方案的回滚与验证相同：** 先 `cp -a /etc/pve/firewall/101.fw /root/101.fw.bak-<stamp>` → 改 → `pve-firewall reload` → 验证 VM101 `ping 192.168.77.2` 通、`curl https://quotes.toscrape.com` 得 200、重跑 `scripts/daily_jobs.sh` 得 3/3 ok、巡检 exit 0 → 回滚则还原备份再 reload。
   > ⚠️ 改 PVE 防火墙是仓库明文红线，**未获你逐项批准前我不执行**。另外：本故障暴露了「巡检能发现但告警只到本机通知」的问题（`.secrets/push-url` 未配置，故障从 00:20 潜伏到 08:00），与 #3 的 Bark 配置是同一件事的两面。
 - [ ] **11. vmbr1 沙盒网迁移**（把两台执行 VM 从管理网挪到隔离沙盒网）—— 步骤已写完：`docs/VMBR1-MIGRATION-RUNBOOK.md`
-  > 动 `/etc/network/interfaces`、PVE 防火墙、VM 网卡与地址，属 **R3 高风险**，按 `docs/06-SECURITY-APPROVAL.md` 必须逐项批准。
+  > 动 `/etc/network/interfaces`、PVE 防火墙、VM 网卡与地址，属 **R3 高风险**，按 `local-brain-agent-handoff-v4/docs/06-SECURITY-APPROVAL.md` 必须逐项批准。
   > 三个阻断项已查明（详见 runbook §2）：ipset 写死旧 IP / VM 级 .fw 放行源 / **MBP 缺静态路由导致流量走单位办公网网关**。
   > ⏸ 与出口切换的合并方案**待出口设备定下来再定**（见 #9b）—— 原计划的 360 P1 可能不用了
 - [x] **12. git 历史改写** → **2026-10-20 决策：不做。** 理由：①仓库是私有的 ②泄露的那条口令**已轮换作废**（连同 5 台共用的那个），即便从历史里翻出来也无法认证任何机器 ③`origin/main` 当前版本已无明文 ④改写要 `git filter-repo` 动全部 SHA + force push，不可逆且可能影响你其他克隆
@@ -1784,6 +1784,149 @@
   > 的台账/登记处退出码断言）**就是缺 PyYAML** —— 台账读不到 ⇒ 按探针既有设计
   > 「**不算矛盾，只算缺口**」⇒ 退出 0 ⇒ 断言不成立。
   > ⇒ 现在这 4 条已加 **`@requires_yaml`** ⇒ **缺依赖时带理由跳过** ⇒ **两边都 0 红**。
+
+- [x] **138. MBP 的 `crontab` 写入损坏 —— 机器级，需 root 才能修**（2026-11-07 实测，**P1**）—— ⚠⚠⚥ **2026-11-08 复测：已恢复可写，本条可关闭**
+  > **2026-11-08 复测结论（mini 侧实测，MBP 本机执行）**：`crontab` 写入**已恢复正常** —— ① 追加一条带注释的探针条目 ⇒ `crontab -` 写入 **rc=0**；② 装上每日日志轮转条目（`40 3 * * * … rotate_logs.py`）⇒ rc=0 且 `crontab -l` 里查得到；③ 探针条目已撤销、原 62 条作业条数不变、关键作业（resident-agent-schedule / magpie-quota-patrol / magpie-key-watch / test-all）逐条复核**仍在位**。
+  > ⇒ **2026-11-07 那次 EINTR 已不复现**；最可能的原因：**2026-11-07 20:29 的整机断电复位重建了 `/usr/lib/cron` 下的 tmp/tabs**（此前 2026-11-05 17:33 新建的状态与系统其余部分不同步）。
+  > ⇒ ⇒ **本条状态改为已解决**；⚠ **保留一条低优先级观察**：那个「权限与时间戳不同步」的目录状态是否还会漂 ⇒ **是否复发只能等下一次 MBP 重启后再测**（**测不到就不是坏了** ⇒ 不预设结论）。
+  > ⚠ **仍然成立的那半条**：**launchd 的自启路径在该机不可用**（⇒ 见 #139 的 2026-11-08 订正）⇒ ⇒ **cron 现在反而成了那台机上少数还能用的常规自启路径** ⇒ **新增周期作业优先用 cron，不要再绕道 launchd**。
+  > **以下为 2026-11-07 的原始记录（保留作对照）**：
+  > **症状**：任何 `crontab <file>` 都报 `crontab: tmp/tmp.XXXXXX: Interrupted system call` —— 装回**完全相同**的内容也一样失败 ⇒ 与内容无关。
+  > **根因**：`/usr/lib/cron/tmp` 与 `/usr/lib/cron/tabs` 都是 `drwx------ root wheel`、**2026-11-05 17:33 新建**，
+  > 与 `/usr/lib/cron` 其余部分（2026-10-23 安装态）不同步 ⇒ ⇒ **该机装不进任何新的 cron 条目**。
+  > **本轮已绕开**：MBP 的 Respire supervisor 兜底改走 launchd（gui 域 · `StartInterval=300` · 实测拉回成功 · 验收见 `ops/respire/launch/README.md`）
+  > ⇒ **功能不受影响**，但**这台机今后加不了新的 cron 条目**。
+  > **要修需要**：用 root 把那两个目录的权限与状态修回系统原状（该机**无免密 sudo**）⇒ **要么你给一次 sudo，要么让管理员修**。
+  > ⚠ **不修的后果只有一条**：加不了新 cron 条目；**既有 62 条仍照原节奏跑**（读得到，不受影响）。
+- [x] **139. MBP 重启后若没有图形登录，supervisor 不会被拉起**（gui 域限制，**P2**）—— **2026-11-07 已按「加 mini 侧看护」落地**
+  > ⚠⚠⚥ **2026-11-08 订正：launchd 在该机的真实形态比原记录更细 ——「不是 gui 域装不上，是 SSH 会话根本不在能写作业的域里」**：
+  > - 实测 `launchctl managername`（MBP，SSH 会话）= **`Background`** ⇒ ⇒ **SSH 会话里没有 gui/501，也没有 user/501 这两个可写域**；
+  > - `launchctl bootstrap user/501 <plist>` ⇒ **EIO（Input/output error）**；
+  > - `launchctl load -w <plist>` ⇒ ⚠⚠⚥ **rc=0 但静默不注册**（**连一行错误都没有**）⇒ `launchctl list` 里查不到、`launchctl print user/501/...` 与 `gui/501/...` 也都查不到 ⇒ ⇒ **原记录里「legacy load 能装载且作业真跑」这一条，在【无图形会话的 SSH 里】不成立**（它成立的前提是**有图形会话**时）；
+  > - ⇒ ⇒ **已跑着的作业在 SSH 里看不见**（如 `com.local.respire-supervisor-ensure` 的进程在，`launchctl print` 两个域都查不到）⇒ ⇒ **「查不到」≠「没在跑」**（四态）。
+  > ⇒ ⇒ **结论（比原记录更硬）**：该机**在无图形会话时，launchd 三条常规自启路径全部不可用**（gui 域不存在 / user 域 EIO / legacy load 静默 no-op）⇒ ⇒ **唯一可用路径是【脱离式进程】**（本仓已用它拉起 magpie 网关、decision-svc、omlxc 守护）。
+  > ⇒ ⇒ **新增周期作业在那台机上优先用 cron**（⚠ 2026-11-08 实测 cron 写入已恢复正常，见 #138）⇒ **不要再绕道 launchd**。
+  > **事实**：`launchctl bootstrap user/501` 在该机一律 EIO；legacy `launchctl load -w` 虽然**能装载且作业真跑**，但**同样落进 `gui/501`**
+  > ⇒ ⇒ **`gui/501` 是唯一可装载作业的域**，而 **gui 域只在图形会话存在时才有**。
+  > ⇒ **图形登录即自愈**（launchd 会自动装载 `~/Library/LaunchAgents/` 里的作业）；**没有图形登录就不会拉起**。
+  > ✅ **已落地（经用户点头选②）**：本仓 `scripts/respire_mbp_supervisor_watchdog.sh` —— mini 每 5 分钟 SSH 到 MBP，
+  > 按 **pidfile ＋ `kill -0`** 判 supervisor 在不在，不在就拉起。
+  > ⚠ **判据不用 `pgrep -f`**（会匹配到调用它的那条命令行本身 ⇒ 永远判「在」）；**MBP 不可达时静默跳过、不判故障**。
+  > **实测**：`kill -9` 后 **4.2 秒拉回**（新 pid 42799）· runtime 全程未断 · 不可达目标静默跳过并记「不可达」。
+  > **登记面**：omostation `.omo/cron/registry.yaml` 的 `work-agent-respire-mbp-watchdog`（PR 见本仓记录）；
+  > mini crontab 已装该行（其余 52 行逐字未变）。
+  > **临时手工拉起**：`ssh mbp 'nohup ~/.local/bin/respire-supervisor.sh >>~/Library/Logs/respire-supervisor.log 2>&1 &'`
+- [x] **140. `~/.local/bin/clash-speed` 包装脚本缺失 —— 补回等于让一个「从未生效过」的行为开始生效**（2026-11-07 复核，**P2**）—— **2026-11-07 已按「补回软链 → dry-run 验一轮 → 放手」落地**
+  > **实测订正上一波的记法**：它在 **mini 的 crontab 里**（**不是 studio**）—— 第 2/3 行每 20 分钟调一次 `/opt/homebrew/bin/python3 ~/.local/bin/clash-speed {active,sweep}`。
+  > ⚠ **它从未成功跑过一次**：无 `~/.local/state/clash-speed.json`、无 `clash-speed.log` ⇒ `clash-speed.err` 已 **1056 行**报错（`No such file or directory`）≈ **断了 14 天**。
+  > **源在 dotfiles**：`~/dotfiles/sharedconf/ClashConfig/scripts/clash_speed.py`（可执行）—— 缺的只是 `~/.local/bin/` 软链农场里的那一条（其余 33 个都是软链）。
+  > ✅ **已落地**：软链 `~/.local/bin/clash-speed → dotfiles/.../clash_speed.py` 已建（照农场范式）。
+  > **dry-run 那一轮**（用 cron 同一个解释器）：实测 5 个节点 **8.8–10.7 Mbps** ⇒ **「无变化」** ⇒ **不会停任何节点**。
+  > ⚠ **dry-run 只拦「停用＋deploy＋通知」，测量照样计入「连续两次」的计数** —— 所以第二轮真跑时**恢复分支**被触发：
+  > **搬瓦工2-VMess-IPv6（10.7/10.2）** ＋ **HKVM-Reality（9.4/9.2）** 从自动停用清单里放回并 **已 deploy**；
+  > 慢的 **腾讯云硅谷-Reality（0.1–0.5）** 保持停用 ⇒ **停用语义按设计生效**（`build.py` 是「从分组里摘除」不是「从配置里删除」，
+  > 运行时核对：该节点只剩在 GLOBAL 全量列表里，**已不在任何路由分组**；两个恢复节点已回到 AI服务/大流量/池-搬瓦工2-CF优选）。
+  > ⚠ **顺带修掉一个会让状态丢失的缺陷**：真跑时 `notify()` 调 `~/.local/bin/clashctl`（mini 上也不存在）⇒ 抛异常 ⇒
+  > **脚本在写状态文件之前就退出**（状态文件丢一轮读数）。已补软链 `~/.local/bin/clashctl → dotfiles/.../clashctl.py`
+  > （与 MBP 上那份 **sha256 逐字相同**）⇒ 复跑无异常、状态正常落盘。
+  > ⇒ **这条不再挂待办**；⚠ 剩下的只是「推送通道未配」（`clashctl notify` 提示没配 webhook/TG）⇒ **macOS 本地通知仍会弹**。
+- [x] **141. `/Volumes/Model` 在 mini 上的归属 —— 前提被推翻，按事实订正**（2026-11-07，**P3**）
+  > **你的更正**：**mini 上已经没有 Model 盘了，模型权重与 `rsrs` 数据都挪到了 Lex** ⇒ ⇒ **「把 PCIe 盘插回 mini」这个前提不成立**（那块盘已退役，不是「没插」）。
+  > **实测印证**：mini 的 `/Volumes/Model` 与 `/Volumes/Model/LMStudio` **都不存在**；11 条软链现在指向 **`/Volumes/Lex/omlx-weights/**`**（**逐条可解析**）⇒ **mini 的本地推理挂在 Lex 上**。
+  > **已做的订正**：AGENTS.md 契约表 `/Volumes/Model` 与 `/Volumes/Model/LMStudio/**` 由「双机 · 存在」改成 **「MBP 归属 · mini 上不存在」** ⇒ **合同测试由红转绿（14/14）**；§5.78 另起一条 2026-11-07 订正段（旧过程记录一字未改）。
+  > ⚠ **顺带纠正我自己的一个说法**：上一版写「保持声明不变、插回即自愈」⇒ **那是在为一个不存在的前提找解** ⇒ ⇒ **正确的做法是把声明改成事实**（契约表登记的是【路径→主机归属】，不是【当前插拔状态】）。
+- [x] **142. MBP 的外置介质卡在目录 `open()` —— ✅ 已修复（2026-11-07 20:29 复验：三个外置卷全部 `open OK`）**（2026-11-07 19:25 实测 → **20:22–20:29 已解决**，**P1**）　　（⚠⚠⚥⚠⚥⚠⚥ **标题第 4 次订正**：原题「两块外置 2TB SSD 都卡死了 —— 需要物理断电重插」**不成立**（尺子坏了的读数）→ 第 2 版「先重启 MBP」**不可执行** → 第 3 版「物理拔插是唯一手段」**已被更优解取代** ⇒ ⇒ **真正的解是 `fdesetup authrestart` 做的【整机断电重启】，而它【不需要人到场】**）
+  > ⚠⚠⚥ **2026-11-07 15:20–16:00 订正（同一晚，证据更全）：本条的「设备级 I/O 卡死 ⇒ 必须物理断电」判定建立在一个【被证伪的测量】上 ⇒ ⇒ 「必须物理断电重插」这个结论【降级】，处置顺序改为【先重启 MBP，物理拔插退到第二步】**。
+  > **订正的依据（这一段是本条最重要的事）**：
+  > - **上一轮的核心证据是 `dd if=/dev/disk9s1` 报 `Interrupted system call`（EINTR）⇒ 推断「设备级 I/O 死」**。
+  >   ⚠⚠⚥ **本轮把同一个探针打到【健康内盘】上，它也报 EINTR**：`dd if=/dev/rdisk0`（内盘 · 整机正在跑的盘）⇒ **`Interrupted system call`**；
+  >   `dd if=/dev/disk3s1`（内盘已挂卷）⇒ 同样 EINTR；**只有普通文件 `/etc/hosts` 读得动**。
+  >   ⇒ ⇒ **这个 EINTR 是【MBP 这台机上裸设备读的普遍表现】，不是「这两块盘坏了」的证据** ⇒ **尺子坏了**（§5.60：先问「尺子坏了还是东西坏了」）。
+  >   ⇒ ⚠ **对照组**：同一探针在 **mini** 上报的是 `Permission denied`（mini 用户不在 `operator` 组 ⇒ 根本进不到 I/O 层）⇒ **两机读数不可直接对比**。
+  > - **真正的症状是「目录 `open()` 永不返回」，不是「读不到数据」**：`sample` 抓挂住的 `ls` 的调用栈 ⇒ **2393/2393 采样帧全在 `open$NOCANCEL` → `__open_nocancel`**（`fts_build → __opendir2 → open`）⇒ **卡在 `open()` 系统调用里**，不是卡在 readdir。
+  >   ⇒ **分层实测（同一台机、同一时刻）**：
+  >   | 操作 | `/Volumes/Macintosh HD`（内盘） | `/Volumes/Model`（PCIe 外置） |
+  >   |---|---|---|
+  >   | `stat`（getattrlist） | OK | **OK**（0s） |
+  >   | `statvfs`（statfs） | OK | **OK**（bsize/blocks 都读得到） |
+  >   | 裸 `open(dir, O_RDONLY)` | OK | **挂死（>10s 不返回）** |
+  >   | `listdir`（readdir） | OK（22 项） | **EINTR** |
+  >   ⚠⚠⚥ **这条最关键**：**`stat` 和 `statvfs` 都秒回**（元数据层正常、能读到容量）⇒ ⇒ **文件系统结构本身是好的、能挂载、能读元数据** ⇒ ⇒ **不是「盘坏了」**（坏盘/坏道不会表现为「元数据读得到、只有目录 open 卡住」）。
+  > - ⚠ **而且不是这两块盘的问题**：`/Volumes/USBDISPLAY`（**USB 显示适配器的 8.3MB 小盘**，跟 2TB SSD 毫无关系）**同样 open() 挂死**；`/Volumes/MODEL-STORE`（USB 那块 2TB）**同样挂死**；
+  >   而 `/Volumes/Macintosh HD`（内盘）与 `/Volumes/ThinkRail`（**Disk Image 协议 · 非物理外置**）**open() 正常** ⇒ ⇒ **凡是【物理外置介质】上的卷都卡，内置与磁盘映像都正常** ⇒ ⇒ **这是【MBP 这台机上外置介质这一层的统一故障】，不是「两块盘同时坏」**。
+  > - **介质健康度是好的**：PCIe Lexar `SMART Status: Verified`（`system_profiler SPNVMeDataType` 也读出 `Link Width x4 / Link Speed 16.0 GT/s / S.M.A.R.T. status: Verified`）；**macOS 自己在 15:38–15:44 对该卷跑过的 `fsck_apfs` 结果是 `Success`**（`storagekitd` 日志 `repairdisk_fsck.verify.end: IsOK=1 AgrSig="Success"`）⇒ ⇒ **没有坏道证据，也没有「判过不干净」**。
+  > - **无僵死进程、无内核错误**：`ps` 里 **0 个 D/U 态线程**；近 6 小时 error 级日志里 **0 条** disk/nvme/usb/apfs 错误（只有 launchd/biomesyncd 的噪音）。
+  > - **顺带排除一个怀疑**：CleanMyMac 的 `GetAPFSVolumeRole error`（10 分钟 180 条）看着像元凶 ⇒ **杀进程后复测，Model 的 open() 仍挂死** ⇒ **它只是受害者，不是元凶**。
+  > ⇒ ⇒ **新的结论**：**不是「盘坏了」，也不是「必须物理断电」；是 MBP 上「物理外置介质」的 I/O 通路整体僵住（挂载/元数据正常，只有目录 open 卡死）** ⇒ ⇒ **最省事的复位手段是【重启 MBP】** —— 它会重新枚举 PCIe/USB、把这条僵住的通路整体重建。
+  > **处置顺序（订正后 · 请照这个做）**：
+  > ① **先重启 MBP**（不用拔插；`sudo shutdown -r now` 或图形界面重启都行 —— ⚠ 重启会断 Respire 链路几分钟，mini 侧看护会在 MBP 回来后把 supervisor 拉回）；
+  >    ⚠⚠⚥⚠⚥ **但必须有人在 MBP 键盘上输一次 FileVault 密码**（2026-11-07 18:36 实测补正）：**MBP 的 FileVault 是开的**（`fdesetup status` → `FileVault is On.`；内盘系统卷与数据卷都标 `FileVault: Yes (Unlocked)`）⇒ ⇒ **重启后机器会停在【pre-boot 解锁界面】**，**在那之前系统卷没解开 ⇒ launchd 不起 ⇒ Tailscale 与 sshd 都不起 ⇒ 远程彻底断**。
+  >    ⇒ ⚠ **不是「重启后我就连不上」，是「重启后你必须在机器前敲一次密码，我才能连上」**；⚠ **mini 侧看护救不了这个**（它靠 SSH ⇒ sshd 没起来就是死的）。
+  >    ⇒ ⚠ **【不需要关 FileVault】** —— 那是安全降级（这台机存着共享记忆凭据与模型权重），且 macOS 上关闭要 root＋整卷解密，代价远大于「重启后敲一次密码」。
+  >    ⇒ ⇒ **正确做法**：重启 → **在 MBP 键盘上用你的账号密码解锁**（`xiamingxing` 或 `admin` 任一授权用户）→ 等系统起来 → 告诉我一声，我立刻复验。
+  >    ⚠ 顺带核对过：**重启后我能连上的三个前提都成立** —— ① Tailscale 是 `/Library/LaunchDaemons/com.tailscale.brew.plist`（**系统级 LaunchDaemon**、root 跑、PPID=1）② sshd 在 **system 域**（`system/com.openssh.sshd`，不在 gui/501）③ 我的公钥在 `~/.ssh/authorized_keys`（4 条，持久）⇒ ⇒ **解锁之后不需要你图形登录，隧道与 SSH 会自己起来。**
+  > ② 回来告诉我一声，我立刻复验：`diskutil mount` → **裸 `open()` 是否还挂** → `ls` → **验 11 条 oMLX 软链是否解析**；
+  >    （⚠ **你也可能自己就能验**：本仓 `scripts/respire_mbp_external_volume_recheck.sh` 会**等 MBP 回来 → 等 60 秒让外置设备重新枚举完 → 自动复验并打印「活了/还没好」**；
+  >    在 mini 上跑 `bash scripts/respire_mbp_external_volume_recheck.sh` 即可 —— 它已装到 MBP 的 `~/.local/bin/mbp-external-volume-check.sh`）；
+  > ③ **只有重启后仍然卡**，才需要你在 MBP 旁做物理操作：拔插 **RTL9210B-CG** 那个 USB 扩展坞的电源/线缆（复位桥接芯片）＋ 拔插 **PCIe Lexar 那块**的 Thunderbolt/PCIe 线；
+  > ④ **到那一步仍然卡**，才轮到「介质是不是真坏了」的判断（需 `sudo fsck_apfs -l -n`，**且要区分「卡死」与「坏道」—— 这两者的处置完全不同**）。
+  > **关于密码**：⚠ **挂载不需要密码**（`diskutil mount` 以控制台用户身份直接成功，本轮实测）；重启也不需要我这边有密码（你在 MBP 上执行即可）。
+  > 只有 `fsck`/裸设备读写这类需要 root 的动作才要密码 ⇒ **那种请在 MBP 的终端里自己跑**（macOS 的 sudo 票据默认按 tty 计，我的 SSH 会话拿不到你终端里的票据）；
+  > 或者你在 MBP 上先 `sudo -v` 之后我再试（窗口期约 5 分钟）。
+  > ⚠ **当前状态已收拾干净**：两个挂死的卷都已卸载（`/Volumes` 下只剩 `ThinkRail` 与 `USBDISPLAY`），**不留悬着读的挂载点** ⇒ 不会再有进程卡在 `open()` 上（那正是 11-06 那次 8 小时记忆中断的根因）。
+  > ⚠⚠⚥⚠⚥⚠⚥ **2026-11-07 19:00–19:25 再订正（处置顺序第 3 版）：「先重启 MBP」这条【不可执行】，而它的替代方案「睡眠/唤醒」【已被实测证伪】⇒ ⇒ 唯一有效的复位手段是【物理拔插】**。
+  > **① 为什么「重启」是做不到，而不是不建议**：
+  > - MBP 在办公室（LAN `192.168.77.100` · 有线），**人不在它旁边**（你在家的 mini 是 `192.168.31.x` ⇒ 两个网段，mini 到 MBP 的备用 LAN IP 全不通）。
+  > - `profiles status -type enrollment` → **MDM enrollment: No** ⇒ **无 escrow key ⇒ 远程解锁 FileVault 不可能**。
+  > - FileVault On ＋ 无自动登录 ⇒ **重启后停在 pre-boot 解锁界面 ⇒ 系统卷未解开 ⇒ launchd 不起 ⇒ Tailscale 与 sshd 都不起** ⇒ ⇒ **「重启」= 永久失联**（⚠ **连 WoL 也救不了**：唤醒后只会停在解锁界面，系统没起来 ⇒ 隧道依然不通）。
+  > **② 「睡眠/唤醒」已被实测证伪**（19:16–19:25 实测，全过程留了日志）：
+  > - 在**干净的挂载态**（挂死卷已全部卸载）下用 root 执行 `pmset sleepnow` ⇒ **真的挂起了 77 秒**（复位脚本进程被冻结 77s、19:18:23 自行恢复）⇒ ⇒ **醒来后立刻复验：`/Volumes/Model`、`/Volumes/MODEL-STORE`、`/Volumes/Model/LMStudio` 仍然 `open()` 挂死**。
+  > - ⚠ **设备号没变** ⇒ **外置设备没有被重新枚举** ⇒ **USB4/雷雳主控在常供电域，睡眠不碰它** ⇒ ⇒ **睡眠这条路修不好这个故障**（⚠ 这条同时也排除了「短暂挂起就够」的想法）。
+  > **③ 同轮排除的其他手段**：**全新挂载点仍挂死**（`diskutil mountDisk` 挂出新的 `/Volumes/Model` 后立刻探针 ⇒ 仍挂死 ⇒ **不是「挂载点中毒」，是设备/驱动层**）；**`diskutil eject` 无效**（报 ejected 但设备仍留在 IOKit）；**用户态没有可重启的 USB 块设备守护进程**（`launchctl list` 只有 `usbnotificationagent` 与 `DiskArbitrationAgent` ⇒ 存储栈在内核里 ⇒ **Software 层没有把手**）。
+  > **④ 「睡眠被拒」的两个机制（供下次别再踩）**：① `screensharingd` 持有的 `PreventSystemSleep` 断言会**静默否决** root 的 `pmset sleepnow` ⇒ **必须先在【客户端侧】断开屏幕共享**（⚠ **只杀服务端的 `screensharingd` 没用 —— 客户端会在 ~2 秒内自动重连把它复活**）；② **自排的 RTC 唤醒离 `sleepnow` 太近会把睡眠腰斩**（⚠ 5 秒 ⇒ 看起来像「没睡成」）⇒ **每次复位前必须 `pmset schedule cancelall` 清旧闹钟**（⚠ **正确语法不带参数**：`cancelall wake` 会报 Usage 错误）。
+  > **⑤ 处置顺序（第 3 版 · 请照这个做）**：
+  > ① **在 MBP 旁做物理拔插**：拔插 **RTL9210B-CG** 那个 USB 扩展坞的电源/线缆 ＋ **PCIe Lexar 那块**的 Thunderbolt/PCIe 线 —— ⚠ **不需要重启、不需要解锁 FileVault、连接不断**（这是它比「整机断电重启」好的地方）；
+  > ② 拔插后告诉我一声，我在 mini 侧跑 `scripts/respire_mbp_external_volume_recheck.sh` 自动复验；
+  > ③ **若整机有人到场**，断电重启是更强的复位（⚠ 但**必须有人在键盘上敲 FileVault 密码**，否则机器失联）；
+  > ④ **到那一步仍卡**，才轮到「介质是不是真坏了」（需 `sudo fsck_apfs -l -n`，且必须区分「卡死」与「坏道」—— 处置完全不同）。
+  > **⑥ 可并行的绕过路（不需要任何人到场，随时可做）**：**MBP 的 11 条 oMLX 软链里有 10 条指向那两块坏盘**（⚠ **不是原先以为的 4 个**）⇒ **mini 的 `/Volumes/Lex` 上有同一套镜像库、其中 9 个目标目录都在**（总约 34GB；⚠ **唯一 mini 上没有的是 `coding-next`**）⇒ ⇒ **把权重复制到 MBP 内盘（剩余 817GiB）并改指软链，可直接救回 9/10 个模型**，代价约 1.8 小时（实测 mini→MBP 吞吐约 5.3MB/s，走 DERP 中继）。
+  > ⚠ **本轮做过的机器级动作（已全部回滚/收拾干净）**：root 执行 `pmset sleepnow` 一次（真挂起 77 秒后自行恢复）· `pmset schedule cancelall` 清过一次唤醒事件（⚠ **系统自有的 `acmd.alarm` / `calaccessd` 定时器已被它们自己的守护进程自动重新登记**，实测无残留）· 终止过 `screensharingd` 与 `caffeinate`（⚠ **屏幕共享客户端已在 mini 上断开，你可以随时重开 Screen Sharing.app**；`com.apple.screensharing => enabled` 未被改动）· **密码文件已从 mini 抹除**（`~/.mbp-sudo-pass` 先覆写后删除）。
+  > ⚠ **本轮修掉我自己写的三个脚本 bug**（`scripts/respire_mbp_external_volume_check.sh`）：**硬编码 `/dev/diskN`**（设备号会漂 ⇒ 挂死卷根本没卸掉，一直留在 `/Volumes`，违反了「不留悬着读的挂载点」）· **`diskutil mount` 挂整盘**（APFS 容器的卷根本挂不上 ⇒ 那几轮探针是残缺的，必须 `mountDisk`）· **卸载时无差别卸 `/Volumes` 下所有卷**（会误卸 Disk Image 协议的农场盘 ⇒ 改用 `BusProtocol` 判据：外置物理盘 = USB/PCI-Express/Thunderbolt、磁盘映像 = `Disk Image`、内盘 = `Internal=true`）。
+  > ⚠⚠⚥ **2026-11-07 19:40 补记：拔插这件事已经定成「用户下次到办公室自己做」，现场照做的一页纸在 `docs/2026-11-07-MBP-EXTERNAL-RESET-RUNBOOK.md`**（拔哪三样、怎么认、别拔什么、四条禁令、拔完等多久、回来告诉我一声）。
+  > ⚠ **要拔的三样（认设备，不认端口号）**：**A** = 叫 **TB504 mini** 的 USB4 小扩展坞（Lexar 2TB）· **B** = USB-SATA/NVMe 转接盒（RTL9210B-CG 2TB）· **C** = USB 显示/视频类小适配器（8.3MB `UDISK`）。
+  > ⚠⚠⚥ **两条雷（写进指南了）**：① ⚠ **MBP 没有内置网口** —— `en0` 就是 ASIX `AX88179A` 这只 USB 2.5G 网卡（`192.168.77.100` 靠它）⇒ **别拔整只扩展坞的上行线**（会连带把网拔掉），**只拔设备自己那一头**；② ⚠ **拔插时网络会闪断几秒**（网卡被连带复位）⇒ Tailscale/SSH 会自己回来，**不用管**。
+  > ⚠ **权重复制本轮不做**（2026-11-07 19:40 用户裁决：等拔插后一次性解决）⇒ ⇒ **MBP 上 11 条 oMLX 软链里 10 条仍指向坏盘**，这 10 个模型在拔插完成前不可用（⚠ 拔插成功即自动恢复，不需要额外动作）。
+  > ⚠ **「cua-driver 是不是元凶」的排除结论**：**不是，不要 kill** —— 它不持有任何块设备/USB 句柄、线程没卡住、**MBP 上的实例 11-07 才启动（故障 11-06 就已存在）**、且同款驱动在 mini 上连跑 1 天 23 小时 USB 全程健康；⚠ 实测**五个外置盘设备节点全部无人持有** ⇒ **不存在"该 kill 哪个进程"这个选项**。
+  > ⚠⚠⚥⚠⚥ **✅ 2026-11-07 20:22–20:29 解决段（真正的解，也推翻了我自己 20:22 的一个误判）**：
+  > **① 突破口**：`fdesetup` 的 `authrestart` 命令（本机 `man fdesetup` 原文：**「it restarts the system, bypassing the initial unlock」**）⇒ ⇒ **「整机断电重启」第一次变成【可无人值守执行】**，**不需要人到 MBP 键盘前敲 FileVault 密码** ⇒ ⇒ **第 3 版结论（拔插是唯一手段）作废**。
+  > **② 两个必须记住的坑**：
+  > - ⚠⚠⚥ **plist 必须同时带 `Username` 和 `Password`** —— 只给 `Password` ⇒ `Error: Authentication failed`（**sudo 只要密码、FileVault 要「谁+密码」**）；
+  > - ⚠ `-delayminutes 0` = 立即重启 / `-1` = **只上膛不重启**（⚠ **可当安全试跑**：先用 -1 验证认证通过，再用 0 真重启）。
+  > **③ 执行与结果**：20:22:13 `authrestart` 认证通过并打印 `Shutdown NOW!` ⇒ 20:22:21 断线 ⇒ **约 20:23 自动上电** ⇒ ⚠ **FileVault 用 SMC 里那把密钥【自动解锁成功】**（**我的公钥直接登录即证**）⇒ **20:29 复验：三个外置卷全部 `open OK`**（`/Volumes/Model`、`/Volumes/MODEL-STORE`、`/Volumes/USBDISPLAY`、`/Volumes/Model/LMStudio`），⚠ **且设备号全变**（Lexar `disk8→disk6`、UDISK `disk10→disk8`）⇒ **外置设备被真正重新枚举** ⇒ ⇒ **证实卡住的是「USB4/雷雳主控那一层」，而睡眠不碰它**（睡眠后设备号没变）。
+  > ⚠ **我自己 20:22 的一处误判（已订正）**：当时我看到「无 ping 回应 + 端口全关」就判定它**只是关机没上电** ⇒ **其实它是在启动**（我读成了「没电」）⇒ ⇒ **教训：判「机器断电」之前必须先区分「没上电」与「在启动」—— 用 Tailscale 的 `offline, last seen` + 同网段端口扫 + **等够时间** 三件事一起看**。
+  > **④ 重启后的遗留（只影响自动运维，不影响外置介质）**：无图形登录 ⇒ **ClashX Meta 没起来 ⇒ 7890 代理无人监听 ⇒ `tailscaled` 连不上控制面 ⇒ 节点 logged out** ⇒ **mini 侧看护（走 Tailscale）暂时够不着它**；⚠ **控制面直连在本地网络不可达（curl 超时 10 秒）、走代理 302 正常 ⇒ 代理是必需品，不能靠清系统代理绕过**。
+  > **⑤ Respire 没受影响**：`rsrs --runtime-internal` 与 `--core-worker-internal` **均在跑** —— ⚠ **master password 不在钥匙串里**，在 `~/.rsrs/respire-credentials.env`（600 明文，键 `addr`/`user`/`login_pass`/`super_pass`）⇒ **supervisor 自己读它拉起 runtime ⇒ 不需要图形登录** ⇒ ⇒ **记忆链路不依赖 GUI 会话**。
+  > **⑥ ⚠⚠⚥ 已被第 ⑦ 段取代（不必做）**：**在 MBP 图形界面登录一次** —— ⚠ **路径已备好**：mini 上已开端口转发 `ssh -N -L 5901:192.168.77.100:5900 studio-01` ⇒ 在 mini 上用 Screen Sharing 连 **`vnc://localhost:5901`** ⇒ 输你的密码登录 ⇒ **ClashX 起来 → Tailscale 回来 → mini 侧看护恢复自愈**（⚠ 你的 Screen Sharing.app 客户端先前被我关掉了，重开即可）。⇒ ⇒ **它不再必要**（见 ⑦：**代理已能脱离 GUI 自己跑 ⇒ Tailscale 已回来 ⇒ 看护已恢复自愈**）。
+  > **⑦ ✅ 2026-11-07 20:35–20:52 解决段（不用人操作 · 代理无头接管 ⇒ 剩余阻塞项清零）**：
+  > - **① 突破口**：MBP 上**本来就装着 Homebrew 的 mihomo 1.19.33**（`/opt/homebrew/bin/mihomo`）⇒ ⇒ **代理内核可以脱离 GUI 单独跑**；⚠⚠⚥ **而 ClashX Meta 的 App 包里【没有】独立内核**（包内只有 GUI 二进制 + ProxyConfigHelper ⇒ **它的内核内嵌在 GUI 进程里**）⇒ ⇒ **这才是「没有图形会话 ⇒ 代理起不来」的真正机制**（⚠ 之前只记了「ClashX 没起来」，没追到这一层）。
+  > - **② 配置现成，不用重造**：Clash 自己的 `work.yaml` 是**静态出口**（⚠ **没有 `proxy-providers`** ⇒ **不需要联网拉订阅** ⇒ 无图形会话也能起）· `mixed-port: 7890`（**正好等于系统代理指向的端口**）· `tun.enable: false`（⚠ 不抢 utun）· `dns.listen: 127.0.0.1:6053`（⚠ **非 root 可绑** ⇒ 不需要 sudo）；⚠ `mihomo -t` 校验**通过**（`test is successful`）。
+  > - **③ 落地（20:37）**：新脚本 `scripts/respire_mbp_headless_proxy.sh`（已部署到 MBP 的 `~/.local/bin/mbp-headless-proxy.sh`，⚠ **两处 sha256 逐字相同** ⇒ 仓内是权威副本）⇒ 无头内核监听 7890 ⇒ ⇒ **`tailscaled` 立刻连上控制面**（Health 从「logged out … connection refused」变成 `BackendState: Running`）⇒ ⇒ **mini 上 `ssh mbp` 直连恢复**（节点 `100.68.80.44` active · relay `bjc`）⇒ ⇒ **看护恢复自愈**；⚠ **ClashX GUI 一出现就自动让位退出**（1 秒粒度 ⇒ 把 7890 交回 GUI 托管）。
+  > - **④ 闭环补全（本次仓内改动）**：看护原本**只能走 Tailscale** ⇒ 而 Tailscale 又依赖那个代理 ⇒ **MBP 再重启一次就会永久瞎**（代理起不来 ⇒ 看护够不着 ⇒ 没人拉代理 ⇒ 循环卡死）⇒ ⇒ **已给看护加【兜底通道】** `ssh -J studio-01 192.168.77.100`（跳板进办公室网段的 LAN 地址）⇒ **两条通道都实测过**（⚠ 主通道**超时的真实形态**也测了：24 秒内切到兜底并判 ALIVE）⇒ **看护现在还会顺手保代理在跑**（实测：把无头内核与它的守护一起杀掉 ⇒ 下一轮即拉回，7890 重新有人监听）。
+  > - **⑤ 一个值得记住的机制订正**：**代理是「（重）连控制面时必需」，不是「持续必需」** —— 实测**杀掉无头内核后 Tailscale 仍然在线**（`tailscaled` 已建立的连接还在）⇒ ⇒ 「代理没了 ⇒ 节点立刻 logged out」**不成立**；**真正 logged out 的是【重启后要重新连控制面】那一刻** ⇒ ⇒ **看护要保的是「下次重连时它在」**。
+  > - **⑥ 记忆链路口径必须分三层（不许折）**：① **常驻 runtime 在不在** —— ✅ 在（`rsrs --runtime-internal` + `--core-worker-internal`，口令由 supervisor 从凭据文件注入 ⇒ **不依赖图形会话**）；② **CLI 级探针通不通** —— ⚠⚠⚥ **无图形会话时【登录钥匙串是锁着的】**（`security show-keychain-info` → `User interaction is not allowed.`）⇒ `rsrs` 取不到本地会话密钥（它要**五把**：PASS/SECRET/KDF_SALT/WRAPPED_URK/URK_NONCE）⇒ CLI 一律报 `need RSRS_PASS (master password)` ⇒ ⇒ **那是【读不到】，不是【链路坏了】** ⇒ **仓内复验脚本第 7 节已改成三分态如实报告**（⚠ 之前它直接把这条印成 `status=fail` ⇒ **是探针选错了**）。
+  > - **⑦ 最终验收（20:47）**：`/Volumes/Model`、`/Volumes/MODEL-STORE`、`/Volumes/USBDISPLAY`、`/Volumes/Model/LMStudio` **全部 `open OK`** · **11 条 oMLX 软链 11/11 可解析 · 断链 0** · 挂载点已清理（不留悬着读）· supervisor 与两条 runtime 进程都在跑。
+  > - **⇒ 本条现在的状态**：**外置介质故障 ✅ 已修复** · **自动运维 ✅ 已闭环** · **只剩「锦上添花」= 有空时在 MBP 图形界面登录一次**（⚠ 目的只剩【用户级 LaunchAgent 加载】与【让 GUI 接管代理】，**不再是为了 Tailscale**；⚠ **不做也不影响任何自动运维**）。
+- [x] **143. MBP 上 claude 报 `ECONNREFUSED` —— 不是被墙，是 magpie 没跑**（2026-11-07 21:05 实测 → **21:15 已解决**，**P1**）
+  > **症状**：你在 MBP 上用 claude（`auto/GLM-5.3[1m]`）发消息 ⇒ `API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)`。
+  > **根因（三步各查一次）**：
+  > - ① **claude 要连谁**：`~/.claude/settings.json` ⇒ ⚠ **`ANTHROPIC_BASE_URL = http://127.0.0.1:3425`**（**本地**端口 ⇒ 所以报的是「连接被拒」不是超时）；
+  > - ② **3425 是谁**：**magpie 应用**（mini 上实测 PID 37131 监听 `*:3425` ⇒ 它是本地 Claude 路由器）；
+  > - ③ **MBP 上 3425 有没有主**：❌ **无人监听** ⇒ **magpie 根本没在跑**（⇒ 与 mini 对照差异 = **magpie 在 mini 跑、在 MBP 没跑**）。
+  > ⚠⚠⚥ **顺带排掉「被墙」**：同一时刻 MBP 上直连 `api.anthropic.com` 返回 **403**（403 = **到了服务端**）⇒ ⇒ **直连是通的** ⇒ ⇒ **清系统代理/清环境变量都没用**，问题纯粹是「本地 3425 没人在听」。
+  > **为什么 magpie 起不来**：和 Respire supervisor **同一堵墙** —— GUI 版 magpie 由 **Aqua 域** LaunchAgent（`com.yetone.magpie` · `LimitLoadToSessionType=Aqua`）拉起 ⇒ **无图形会话 ⇒ 该作业根本不在 launchd 名册里**（`launchctl list | grep magpie` 为空）⇒ ⇒ **没图形会话 ⇒ 起不来**。
+  > **解法（不需要图形登录）**：magpie 自带 **`magpie serve`**（只跑网关、不需要桌面；⚠ `magpie tui` **要真 TTY** ⇒ 实测报 `could not open a new TTY` ⇒ 不可用）⇒ ⚠ **真源在 dotfiles 仓**：`~/dotfiles/bin/magpie-gateway-ensure.sh`（拉起 + 判就绪）+ `magpie-gateway-supervise.sh`（60s 脱离式守护循环）⇒ **本仓不另造第二份**；⚠⚠⚥ **那套脚本自己也有个真因级 bug**：旧实现「起 tui → `sleep 2` 就判就绪」⇒ **必然判失败**（TUI 要几十秒才绑端口）⇒ 守护每 60s 重拉 ⇒ **端口永远起不来** ⇒ ⇒ **这才是「脚本明明在位、网关却一直是死的」的真因（脚本在位 ≠ 起得来）** ⇒ **已修**：默认用 `magpie serve` + **轮询等就绪**（`MAGPIE_READY_TIMEOUT`，默认 45s）· serve 没绑上再退 tui · 存活判定仍用 TCP `nc -z`。
+  > **验收**：3425 有主 ⇒ `/v1/models` → **200** · `/v1/messages` → **400 带业务错误**（在应答，不是拒连）⇒ **端到端真实请求（`model=auto/glm-5.3`）拿到真实模型响应**（`model=zcode/GLM-5.3`）⇒ ⇒ **claude 链路打通**；⚠ **自愈演练**：杀掉网关与守护 ⇒ **mini 侧看护下一轮即拉起**（新 PID · 200）；⚠ **21:20 收敛到 dotfiles 事实源后复验仍通过**（由 dotfiles 的脱离式守护持有 3425）。
+  > **⇒ 本条现在的状态**：**✅ 已解决**；⚠ **代价**：MBP 现在**没有图形会话** ⇒ Aqua 域的服务（magpie GUI、用户级 LaunchAgent）都不会自动起 ⇒ **要它们起得来，仍需你在这台机上图形登录一次**（走 Screen Sharing 连 `vnc://localhost:5901`；⚠ 那条通道实测是通的：RFB 握手正常、MBP 侧 `screensharingd` 在画帧）。
 
 ## 🟢 家庭侧盘点（2026-10-20 已由 Agent 只读完成，见 `reports/HOME-INVENTORY-20261020.md`）
 

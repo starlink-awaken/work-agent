@@ -631,7 +631,7 @@ S3 是它最纯粹的形态（后端默认关着），S6 是它最贵的形态�
 | MBP `~/Results/localbrain/2026-10-22/fx.json` | `{"status":"failed","exit_code":null,"stdout":"","stderr":"timeout"}` —— worker **接单了，但执行超时** |
 | MBP `~/Results/localbrain/2026-10-22/102-browser-check.json` | `{"status":"succeeded","stdout":"{…\"quote_count\":10,\"first_author\":\"Albert Einstein\"…}"}` —— **真实数据，不是假绿** |
 | MBP 自身 `curl` 三个数据源 | 全部 `http=200`（1.5–3.7s）—— **源没挂** |
-| `docs/PROJECT-SUMMARY.md` §2 | VM101（`vm-code-01`）的**出向**被 `/etc/pve/firewall/101.fw` 的 `policy_out: DROP` 封死（`[RULES]` 无 OUT 规则）`[已验证]` |
+| `docs/PROJECT_SUMMARY.md` §2 | VM101（`vm-code-01`）的**出向**被 `/etc/pve/firewall/101.fw` 的 `policy_out: DROP` 封死（`[RULES]` 无 OUT 规则）`[已验证]` |
 
 于是结论与 v2 原文**完全不同**：
 

@@ -1,5 +1,7 @@
 # C2 Task2：固定启动器源码与非活跃安装
 
+> **收口判定（最后核对日期 2026-11-08）：【并入当前主线】** —— 本计划未完成项（新鲜身份／保护对象核对、一次非活跃安装、独立读回）已按用户「继续方案C」的选择并入 `2026-10-20-native-fleet-c2-path-contract.md`（本文件末节自述「用户已选择继续方案C路径合同」）；四批现场尝试首写前拒绝的记录保持历史不改写；⚠ 本计划【不可】标【完成】（新版本未安装，见 `docs/NATIVE_FLEET_RELEASE_PLAN.md` 的 Task2B 现场准入状态），也【未】被放弃。
+
 归属既有C2计划Task2、I3。使用subagent-driven-development：fresh实施、独立Spec/Quality审查、Important同批fresh修复后定点复审。基线f780f945f89a007b564c41fec3b450828c111196。
 
 ## 全局约束

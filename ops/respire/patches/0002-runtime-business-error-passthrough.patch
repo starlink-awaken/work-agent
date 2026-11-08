@@ -1,0 +1,18 @@
+--- a/runtime.mjs
++++ b/runtime.mjs
+@@ -77,8 +77,13 @@
+   catch { throw new Failure('invalid'); }
+   if (!result || result.v !== 1 || result.id !== id) throw new Failure('invalid');
+   const pending = result.ok === false && result.exit === 2 && result.envelope?.status === 'pending';
+-  if (!pending && (result.ok !== true || result.exit !== 0)) throw new Failure(result.code === 'daemon_unavailable' ? 'unavailable' : 'invalid');
+-  if (!result.envelope || !['ok', 'pending', 'skip'].includes(result.envelope.status)) throw new Failure('invalid');
++  // A CLI business error (e.g. a diary fragment that no longer exists) still arrives as a
++  // well-formed envelope: exit 1 with status 'fail' and the real reason in errors[]. Swallowing
++  // it as 'invalid' loses that reason and aborts the whole archive turn, so the envelope is
++  // passed through and the caller decides. Only a malformed envelope is 'invalid'.
++  const business = result.envelope && ['fail', 'warn'].includes(result.envelope.status);
++  if (!pending && !business && (result.ok !== true || result.exit !== 0)) throw new Failure(result.code === 'daemon_unavailable' ? 'unavailable' : 'invalid');
++  if (!result.envelope || !['ok', 'pending', 'skip', 'fail', 'warn'].includes(result.envelope.status)) throw new Failure('invalid');
+   return result.envelope;
+ }
+ 

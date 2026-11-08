@@ -11,6 +11,10 @@
 - [原生巡检N2候选](ops/native-fleet/n2/README.md)、[N3离线候选](ops/native-fleet/n3/README.md)及[读者合同](docs/FLEET_CACHE_READER_PLAN.md)：候选尚未替换活跃入口。
 - [完整巡检版本候选](ops/native-fleet/n4/README.md)与[安装切换计划](docs/NATIVE_FLEET_RELEASE_PLAN.md)：MBP非活跃目录已准备，尚未启用周期链。
 - [人工输入与历史待办](tasks/USER-ACTIONS.md)：已完成的机器配置不再重复要求；账户、设备身份和真实业务输入各自补证。
+- [Respire 共享记忆四机核验](docs/2026-11-06-RESPIRE-FLEET-VERIFICATION.md)：mini / compute-i9-01 / studio / MBP 的记忆链路与服务端现状，含 MBP 故障根因链与 macOS 27 的 launchd 域结论。
+- [MBP 外置介质复位照做页](docs/2026-11-07-MBP-EXTERNAL-RESET-RUNBOOK.md)：**MBP 外置盘卡死、读写挂住时**照着做（拔插哪三个设备、顺序、禁忌）。
+- [MBP 无图形会话自愈照做页](docs/2026-11-07-MBP-HEADLESS-PROXY-RUNBOOK.md)：**MBP 停在登录窗口、SSH/Tailscale 够不着或 claude 连本机被拒时**用它顶上代理 7890 与 magpie 3425。
+- [MBP 的 Respire 兜底（launchd 路径）](ops/respire/launch/README.md)：该机 `crontab` 写入损坏后，supervisor 的周期引导改走 gui 域 LaunchAgent（含 `AbandonProcessGroup` 这条前提与实测回执）。
 
 本地静态检查与被动汇总入口（无参数不连接机器）：
 
@@ -33,6 +37,11 @@ ssh -i ~/.ssh/id_ed25519_um870 root@192.168.77.12   # vm-browser-01（浏览器�
 
 ## 网络地图
 
+> ⚠️ **本节是历史底图，不是现状快照。** 机器现状的权威清单是 fleet-ops 生成的
+> `~/Project/fleet-ops/generated/INVENTORY.md`（真源 `inventory/hosts.toml`）；本仓对它的入口与实测清单位于
+> [2026-11-06 Respire 共享记忆四机核验](docs/2026-11-06-RESPIRE-FLEET-VERIFICATION.md)
+> 的「2026-11-07 22:00–22:20 增量」段。**查实时状态用命令，不要读本节的快照。**
+
 ```
 192.168.77.2   MBP（临时 NAT 出口，WISP 后撤销）
 192.168.77.10  PVE exec-host-01（:8006 Web UI，防火墙白名单 77.0/24）
@@ -41,10 +50,10 @@ ssh -i ~/.ssh/id_ed25519_um870 root@192.168.77.12   # vm-browser-01（浏览器�
 192.168.77.21  bot-01       (2011 mini, 4C/15G/207G)   Debian 13，仅密钥 SSH
 192.168.77.22  bot-02       (2011 mini, 4C/16G/207G)   Debian 13，仅密钥 SSH
 192.168.77.23  bot-03       (2011 mini, 4C/16G/312G)   Debian 13，仅密钥 SSH
-192.168.77.24  bot-04       待装
-192.168.77.25  bot-05       待装
+192.168.77.24  bot-04       已装（2026-10-21 ✅ U 盘 Autoinstall 装机上线；证据 tasks/USER-ACTIONS.md #2）
+192.168.77.25  bot-05       已装（2026-10-21 ✅ 同上）｜⚠ 2026-10-23 只读实测为 PBS 备份宿主 type:infra、非执行池（证据 AGENTS.md 环境拓扑表）
 10.77.0.0/24   vmbr1 沙盒网（预建未启用，VM 未迁移）
-192.168.77.1   计划网关（等 360 P1 WISP）
+192.168.77.1   随身 WiFi（CPE-S01）网关（2026-10-23 ✅ 出口切换已执行并定稿，VM101 出网已切到 .1；证据 tasks/USER-ACTIONS.md #14）
 ```
 
 ## 📁 目录导航
