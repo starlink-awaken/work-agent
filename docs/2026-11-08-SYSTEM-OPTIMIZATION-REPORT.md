@@ -32,6 +32,7 @@
 | 18 | 陈旧远端跟踪分支 35 → 15；prunable worktree | 低 | `git fetch --prune` + `git worktree prune` | ✅ |
 | 19 | 两个 `*.plist.pre-local-ops` 遗留文件躺在 LaunchAgents 目录 | 低 | 移出到 `~/.local/state/launchagents-legacy-backup-20261108/` | ✅ |
 | 20 | dotfiles 仓内 **34 条符号链接全是仓外绝对路径**（`/Users/<用户名>/…`）⇒ 换用户名/换家目录/换机静默断链；且两机技能库安装面不同 ⇒ 仓库自带 **3 条悬空链接**（mini 缺 `Browser`，MBP 缺 `Media`/`Utilities`） | 中 | ① 34 条目标一律改**相对路径**（改写前后逐条比对解析结果零变化）② 新增事实源 `state/symlink-farm.json`（`target`/`kind`/`present_on`）③ 新增门禁 `bin/symlink-farm.test.ts`（五条契约：索引↔清单一一对应、target 与 blob 逐字一致、目标必须相对、`present_on` 只能登记已声明机器、**现场实测 ⇔ 声明一致**） | ✅ dotfiles `fdf4313` · 门禁 12 → **17 pass** · 两机同提交、门禁双机全绿 |
+| 21 | **MBP 的 git 访问 GitHub 从来没成功过**：`ls-remote` 能通但 `fetch` 报 `Error in the HTTP2 framing layer` ⇒ 每次失败的 fetch 还会把 `origin/main` 弄丢（悬空 symref 拖垮 ref 更新）；SSH 22 端口也被链路拦 | 高 | MBP gitconfig 补 `http.version = HTTP/1.1`（与 mini 对齐，进 dotfiles 真源）+ `local-ops`/`dotfiles` origin 由 `git@github.com:` 改 `https://` | ✅ MBP 四仓 `origin/main` 与 HEAD 全部一致；**连续两次 fetch 后 ref 不再消失**（幂等）；MBP 不再依赖「从 mini 取对象」 |
 
 ---
 
@@ -83,6 +84,27 @@ zg 升到 0.3.0 后管理命令加了 `--` 前缀。**两个地方还在用旧�
 ⇒ 最可能的原因：**2026-11-07 20:29 那次整机断电复位重建了 `/usr/lib/cron/tmp|tabs`**（此前 2026-11-05 17:33 新建的状态与系统其余部分不同步）。
 ⇒ ⇒ **#138 改为已解决**；⚠ **保留一条低优先级观察**：那个目录状态会不会再漂 ⇒ **是否复发只能等下次 MBP 重启后再测**（测不到就不是坏了）。
 
+### 2.5 MBP 的 GitHub 访问：不是「网络通了但 gh 没装」，是**HTTP/2 协商炸了**
+
+早前审计记的是「MBP→github 网络已通，gh 未装」。**这个判据是错的**：
+`git ls-remote` 当时能通，但真 `git fetch` 一直报
+`fatal: unable to access 'https://github.com/…': Error in the HTTP2 framing layer` ⇒
+**MBP 上的 git 实际上从来没 fetch 成功过**（只有 `ls-remote` 这种轻量请求能过）。
+
+⇒ ⇒ 副作用比「装个 gh」严重得多：**每次失败的 fetch 都会把 `refs/remotes/origin/main` 弄丢**
+（`origin/HEAD` 是指向它的 symref，目标一旦不存在，ref 更新事务就失败并把旧值删掉）
+⇒ ⇒ 表现是「`origin/main` 莫名消失 + 悬空 symref」，极易被误判成「仓库坏了」。
+
+实测与处置：
+1. `git -c http.version=HTTP/1.1 ls-remote` ⇒ **通** ⇒ 根因是 HTTP/2 协商，不是网络不通；
+2. MBP 的 SSH 22 端口也被链路拦（`Connection closed by UNKNOWN port 65535`）⇒ `git@github.com:` 形式的 origin 同样不可用；
+3. ⇒ **MBP 的 gitconfig 补 `http.version = HTTP/1.1`**（mini 侧本就有这一行 ⇒ 两机对齐；已进 dotfiles 真源 `dot/hosts/macbook-pro-brew/gitconfig`）；
+4. ⇒ **MBP 的 `local-ops` / `dotfiles` origin 由 `git@github.com:` 改为 `https://`**（work-agent / fleet-ops 本来就是 HTTPS）；
+5. ⇒ 修复后 **MBP 自己就能 fetch/pull GitHub**，不再依赖「从 mini 取对象」这条人工旁路；
+6. ⇒ 复测**幂等**：连续两次 `git fetch origin --prune` 后 `origin/main` 不再消失（MBP 四个仓的 `origin/main` 现已全部与 HEAD 一致）。
+
+⚠ 一条纪律：**「`ls-remote` 能通」不等于「fetch 能通」** —— 前者只取 ref 列表，后者要传输 packfile，链路问题才暴露。
+
 ---
 
 ## 三、没修 / 不能修的（须如实留档）
@@ -123,12 +145,12 @@ zg 升到 0.3.0 后管理命令加了 `--` 前缀。**两个地方还在用旧�
 **local-ops**：`bash -n` 通过；MBP 部署副本 sha256 与仓内一致。
 
 **运行时验收（两机）**：
-- mini：crontab 47 条 / 重复 0 · zg 7999 有人监听且 `--check-ready` rc=0 · `zvec_grep` MCP ✔ Connected · 8090 有主且 401 · `make brew-check` PASS · 看护三态全部 `primary(mbp)`（代理 7890 / 网关 3425 / supervisor 在）
-- MBP：8890 `/health` → `loaded: ["laya-multilingual"]` 且真实推理成功 · `omlx status` HEALTHY · 7890/3425 有人监听 · Tailscale `Running` · 每日轮转 cron 已装
+- mini：crontab 47 条 / 重复 0 · zg 7999 有人监听且 `--check-ready` rc=0 · `zvec_grep` MCP ✔ Connected · 8090 有主且 401（⚠ 绑的是 **Tailscale 地址** `100.64.110.118:8090`，loopback 无监听 ⇒ 用 `127.0.0.1` 测会得到 `000`，那是地址问题不是服务问题）· `make brew-check` PASS · 看护三态全部 `primary(mbp)`（代理 7890 / 网关 3425 / supervisor 在）· `sched_health_check.py` rc=0（`crontab: 无重复条目`）
+- MBP：8890 `/health` → `loaded: ["laya-multilingual"]` 且真实推理成功 · `omlxc status` HEALTHY · 7890/3425 有人监听 · Tailscale `Running` · 每日轮转 cron 已装 · **四仓 `origin/main` 与 HEAD 全部一致且 fetch 幂等**（HTTP/1.1 修复后自取，不再依赖 mini 旁路）
 
 ---
 
-## 五、复查时该记住的六条
+## 五、复查时该记住的七条
 
 1. **崩溃循环作业的判据是「端口有没有人监听」，不是「有没有那个进程」** —— GUI 内核内嵌在 GUI 进程里，进程判据会失配。
 2. **孤儿进程比崩溃循环更隐蔽**：launchd 已卸载而进程未退 ⇒ 端口被占 ⇒ 新实例永远绑不上 ⇒ 且那个孤儿本身可能已经**不响应**（本轮 8090 就是：占着端口但 `PROPFIND → 000`）。
@@ -142,3 +164,7 @@ zg 升到 0.3.0 后管理命令加了 `--` 前缀。**两个地方还在用旧�
    只在工具真去读的时候才发现链接没了 ⇒ ⇒ **链接目标要相对**（可移植），
    且**「哪台机器装了什么」必须写成声明并与现场对账**（本轮：清单 `state/symlink-farm.json`
    + 门禁 `bin/symlink-farm.test.ts`，现场与声明不符即红）⇒ ⇒ **别让「机器差异」藏在 git 里**。
+7. **「`ls-remote` 能通」不等于「`fetch` 能通」**：前者只取 ref 列表，后者要传 packfile，
+   链路的协议层问题（HTTP/2 协商）只会在后者暴露 ⇒ ⇒ 判据要用**真 fetch**。
+   且 **fetch 失败会反噬 ref**（悬空 symref ⇒ `origin/main` 被删）⇒ ⇒ **排查 fetch 失败时，
+   顺手确认 `origin/main` 还在**（本轮 MBP 四仓都中过招，现已幂等）。
