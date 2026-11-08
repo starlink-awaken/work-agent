@@ -1,0 +1,133 @@
+# 2026-11-08 系统深度体检与优化报告
+
+> 范围：**mini（Mac mini，本机）+ MBP（办公室那台）+ 三个仓**（`work-agent` / `fleet-ops` / `dotfiles`，
+> 另含 `local-ops` 作为 plist 与本地脚本的真源）。
+> 方法：只读取证（系统层实测 + 两份独立只读审计）⇒ 与用户锁定范围与授权边界 ⇒ 分批落地 ⇒ 逐批跑门禁。
+> 纪律：**四态不许折**（不可达 ≠ 不存在 / 读不到 ≠ 坏了 / 读到 ≠ 生效 / 脚本在位 ≠ 起得来）；
+> **事实源唯一**；改动一律留回滚方式。
+
+---
+
+## 一、处置总览
+
+| # | 问题 | 严重度 | 处置 | 结果 |
+|---|---|---|---|---|
+| 1 | mini crontab 有 5 条**完全重复**的条目（每次跑两遍） | 高 | 去重（全量备份 `~/.local/state/crontab-backup-20261108T074750.txt`） | ✅ 52 → 47 条，重复 0 |
+| 2 | `com.local.zg-server` 指向 zg 0.3.0 已废弃的 `zg server run` ⇒ 每 10 秒崩溃一次 | 高 | plist 改 `zg --server run --mcp-toolset agent` + 换掉旧协议 daemon | ✅ `state=running`，`zg --server status --check-ready` rc=0 |
+| 3 | `zvec_grep` MCP 客户端配置同样用旧语法 ⇒ CONNECTION_CLOSED | 高 | `~/.claude.json` 改 `["--server","--stdio"]` | ✅ `claude mcp list` ⇒ **✔ Connected** |
+| 4 | mini `com.local.decision-svc` 崩溃循环（预加载的模型不在本机缓存） | 高 | **停用**（模型 647M 只在 MBP；mini 无份 ⇒ 修不动） | ✅ 停用 + 13MB 日志归档为 220K |
+| 5 | MBP `decision-svc` 2026-11-07 重启后没起来（CLI `E200 Daemon unavailable`） | 高 | 脱离式守护脚本（该机 launchd 三条路径全不可用） | ✅ `/health` 200 · **真实推理成功**（选中「选项B」0.7675 / 1.25s） |
+| 6 | MBP `com.omlxc.daemon` 同样没起来（`omlx` CLI E200） | 高 | 脱离式拉起 | ✅ `omlx status` ⇒ **HEALTHY** |
+| 7 | `~/.local/log/` **全目录无轮转** ⇒ 崩溃循环作业把日志写爆 | 高 | fleet-ops `config/logs.toml` 补两机声明 + 实跑轮转 + MBP 装每日轮转 cron | ✅ mini **35M→17M** · MBP **277M→31M** |
+| 8 | MBP 的 `com.fleetops.logrotate` LaunchAgent **根本没装载** ⇒ 每日轮转从不发生 | 高 | 改用 cron（对齐 03:40）承载 | ✅ 已装并验证 rc=0 |
+| 9 | `com.local.magpie-webdav` 崩溃循环：**8090 被一个 launchd 已卸载但进程未退的孤儿占着**，且该孤儿**不响应** | 中 | 杀掉孤儿；launchd 仍不接管 ⇒ 作业卸载 + 脱离式实例 | ✅ `PROPFIND → 401`（鉴权正常应答；此前 000） |
+| 10 | mini `brew bundle check` 红：ruff / ast-grep **真缺**（非过期） | 中 | 安装 + link + 升级 fd/fzf/libtiff/webp | ✅ `make brew-check` **rc=0** |
+| 11 | fleet-ops `studio-01` notes 把「ping 丢包」写成「TS 不通」 | 高 | 改为可复核观测记录（ICMP / TCP / SSH 三层并列） | ✅ PR #1 |
+| 12 | `studio-lan` 兜底别名只活在 MBP 手写 ssh config（事实源被破坏） | 高 | 新增 `lan_alias` 字段 + 生成器出独立 Host 块 | ✅ 两机 `ssh -G studio-lan` → 同一地址 |
+| 13 | dotfiles 3 个 gitlink **无 `.gitmodules`** ⇒ `git submodule status` fatal | 中 | web-access 补真 `.gitmodules`；另两个悬空 gitlink 降级为不跟踪 | ✅ `git submodule status` 正常 |
+| 14 | dotfiles 仓根 `bun test` 名不副实（穿符号链接跑仓外技能库） | 中 | 新增 `package.json` 门禁 `bun test bin/` + SYNC-MATRIX 写清 | ✅ 12 pass / 0 fail / 0.18s（对比 245s / 637 fail） |
+| 15 | iTerm2 部署目录混着事故留档 | 低 | 留档移入仓，部署目录只留 `ssh-fleet.json` | ✅ |
+| 16 | work-agent 入口层陈旧（README 网络地图 / NEXT-PLAN 状态相反 / 三处断链 / STATE.md 停更 / 20 条僵尸计划） | 高+中 | 指针化 + 订正 + 收口判定 | ✅ 分支 `chore/system-audit-20261108` |
+| 17 | `sched_health_check.py` 查不出 crontab 重复 | 中 | 增 `cron_duplicate_lines()` + 7 项单元测试 + 接进 CI 工作流 | ✅ |
+| 18 | 陈旧远端跟踪分支 35 → 15；prunable worktree | 低 | `git fetch --prune` + `git worktree prune` | ✅ |
+| 19 | 两个 `*.plist.pre-local-ops` 遗留文件躺在 LaunchAgents 目录 | 低 | 移出到 `~/.local/state/launchagents-legacy-backup-20261108/` | ✅ |
+
+---
+
+## 二、四个「真因级」发现（本轮最有价值的部分）
+
+### 2.1 zg 升版 ⇒ 旧子命令 ⇒ 崩溃循环 + MCP 断连（两处同源）
+
+zg 升到 0.3.0 后管理命令加了 `--` 前缀。**两个地方还在用旧语法**：
+
+- `~/local-ops/launchd/com.local.zg-server.plist` ⇒ `zg server run` ⇒ 每 10 秒启动一次就失败（`KeepAlive` + `ThrottleInterval=10`）⇒ 错误日志一夜涨到 4.7MB；
+- `~/.claude.json` 的 `mcpServers.zvec_grep` ⇒ `zg server --stdio` ⇒ MCP 报 CONNECTION_CLOSED。
+
+⚠ 叠加一层：**旧版本 daemon 无 `daemonProtocolVersion`** ⇒ 新客户端对话不了 ⇒ 报
+`legacy zvec-grep daemon (PID …) has no daemonProtocolVersion … run \`zg --server on\` to replace it`
+⇒ ⇒ **只改 plist 不够，还得让新 daemon 顶掉旧的**（本轮先 `kill` 旧的，再 `kickstart` 作业）。
+
+### 2.2 decision-svc 的能力放错了机器
+
+`com.local.decision-svc` 在两台机上各装了一份，但：
+
+- 它只加载**内置盘 HF 缓存**里的权重（launchd/脱离进程读不了外接盘）；
+- `aac6fef/laya-multilingual-mlx`（647M）**只在 MBP 的缓存里**；
+- ⇒ mini 上的副本**每次启动都崩**（13MB 错误日志），而 MBP 上那份**根本没在跑**。
+
+⚠ 佐证分工意图：`~/local-ops/config/menubar/parts/ai-stack.sh` 明写
+「tts/asr/decide 是跨机分工的 **MBP 专属能力**，mini 永不部署」。
+
+⇒ 处置：**mini 停用**（模型不在，修不动；plist 改名 `.disabled`，模型与 venv 原样保留，一行可恢复）
+**＋ MBP 脱离式拉起**（该机 launchd 三条常规自启路径全部不可用 ⇒ 只能用脱离式循环，与 magpie 网关同型）。
+
+### 2.3 MBP 的 launchd：不是「gui 域装不上」，是「SSH 会话根本不在能写作业的域里」
+
+| 路径 | 实测结果 |
+|---|---|
+| `launchctl managername`（SSH 会话） | **`Background`** ⇒ 既没有 gui/501，也没有可写的 user/501 |
+| `launchctl bootstrap user/501 <plist>` | **EIO（Input/output error）** |
+| `launchctl load -w <plist>` | ⚠⚠⚥ **rc=0 但静默不注册**（连一行错误都没有；`launchctl list` 与两个域的 `print` 都查不到） |
+| 已在跑的作业（如 respire-supervisor） | 进程在，但**两个域都查不到** ⇒ ⇒ **「查不到」≠「没在跑」**（四态） |
+
+⇒ ⇒ 唯一可用路径是**脱离式进程**（本轮用它拉起 magpie 网关、decision-svc、omlxc 守护）。
+⇒ ⇒ **那台机上新增周期作业优先用 cron**（见 2.4），**不要再绕道 launchd**。
+
+### 2.4 MBP 的 crontab 写入**已恢复**（原 #138 的前提已不成立）
+
+2026-11-07 记录的是「任何 `crontab <file>` 都报 `Interrupted system call`」。
+**2026-11-08 复测：写入正常** —— ① 追加探针条目 rc=0；② 装上每日日志轮转条目 rc=0 且查得到；
+③ 探针已撤销、原 62 条条数不变、关键作业逐条复核仍在位。
+
+⇒ 最可能的原因：**2026-11-07 20:29 那次整机断电复位重建了 `/usr/lib/cron/tmp|tabs`**（此前 2026-11-05 17:33 新建的状态与系统其余部分不同步）。
+⇒ ⇒ **#138 改为已解决**；⚠ **保留一条低优先级观察**：那个目录状态会不会再漂 ⇒ **是否复发只能等下次 MBP 重启后再测**（测不到就不是坏了）。
+
+---
+
+## 三、没修 / 不能修的（须如实留档）
+
+| 项 | 原因 | 现状 |
+|---|---|---|
+| MBP 的 `omlx` 配置列了本机不存在的后端端点 | `mbp-m5-max-128g-*` 指向 `127.0.0.1:18080`（无监听）；远端后端在 MBP 上无法授权 ⇒ 守护每轮探测都报 `LM Studio transport is unreachable`（~100KB/分钟） | **已用日志轮转兜住**（不再撑爆磁盘）；根因属拓扑配置，需另行定夺 |
+| `com.local.magpie-webdav` 的 launchd 监管 | 该作业的 launchd job 状态卡死（bootout/bootstrap/enable/kickstart 都试过，仍不 spawn） | 服务 **UP**（脱离式实例，`PROPFIND → 401`）；⚠ **代价：崩溃/重启后不会自动回来**，需重拉 |
+| MBP 的 work-agent 检出 | HEAD `7f3065e` 落后、且有 62 处未提交改动（另一条 claude 会话的在途工作区） | **按用户裁决：不碰，只在报告标注** |
+| `muse` 的真实地址 | `100.90.203.0` 主机位全 0（疑网段地址） | 需在 tailnet 控制面确认；清单里已标「地址形态待核」 |
+| `studio-home-lan` 兜底别名 | 仍在 MBP 手写 ssh config 里 | `studio-lan` 已进 SSOT；**这一条**要么一并登记、要么在 MBP 单删 |
+| 远端 14 个未合并分支 | 疑为其他会话的活工作 | **不删**（未合并 ⇒ 可能是活工作） |
+
+---
+
+## 四、门禁与验收
+
+**work-agent**：`project_check` PASSED(61) · `reports_catalog --check` PASS(138) · 契约测试 14/14 OK ·
+全量 unittest **Ran 4210 tests OK (skipped=7)**（本批改动后复跑；⚠ 首轮曾红 2 项，见下）。
+
+⚠⚠⚥ **一处我自己的失误，如实记录**：我给 `sched_health_check.py` 的新函数补合同测试时，
+**第一版测试直接调了 `main()`，而生产路径在命中问题时会调 `scripts/push_alert.sh` ⇒ 真往手机推 Bark**
+（`.secrets/push-url` 存在 ⇒ 推送会真的发出去）⇒ ⇒ **手机可能收到过几条「调度链重复条目告警」**。
+⇒ **已修**：测试期间把 `shc.PUSH` 指向临时目录下的不存在路径（hermetic）⇒ **不再推、不碰真 crontab**。
+⇒ **教训**：**「测试里不写真实状态」不等于「测试里不产生外部副作用」** ⇒ ⇒ **凡是会外发/推送/落盘的分支，
+合同测试必须先把出口指向不存在**（仓内已有一条同类约定：`test_state_dir_hermeticity.py` 守着「不许写真实状态目录」；
+⚠ **但它只管状态目录，不管外发** ⇒ ⇒ **外发这条口径目前仍靠人记**）。
+
+**fleet-ops**：`make gen` 写入 4 个生成物 · `make check` 同步 · `make test` **Ran 93 tests OK**（原 90 + 新增 3）· `make lint` 无告警。
+
+**dotfiles**：`bun test bin/` ⇒ 12 pass / 0 fail。
+
+**local-ops**：`bash -n` 通过；MBP 部署副本 sha256 与仓内一致。
+
+**运行时验收（两机）**：
+- mini：crontab 47 条 / 重复 0 · zg 7999 有人监听且 `--check-ready` rc=0 · `zvec_grep` MCP ✔ Connected · 8090 有主且 401 · `make brew-check` PASS · 看护三态全部 `primary(mbp)`（代理 7890 / 网关 3425 / supervisor 在）
+- MBP：8890 `/health` → `loaded: ["laya-multilingual"]` 且真实推理成功 · `omlx status` HEALTHY · 7890/3425 有人监听 · Tailscale `Running` · 每日轮转 cron 已装
+
+---
+
+## 五、复查时该记住的四条
+
+1. **崩溃循环作业的判据是「端口有没有人监听」，不是「有没有那个进程」** —— GUI 内核内嵌在 GUI 进程里，进程判据会失配。
+2. **孤儿进程比崩溃循环更隐蔽**：launchd 已卸载而进程未退 ⇒ 端口被占 ⇒ 新实例永远绑不上 ⇒ 且那个孤儿本身可能已经**不响应**（本轮 8090 就是：占着端口但 `PROPFIND → 000`）。
+3. **「装不进」有两种**：写不进去（crontab EINTR，可恢复）与**装进去但不生效**（launchd `load` rc=0 却静默不注册）—— 后者更危险，因为**它不报错**。
+4. **日志无轮转是所有崩溃循环的放大器**：mbp 上一台守护 145MB/天，写在**没有任何轮转声明**的 `~/.local/log/` 里 ⇒ 先补轮转，再谈根因。
+5. **合同测试的外发出口也要封**：仓内已有「不许写真实状态目录」的 hermeticity 约定，
+   但**没有**「不许真推送」的约定 ⇒ ⇒ 我这次测试真推了 Bark ⇒ ⇒ **凡是会外发的分支，
+   合同测试必须先把出口指向不存在的路径**（这条口径建议固化成一条 AST 合同测试）。

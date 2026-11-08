@@ -275,7 +275,7 @@
 | `scripts/cards_prune_orphans.py` | 双机 | 是 | **卡片视图孤儿清理**（#18④，2026-10-28）：只删「带 `cards generate` 生成标记且 SSOT 已无对应行」的 md（手写卡/README 永不删）；干跑默认，`--apply` 真删并留名册 `_pruned-orphans.txt`；mini cron 05:30（generate 后）
 | `scripts/kems_reflux_candidates.py` | 双机 | 是 | **kems 周审回灌候选清单生成器**（方案 B，2026-10-30 拍板）：扫 `~/.kems-pilot/domains/*/instances.yaml`，滤敏感域（`work-*`）与已裁决（`reflux/_adjudicated.txt`）→ `~/.kems-pilot/reflux/weekly-<ISO周>.md`（上限 30）；**零写入 `~/Documents`**（accept 落 `_knowledge/` 的写方是下一步，未实现）；mini cron 周一 06:10 |
 | `~/.kems-pilot/reflux/` | mini | 是 | 周审清单与已裁决名单（append-only `_adjudicated.txt`）；**人逐条裁决的唯一入口**（方案 B：机器只出候选，accept 才回流） |
-| `scripts/sched_health_check.py` | 双机 | 是 | **调度链健康守卫**（2026-10-30）：cards/kems 两条日链的日志 mtime ≤30h，超期 Bark 推送 + 退出码 2（「守卫不跑没人看见」§5.77 的对策，本守卫自身也挂 cron 09:00）；日志 `~/.local/log/sched-health.log` |
+| `scripts/sched_health_check.py` | 双机 | 是 | **调度链健康守卫**（2026-10-30）：cards/kems 两条日链的日志 mtime ≤30h，超期 Bark 推送 + 退出码 2（「守卫不跑没人看见」§5.77 的对策，本守卫自身也挂 cron 09:00）；日志 `~/.local/log/sched-health.log`；⚠ 2026-11-08 增 crontab 完全重复条目检测（读 `crontab -l`，忽略空行与注释行，完全相同的行每条只报一次并给出现次数；有重复 Bark 推送 + 退出码 2，无重复通过，⚠ crontab 读不到只报「不可判」不许折成「无重复」） |
 | `scripts/weekly_adjudication_check.py` | mini | 是 | **周裁决进度守卫**（2026-10-30）：本周合格 episode（12 段链完整，`mode=ro` 查 event-ledger）< 3 则 Bark 推送补办提醒；cron 周日 20:00 |
 | `~/Library/LaunchAgents/com.local.cockpit-dashboard.plist` | mini | 是 | **裁决链入口守护**（2026-10-30）：cockpit dashboard 8091 升格 LaunchAgent（`RunAtLoad`+`KeepAlive`，env 带 KEYS_FILE/PERSONAL_SIGNAL_DIR）——重启自愈，替代裸 nohup |
 <!-- contract-table:end -->
