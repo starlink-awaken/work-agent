@@ -1,5 +1,7 @@
 # C2方案C：文件路径访问与保护视图修订
 
+> **收口判定（最后核对日期 2026-11-08）：【待用户裁决】** —— 本文件自述 `NOT_DEPLOYABLE`：launcher 源码已独立复核，但 installer/readback 的新版保护合同「继续实施」、C4 的「一次非活跃安装＋独立读回」未做 ⇒ 既不是【完成】也不是【放弃】（用户已明确选择继续方案C）；⚠ 缺什么证据才能收口：installer/readback 新版实现 ＋ fresh 独立 Spec/Quality 审阅通过记录 ＋ 目标 MBP 一次非活跃安装的成功回执与 root 独立读回 ⇒ 补齐前需用户裁决是继续执行本路径还是终止。
+
 状态：LAUNCHER_SOURCE_REVIEWED / INSTALL_DATA_IMPLEMENTATION / NOT_DEPLOYABLE。用户已要求继续方案C；本计划承接[Task2B](2026-10-20-native-fleet-c2-launch.md)，不另建正式任务队列。
 
 ## 事实与当前缺口

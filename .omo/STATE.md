@@ -1,5 +1,16 @@
 # 本轮状态
 
+## 2026-11-08（系统深度体检波：**入口层与状态层对齐**）
+
+- **体检范围**：mini ＋ MBP 两台机；三仓 = 本仓 `work-agent` ＋ `fleet-ops` ＋ `dotfiles`（omostation `~/Workspace` 作为只读引用面）。⚠ **本波只改文档层与状态层对齐，不改脚本/代码**（唯一例外：`scripts/sched_health_check.py` 增一项 crontab 重复条目检测）。
+- **本轮修掉的入口层陈旧点**：
+  ① `README.md` 网络地图 —— bot-04/05「待装」与「计划网关（等 360 P1 WISP）」是 17 天前的旧图，已按 `tasks/USER-ACTIONS.md` #2 / #14 的 ✅ 记录订正，并改成指向权威清单的指针。
+  ② `docs/NEXT-PLAN.md` —— 基线 `d74ef18` 已过期（落后 474 个提交），状态表里 `#3` / `#14` 的 ⏸ 与 USER-ACTIONS 的 ✅ 相反，已全部改为指针。
+  ③ 三处指向不存在路径的仓内链接（`SLICE-ADMISSION` / `PROJECT-SUMMARY` / `06-SECURITY-APPROVAL`）已改成真实路径；本文件此前停在 2026-10-27（`#60` 波），期间 main 已合入 #212–#220。
+  ④ 三份 C2 计划（母计划 / launch / 方案C）此前都没有收口判定、留着 20 条未勾选项 ⇒ 已各加一行判定：母计划与 launch【并入当前主线】，方案C【待用户裁决】（新版本未安装，缺 installer/readback 新版实现与一次非活跃安装＋独立读回回执）。
+- **权威现状指针**：机器与服务端现状看 `docs/2026-11-06-RESPIRE-FLEET-VERIFICATION.md`（含 2026-11-07 各增量）；施工与已验证证据看 `tasks/PROGRESS.md`。
+- ⚠ **四态不许折**：本波只订正「文档比现实旧」，**没有**把任何「实测没做到」写成「坏了」；不可达 ≠ 不存在、读不到 ≠ 坏了。
+
 ## 2026-10-27（#60 波：**入口层停更的根因** —— 复位序列弱于对齐契约）
 
 - **题眼**：⚠ W0-5 记的是「发布检出 `projects/omlxc` dirty ⇒ `zhixing-projection-fullrefresh` 一直 exit 1

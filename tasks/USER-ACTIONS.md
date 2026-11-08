@@ -124,7 +124,7 @@
   > **两个方案的回滚与验证相同：** 先 `cp -a /etc/pve/firewall/101.fw /root/101.fw.bak-<stamp>` → 改 → `pve-firewall reload` → 验证 VM101 `ping 192.168.77.2` 通、`curl https://quotes.toscrape.com` 得 200、重跑 `scripts/daily_jobs.sh` 得 3/3 ok、巡检 exit 0 → 回滚则还原备份再 reload。
   > ⚠️ 改 PVE 防火墙是仓库明文红线，**未获你逐项批准前我不执行**。另外：本故障暴露了「巡检能发现但告警只到本机通知」的问题（`.secrets/push-url` 未配置，故障从 00:20 潜伏到 08:00），与 #3 的 Bark 配置是同一件事的两面。
 - [ ] **11. vmbr1 沙盒网迁移**（把两台执行 VM 从管理网挪到隔离沙盒网）—— 步骤已写完：`docs/VMBR1-MIGRATION-RUNBOOK.md`
-  > 动 `/etc/network/interfaces`、PVE 防火墙、VM 网卡与地址，属 **R3 高风险**，按 `docs/06-SECURITY-APPROVAL.md` 必须逐项批准。
+  > 动 `/etc/network/interfaces`、PVE 防火墙、VM 网卡与地址，属 **R3 高风险**，按 `local-brain-agent-handoff-v4/docs/06-SECURITY-APPROVAL.md` 必须逐项批准。
   > 三个阻断项已查明（详见 runbook §2）：ipset 写死旧 IP / VM 级 .fw 放行源 / **MBP 缺静态路由导致流量走单位办公网网关**。
   > ⏸ 与出口切换的合并方案**待出口设备定下来再定**（见 #9b）—— 原计划的 360 P1 可能不用了
 - [x] **12. git 历史改写** → **2026-10-20 决策：不做。** 理由：①仓库是私有的 ②泄露的那条口令**已轮换作废**（连同 5 台共用的那个），即便从历史里翻出来也无法认证任何机器 ③`origin/main` 当前版本已无明文 ④改写要 `git filter-repo` 动全部 SHA + force push，不可逆且可能影响你其他克隆
