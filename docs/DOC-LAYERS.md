@@ -126,11 +126,17 @@ shasum -a 256 -c SHA256SUMS.txt
 |---|---|---|---|
 | 资产注册表 | `config/assets.json` | 29 项资产 + 覆盖边界声明（⚠ **2026-11-02**：+i9-14900） | ✅ 已生效（2026-10-21 补 `coverage` 段；**2026-10-23 订正 `intel-mini-01..05` 的域与逐机身份**） |
 | **机器锚点表** | `config/machine-anchors.json` | 跨线机器**身份**：`asset_id` ⇄ `fleet_name` ⇄ `hostname` ⇄ 物理身份（machine-id / IOPlatformUUID）⇄ 端点 | ✅ 已生效（2026-10-23，⚠ **17** 条锚点，**全部实测**（⚠ **2026-11-02**：+i9-14900）） |
-| 跨线端口索引 | `config/ports.json` | fleet 资产端口 + 同名异服消歧 + **三层归属**（监听 / 服务 / 机器） | ✅ 已生效（2026-10-21 新建；**2026-10-23 按三台 Mac 实测订正并补登记：12 → 24 条**，新增 `forward_to` 标跨机转发） |
+| 跨线端口索引 | `config/ports.json` | fleet 资产端口 + 同名异服消歧 + **三层归属**（监听 / 服务 / 机器） | ✅ 已生效（2026-10-21 新建；**2026-10-23 按三台 Mac 实测订正并补登记：12 → 24 条**，新增 `forward_to` 标跨机转发；⚠ **2026-11-08 退为语义层**：端口事实的真源移到 fleet-ops `inventory/hosts.toml`，本表留域/转发/消歧 ＋ `endpoint_ledger` 指针，漂移由 `scripts/ports_ledger_reconcile_audit.py` 机器判） |
 | omostation 端口注册表 | `~/Workspace/protocols/port-registry.yaml` | eCOS 体系自身端口 | ⚠️ 只读引用（`reference-only`）；实验室与家庭端口**不写进**其域内声明 |
 | 健康/巡检契约 | `scripts/um870_monitor.sh`、`scripts/ops_engine/`、`ops/studio/health.py`、`scripts/fleet_observe.py` | `/health`、`/metrics`、只读采集 | ✅ 各自可用，未接入统一看板 |
 
 **为什么端口索引不并入 omostation 注册表**：`port-registry.yaml` 的治理域是 eCOS 体系自身（cockpit / aetherforge / omo / kairon / runtime）。单位实验网与家庭节点的端口不属于该域；把它们写进去会污染 omostation 的域边界，而 omostation 自身对 `~/Project/` 与实验网**完全没有引用**。因此改为：本仓维护 `config/ports.json` 覆盖全部 fleet 资产，对 omostation 注册表只做**只读引用 + 消歧结论**。两者重叠项（8000 / 8088 / 9290 / 9222 等）按**服务名 + 主机**分别消歧，不按端口号互推。
+
+**⚠ 2026-11-08 补：端口事实的真源在 fleet-ops，本表退为语义层**（用户拍板）。
+此前「端口」散在 5 处（本仓 `config/ports.json` / fleet-ops `hosts.toml` / omlxc `config.toml` 的 `[[backends]]` / `omlx-smart-gateway.py` 的 endpoint pool / Clash `fleet.yaml`）⇒ 改一处必漏另一处 ⇒ 现场已吃到两次（omlx 三条后端指向没在跑的网关；本表 4 条过期登记仍标 `active`）。现在的分工是：
+- **端点/端口事实（唯一真源）**：fleet-ops `inventory/hosts.toml` ⇒ 投影 `generated/ports.json`；
+- **本仓 `config/ports.json`**：只留**语义层** —— 域归属、`forward_to`（转发端口）、同名异服消歧、外部注册关系，末尾 `endpoint_ledger` 块给出**指针**；
+- **漂移由机器判**：`scripts/ports_ledger_reconcile_audit.py` 逐条比对（红＝真漂移/真冲突、黄＝需人工裁决、绿＝一致或已知历史登记、信息＝台账有本表无）；⚠ 它已登记进**日读清单**（`daily_readings.AUDIT_REGISTRY`）⇒ **每天自动跑**，漂移不必靠人记得。⚠ 退出码按仓内体检惯例：**默认恒 0**、判定写在 payload（`verdict` = `aligned`/`drift`/`unjudgeable`），`--strict` 才「红了就退」；台账读不到 ⇒ payload 报 `unjudgeable`（**不可判**，不许折成「没漂移」）。⚠ 四态纪律：不可达≠不存在、读不到≠没漂移。
 
 本仓**不另建 dispatcher、生产任务库或模型网关**（见根 `AGENTS.md` 工程边界）；正式 OMO 任务状态仍由 `~/Workspace` 的 Broker 管理。本仓只做运维事实、只读观测与证据回执。
 
