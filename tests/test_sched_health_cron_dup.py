@@ -81,17 +81,21 @@ class CronDuplicateDetectionTests(unittest.TestCase):
     def test_main_reports_duplicate_via_exit_code_and_prefix(self):
         """重复 ⇒ 打印 SCHED_CRON_DUP 且退出码 2；不重复 ⇒ 退出码 0。
 
-        ⚠⚠⚥ **必须 hermetic**：生产路径里 `main()` 命中问题会调 `scripts/push_alert.sh`
-        ⇒ **真的往手机推 Bark**（`.secrets/push-url` 存在时）⇒ ⇒ **测试期间把 PUSH 指向
-        一个不存在的路径** ⇒ 不推、也不依赖真机（CI 上同样安全）。
+        ⚠⚠⚥ **必须 hermetic**，两处都要隔离：
+        ① **PUSH**：生产路径命中问题会调 `scripts/push_alert.sh` ⇒ **真的往手机推 Bark**
+        （`.secrets/push-url` 存在时）⇒ 测试期间把 PUSH 指向不存在的路径；
+        ② **日志新鲜度**：`main()` 还会判 `kems-daily.log` / `cards-daily.log` 的 mtime
+        ⇒ 那些文件在本机新鲜、在 CI 上不存在 ⇒ **退出码会被另一维判掉** ⇒
+        ⇒ 测试期间把 `LOGS` 置空 ⇒ 退出码只由 crontab 这一维决定 ⇒ 两台机/CI 同判。
         """
         import contextlib
         import io
         import tempfile
 
-        real_push = shc.PUSH
+        real_push, real_logs = shc.PUSH, shc.LOGS
         with tempfile.TemporaryDirectory() as td:
             shc.PUSH = pathlib.Path(td) / "no-such-push-alert.sh"
+            shc.LOGS = {}
             try:
                 dup = "0 7 * * 1 make hygiene-patrol\n0 7 * * 1 make hygiene-patrol\n"
                 buf = io.StringIO()
@@ -108,7 +112,23 @@ class CronDuplicateDetectionTests(unittest.TestCase):
                 self.assertEqual(rc2, 0)
                 self.assertIn('OK crontab: 无重复条目', buf2.getvalue())
             finally:
-                shc.PUSH = real_push
+                shc.PUSH, shc.LOGS = real_push, real_logs
+
+    def test_main_is_machine_independent_for_crontab_dimension(self):
+        """⚠ 退出码不得被【日志新鲜度】那一维污染 ⇒ CI 上（无那些日志）也必须同判。"""
+        import contextlib
+        import io
+
+        real_logs = shc.LOGS
+        shc.LOGS = {}
+        try:
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = shc.main(crontab_text="*/5 * * * * ok.sh\n")
+            self.assertEqual(rc, 0)
+            self.assertNotIn('SCHED_STALE', buf.getvalue())
+        finally:
+            shc.LOGS = real_logs
 
 
 if __name__ == '__main__':
