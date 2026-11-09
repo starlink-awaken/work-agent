@@ -186,7 +186,10 @@ flowchart LR
 | **A-D24** | ⚠ **两台 studio 的 work-agent 检出形态不同**：⚠ `studio-01` 是 git 检出但停在 `prep/omo-mudio-20261019` / `8d3daa1c`（≈10-19 · 落后 main 约 3 周）**且工作区脏**（两份 `.bak`）；⚠ `unit-studio-01` **根本不是 git 仓**（只一份文件拷贝）⇒ ⇒ 同一个机器类、**两种「不可溯源」** | A | **A4**（T-A24） | — |
 | **A-D25** | ⚠⚠⚥ **两台 studio 的监管面分处【两个 launchd 域】，此前只查了一个域**：⚠ `unit-studio-01` 的 **用户域** `~/Library/LaunchAgents/` 只有 4 个与 work-agent 无关的 plist ⇒ ⇒ **看起来「无监管」**；⚠ **但系统域 `/Library/LaunchDaemons/` 有 3 个 root 级 LaunchDaemon**（`com.local.work-agent.studio-health` · `studio-snapshot` · `studio-omlx`）⇒ ⇒ **监管者一直都在、只是不在用户域**（⚠ `studio-health` 已 `runs = 95` · ⚠ `StartInterval = 900`）⇒ ⇒ ⚠⚠⚥ **「查用户域就判无监管」是一个会重复犯的错**（⚠ 本轮两台机器各犯一次）⇒ ⇒ ⇒ **任何「这台机有没有监管者」的结论，必须同时查 `gui/501` 与 `system` 两个域** | A | **A4**（T-A28/T-A29 的前提订正） | — |
 | **A-D26** | ⚠ **`unit-studio-01` 的 code-server 处于「TCP 通但 HTTP 不响应」**：⚠ 监听口确实在（⚠ `lsof` ⇒ `100.124.50.75:3000 (LISTEN)` · ⚠ 本机 `/dev/tcp` 连得开）⇒ ⇒ **但 HTTP 请求发出后 0 字节返回、5 秒超时**（⚠ `curl` ⇒ `Operation timed out ... with 0 bytes received`）；⚠ 进程活着（PID 61341/61342 · ⚠ `runs = 3`）⇒ ⇒ ⚠ **又一次「进程活着 ≠ 服务可用」**（⚠ 比「端口在不在」更深一层：⚠ **端口在 ≠ 服务在应答**）；⚠ **不是本轮删除造成的**（⚠ 进程 20:21:49 启动 · ⚠ 删除在 20:29 · ⚠ 且 code-server 只读 `~/.config/code-server/config.yaml`、⚠ 不碰 `.secrets/`） | A | **A4** | — |
-| **A-D27** | ⚠ **mini 的 WebDAV 分发面当前【不存在服务端】**：⚠ 台账把 `control-01-magpie-webdav` 登记为 `status = "active"`（⚠ 绑 `100.64.110.118:8090` · ⚠ 备注称 11-08 已交回 launchd）；⚠ **实测 2026-11-09 20:2x：mini 本机 `127.0.0.1:8090` 与 `100.64.110.118:8090` 都是 `http=000`** ⇒ ⇒ **服务没在跑**；⚠ `com.local.magpie-webdav` **作业不在 launchd 里**（⚠ `launchctl list` 只有 `com.yetone.magpie` / `com.local.magpie-{backup-prune,watchdog}`）⇒ ⇒ ⚠ **plist 与 rclone 进程都不在** ⇒ ⇒ ⚠⚠⚥ **台账的 `active` 是【过期登记】⇒ ⇒ 「P-4 要不要给两台 studio 扩容 WebDAV」当前【无服务端可扩】**（⚠ 扩容之前得先决定**要不要重建这个服务端**） | A | **A4**（P-4 的前提订正 · ⚠ **台账订正归 fleet-ops**） | — |
+| **A-D27** | ⚠⚠⚥ **【2026-11-09 21:0x 二次订正】** ⚠ **mini 的 WebDAV 分发面当前【不存在服务端】**：⚠ 台账把 `control-01-magpie-webdav` 登记为 `status = "active"`；⚠ **实测 2026-11-09 20:2x~21:0x**：⚠ mini 本机 `100.64.110.118:8090`（⚠ **真绑定口**）PROPFIND = `http=000` · ⚠ 无 rclone 进程 · ⚠ `launchctl list` 无 `com.local.magpie-webdav` 作业 · ⚠ `~/Library/LaunchAgents/` 无该 plist（⚠ **源在 `local-ops/launchd/mini/`· ⚠ `install.sh` 只做软链 ⇒ ⇒ 软链没了 ＝ 没装**）；⚠⚠⚥ **但它 11-09 09:05 还在服役**（⚠ `clash-publish-webdav.log` 实录「✅ 三个场景已发布并回读校验一致」）⇒ ⇒ **不是「一直没跑」，是【跑过之后停了、且现在没人管它】** ⇒ ⇒ ⚠ **重建成本极低**（⚠ rclone 已装 · htpasswd 在 · 数据目录在）⇒ ⇒ ⚠ **台账订正已做**（⚠ fleet-ops PR #7 · `active`→`planned`） | A | **A4**（P-4 的前提订正 · ⚠ 台账已订正 · ⚠ **重建待放行**） | — |
+| **A-D28** | ⚠⚠⚥⚠▣ **【假阴性 · 波及面最大的一条】`netstat` 在「父进程是 bash」时【静默返回空的 TCP 表】**：⚠ **实测 mini + 两台 studio 三机全中** —— ⚠ 同一台机、同一条命令：⚠ **`sh -s` ⇒ 90+ 行** · ⚠ `zsh -c` ⇒ **90+ 行** · ⚠ **`bash -c` ⇒ 0 行** · ⚠ **`bash -lc` ⇒ 0 行**；⚠⚠⚥ **表头照打 · stderr 照空 · 退出码 0** ⇒ ⇒ **一个字节的报错都没有** ⇒ ⇒ **端口面被读成「0 个端口在听」**；⚠⇒⇒ **这不是「服务没跑」，是【读不出来】**（⚠ 四态：⚠ **读不到 ≠ 没有**）⇒ ⇒ ⚠⚠⚥ **凡是靠 bash 跑 netstat 的探针/脚本都在报假阴性**；⚠ **仓内幸免**：`studio_facts_collect.py` 用 `sh -s`（⚠ 而 `studio_ledger_anchor_audit.py` 走它 ⇒ ⇒ 官方链路端口面是真的）⇒ ⇒ ⚠ **但正因它没事 ⇒ ⇒ 它看不出自己差点瞎了** ⇒ ⇒ **已钉成合同**（⚠ `RemoteShellChoiceContract` · ⚠ 3 项 · ⚠ 测试 28→31） | A | **A2**（⚠ 观测口径 · ⚠ **已加固**） | — |
+| **A-D29** | ⚠⚠⚥ **`unit-studio-01` 的 omlx 是【进程活着但端口从没起来】**：⚠ `com.local.work-agent.studio-omlx`（⚠ 系统域）`state = running` · ⚠ `pid = 22189`（⚠ 起于 **11-08 20:55**）· ⚠ `runs = 2`；⚠ **但 8000 从没在听**（⚠ **经可靠路径 `sh -s` 的 netstat 与真连接 `/dev/tcp` 双向确认**）；⚠⚠⚥ **决定性证据**：`~/.omlx/logs/server.log` **最后一行停在 11-08 20:55:30 的模型发现中途**（⚠ `Discovered model: Qwen3-0.6B-4bit` ⇒ **后面没写完**）⇒ ⇒ **它卡在启动阶段、不是运行时挂掉**；⚠ 同期 `mlx.log` 已打出「Binding server at http://0.0.0.0:8000」⇒ ⇒ ⚠ **声明了绑定、实际没绑上**；⚠⚠⚥ **而这台机正是 P-1 裁决的【单位实验网推理主力】** ⇒ ⇒ **它的 omlx 面是空的**（⚠ 该机的推理实际由 splash 8001/8002 承担 · ⚠ `/v1/models` ⇒ 200）⇒ ⇒ ⚠ **「进程活着 ≠ 端口在」的第二例** | A | **A4**（T-A28 同批观测面 · ⚠ **与 A-D26 同源待查**） | — |
+| **A-D30** | ⚠ **`unit-studio-01` 的 code-server 是【TCP 通但 HTTP 不响应】**（⚠ **原 A-D26 的收敛版**）：⚠ `lsof` ⇒ `100.124.50.75:3000 (LISTEN)`；⚠ **经可靠路径 `sh -s` 的 netstat 也确认它在听**（⚠ ⇒ ⇒ **不是 A-D28 的假阴性**）；⚠ 真连接 ⇒ **ESTABLISHED 成功**（⚠ `lsof` 抓到 `curl → 100.124.50.75:3000 (ESTABLISHED)`）⇒ ⇒ **但 HTTP 请求发出后 0 字节返回、5 秒超时**（⚠ `curl` ⇒ `Operation timed out ... with 0 bytes received`）；⚠ **主线程栈正常**（⚠ `sample` ⇒ `node::SpinEventLoopInternal → uv_run → uv__io_poll → kevent` ⇒ ⚠ **事件循环健康、在等 IO**）；⚠ **无子进程**（⚠ `pgrep -P` ⇒ 空 ⇒ ⚠ extension host 没起来）；⚠ **日志零报错**（⚠ 20:21:50 启动后只有 6 行 info）；⚠ **根因未查明**（⚠ 已排除：⚠ netstat 假阴性 · ⚠ 反向 DNS 慢（⚠ 0.033 s）· ⚠ 进程内存不足（⚠ 仅 51 MB）· ⚠ 端口被占） | A | **A4**（T-A28 同批观测面 · ⚠ **与 A-D29 同源待查**） | — |
 | 1.5 | `health.py` 假阴性 + `node_id` 串机 | A | A2 | — |
 | 1.6 | 凭据外泄 **C-1 / C-2 / C-3**（C-3 为 git 内泄） | A | A3 | — |
 | 1.3 | studio-01 权限不齐（644 含 secret/password） | A | A3 | — |
@@ -704,4 +707,48 @@ mini 的 `magpie-webdav` 在 `100.64.110.118:8090`，两台 studio 均可达（4
 
 1. ⚠ **A-D25（监管面查法）** —— ⚠ 是否把「查监管者必须同时查 `gui/501` 与 `system` 两域」写成**探针的硬约束**（⚠ 归 T-A28/T-A29 · ⚠ 建议**写**，⚠ 否则这个错会继续犯）；
 2. ⚠ **A-D27 / P-4（WebDAV）** —— ⚠ **要不要重建 mini 上的 WebDAV 服务端**（⚠ 服务端都没有 ⇒ ⇒ 「给两台 studio 扩容」这个问题当前**无对象**）⇒ ⇒ ⚠ **这是新任务**，⚠ 建议**归批次 3 之后**；
-3. ⚠ **A-D26（code-server HTTP 挂死）** —— ⚠ 是否要查（⚠ ⚠ **它与本轮删除无关**，⚠ 但它让 code-server **实际不可用**，⚠ ⚠ 而台账把它的端口登记为 `active`）⇒ ⇒ ⚠ **建议查**（⚠ 归 T-A28 同批观测面）。
+3. ⚠ **A-D29 / A-D30（unit-studio-01 的两个「进程活着但服务不在」）** —— ⚠ **建议查**（⚠ 归 T-A28 同批观测面 · ⚠ ⚠ **同机同族 ⇒ 一次查清**）：⚠ **A-D29** ＝ omlx 进程在、8000 从没起来（⚠ 日志停在 11-08 20:55 的模型发现中途）· ⚠ **A-D30** ＝ code-server TCP 通但 HTTP 0 字节（⚠ 根因未查明 · ⚠ 最强剩余假设是**该机内存被两个 splash 引擎吃光**（⚠ 62 G used / 仅 ~1 GB unused）⇒ ⇒ ⚠ **两台机器的推理面因此只剩 splash 8001/8002**）。
+
+⚠⚠⚥ **⚠ 另需你确认的一条（新）**：⚠ **「探测端口」要不要立一条被审的约定**（⚠ 归 A2 观测口径）：⚠ **本轮我自己就踩了 A-D28 的坑**（⚠ 用 `bash -lc` 探测 ⇒ ⇒ 拿到假的「0 端口」）⇒ ⇒ **每个探针作者都可能踩一遍** ⇒ ⇒ **建议**：⚠ **① 仓内凡远端取端口面 ⇒ 解释器只许 `sh`**（⚠ 已落成合同）· ⚠ **② 人肉探测的约定写进 `AGENTS.md`**（⚠ ⚠ **「不许用 `bash -lc` 取端口面」**）。
+
+⚠⚠⚥ **⚠ 再一条（⚠ 波及面比上面都大）**：⚠ **A-D28 这类「读法陷阱」是不是要做成【通用自检】** —— ⚠ 即：⚠ **凡是「用某工具读某面」的探针 ⇒ ⇒ 都要有一个「换个读法交叉验证」的备选路径**（⚠ 本轮 `lsof` + `netstat(sh)` + `/dev/tcp` 三路互校救回了全部结论）⇒ ⇒ **建议**：⚠ **进 `AGENTS.md` 的运行契约**（⚠ 或落成探针的固定三路互校）。
+
+---
+
+### 11.13 A-D28 的加固：把「远端解释器不许是 bash」钉成合同（2026-11-09）
+
+⚠ **本节写的是「已加固」**（⚠ **仓内唯一一处代码改动**）⇒ ⇒ **其余全是只读诊断**。
+
+⚠ **问题**：⚠ **A-D28** —— ⚠ **父进程是 bash 时，macOS 的 `netstat -an -p tcp` 静默返回空的 TCP 表**（⚠ 三机全中 · ⚠ 零报错）⇒ ⇒ **端口面被读成「0 个端口在听」**。
+
+⚠ **为什么仓内原本没事**：⚠ `scripts/studio_facts_collect.py` 的远端解释器**恰好是 `sh -s`** ⇒ ⇒ **官方采集链路的端口面是真的**（⚠ `studio_ledger_anchor_audit.py` 走它）⇒ ⇒ **但正因它没事 ⇒ ⇒ 它【看不出自己差点瞎了】** ⇒ ⇒ **只能靠合同钉住**。
+
+| 改动 | 内容 |
+|---|---|
+| `scripts/studio_facts_collect.py` | ⚠ 在 `collect_host()` 的 `argv` 处加**长注释**：⚠ 写清实测（`sh -s` 90+ / `zsh -c` 90+ / `bash -c` 0 / `bash -lc` 0）· ⚠ 写清「**读不到 ≠ 没有**」· ⚠ 写清「**判据：远端脚本里凡用 netstat/端口面 ⇒ 解释器不许是 bash**」 |
+| `tests/test_studio_facts_collect.py` | ⚠ 新增 `RemoteShellChoiceContract`（⚠ **3 项**）：⚠ ① 远端解释器**是** `sh` · ⚠ ② **任何形式的 bash 都不许**（⚠ 含 `/bin/bash` / `zsh` / `/bin/zsh`）· ⚠ ③ 远端脚本**确实在采端口面**（⚠ 含 `netstat` + `LISTEN` ⇒ ⇒ 上面的约束才有意义） |
+| 合同测试数 | ⚠ **28 → 31**（⚠ 守卫口径＝静态 `def test_` 计数） |
+
+⚠ **零运行时影响**（⚠ 只加注释与测试 · ⚠ **不改采集逻辑**）⇒ ⇒ **天然可回退**（⚠ `git revert`）。
+
+⚠ **本节【没做】什么**：⚠ **没有改任何远端机器**（⚠ 全程只读 SSH）· ⚠ **没有改 netstat 的行为**（⚠ 那是 macOS 的行为，⚠ 不是本仓能改的）· ⚠ **没有给别的仓加同样的合同**（⚠ ⚠ **但 `fleet_worker_drift_audit.py:243` 用 `bash -s`** —— ⚠ 那是打 **Linux bot**（⚠ 那边 `netstat` 是 Linux 的，⚠ 无此现象）⇒ ⇒ **暂不动**，⚠ 但记录在案）。
+
+#### ⚠ A-D29 / A-D30 的结论边界（⚠ 根因未查明）
+
+| 编号 | 现象 | 已排除 | 未查明 |
+|---|---|---|---|
+| **A-D29** | ⚠ `unit-studio-01` 的 omlx **进程活着但 8000 从没起来**（⚠ `server.log` 停在 11-08 20:55:30 的模型发现中途） | ⚠ netstat 假阴性（⚠ 可靠路径双向确认）· ⚠ 端口被占（⚠ 无监听者） | ⚠ **它卡在启动阶段的哪一步** ⇒ ⇒ ⚠ **建议与 A-D30 合并到 T-A28 一次查清**（⚠ 两者同机、同为「进程在、服务不在」） |
+| **A-D30** | ⚠ `unit-studio-01` 的 code-server **TCP 通但 HTTP 0 字节** | ⚠ netstat 假阴性 · ⚠ 反向 DNS 慢（⚠ 0.033 s）· ⚠ 进程内存不足（⚠ 51 MB）· ⚠ 端口被占 · ⚠ 事件循环坏了（⚠ `sample` 显示健康） | ⚠ **为什么不回字节** ⇒ ⇒ ⚠ ⚠ **注意：该机的 64 GB 已被两个 splash 推理引擎吃掉 ~37.9 GB（⚠ 配额 23 G ＋ 20 G）· ⚠ 实测 62 G used / 42 G wired / 仅 926 MB–1.1 GB unused** ⇒ ⇒ **内存耗尽是最强的剩余假设**（⚠ 但**没实证** ⇒ ⇒ **不写成结论**） |
+
+⚠⚠⚥ **⚠ 一条方法论教训（⚠ 与 A-D25 同族）**：⚠ **本轮我自己也踩了 A-D28 的坑** —— ⚠ 我前面对两台 studio 的多次探测用的是 `ssh host 'bash -lc "…"'` ⇒ ⇒ **那些「netstat 无输出」的读数是假阴性** ⇒ ⇒ ⚠ **「8000 CLOSED」这类结论必须用可靠路径复核**（⚠ 本节全部结论**已用 `sh -s` 或 `/dev/tcp` 双路复核**）⇒ ⇒ **⇒ 「探测端口」这件事本身需要一个被审的约定**，⚠ 不然**每个探针作者都可能踩一遍**。
+
+#### ⚠ 顺带量化：声明面 vs 在跑面（mini 的 23 个 `com.local.*`）
+
+| 口径 | 数量 | 判读 |
+|---|---|---|
+| `config/runtime-snapshot.json` **声明**的 `com.local.*` | ⚠ **23** | ⚠ 快照只登记**名字** |
+| **既没装 plist 也没加载作业**的 | ⚠ **2** | ⚠ `com.local.decision-svc`（⚠ **已按设计迁到 MBP** · ⚠ local-ops `8235560`「把『只该在 MBP 的能力』放回它该在的机器」⇒ ⇒ **不是漂移**）· ⚠ `com.local.magpie-webdav`（⚠ **A-D27**） |
+| **在跑**的 | ⚠ **21** | ⚠ ⚠⚥ **它们的 plist 不在 `~/Library/LaunchAgents/`**（⚠ 在 `dotfiles/launchd/` 与 `local-ops/launchd/`）⇒ ⇒ ⚠ **「没装」不等于「没在跑」** ⇒ ⇒ ⚠ **按目录找 plist 会误判**（⚠ 与 A-D28 同族的第二个「读法陷阱」） |
+| 装了但**没声明**的 | ⚠ **1** | ⚠ `com.local.ollama-server`（⚠ 系统域） |
+
+⚠⇒⇒ **A-D27 的「plist 没了 ⇒ 服务没跑」这句话要收窄**：⚠ **对 `magpie-webdav` 成立**（⚠ 它确实既没装也没加载、且实测服务不通）⇒ ⇒ 但**不能推广成「LaunchAgents 目录里没有 ＝ 没在跑」**（⚠ 21 个反例）。
