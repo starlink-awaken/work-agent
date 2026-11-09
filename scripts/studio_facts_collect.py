@@ -74,6 +74,39 @@ for r in Project/work-agent dotfiles Project/fleet-ops; do
     echo "@@REPO@@$r|ABSENT|0"
   fi
 done
+# ⚠⚠⚥ **监管面（T-A30）—— 【成功痕迹】而不是【端口在不在】**
+# ⚠ **判据的由来**：⚠ 「端口现在在听」**证明不了**「它是被监管者拉起来的」
+#   ⇒ ⇒ 改取【监管者的成功痕迹】：⚠ daemon 作业状态 ＋ omlx 自己的启动痕迹 ＋ 哨兵痕迹 ＋ 哨兵观测日志
+# ⚠ **只读**：⚠ 全部是 launchctl print / grep / stat / wc ⇒ ⇒ 不改远端任何状态
+echo "@@SUPERVISOR@@"
+BOOT_EPOCH=$(sysctl -n kern.boottime 2>/dev/null | sed -E 's/^\{ sec = ([0-9]+).*/\1/')
+BOOT_ISO=$(date -r "$BOOT_EPOCH" '+%F %T' 2>/dev/null)
+echo "@@SUP_BOOT_ISO@@$BOOT_ISO"
+DP=$(launchctl print system/com.local.work-agent.studio-omlx 2>/dev/null)
+D_STATE=$(printf '%s' "$DP" | sed -n 's/^[[:space:]]*state = //p' | head -1)
+D_RUNS=$(printf '%s' "$DP" | sed -n 's/^[[:space:]]*runs = //p' | head -1)
+D_EXIT=$(printf '%s' "$DP" | sed -n 's/^[[:space:]]*last exit code = //p' | head -1)
+D_PID=$(printf '%s' "$DP" | sed -n 's/^[[:space:]]*pid = //p' | head -1)
+echo "@@SUP_DAEMON@@${D_STATE:-ABSENT}|${D_RUNS:--}|${D_EXIT:--}|${D_PID:--}"
+MLXLOG="$HOME/Library/Logs/WorkAgent/mlx.log"
+TRACE=$(grep -h -E "Application startup complete|Uvicorn running on" "$MLXLOG" 2>/dev/null | tail -1 | cut -c1-160 | tr -d '\r' | tr '|' '/')
+echo "@@SUP_TRACE@@$TRACE"
+STRACE=$(grep -h "Starting oMLX on" "$MLXLOG" 2>/dev/null | tail -1 | cut -c1-160 | tr -d '\r' | tr '|' '/')
+echo "@@SUP_SENTINEL_TRACE@@$STRACE"
+SLOG="$HOME/Library/Logs/WorkAgent/sentinel.log"
+if [ -f "$SLOG" ]; then
+  SSIZE=$(wc -c < "$SLOG" 2>/dev/null | tr -d ' ')
+  SLAST=$(tail -1 "$SLOG" 2>/dev/null | cut -c1-200 | tr -d '\r' | tr '|' '/')
+  echo "@@SUP_SENTINEL_LOG@@present|$SSIZE|$SLAST"
+else
+  echo "@@SUP_SENTINEL_LOG@@absent|0|-"
+fi
+AFTER=0
+if [ -f "$MLXLOG" ]; then
+  MMTIME=$(stat -f %m "$MLXLOG" 2>/dev/null)
+  if [ -n "$MMTIME" ] && [ -n "$BOOT_EPOCH" ] && [ "$MMTIME" -gt "$BOOT_EPOCH" ]; then AFTER=1; fi
+fi
+echo "@@SUP_AFTER_BOOT@@$AFTER"
 echo "@@SECRET_FILES@@"
 for f in .omlx/admin_api_key .config/mihomo/config.yaml .config/code-server/config.yaml .config/clash.meta/webdav.creds .local/share/work-agent/node-id; do
   if [ -e "$HOME/$f" ]; then
@@ -122,6 +155,7 @@ def parse_host_output(text):
         'crontab': [],
         'repos': {},
         'credential_files': {},
+        'supervisor': {},
         'state': 'READ',
         'detail': '',
     }
@@ -169,6 +203,38 @@ def parse_host_output(text):
                 if len(parts) == 4:
                     facts['credential_files'][parts[0]] = {
                         'state': parts[1], 'mode': parts[2], 'size': parts[3]}
+            elif key == 'SUP_BOOT_ISO':
+                facts['supervisor']['boot_iso'] = value
+            elif key == 'SUP_DAEMON':
+                # ⚠⚠⚥ **四态**：⚠ 读不到 ⇒ ⇒ 【留空/标 ABSENT】⇒ ⇒ **不许当成「没有监管者」的证据**
+                parts = value.split('|')
+                if len(parts) == 4:
+                    facts['supervisor']['daemon'] = {
+                        'state': parts[0], 'runs': parts[1],
+                        'last_exit': parts[2], 'pid': parts[3]}
+                else:
+                    facts['supervisor']['daemon'] = {
+                        'state': 'UNREADABLE', 'runs': '', 'last_exit': '', 'pid': ''}
+            elif key == 'SUP_TRACE':
+                facts['supervisor']['mlx_trace'] = value
+            elif key == 'SUP_SENTINEL_TRACE':
+                facts['supervisor']['sentinel_trace'] = value
+            elif key == 'SUP_SENTINEL_LOG':
+                parts = value.split('|', 2)
+                if len(parts) == 3:
+                    facts['supervisor']['sentinel_log'] = {
+                        'state': parts[0], 'size': parts[1], 'last_line': parts[2]}
+                else:
+                    facts['supervisor']['sentinel_log'] = {
+                        'state': 'UNREADABLE', 'size': '', 'last_line': ''}
+            elif key == 'SUP_AFTER_BOOT':
+                # ⚠ **只在读到明确的 0/1 时才给布尔值**（⚠ 空 ⇒ ⇒ 不可判 ⇒ 不许填 False）
+                if value == '1':
+                    facts['supervisor']['mlx_log_written_after_boot'] = True
+                elif value == '0':
+                    facts['supervisor']['mlx_log_written_after_boot'] = False
+                else:
+                    facts['supervisor']['mlx_log_written_after_boot'] = None
             elif key == 'DONE':
                 facts['detail'] = '远端脚本跑完了'
             continue
@@ -218,11 +284,13 @@ def collect_host(host, timeout=25, runner=None):
         return {'state': 'UNREACHABLE',
                 'detail': 'SSH 不可达或超时（status=%s）' % status,
                 'identity': {}, 'listening': [], 'launchd': {},
-                'crontab': [], 'repos': {}, 'credential_files': {}}
+                'crontab': [], 'repos': {}, 'credential_files': {},
+                'supervisor': {}}
     if not outcome.get('ran'):
         return {'state': 'UNREACHABLE', 'detail': 'SSH 没有真的跑起来',
                 'identity': {}, 'listening': [], 'launchd': {},
-                'crontab': [], 'repos': {}, 'credential_files': {}}
+                'crontab': [], 'repos': {}, 'credential_files': {},
+                'supervisor': {}}
     facts = parse_host_output(outcome.get('stdout') or '')
     if not facts.get('identity', {}).get('hostname'):
         facts['state'] = 'UNREADABLE'
@@ -246,7 +314,8 @@ def collect(hosts=DEFAULT_HOSTS, timeout=25, runner=None):
                 'state': 'UNREACHABLE',
                 'detail': '采集异常：%s' % type(exc).__name__,
                 'identity': {}, 'listening': [], 'launchd': {},
-                'crontab': [], 'repos': {}, 'credential_files': {}}
+                'crontab': [], 'repos': {}, 'credential_files': {},
+                'supervisor': {}}
     reachable = sum(1 for v in hosts_payload.values() if v.get('state') == 'READ')
     return {
         'schema': 'work-agent.studio-facts/v1',
