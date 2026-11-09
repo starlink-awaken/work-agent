@@ -172,8 +172,10 @@ $ sudo chmod 644 /Library/LaunchDaemons/com.local.work-agent.studio-omlx.plist
 
 # ⚠ 覆盖后逐项复核（⚠ 期望：代理两项【没有】· KeepAlive = true · 其余 9 项与备份一致）
 $ sudo plutil -p /Library/LaunchDaemons/com.local.work-agent.studio-omlx.plist | grep -E "PROXY|KeepAlive|RunAtLoad|ThrottleInterval|UserName|host|port"
-$ sudo diff <(sudo plutil -p "/Library/LaunchDaemons/com.local.work-agent.studio-omlx.plist.bak-$TS") \
-            <(sudo plutil -p /Library/LaunchDaemons/com.local.work-agent.studio-omlx.plist)
+# ⚠⚠⚥ 【别把 sudo 放进进程替换 <(...)】—— ⚠ 那样 sudo 可能拿不到 tty 去提示密码 ⇒ ⇒ 会卡住
+$ sudo plutil -p "/Library/LaunchDaemons/com.local.work-agent.studio-omlx.plist.bak-$TS" > /tmp/plist.bak.txt
+$ sudo plutil -p /Library/LaunchDaemons/com.local.work-agent.studio-omlx.plist > /tmp/plist.new.txt
+$ diff /tmp/plist.bak.txt /tmp/plist.new.txt
 ```
 ⚠ **diff 的输出应当只有两处**（⚠ `EnvironmentVariables` 少两行 · `KeepAlive` 从字典变成布尔）—— ⚠ **多出别的东西就停下来查**。
 
