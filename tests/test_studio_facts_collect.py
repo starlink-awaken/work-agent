@@ -306,5 +306,51 @@ class SeamsAndInvariantsContract(unittest.TestCase):
             self.assertNotIn(forbidden, mod.REMOTE_SCRIPT)
 
 
+class RemoteShellChoiceContract(unittest.TestCase):
+    """⚠⚠⚥⚠▣ **⚠⚠⚥ 远端解释器必须是 `sh` —— 不许换 bash**（⚠ 2026-11-09 实测的假阴性）——
+
+    ⚠ **实测（mini ＋ 两台 studio 三机全中）**：⚠ **父进程是 bash 时，macOS 的
+    `netstat -an -p tcp` 静默返回空的 TCP 表**（⚠ 表头照打 · ⚠ stderr 照空 · ⚠ 退出码 0
+    ⇒ ⇒ **零报错**）⇒ ⇒ **端口面被读成「0 个端口在听」**。
+
+    ⚠⇒⇒ **同一台机、同一条命令**：⚠ `sh -s` ⇒ **90+ 行** · ⚠ `zsh -c` ⇒ **90+ 行** ·
+    ⚠ `bash -c` ⇒ **0 行** · ⚠ `bash -lc` ⇒ **0 行**。
+
+    ⚠⇒⇒ **这不是「服务没跑」，是【读不出来】**（⚠ 四态：⚠ **读不到 ≠ 没有**）
+    ⇒ ⇒ **凡是靠 bash 跑 netstat 的探针都在报假阴性**。
+
+    ⚠ **为什么这条要钉死**：⚠ 仓内这条链路**现在是对的**（⚠ 用 `sh -s`）⇒ ⇒
+    **正因为它是对的 ⇒ ⇒ 它【看不出自己差点瞎了】** ⇒ ⇒ **只能靠合同把它钉住**。
+    """
+
+    def _captured_argv(self):
+        captured = {}
+
+        def runner(argv, input=None, timeout=None):
+            captured['argv'] = argv
+            return {'status': 'OK', 'stdout': SAMPLE_OUTPUT, 'stderr': '',
+                    'returncode': 0, 'ran': True}
+
+        mod.collect_host('studio-01', runner=runner)
+        return captured['argv']
+
+    def test_the_remote_interpreter_is_sh(self):
+        """⚠⚠⚥ **⚠ 远端解释器必须是 `sh`**（⚠ bash ⇒ netstat 的 TCP 表为空 ⇒ ⇒ 端口面全瞎）。"""
+        argv = self._captured_argv()
+        self.assertIn('sh', argv)
+        self.assertNotIn('bash', argv)
+
+    def test_the_remote_interpreter_is_not_bash_in_any_form(self):
+        """⚠⚠⚥ **⚠ 任何形式的 bash 都不许**（⚠ `bash` / `bash -c` / `bash -lc` / `/bin/bash`）。"""
+        argv = self._captured_argv()
+        for forbidden in ('bash', '/bin/bash', 'zsh', '/bin/zsh'):
+            self.assertNotIn(forbidden, argv)
+
+    def test_the_remote_script_really_does_collect_the_listening_face(self):
+        """⚠⚠⚥ **⚠ 端口面确实在采**（⚠ 远端脚本里必须有 netstat ⇒ ⇒ 上面的解释器约束才有意义）。"""
+        self.assertIn('netstat', mod.REMOTE_SCRIPT)
+        self.assertIn('LISTEN', mod.REMOTE_SCRIPT)
+
+
 if __name__ == '__main__':
     unittest.main()

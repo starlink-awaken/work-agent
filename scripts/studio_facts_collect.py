@@ -199,6 +199,16 @@ def collect_host(host, timeout=25, runner=None):
       ⚠ 连不上 ⇒ `state='UNREACHABLE'` ＋ **空的其余部分** ⇒ ⇒ **不许说「它没有这些服务」**
     """
     run = runner or _default_runner
+    # ⚠⚠⚥⚠▣ **⚠⚠⚥ 远端解释器【必须是 `sh`】—— 不许换 bash（2026-11-09 实测的假阴性）** ——
+    # ⚠ **实测（mini + 两台 studio 三机全中）**：⚠ **父进程是 bash 时，macOS 的
+    # `netstat -an -p tcp` 会【静默返回空的 TCP 表】**（⚠ 表头照打、stderr 照空、退出码 0
+    # ⇒ ⇒ **一个字节的报错都没有**）⇒ ⇒ **端口面直接读成「0 个端口在听」**
+    # ⇒ ⇒ **而 `sh` / `zsh` 跑同一条命令 ⇒ 90+ 行**（⚠ `sh -s` 90 · ⚠ `zsh -c` 90 · ⚠ `bash -c` 0 · ⚠ `bash -lc` 0）
+    # ⚠⇒⇒ **这不是「服务没跑」，是【读不出来】**（⚠ 四态：⚠ 读不到 ≠ 没有）⇒ ⇒ **凡是靠 bash 跑 netstat 的探针都在报假阴性**。
+    # ⚠ **为什么仓内没事**：⚠ 本脚本用 `sh -s` ⇒ ⇒ **这条链路的端口面是真的**；
+    # ⚠ **但也正因为它没事 ⇒ ⇒ 它【看不出自己差点瞎了】** ⇒ ⇒ **必须把这条钉死成合同**（⚠ 见
+    # `tests/test_studio_facts_collect.py::RemoteShellChoiceContract`）。
+    # ⚠ **判据**：⚠ 远端脚本里【任何一个】用到 netstat/端口面的调用 ⇒ ⇒ 解释器不许是 bash。
     argv = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
             host, 'sh', '-s']
     # ⚠ **脚本走 stdin**（⚠ 不进 argv ⇒ 不会出现在任何进程的命令行里）
