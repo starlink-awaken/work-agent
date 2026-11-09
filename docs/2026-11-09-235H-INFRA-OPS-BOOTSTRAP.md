@@ -10,7 +10,7 @@
 
 ```bash
 # 任何 Linux live 环境或装机后的第一时间跑:
-lscpu | grep -E 'Model name|CPU\(s\)|Core|Thread'   # 应见 Ultra 5 235H, 14C(4P+8E+2LPE)/14T
+lscpu | grep -E 'Model name|CPU\(s\)|Core|Thread'   # 应见 Ultra 5 235H, 14C/14T(P/E/LPE 拆分以实机 lscpu 为准)
 sudo dmidecode -t baseboard -t memory                # 主板/内存槽/是否板载 LPDDR5(不可升)
 lsblk -o NAME,SIZE,MODEL                              # NVMe 型号容量
 ip -br address                                        # 双网口型号(2.5G?)
@@ -26,7 +26,7 @@ ip -br address                                        # 双网口型号(2.5G?)
 
 ## 2 · 安装（Ubuntu Server 26.04.1 LTS, 最小化）
 
-> **预装机制（2026-11-09 用户定版, 承 bot 池 seed 模式）**: 制作 autoinstall U 盘(ISO + CIDATA 卷 user-data), late-commands 移植 bot.seed 七要素——networkd 静态网(77.31/24 网关 .2 DNS 223/119)/hostname infra-ops-01/root 双公钥(id_ed25519_um870+主力)/prohibit-password/chrony server .11 iburst/清 ifupdown 残留; 工具包基线: openssh-server ca-certificates git curl jq htop tmux smartmontools lm-sensors ufw python3-venv nvme-cli。母本: DEBIAN13 U 盘 + work-agent/preseed/bot.seed。
+> **预装机制（2026-11-09 用户定版, 承 bot 池 seed 模式）**: 制作 autoinstall U 盘(ISO + CIDATA 卷 user-data), late-commands 移植 bot.seed 七要素——networkd 静态网(77.31/24 ★网关 .1=随身WiFi, 实验网全员实走 .1; 勿用 bot.seed 的 .2 尸体 DNS 223/119)/hostname infra-ops-01/root 双公钥(id_ed25519_um870+主力)/prohibit-password/chrony server .11 iburst/清 ifupdown 残留; 工具包基线: openssh-server ca-certificates git curl jq htop tmux smartmontools lm-sensors ufw python3-venv nvme-cli。母本: DEBIAN13 U 盘 + work-agent/preseed/bot.seed。
 
 - [ ] ISO 校验: `shasum -a 256 ubuntu-26.04.1-live-server-amd64.iso` == `cc8a95cde20f6ced61a322420de00f10cc3c90ced545daa46cb9c1a117f1d927`
 - [ ] 刻 U 盘（balenaEtcher/`diskutil`+dd, ≥8GB）

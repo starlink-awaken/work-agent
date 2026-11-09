@@ -1,6 +1,7 @@
 # 三台 285H Ready-to-Install 方案（2026-11-09 · OMOStation V6.1）
 
-> 硬件: Intel Core Ultra 9 285H (16C: 6P+8E+2LPE / 16T 无超线程) / 24GB DDR5 / 1TB NVMe ×3
+> 硬件: Intel Core Ultra 9 285H (16C/16T: 6P+8E+2LPE, 无 SMT —— WebSearch 已核) / 24GB DDR5 / 1TB NVMe ×3
+> PVE 版本口径注: 元包 proxmox-ve=9.2.0 / manager=9.2.2(um870 实测), ISO 9.2-1 装完 apt 升级即对齐 —— 台账 9.2.2 无错, 早上所见 9.2.0 是元包口径。
 > 台账: fleet-ops `hosts.toml` 已预登记 `285h-01/02/03`（proposed, lan .33/.34/.35 占位）
 > 介质: PVE = `~/Downloads/proxmox-ve_9.2-1.iso`（清华镜像）; Ubuntu = `ubuntu-26.04.1-live-server-amd64.iso`（与 infra-ops-01 共用）
 > 权威约束: 本方案只读审计+离线设计; 清洁安装须用户确认"设备数据可清除+网络+身份"; 不建第二套调度/目录/资产真相。
@@ -53,7 +54,7 @@ EFI 1G / `/` 150G / `/srv` 300G（数据/模型暂存）/ VG 余 ~500G 留扩展
 机制母本: DEBIAN13 装机 U 盘(ISO 展开 + 根目录 seed 农场, 一台一 seed) + `work-agent/preseed/*.seed`。
 late_command 七要素照搬: networkd 静态网络(通配网卡)/hostname+hosts/resolv/root 双公钥(id_ed25519_um870 + 主力)/PermitRootLogin prohibit-password/chrony server iburst/清 ifupdown 残留。
 
-- **285h-02(Ubuntu)**: 等价物 = autoinstall U 盘(live-server ISO + 第二分区 CIDATA 卷放 user-data/meta-data), late-commands 移植上述七要素(PVE 网关 .2、DNS 223/119、chrony 指 .11)
+- **285h-02(Ubuntu)**: 等价物 = autoinstall U 盘(live-server ISO + 第二分区 CIDATA 卷放 user-data/meta-data), late-commands 移植上述七要素(★网关 .1=随身WiFi——2026-11-09 审核实测 bot-01/02 均走 .1 且 egress 通; 勿照搬 bot.seed 的 .2, 那是 MBP 当 NAT 时代的尸体、DNS 223/119、chrony 指 .11=vm-code-01 实测 NTP 在跑, 依赖链: 新机→vm-code-01(VM)→um870)
 - **285h-01/03(PVE)**: 安装器交互(单机 5 分钟) + **first-boot 脚本**等价落地: apt 源改清华 proxmox/关 subscription 弹窗/root 双公钥+prohibit-password/chrony iburst
 - 工具包基线(三机统一): openssh-server ca-certificates git curl jq htop tmux smartmontools lm-sensors ufw python3-venv nvme-cli(照 bot.seed pkgsel + 运维基线扩展)
 
