@@ -99,3 +99,67 @@
 ⚠⚠⚥ **⚠ 顺序建议**：⚠ **T-A29 先做**（⚠ 它在写日志 ＋ 只需 sudo ⇒ 收益最快）⇒ ⇒ **再 T-A17/T-A19**（⚠ 权限与副本）⇒ ⇒ **最后 T-A14/T-A15/T-A16**（⚠ 三处联动的轮换，⚠ 一条失败就半吊子）。
 
 ⚠ **⚠ 本册新增的一个待裁决事实**：⚠ `bot-passwords.txt` 与 `compute-i9-01-ops-password` **在四个仓里都找不到代码消费者** ⇒ ⇒ ⚠ **它们是【散文提到】但【代码不用】** ⇒ ⇒ **这需要你确认**（⚠ 是「bot 安装完就该删了」，还是「有一台机器在用、只是不在仓里」）。
+
+---
+
+## 5. ⚠⚠⚥ 2026-11-09 实施后的订正（⚠ 本册 §1 的两个前提被实测推翻）
+
+⚠ **本册 §1 的清点结论本身没错**（⚠ 存在性/权限/大小/指纹都准）⇒ ⇒ ⚠ **错的是其中两个「前提性判断」** ⇒ ⇒ ⚠ 订正如下（⚠ 治理方案 §3 的 A-D23 已同步改写）：
+
+### ⚠ 订正一：「3 个是单元机独有件」不成立 —— ⚠ **MBP 才是正本所在**
+
+⚠ 实测 **MBP 的 `~/Project/work-agent/.secrets/` 有 7 个文件**：
+
+| 文件 | 权限 | 指纹(前12) | 与单元机同名件 |
+|---|---|---|---|
+| `bot-passwords.txt` | 600 | `87e1a58804fb` | ⚠ **逐字节相同** |
+| `compute-i9-01-ops-password` | 600 | `5123d2e3f4dd` | ⚠ **逐字节相同** |
+| `push-url` | 600 | `04d4203f1033` | ⚠ 单元机**没有**这个（⚠ mini 上有 · 指纹相同） |
+| `pve-token` | 600 | `fcf889f4b29e` | ⚠ **逐字节相同** |
+| `worker-token-101` | 600 | `c92316d5b4d3` | ⚠ **逐字节相同** |
+| `worker-token-102` | 600 | `41b5d4e0b4b0` | ⚠ **逐字节相同** |
+| `worker-token-109` | 600 | `f2505712bf7b` | ⚠ **逐字节相同** |
+
+⚠⇒⇒ **单元机那 6 个文件【全部】是 MBP 的副本，无一是「独有」** ⇒ ⇒ ⚠ **`AGENTS.md:78` 早就写着「`bot-passwords.txt`：**在 MBP 上**」，⚠ 本轮只是把它推广到了全部 6 个**（⚠ mini 上只有 3 个 ＋ `push-url`）。
+
+⚠⇒⇒ **对 T-A19c 的直接影响**：⚠ 「删了会不会丢失恢复能力」这个问题的答案变成了 **「不会」** —— ⚠ **MBP 那份还在** ⇒ ⇒ ⚠ **删单元机副本不丢任何东西**（⚠ 原判「中风险 · 需先轮换 bot 口令」的风险画像**整个作废**）。
+
+⚠ **bot 口令面的只读确认（用户问的「还在不在用」）**：
+
+| 机器 | `PasswordAuthentication` | `PermitRootLogin` | `authorized_keys` | 判读 |
+|---|---|---|---|---|
+| `bot-01` | ⚠ `no` | ⚠ `prohibit-password` | ⚠ 2 行 | ⚠ **口令登录已全局关闭** |
+| `bot-02` | ⚠ `no` | ⚠ `prohibit-password` | ⚠ 2 行 | ⚠ 同上 |
+| `bot-06` | ⚠ `no` | ⚠ `prohibit-password` | ⚠ 2 行 | ⚠ 同上 |
+| `bot-08` | ⚠ `no` | ⚠ `prohibit-password` | ⚠ 2 行 | ⚠ 同上 |
+
+⚠⇒⇒ **bot 池的口令登录面已关闭、公钥已就位** ⇒ ⇒ ⚠ `bot-passwords.txt` 是**恢复/兜底材料**（⚠ `tasks/MINI-INVENTORY.md` 记着「bot-03 下次上电时补轮换」· ⚠ `tasks/BOT-06-07-08-INSTALL-STEPS.md` 记着装机取用）⇒ ⇒ ⚠ **它在 MBP 上留着有价值**（⚠ 那是正本位置）⇒ ⇒ ⚠ **在单元机那份是纯冗余副本** ⇒ ⇒ **T-A19c 的处置建议改为：删单元机副本、MBP 那份保留**（⚠ **不动 bot 池的口令本身**）。
+
+⚠ **`compute-i9-01-ops-password` 的只读确认**：⚠ `compute-i9-01`（i9）**整机当前离线**（⚠ mini / `unit-studio-01` / `bot-01` 三视角的 LAN 与 tailnet 全不通 · ⚠ `bot-01` 上同段 ARP 对照组正常而 `.109` 是 `FAILED` ⇒ ⇒ **是主机不在线、不是路由问题**）⇒ ⇒ ⚠ **读不到 i9 的 sshd 配置 ⇒ ⇒ 不下结论**（⚠ 四态：⚠ 不可达 ≠ 不存在 ⇒ ⇒ **不判「已不用口令登录」**）⇒ ⇒ ⚠ 但 ⚠ **MBP 上有一模一样的正本** ⇒ ⇒ **删单元机副本同样不丢恢复能力** ⇒ ⇒ **处置建议不变：删副本、留正本**。
+
+### ⚠ 订正二：「单元机无 launchd、无 work-agent 进程」不成立 —— ⚠ **只查了用户域**
+
+⚠ 实测 **系统域 `/Library/LaunchDaemons/` 有 3 个 root 级 LaunchDaemon**：
+
+| 作业 | 状态 | 读数 |
+|---|---|---|
+| `com.local.work-agent.studio-health` | ⚠ `state = not running`（⚠ 一次性作业） | ⚠ `runs = 95` · ⚠ `StartInterval = 900` · ⚠ 写 `~/Library/Logs/WorkAgent/health.log` |
+| `com.local.work-agent.studio-snapshot` | ⚠ `state = not running` | ⚠ `runs = 2` |
+| `com.local.work-agent.studio-omlx` | ⚠ `state = running` · ⚠ `pid = 22189` | ⚠ 写 `mlx.log` / `mlx.error.log` |
+| `com.local.code-server` | ⚠ `state = running` · ⚠ `pid = 61341` | ⚠ `KeepAlive = true` · ⚠ `runs = 3` |
+
+⚠⇒⇒ ⚠⚠⚥ **「查 `~/Library/LaunchAgents/` 就判这台机有没有监管者」是一个会重复犯的错**（⚠ 本轮在两台 studio 上各犯一次）⇒ ⇒ ⚠ **任何「有没有监管者」的结论都必须同时查 `gui/501` 与 `system` 两个域**（⚠ 治理方案 §3 新增 **A-D25**）。
+
+⚠ **但 T-A19a/b 的结论仍然成立**（⚠ 「持有而不消费」不受影响）：
+
+- ⚠ 采集器源码（`~/.local/share/work-agent/releases/ededb1300e66/ops/studio/health.py`）对 `.secrets` / `token` / `password` **零引用**；
+- ⚠ 该 release 目录全树对 `.secrets` **零引用**；
+- ⚠ `health.log` 里凭据相关错误行 **0** 条；
+- ⚠ `lsof` 对被删的 4 个文件 **命中 0**；
+- ⚠ 用户域 `~/Library/LaunchAgents/` 与系统域 `/Library/LaunchDaemons/` 里**无作业**读这 4 个文件。
+
+⚠⚠⚥ **⇒ T-A19a/b 已于 2026-11-09 执行完毕**（⚠ 4 个文件已移除 · ⚠ 用 `/usr/bin/trash` 可回退 · ⚠ **回退来源是 MBP 正本 · 全量 sha256 逐字节一致**）⇒ ⇒ ⚠ **不在单元机留备份**（⚠ 留备份就是新的风险源）。
+
+### ⚠ 附：P-4（mini WebDAV）的只读探测结果
+
+⚠ **结论：当前【无服务端可扩】** —— ⚠ 台账把 `control-01-magpie-webdav` 登记为 `active`，⚠ 但实测 **mini 本机 `127.0.0.1:8090` 与 `100.64.110.118:8090` 双双 `http=000`** · ⚠ `com.local.magpie-webdav` 作业**不在 launchd 里** · ⚠ **无 rclone 进程** ⇒ ⇒ ⚠ **台账的 `active` 是过期登记**（⚠ 治理方案 §3 新增 **A-D27**）⇒ ⇒ ⚠ **两台 studio 连不上它，是因为它本身没在跑**（⚠ 同 tailnet 的 `22` 两台都 OPEN ⇒ ⇒ **不是网络不通**）。

@@ -182,8 +182,11 @@ flowchart LR
 | **A-D13** | **dotfiles 硬编码 studio 地址 12 处**（端点真源第三处失守） | A | A1 | — |
 | **A-D14, A-D15** | dotfiles 文档陈述过期 + `tcp-bridge` 的死转发 | A | A1 | — |
 | **A-D22** | ⚠ **local-ops `config/aictl/services.yaml` 仍是第三份机器事实**，且 `unit_studio.direct_host` 是**陈旧地址**（登记 `.110` · 实测 `.112`） | A | **A4**（不在 dotfiles 射程内 ⇒ 归批次 4） | — |
-| **A-D23** | ⚠ **`unit-studio-01` 的 `.secrets/` 里有 mini 的**在役凭据副本**（`pve-token` / `worker-token-101` / `worker-token-102` · ⚠ **逐字节相同**）＋ 3 个**零消费者**件（`bot-passwords.txt` / `compute-i9-01-ops-password` / `worker-token-109`）⇒ ⇒ ⚠ 单元机上**无 cron、无 launchd、无 work-agent 进程**（实测）⇒ ⇒ **持有而不消费** | A | **A3**（T-A18 清点已出 ⇒ ⇒ T-A19 执行待放行） | — |
+| **A-D23** | ⚠⚠⚥ **【2026-11-09 已订正前提并已部分执行】** ⚠ **原判「3 个是 mini 的副本 ＋ 3 个是单元机独有件」** ⇒ ⇒ **实测两个前提都错**：⚠ **(a)** 单元机的 6 个文件**全部**与 **MBP** 上同名文件**逐字节相同**（⚠ 含 `bot-passwords.txt` / `compute-i9-01-ops-password` / `worker-token-109` · ⚠ **MBP 才是正本所在**，⚠ mini 只有 3 个 ＋ `push-url`）⇒ ⇒ **6 个全是副本、无一是独有**；⚠ **(b)** 「单元机无 launchd、无 work-agent 进程」**只查了用户域** ⇒ ⇒ **实测系统域有 3 个 root 级 LaunchDaemon**（`com.local.work-agent.studio-{health,snapshot,omlx}` · ⚠ `/Library/LaunchDaemons/`）⇒ ⇒ **「持有而不消费」仍成立**（⚠ 实测采集器零引用被删的 4 个文件）⇒ ⇒ **T-A19a/b 已执行**（⚠ 4 个文件已移除）⇒ ⇒ **T-A19c（2 个独有性已不成立的文件）待重裁** | A | **A3**（⚠ T-A19a/b ✅ 已实施 · ⚠ T-A19c ⏸ 待重裁） | — |
 | **A-D24** | ⚠ **两台 studio 的 work-agent 检出形态不同**：⚠ `studio-01` 是 git 检出但停在 `prep/omo-mudio-20261019` / `8d3daa1c`（≈10-19 · 落后 main 约 3 周）**且工作区脏**（两份 `.bak`）；⚠ `unit-studio-01` **根本不是 git 仓**（只一份文件拷贝）⇒ ⇒ 同一个机器类、**两种「不可溯源」** | A | **A4**（T-A24） | — |
+| **A-D25** | ⚠⚠⚥ **两台 studio 的监管面分处【两个 launchd 域】，此前只查了一个域**：⚠ `unit-studio-01` 的 **用户域** `~/Library/LaunchAgents/` 只有 4 个与 work-agent 无关的 plist ⇒ ⇒ **看起来「无监管」**；⚠ **但系统域 `/Library/LaunchDaemons/` 有 3 个 root 级 LaunchDaemon**（`com.local.work-agent.studio-health` · `studio-snapshot` · `studio-omlx`）⇒ ⇒ **监管者一直都在、只是不在用户域**（⚠ `studio-health` 已 `runs = 95` · ⚠ `StartInterval = 900`）⇒ ⇒ ⚠⚠⚥ **「查用户域就判无监管」是一个会重复犯的错**（⚠ 本轮两台机器各犯一次）⇒ ⇒ ⇒ **任何「这台机有没有监管者」的结论，必须同时查 `gui/501` 与 `system` 两个域** | A | **A4**（T-A28/T-A29 的前提订正） | — |
+| **A-D26** | ⚠ **`unit-studio-01` 的 code-server 处于「TCP 通但 HTTP 不响应」**：⚠ 监听口确实在（⚠ `lsof` ⇒ `100.124.50.75:3000 (LISTEN)` · ⚠ 本机 `/dev/tcp` 连得开）⇒ ⇒ **但 HTTP 请求发出后 0 字节返回、5 秒超时**（⚠ `curl` ⇒ `Operation timed out ... with 0 bytes received`）；⚠ 进程活着（PID 61341/61342 · ⚠ `runs = 3`）⇒ ⇒ ⚠ **又一次「进程活着 ≠ 服务可用」**（⚠ 比「端口在不在」更深一层：⚠ **端口在 ≠ 服务在应答**）；⚠ **不是本轮删除造成的**（⚠ 进程 20:21:49 启动 · ⚠ 删除在 20:29 · ⚠ 且 code-server 只读 `~/.config/code-server/config.yaml`、⚠ 不碰 `.secrets/`） | A | **A4** | — |
+| **A-D27** | ⚠ **mini 的 WebDAV 分发面当前【不存在服务端】**：⚠ 台账把 `control-01-magpie-webdav` 登记为 `status = "active"`（⚠ 绑 `100.64.110.118:8090` · ⚠ 备注称 11-08 已交回 launchd）；⚠ **实测 2026-11-09 20:2x：mini 本机 `127.0.0.1:8090` 与 `100.64.110.118:8090` 都是 `http=000`** ⇒ ⇒ **服务没在跑**；⚠ `com.local.magpie-webdav` **作业不在 launchd 里**（⚠ `launchctl list` 只有 `com.yetone.magpie` / `com.local.magpie-{backup-prune,watchdog}`）⇒ ⇒ ⚠ **plist 与 rclone 进程都不在** ⇒ ⇒ ⚠⚠⚥ **台账的 `active` 是【过期登记】⇒ ⇒ 「P-4 要不要给两台 studio 扩容 WebDAV」当前【无服务端可扩】**（⚠ 扩容之前得先决定**要不要重建这个服务端**） | A | **A4**（P-4 的前提订正 · ⚠ **台账订正归 fleet-ops**） | — |
 | 1.5 | `health.py` 假阴性 + `node_id` 串机 | A | A2 | — |
 | 1.6 | 凭据外泄 **C-1 / C-2 / C-3**（C-3 为 git 内泄） | A | A3 | — |
 | 1.3 | studio-01 权限不齐（644 含 secret/password） | A | A3 | — |
@@ -634,3 +637,71 @@ mini 的 `magpie-webdav` 在 `100.64.110.118:8090`，两台 studio 均可达（4
 
 ⚠ **本节【没做】什么**：⚠ **对两台 studio 的写动作仍为零**（⚠ 全程只读 SSH + `stat` + 指纹）；
 ⚠ **没有轮换、没有删除、没有 chmod**（⚠ 那些是 T-A14/T-A15/T-A16/T-A17/T-A19/T-A29 ⇒ ⇒ **逐条放行**）。
+
+---
+
+### 11.11 批次 2 低风险段（⚠ **T-A17 ＋ T-A19a/b 已实施** · 2026-11-09）
+
+⚠⚠⚥ **本节改判了两个既有前提**（⚠ **都不是本轮实施造成的**，⚠ 是本轮**查出来**的）⇒ ⇒ **A-D23 的原表述已作废**（⚠ 见 §3）：
+
+⚠ **订正一：⚠ 「6 个文件里有 3 个是单元机独有件」不成立** —— ⚠ 实测 **MBP 的 `~/Project/work-agent/.secrets/` 有 7 个文件**（⚠ `bot-passwords.txt` / `compute-i9-01-ops-password` / `push-url` / `pve-token` / `worker-token-101` / `worker-token-102` / `worker-token-109`）⇒ ⇒ ⚠ **MBP 才是这批凭据的正本所在**（⚠ `AGENTS.md` 早就写着「`bot-passwords.txt`：**在 MBP 上**」，⚠ 本轮只是把它推广到了**全部 6 个**）⇒ ⇒ ⚠ **单元机那 6 个全是副本、无一是独有** ⇒ ⇒ ⚠ **T-A19c 的整个前提（「这两份是单元机独有的、要先确认」）已不成立**。
+
+⚠ **订正二：⚠ 「单元机无 launchd、无 work-agent 进程」只查了用户域** —— ⚠ 实测 **系统域 `/Library/LaunchDaemons/` 有 3 个 root 级 LaunchDaemon**（⚠ `com.local.work-agent.studio-{health,snapshot,omlx}`）⇒ ⇒ ⚠ **监管者一直都在**（⚠ `studio-health` 已 `runs = 95` · ⚠ `StartInterval = 900` · ⚠ 每 15 分钟写一次 `health.log`）⇒ ⇒ ⚠ **「持有而不消费」这个结论仍然成立**（⚠ 实测采集器源码**零引用** `.secrets` / `token` / `password`）⇒ ⇒ **A-D25**。
+
+---
+
+#### ✅ T-A17（权限收口）—— 2026-11-09 已实施
+
+| 项 | 内容 |
+|---|---|
+| **机器** | `unit-studio-01` |
+| **动作** | ⚠ `chmod 600`：`~/.config/mihomo/config.yaml` ＋ `~/.config/code-server/config.yaml`（⚠ 原 644） |
+| **验收判据** | ⚠ 属主 uid 501 ＝ mihomo(501) / code-server(501) 进程 uid ⇒ ⇒ **600 不影响读**；⚠ 服务未中断：⚠ mihomo 7890/9090 仍在听 · ⚠ `9090/version` ⇒ **401**（⚠ secret 仍生效）· ⚠ code-server 仍在听 |
+| **回退方式** | `chmod 644`（⚠ 立刻可逆） |
+| **实测读数** | ⚠ 11-09 实测两处均已 600；⚠ mihomo `9090` 仍 401 ⇒ secret 有效 |
+
+#### ✅ T-A19a/b（移除凭据副本）—— 2026-11-09 已实施
+
+| 项 | 内容 |
+|---|---|
+| **机器** | `unit-studio-01` |
+| **动作** | ⚠ **移除 4 个文件**：`pve-token` / `worker-token-101` / `worker-token-102` / `worker-token-109`（⚠ 用 `/usr/bin/trash` ⇒ **可回退**） |
+| **移除前读数** | ⚠ 全部 600 · ⚠ 指纹（sha256 前 12）：`fcf889f4b29e` / `c92316d5b4d3` / `41b5d4e0b4b0` / `f2505712bf7b` |
+| **回退来源** | ⚠⚠⚥ **MBP 正本**（⚠ 4 个文件全量 sha256 **逐字节一致** ⇒ ⇒ **可从 MBP 精确复原**，⚠ 无需在单元机留备份 ⇒ ⇒ **不留新的风险源**） |
+| **验收判据** | ⚠ 4 个文件已不存在；⚠ **消费者零命中**（⚠ `lsof` 命中 0 · ⚠ 用户域/系统域 launchd 无读它的作业 · ⚠ 采集器源码零引用）；⚠ **服务未受影响** |
+| **实测读数** | ⚠ 删除后 `.secrets/` 只剩 2 个文件（⚠ `bot-passwords.txt` / `compute-i9-01-ops-password` · ⚠ **属 T-A19c**）；⚠ mihomo `9090` ⇒ **401**（secret 仍生效）· ⚠ splash `8001/v1/models` ⇒ **200**；⚠ `health.log` **零** 凭据相关错误行；⚠ ⚠ **A-D26 的 code-server HTTP 挂死与本动作无关**（⚠ 进程 20:21:49 启动 · ⚠ 删除在 20:29 · ⚠ 且 code-server 只读 `~/.config/code-server/config.yaml`） |
+
+⚠ **本节【没做】什么**：⚠ **T-A19c 的 2 个文件没删**（⚠ `bot-passwords.txt` / `compute-i9-01-ops-password`）—— ⚠ **它们不再是「单元机独有件」**（⚠ **MBP 上有一模一样的正本**）⇒ ⇒ ⚠ **删单元机副本不会丢失任何恢复能力**（⚠ MBP 那份还在）⇒ ⇒ ⚠⚠⚥ **T-A19c 的风险画像整个变了** ⇒ ⇒ **请重裁**（⚠ 见 §11.12）；
+⚠ **T-A14/T-A15/T-A16（三处联动的轮换）没做**；⚠ **T-A29（风暴）没做**（⚠ 等用户跑 runbook · ⚠ 需 sudo）；⚠ **T-A24（检出可溯源）没做**。
+
+#### ⚠ P-4 的只读探测结果（2026-11-09 20:2x）—— ⚠ **结论：当前无服务端可扩**
+
+| 视角 | 读数 | 判读 |
+|---|---|---|
+| `unit-studio-01` → `100.64.110.118:8090` | ⚠ TCP **CLOSED** · ⚠ PROPFIND `http=000` | ⚠ 连不上 |
+| `studio-01` → `100.64.110.118:8090` | ⚠ TCP **CLOSED** · ⚠ PROPFIND `http=000` | ⚠ 连不上 |
+| 两台 studio → mini 的 **tailnet 基本面** | ⚠ **`22` OPEN**（⚠ 同一 tailnet 通）· ⚠ `7890` CLOSED（⚠ mini 无代理 · ⚠ 正常） | ⚠ **不是网络不通 ⇒ 是服务没在跑** |
+| mini **本机** → `127.0.0.1:8090` / `100.64.110.118:8090` | ⚠ **双双 `http=000`** | ⚠⚠⚥ **服务自身就没起** |
+| mini 的 launchd | ⚠ `com.local.magpie-webdav` **作业不存在**（⚠ 只有 `com.yetone.magpie` / `com.local.magpie-{backup-prune,watchdog}`）；⚠ **无 rclone 进程** | ⚠ **plist 与进程都不在** |
+
+⚠⇒⇒ **A-D27**：⚠ 台账里 `control-01-magpie-webdav` 的 `status = "active"` 是**过期登记** ⇒ ⇒ **P-4 这个问题当前无法按原样回答**（⚠ 「要不要给两台 studio 扩容」的前提是**服务端存在**）⇒ ⇒ **要先决定的是「要不要重建这个服务端」**（⚠ 那是 ⚠ **新任务 · 归批次 3 之后**）⇒ ⇒ ⚠ **台账订正归 fleet-ops**（⚠ 本轮未改 · ⚠ 等批次 4）。
+
+### 11.12 ⚠ 待你重裁（T-A19c 的风险画像已变）
+
+⚠ **T-A19c 原判**：「`bot-passwords.txt` / `compute-i9-01-ops-password` 是**单元机独有件** ⇒ ⇒ 先确认/轮换再删（**中风险**）」。
+
+⚠ **实测改判**：⚠ **这 2 个文件在 MBP 上有**逐字节相同**的正本** ⇒ ⇒ **它们不是独有件** ⇒ ⇒ **删单元机副本不丢任何恢复能力**（⚠ bot 池口令登录面已全局关闭 · ⚠ i9 整机离线但正本在 MBP）⇒ ⇒ **风险从中降为低**（⚠ 只动单元机上的 2 个副本 · ⚠ 不动 bot/i9 的凭据本身 · ⚠ 不动 MBP 的正本）。
+
+⚠ **选项**（⚠ **请挑一个**）：
+
+| 选项 | 动作 | 后果 |
+|---|---|---|
+| **甲（推荐）** | ⚠ **只删 unit-studio-01 上这 2 个副本**（⚠ MBP 正本保留） | ⚠ 单元机 `.secrets/` **清空到零文件**（⚠ 目录本身 700 留着）⇒ ⇒ 整机不再带出任何凭据 |
+| 乙 | ⚠ 先**轮换** bot/i9 的口令，再删单元机副本 | ⚠ 动到 bot/i9 凭据面（⚠ **风险更高** · ⚠ i9 离线 ⇒ ⇒ 轮换窗口还要等它上电）⇒ ⇒ 收益仅是「让 bot 池口令也换新」 |
+| 丙 | ⚠ **暂不动**这 2 个 | ⚠ 单元机继续带出 **5 台 bot 的 root 恢复口令** ＋ i9 的 ops 口令 ⇒ ⇒ ⚠ **A-D23 的「整机带出秘密」只解决了一半** |
+
+⚠ **另需裁决的 3 项**：
+
+1. ⚠ **A-D25（监管面查法）** —— ⚠ 是否把「查监管者必须同时查 `gui/501` 与 `system` 两域」写成**探针的硬约束**（⚠ 归 T-A28/T-A29 · ⚠ 建议**写**，⚠ 否则这个错会继续犯）；
+2. ⚠ **A-D27 / P-4（WebDAV）** —— ⚠ **要不要重建 mini 上的 WebDAV 服务端**（⚠ 服务端都没有 ⇒ ⇒ 「给两台 studio 扩容」这个问题当前**无对象**）⇒ ⇒ ⚠ **这是新任务**，⚠ 建议**归批次 3 之后**；
+3. ⚠ **A-D26（code-server HTTP 挂死）** —— ⚠ 是否要查（⚠ ⚠ **它与本轮删除无关**，⚠ 但它让 code-server **实际不可用**，⚠ ⚠ 而台账把它的端口登记为 `active`）⇒ ⇒ ⚠ **建议查**（⚠ 归 T-A28 同批观测面）。
