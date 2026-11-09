@@ -182,6 +182,8 @@ flowchart LR
 | **A-D13** | **dotfiles 硬编码 studio 地址 12 处**（端点真源第三处失守） | A | A1 | — |
 | **A-D14, A-D15** | dotfiles 文档陈述过期 + `tcp-bridge` 的死转发 | A | A1 | — |
 | **A-D22** | ⚠ **local-ops `config/aictl/services.yaml` 仍是第三份机器事实**，且 `unit_studio.direct_host` 是**陈旧地址**（登记 `.110` · 实测 `.112`） | A | **A4**（不在 dotfiles 射程内 ⇒ 归批次 4） | — |
+| **A-D23** | ⚠ **`unit-studio-01` 的 `.secrets/` 里有 mini 的**在役凭据副本**（`pve-token` / `worker-token-101` / `worker-token-102` · ⚠ **逐字节相同**）＋ 3 个**零消费者**件（`bot-passwords.txt` / `compute-i9-01-ops-password` / `worker-token-109`）⇒ ⇒ ⚠ 单元机上**无 cron、无 launchd、无 work-agent 进程**（实测）⇒ ⇒ **持有而不消费** | A | **A3**（T-A18 清点已出 ⇒ ⇒ T-A19 执行待放行） | — |
+| **A-D24** | ⚠ **两台 studio 的 work-agent 检出形态不同**：⚠ `studio-01` 是 git 检出但停在 `prep/omo-mudio-20261019` / `8d3daa1c`（≈10-19 · 落后 main 约 3 周）**且工作区脏**（两份 `.bak`）；⚠ `unit-studio-01` **根本不是 git 仓**（只一份文件拷贝）⇒ ⇒ 同一个机器类、**两种「不可溯源」** | A | **A4**（T-A24） | — |
 | 1.5 | `health.py` 假阴性 + `node_id` 串机 | A | A2 | — |
 | 1.6 | 凭据外泄 **C-1 / C-2 / C-3**（C-3 为 git 内泄） | A | A3 | — |
 | 1.3 | studio-01 权限不齐（644 含 secret/password） | A | A3 | — |
@@ -615,3 +617,20 @@ mini 的 `magpie-webdav` 在 `100.64.110.118:8090`，两台 studio 均可达（4
 ⚠ `docs/2026-11-09-STUDIO-OMLX-KEEPALIVE-RUNBOOK.md` —— ⚠ **含前置核对 · 五步执行 · 四条验收判据 · 分钟级回退**
 ⚠ （⚠ ⚠ **两台 studio 无免密 sudo** ⇒ ⇒ **脚本写不了 ⇒ ⇒ 只能出 runbook 由用户执行**）
 ⚠ ⚠ **顺序建议**：⚠ 先做 T-A28（哨兵补观测）再动它 ⇒ ⇒ 否则风暴止住了、但「为什么那次没起来」仍查不出。
+
+
+---
+
+### 11.10 批次 2 前置清点（**只读** · 2026-11-09 已完成 · 不需放行）
+
+⚠ **交付物**：`docs/2026-11-09-BATCH2-CREDENTIAL-PERMISSION-PRECHECK.md`（⚠ **一个凭据的值都没回显** · ⚠ 只报存在性/权限/大小/**指纹前缀**/消费方）。
+
+⚠ **清点结论（⚠ 逐条都有实测依据）**：
+
+1. ⚠ **unit-studio-01 的 `.secrets/` 6 个文件**：⚠ `pve-token` / `worker-token-101` / `worker-token-102` 与 mini **逐字节相同**（⚠ 大小 + sha256 前 12 位一致）⇒ ⇒ **在役凭据的副本**；⚠ 另外 3 个（`bot-passwords.txt` / `compute-i9-01-ops-password` / `worker-token-109`）**在四个仓里零代码消费者**；⚠ 该机**无 cron、无 work-agent launchd、无 work-agent 进程** ⇒ ⇒ **持有而不消费** ⇒ ⇒ **T-A18 清单：6 个全部建议「移除」**（⚠ 其中 2 个需先确认/轮换）⇒ ⇒ ⚠ **没有任何同步脚本会把 `.secrets/` 送过去** ⇒ ⇒ 移除后不会长回来；
+2. ⚠ **权限面只剩 2 处 644**：unit-studio-01 的 `~/.config/mihomo/config.yaml`（⚠ 含 `secret:`）与 `~/.config/code-server/config.yaml` ⇒ ⇒ **T-A17 就这两条 chmod**；⚠ 两台 studio 的 `~/.omlx/*` / `~/.config/magpie/*` / `~/.ssh/*` **权限本来就对**（600）⇒ ⇒ **不用动**；
+3. ⚠ **⚠ A-D20 的风暴仍在跑**（⚠ 活体读数）：`mlx.error.log` 3,977,363 B（11-08 23:00）⇒ **4,662,173 B**（11-09 07:56）⇒ ⚠ **+1,890 B / 65 s** ⇒ ≈ **1.8 MB/天** ⇒ ⇒ ⚠ **T-A29 越早做越省**（⚠ 无轮转）；
+4. ⚠ **两台 studio 的 work-agent 检出形态不同**（⚠ studio-01 = 落后 3 周且脏的 git 检出 · unit-studio-01 = 非 git 的文件拷贝）⇒ ⇒ 归 **T-A24** 的输入。
+
+⚠ **本节【没做】什么**：⚠ **对两台 studio 的写动作仍为零**（⚠ 全程只读 SSH + `stat` + 指纹）；
+⚠ **没有轮换、没有删除、没有 chmod**（⚠ 那些是 T-A14/T-A15/T-A16/T-A17/T-A19/T-A29 ⇒ ⇒ **逐条放行**）。
