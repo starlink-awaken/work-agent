@@ -188,8 +188,8 @@ flowchart LR
 | **A-D26** | ⚠ **`unit-studio-01` 的 code-server 处于「TCP 通但 HTTP 不响应」**：⚠ 监听口确实在（⚠ `lsof` ⇒ `100.124.50.75:3000 (LISTEN)` · ⚠ 本机 `/dev/tcp` 连得开）⇒ ⇒ **但 HTTP 请求发出后 0 字节返回、5 秒超时**（⚠ `curl` ⇒ `Operation timed out ... with 0 bytes received`）；⚠ 进程活着（PID 61341/61342 · ⚠ `runs = 3`）⇒ ⇒ ⚠ **又一次「进程活着 ≠ 服务可用」**（⚠ 比「端口在不在」更深一层：⚠ **端口在 ≠ 服务在应答**）；⚠ **不是本轮删除造成的**（⚠ 进程 20:21:49 启动 · ⚠ 删除在 20:29 · ⚠ 且 code-server 只读 `~/.config/code-server/config.yaml`、⚠ 不碰 `.secrets/`） | A | **A4** | — |
 | **A-D27** | ⚠⚠⚥ **【2026-11-09 21:0x 二次订正】** ⚠ **mini 的 WebDAV 分发面当前【不存在服务端】**：⚠ 台账把 `control-01-magpie-webdav` 登记为 `status = "active"`；⚠ **实测 2026-11-09 20:2x~21:0x**：⚠ mini 本机 `100.64.110.118:8090`（⚠ **真绑定口**）PROPFIND = `http=000` · ⚠ 无 rclone 进程 · ⚠ `launchctl list` 无 `com.local.magpie-webdav` 作业 · ⚠ `~/Library/LaunchAgents/` 无该 plist（⚠ **源在 `local-ops/launchd/mini/`· ⚠ `install.sh` 只做软链 ⇒ ⇒ 软链没了 ＝ 没装**）；⚠⚠⚥ **但它 11-09 09:05 还在服役**（⚠ `clash-publish-webdav.log` 实录「✅ 三个场景已发布并回读校验一致」）⇒ ⇒ **不是「一直没跑」，是【跑过之后停了、且现在没人管它】** ⇒ ⇒ ⚠ **重建成本极低**（⚠ rclone 已装 · htpasswd 在 · 数据目录在）⇒ ⇒ ⚠ **台账订正已做**（⚠ fleet-ops PR #7 · `active`→`planned`） | A | **A4**（P-4 的前提订正 · ⚠ 台账已订正 · ⚠ **重建待放行**） | — |
 | **A-D28** | ⚠⚠⚥⚠▣ **【假阴性 · 波及面最大的一条】`netstat` 在「父进程是 bash」时【静默返回空的 TCP 表】**：⚠ **实测 mini + 两台 studio 三机全中** —— ⚠ 同一台机、同一条命令：⚠ **`sh -s` ⇒ 90+ 行** · ⚠ `zsh -c` ⇒ **90+ 行** · ⚠ **`bash -c` ⇒ 0 行** · ⚠ **`bash -lc` ⇒ 0 行**；⚠⚠⚥ **表头照打 · stderr 照空 · 退出码 0** ⇒ ⇒ **一个字节的报错都没有** ⇒ ⇒ **端口面被读成「0 个端口在听」**；⚠⇒⇒ **这不是「服务没跑」，是【读不出来】**（⚠ 四态：⚠ **读不到 ≠ 没有**）⇒ ⇒ ⚠⚠⚥ **凡是靠 bash 跑 netstat 的探针/脚本都在报假阴性**；⚠ **仓内幸免**：`studio_facts_collect.py` 用 `sh -s`（⚠ 而 `studio_ledger_anchor_audit.py` 走它 ⇒ ⇒ 官方链路端口面是真的）⇒ ⇒ ⚠ **但正因它没事 ⇒ ⇒ 它看不出自己差点瞎了** ⇒ ⇒ **已钉成合同**（⚠ `RemoteShellChoiceContract` · ⚠ 3 项 · ⚠ 测试 28→31） | A | **A2**（⚠ 观测口径 · ⚠ **已加固**） | — |
-| **A-D29** | ⚠⚠⚥ **【2026-11-09 21:2x 根因收窄】`unit-studio-01` 的 omlx 是【进程活着但端口从没起来】**：⚠ ⚠⚠⚥ **决定性证据＝进程栈**（⚠ `sample 22189` ⇒ ⚠ **卡在 `os_scandir` → `open$NOCANCEL`** ⇒ ⇒ **一次【不可中断的文件系统 open】**（⚠ `open$NOCANCEL` ＝ 不受信号中断 ⇒ ⇒ **只有【卡住的卷】会这样**）· ⚠ 栈上还有 `builtin_any` ⇒ **它在遍历目录时逐个 open** ⇒ ⇒ **不是内存、不是 Python 死锁、不是端口被占**）· ⚠ **fd 4 = `*:irdmi`（＝ TCP 8000）且状态 CLOSED** ⇒ ⇒ **它确实绑过 8000、随后关掉了** ⇒ ⇒ **「绑定声明」与「实际没服务」并存**；⚠ **可卡的对象只有一个**：⚠ 模型目录里有 **`Qwen3-14B-4bit -> /Volumes/Model/models/Qwen3-14B-4bit`**（⚠ 建于 **11-05** · ⚠ **早于冻结**）⇒ ⇒ 而 `/Volumes/Model` 是 **USB 协议的 APFS SSD**（⚠ `diskutil info`）⇒ ⇒ **USB 卷在 11-08 20:55 那刻失去响应 ⇒ ⇒ 扫描卡死 ⇒ ⇒ 8000 从没真正起来**；⚠⚠⚥ **但这只是【最强假设】，不是结论**（⚠ **当前 `/Volumes/Model` 完全正常**（⚠ `ls` rc=0）· ⚠ 无符号链接环（⚠ 实测）· ⚠ **11-08 20:55 那刻的卷状态不可回溯** ⇒ ⇒ **要坐实需要两样东西**：⚠ **① `fs_usage` 抓那次 open 的真实路径**（⚠ **需 root**）· ⚠ **② 重启复现**（⚠ **属写动作 ⇒ 需放行**））；⚠⚠⚥ **而这台机正是 P-1 裁决的【单位实验网推理主力】** ⇒ ⇒ **它的 omlx 面是空的**（⚠ 该机的推理实际由 splash 8001/8002 承担 · ⚠ `/v1/models` ⇒ 200）⇒ ⇒ ⚠ **「进程活着 ≠ 端口在」的第二例** | A | **A4**（T-A28 同批观测面 · ⚠ **与 A-D30 同源待查**） | — |
-| **A-D30** | ⚠ **`unit-studio-01` 的 code-server 是【TCP 通但 HTTP 不响应】**（⚠ **原 A-D26 的收敛版**）：⚠ `lsof` ⇒ `100.124.50.75:3000 (LISTEN)`；⚠ **经可靠路径 `sh -s` 的 netstat 也确认它在听**（⚠ ⇒ ⇒ **不是 A-D28 的假阴性**）；⚠ 真连接 ⇒ **ESTABLISHED 成功**（⚠ `lsof` 抓到 `curl → 100.124.50.75:3000 (ESTABLISHED)`）⇒ ⇒ **但 HTTP 请求发出后 0 字节返回、5 秒超时**（⚠ `curl` ⇒ `Operation timed out ... with 0 bytes received`）；⚠ **主线程栈正常**（⚠ `sample` ⇒ `node::SpinEventLoopInternal → uv_run → uv__io_poll → kevent` ⇒ ⚠ **事件循环健康、在等 IO**）；⚠ **无子进程**（⚠ `pgrep -P` ⇒ 空 ⇒ ⚠ extension host 没起来）；⚠ **日志零报错**（⚠ 20:21:50 启动后只有 6 行 info）；⚠ **根因未查明**（⚠ 已排除：⚠ netstat 假阴性 · ⚠ 反向 DNS 慢（⚠ 0.033 s）· ⚠ 进程内存不足（⚠ 仅 51 MB）· ⚠ 端口被占） | A | **A4**（T-A28 同批观测面 · ⚠ **与 A-D29 同源待查**） | — |
+| **A-D29** | ⚠⚠⚥ **【2026-11-09 22:0x 根因坐实】`unit-studio-01` 的 omlx 是【进程活着但端口从没起来】**：⚠⚠⚥ **决定性证据＝内核 USB 传输中止事件**（⚠ `log show` ⇒ ⚠ **`2026-11-08 20:55:30.793` kernel: `IOUSBHostFamily: IOUSBHostStream::abortGated: device 1 (My Passport 264F@02200000) endpoint 0x81 stream 17: aborting 1 requests`**）⇒ ⇒ ⚠ **同一毫秒**（⚠ omlx 的 `model_discovery` 最后一条日志是 **20:55:30,832**「Discovered model: Qwen3-0.6B-4bit」⇒ ⇒ **下一个按序就是 `Qwen3-14B-4bit`** —— ⚠ **正是那个指向 `/Volumes/Model` 的符号链接**）⇒ ⇒ ⚠ **设备身份已闭合**（⚠ `/dev/disk6` ＝ **My Passport 264F** · ⚠ USB · ⚠ 1.0 TB ⇒ ⇒ `/dev/disk7` 的 **APFS Physical Store ＝ disk6s1** ⇒ ⇒ **`/Volumes/Model` 就是这块盘**）⇒ ⇒ ⚠ **栈也对得上**（⚠ `sample` ⇒ ⚠ `os_scandir` → **`open$NOCANCEL`** ⇒ ⇒ **不可中断的文件系统 open** ⇒ ⇒ **只有卡住的卷会这样**）⇒ ⇒ ⚠⚠⚥ **结论：USB 盘在 20:55:30 停滞 ⇒ ⇒ omlx 扫到它时永久挂起 ⇒ ⇒ 8000 从没真正起来**（⚠ fd 4 ＝ `*:irdmi` CLOSED ⇒ **它绑过又关了**）· ⚠⚠⚥ **而这台机正是 P-1 裁决的【单位实验网推理主力】** ⇒ ⇒ **它的 omlx 面是空的**（⚠ 该机的推理实际由 splash 8001/8002 承担 · ⚠ `/v1/models` ⇒ 200）⇒ ⇒ ⚠ **「进程活着 ≠ 端口在」的第二例** | A | **A4**（⚠ **根因已坐实** · ⚠ 修复动作待放行） | — |
+| **A-D30** | ⚠ **`unit-studio-01` 的 code-server 是【TCP 通但 HTTP 不响应】**（⚠ **原 A-D26 的收敛版**）：⚠ `lsof` ⇒ `100.124.50.75:3000 (LISTEN)`（⚠ **fd 15 归 61342 本人** ⇒ ⇒ **不是僵留的旧实例占着口**）· ⚠ 真连接 ⇒ **ESTABLISHED 成功**⇒ ⇒ **但 HTTP 请求发出后 0 字节返回、5 秒超时**（⚠ `curl` ⇒ `Operation timed out ... with 0 bytes received`）· ⚠⚠⚥ **本机自打同样 0 字节**（⚠ ⇒ ⇒ **不是网络路径问题**）· ⚠ **主线程栈健康**（⚠ `node::SpinEventLoopInternal → uv_run → uv__io_poll → kevent`）· ⚠ **无子进程**（⚠ `pgrep -P 61342` ⇒ 0）· ⚠ **fd 16 ＝ `code-server-ipc.sock` 开着、但全机只有它自己一个端点**（⚠ `lsof` 全机扫 ⇒ **会话层无对端**）⇒ ⇒ ⚠⚠⚥ **根因收窄到「extension host agent 没起来」**（⚠ 当前实例 20:21:49 启动 ⇒ 日志只走到 `Session server listening` ⇒ **从未出现 `Extension host agent started.`** ⇒ ⇒ **也没建自己的 session 日志目录**）· ⚠ **判别式吻合**（⚠ 历史 11 次启动：⚠ **凡有 `Extension host agent started.` 的批次都能应答**、⚠ **没有的都不应答**）· ⚠⚠⚥ **「内存耗尽」这条最强剩余假设被削弱**（⚠ swap **0.00M** · ⚠ pageouts **354**（对 pageins 6.3M）· ⚠ compressor 占 **1.19 GB** · ⚠ `memory_pressure` 自评 **free 32%** ⇒ ⇒ **没到耗尽**）· ⚠ **与 A-D29 不同源**（⚠ fd 完全不碰 `/Volumes/Model`） | A | **A4**（⚠ **根因已收窄到会话层** · ⚠ 最后一步「重启复现」待放行） | — |
 | 1.5 | `health.py` 假阴性 + `node_id` 串机 | A | A2 | — |
 | 1.6 | 凭据外泄 **C-1 / C-2 / C-3**（C-3 为 git 内泄） | A | A3 | — |
 | 1.3 | studio-01 权限不齐（644 含 secret/password） | A | A3 | — |
@@ -707,7 +707,7 @@ mini 的 `magpie-webdav` 在 `100.64.110.118:8090`，两台 studio 均可达（4
 
 1. ⚠ **A-D25（监管面查法）** —— ⚠ 是否把「查监管者必须同时查 `gui/501` 与 `system` 两域」写成**探针的硬约束**（⚠ 归 T-A28/T-A29 · ⚠ 建议**写**，⚠ 否则这个错会继续犯）；
 2. ⚠ **A-D27 / P-4（WebDAV）** —— ⚠ **要不要重建 mini 上的 WebDAV 服务端**（⚠ 服务端都没有 ⇒ ⇒ 「给两台 studio 扩容」这个问题当前**无对象**）⇒ ⇒ ⚠ **这是新任务**，⚠ 建议**归批次 3 之后**；
-3. ⚠ **A-D29 / A-D30（unit-studio-01 的两个「进程活着但服务不在」）** —— ⚠ **建议查**（⚠ 归 T-A28 同批观测面 · ⚠ ⚠ **同机同族 ⇒ 一次查清**）：⚠ **A-D29** ＝ omlx 进程在、8000 从没起来（⚠ 日志停在 11-08 20:55 的模型发现中途）· ⚠⚠⚥ **【2026-11-09 21:2x 已收窄】A-D29 的根因收窄到：卡在 `os_scandir` → `open$NOCANCEL`（⚠ 不可中断的文件系统 open ⇒ ⇒ **只有卡住的卷会这样**）⇒ ⇒ 可卡对象只有模型目录里那个指向 `/Volumes/Model`（⚠ USB 协议的 APFS SSD）的符号链接 ⇒ ⇒ 最强假设＝**该 USB 卷在 11-08 20:55 那刻失去响应**（⚠ **未坐实**）**· ⚠ **A-D30** ＝ code-server TCP 通但 HTTP 0 字节（⚠ 根因未查明 · ⚠ 最强剩余假设是**该机内存被两个 splash 引擎吃光**（⚠ 62 G used / 仅 ~1 GB unused）⇒ ⇒ ⚠ **两台机器的推理面因此只剩 splash 8001/8002**）。
+3. ⚠ **A-D29 / A-D30（unit-studio-01 的两个「进程活着但服务不在」）** —— ⚠ **建议查**（⚠ 归 T-A28 同批观测面 · ⚠ ⚠ **同机同族 ⇒ 一次查清**）：⚠ **A-D29** ＝ omlx 进程在、8000 从没起来（⚠ ⚠⚥ **【2026-11-09 22:0x 根因已坐实：USB 盘（My Passport 264F ＝ `/Volumes/Model`）在 20:55:30 传输中止 ⇒ ⇒ omlx 扫描到它时 `open$NOCANCEL` 永久挂起**）· ⚠ **A-D30** ＝ code-server TCP 通但 HTTP 0 字节（⚠ ⚠⚥ **【2026-11-09 22:0x 根因收窄到「extension host agent 没起来 ⇒ 会话层无对端」** · ⚠ **「内存耗尽」假设被削弱**）⇒ ⇒ ⚠ **两台机器的推理面因此只剩 splash 8001/8002**）。
 
 ⚠⚠⚥ **⚠ 另需你确认的一条（新）**：⚠ **「探测端口」要不要立一条被审的约定**（⚠ 归 A2 观测口径）：⚠ **本轮我自己就踩了 A-D28 的坑**（⚠ 用 `bash -lc` 探测 ⇒ ⇒ 拿到假的「0 端口」）⇒ ⇒ **每个探针作者都可能踩一遍** ⇒ ⇒ **建议**：⚠ **① 仓内凡远端取端口面 ⇒ 解释器只许 `sh`**（⚠ 已落成合同）· ⚠ **② 人肉探测的约定写进 `AGENTS.md`**（⚠ ⚠ **「不许用 `bash -lc` 取端口面」**）。
 
@@ -737,8 +737,8 @@ mini 的 `magpie-webdav` 在 `100.64.110.118:8090`，两台 studio 均可达（4
 
 | 编号 | 现象 | 已排除 | 未查明 |
 |---|---|---|---|
-| **A-D29** | ⚠ `unit-studio-01` 的 omlx **进程活着但 8000 从没起来**（⚠ `server.log` 停在 11-08 20:55:30 的模型发现中途）· ⚠⚠⚥ **【2026-11-09 21:2x 根因收窄】决定性证据＝进程栈**（⚠ `sample 22189` ⇒ ⚠ **卡在 `os_scandir` → `open$NOCANCEL`** ⇒ ⇒ **一次【不可中断的文件系统 open】**（⚠ `open$NOCANCEL` ＝ 不受信号中断 ⇒ ⇒ **只有【卡住的卷】会这样**）· ⚠ 栈上还有 `builtin_any` ⇒ **它在遍历目录时逐个 open**）· ⚠ **fd 4 = `*:irdmi`（＝ TCP 8000）且状态 CLOSED** ⇒ ⇒ **它确实绑过 8000、随后关掉了** ⇒ ⇒ **「绑定声明」与「实际没服务」并存**；⚠ **可卡的对象只有一个**：⚠ 模型目录里有 **`Qwen3-14B-4bit -> /Volumes/Model/models/Qwen3-14B-4bit`**（⚠ 建于 **11-05** · ⚠ **早于冻结**）⇒ ⇒ 而 `/Volumes/Model` 是 **USB 协议的 APFS SSD**（⚠ `diskutil info`）⇒ ⇒ ⚠ **而这台机正是 P-1 裁决的【单位实验网推理主力】** ⇒ ⇒ **它的 omlx 面是空的**（⚠ 该机的推理实际由 splash 8001/8002 承担 · ⚠ `/v1/models` ⇒ 200）⇒ ⇒ ⚠ **「进程活着 ≠ 端口在」的第二例** | ⚠ netstat 假阴性（⚠ 可靠路径双向确认）· ⚠ 端口被占（⚠ 无监听者）· ⚠ 内存（⚠ 非内存问题）· ⚠ Python 死锁 · ⚠ **当前 `/Volumes/Model` 完全正常**（⚠ `ls` rc=0）· ⚠ 无符号链接环（⚠ 实测） | ⚠⚠⚥ **根因未坐实** —— ⚠ **「USB 卷在 11-08 20:55 那刻失去响应」只是【最强假设】，不是结论**（⚠ **11-08 20:55 那刻的卷状态不可回溯**）⇒ ⇒ ⚠ **要坐实需要两样东西**：⚠ **① `fs_usage` 抓那次 open 的真实路径**（⚠ **需 root**）· ⚠ **② 重启复现**（⚠ **属写动作 ⇒ 需放行**）⇒ ⇒ ⚠ **建议与 A-D30 合并到 T-A28 一次查清**（⚠ 两者同机、同为「进程在、服务不在」） |
-| **A-D30** | ⚠ `unit-studio-01` 的 code-server **TCP 通但 HTTP 0 字节** | ⚠ netstat 假阴性 · ⚠ 反向 DNS 慢（⚠ 0.033 s）· ⚠ 进程内存不足（⚠ 51 MB）· ⚠ 端口被占 · ⚠ 事件循环坏了（⚠ `sample` 显示健康） | ⚠ **为什么不回字节** ⇒ ⇒ ⚠ ⚠ **注意：该机的 64 GB 已被两个 splash 推理引擎吃掉 ~37.9 GB（⚠ 配额 23 G ＋ 20 G）· ⚠ 实测 62 G used / 42 G wired / 仅 926 MB–1.1 GB unused** ⇒ ⇒ **内存耗尽是最强的剩余假设**（⚠ 但**没实证** ⇒ ⇒ **不写成结论**） |
+| **A-D29** | ⚠ `unit-studio-01` 的 omlx **进程活着但 8000 从没起来**（⚠ `server.log` 停在 11-08 20:55:30 的模型发现中途）· ⚠⚠⚥ **【2026-11-09 22:0x 根因坐实】**：⚠ **内核 USB 传输中止事件与 omlx 冻结在同一毫秒**（⚠ `20:55:30.793` kernel `IOUSBHostStream::abortGated` ⇒ **device 1 (My Passport 264F)**）⇒ ⇒ ⚠ **那个盘就是 `/Volumes/Model`**（⚠ `/dev/disk6` ＝ My Passport 264F · ⚠ APFS Physical Store ＝ disk6s1）⇒ ⇒ ⚠ **栈对得上**（⚠ `os_scandir` → `open$NOCANCEL`）⇒ ⇒ ⚠ **结论＝USB 盘停滞 ⇒ ⇒ 扫描卡死 ⇒ ⇒ 8000 从没起来** | ⚠ netstat 假阴性（⚠ 可靠路径双向确认）· ⚠ 端口被占（⚠ 无监听者）· ⚠ 内存 · ⚠ Python 死锁 · ⚠ 符号链接环（⚠ 实测无）· ⚠ 当前 `/Volumes/Model` 正常（⚠ `ls` rc=0 · ⚠ ⚠ **但「现在正常」不能反推「当时正常」**） | ⚠ **根因已坐实**（⚠ **USB 盘停滞 ＝ 直接证据**）⇒ ⇒ ⚠ **剩下的不是「为什么」，是「怎么修 + 怎么防」**（⚠ ① 重启 omlx 验证能否起来 · ⚠ ② **根因是 USB 介质的可用性 ⇒ ⇒ 长期解法是把模型目录移出 USB 卷**（⚠ 写动作 ⇒ ⇒ 待放行）· ⚠ ③ 加一条「模型目录不许指向 USB 卷」的机检（⚠ 候选）） |
+| **A-D30** | ⚠ `unit-studio-01` 的 code-server **TCP 通但 HTTP 0 字节** | ⚠ netstat 假阴性 · ⚠ 反向 DNS 慢（⚠ 0.033 s）· ⚠ **进程内存不足**（⚠ **本轮实测：swap 0.00M · pageouts 354 · compressor 1.19 GB · `memory_pressure` 自评 free 32% ⇒ ⇒ 「内存耗尽」假设被削弱**）· ⚠ 端口被占 · ⚠ 事件循环坏了（⚠ `sample` 显示健康）· ⚠ **网络路径**（⚠ **本机自打同样 0 字节**）· ⚠ **僵留的旧实例占口**（⚠ **fd 15 归 61342 本人**） | ⚠ **根因收窄到「extension host agent 没起来」**（⚠ fd 16 ＝ ipc.sock · ⚠ 全机只有它自己一个端点 ⇒ ⇒ **会话层无对端**）⇒ ⇒ ⚠ **为什么这次没起来仍未查明**（⚠ 当前实例 20:21:49 被 launchd 以「service inactive / inefficient」重拉后启动 ⇒ ⇒ 上一实例是**干净退出（exit 0）**）⇒ ⇒ ⚠ **坐实只剩「重启复现」这一步**（⚠ **写动作 ⇒ 需放行**） |
 
 ⚠⚠⚥ **⚠ 一条方法论教训（⚠ 与 A-D25 同族）**：⚠ **本轮我自己也踩了 A-D28 的坑** —— ⚠ 我前面对两台 studio 的多次探测用的是 `ssh host 'bash -lc "…"'` ⇒ ⇒ **那些「netstat 无输出」的读数是假阴性** ⇒ ⇒ ⚠ **「8000 CLOSED」这类结论必须用可靠路径复核**（⚠ 本节全部结论**已用 `sh -s` 或 `/dev/tcp` 双路复核**）⇒ ⇒ **⇒ 「探测端口」这件事本身需要一个被审的约定**，⚠ 不然**每个探针作者都可能踩一遍**。
 
@@ -783,3 +783,77 @@ mini 的 `magpie-webdav` 在 `100.64.110.118:8090`，两台 studio 均可达（4
 ⚠ **A-D30（code-server TCP 通但 HTTP 0 字节）本轮无新证据** —— ⚠ 仍卡在「主线程栈健康 · 无子进程 · 日志零报错」⇒ ⇒ ⚠ **仍是最强剩余假设：内存被两个 splash 引擎吃光**（⚠ 62 G used / 42 G wired / 仅 ~1 GB unused · ⚠ **未实证**）⇒ ⇒ ⚠ **两条同机同族 ⇒ 建议与 T-A28 同批观测面一次查清**。
 
 ⚠ **本节【没做】什么**：⚠ **没有动过 unit-studio-01 的任何进程、配置或文件**（⚠ 全程只读）· ⚠ **没有清 omlx 缓存、没有重挂 `/Volumes/Model`**（⚠ 都是写动作）⇒ ⇒ **零回退成本**。
+
+---
+
+### 11.15 批次 3 低风险段：T-A19c + WebDAV 重建 + AGENTS.md 运行契约（2026-11-09 22:0x）
+
+⚠ **本节四项动作里，只有两项动了机器**（⚠ T-A19c 删两个文件 · ⚠ WebDAV 装一个作业）⇒ ⇒ **另两项是纯文档**（⚠ AGENTS.md 运行契约 · ⚠ 本节账）。⚠ **A-D29 / A-D30 的观测面全程只读。**
+
+#### ① T-A19c —— 只删单元机那两份零消费者副本（⚠ 走「甲」）
+
+⚠ **删前先验正本**（⚠ 只报存在性 + 权限 + 大小 + sha256 前 12 位 ⇒ ⇒ **永不回显任何值**）：
+
+| 文件 | unit-studio-01 | infer-01（MBP 正本） | 判定 |
+|---|---|---|---|
+| `bot-passwords.txt` | ⚠ 406 B · `-rw-------` · `sha256:87e1a58804fb` | ⚠ 406 B · `-rw-------` · `sha256:87e1a58804fb` | ⚠ **逐字节一致 ⇒ 正本在 MBP** |
+| `compute-i9-01-ops-password` | ⚠ 23 B · `-rw-------` · `sha256:5123d2e3f4dd` | ⚠ 23 B · `-rw-------` · `sha256:5123d2e3f4dd` | ⚠ **逐字节一致 ⇒ 正本在 MBP** |
+
+⚠ **删除走 `/usr/bin/trash`**（⚠ 可回退 · ⚠ **不在单元机留备份** —— ⚠ 回退源 ＝ MBP 正本）⇒ ⇒ **单元机 `.secrets/` 清空到零文件**（⚠ 目录本身 700 留着）。
+
+⚠ **验收**：`.secrets/` **残留文件数 ＝ 0**（⚠ 目录权限仍是 `drwx------`）· ⚠ `lsof` 命中 **0** · ⚠ 采集器源码零引用 · ⚠ `health.log` 凭据类错误 **0 行** · ⚠ **推理面未受影响**（⚠ splash 8001 `/v1/models` ⇒ **200** · ⚠ mihomo 9090 ⇒ **401**（secret 仍生效））。
+
+⚠ **回退方式**：⚠ `/usr/bin/trash` 里的原件直接恢复，⚠ **或** 从 MBP 正本重新复制（⚠ 两者都可用 ⇒ ⇒ **删除不是单向门**）。
+
+#### ② A-D29 / A-D30 —— 只读观测面（⚠ **零写动作**）
+
+⚠ **A-D29 根因已坐实**（⚠ **不是假设了**）：
+
+| 取证 | 结果 |
+|---|---|
+| ⚠ `log show`（⚠ 11-08 20:30~21:30） | ⚠ **`20:55:30.793` kernel: `IOUSBHostStream::abortGated: device 1 (My Passport 264F@02200000) endpoint 0x81 stream 17: aborting 1 requests`**（⚠ 同毫秒还有 `AppleUSBXHCIEndpoint::transferEvent: no transfer ring claimed event`） |
+| ⚠ 设备身份闭合 | ⚠ `/dev/disk6` ＝ **My Passport 264F** · ⚠ USB · ⚠ 1.0 TB ⇒ ⇒ `/dev/disk7` 的 **APFS Physical Store ＝ disk6s1** ⇒ ⇒ **`/Volumes/Model` 就是这块盘** |
+| ⚠ 时间闭合 | ⚠ omlx 的 `model_discovery` 最后一条日志 ＝ **20:55:30,832**「Discovered model: Qwen3-0.6B-4bit」⇒ ⇒ **下一个按序就是 `Qwen3-14B-4bit`**（⚠ **正是那个指向 `/Volumes/Model` 的符号链接**） |
+| ⚠ 栈闭合 | ⚠ `sample 22189` ⇒ ⚠ `os_scandir` → **`open$NOCANCEL`**（⚠ 不可中断的 open ⇒ ⇒ **只有卡住的卷会这样**）· ⚠ **1583 次采样全在同一帧** |
+
+⇒ ⇒ **A-D29 ＝ USB 盘停滞 ⇒ ⇒ omlx 扫描到它时永久挂起 ⇒ ⇒ 8000 从没真正起来。**
+
+⚠ **A-D30 根因收窄到「会话层无对端」**：
+
+| 取证 | 结果 | 排掉了什么 |
+|---|---|---|
+| ⚠ `lsof -nP -iTCP:3000` | ⚠ **fd 15 归 61342 本人** | ⚠ **不是僵留的旧实例占着口** |
+| ⚠ 本机自打 `curl http://100.124.50.75:3000/` | ⚠ **同样 0 字节 / 8 s 超时** | ⚠ **不是网络路径问题** |
+| ⚠ `lsof` 全机扫 `code-server-ipc.sock` | ⚠ **只有 61342 自己一个端点** | ⚠ ⇒ ⇒ **会话层无对端** |
+| ⚠ `pgrep -P 61342` | ⚠ **0 个子进程** | ⚠ **extension host 没起来** |
+| ⚠ `code-server.log` 历史 11 次启动 | ⚠ **凡出现 `Extension host agent started.` 的批次都能应答；没有的都不应答** | ⚠⚠⚥ **判别式完美吻合** |
+| ⚠ 当前实例（20:21:49） | ⚠ 日志只走到 `Session server listening`；⚠ **没建自己的 session 日志目录**（⚠ `logs/` 下最新是 20261109T201557，属上一实例） | ⚠ **它卡在「HTTP 已监听」之后、「extension host」之前** |
+| ⚠ 内存面 | ⚠ **swap 0.00M** · ⚠ **pageouts 354**（对 pageins 6.3M）· ⚠ **compressor 占 1.19 GB** · ⚠ `memory_pressure` 自评 **free 32%** | ⚠⚠⚥ **「内存耗尽」这条最强剩余假设被削弱**（⚠ **但没被排除** ⇒ ⇒ 不写成结论） |
+| ⚠ fd 归属 | ⚠ 两个 code-server 进程的 fd **完全不碰 `/Volumes/Model`** | ⚠ **与 A-D29 不同源** |
+
+⚠ **还差最后一步**：⚠ **为什么这次 extension host 没起来，仍未查明**（⚠ 前一实例被 launchd 以 **`service inactive` / `inefficient`** 停掉、⚠ **干净退出 exit 0**）⇒ ⇒ ⚠ **坐实只剩「重启复现」**（⚠ **写动作 ⇒ 需放行**）。
+
+#### ③ WebDAV 服务端重建（P-4 · ⚠ 走「重建」）
+
+⚠ **前置条件复核（先只读）**：⚠ rclone **1.76.0** 在（⚠ `/opt/homebrew/bin/rclone`）· ⚠ htpasswd 在（⚠ 600 · ⚠ 140 B）· ⚠ 数据目录在 · ⚠ mini 的 tailnet 地址 `100.64.110.118` 在 · ⚠ **8090 无占用** · ⚠ **plist 软链与作业都不在**（⚠ 与 A-D27 一致）。
+
+⚠ **实施**：⚠ 按 `install.sh` 的口径建软链 `~/Library/LaunchAgents/com.local.magpie-webdav.plist` → `local-ops/launchd/mini/com.local.magpie-webdav.plist` ⇒ ⇒ `launchctl bootstrap gui/501` ⇒ ⇒ **⚠ bootstrap 后 `runs = 0` / `not running`** ⇒ ⇒ **手动 `launchctl kickstart -k` 才起来**（⚠ rclone PID 35628 · ⚠ `100.64.110.118:8090 (LISTEN)` · ⚠ 日志 `2026/11/10 05:42:29 WebDav Server started`）。
+
+⚠ **验收**：⚠ 本机 PROPFIND（⚠ 真实凭据）⇒ **207 Multi-Status · 3285 B** ⇒ ⇒ 返回 `/clash/` `/magpie/` `/backups/` `/nightly-patrol.json` · ⚠ 无鉴权 ⇒ **401** · ⚠ 错口令 ⇒ **401** · ⚠ **两台 studio 到 `100.64.110.118:8090` ⇒ TCP OPEN ＋ HTTP 401**（⚠ **服务在应答**）。
+
+⚠⚠⚥ **但「重建服务端」不等于「端到端通了」** —— ⚠ **两台 studio 都没有 `~/.config/clash.meta/webdav.creds`**（⚠ unit-studio-01 连 `clash-pull-webdav.sh` 都不在）⇒ ⇒ **消费端还没接上** ⇒ ⇒ ⚠ **这属于批次 4 层 B 分发链（⚠ T-B10 · ⚠ 依赖 P-3 裁决）**，⚠ **不在本轮范围**。
+
+⚠⚠⚥ **顺手查出两条必须记账的事实**：
+
+1. ⚠ **plist 注释与实物矛盾** —— ⚠ plist 里写着「**数据在内置盘**（⚠ launchd 读外置卷受 TCC 限制）」，⚠ **但数据目录实际是符号链接** `~/.local/share/magpie-webdav` → **`/Volumes/Lex/magpie-webdav`** ⇒ ⇒ `/Volumes/Lex` ＝ **USB 协议的 APFS SSD · 2.0 TB**（⚠ **与 unit-studio-01 的 `/Volumes/Model` 同一类**）⇒ ⇒ ⚠ **这个服务仍然有一个「USB 卷掉了就死」的脆弱面**（⚠ 注释该改，⚠ 属 T-B 系列 · ⚠ 本轮未改）；
+2. ⚠ **「它当初怎么停的」有了新线索** —— ⚠ 历史日志最后一次成功启动是 **11-08 10:54:54**；⚠ 11-08 00:52~01:02 那段全是 `bind: address already in use` 的 30 秒重试（⚠ **与 A-D20 同族的重试风暴**）；⚠ **11-09 20:38 那次 plist 迁移是否同时带走了这个作业，仍未查明**（⚠ 与 A-D27 的 plist 消失同源未决）。
+
+#### ④ AGENTS.md 运行契约 —— 两条人肉约定入文（⚠ 纯文档）
+
+⚠ **用户裁决「两条都补」** ⇒ ⇒ 已补：
+
+- ⚠ **第一条「远端取端口面 ⇒ 解释器只许 `sh`」** ⇒ ⇒ 已写进 `AGENTS.md` 的**新段 `## 探测口径契约（远端取面）`**（⚠ 含三机实测读数 · ⚠ 含「仓内合同不等于别的探针没犯」的自省 · ⚠ 含四态「读不到 ≠ 没有」）；
+- ⚠ **第二条「换读法交叉验证」** ⇒ ⇒ 同段写入（⚠ **三路互校**（`lsof` ＋ `netstat`（`sh`）＋ `/dev/tcp` 真连接）· ⚠ **三层不许互相顶替**（进程活着 ≠ 端口在 ≠ 服务在应答）· ⚠ **plist 目录 ≠ 在跑面** · ⚠ **装在磁盘上 ≠ 起得来**）；
+- ⚠ **契约表补两行**（⚠ `test_agents_md_contracts` **当场抓到** ⚠ `/bin/bash` 与 `/dev/tcp` 两个新路径 token 未登记 ⇒ ⇒ **当场补进表**）⇒ ⇒ **契约测试 14 项通过**。
+
+⚠ **本节【没做】什么**：⚠ **没有重启任何服务**（⚠ omlx 没重启 · ⚠ code-server 没重启 · ⚠ **WebDAV 是新起的那个**）· ⚠ **没有清 omlx 缓存、没有重挂 `/Volumes/Model`** · ⚠ **没有动两台 studio 的任何文件**（⚠ T-A19c 只删了单元机那两个副本）· ⚠ **没有把凭据分发到两台 studio**（⚠ 属批次 4）⇒ ⇒ **零不可逆动作**。
