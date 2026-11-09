@@ -48,6 +48,15 @@ EFI 1G / `/` 150G / `/srv` 300G（数据/模型暂存）/ VG 余 ~500G 留扩展
 
 ## 4 · 配置候选（离线, 不冒充已部署）
 
+### 4.0 预装机制（承 bot 池 seed 模式, 2026-11-09 用户定版）
+
+机制母本: DEBIAN13 装机 U 盘(ISO 展开 + 根目录 seed 农场, 一台一 seed) + `work-agent/preseed/*.seed`。
+late_command 七要素照搬: networkd 静态网络(通配网卡)/hostname+hosts/resolv/root 双公钥(id_ed25519_um870 + 主力)/PermitRootLogin prohibit-password/chrony server iburst/清 ifupdown 残留。
+
+- **285h-02(Ubuntu)**: 等价物 = autoinstall U 盘(live-server ISO + 第二分区 CIDATA 卷放 user-data/meta-data), late-commands 移植上述七要素(PVE 网关 .2、DNS 223/119、chrony 指 .11)
+- **285h-01/03(PVE)**: 安装器交互(单机 5 分钟) + **first-boot 脚本**等价落地: apt 源改清华 proxmox/关 subscription 弹窗/root 双公钥+prohibit-password/chrony iburst
+- 工具包基线(三机统一): openssh-server ca-certificates git curl jq htop tmux smartmontools lm-sensors ufw python3-venv nvme-cli(照 bot.seed pkgsel + 运维基线扩展)
+
 ### PVE 安装应答要点（01/03, 安装器交互或 answer 文件后补）
 - 时区 Asia/Shanghai; root 密钥登录优先; 管理口 mgmt=.33/.35
 - 装后: `apt 源改清华 proxmox`; 关 subscription 弹窗提示; `pveproxy` 仅听 LAN; VM 模板参数基线: `machine: q35 + cpu: host + bios: ovmf + vcpus ≤8 + numa off`（285H 混合核, cpu:host 透传最稳）

@@ -26,6 +26,8 @@ ip -br address                                        # 双网口型号(2.5G?)
 
 ## 2 · 安装（Ubuntu Server 26.04.1 LTS, 最小化）
 
+> **预装机制（2026-11-09 用户定版, 承 bot 池 seed 模式）**: 制作 autoinstall U 盘(ISO + CIDATA 卷 user-data), late-commands 移植 bot.seed 七要素——networkd 静态网(77.31/24 网关 .2 DNS 223/119)/hostname infra-ops-01/root 双公钥(id_ed25519_um870+主力)/prohibit-password/chrony server .11 iburst/清 ifupdown 残留; 工具包基线: openssh-server ca-certificates git curl jq htop tmux smartmontools lm-sensors ufw python3-venv nvme-cli。母本: DEBIAN13 U 盘 + work-agent/preseed/bot.seed。
+
 - [ ] ISO 校验: `shasum -a 256 ubuntu-26.04.1-live-server-amd64.iso` == `cc8a95cde20f6ced61a322420de00f10cc3c90ced545daa46cb9c1a117f1d927`
 - [ ] 刻 U 盘（balenaEtcher/`diskutil`+dd, ≥8GB）
 - [ ] 最小 Server 安装, **无桌面**
