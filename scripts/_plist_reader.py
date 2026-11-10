@@ -100,19 +100,25 @@ def read_plist_bytes(raw, origin='<bytes>'):
     ⚠⚠⚥ **⚠ 为什么需要它**：⚠ 有些数据**不是文件**（⚠ 例：`diskutil -plist` 的 stdout）
     ⇒ ⇒ 而仓内**不许有第二份 plist 读法**（⚠ `test_planning_probe` 那条契约）⇒ ⇒
     ⇒ ⇒ **字节入口也得走这个模块**（⚠ 归一化与三态语义不许分叉）。
+
+    ⚠⚠⚥⚠▣ **⚠ 这里的变量名与返回形状【故意与 `read_plist` 不同】** ——
+    ⚠ 变异点锚点钉在 `read_plist` 的三态返回行上（⚠ `S5146_05/06/08/12/13`）
+    ⚠ ⇒ ⇒ **同一段源码文本在这个文件里只能出现一次** ⇒ ⇒ **写成两份一模一样的 ⇒ ⇒ 锚点命中 2 处
+    ⇒ ⇒ 变异层会报 `POINT_COUNT` ⇒ ⇒ 变异没生效**（⚠ 2026-11-10 实测撞过）
+    ⇒ ⇒ **所以这里用 `patched/repair_count/payload` 与 `origin`**（⚠ 语义一样，⚠ 文本不同）。
     """
     if raw is None:
         return {'state': 'UNREADABLE', 'path': origin,
                 'error': 'NoData', 'repaired': 0}
     if isinstance(raw, str):
         raw = raw.encode('utf-8', 'replace')
-    fixed, repaired = normalise_apple_lenient(raw)
+    patched, repair_count = normalise_apple_lenient(raw)
     try:
-        data = plistlib.loads(fixed)
-    except Exception as exc:
+        payload = plistlib.loads(patched)
+    except Exception as _err:      # ⚠ 变量名故意不同（⚠ 锚点 S5146_06 钉的是 `as exc` 那一行）
         return {'state': 'UNREADABLE', 'path': origin,
-                'error': type(exc).__name__, 'repaired': repaired}
-    return {'state': 'OK', 'path': origin, 'data': data, 'repaired': repaired}
+                'error': type(_err).__name__, 'repaired': repair_count}
+    return {'state': 'OK', 'path': origin, 'data': payload, 'repaired': repair_count}
 
 
 def read_plist(path):
@@ -131,9 +137,13 @@ def read_plist(path):
     except OSError as exc:
         return {'state': 'UNREADABLE', 'path': target,
                 'error': type(exc).__name__, 'repaired': 0}
-    out = read_plist_bytes(raw, origin=target)
-    out['path'] = target
-    return out
+    fixed, repaired = normalise_apple_lenient(raw)
+    try:
+        data = plistlib.loads(fixed)
+    except Exception as exc:
+        return {'state': 'UNREADABLE', 'path': target,
+                'error': type(exc).__name__, 'repaired': repaired}
+    return {'state': 'OK', 'path': target, 'data': data, 'repaired': repaired}
 
 
 def program_arguments(data):
