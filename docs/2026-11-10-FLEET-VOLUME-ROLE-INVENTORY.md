@@ -54,6 +54,8 @@
 | **webdav**（对外 WebDAV 根） | ⚠ `69B4517B…`（现 Lex） | `/Volumes/Lex` | — | — | ⚠ rclone serve webdav |
 | **store**（杂项/资料） | ⚠ studio SHAREDWORK | — | — | `/Volumes/SHAREDWORK` | ⚠ — |
 
+⚠⚠⚥ **⚠ 还要加一条「角色 ↔ 物理盘」的迁移账** —— ⚠ **今天 06:27，unit-studio-01 上挂着的 `/Volumes/Model`，内容与 mini 那块同构**（⚠ 同样的 `INDEX.md` ＋ `mini-retained-20261019` ＋ `models`；⚠ 而 mini 那块的 INDEX 标题是「**mini 外置盘索引**」）⇒ ⇒ **同一块物理盘被拿到另一台机上用了**（⚠ 两台机的 `hostname` 已核对：**unit-studio-01 ≠ Mac-mini**）⇒ ⇒ **角色表不能只记「哪个角色在哪台机」，还要记「这个角色现在挂在哪块物理盘上、这周挂过哪几台机」** ⇒ ⇒ **这正是 UUID 身份要解决的问题**。
+
 ⚠⚠⚥ **这张表今天【不成立】的三处**（⇒ ⇒ 收敛要做的正是这三处）：
 1. ⚠ **`webdav` 角色现在叫 `Lex`**（⚠ 名字与角色无关）⇒ ⇒ 用户要把 `Lex` 这个名字腾给别的盘 ⇒ ⇒ **必须给 `webdav` 角色一个自己的卷名**；
 2. ⚠ **`cold` 角色里混着 pinokio ＋ lex 备份**（⚠ `MODEL-STORE` 是个杂物间）⇒ ⇒ **角色不纯**；
@@ -70,7 +72,7 @@
 | **D3** | ⚠ **omlx-ensure-loop 的 Lex 守卫** | ⚠ `local-ops/bin/omlx-ensure-loop.sh:96` | ⚠ **休眠代码**（⚠ 进程不在、⚠ 日志文件不存在） | ⚠ 若将来启用 ⇒ ⚠ **`/Volumes/Lex` 不在 ⇒ 整轮 tick 跳过** ⇒ ⇒ **omlx 监管静默失效**（⚠ 不报错） | ⚠ **改守卫的判据**（⚠ 按角色/UUID 而不是卷名）⇒ ⇒ 属 `local-ops` 仓，⚠ 跨仓实现先进入目标仓 |
 | **D4** | ⚠ **omostation-omlxc 的 30 条 git 跟踪软链** | ⚠ `~/ws-respire-keepalive-20261107/.subtrees/omlxc/models-active/**` → `/Volumes/Model/LMStudio/**` | ⚠ **在 MBP 成立；在 mini 上 30/30 全断** | ⚠ mini 上 omlxc 的 active 模型集**现在就是空的** | ⚠⚠⚥ **绝对路径软链跨机必漂** ⇒ ⇒ **要么改相对路径，要么改成按角色解析**（⚠ 属 `omostation-omlxc` 仓 · ⚠ HEAD `f46d0f6`） |
 | **D5** | ⚠ **studio-01 daemon 的模型目录** | ⚠ `/Library/LaunchDaemons/com.local.work-agent.studio-omlx.plist` 的 `--model-dir` 含 `/Volumes/SHAREDMODEL/lmstudio` | ⚠ **警告级**（⚠ 卷未挂载 ⇒ omlx 跳过它 ⇒ **仍正常起**） | ⚠ 不致命（⚠ 内置 87 G 兜底）⇒ ⚠ 但**模型面少一块** | ⚠ **可留**（⚠ 提示：⚠ 挂载与否都会写 `PermissionError` ⇒ ⇒ 建议**改成按角色解析**，⚠ 卷不在时就不列进 `--model-dir`） |
-| **D6** | ⚠ **unit-studio-01 的 `Model` 盘** | ⚠ 今天的 omlx 模型目录（⚠ 06:27 还在） | ⚠ **已 unplugged**（⚠ 14:2x 不在） | ⚠ 不断（⚠ 内置 70 G 兜底） | ⚠ **无需处置**，⚠ 但**要记住：外置卷会掉，服务必须能在没有它的情况下活** |
+| **D6** | ⚠ **unit-studio-01 的 `Model` 盘** | ⚠ `/Volumes/Model` | ⚠ **已 unplugged**（⚠ ⚠ **06:27 还挂载** · ⚠ ⚠ **14:2x 没了** ⇒ ⇒ **同一天里掉了一次**） | ⚠ 不断（⚠ unit-studio-01 内置模型 70 G 兜底） | ⚠ **无需处置**，⚠ 但**要记住：外置卷会掉，服务必须能在没有它的情况下活**（⚠ 这条今天**实测发生过一次**） |
 | **D7** | ⚠ **dotfiles 采集脚本** | ⚠ `dotfiles/menubar/parts/model-fleet-collect.sh:21` → `VOLUME="/Volumes/Model"` | ⚠ 采集面 | ⚠ **跨机同名不同物** ⇒ ⚠ 在 mini 上它读的是 1 TB SSD、⚠ 在 MBP 上读的是 2 TB PCIe | ⚠ 改成**按角色解析**（⚠ 仓内已有先例：`dotfiles/bin/fleet_endpoint.py`「端点地址的唯一派生口」） |
 | **D8** | ⚠ **AGENTS.md 契约表两条** | ⚠ `/Volumes/Model`（曾写「mini 上不存在」）· `/Volumes/Lex` | ⚠ **契约面** | ⚠ ⚠ **契约测试已经红了**（⚠ 实测：「声明 mini 上不存在，实际存在」） | ✅ **本轮已订正**（⚠ 三行）⇒ ⇒ **契约测试回绿** |
 | **D9** | ⚠ **Lex 上的凭据与散物** | ⚠ `rsrs/credentials.txt` · `magpie-config-archive-20261031.tar.gz`（1.0 G）· `DockerDesktop/Docker.raw`（9.9 M） | ⚠ — | ⚠ ⚠ **凭据躺在可拔的 USB 卷上**（⚠ 与 `.secrets` 纪律不一致） | ⚠ **归位**：⚠ 凭据回 `~/.secrets` 或 `.config`（⚠ 600）· ⚠ 归档移出卷根 · ⚠ 空壳 Docker 目录可删（⚠ ⚠ **但 MBP 同名目录是 125 G 真镜像盘** ⇒ ⇒ **同名不同物，删前先认 UUID**） |
