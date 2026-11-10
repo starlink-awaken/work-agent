@@ -37,6 +37,17 @@ def _list_plist(disks: list[str]) -> bytes:
     return plistlib.dumps({'AllDisks': disks, 'AllDisksAndPartitions': []})
 
 
+def _list_plist_with_parts(parts: list[dict]) -> bytes:
+    """⚠ 夹具：`AllDisksAndPartitions` 形态（⚠ 真机的 EFI 分区就在这里）。"""
+    return plistlib.dumps({
+        'AllDisks': ['disk4'],
+        'AllDisksAndPartitions': [{
+            'DeviceIdentifier': 'disk4',
+            'Partitions': parts,
+        }],
+    })
+
+
 class FakeRunner:
     """⚠ 假 `diskutil`：⚠ 按 argv 里的挂载点/磁盘号回放夹具。"""
 
@@ -44,6 +55,8 @@ class FakeRunner:
         self.infos = infos
         self.disks = disks or []
         self.calls: list[list[str]] = []
+        # ⚠ 夹具：⚠ 可指定 `diskutil list -plist` 的原始输出（⚠ 用来造 EFI 分区那种结构）
+        self.list_plist: bytes | None = None
 
     def __call__(self, argv):
         self.calls.append(list(argv))
@@ -61,6 +74,8 @@ class FakeRunner:
                     return blob
             return b''
         if argv[:2] == ['diskutil', 'list']:
+            if self.list_plist is not None:
+                return self.list_plist
             return _list_plist(self.disks)
         return b''
 
@@ -126,6 +141,26 @@ class RoleFaceContract(unittest.TestCase):
         row = [r for r in report['roles'] if r['role'] == 'weights'][0]
         self.assertEqual(row['state'], mod.UNJUDGEABLE)
         self.assertNotEqual(report['verdict'], 'drift')
+
+    def test_an_efi_partition_is_not_counted_as_a_volume(self):
+        """⚠⚠⚥ **⚠ EFI 分区也有 UUID** —— ⚠ 它【不是卷】⇒ ⇒ **不许**进「实测有、声明没有」。
+
+        ⚠ 这不是假想：⚠ **2026-11-10 真机首跑**就撞上了（⚠ `0E239BC6…` 被误报成一块盘）。
+        """
+        runner = FakeRunner({})
+        runner.list_plist = _list_plist_with_parts([
+            {'DeviceIdentifier': 'disk4s1', 'Content': 'EFI',
+             'VolumeName': 'EFI', 'VolumeUUID': '0E239BC6-F960-3107-89CF-1C97F78BB46B',
+             'MountPoint': ''},
+            {'DeviceIdentifier': 'disk4s2', 'Content': 'Apple_APFS',
+             'VolumeName': 'Data', 'VolumeUUID': 'UUID-B',
+             'MountPoint': '/Volumes/Data'},
+        ])
+        report = mod.audit(REGISTRY, runner=runner)
+        self.assertEqual(report['undeclared_volumes'], [])
+        # ⚠ 而【真卷】要能被认出来
+        row = [r for r in report['roles'] if r['role'] == 'weights'][0]
+        self.assertEqual(row['state'], mod.GREEN)
 
     def test_an_undeclared_mount_is_info_not_red(self):
         """⚠⚠⚥ **台账没登记 ≠ 台账腐** —— ⚠ 实测多出来的卷 ⇒ ⇒ **信息**，不判红。"""
