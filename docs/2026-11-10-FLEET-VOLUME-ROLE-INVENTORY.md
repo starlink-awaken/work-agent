@@ -2,7 +2,7 @@
 
 > ⚠ **实测日**：2026-11-10 14:2x~14:4x（mini 侧只读 + 三机远端只读）
 > ⚠ **触发**：用户「这台机器未来还是可能会使用 Model 盘，Lex 会给别的盘使用；studio 的盘也已经同样的处理了，未来会做一个收敛」
-> ⚠ **性质**：⚠ **本轮只读** ⇒ ⇒ **没有搬迁、没有改名、没有改任何一条软链**。
+> ⚠ **性质**：⚠ 第一遍**只读**（⚠ 14:2x~14:4x）；⚠ **14:47 起按用户裁决执行了「原地改卷名」**（⚠ 详见 §2.1）⇒ ⇒ **内容没有搬迁**（⚠ 759,099 个文件逐项核对），⚠ **但路径变了**（⚠ ⇒ ⇒ 活依赖必须跟着改）。
 > ⚠ **关联**：[AGENTS.md 契约表（已同步订正）](../AGENTS.md) · ⚠ [存储布局登记](STORAGE_LAYOUT.md) · ⚠ [治理方案 §11.16](2026-11-08-STUDIO-FLEET-GOVERNANCE-PLAN.md) · ⚠ fleet-ops `inventory/hosts.toml`
 
 ---
@@ -43,6 +43,23 @@
 
 ---
 
+## 1.5 ⚠ 实施账：2026-11-10 14:47 的卷改名（⚠ 用户拍板「原地改卷名, 内容不动」）
+
+| 项 | 结果 |
+|---|---|
+| ⚠ **卷** | ⚠ `/Volumes/Lex` ⇒ **`/Volumes/Data`**（⚠ `diskutil rename` 实测输出：`Volume on disk5s1 renamed to Data`） |
+| ⚠ **身份** | ⚠ **UUID 不变**：`69B4517B-C234-404A-B774-2D693E87EB33`（⚠ APFS · USB · 2.0 TB · SSD） |
+| ⚠ **数据** | ⚠ **逐项相同**：⚠ 改名前 **4 个顶层项 / 759,099 文件 / 19,540,128 KB** ⇒ ⇒ 改名后**同数** |
+| ⚠ **活依赖** | ⚠ 只有 **1 条**：`~/.local/share/magpie-webdav` ⇒ ⇒ 已原子改指 `/Volumes/Data/magpie-webdav` |
+| ⚠ **服务复验** | ⚠ rclone 在听 `100.64.110.118:8090` · ⚠ PROPFIND ⇒ **401**（在应答）· ⚠ 日志 14:48:06 `WebDav Server started` |
+| ⚠ **配置侧** | ⚠ `~/.config/omlxc/config.toml` 的权重 placement 已改指 `/Volumes/Data/omlx-weights`（⚠ 备份 `config.toml.bak-20261110-rename`）⇒ ⇒ omlxc 已带新配置重启（⚠ 14:49:19） |
+| ⚠ **脚本侧** | ⚠ `local-ops` 5 处写死卷名的引用已改（⚠ `lms-resident` · `omlx-ensure-loop.sh` · `mini-disks` · `aictl` · `README.md`）⇒ ⇒ **commit `9d807fa` 已推** |
+| ⚠ **台账侧** | ⚠ AGENTS.md 契约表：⚠ `/Volumes/Lex` 行改为**「本机存在＝否」**（⚠ 保留是为了让正文里的历史叙述仍有归属）⚠ **并新增 `/Volumes/Data` 行**（⚠ 存在＝是）⇒ ⇒ **契约测试绿** |
+| ⚠ **回退** | ⚠ `diskutil rename /Volumes/Data Lex` ＋ 软链改回 `/Volumes/Lex/magpie-webdav` ＋ `launchctl bootout/bootstrap gui/$(id -u)/com.local.magpie-webdav` |
+
+⚠⚠⚥ **⚠ 一条【与本次改名无关】的旧账**：`~/.config/omlxc/config.toml` 里那个 `disabled.vision-nemotron-omini.path`
+⚠ 指向 `nemotron-3-nano-omni-30b-a3b-reasoning-gguf` ⇒ ⚠ **该目录在改名前后都不存在**（⚠ `lmstudio-community` 下只有 gemma/Qwen 那几个）⇒ ⇒ **不是改名造成的**，⚠ 但它是**一条本就断的 placement** ⇒ ⇒ 记在 §5。
+
 ## 2. 角色表（收敛目标）
 
 ⚠ **核心主张**：**卷名 ≠ 身份，UUID 才是；路径写死 ≠ 可维护，角色才可维护。**
@@ -51,13 +68,13 @@
 |---|---|---|---|---|---|
 | **models**（模型主库） | ⚠ `9AD4869E…`（mini 1 TB USB SSD）· `7B762734…`（studio SHAREDMODEL）· MBP 的 PCIe 盘 | `/Volumes/Model` | `/Volumes/Model` | `/Volumes/SHAREDMODEL` | ⚠ omlx · omlxc · LM Studio |
 | **cold**（冷仓） | ⚠ `8715B96B…`（studio MOVESPEED） | — | `/Volumes/MODEL-STORE`（⚠ 混着 pinokio 264 G ＋ lex 备份 125 G ⇒ ⚠ **角色不纯**） | `/Volumes/MOVESPEED` | ⚠ 冷模型 · pinokio |
-| **webdav**（对外 WebDAV 根） | ⚠ `69B4517B…`（现 Lex） | `/Volumes/Lex` | — | — | ⚠ rclone serve webdav |
+| **webdav**（对外 WebDAV 根） | ⚠ `69B4517B…`（⚠ **14:47 已由 `Lex` 改名 `Data`** ⇒ ⇒ **名字腾出来了**） | `/Volumes/Data` | — | — | ⚠ rclone serve webdav |
 | **store**（杂项/资料） | ⚠ studio SHAREDWORK | — | — | `/Volumes/SHAREDWORK` | ⚠ — |
 
 ⚠⚠⚥ **⚠ 还要加一条「角色 ↔ 物理盘」的迁移账** —— ⚠ **今天 06:27，unit-studio-01 上挂着的 `/Volumes/Model`，内容与 mini 那块同构**（⚠ 同样的 `INDEX.md` ＋ `mini-retained-20261019` ＋ `models`；⚠ 而 mini 那块的 INDEX 标题是「**mini 外置盘索引**」）⇒ ⇒ **同一块物理盘被拿到另一台机上用了**（⚠ 两台机的 `hostname` 已核对：**unit-studio-01 ≠ Mac-mini**）⇒ ⇒ **角色表不能只记「哪个角色在哪台机」，还要记「这个角色现在挂在哪块物理盘上、这周挂过哪几台机」** ⇒ ⇒ **这正是 UUID 身份要解决的问题**。
 
 ⚠⚠⚥ **这张表今天【不成立】的三处**（⇒ ⇒ 收敛要做的正是这三处）：
-1. ⚠ **`webdav` 角色现在叫 `Lex`**（⚠ 名字与角色无关）⇒ ⇒ 用户要把 `Lex` 这个名字腾给别的盘 ⇒ ⇒ **必须给 `webdav` 角色一个自己的卷名**；
+1. ⚠ ✅ **`webdav` 角色已不叫 `Lex`**（⚠ 14:47 原地改名为 **`Data`** ⇒ ⇒ **`Lex` 这个名字已经腾给别的盘** ⇒ ⇒ ⚠ 而 `webdav` 角色仍在同一块盘上（⚠ ⚠ **它同时还兼着 `weights` 角色** ⇒ ⇒ 这正是第 3 步要拆的「一个卷两个角色」）；
 2. ⚠ **`cold` 角色里混着 pinokio ＋ lex 备份**（⚠ `MODEL-STORE` 是个杂物间）⇒ ⇒ **角色不纯**；
 3. ⚠ **`models` 角色在不同机上是不同的盘、不同的内容**（⚠ mini 26 G / MBP 1.9 T 89% / studio SHAREDMODEL 未挂载）⇒ ⇒ **同名不同物**。
 
@@ -67,9 +84,9 @@
 
 | # | ⚠ 依赖 | ⚠ 位置 | ⚠ 活的？ | ⚠ 断了会怎样 | ⚠ 处置建议 |
 |---|---|---|---|---|---|
-| **D1** | ⚠ **WebDAV 数据根** | ⚠ mini `~/.local/share/magpie-webdav` → `/Volumes/Lex/magpie-webdav`（**19 G**） | ✅ **活**（⚠ rclone PID 4460 在听 `100.64.110.118:8090` · ⚠ PROPFIND ⇒ 401） | ⚠ Lex 改名/搬走 ⇒ **软链断** ⇒ ⚠ rclone 的根变空 ⇒ ⚠ WebDAV 变成「在应答但没数据」 | ⚠ **改软链即可，不必改 plist**（⚠ plist 只写 `~/.local/share/magpie-webdav`）⇒ ⇒ **这是 Lex 改名时唯一必须改的活依赖** |
-| **D2** | ⚠ **omlx 权重 116 G** | ⚠ mini `/Volumes/Lex/omlx-weights/lmstudio`（⚠ `~/.config/omlxc/config.toml` 注明「**未迁移**」） | ✅ **活**（⚠ 这是 mini 推理权重的**唯一副本**） | ⚠ 腾空 Lex ⇒ ⚠ **mini 本地推理能力直接消失** | ⚠ **必须先有新家**（⚠ Model 盘 / 内置盘 / 新盘）⚠ ⇒ ⇒ **这是「Lex 腾给别的盘」的硬前置** |
-| **D3** | ⚠ **omlx-ensure-loop 的 Lex 守卫** | ⚠ `local-ops/bin/omlx-ensure-loop.sh:96` | ⚠ **休眠代码**（⚠ 进程不在、⚠ 日志文件不存在） | ⚠ 若将来启用 ⇒ ⚠ **`/Volumes/Lex` 不在 ⇒ 整轮 tick 跳过** ⇒ ⇒ **omlx 监管静默失效**（⚠ 不报错） | ⚠ **改守卫的判据**（⚠ 按角色/UUID 而不是卷名）⇒ ⇒ 属 `local-ops` 仓，⚠ 跨仓实现先进入目标仓 |
+| **D1** | ⚠ **WebDAV 数据根** | ⚠ mini `~/.local/share/magpie-webdav` → `/Volumes/Data/magpie-webdav`（**19 G**）· ⚠ **✅ 14:47 已改指并复验** | ✅ **活**（⚠ rclone PID 4460 在听 `100.64.110.118:8090` · ⚠ PROPFIND ⇒ 401） | ⚠ Lex 改名/搬走 ⇒ **软链断** ⇒ ⚠ rclone 的根变空 ⇒ ⚠ WebDAV 变成「在应答但没数据」 | ⚠ **改软链即可，不必改 plist**（⚠ plist 只写 `~/.local/share/magpie-webdav`）⇒ ⇒ **这是 Lex 改名时唯一必须改的活依赖** |
+| **D2** | ⚠ **omlx 权重 116 G** | ⚠ mini `/Volumes/Data/omlx-weights/lmstudio`（⚠ `~/.config/omlxc/config.toml` 注明「**未迁移**」· ⚠ **✅ 14:47 已改指**） | ✅ **活**（⚠ 这是 mini 推理权重的**唯一副本**） | ⚠ 腾空 Lex ⇒ ⚠ **mini 本地推理能力直接消失** | ⚠ **必须先有新家**（⚠ Model 盘 / 内置盘 / 新盘）⚠ ⇒ ⇒ **这是「Lex 腾给别的盘」的硬前置** |
+| **D3** | ⚠ **omlx-ensure-loop 的 Lex 守卫** | ⚠ `local-ops/bin/omlx-ensure-loop.sh:96` | ⚠ **休眠代码**（⚠ 进程不在、⚠ 日志文件不存在）· ⚠ **✅ 14:47 已改指** | ⚠ 若将来启用 ⇒ ⚠ **`/Volumes/Lex` 不在 ⇒ 整轮 tick 跳过** ⇒ ⇒ **omlx 监管静默失效**（⚠ 不报错） | ⚠ **改守卫的判据**（⚠ 按角色/UUID 而不是卷名）⇒ ⇒ 属 `local-ops` 仓，⚠ 跨仓实现先进入目标仓 |
 | **D4** | ⚠ **omostation-omlxc 的 30 条 git 跟踪软链** | ⚠ `~/ws-respire-keepalive-20261107/.subtrees/omlxc/models-active/**` → `/Volumes/Model/LMStudio/**` | ⚠ **在 MBP 成立；在 mini 上 30/30 全断** | ⚠ mini 上 omlxc 的 active 模型集**现在就是空的** | ⚠⚠⚥ **绝对路径软链跨机必漂** ⇒ ⇒ **要么改相对路径，要么改成按角色解析**（⚠ 属 `omostation-omlxc` 仓 · ⚠ HEAD `f46d0f6`） |
 | **D5** | ⚠ **studio-01 daemon 的模型目录** | ⚠ `/Library/LaunchDaemons/com.local.work-agent.studio-omlx.plist` 的 `--model-dir` 含 `/Volumes/SHAREDMODEL/lmstudio` | ⚠ **警告级**（⚠ 卷未挂载 ⇒ omlx 跳过它 ⇒ **仍正常起**） | ⚠ 不致命（⚠ 内置 87 G 兜底）⇒ ⚠ 但**模型面少一块** | ⚠ **可留**（⚠ 提示：⚠ 挂载与否都会写 `PermissionError` ⇒ ⇒ 建议**改成按角色解析**，⚠ 卷不在时就不列进 `--model-dir`） |
 | **D6** | ⚠ **unit-studio-01 的 `Model` 盘** | ⚠ `/Volumes/Model` | ⚠ **已 unplugged**（⚠ ⚠ **06:27 还挂载** · ⚠ ⚠ **14:2x 没了** ⇒ ⇒ **同一天里掉了一次**） | ⚠ 不断（⚠ unit-studio-01 内置模型 70 G 兜底） | ⚠ **无需处置**，⚠ 但**要记住：外置卷会掉，服务必须能在没有它的情况下活**（⚠ 这条今天**实测发生过一次**） |
@@ -90,9 +107,11 @@
 
 ### 第 1 步：**角色化**（⚠ 不动数据，只改「引用怎么写」）
 
-- ⚠ **声明角色表**：⚠ 角色 → UUID → 各机挂载点 → 内容 → 消费者（⚠ 建议放 fleet-ops `inventory/hosts.toml` 旁边或仓内 `config/volumes.json`）
+- ⚠ ✅ **声明角色表已立**：⚠ 仓内 `config/volumes.json`（⚠ 角色 → UUID → 挂载点 → 用途 ＋ 依赖面）
+- ⚠ ✅ **机检已立**：⚠ `scripts/volume_role_audit.py`（⚠ **按 UUID 归口** ⇒ ⇒ **改名没改声明会判红**）＋ `tests/test_volume_role_audit.py`（⚠ **16 项合同测试**）
 - ⚠ **解析口**：⚠ 沿用 `dotfiles/bin/fleet_endpoint.py` 的既有先例（⚠ 「端点地址的唯一派生口」⇒ ⇒ **卷地址也该有唯一派生口**）⇒ ⇒ 各机脚本一律 `$(fleet_volume models)` ⇒ ⇒ **不再写死 `/Volumes/<卷名>/**`**
-- ⚠ **落点仓**：`dotfiles`（解析口）· ⚠ `local-ops`（D3 守卫）· ⚠ `omostation-omlxc`（D4 软链）· ⚠ 本仓（`config/studio.json` 的 `/Volumes/SHAREDMODEL/lmstudio` 两处）
+- ⚠ **落点仓**：`dotfiles`（解析口）· ⚠ `local-ops`（D3 守卫 · ⚠ **14:47 已改指**，⚠ 但**仍是写死卷名** ⇒ ⇒ 待改成按角色解析）· ⚠ `omostation-omlxc`（D4 软链 · ⚠ **跨仓实现先进入目标仓**）· ⚠ 本仓（`config/studio.json` 的 `/Volumes/SHAREDMODEL/lmstudio` 两处）
+- ⚠ ⚠ **各机脚本【最终应向角色表要路径】，而不是各写各的** —— ⚠ `dotfiles/bin/fleet_endpoint.py` 已经是这个先例（⚠ 「端点地址的唯一派生口」）⇒ ⇒ **卷地址也该有唯一派生口** ⇒ ⇒ ⚠ 本仓的 `scripts/volume_role_audit.py` 已经能回答「这个角色在这台机上挂哪儿」
 
 ### 第 2 步：**腾 Lex**（⚠ 顺序不可颠倒）
 
@@ -116,6 +135,7 @@
 - ⚠⚠⚥ **跨机同名不同物** —— ⚠ `/Volumes/Model`（mini 1 TB SSD vs MBP 2 TB PCIe）· `/Volumes/DockerDesktop`（mini 9.9 M 空壳 vs MBP 125 G 真镜像）· ⚠ **删任何东西之前先认 UUID**。
 - ⚠ **卷会掉** —— ⚠ 今天 unit-studio-01 的 Model 盘从「在」变「不在」，⚠ studio-01 的三块盘**现在都不在** ⇒ ⇒ **任何服务都不能假设卷在** ⇒ ⇒ 这条与 A-D29（USB 挂死）是同一类风险的两端（⚠ 挂死 / 掉线）。
 - ⚠ **`rsrs/credentials.txt` 躺在可拔卷上** —— ⚠ 凭据纪律问题，⚠ 与卷整理一并处理。
+- ⚠ **一条与改名无关的旧断链** —— ⚠ `~/.config/omlxc/config.toml` 的 `disabled.vision-nemotron-omini.path` 指向的 `nemotron-3-nano-omni-30b-a3b-reasoning-gguf` **改名前后都不存在**（⚠ `lmstudio-community` 下只有 gemma/Qwen 那几个）⇒ ⇒ **它是【本来就断】的 placement**，⚠ 与卷改名无关（⚠ 但仍该处置）。
 - ⚠⚠⚥ **本清单是 2026-11-10 14:2x 的快照** —— ⚠ **卷的插拔状态随时会变** ⇒ ⇒ **动手前重新核一遍**（⚠ 尤其 D1/D2）。
 
 ---
