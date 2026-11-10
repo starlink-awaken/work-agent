@@ -35,7 +35,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import plistlib
 import sys
 from pathlib import Path
 
@@ -48,6 +47,7 @@ sys.dont_write_bytecode = True
 
 sys.path.insert(0, str(ROOT / 'scripts'))
 import _bounded_read as _br  # noqa: E402  —— §5.115 的唯一真源（⚠ 不许内联 subprocess.run）
+import _plist_reader as _pr  # noqa: E402  —— §5.150 plist 读法的唯一真源（⚠ 不许自己 plistlib.loads）
 
 
 def _run(argv, timeout=20):
@@ -89,10 +89,10 @@ def diskutil_info(mount: str, runner=None) -> dict | None:
     out = runner(argv) if runner is not None else _run(argv)
     if not out:
         return None
-    try:
-        return plistlib.loads(out)
-    except Exception:
+    parsed = _pr.read_plist_bytes(out, origin=str(mount))
+    if parsed.get('state') != 'OK':
         return None
+    return parsed.get('data')
 
 
 def scan_external_volumes(runner=None) -> list[dict]:
@@ -111,10 +111,10 @@ def scan_external_volumes(runner=None) -> list[dict]:
     out = runner(argv) if runner is not None else _run(argv)
     if not out:
         return []
-    try:
-        plist = plistlib.loads(out)
-    except Exception:
+    parsed = _pr.read_plist_bytes(out, origin='diskutil list external')
+    if parsed.get('state') != 'OK':
         return []
+    plist = parsed.get('data') or {}
 
     vols = []
     seen = set()

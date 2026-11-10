@@ -97,6 +97,9 @@ AUDIT_REGISTRY = (
     ('backup_release_audit', 'scripts/backup_release_audit.py', ('--json',), None),
     ('backup_scope_audit', 'scripts/backup_scope_audit.py', ('--json',), None),
     ('candidate_source_audit', 'scripts/candidate_source_audit.py', ('--json',), None),
+    # ⚠⚠⚥⚠▣ **⚠ 外置卷角色与依赖**（⚠ 2026-11-10 新增）：⚠ 卷名不是身份、UUID 才是
+    #   ⇒ ⇒ **改名没改声明**判红 · ⚠ **读不到 ≠ 坏了**判不可判 · ⚠ 只读
+    ('volume_role_audit', 'scripts/volume_role_audit.py', ('--json',), None),
     ('ci_gate_reachability_audit', 'scripts/ci_gate_reachability_audit.py', ('--json',), None),
     ('ci_scope_audit', 'scripts/ci_scope_audit.py', ('--json',), None),
     ('data_class_audit', 'scripts/data_class_audit.py', ('--json',), None),

@@ -94,6 +94,27 @@ def normalise_apple_lenient(raw):
     return b'\n'.join(fixed), count
 
 
+def read_plist_bytes(raw, origin='<bytes>'):
+    """⚠ **从内存里的字节读一份 plist** ⇒ ⇒ 与 `read_plist` **同契约**（⚠ 同三态）。
+
+    ⚠⚠⚥ **⚠ 为什么需要它**：⚠ 有些数据**不是文件**（⚠ 例：`diskutil -plist` 的 stdout）
+    ⇒ ⇒ 而仓内**不许有第二份 plist 读法**（⚠ `test_planning_probe` 那条契约）⇒ ⇒
+    ⇒ ⇒ **字节入口也得走这个模块**（⚠ 归一化与三态语义不许分叉）。
+    """
+    if raw is None:
+        return {'state': 'UNREADABLE', 'path': origin,
+                'error': 'NoData', 'repaired': 0}
+    if isinstance(raw, str):
+        raw = raw.encode('utf-8', 'replace')
+    fixed, repaired = normalise_apple_lenient(raw)
+    try:
+        data = plistlib.loads(fixed)
+    except Exception as exc:
+        return {'state': 'UNREADABLE', 'path': origin,
+                'error': type(exc).__name__, 'repaired': repaired}
+    return {'state': 'OK', 'path': origin, 'data': data, 'repaired': repaired}
+
+
 def read_plist(path):
     """⚠ **读一个 plist** ⇒ ⇒ 返回一个状态字典（⚠ **不抛**）。
 
@@ -110,13 +131,9 @@ def read_plist(path):
     except OSError as exc:
         return {'state': 'UNREADABLE', 'path': target,
                 'error': type(exc).__name__, 'repaired': 0}
-    fixed, repaired = normalise_apple_lenient(raw)
-    try:
-        data = plistlib.loads(fixed)
-    except Exception as exc:
-        return {'state': 'UNREADABLE', 'path': target,
-                'error': type(exc).__name__, 'repaired': repaired}
-    return {'state': 'OK', 'path': target, 'data': data, 'repaired': repaired}
+    out = read_plist_bytes(raw, origin=target)
+    out['path'] = target
+    return out
 
 
 def program_arguments(data):
