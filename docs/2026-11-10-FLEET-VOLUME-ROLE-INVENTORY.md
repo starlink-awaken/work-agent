@@ -20,7 +20,7 @@
 | 卷 | 身份 | 内容 | 状态 |
 |---|---|---|---|
 | `/Volumes/Model` | ⚠ APFS · **USB** · **1.0 TB** · **SSD** · UUID `9AD4869E-03A0-4B0D-AE0E-FCFB81F5D739` | `models/` **26 G**（Qwen3-14B-4bit · Qwen3.8-27B-Splash）· `mini-retained-20261019/` ⚠ **实测 0 B** · ⚠ **没有 `LMStudio/`** | ✅ 在挂载 |
-| `/Volumes/Lex` | ⚠ APFS · **USB** · **2.0 TB** · **SSD** · UUID `69B4517B-C234-404A-B774-2D693E87EB33` | `omlx-weights/` **116 G**（⚠ **mini 推理权重的唯一副本**）· `magpie-webdav/` **19 G**（⚠ **活依赖**）· `rsrs/` 4.9 M（⚠ 含 `credentials.txt`）· `magpie-config-archive-20261031.tar.gz` 1.0 G · `DockerDesktop/` 9.9 M（⚠ 空壳） | ✅ 在挂载 |
+| `/Volumes/Lex` | ⚠ APFS · **USB** · **2.0 TB** · **SSD** · UUID `69B4517B-C234-404A-B774-2D693E87EB33` | `omlx-weights/` **116 G**（⚠ **mini 推理权重的唯一副本**）· `magpie-webdav/` **19 G**（⚠ **活依赖**）· `rsrs/` 4.9 M（⚠ 含 `credentials.txt`）· `magpie-config-archive-20261031.tar.gz` 1.0 G · `DockerDesktop/` 9.9 M（⚠ 空壳） | ✅ 在挂载（⚠ **2026-11-10 14:2x 实况**）· ⚠⚠⚥ **⚠ 2026-11-12 21:3x：⚠ 这块盘（⚠ 改名后叫 `/Volumes/Data`）已【不在系统视野里】**（⚠ 2026-11-11 硬件换代后没接上新机 ⇒ ⇒ **116 G 推理权重此刻不可用且无备份** ⇒ ⇒ 见[第 1 步实施账](2026-11-12-VOLUME-ROLE-CONVERGENCE-STEP1.md) §4） |
 
 ### 1.2 MBP（infer-01）
 
@@ -107,8 +107,11 @@
 
 ### 第 1 步：**角色化**（⚠ 不动数据，只改「引用怎么写」）
 
-- ⚠ ✅ **声明角色表已立**：⚠ 仓内 `config/volumes.json`（⚠ 角色 → UUID → 挂载点 → 用途 ＋ 依赖面）
-- ⚠ ✅ **机检已立**：⚠ `scripts/volume_role_audit.py`（⚠ **按 UUID 归口** ⇒ ⇒ **改名没改声明会判红**）＋ `tests/test_volume_role_audit.py`（⚠ **16 项合同测试**）
+- ⚠ ✅ **声明角色表已立**：⚠ ⚠⚥ **⚠ 2026-11-10 第 1 步收敛后已换落点** —— ⚠ 原写「仓内 `config/volumes.json`」，
+  ⚠ **该文件已于 2026-11-10 删除**（⚠ 【第二真源】的温床）⇒ ⇒ **声明面唯一归 fleet-ops**
+  （⚠ 真源 = `inventory/hosts.toml` 的 `[[volume]]` 段 ⇒ ⇒ 投影 `generated/volumes.json`）
+  ⇒ ⇒ 见[第 1 步实施账](2026-11-12-VOLUME-ROLE-CONVERGENCE-STEP1.md)。
+- ⚠ ✅ **机检已立**：⚠ `scripts/volume_role_audit.py`（⚠ **按 UUID 归口** ⇒ ⇒ **改名没改声明会判红**）＋ `tests/test_volume_role_audit.py`（⚠ **25 项合同测试** · ⚠ 2026-11-12 起真正 hermetic）
 - ⚠ **解析口**：⚠ 沿用 `dotfiles/bin/fleet_endpoint.py` 的既有先例（⚠ 「端点地址的唯一派生口」⇒ ⇒ **卷地址也该有唯一派生口**）⇒ ⇒ 各机脚本一律 `$(fleet_volume models)` ⇒ ⇒ **不再写死 `/Volumes/<卷名>/**`**
 - ⚠ **落点仓**：`dotfiles`（解析口）· ⚠ `local-ops`（D3 守卫 · ⚠ **14:47 已改指**，⚠ 但**仍是写死卷名** ⇒ ⇒ 待改成按角色解析）· ⚠ `omostation-omlxc`（D4 软链 · ⚠ **跨仓实现先进入目标仓**）· ⚠ 本仓（`config/studio.json` 的 `/Volumes/SHAREDMODEL/lmstudio` 两处）
 - ⚠ ⚠ **各机脚本【最终应向角色表要路径】，而不是各写各的** —— ⚠ `dotfiles/bin/fleet_endpoint.py` 已经是这个先例（⚠ 「端点地址的唯一派生口」）⇒ ⇒ **卷地址也该有唯一派生口** ⇒ ⇒ ⚠ 本仓的 `scripts/volume_role_audit.py` 已经能回答「这个角色在这台机上挂哪儿」
