@@ -150,7 +150,7 @@
 | `~/.omlx/admin_api_key` | studio | 否 | ⚠ **两台 studio 的 omlx admin key**（§5.901）—— ⚠ **它就是 `~/.omlx/settings.json` 的 `auth.api_key` 的落盘**（⚠ 实测两机指纹完全一致 ⇒ ⇒ **一把失守 ⇒ 两机同时失守**）；⚠ **只进 HTTP 头**（⚠ 不进 argv、不进日志、**不进回执**）⇒ ⇒ 回执只报「有没有」＋「权限」；⚠ **mini / MBP 上没有这个文件**（⚠ 那两台的 `~/.omlx/` 目录在，但没这个凭据文件） |
 | `~/.local/share/work-agent/node-id` | studio | 否 | ⚠ **每机自持的节点身份**（§5.901 · **600 文件**）—— ⚠ **落它 ⇒ 健康回执的 `node_id_state` 才是 `PROVEN`**；⚠ **不落 ⇒ 只能取 `config/studio.json` 里那个声明值**（⚠ 那份配置随 release 下发到每台机 ⇒ ⇒ **两台机共用一个 id ⇒ 回执串机**）⇒ ⇒ 回执会把 `node_id_state=declared` ＋ `node_id_conflict=true` 报出来 |
 | `scripts/project_check.py` | 双机 | 是 | **CI 的第一步**（§5.99）：计划 · 资料 · 候选代码与 **shell 语法**检查（⚠ **纯静态、不碰机器状态**）—— ⚠ **它是 CI 里唯一一步在 unittest 之前的 ⇒ ⇒ 本地跑它比跑 pytest 更早发现问题** |
-| `scripts/model_gateway_probe.py` | 双机 | 是 | **网关声明自洽体检**（§5.43 / §5.50 · ⚠ `--mode offline` ⇒ 不联网）：⚠ 路由表引用的模型名必须在 `models` 里在（⚠ 否则报 `route_name_missing`）· ⚠ **模型归属层**（§5.50）**读不到就是 `UNDECIDED`**（⚠ **不可判 ≠ 没共用**）· ⚠ **⚠ CI 上恒绿**（⚠ ubuntu 上没有本机 omlxc 配置 ⇒ 读不到 ⇒ 不判红）⇒ ⇒ **它的绿没有信息量**（⚠ 本机真跑可能是红的）· ⚠ **端口归属分两面**（§5.41 · 2026-11-09 补）：`multi_instance_services` ＝ **声明面**（谁登记了这个服务）· `active_multi_instance_services` ＝ **在跑面**（登记状态是 `active` ⇒ 实测在监听）⇒ ⇒ **计划中的端点不许被算成「多一份在跑」** |
+| `scripts/model_gateway_probe.py` | 双机 | 是 | **网关声明自洽体检**（§5.43 / §5.50 · ⚠ `--mode offline` ⇒ 不联网）：⚠ 路由表引用的模型名必须在 `models` 里在（⚠ 否则报 `route_name_missing`）· ⚠ **死配置里的悬空引用报但【不判红】**（⚠ `#40` 决议 2026-11-13 ⇒ 落在 `dead_config_drift` 里照实报）· ⚠ **模型归属层**（§5.50）**读不到就是 `UNDECIDED`**（⚠ **不可判 ≠ 没共用**）· ⚠ **⚠ CI 上恒绿**（⚠ ubuntu 上没有本机 omlxc 配置 ⇒ 读不到 ⇒ 不判红）⇒ ⇒ **它的绿没有信息量**（⚠ 本机真跑可能是红的）· ⚠ **端口归属分两面**（§5.41 · 2026-11-09 补）：`multi_instance_services` ＝ **声明面**（谁登记了这个服务）· `active_multi_instance_services` ＝ **在跑面**（登记状态是 `active` ⇒ 实测在监听）⇒ ⇒ **计划中的端点不许被算成「多一份在跑」** |
 | `scripts/compute_capability_probe.py` | 双机 | 是 | **算力声明自洽体检**（⚠ `--fail-on-registry-drift`）：⚠ 比对算力登记表与实物索引 ⇒ ⇒ **声明与实物对不上就红** |
 | `scripts/goal_vision_probe.py` | 双机 | 是 | **目标/愿景声明自洽体检**（⚠ `--fail-on-vision-drift --fail-on-ledger-drift --fail-on-meter-drift --fail-on-claim-drift`）：⚠ 四面各自判（⚠ **不许折**） |
 | `scripts/plan_coverage_probe.py` | 双机 | 是 | **方案自审**（§5.168 · ⚠ `--fail-on-plan-drift`）：⚠ **读数式地查「文档有没有说谎」**—— 声明的条数对不上实际 · 引用的文件不存在 · 探针没在 AGENTS.md 登记 · 探针没有合同测试 · §7/§8 结构与出处 ⇒ ⇒ **⚠ 它不在 `unittest discover` 里** ⇒ ⇒ **只跑 pytest 会漏掉它**（⚠ **2026-11-08 实测：本地 pytest 全绿 ＋ CI 红，就是这条**） |
@@ -608,8 +608,10 @@
       ⇒ **请求被拒的真因另有其人**：客户端要的档位 **`reasoning` 不在路由表里**（§5.43 订正）。
       ⇒ ⇒ **MBP 上这 3 条「一条真红都没有」** ⇒ 现在分开报：**死配置里的悬空引用 3 条 · 真红 0 条**。
     - ⚠ **分类来自常量 `DEAD_CONFIG_BUCKETS`（不是写死在函数里）** ⇒ 改表即生效；**「数据驱动」被合同测试钉住**。
-    - ⚠⚠ **本波刻意不动退出码**：这 3 条**仍留在 `config_drift` 里** ⇒ `--fail-on-config-drift` 在 MBP 上**仍是 exit 2**
-      ⇒ **「要不要不再为死配置判红」属于 `#40`**（会改退出码行为 ⇒ 要你点头）⇒ **该行为被合同测试钉死**（变异 V44 专门破坏它）。
+    - ⚠⚠⚥ **2026-11-13 决议（`#40` 已点头）**：这 3 条**不再进 `config_drift`（门禁面）** ⇒ `--fail-on-config-drift`
+      **在 MBP 上不再是 exit 2**（⚠ 真红 0 条 ⇒ 不判红）⇒ **但仍照实报**（⚠ 落在 `dead_config_drift` 里 · ⚠ stderr 也打出来）
+      ⇒ ⇒ **不是「没这回事」**；⚠ **「真红」与「死配置里的假红」仍分开报**（⚠ 假红会淹没真红 ⇒ 推广规则第七十五版）
+      ⇒ ⇒ **该行为被合同测试钉死**（⚠ `tests/test_model_gateway_probe.py` 的 `TestRouteNameDeadConfigWiring`）。
     - ⚠ **探针自己的注释也会说错** ⇒ **注释里的因果断言也要被改、被测试覆盖**（第八十六版）
   - ⚠⚠ **「档位名」与「模型名」是两个名字空间**：`presets` 的**键**（dev/coding/chat）是**档位名**、`ollama_fallbacks` 属 **ollama 名字空间** ⇒ **只查 `fallbacks_keys`/`fallbacks_values`/`presets_values`/`resident_models`**，查错桶就是**满屏假红**（第一版把 30 条当缺陷，复算后真实只有 3 条）
   - ⚠ **端到端请求成功率（§5.42，第 5 层）**：只读读 omlxc 请求账（`~/.config/omlxc/state.db`，**`mode=ro`**）算 24h 成功率 ＋ 拒因分布。实测 **102 / 1092 = 9.3%**（`measured_from 2026-10-23T13:12:59Z`），拒因 **`no_candidate` × 988** ⇒ **端点可达 / 落点存在 ≠ 请求能成**。⚠ **窗口内数字会变** —— 同口径复跑读到 **98/659 = 14.9%**（×561）；**成功数 98 与最后成功时刻都没变，变的是分母** ⇒ **引用这个数必须带测量时刻**（推广规则第六十版）

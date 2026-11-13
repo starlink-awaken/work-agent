@@ -45,7 +45,7 @@
    "model_gateway_probe::--mode offline --fail-on-route-ambiguity"
   ]
  },
- "declared_at": "2026-11-02T00:22:38Z",
+ "declared_at": "2026-11-13T12:20:36Z",
  "note": "⚠ 静态段＝源码推导（机器无关）· ⚠ 机器段＝观测快照（必腐） · ⚠ 「在册红」＝ 观测码落在该面红码集合里（⚠ 不是「非零」） · ⚠ §5.171：机器段【腐了是可见的】（⚠ 每天有一份更新的观测，由 `gate_baseline_audit` 与它对账）",
  "observed": {
   "Mac-mini": {
@@ -1357,7 +1357,7 @@
    "non_red_codes": [
     0
    ],
-   "probe_sha256": "fd341041abf6cad75bc738dcb5832eeabeeb6b4c8250786cd5f11d2d2621c6cd",
+   "probe_sha256": "00530def619a7b1b30e306d40addb9c404f1a07b96d9f6dc66b9c0beb6cc5e14",
    "red_codes": [
     2
    ],
@@ -1367,7 +1367,7 @@
    "non_red_codes": [
     0
    ],
-   "probe_sha256": "fd341041abf6cad75bc738dcb5832eeabeeb6b4c8250786cd5f11d2d2621c6cd",
+   "probe_sha256": "00530def619a7b1b30e306d40addb9c404f1a07b96d9f6dc66b9c0beb6cc5e14",
    "red_codes": [
     5
    ],
@@ -1377,7 +1377,7 @@
    "non_red_codes": [
     0
    ],
-   "probe_sha256": "fd341041abf6cad75bc738dcb5832eeabeeb6b4c8250786cd5f11d2d2621c6cd",
+   "probe_sha256": "00530def619a7b1b30e306d40addb9c404f1a07b96d9f6dc66b9c0beb6cc5e14",
    "red_codes": [
     4
    ],
@@ -1387,7 +1387,7 @@
    "non_red_codes": [
     0
    ],
-   "probe_sha256": "fd341041abf6cad75bc738dcb5832eeabeeb6b4c8250786cd5f11d2d2621c6cd",
+   "probe_sha256": "00530def619a7b1b30e306d40addb9c404f1a07b96d9f6dc66b9c0beb6cc5e14",
    "red_codes": [
     3
    ],

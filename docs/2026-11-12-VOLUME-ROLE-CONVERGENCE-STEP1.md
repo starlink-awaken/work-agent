@@ -145,6 +145,11 @@
 | ⚠ `compute_capability_probe.py --omostation-dir /nonexistent … --fail-on-registry-drift` | ⚠ **EXIT=0** |
 | ⚠ `goal_vision_probe.py --workspace /nonexistent --fail-on-vision-drift …` | ⚠ **EXIT=0** |
 | ⚠ `suite_denominator_audit.py` | ⚠ **EXIT=0** |
+| ⚠ ⚠ `model_gateway_probe.py --mode offline --fail-on-config-drift`（⚠ 2026-11-13 改判据后） | ⚠ **EXIT=0**（⚠ 此前是 2）⚠ 死配置仍照实报（⚠ stderr 3 条） |
+| ⚠ ⚠ `tests/test_model_gateway_probe.py`（⚠ 2026-11-13 改判据后） | ⚠ **419 项全绿** |
+| ⚠ ⚠ 2026-11-13 基线再声明后的全量复验（⚠ `pytest tests/ -q` @3.14） | ⚠ **4339 passed · 8 skipped · 168 subtests** |
+| ⚠ ⚠ 同上（⚠ CI 口径 `unittest discover` @3.15） | ⚠ **4341 tests · OK（skipped=8）** |
+| ⚠ ⚠ `gate_baseline_audit.py`（⚠ 四面对账） | ⚠ 面② **MATCH 41/41 · 漂 0**（⚠ 面③与 11-05 旧观测对账仍有「新红 3 / 销账 2」⇒ 与本轮改动无关） |
 
 ### 7.2 `fleet-ops` 仓（⚠ 跨仓 ⇒ ⇒ 它先动）
 
@@ -185,6 +190,25 @@
 ⚠ **B** ⇒ ⇒ 保留 `DRIFT`，把 CI 那一步的 `--fail-on-config-drift` 去掉 ⇒ ⇒ ⚠ 门禁变弱（⚠ 老王不推荐）。
 ⚠ **C** ⇒ ⇒ 先把 `policies` 块里那 3 个悬空引用**删掉**（⚠ 死配置）⇒ ⇒ ⚠ 但那是改配置（⚠ 不止是探针）。
 
+⚠⚠⚥ **2026-11-13 决议：⚠ 用户选 A ⇒ ⇒ 已实施** ——
+⚠ ① `scripts/model_gateway_probe.py`：⚠ 死配置条目**分流到 `dead_config_drift`**（⚠ 不进 `config_drift` ⇒ ⇒ 不改退出码）
+⚠ 　⇒ ⇒ **但仍照实报**（⚠ payload 有 `dead_config_drift` · ⚠ stderr 也逐条打 · ⚠ 人读输出有桥接句）
+⚠ ② `audit_route_names` 的 verdict **仍是 `DRIFT`**（⚠ 那是「声明与实物不一致」这个**事实**）
+⚠ 　⇒ ⇒ **门禁面只看真红**（⚠ 两层口径分开 ⇒ ⇒ 输出里写清楚了 ⇒ 不然读者会以为门禁漏了）
+⚠ ③ `tests/test_model_gateway_probe.py` 的 `TestRouteNameDeadConfigWiring` **改钉新契约**
+（⚠ 「不进 `config_drift`、但仍被报出来」⇒ ⇒ **测试方法数不变** ⇒ ⇒ 契约表的项数声明不用动）
+⚠ ④ AGENTS.md §5.49 与契约表那一行**同步订正**（⚠ 原文写着「仍留在 `config_drift` 里」⇒ ⇒ 已不成立）
+⚠ **复验**：⚠ 探针 `--mode offline --fail-on-config-drift` ⇒ ⇒ **EXIT=0**（⚠ 此前是 2）⚠ 真机合同测试 **419 项全绿**。
+
+⚠⚠ **2026-11-13 后续：⚠ 基线自陈腐被这次源码改动触发** ——
+⚠ 改 `model_gateway_probe.py` 源码 ⇒ ⇒ 源码摘要（`probe_sha256`）变了 ⇒ ⇒ `docs/GATE-BASELINE.json` 里
+该探针 4 个门禁面（`--fail-on-config-drift` / `--fail-on-declaration-drift` / `--fail-on-route-ambiguity` / `--fail-on-shared-key`）
+**判 DRIFT** ⇒ ⇒ 3 个基线合同测试红（`gate_baseline_audit` ×2 · `gate_semantics_audit` ×1）。
+⚠⚠⚥ **这是「基线必须能自陈腐」的预期机制**（⚠ 不是事故）⇒ ⇒ 修法是**重新声明**，不是绕过。
+⚠ **已再声明**（2026-11-13T12:20:36Z）：⚠ `--emit-baseline` 对 diff ⇒ ⇒ **只有 4 个 `probe_sha256` 变了**
+（⚠ 红码语义 2/5/4/3 与 non_red 全部没动）⇒ ⇒ 手术式只换这 4 个摘要＋`declared_at`
+（⚠ `accepted_red` / `observed` / `note` 原样保留）⇒ ⇒ 面② **MATCH 41/41** ⇒ ⇒ 3 个测试回绿。
+
 ### 8.2 ⚠ 解析口落点：⚠ 原方案说 `dotfiles/bin/`，⚠ 实际落在 `fleet-ops/tools/`
 
 ⚠ 原方案（§4 第 1 步）写：「⚠ 解析口落 `dotfiles`（⚠ 沿用 `fleet_endpoint.py` 的先例）」。
@@ -199,4 +223,12 @@
 ⇒ ⇒ **再提本仓**（⚠ 它的声明面指向 fleet-ops 的投影）⇒ ⇒ 否则本仓单独提会指向一个还不存在的上游状态。
 ⚠ ⚠ 另外本仓当前在分支 `docs/storage/volume-role-inventory`（⚠ HEAD `5d253f7`），
 ⚠ 而 **`main` 指针还停在 `abe9767`**（⚠ 落后 6 个 commit）⚠ ⇒ ⇒ 提完之后要不要一并合到 `main`，也请你定。
+
+⚠⚠⚥ **2026-11-13 实际执行**：⚠ 按「先 fleet-ops、后本仓」的顺序**已提**（⚠ **未 push**）——
+⚠ `fleet-ops` **15bf76a**（⚠ 台账 + 投影 + 解析口 + `lan_ip` 更新）· ⚠ 本仓 **9404a64**（⚠ 声明面换源 + 合同测试 hermetic 修复 + 文档订正）。
+⚠ ⚠ **2026-11-13 你的决定**：⚠ **先留本地，等 CI 绿了再推** ⇒ ⇒ ⚠ **未 push** ⇒ ⇒ 待 §8.1 的判据改完、CI 在 GitHub 上真绿之后再推。
+
+⚠⚠ **2026-11-13 后续（§8.1 实施后）**：⚠ 本仓在 9404a64 之后又落了 **第二个 commit**
+（⚠ `model_gateway_probe` 死配置摘出＋合同测试改钉＋AGENTS.md 订正＋基线再声明＋本账补记）⇒ ⇒ 仍**未 push**。
+⚠ 本地全绿口径见 §7.1（⚠ 4339 pytest / 4341 unittest / 面② MATCH）⇒ ⇒ ⚠ 推之前在 GitHub 上看一眼 Actions 真绿。
 

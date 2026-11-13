@@ -537,11 +537,12 @@ class TestDeclarationVsMeasured(Fixture):
 # ── 路由歧义 ───────────────────────────────────────────────────────
 
 class TestRouteNameDeadConfigWiring(Fixture):
-    """**死配置里的假红，仍留在 `config_drift` 里**（§5.49）。
+    """**死配置里的假红，不进门禁面**（§5.49 · `#40` 决议 · 2026-11-13）。
 
-    ⚠⚠ **本波刻意不改退出码** —— 「要不要不再为死配置判红」属于 `#40`
-    ⇒ **会改 `--fail-on-config-drift` 的退出码行为 ⇒ 要你点头**。
-    ⇒ ⇒ 这里把「**退出码行为不变**」**钉死**，免得以后有人顺手改掉而没人发现。
+    ⚠⚠ **「不判红」≠「不报」** —— 死配置里的悬空引用仍落在 `dead_config_drift` 里
+    ⇒ ⇒ **照实报出来**，但**不进 `config_drift`** ⇒ ⇒ `--fail-on-config-drift` 不再因它退 2。
+    ⇒ ⇒ 这里把「**死配置不进 `config_drift`、但仍被报出来**」**钉死**，
+    ⇒ ⇒ 免得以后有人顺手改回去（⇒ 假红又淹没真红）而没人发现。
     """
 
     def _route(self):
@@ -563,12 +564,15 @@ class TestRouteNameDeadConfigWiring(Fixture):
             },
         }
 
-    def test_dead_config_drift_still_enters_config_drift(self):
-        """⚠⚠ **退出码行为不许变**（本波只分开报，不删红）。"""
+    def test_dead_config_drift_no_longer_enters_config_drift(self):
+        """⚠⚠ **死配置里的假红不进门禁面**（`#40` 决议 · 2026-11-13）。"""
         self.mock_route(by_alias={'mbp': self._route()})
         data = self.audit(peer='mbp')
         kinds = [d.get('kind') for d in data['config_drift']]
-        self.assertIn('route_name_missing', kinds)
+        self.assertNotIn('route_name_missing', kinds)
+        # ⚠ **但仍要照实报** ⇒ ⇒ 不是「没这回事」（⚠ 落在 `dead_config_drift`）
+        dead = [d.get('kind') for d in data['dead_config_drift']]
+        self.assertIn('route_name_missing', dead)
 
     def test_summary_separates_dead_and_live(self):
         self.mock_route(by_alias={'mbp': self._route()})
