@@ -112,8 +112,8 @@
   （⚠ 真源 = `inventory/hosts.toml` 的 `[[volume]]` 段 ⇒ ⇒ 投影 `generated/volumes.json`）
   ⇒ ⇒ 见[第 1 步实施账](2026-11-12-VOLUME-ROLE-CONVERGENCE-STEP1.md)。
 - ⚠ ✅ **机检已立**：⚠ `scripts/volume_role_audit.py`（⚠ **按 UUID 归口** ⇒ ⇒ **改名没改声明会判红**）＋ `tests/test_volume_role_audit.py`（⚠ **25 项合同测试** · ⚠ 2026-11-12 起真正 hermetic）
-- ⚠ **解析口**：⚠ 沿用 `dotfiles/bin/fleet_endpoint.py` 的既有先例（⚠ 「端点地址的唯一派生口」⇒ ⇒ **卷地址也该有唯一派生口**）⇒ ⇒ 各机脚本一律 `$(fleet_volume models)` ⇒ ⇒ **不再写死 `/Volumes/<卷名>/**`**
-- ⚠ **落点仓**：`dotfiles`（解析口）· ⚠ `local-ops`（D3 守卫 · ⚠ **14:47 已改指**，⚠ 但**仍是写死卷名** ⇒ ⇒ 待改成按角色解析）· ⚠ `omostation-omlxc`（D4 软链 · ⚠ **跨仓实现先进入目标仓**）· ⚠ 本仓（`config/studio.json` 的 `/Volumes/SHAREDMODEL/lmstudio` 两处）
+- ⚠ **解析口**：⚠ 原方案沿用 `dotfiles/bin/fleet_endpoint.py` 先例落 `dotfiles`；⚠⚠ **2026-11-14 已裁决改落 `fleet-ops`**（⚠ `tools/volume_resolve.py` · ⚠ 台账与解析口同仓同版本）⇒ ⇒ 各机脚本一律 `$(fleet_volume models)` ⇒ ⇒ **不再写死 `/Volumes/<卷名>/**`**
+- ⚠ **落点仓（⚠ 2026-11-14 已收口）**：`fleet-ops`（⚠ 解析口 + 台账真源）· ⚠ `local-ops`（⚠ D3 守卫等 4 脚本已全部经 `bin/fleet-volume` 按角色解析 · ⚠ 未提交）· ⚠ `omostation-omlxc`（⚠ D4 重建脚本 `scripts/rebuild-model-links.py` 已写 · ⚠ 留本地）· ⚠ 本仓（⚠ `config/studio.json` 两处已补 `volume_role` 声明 · ⚠ 台账已补登 `studio-01-models`）
 - ⚠ ⚠ **各机脚本【最终应向角色表要路径】，而不是各写各的** —— ⚠ `dotfiles/bin/fleet_endpoint.py` 已经是这个先例（⚠ 「端点地址的唯一派生口」）⇒ ⇒ **卷地址也该有唯一派生口** ⇒ ⇒ ⚠ 本仓的 `scripts/volume_role_audit.py` 已经能回答「这个角色在这台机上挂哪儿」
 
 ### 第 2 步：**腾 Lex**（⚠ 顺序不可颠倒）

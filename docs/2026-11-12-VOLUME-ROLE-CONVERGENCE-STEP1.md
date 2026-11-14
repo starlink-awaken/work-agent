@@ -101,6 +101,12 @@
 ⚠ ② 插在**新机**上但**没认出来**（⚠ ⇒ 要看供电/线缆/AppleAPFSMedia 兼容性）
 ⚠ ③ **不在场**（⚠ ⇒ ⚠ 116 G 唯一副本失踪 ⇒ ⇒ ⚠ 这是最高级别事故）
 
+⚠⚠ **2026-11-14 你已裁决**：⚠ **盘已挪到别处（你手里），后面直接挂给 Studio** ⇒
+⇒ §4.3 的「最高级别事故」情形**解除**（⚠ 不是失踪，是**有主的挪动**）。
+⚠⚠⚥ 但**两条风险在挂上前不解除**：① 116 G 仍是**唯一副本**（⚠ 挂上 studio 并校验前，无备份状态不变）；
+② 挂上 studio 后 role/deps 要重估（⚠ 台账已记：见 fleet-ops `control-01-weights` 的 note 2026-11-14 段）。
+⚠ 挂上后的动作清单：studio 侧按 **UUID 69B4517B…** 认身份（⚠ 不认卷名）⇒ 台账迁条目到 studio-01 ⇒ ⇒ 校验 116 G ⇒ ⇒ 备份落地。
+
 ---
 
 ## 5. ⚠ 边界（⚠ 这一轮**没做**什么）
@@ -118,10 +124,10 @@
 
 | # | 事项 | 阻塞在 |
 |---|---|---|
-| 1 | ⚠ **§4.4 那块 2 TB 盘的去向** | ⚠ **你的一句话**（⚠ 最高优先级） |
-| 2 | ⚠ **解析口落点二选一**（⚠ `dotfiles/bin/` vs ⚠ `fleet-ops/tools/`） | ⚠ 你的拍板（⚠ 建议：⚠ 留在 fleet-ops ⇒ ⇒ 台账与解析口同仓 ⇒ ⇒ 不会出现版本错位） |
-| 3 | ⚠ **各机脚本改按角色解析**（⚠ D3 守卫 · ⚠ D4 软链 · ⚠ 本仓 `config/studio.json` 两处） | ⚠ 需逐仓改动 ＋ 回归 |
-| 4 | ⚠ 两个仓各自提交（⚠ 跨仓 ⇒ ⇒ **先提 fleet-ops**，⚠ 本仓再引用其投影） | ⚠ 待确认 |
+| 1 | ⚠ **§4.4 那块 2 TB 盘的去向** | ⚠ ~~你的一句话~~ ⇒ ⇒ **2026-11-14 已裁决**（⚠ 盘已挪离 mini、计划直接挂给 studio · ⚠ 见 §4.4） |
+| 2 | ⚠ **解析口落点二选一**（⚠ `dotfiles/bin/` vs ⚠ `fleet-ops/tools/`） | ⚠ ~~你的拍板~~ ⇒ ⇒ **2026-11-14 已裁决**：⚠ **留在 fleet-ops**（⚠ 见 §8.2） |
+| 3 | ⚠ **各机脚本改按角色解析**（⚠ D3 守卫 · ⚠ D4 软链 · ⚠ 本仓 `config/studio.json` 两处） | ⚠ ~~需逐仓改动 ＋ 回归~~ ⇒ ⇒ **2026-11-14 已收口**（⚠ 见 §9） |
+| 4 | ⚠ 两个仓各自提交（⚠ 跨仓 ⇒ ⇒ **先提 fleet-ops**，⚠ 本仓再引用其投影） | ⚠ 11-13 已提一轮（fleet-ops 15bf76a · 本仓 9404a64/baa7211）；⚠ 11-14 的增量见 §9.4 |
 
 ⚠⚠⚥ **顺序不可颠倒**：⚠ 第 2 步「腾 Lex」的前置是 ⚠ **116 G 先落位并校验**
 （⚠ 原方案已写明：⚠ 不许先删后补 ⇒ ⇒ 校验必须逐目录 sha256 或文件数＋字节数 ⇒ ⇒ **不许用 `du` 当校验**）。
@@ -217,6 +223,11 @@
 ⚠ ⚠ 但若 `dotfiles` 才是 fleet 的工具落点（⚠ `fleet_endpoint.py` 在那儿），⚠ 就该按原方案搬过去。
 ⚠ ⇒ ⇒ **你拍板一个**（⚠ 老王建议：⚠ 留在 fleet-ops ⇒ ⇒ 把它做成可安装的命令 `fleet-volume` ⇒ ⇒ 两边都能调）。
 
+⚠⚠ **2026-11-14 你已裁决**：⚠ **按最优方案 ⇒ ⇒ 留在 fleet-ops**（⚠ 实现在 `tools/volume_resolve.py`）。
+⚠ **可安装命令已落**：⚠ `local-ops` 的 `bin/fleet-volume` + `lib/fleet_volume.py`（⚠ 薄转接 · ⚠ 不复制解析实现 · ⚠ 三态退出码 0/2/3）
+⇒ ⇒ `local-ops` 四个脚本（D3 守卫 · `aictl` · `lms-resident` · `mini-disks`）已全部改经它解析（⚠ 见 §9.2）。
+⚠ 11-10 盘点文档里「解析口落 `dotfiles`」的旧表述**已不成立**（⚠ 已在该文档订正）。
+
 ### 8.3 ⚠ 提交（⚠ 两个仓 · ⚠ 跨仓 ⇒ ⇒ 顺序有讲究）
 
 ⚠ **建议顺序**：⚠ **先提 `fleet-ops`**（⚠ 台账真源 + 投影 + 解析口）
@@ -231,4 +242,54 @@
 ⚠⚠ **2026-11-13 后续（§8.1 实施后）**：⚠ 本仓在 9404a64 之后又落了 **第二个 commit**
 （⚠ `model_gateway_probe` 死配置摘出＋合同测试改钉＋AGENTS.md 订正＋基线再声明＋本账补记）⇒ ⇒ 仍**未 push**。
 ⚠ 本地全绿口径见 §7.1（⚠ 4339 pytest / 4341 unittest / 面② MATCH）⇒ ⇒ ⚠ 推之前在 GitHub 上看一眼 Actions 真绿。
+
+---
+
+## 9. ⚠⚠ 2026-11-14 收口：⚠ 第 1 步「各机脚本按角色解析」全部落地
+
+⚠ **当日输入**：⚠ 你三条裁决 —— ① 2 TB 盘已挪离 mini、后续直接挂给 Studio（⇒ §4.4）；
+② 解析口按最优方案（⇒ §8.2 留 fleet-ops）；③ 继续。
+
+### 9.1 ⚠ fleet-ops：⚠ 台账补登 studio-01 的卷 ＋ weights 状态改判
+
+- ⚠ **补登 `studio-01-models`**（⚠ UUID `7B762734-0E1B-4E2B-92EA-D32641384578` · ⚠ mount `/Volumes/SHAREDMODEL` · ⚠ state `not-mounted`）
+  —— ⚠ 此前台账里 studio-01 名下**零卷登记**，而本仓 `config/studio.json` 与 daemon plist（D5）都在引用它的挂载点 ⇒ ⇒ **声明无真源**。
+  ⚠ protocol/size_bytes 未实测 ⇒ **不登记**（⚠ 不凭空补全）。
+- ⚠ **`control-01-weights` state `mounted` ⇒ `not-mounted`** ＋ note 补记（⚠ 11-12 实测不在 · ⚠ 11-14 你裁决挪走、计划挂给 studio-01 ⇒ ⇒ 挂上后迁条目并重估 role/deps）。
+- ⚠ 投影已重生成（`generated/volumes.json` 等 9 文件）⇒ `inventory_gen --check` **同步** ⚒ `python -m unittest discover -s tests` **138 OK**。
+
+### 9.2 ⚠ local-ops：⚠ D3 与四脚本全部经 `fleet-volume` 解析（⚠ 复核实测）
+
+⚠ 发现 `local-ops` 工作树里已有一套完整的未提交改动（4 脚本 + `bin/fleet-volume` + `lib/fleet_volume.py` 薄转接），
+本轮**逐文件复核 + 实测**后确认可用：
+- ⚠ `bin/fleet-volume models`（mini）⇒ **EXIT=0** 打出 `/Volumes/Model`（⚠ 台账解析，非写死）；
+- ⚠ `bin/fleet-volume weights`（mini）⇒ **EXIT=3**「在册但此刻不可用」（⚠ 与 §4 事实一致 · ⚠ 三态不折成一态）；
+- ⚠ `bash -n` / `py_compile` 全过 ⚒ 受影响测试（`test_aictl_status` ×2 · `test_lms_resident`）**12 项 OK**。
+- ⚠ `mini-disks` 的远端采集也改按角色（⚠ 注释写明「解析在远端那台机上做」—— ⚠ 角色是每台机各自的）。
+⚠ **待办**：⚠ MBP/studio 侧要有 `fleet-volume`（local-ops checkout 或装到 `~/.local/bin`）远端解析才成立。
+
+### 9.3 ⚠ omostation-omlxc（D4）：⚠ 重建脚本已写、**留本地未提交**
+
+- ⚠ **新脚本 `scripts/rebuild-model-links.py`**（⚠ 默认 dry-run · ⚠ `--write` 才 `ln -sfn`）：
+  目标盘**永远按 models 角色向 fleet-ops 台账解析**（⚠ 不写死卷名）；实体不在本机盘上 ⇒ **不建断链、如实报**；相对链（2 条）自动跳过。
+- ⚠ **mini 上实测**：解析出 `/Volumes/Model` ⇒ 28 条绝对链的实体不在 mini 的盘（⇒ 预期 · 那些模型在 MBP 盘上）⇒ **EXIT=3 照实报**；
+  ⚠ 在 MBP 上跑（或 studio 挂上 SHAREDMODEL 后跑）才会真重建。
+- ⚠ `ruff check` 干净（⚠ 该仓 CI 口径）。
+- ⚠⚠ **未提交**：⚠ 这是 starlink-awaken 的外部仓（PR 流程）⇒ 留给你看过 diff 再决定提交/PR。
+
+### 9.4 ⚠ 本仓：⚠ `config/studio.json` 两处补「角色声明」
+
+- ⚠ `model_roots[1]`（`/Volumes/SHAREDMODEL/lmstudio`）补 `volume_role: "models"` + `volume_ledger`（⚠ 指向 fleet-ops 台账条目 `studio-01-models`）；
+- ⚠ `applications.lmstudio.model_dir` 补 `model_dir_volume_uuid` + `model_dir_volume_role`；
+- ⚠ 静态声明文件不做动态解析 —— ⚠ 收口形态 = **身份（UUID）＋角色（models）＋真源指向（台账条目）三样齐全**，审计可按角色对账。
+- ⚠ 全仓回归：⚠ **4339 passed · 8 skipped · 168 subtests**（⚠ 3.14 pytest）。
+
+### 9.5 ⚠ 提交状态（2026-11-14 增量）
+
+| 仓 | 状态 |
+|---|---|
+| `fleet-ops` | ⚠ 台账 + 投影改动**已就绪未提交**（⚠ 沿用先 fleet-ops 后本仓的顺序） |
+| `local-ops` | ⚠ 4 脚本 + 2 新文件**已就绪未提交**（⚠ 该仓惯例 commit 后推 ⚒ 本轮未动） |
+| `omostation-omlxc` | ⚠ 新脚本**留本地未提交**（⚠ 外部仓 ⇒ 留给你定 PR） |
+| 本仓 | ⚠ `config/studio.json` + 本账**已就绪未提交** |
 

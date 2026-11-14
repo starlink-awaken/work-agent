@@ -6,7 +6,7 @@
 
 最近的 Studio 与 SwiftBar 现场状态见[2026-10-20核验](2026-10-20-STUDIO-SWIFTBAR-STATUS.md)、[Studio 模型与恢复迭代](2026-10-20-STUDIO-MODEL-ITERATION.md)、[三机互联与配置差距审计](2026-10-20-FLEET-CONNECTIVITY-AUDIT.md)和[SwiftBar 数据链交接](SWIFTBAR_C2_HANDOFF.md)；历史交付回执仍保留原观测时间，不由新状态覆盖。
 
-外置卷角色收敛见[盘点与收敛方案](2026-11-10-FLEET-VOLUME-ROLE-INVENTORY.md)与[第 1 步实施账](2026-11-12-VOLUME-ROLE-CONVERGENCE-STEP1.md)—— ⚠ **2026-11-12 21:3x 实测：mini 的 2 TB 权重卷 `/Volumes/Data` 此刻未挂载**（⚠ 2026-11-11 换机后没接上新机 ⇒ ⇒ 116 G 推理权重此刻不可用且无备份 ⇒ ⇒ 待裁决）。
+外置卷角色收敛见[盘点与收敛方案](2026-11-10-FLEET-VOLUME-ROLE-INVENTORY.md)与[第 1 步实施账](2026-11-12-VOLUME-ROLE-CONVERGENCE-STEP1.md)—— ⚠ mini 的 2 TB 权重卷 2026-11-12 起离线（⚠ 2026-11-11 换机未跟随）；⚠ **2026-11-14 用户已裁决：盘已挪离 mini、后续直接挂给 Studio**（⚠ 116 G 唯一副本风险在挂上并校验前不解除 · ⚠ 挂上后按 UUID 认身份并迁台账条目）。第 1 步「按角色解析」已于 2026-11-14 全部收口（⚠ 见实施账 §9）。
 
 后续范围已扩展到reports全部材料、本地与云端机器、配置、硬件及算力持续运维。从[持续落地计划](ITERATION_PLAN.md)、[报告目录](../reports/README.md)、[资产与观测机制](FLEET_OPERATIONS.md)继续；Studio日常使用见[工作站说明](STUDIO_WORKSTATION.md)。
 
