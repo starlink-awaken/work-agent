@@ -58,6 +58,13 @@ SAMPLE_OUTPUT = '\n'.join([
     '@@SECRET_FILES@@',
     '@@SECRET@@.omlx/admin_api_key|present|-rw-------|55',
     '@@SECRET@@.config/mihomo/config.yaml|absent|-|-',
+    '@@SUPERVISOR@@',
+    '@@SUP_BOOT_ISO@@2026-11-06 07:02:11',
+    '@@SUP_DAEMON@@running|1|(never exited)|14116',
+    '@@SUP_TRACE@@INFO:     Application startup complete.',
+    '@@SUP_SENTINEL_TRACE@@[2026-11-08 20:24:01] Starting oMLX on 0.0.0.0:8000...',
+    '@@SUP_SENTINEL_LOG@@present|118|2026-11-10 06:31:01] port8000=LISTEN occupant=python3.1 real=omlx-server pid=14116 verdict=OK',
+    '@@SUP_AFTER_BOOT@@1',
     '@@DONE@@',
 ])
 
@@ -158,6 +165,78 @@ class ListenParsingContract(unittest.TestCase):
         self.assertIsNone(mod._parse_listen('no-port-here'))
         self.assertIsNone(mod._parse_listen(''))
         self.assertIsNone(mod._parse_listen(None))
+
+
+class SupervisorTraceContract(unittest.TestCase):
+    """⚠⚠⚥ **监管面【成功痕迹】**（T-A30）—— ⚠ **读到 ≠ 生效**。
+
+    ⚠ **为什么要有这一面**：⚠ 「端口现在在听」**证明不了**「它是被监管者拉起来的」
+    ⇒ ⇒ 判据必须是【监管者的成功痕迹】（daemon 作业状态 ＋ omlx 启动痕迹 ＋ 哨兵痕迹）。
+    """
+
+    def test_daemon_fields_are_parsed(self):
+        facts = mod.parse_host_output(SAMPLE_OUTPUT)
+        daemon = facts['supervisor']['daemon']
+        self.assertEqual(daemon['state'], 'running')
+        self.assertEqual(daemon['runs'], '1')
+        self.assertEqual(daemon['pid'], '14116')
+
+    def test_traces_are_parsed(self):
+        facts = mod.parse_host_output(SAMPLE_OUTPUT)
+        self.assertIn('Application startup complete', facts['supervisor']['mlx_trace'])
+        self.assertIn('Starting oMLX', facts['supervisor']['sentinel_trace'])
+        self.assertEqual(facts['supervisor']['sentinel_log']['state'], 'present')
+
+    def test_after_boot_is_a_tri_state_not_a_boolean(self):
+        """⚠⚠⚥ **⚠ 读到 0 / 1 / 读不到 ⇒ 三态**（⚠ 读不到不许折成 False）。"""
+        base = SAMPLE_OUTPUT.replace('@@SUP_AFTER_BOOT@@1', '@@SUP_AFTER_BOOT@@0')
+        self.assertIs(mod.parse_host_output(base)['supervisor']['mlx_log_written_after_boot'],
+                      False)
+        unknown = SAMPLE_OUTPUT.replace('@@SUP_AFTER_BOOT@@1', '@@SUP_AFTER_BOOT@@')
+        self.assertIsNone(
+            mod.parse_host_output(unknown)['supervisor']['mlx_log_written_after_boot'])
+
+    def test_a_missing_supervisor_block_does_not_invent_a_supervisor(self):
+        """⚠⚠⚥ **⚠ 端口在听 ≠ 监管者拉起来的** ⇒ ⇒ 没有痕迹就【不许编】。"""
+        stripped = '\n'.join(line for line in SAMPLE_OUTPUT.splitlines()
+                             if not line.startswith('@@SUP_'))
+        facts = mod.parse_host_output(stripped)
+        self.assertEqual(facts['supervisor'], {})
+        # ⚠ **而端口面照样读得到**（⚠ 两条面不许互相顶替）
+        self.assertTrue(facts['listening'])
+
+    def test_an_absent_daemon_is_reported_as_absent_not_as_a_reading(self):
+        payload = SAMPLE_OUTPUT.replace('@@SUP_DAEMON@@running|1|(never exited)|14116',
+                                        '@@SUP_DAEMON@@ABSENT|-|-|-')
+        facts = mod.parse_host_output(payload)
+        self.assertEqual(facts['supervisor']['daemon']['state'], 'ABSENT')
+
+    def test_an_absent_sentinel_log_is_absent_not_empty(self):
+        payload = SAMPLE_OUTPUT.replace('@@SUP_SENTINEL_LOG@@present|118|2026-11-10 06:31:01] port8000=LISTEN occupant=python3.1 real=omlx-server pid=14116 verdict=OK',
+                                        '@@SUP_SENTINEL_LOG@@absent|0|-')
+        facts = mod.parse_host_output(payload)
+        self.assertEqual(facts['supervisor']['sentinel_log']['state'], 'absent')
+
+    def test_an_unreachable_host_has_no_supervisor_reading(self):
+        facts = mod.collect_host('studio-01', runner=_fake_runner(status='TIMEOUT'))
+        self.assertEqual(facts['supervisor'], {})
+
+    def test_the_remote_script_only_uses_read_only_facilities(self):
+        """⚠⚠⚥ **⚠ 远端脚本不许有任何写动作**（⚠ 采集器改了远端 ⇒ 就不叫「只读采集」了）。
+
+        ⚠ **按行判**（⚠ 不按子串判 —— ⚠ `netstat -an -p tcp` 里就含 `cp `，
+        ⚠ `Application` 里就含 `cat` ⇒ ⇒ 子串判法会自己吓自己）。
+        """
+        import re
+        write_pattern = re.compile(
+            r'^\s*(rm|mv|cp|tee|kill|install|chmod|chown|defaults|'
+            r'launchctl\s+(bootstrap|unload|load|bootout|enable|disable)|'
+            r'crontab\s+(?!-l)|ditto|sync)\b')
+        for line in mod.REMOTE_SCRIPT.splitlines():
+            body = line.split('#', 1)[0] if line.lstrip().startswith('#') else line
+            self.assertIsNone(write_pattern.match(body),
+                              '远端脚本出现写动作：%s' % line.strip())
+            self.assertNotIn('>>', body, '远端脚本出现追加重定向：%s' % line.strip())
 
 
 class FourStateContract(unittest.TestCase):
@@ -304,6 +383,52 @@ class SeamsAndInvariantsContract(unittest.TestCase):
                           'shutdown', 'brew install', 'git push', 'git pull',
                           'git checkout', 'git reset', 'npm install'):
             self.assertNotIn(forbidden, mod.REMOTE_SCRIPT)
+
+
+class RemoteShellChoiceContract(unittest.TestCase):
+    """⚠⚠⚥⚠▣ **⚠⚠⚥ 远端解释器必须是 `sh` —— 不许换 bash**（⚠ 2026-11-09 实测的假阴性）——
+
+    ⚠ **实测（mini ＋ 两台 studio 三机全中）**：⚠ **父进程是 bash 时，macOS 的
+    `netstat -an -p tcp` 静默返回空的 TCP 表**（⚠ 表头照打 · ⚠ stderr 照空 · ⚠ 退出码 0
+    ⇒ ⇒ **零报错**）⇒ ⇒ **端口面被读成「0 个端口在听」**。
+
+    ⚠⇒⇒ **同一台机、同一条命令**：⚠ `sh -s` ⇒ **90+ 行** · ⚠ `zsh -c` ⇒ **90+ 行** ·
+    ⚠ `bash -c` ⇒ **0 行** · ⚠ `bash -lc` ⇒ **0 行**。
+
+    ⚠⇒⇒ **这不是「服务没跑」，是【读不出来】**（⚠ 四态：⚠ **读不到 ≠ 没有**）
+    ⇒ ⇒ **凡是靠 bash 跑 netstat 的探针都在报假阴性**。
+
+    ⚠ **为什么这条要钉死**：⚠ 仓内这条链路**现在是对的**（⚠ 用 `sh -s`）⇒ ⇒
+    **正因为它是对的 ⇒ ⇒ 它【看不出自己差点瞎了】** ⇒ ⇒ **只能靠合同把它钉住**。
+    """
+
+    def _captured_argv(self):
+        captured = {}
+
+        def runner(argv, input=None, timeout=None):
+            captured['argv'] = argv
+            return {'status': 'OK', 'stdout': SAMPLE_OUTPUT, 'stderr': '',
+                    'returncode': 0, 'ran': True}
+
+        mod.collect_host('studio-01', runner=runner)
+        return captured['argv']
+
+    def test_the_remote_interpreter_is_sh(self):
+        """⚠⚠⚥ **⚠ 远端解释器必须是 `sh`**（⚠ bash ⇒ netstat 的 TCP 表为空 ⇒ ⇒ 端口面全瞎）。"""
+        argv = self._captured_argv()
+        self.assertIn('sh', argv)
+        self.assertNotIn('bash', argv)
+
+    def test_the_remote_interpreter_is_not_bash_in_any_form(self):
+        """⚠⚠⚥ **⚠ 任何形式的 bash 都不许**（⚠ `bash` / `bash -c` / `bash -lc` / `/bin/bash`）。"""
+        argv = self._captured_argv()
+        for forbidden in ('bash', '/bin/bash', 'zsh', '/bin/zsh'):
+            self.assertNotIn(forbidden, argv)
+
+    def test_the_remote_script_really_does_collect_the_listening_face(self):
+        """⚠⚠⚥ **⚠ 端口面确实在采**（⚠ 远端脚本里必须有 netstat ⇒ ⇒ 上面的解释器约束才有意义）。"""
+        self.assertIn('netstat', mod.REMOTE_SCRIPT)
+        self.assertIn('LISTEN', mod.REMOTE_SCRIPT)
 
 
 if __name__ == '__main__':

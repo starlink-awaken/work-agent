@@ -21,6 +21,8 @@ jobs:
         run: python3 -B -m unittest discover -s tests -p test_studio_maintenance.py -v
       - name: Validate Studio health probe contracts (offline, no machine state)
         run: python3 -B -m unittest discover -s tests -p test_studio_health_probe.py -v
+      - name: Validate external-volume role and dependency contracts (offline, no machine state)
+        run: python3 -B -m unittest discover -s tests -p test_volume_role_audit.py -v
       - name: Validate bounded-read semantics across both copies (offline, no machine state)
         run: python3 -B -m unittest discover -s tests -p test_bounded_read_semantics_contract.py -v
       - name: Validate existing gateway dependency contracts (mocked)

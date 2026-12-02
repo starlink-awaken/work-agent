@@ -1201,9 +1201,10 @@ LM_STUDIO_KINDS = ('lm_studio', 'lm_link')
 #:
 #: ⇒ **引用这些桶里的名字缺失 ⇒ 是「死配置里的悬空引用」**
 #: ⇒ **它不导致任何请求被拒**（名字从来不会被解析）⇒ **它是假红**。
-#: ⚠ **但仍留在 `config_drift` 里** —— 「要不要不再为死配置判红」属于 `#40`
+#: ⚠ **假红不进 `config_drift`（门禁面）** —— 「要不要不再为死配置判红」属于 `#40`
 #: ⇒ **会改 `--fail-on-config-drift` 的退出码行为 ⇒ 要你点头**。
-#: ⇒ 本波只做**零副作用**的那部分：**分开报「真红」与「死配置里的假红」**。
+#: ⚠⚠⚥ **2026-11-13 决议：⚠ 用户已点头** ⇒ ⇒ **死配置里的悬空引用不再判红**
+#: ⇒ ⇒ **但仍照实报**（⚠ 落在 `dead_config_drift`）⇒ ⇒ **不是「没这回事」**。
 DEAD_CONFIG_BUCKETS = ('fallbacks_keys', 'fallbacks_values', 'presets_values',
                        'resident_models')
 
@@ -1224,9 +1225,10 @@ def audit_route_names(route):
     ⇒ ⇒ **它们是假红**（真红会淹没真问题，推广规则第七十五版）。
 
     ⚠ **但结论仍要照实报**：名字确实缺失 ⇒ 声明与实物不一致 ⇒ 仍是 `DRIFT`；
-    ⚠ **本函数不删它们、也不改退出码** —— 那属于「要不要让探针不再为死配置判红」
-    （`#40`）⇒ **需要你点头**（会改 `--fail-on-config-drift` 的退出码行为）。
-    ⇒ 这里只做**零副作用**的那部分：**把「真红」和「死配置里的假红」分开报**。
+    ⚠ **本函数不删它们、也不改 verdict** —— ⚠ 只在组装 `config_drift` 时分流；
+    ⚠ **⚠⚥ 这里的「DRIFT」说的是【声明与实物不一致】这个事实** —— 而**门禁面只看真红**
+    ⚠ （⚠ `#40` 决议 · 2026-11-13 用户点头 ⇒ **死配置里的假红不进 `config_drift`**）
+    ⚠ ⇒ ⇒ **但仍落在 `dead_config_drift` 里照实报**（⚠ 不是「没这回事」）。
 
     ⚠ **读不到路由表 ⇒ 不可判**（不是「没有缺陷」）。
     """
@@ -1257,8 +1259,8 @@ def audit_route_names(route):
                       # ⚠⚠ **这一条是不是「死配置里的悬空引用」**（§5.49）——
                       #   `CHECKED` 的四个桶**全部在 `policies` 之下**，
                       #   而 §5.45 查实 `policies` 无运行时消费方 ⇒ **它不导致请求被拒**
-                      #   ⇒ **它是假红**（但**仍在 `config_drift` 里**，
-                      #   因为「要不要不再为它判红」属于 `#40` ⇒ 要你点头）。
+                      #   ⇒ **它是假红**（⚠ 2026-11-13 `#40` 决议 ⇒ **它不进
+                      #   `config_drift`**，⚠ 但仍落在 `dead_config_drift` 里照实报）。
                       'dead_config': m['bucket'] in DEAD_CONFIG_BUCKETS,
                       'detail': '路由表的 %s 引用了 **%s**，但 models 里没有这个名字'
                                 % (m['bucket'], m['name'])})
@@ -5711,7 +5713,14 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120, plan_path=None,
 
     # 路由名字对账（§5.42）—— presets/fallbacks 引用的名字必须在 models 里
     route_names = audit_route_names(route)
-    drift.extend(route_names.get('drift') or [])
+    # ⚠⚠⚥ **死配置里的悬空引用不进 `config_drift`（门禁面）** ——
+    #   ⚠ §5.45 查实 `policies` 整块**无运行时消费方** ⇒ ⇒ 这些名字从不被解析
+    #   ⇒ ⇒ **不影响任何运行时行为** ⇒ ⇒ 判红是**假红**（⚠ 假红会淹没真红 · 推广规则第七十五版）。
+    #   ⚠⚠⚥ **但仍要照实报**（⚠ 落在 `dead_config_drift`）⇒ ⇒ **不是「没这回事」**。
+    #   ⚠ 这是 `#40` 的决议：⚠ 2026-11-13 用户点头 ⇒ 「死配置里的假红」不再判红。
+    _route_drift = route_names.get('drift') or []
+    dead_config_drift = [d for d in _route_drift if d.get('dead_config')]
+    drift.extend(d for d in _route_drift if not d.get('dead_config'))
 
     # 端到端请求成功率（§5.42）—— 只读 omlxc 的请求账
     request_metrics = (read_request_metrics(peer) if peer
@@ -5852,6 +5861,8 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120, plan_path=None,
             'registry_ports': len(registry.get('ports') or []),
             'registry_ports_total': len(registry.get('all_ports') or []),
             'config_drift': len(drift),
+            # ⚠⚠⚥ **死配置里的悬空引用单独计数**（⚠ **不在 `config_drift` 里** ⇒ ⇒ 不改退出码）
+            'dead_config_drift': len(dead_config_drift),
             'anchor_state': anchors.get('state'),
             'anchor_machines': anchors.get('count'),
             'ports_attributed': attribution.get('attributed'),
@@ -6001,6 +6012,9 @@ def audit(root, mode=DEFAULT_MODE, peer=None, timeout=120, plan_path=None,
         #   ⇒ **只报告、不拦**（不进 `drift` ⇒ **不改任何退出码**）
         'context_promise': context,
         'config_drift': drift,
+        # ⚠⚠⚥ **死配置里的悬空引用（⚠ §5.45 实测 `policies` 无运行时消费方 ⇒ 不判红）**
+        #   ⚠ **但仍要照实报** ⇒ ⇒ 单独落一份 ⇒ ⇒ 机器读得到、**不进 `config_drift`** ⇒ ⇒ 不改退出码
+        'dead_config_drift': dead_config_drift,
         'port_attribution': attribution,
         'route_name_audit': route_names,
         'request_metrics': request_metrics,
@@ -6084,6 +6098,13 @@ def render(data):
         lines.append(f"    ⚠⚠ **其中死配置里的悬空引用 {rn.get('dead_config_missing')} 条**"
                      f"（`policies` 无运行时消费方 ⇒ **不影响任何运行时行为**）"
                      f" · **真红 {rn.get('live_missing')} 条**")
+        # ⚠⚠⚥ **「判定 DRIFT」说的是【声明与实物不一致】**（⚠ 事实）
+        #   ⇒ ⇒ 而**门禁面只看真红**（⚠ `#40` 决议 · 2026-11-13 用户点头）
+        #   ⇒ ⇒ 这两句话**不矛盾**，⚠ 但必须写清楚 ⇒ ⇒ 否则读者会以为门禁漏了。
+        if not rn.get('live_missing'):
+            lines.append("    ⚠ **真红 0 条 ⇒ 不进门禁面**"
+                         "（⚠ 死配置里的悬空引用落在 `dead_config_drift` · "
+                         "⚠ **仍照实报** · ⚠ `#40` 决议 2026-11-13）")
     for d in (rn.get('drift') or [])[:6]:
         lines.append(f"    ⚠ {d['kind']}: {d['detail']}"
                      + ('　（**死配置里的悬空引用** ⇒ 不影响运行时）'
@@ -6479,6 +6500,11 @@ def main(argv=None):
         print(render(data))
 
     s = data['summary']
+    # ⚠⚠⚥ **死配置里的悬空引用照实报**（⚠ `#40` 决议 · 2026-11-13 用户点头）
+    #   ⇒ ⇒ **不判红 · 不改退出码**，⚠ 但**不许当没这回事**（⚠ 假红也得有名字）。
+    for d in data.get('dead_config_drift') or []:
+        print(f"死配置悬空引用（⚠ 不判红 · 不进门禁面）: "
+              f"{d['kind']} @{d.get('host')}: {d['detail']}", file=sys.stderr)
     if args.fail_on_config_drift and data['config_drift']:
         for d in data['config_drift']:
             print(f"声明漂移: {d['kind']} @{d.get('host')}: {d['detail']}",

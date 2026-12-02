@@ -24,7 +24,16 @@ fi
 
 # ── 已装 LaunchAgent ─────────────────────────────────────────────
 # AGENTS.md 里的快照必腐，运行态以本命令为准。
+#
+# ⚠⚠⚥⚠▣ **⚠⚠⚥ 两个域都要查（2026-11-09 实测的读法陷阱）** ——
+# ⚠ **用户域**（`~/Library/LaunchAgents/`）**≠ 系统域**（`/Library/LaunchDaemons/`）
+# ⚠ ⇒ ⇒ **只看用户域 ⇒ 「com.local.* : 0」⇒ ⇒ 但那 21 个【其实都在跑】**
+# ⚠ ⇒ ⇒ **「目录里没有 plist」≠「没在跑」**（⚠ 加载中的作业可以在 plist 被移走后继续跑）
+# ⚠⇒⇒ **所以这里给三个面**：
+#   ① 【用户域 plist 目录】· ② 【系统域 plist 目录】· ③ 【launchctl 里【已加载】的 label】
+# ⚠ **③ 才是「在跑」的真面**（⚠ ① ② 是「声明面」⇒ ⇒ 声明 ≠ 在跑）。
 LA_DIR="$HOME/Library/LaunchAgents"
+SD_DIR="/Library/LaunchDaemons"
 if [ -d "$LA_DIR" ]; then
   echo "### LAUNCHAGENTS (user: $LA_DIR)"
   # 只计顶层 plist；archived/disabled 目录和备份文件不是已安装 plist。
@@ -44,6 +53,20 @@ if [ -d "$LA_DIR" ]; then
 else
   echo "### LAUNCHAGENTS: UNJUDGEABLE (directory missing: $LA_DIR)"
 fi
+if [ -d "$SD_DIR" ]; then
+  echo "### LAUNCHDAEMONS (system: $SD_DIR)"
+  echo "TOTAL: $(ls -1 "$SD_DIR" 2>/dev/null | wc -l | tr -d ' ')"
+  echo "com.local.* : $(ls -1 "$SD_DIR" 2>/dev/null | grep -c '^com\.local\.')"
+  ls -1 "$SD_DIR" 2>/dev/null | sed 's/\.plist$//' | sed 's/^/  - /'
+else
+  echo "### LAUNCHDAEMONS: 无 $SD_DIR"
+fi
+# ⚠⚠⚥ **③ 已加载的 label（这才是「在跑」的真面）** —— ⚠ 用户域用 `launchctl list`，
+# ⚠ 系统域用 `launchctl print system`（⚠ `gui/501` 域在无图形会话的机上不可用 ⇒ ⇒ 读不到 ⇒ 不猜）。
+echo "### LAUNCHD LOADED (用户域: launchctl list)"
+launchctl list 2>/dev/null | awk 'NR>1 {print $3}' | grep -E '^(com\.|ai\.|sh\.)' | sort -u | sed 's/^/  - /'
+echo "### LAUNCHD LOADED (系统域: launchctl print system)"
+launchctl print system 2>/dev/null | grep -oE '(com|ai|sh)\.[a-zA-Z0-9._-]+' | sort -u | sed 's/^/  - /'
 
 # ── crontab ───────────────────────────────────────────────────────
 # 单位/omostation/Workspace 的条目不在本仓职责内，只标出处便于归因。

@@ -41,6 +41,8 @@
     {
       "absolute": "/Volumes/SHAREDMODEL/lmstudio",
       "volume_uuid": "7B762734-0E1B-4E2B-92EA-D32641384578",
+      "volume_role": "models",
+      "volume_ledger": "fleet-ops inventory/hosts.toml [[volume]] id=studio-01-models",
       "priority": 1,
       "role": "external library; individual model acceptance required"
     }
@@ -49,6 +51,8 @@
     "lmstudio": {
       "install_path": "/Applications/LM Studio.app",
       "model_dir": "/Volumes/SHAREDMODEL/lmstudio",
+      "model_dir_volume_uuid": "7B762734-0E1B-4E2B-92EA-D32641384578",
+      "model_dir_volume_role": "models",
       "cli_relative_to_home": ".local/bin/lms"
     }
   }
