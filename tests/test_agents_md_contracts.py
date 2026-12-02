@@ -411,7 +411,7 @@ class SizeBudgetContract(unittest.TestCase):
     超预算 ⇒ CI 当场红 ⇒ 追加方必须先剥等量旧层。
     """
 
-    LIMIT = 112_000
+    LIMIT = 90_000
 
     def test_agents_md_within_size_budget(self):
         size = len(read_agents())
