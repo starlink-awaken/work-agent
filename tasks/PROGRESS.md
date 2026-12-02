@@ -3951,3 +3951,13 @@ ops_config 注册 ✓。
 - **unit-mac-02(= `unit-studio-01` 锚点)**[已验证]:tailnet `100.124.50.75`,`uptime` 3:39。**外置物理盘 3 块**(`/dev/disk4` 2TB SSD · `/dev/disk5` Lexar SSD THOR PRO 2TB · `/dev/disk8` DK5A1-4T 4.1TB),**卷 5 个**全部可读:`/Volumes/Data`(1.9Ti 用 137Gi 8%)、`/Volumes/MOVESPEED`(1.9Ti 用 115Gi 7%)、`/Volumes/SHAREDMODEL`(1.9Ti 用 849Gi 45%)、`/Volumes/SHAREDWORK`(976Gi 用 100Ki 1%)、`MODEL-STORE`。**订正**:closeout 原记「4 块外置盘」是误读(把 APFS 容器虚拟盘算进了物理盘),物理盘实测 **3 块**。
 - **台账锚点漂移(`scripts/studio_ledger_anchor_audit.py` 实测, verdict=`aligned`)**:`unit-studio-01` 的物理身份(IOPlatformUUID `35B0E1A6-B9DE-5465-8DF6-0DCDD18AD035`)与锚点逐字一致;但 **hostname MISMATCH**(锚点写 `unit-studio-01`,实测 `unit-mac-02`)、**锚点声明的 LAN `192.168.77.112` 实测不存在**、实测地址 `192.168.77.200` 未登记;`studio-01` 侧 `192.168.77.202` / `169.254.216.196` / `192.168.43.81` 三个实测地址均未登记。端点面 3000/7890/8000/8001/9090 全部 MATCH。
 - **边界**:本节只做只读采集与文档回写,未改任何远端配置、未改 `~/Project/fleet-ops/inventory/hosts.toml`、未 commit/push。地址登记订正与 `.112 / .200 / .110` 三种写法的口径统一另登记为待办,不在本节自行改表。
+
+## 2026-12-02 20:31 CST · `tencent-sh`（`cloud-vps-03`）SSH 仅公钥加固实证
+
+- **授权与前像**：用户明确批准执行 `tencent-sh` 口令加固。先验证 MBP（`MBP_PUBKEY_OK`）与家庭 M6（`M6_PUBKEY_OK`）双端公钥登录通过；在目标机备份前像至 `/var/backups/work-agent-sshd-20261202/`（`sshd_config.before` SHA-256 `f9031f512ca6...`、`01-permitrootlogin.conf` `26930fed946d...`、`50-redhat.conf` `ceebc4775844...`）。
+- **变更**：写入 `/etc/ssh/sshd_config.d/00-work-agent-keyonly.conf`（`0600`，SHA-256 `ed0bc83ae13b...`），设置 `PermitRootLogin prohibit-password`、`PasswordAuthentication no`、`KbdInteractiveAuthentication no`，经 `sshd -t` 与 `systemctl reload sshd` 生效。
+- **双正一反验收 `[已验证]`**：
+  - 现役 systemd 执行的是 `/usr/sbin/sshd`（注意默认 PATH 中的 `/usr/local/sbin/sshd` 为另一套旧二进制）；`/usr/sbin/sshd -T` 与 `/usr/sbin/sshd -T -C user=lighthouse,host=1.2.3.4,addr=1.2.3.4` 均确认 `permitrootlogin without-password`、`passwordauthentication no`、`kbdinteractiveauthentication no`。
+  - 正向：MBP 与家庭 M6 均以全新无复用会话仅公钥登录通过（`MBP_FRESH_KEY_OK` / `M6_FRESH_KEY_OK`）。
+  - 反向：`root` 与 `lighthouse` 强制走 `PubkeyAuthentication=no` 均被服务端拒绝并返回 `Permission denied (publickey,gssapi-keyex,gssapi-with-mic).`。
+- **回退方式**：保留既有公钥会话，删除 `/etc/ssh/sshd_config.d/00-work-agent-keyonly.conf`（或按 `/var/backups/work-agent-sshd-20261202/` 还原）后执行 `/usr/sbin/sshd -t && systemctl reload sshd`。
