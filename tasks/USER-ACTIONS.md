@@ -2,6 +2,17 @@
 
 **来源时间：** 主线运维与家庭盘点截至 2026-10-20；Studio/舰队筹备回执见下方原文档。2026-10-21 仅作仓库合流，未复测现场。完成勾选只覆盖对应证据，不等于后续网络、认证或部署变更授权。当前工程顺序见[持续计划](../docs/ITERATION_PLAN.md)。
 
+## 📋 2026-12-03 单位现场 TODO（2026-12-02 晚整理）
+
+| 优先 | 事项 | 现场动作与关键参数 | 完成后回写 / 后续 |
+|---|---|---|---|
+| **P1** | **核查 `bwg2`（KiwiVM VPS）** | 登录 KiwiVM 控制台查看 `74.211.101.240`（`reset_day=23`）是否停机、到期或重置改口/改 IP（12-02 MBP/`tencent-sv`/`mini-ts` 三路 TCP:22 均超时） | 恢复后重种 `known_hosts`；若弃用则从 `fleet-ops` 下线 |
+| **P1** | **飞鱼星后台一次性配置**（`http://192.168.77.1`） | ① 给 B（`unit-net-01`）绑定 MAC `c8:ff:bf:0d:2f:6f` → 静态保留 `192.168.77.237`；② 裁定 `unit-studio-01`（MAC `bc:89:c1:d8:b6:83`，现 DHCP `.77.200`）是否设动态池 `.200–.239` 外静态保留（如 `.112`/`.110`）或主端点纯走 Tailnet；③ 补登 `unit-ops-01.unit.internal`（`.77.31`）与 `unit-net-01.unit.internal`（`.77.237`）LAN DNS | 解锁站内 `ops.svc.unit.internal` 发布；同步 `fleet-ops` 与 `config/machine-anchors.json` |
+| **P2** | **A 节点免密 `sudo` 物理控制台收口** | 在 A（`unit-ops-01`）本地接键鼠登录 `ops` 文本控制台，执行 `sudo -k -- /usr/local/sbin/work-agent-a-sudo-console apply`（带 15 分钟自动回退）；MBP 验新 SSH 与自然采样通过后在 A 控制台执行提示的 `confirm` | 私有回执与手动回退见 `~/.local/state/work-agent/closeouts/20261127-a-sudo-console.U0WM50YI` |
+| **P2** | **i9（`unit-node-04`）备用热点与恢复包演练** | ① 接入用户管理的独立备用 Wi-Fi 热点，验主口断线切换、仅拒 `wlo1` TCP/22 与回切；② 择机用资料 U 盘实机演练 `~/.local/state/work-agent/closeouts/20261202-i9-network-recovery.aZ2llR` | 详情见 [2026-12-02 韧性投产文档](../docs/2026-12-02-FLEET-RESILIENCE-AND-HUB-COMMISSIONING.md) |
+| **P2** | **Tailnet ACL 最小权限收紧前确认** | 确认成员分组及需保留的跨站路由/共享设备清单（参考 `~/.local/state/work-agent/closeouts/20261201-services-policy-pilot.evlzE05e/操作与判定.md`） | 由 Agent 生成候选策略跑 `/acl/validate` 后分批撤通配 Grant |
+| **P3** | **M6 `fleet-ops` 同步 & 家庭小米 NAS 确认** | ① 核对家庭 M6 本地 4 项 `fleet-ops` 未提交改动后快进至 `origin/main`（`16c1dbd`），消掉中枢 `mbp-5-rex` 与 `muse` 旧告警；② 回家顺手确认小米 NAS（`192.168.31.180`）供电/开机状态，决定是否作为 M6 的家庭 SMB 冷备目标 | 小米 NAS 无 SSH/Tailscale，仅可由 M6 走家庭 LAN SMB 挂载做加密冷备 |
+
 ## 🔴 高优先（解锁被阻塞的流程）
 
 - [ ] **1. 确认带网口随身 WiFi 型号与 LAN 地址能力**（见 #9b）：2026-10-20 用户已改选「随身 WiFi + 交换机」，360 P1 降为备选。独立出口、撤 MBP 临时 NAT 与 WISP 切换按 `docs/WISP-CUTOVER.md` 核准窗口、影响和回退后执行。
