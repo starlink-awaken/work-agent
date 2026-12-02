@@ -349,6 +349,12 @@ jobs:
       - name: Validate studio backup pull contracts
         run: python3 -B -m unittest discover -s tests -p test_studio_backup_pull.py -v
       # ⚠ 2026-11-23 装机/加固战役新增合同（2026-12-01 补接进 CI）
+      - name: Ensure zsh is installed for Studio proxy.zsh syntax contracts
+        run: |
+          if [ ! -x /bin/zsh ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq zsh
+          fi
+          /bin/zsh --version
       - name: Validate studio proxy exception contracts
         run: python3 -B -m unittest discover -s tests -p test_studio_proxy_exception.py -v
       # ⚠ 2026-12-02 网络恢复与摘要回退合同
