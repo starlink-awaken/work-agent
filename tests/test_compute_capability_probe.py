@@ -266,6 +266,10 @@ class TestAuthorisationGuard(Fixture):
         self.assertIn('um870-vm101', {d['asset_id'] for d in denied})
 
     def test_probe_self_check_reports_no_violation(self):
+        original = PROBE.probe_ssh
+        PROBE.probe_ssh = lambda alias, timeout=8: {
+            'state': 'REACHABLE', 'detail': None}
+        self.addCleanup(lambda: setattr(PROBE, 'probe_ssh', original))
         data = self.audit(probe_usability_flag=True)
         self.assertEqual(data['unauthorised_probes'], [])
         self.assertEqual(data['summary']['unauthorised_probes'], 0)
@@ -1166,8 +1170,8 @@ class TestDeclaredSection588(Fixture):
         allowed, denied = PROBE.authorised_assets(
             assets.get('assets') or [], assets.get('in_scope_domains'))
         self.assertEqual(assets.get('count'), 29)  # 2026-11-06: +unit-studio +ugnas-unit  # 2026-11-02: +i9-14900 升格入账
-        self.assertEqual(len(allowed), 12)
-        self.assertEqual(len(denied), 17)  # 2026-11-06: +unit-studio +ugnas-unit（skip_pending_authorization）
+        self.assertEqual(len(allowed), 11)
+        self.assertEqual(len(denied), 18)  # 2026-11-06: +studio（studio 转入单位域 ⇒ 不再属可测面）  # 2026-11-06: +unit-studio +ugnas-unit（skip_pending_authorization）
 
 
 # ── §5.100：读数降级必须显式（PyYAML 维度） ─────────────────────────────

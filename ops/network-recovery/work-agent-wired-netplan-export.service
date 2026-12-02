@@ -1,0 +1,15 @@
+[Unit]
+Description=Export credential-free wired recovery settings on unit-ops-01
+ConditionHost=unit-ops-01
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B /usr/local/libexec/work-agent/network-recovery/export_wired_netplan.py --source /etc/netplan/99-infra-ops.yaml --output /usr/local/libexec/work-agent/network-recovery/unit-ops-01-wired.yaml --group ops
+UMask=0027
+TimeoutStartSec=15s
+NoNewPrivileges=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/usr/local/libexec/work-agent/network-recovery

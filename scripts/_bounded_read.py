@@ -40,6 +40,9 @@ from __future__ import annotations
 
 import json
 import os
+import selectors
+import signal
+import time
 import subprocess
 import sys
 
@@ -71,7 +74,7 @@ def _python_exe():
 
 
 def run_bounded(argv, timeout=DEFAULT_TIMEOUT, cwd=None, env=None, input=None,
-                stdin=None, capture=True):
+                stdin=None, capture=True, max_output_bytes=None):
     """在**子进程**里跑 ``argv``；超时 ⇒ **杀掉它，父进程立刻返回**。
 
     :param input: ⚠ **要喂给子进程 stdin 的文本**（⚠ **远端脚本走的就是这条路**
@@ -93,6 +96,11 @@ def run_bounded(argv, timeout=DEFAULT_TIMEOUT, cwd=None, env=None, input=None,
     """
     if not timeout or timeout <= 0:
         timeout = DEFAULT_TIMEOUT
+    if max_output_bytes is not None:
+        if (not isinstance(max_output_bytes, int) or isinstance(max_output_bytes, bool)
+                or max_output_bytes <= 0 or not capture or input is not None):
+            raise ValueError('output limit requires positive integer, capture=True and no input')
+        return _capture_limited_bounded(argv, timeout, cwd, env, stdin, max_output_bytes)
     try:
         # ⚠⚠⚥ **⚠ `stdin` 与 `input` 互斥**（⚠ `subprocess` 也是这个规矩）
         if stdin is None and input is not None:
@@ -152,6 +160,77 @@ def run_bounded(argv, timeout=DEFAULT_TIMEOUT, cwd=None, env=None, input=None,
                 'returncode': proc.returncode, 'ran': True}
     return {'status': STATUS_OK, 'stdout': text_out, 'stderr': text_err,
             'returncode': proc.returncode, 'ran': True}
+
+
+def _capture_limited_bounded(argv, timeout, cwd, env, stdin, limit):
+    """Opt-in byte-capped capture; kills its process group on timeout/overflow.
+
+    The default communicate-based path remains unchanged. Input streaming is
+    deliberately unsupported here. Combined stdout/stderr retention never
+    exceeds limit bytes, including when a descendant keeps a pipe open.
+    """
+    try:
+        proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=stdin,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                start_new_session=True)
+    except (OSError, ValueError):
+        return {'status': STATUS_FAILED, 'stdout': '', 'stderr': '',
+                'returncode': None, 'ran': False, 'output_limit_exceeded': False}
+    streams = {'stdout': bytearray(), 'stderr': bytearray()}
+    selector = selectors.DefaultSelector()
+    deadline = time.monotonic() + timeout
+    outcome = None
+    total = 0
+    try:
+        for name, pipe in (('stdout', proc.stdout), ('stderr', proc.stderr)):
+            os.set_blocking(pipe.fileno(), False)
+            selector.register(pipe, selectors.EVENT_READ, name)
+        while selector.get_map() or proc.poll() is None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                outcome = STATUS_TIMEOUT
+                break
+            for key, _ in selector.select(min(remaining, 0.05)):
+                chunk = os.read(key.fileobj.fileno(), min(8192, limit - total + 1))
+                if not chunk:
+                    selector.unregister(key.fileobj)
+                    continue
+                room = limit - total
+                streams[key.data].extend(chunk[:room])
+                total += min(len(chunk), room)
+                if len(chunk) > room:
+                    outcome = 'OUTPUT_LIMIT'
+                    break
+            if outcome:
+                break
+    except (OSError, ValueError):
+        outcome = STATUS_FAILED
+    finally:
+        selector.close()
+        # Always terminate descendants in the private group as well; even an
+        # exited parent may leave a child holding stdout/stderr open.
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+        if outcome:
+            try:
+                proc.wait(timeout=0.2)
+            except subprocess.TimeoutExpired:
+                pass
+        for pipe in (proc.stdout, proc.stderr):
+            pipe.close()
+    exceeded = outcome == 'OUTPUT_LIMIT'
+    return {'status': STATUS_TIMEOUT if outcome == STATUS_TIMEOUT else
+            STATUS_FAILED if outcome or proc.returncode != 0 else STATUS_OK,
+            'stdout': bytes(streams['stdout']).decode('utf-8', 'replace'),
+            'stderr': bytes(streams['stderr']).decode('utf-8', 'replace'),
+            'returncode': None if outcome else proc.returncode,
+            'ran': outcome is None,
+            'output_limit_exceeded': exceeded}
 
 
 # ⚠⚠⚥⚠▣⚠▣ **§5.115：`subprocess.run(timeout=)` 的【等价替代品】**

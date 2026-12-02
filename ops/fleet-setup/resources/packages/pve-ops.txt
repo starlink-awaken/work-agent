@@ -1,0 +1,7 @@
+ca-certificates
+curl
+jq
+tmux
+smartmontools
+nvme-cli
+lm-sensors

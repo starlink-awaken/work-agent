@@ -17,6 +17,8 @@ import importlib.util
 import json
 import sys
 import unittest
+from unittest import mock
+from types import SimpleNamespace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,7 +62,7 @@ def _write_fake_registry(root, node):
 
 #: ⚠ **AGENTS.md 里凡是讲【运行态事实】的行 ⇒ ⇒ 必须指向快照册**（⚠ 形状不变式）
 RUNTIME_SUBJECT_MARKERS = (
-    '已安装 LaunchAgent 总数',
+    'LaunchAgent plist 文件数',
     'crontab 条目',
     '可连 SSH 别名',
     '本机调度是',
@@ -300,6 +302,119 @@ class AgentsMdShapeContract(unittest.TestCase):
     def test_the_agents_md_points_at_the_registry_path(self):
         text = AGENTS.read_text(encoding='utf-8')
         self.assertIn('config/runtime-snapshot.json', text)
+
+
+class MiniInventoryFailureSemanticsContract(unittest.TestCase):
+    """盘点失败应报告不可判，不把执行环境错误写成机器故障。"""
+
+    def _run_inventory(self, *, ssh_config_fails, launchagents_enum_fails=False):
+        import os
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fakebin = root / "bin"
+            fakebin.mkdir()
+            ssh_dir = root / ".ssh"
+            ssh_dir.mkdir()
+            (root / "Library" / "LaunchAgents").mkdir(parents=True)
+            (ssh_dir / "config").write_text("Host target\n  HostName example.invalid\n", encoding="utf-8")
+            called = root / "ssh-network-call"
+
+            commands = {
+                "system_profiler": "#!/bin/sh\nexit 0\n",
+                "sw_vers": "#!/bin/sh\necho ProductVersion: test\n",
+                "diskutil": "#!/bin/sh\necho 'DiskManagement framework unavailable' >&2\nexit 1\n",
+                "systemsetup": "#!/bin/sh\necho 'You need administrator access to run this tool'\nexit 1\n",
+                "crontab": "#!/bin/sh\necho \"crontab: your UID isn't in the passwd file\" >&2\nexit 1\n",
+                "find": (
+                    "#!/bin/sh\n"
+                    "if [ \"$FIND_FAIL\" = 1 ]; then echo denied >&2; exit 1; fi\n"
+                    "exec /usr/bin/find \"$@\"\n"
+                ),
+                "ssh": (
+                    "#!/bin/sh\n"
+                    "if [ \"$1\" = \"-G\" ]; then\n"
+                    + ("echo 'No user exists for uid 501' >&2\nexit 255\n" if ssh_config_fails else "exit 0\n")
+                    + "fi\n"
+                    + "echo contacted >> \"$SSH_CALL_LOG\"\nexit 255\n"
+                ),
+            }
+            for name, script in commands.items():
+                path = fakebin / name
+                path.write_text(script, encoding="utf-8")
+                path.chmod(0o755)
+
+            env = os.environ.copy()
+            env.update({
+                "HOME": tmp,
+                "PATH": f"{fakebin}:{env['PATH']}",
+                "SSH_CALL_LOG": str(called),
+                "FIND_FAIL": "1" if launchagents_enum_fails else "0",
+            })
+            bounded = AUDIT._br.run_bounded(
+                ["bash", str(ROOT / "scripts/mini_inventory.sh")],
+                timeout=10, env=env,
+            )
+            result = SimpleNamespace(
+                returncode=bounded["returncode"],
+                stdout=bounded["stdout"],
+                stderr=bounded["stderr"],
+            )
+            return result, called.exists()
+
+    def test_ssh_config_resolution_failure_is_unjudgeable_and_never_probes_network(self):
+        result, network_called = self._run_inventory(ssh_config_fails=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("[不可判: SSH 本地预检失败] target", result.stdout)
+        self.assertFalse(network_called)
+
+    def test_ssh_connection_failure_does_not_claim_unreachable(self):
+        result, network_called = self._run_inventory(ssh_config_fails=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("[SSH 检查失败: 连接/认证/远端命令原因未判] target", result.stdout)
+        self.assertTrue(network_called)
+
+        source = (ROOT / "scripts/mini_inventory.sh").read_text(encoding="utf-8")
+        self.assertEqual(source.count("-o StrictHostKeyChecking=yes -o UpdateHostkeys=no"), 2)
+
+    def test_disk_remote_login_and_crontab_read_failures_are_unjudgeable(self):
+        result, _ = self._run_inventory(ssh_config_fails=True, launchagents_enum_fails=True)
+        with mock.patch.object(AUDIT.os, "scandir", side_effect=PermissionError):
+            self.assertIsNone(AUDIT.measure_launchagents("/fixture/LaunchAgents"))
+        self.assertIn("LAUNCHAGENTS: UNJUDGEABLE", result.stdout)
+        self.assertNotIn("PLIST_FILES: 0", result.stdout)
+        self.assertIn("DISK_INVENTORY: UNJUDGEABLE", result.stdout)
+        self.assertIn("SSH_READY: UNJUDGEABLE", result.stdout)
+        self.assertIn("CRONTAB: UNJUDGEABLE", result.stdout)
+        self.assertNotIn("You need administrator access", result.stdout)
+        self.assertNotIn("（无条目）", result.stdout)
+
+
+class CrontabReadContract(unittest.TestCase):
+    """读取失败不得被折成空计划表。"""
+
+    def test_only_explicit_no_crontab_response_means_empty(self):
+        from types import SimpleNamespace
+
+        result = AUDIT._default_crontab_runner(
+            command_runner=lambda *args, **kwargs: SimpleNamespace(
+                returncode=1, stdout="", stderr="crontab: no crontab for test-user",
+            )
+        )
+        self.assertEqual(result, "")
+
+    def test_uid_lookup_failure_is_unjudgeable_not_empty(self):
+        from types import SimpleNamespace
+
+        runner = lambda *args, **kwargs: SimpleNamespace(
+            returncode=1, stdout="", stderr="crontab: your UID isn't in the passwd file, bailing out",
+        )
+        with self.assertRaisesRegex(RuntimeError, "crontab read failed"):
+            AUDIT._default_crontab_runner(command_runner=runner)
+        self.assertIsNone(AUDIT.read_crontab_lines(
+            runner=lambda: AUDIT._default_crontab_runner(command_runner=runner)
+        ))
 
 
 if __name__ == '__main__':

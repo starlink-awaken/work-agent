@@ -1,0 +1,11 @@
+[Unit]
+Description=Observe Tailnet configuration every 15 minutes
+
+[Timer]
+OnActiveSec=30s
+OnCalendar=*-*-* *:00/15:00
+AccuracySec=10s
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

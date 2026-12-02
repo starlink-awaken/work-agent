@@ -301,3 +301,56 @@ jobs:
           python-version: '3.13'
       - name: Validate Studio native benchmark contracts (Python 3.13)
         run: python3 -B -m unittest discover -s tests -p test_studio_native_benchmark.py -v
+      # ⚠ 2026-11-23 装机/加固战役新增合同（2026-12-01 补接进 CI）
+      - name: Validate 235h capture shadow cadence contracts
+        run: python3 -B -m unittest discover -s tests -p test_235h_capture_shadow_cadence.py -v
+      # ⚠ 2026-11-23 装机/加固战役新增合同（2026-12-01 补接进 CI）
+      - name: Validate 235h listener reconcile contracts
+        run: python3 -B -m unittest discover -s tests -p test_235h_listener_reconcile.py -v
+      # ⚠ 2026-11-23 装机/加固战役新增合同（2026-12-01 补接进 CI）
+      - name: Validate 235h listener status contracts
+        run: python3 -B -m unittest discover -s tests -p test_235h_listener_status.py -v
+      # ⚠ 2026-11-23 装机/加固战役新增合同（2026-12-01 补接进 CI）
+      - name: Validate 235h local connect contracts
+        run: python3 -B -m unittest discover -s tests -p test_235h_local_connect.py -v
+      # ⚠ 2026-11-23 装机/加固战役新增合同（2026-12-01 补接进 CI）
+      - name: Validate 235h manager proof contracts
+        run: python3 -B -m unittest discover -s tests -p test_235h_manager_proof.py -v
+      # ⚠ 2026-11-23 装机/加固战役新增合同（2026-12-01 补接进 CI）
+      - name: Validate 235h publish listeners contracts
+        run: python3 -B -m unittest discover -s tests -p test_235h_publish_listeners.py -v
+      # ⚠ 2026-11-23 装机/加固战役新增合同（2026-12-01 补接进 CI）
+      - name: Validate 235h shadow cadence contracts
+        run: python3 -B -m unittest discover -s tests -p test_235h_shadow_cadence.py -v
+      # ⚠ 2026-11-23 装机/加固战役新增合同（2026-12-01 补接进 CI）
+      - name: Validate 235h site preflight contracts
+        run: python3 -B -m unittest discover -s tests -p test_235h_site_preflight.py -v
+      # ⚠ 2026-11-23 装机/加固战役新增合同（2026-12-01 补接进 CI）
+      - name: Validate compute probe transport contracts
+        run: python3 -B -m unittest discover -s tests -p test_compute_probe_transport.py -v
+      # ⚠ 2026-11-23 装机/加固战役新增合同（2026-12-01 补接进 CI）
+      - name: Validate fleet setup contracts
+        run: python3 -B -m unittest discover -s tests -p test_fleet_setup.py -v
+      # ⚠ 2026-11-23 装机/加固战役新增合同（2026-12-01 补接进 CI）
+      - name: Validate fleet setup bundle contracts
+        run: python3 -B -m unittest discover -s tests -p test_fleet_setup_bundle.py -v
+      # ⚠ 2026-11-23 装机/加固战役新增合同（2026-12-01 补接进 CI）
+      - name: Validate home office baseline contracts
+        run: python3 -B -m unittest discover -s tests -p test_home_office_baseline.py -v
+      # ⚠ 2026-11-23 装机/加固战役新增合同（2026-12-01 补接进 CI）
+      - name: Validate home office collect host contracts
+        run: python3 -B -m unittest discover -s tests -p test_home_office_collect_host.py -v
+      # ⚠ 2026-11-23 装机/加固战役新增合同（2026-12-01 补接进 CI）
+      - name: Validate home office inventory contracts
+        run: python3 -B -m unittest discover -s tests -p test_home_office_inventory.py -v
+      # ⚠ 2026-11-23 装机/加固战役新增合同（2026-12-01 补接进 CI）
+      - name: Validate studio backup pull contracts
+        run: python3 -B -m unittest discover -s tests -p test_studio_backup_pull.py -v
+      # ⚠ 2026-11-23 装机/加固战役新增合同（2026-12-01 补接进 CI）
+      - name: Validate studio proxy exception contracts
+        run: python3 -B -m unittest discover -s tests -p test_studio_proxy_exception.py -v
+      # ⚠ 2026-12-02 网络恢复与摘要回退合同
+      - name: Validate fleet ops summary fallback contracts
+        run: python3 -B -m unittest discover -s tests -p test_fleet_ops_summary.py -v
+      - name: Validate wired netplan export contracts
+        run: python3 -B -m unittest discover -s tests -p test_wired_netplan_export.py -v

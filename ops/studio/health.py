@@ -8,6 +8,7 @@ import os
 import platform
 import shutil
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -167,6 +168,74 @@ def probe_backend(endpoint: str, api_key: str | None = None) -> dict:
         return {'status': 'NOT_RUNNING_OR_UNREACHABLE', 'http_status': None}
 
 
+def backup_status(path, now=None, runner=None):
+    """有界读取已有回执；新鲜仅代表自报时间，不证明第二物理主机。"""
+    reader = r'''
+import json, os, stat, sys
+def read():
+    try:
+        fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, 'rb') as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode):
+                return {'read_status': 'INVALID_BACKUP_RECEIPT'}
+            if info.st_size > 65536:
+                return {'read_status': 'INVALID_BACKUP_RECEIPT'}
+            raw = stream.read(65537)
+            after = os.fstat(stream.fileno())
+            if len(raw) > 65536 or (info.st_size, info.st_mtime_ns, info.st_ctime_ns) != (after.st_size, after.st_mtime_ns, after.st_ctime_ns):
+                return {'read_status': 'INVALID_BACKUP_RECEIPT'}
+        observed = json.loads(raw)
+        if not isinstance(observed, dict):
+            return {'read_status': 'INVALID_BACKUP_RECEIPT'}
+        stamp = observed.get('observed_at')
+        if not isinstance(stamp, str) or len(stamp) > 80:
+            stamp = None
+        restore = observed.get('restore_drill')
+        if restore not in ('NOT_RUN', 'PASS_CONFIG_FILES_TO_ISOLATED_DIRECTORY', 'PASS', 'FAILED'):
+            restore = 'UNKNOWN'
+        return {'read_status': 'READ', 'observed_at': stamp, 'restore_drill': restore}
+    except FileNotFoundError:
+        return {'read_status': 'MISSING_BACKUP_RECEIPT'}
+    except (ValueError, UnicodeError):
+        return {'read_status': 'INVALID_BACKUP_RECEIPT'}
+    except OSError:
+        return {'read_status': 'UNREADABLE_BACKUP_RECEIPT'}
+print(json.dumps(read()))
+'''
+    run = runner or _run_bounded
+    out, _ = run([sys.executable, '-B', '-c', reader, str(path)], 5)
+    result = {'status': 'UNREADABLE_OR_TIMEOUT_BACKUP_RECEIPT', 'restore_drill': 'UNKNOWN',
+              'evidence': 'RECEIPT_SELF_REPORT_ONLY',
+              'physical_failure_domain': 'UNPROVEN', 'source_identity': 'UNKNOWN',
+              'coverage_completeness': 'UNKNOWN',
+              'scope': 'allowlisted configuration; not full machine or offsite backup'}
+    if out is None:
+        return result
+    try:
+        observed = json.loads(out)
+        if not isinstance(observed, dict):
+            return result
+        if observed.get('read_status') != 'READ':
+            result['status'] = observed.get('read_status', result['status'])
+            return result
+        result['restore_drill'] = observed.get('restore_drill', 'UNKNOWN')
+        stamp = observed['observed_at']
+        moment = dt.datetime.fromisoformat(stamp)
+        if moment.tzinfo is None or moment.utcoffset() is None:
+            raise ValueError('timezone missing')
+        age = ((now or dt.datetime.now(dt.timezone.utc)) - moment).total_seconds()
+        result.update(observed_at=stamp, age_seconds=round(age))
+        result['status'] = ('FUTURE_BACKUP_RECEIPT' if age < 0 else
+                            'STALE_CONFIG_BACKUP' if age > 172800 else
+                            'RECENT_BACKUP_RECEIPT_UNVERIFIED')
+    except (ValueError, TypeError, KeyError, OverflowError):
+        result['status'] = 'INVALID_BACKUP_TIME'
+    return result
+
+
+
+
 def main() -> int:
     endpoint = health_endpoint()
     home = Path.home()
@@ -199,16 +268,7 @@ def main() -> int:
         ['/usr/bin/pmset', '-g', 'custom'], 0 if _pmset_out is not None else 1,
         (_pmset_out or b'').decode('utf-8', 'replace'),
         (_pmset_err or b'').decode('utf-8', 'replace'))
-    backup = {'status': 'LOCAL_SNAPSHOT_ONLY_SECOND_HOST_NOT_VERIFIED'}
-    backup_receipt = home / '.local/share/work-agent/second-host-backup.json'
-    if backup_receipt.is_file():
-        observed = json.loads(backup_receipt.read_text())
-        backup_time = dt.datetime.fromisoformat(observed['observed_at'])
-        age = (dt.datetime.now(dt.timezone.utc) - backup_time).total_seconds()
-        backup = {'status': 'SECOND_HOST_CONFIG_VERIFIED' if 0 <= age <= 172800 else 'STALE_CONFIG_BACKUP',
-                  'observed_at': observed['observed_at'], 'age_seconds': round(age),
-                  'restore_drill': observed.get('restore_drill', 'NOT_RUN'),
-                  'scope': 'allowlisted configuration; not full machine or offsite backup'}
+    backup = backup_status(home / '.local/share/work-agent/second-host-backup.json')
     # ⚠⚠⚥⚠▣ **⚠ 本机身份不许硬编码**（⚠ 硬编码 `ai-infer-01` ⇒ **两台 studio 的回执串机**）
     #   ⚠ **解析链**（⚠ 每机自持优先 ⇒ 真能区分机器）：
     #     `WORK_AGENT_NODE_ID` 环境变量 → `~/.local/share/work-agent/node-id`

@@ -1,0 +1,16 @@
+# 候选包名，目标Ubuntu上先核官方源与apt-cache policy；没有下载deb。
+# 不含OpenSSH服务/账户改造、Tailscale、Docker、Node或生产Agent。
+ca-certificates
+curl
+git
+jq
+lsof
+lm-sensors
+nvme-cli
+pciutils
+python3
+python3-venv
+rsync
+smartmontools
+tmux
+usbutils

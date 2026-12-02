@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh the wired recovery export when Netplan changes
+ConditionHost=unit-ops-01
+
+[Path]
+PathChanged=/etc/netplan/99-infra-ops.yaml
+Unit=work-agent-wired-netplan-export.service
+
+[Install]
+WantedBy=multi-user.target

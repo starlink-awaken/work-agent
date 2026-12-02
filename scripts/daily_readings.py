@@ -142,7 +142,7 @@ AUDIT_REGISTRY = (
     ('resident_tick_audit', 'scripts/resident_tick_audit.py', ('--json',), None),
     ('restore_drill_audit', 'scripts/restore_drill_audit.py', ('--json',), None),
     ('rule_registry_scope_audit', 'scripts/rule_registry_scope_audit.py', ('--json',), None),
-    ('runtime_snapshot_audit', 'scripts/runtime_snapshot_audit.py', ('--json',), None),
+    ('runtime_snapshot_audit', 'scripts/runtime_snapshot_audit.py', ('--json', '--no-ssh'), None),
     ('section_number_registry', 'scripts/section_number_registry.py', ('--json',), None),
     ('section_pointer_audit', 'scripts/section_pointer_audit.py', ('--json',), None),
     ('self_limit_audit', 'scripts/self_limit_audit.py', ('--json',), None),

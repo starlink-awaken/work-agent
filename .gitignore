@@ -47,3 +47,4 @@ scripts/ops_engine/data/
 #   ⇒ ⇒ 每日读数包的 code_identity 天天报 DIRTY ⇒ ⇒ 「代码身份不可判」成了常态
 #   ⇒ ⇒ 那正是 §5.175 想修的那个面 ⇒ ⇒ ⇒ 所以它必须不入库
 .omc/
+.worktrees/

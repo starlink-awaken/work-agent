@@ -101,6 +101,22 @@
       "machine_id": "35B0E1A6-B9DE-5465-8DF6-0DCDD18AD035",
       "machine_id_measured_at": "2026-11-02",
       "asset_ref": "unit-studio"
+    },
+    {
+      "ip": "192.168.77.103",
+      "hostname": "studio-01",
+      "type": "host",
+      "role": "infer",
+      "os_version": "macOS 27.0.1",
+      "cpu_cores": 18,
+      "memory_gb": 64,
+      "ssh_user": "xiamingxing",
+      "key_path": "~/.ssh/id_ed25519_um870",
+      "notes": "2026-11-06 由家庭网段搬入单位实验网（原 192.168.31.167；Tailscale 100.74.244.58 未变）；2026-11-07 复核：4.1TB 外置 SSD 已随行（两个约 2TB APFS 容器）；TCP 8000 listener 从 192.168.77.112 可达且需 API key，3425/5000 无监听；模型业务可用性未逐项验证。与 unit-studio（192.168.77.112）是两台不同机器（IOPlatformUUID 不同）",
+      "machine_id": "7A3A3F59-17DA-5746-9094-56107F662243",
+      "machine_id_measured_at": "2026-11-06",
+      "measured_at": "2026-11-06",
+      "asset_ref": "studio"
     }
   ],
   "bots_fleet": [
@@ -202,7 +218,8 @@
       "os_version": "Ubuntu 24.04",
       "machine_id": "15d58730b9484993ab3e2df17dc53ce2",
       "machine_id_measured_at": "2026-11-02",
-      "asset_ref": "i9-14900"
+      "asset_ref": "i9-14900",
+      "notes": "2026-11-07 用户报告 1TB 机械盘已接入；只读复核 /dev/sda1 ext4 label=scratch-1t UUID=1402b3ae-9a6a-4249-a919-d6398f91723a，挂载 /mnt/scratch（916G 可用，1% 已用），fstab 使用 UUID + nofail/noatime。"
     }
   ],
   "monitoring_thresholds": {

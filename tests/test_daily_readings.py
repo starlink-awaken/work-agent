@@ -92,6 +92,11 @@ class RegistryContract(unittest.TestCase):
         self.assertEqual(offenders, [],
                          '⚠⚠ %s 没请求机读输出 ⇒ ⇒ 调到了却读不到' % offenders)
 
+    def test_runtime_snapshot_audit_disables_ssh_in_daily_bundle(self):
+        entry = next(item for item in READINGS.registry_entries()
+                     if item['name'] == 'runtime_snapshot_audit')
+        self.assertEqual(entry['args'], ['--json', '--no-ssh'])
+
     def test_every_skipped_entry_carries_a_reason(self):
         """⚠ **登记「跳过」必须写清原因**（⚠ 空原因 ⇒ ⇒ 那不算认领）。"""
         offenders = []

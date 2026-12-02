@@ -1,0 +1,21 @@
+[Unit]
+Description=Observe Tailnet configuration through the read-only API
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B /usr/local/libexec/work-agent/tailnet-observer/tailnet_observer.py
+DynamicUser=yes
+StateDirectory=work-agent-tailnet-observer
+StateDirectoryMode=0700
+LoadCredentialEncrypted=tailnet-oauth.json:/etc/credstore.encrypted/work-agent-tailnet-oauth.json
+TimeoutStartSec=125s
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

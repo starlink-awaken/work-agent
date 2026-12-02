@@ -28,8 +28,12 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = ROOT / 'config/assets.json'
 # This code ceiling cannot be widened by editing the data registry.
+# ⚠ 2026-11-06：**'studio' 已移出白名单** —— 它（家庭 Mac Studio）被搬到了**单位实验网**
+# ⚠   ⇒ 物理域变成 work_lab ⇒ 注册表契约规定「单位域资产一律 allowed_actions 为空、
+# ⚠   collection_policy=skip_pending_authorization」⇒ 本仓**不再采集**它；
+# ⚠   它的单位域事实由 `scripts/ops_engine/config/ops_config.json`（单位域台账）承担。
 SSH_ALLOWLIST = frozenset({
-    'mbp', 'studio', 'tencent-sh', 'tencent-sv', 'gcp', 'aly', 'bj-aly',
+    'mbp', 'tencent-sh', 'tencent-sv', 'gcp', 'aly', 'bj-aly',
     'bd-bj', 'bwg2', 'bwg3', 'hk-vm',
 })
 ASSET_IDS = frozenset({'mini', 'y7000p', 'embp2014', 'um870', 'nas',
@@ -40,7 +44,11 @@ ASSET_IDS = frozenset({'mini', 'y7000p', 'embp2014', 'um870', 'nas',
                        # ⚠ 2026-11-06：+ugnas-unit（单位实验网存储中心，绿联 DH4300PLUS）——
                        # ⚠ 单位域资产 ⇒ 登记而不观测（collection_policy=skip_pending_authorization ·
                        # ⚠ allowed_actions 空 · control/billing/backup 保持 UNKNOWN）· **不进 SSH_ALLOWLIST**
-                       'ugnas-unit'} | set(SSH_ALLOWLIST) |
+                       'ugnas-unit',
+                       # ⚠ 2026-11-06：'studio'（家庭 Mac Studio）搬入单位实验网 ⇒ 物理域变 work_lab
+                       # ⚠   ⇒ 已移出 SSH_ALLOWLIST（本仓不采集单位域）⇒ 但它**仍是注册资产**
+                       # ⚠   ⇒ 必须显式列在这里，否则注册表与声明集合会差一个。
+                       'studio'} | set(SSH_ALLOWLIST) |
                       {f'intel-mini-{i:02d}' for i in range(1, 9)})
 # No variable input is interpolated into the remote shell program.
 FACT_COMMAND = r'''LC_ALL=C

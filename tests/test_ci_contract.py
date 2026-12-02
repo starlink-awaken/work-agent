@@ -88,11 +88,16 @@ def _third_party_modules():
                 if top in _STDLIB:
                     continue
                 # ⚠ 本仓自有模块：`lib/` `scripts/` 下的**同名文件或包**
+                # ⚠⚠ 2026-12-01 补 `ops/` 递归子目录：2026-11-23 战役起
+                #   `ops/fleet-setup/`、`ops/235h-field/` 下也有被 tests
+                #   经 sys.path 指入的仓内模块(fleet_setup/fs_ops/…) ⇒ 不认就误判第三方
                 if any((ROOT / sub / top).exists()
                        or (ROOT / sub / (top + '.py')).exists()
                        or (ROOT / top).exists()
                        or (ROOT / (top + '.py')).exists()
-                       for sub in ('scripts', 'lib', 'tests')):
+                       for sub in ('scripts', 'lib', 'tests')) \
+                   or any(m.is_file() and m.name in (top, top + '.py')
+                          for m in (ROOT / 'ops').rglob('*')):
                     continue
                 if top in ('lib', 'scripts', 'tests'):
                     continue

@@ -8,8 +8,8 @@
 #       本脚本只读：不写 /etc/pf.anchors/mbp-nat、不 reload pf、不改任何网络配置、
 #       不发起远程连接。修复命令只打印，不执行。
 #
-# 退出码: 0 = 规则绑定的接口仍存在（NAT 预期有效）
-#         1 = 规则绑定的接口已不存在（静默失效）
+# 退出码: 0 = 本机可读的 NAT 前置条件一致（不代表 PF 已加载或 VM 已转发）
+#         1 = 前置条件不满足或无法判定
 set -uo pipefail
 
 # —— 设备与地址（集中在此，便于扩缩）——
@@ -18,6 +18,7 @@ LAB_SEG="192.168.77.0/24"
 LAB_IP="192.168.77.2"          # MBP 实验网口地址（接腾达交换机那一侧）
 
 FATAL=0
+UNKNOWN=0
 
 pass() { printf '  \033[32mPASS\033[0m %s\n' "$1"; }
 warn() { printf '  \033[33mWARN\033[0m %s\n' "$1"; }
@@ -86,18 +87,42 @@ if [ ! -f "$ANCHOR" ]; then
   echo "若这符合预期（如已切独立出口），本脚本无需任何修复。"
   exit 1
 fi
-ANCHOR_CONTENT="$(cat "$ANCHOR" 2>/dev/null)"
+if ! ANCHOR_CONTENT="$(cat "$ANCHOR" 2>/dev/null)"; then
+  fail "锚点文件无法读取：$ANCHOR"
+  exit 1
+fi
+if [ -z "$ANCHOR_CONTENT" ]; then
+  fail "锚点文件为空：$ANCHOR；没有可判定的活动规则"
+  exit 1
+fi
 echo "  文件: $ANCHOR"
 echo "  内容: ${ANCHOR_CONTENT}"
 echo "  mtime: $(stat -f '%Sm' -t '%Y-%m-%d %H:%M:%S' "$ANCHOR" 2>/dev/null)"
 
-RULE_IFS="$(printf '%s\n' "$ANCHOR_CONTENT" \
-  | sed -nE 's/.*\bon[[:space:]]+([a-z0-9]+).*/\1/p; s/.*->[[:space:]]*\(([a-z0-9]+)\).*/\1/p' \
+# `nat on X` 是实际 NAT 出口；`-> (Y)` 是规则声明的转换地址接口。
+# 两者必须分别解析：只有 X 与默认路由出口做一致性比较，Y 只检查接口存在。
+ACTIVE_RULES="$(printf '%s\n' "$ANCHOR_CONTENT" | sed 's/#.*$//' | sed '/^[[:space:]]*$/d')"
+NAT_IFS="$(printf '%s\n' "$ACTIVE_RULES" \
+  | sed -nE 's/^[[:space:]]*nat[[:space:]]+on[[:space:]]+([a-z0-9]+)([[:space:]].*)?$/\1/p' \
   | sort -u)"
-if [ -z "$RULE_IFS" ]; then
-  warn "未能从规则里解析出接口名（规则形态可能不是预期的 nat on X ... -> (X)）"
+TRANSLATION_IFS="$(printf '%s\n' "$ACTIVE_RULES" \
+  | sed -nE 's/^[[:space:]]*nat[[:space:]]+on[[:space:]]+[a-z0-9]+.*->[[:space:]]*\(([a-z0-9]+)\).*$/\1/p' \
+  | sort -u)"
+RULE_IFS="$(printf '%s\n%s\n' "$NAT_IFS" "$TRANSLATION_IFS" \
+  | sed '/^$/d' | sort -u)"
+if [ -z "$NAT_IFS" ]; then
+  warn "未能从规则里解析出 nat on 接口（规则形态可能不是预期的 nat on X ...）"
+  FATAL=$((FATAL+1))
+  UNKNOWN=$((UNKNOWN+1))
 else
-  info "规则引用接口：$(printf '%s' "$RULE_IFS" | tr '\n' ' ')"
+  info "NAT 出口接口：$(printf '%s' "$NAT_IFS" | tr '\n' ' ')"
+fi
+if [ -z "$TRANSLATION_IFS" ]; then
+  warn "未能从规则里解析出 -> (Y) 接口（规则形态可能不是预期的 -> (Y)）"
+  FATAL=$((FATAL+1))
+  UNKNOWN=$((UNKNOWN+1))
+else
+  info "转换地址接口：$(printf '%s' "$TRANSLATION_IFS" | tr '\n' ' ')"
 fi
 
 # ------------------------------------------------------------
@@ -105,7 +130,7 @@ head2 "2. 规则引用的接口是否仍存在"
 # ------------------------------------------------------------
 for i in $RULE_IFS; do
   if ifconfig "$i" >/dev/null 2>&1; then
-    pass "接口 ${i} 存在（硬件端口：$(hw_port_of "$i")）"
+    info "接口 ${i} 存在（硬件端口：$(hw_port_of "$i")）"
   else
     fail "接口 ${i} 不存在 —— 规则已静默失效（pf 不报错，流量不再被 NAT）"
   fi
@@ -116,9 +141,11 @@ head2 "3. 当前实际接口拓扑"
 # ------------------------------------------------------------
 LAB_IF="$(iface_by_ip "$LAB_IP" || true)"
 if [ -n "$LAB_IF" ]; then
-  pass "实验网口（持有 ${LAB_IP}）= ${LAB_IF}（硬件端口：$(hw_port_of "$LAB_IF")）"
+  info "实验网口（持有 ${LAB_IP}）= ${LAB_IF}（硬件端口：$(hw_port_of "$LAB_IF")）"
 else
   warn "实验网口（持有 ${LAB_IP}）未找到 —— MBP 可能不在实验网侧"
+  FATAL=$((FATAL+1))
+  UNKNOWN=$((UNKNOWN+1))
 fi
 
 EGRESS_IF="$(route -n get default 2>/dev/null | awk '/interface:/{print $2}')"
@@ -129,6 +156,8 @@ if [ -n "$EGRESS_IF" ]; then
   info "默认路由出口 = ${EGRESS_IF}（${EGRESS_IP}，MAC $(mac_of "$EGRESS_IF")，硬件端口 $(hw_port_of "$EGRESS_IF")，网关 ${EGRESS_GW}）"
 else
   warn "读不到默认路由出口"
+  FATAL=$((FATAL+1))
+  UNKNOWN=$((UNKNOWN+1))
 fi
 
 info "本机带 IPv4 的接口："
@@ -144,17 +173,32 @@ head2 "4. 转发开关"
 FWD="$(sysctl -n net.inet.ip.forwarding 2>/dev/null || echo '?')"
 if [ "$FWD" = "1" ]; then
   info "net.inet.ip.forwarding = 1（转发已开）"
-else
+elif [ "$FWD" = "0" ]; then
   info "net.inet.ip.forwarding = ${FWD}（转发未开 —— NAT 规则即使存在也不产生转发）"
+  FATAL=$((FATAL+1))
+else
+  warn "读不到 net.inet.ip.forwarding（不能判定转发是否开启）"
+  FATAL=$((FATAL+1))
+  UNKNOWN=$((UNKNOWN+1))
+fi
+
+# 规则声明的 NAT 出口集合至少要包含当前默认路由出口。
+# 其他 nat-on 接口仍在上面的存在性检查中逐条核对；不据此声称 PF 已加载或 VM 实际转发成功。
+if [ -n "$NAT_IFS" ] && [ -n "$EGRESS_IF" ]; then
+  if ! printf '%s\n' "$NAT_IFS" | grep -Fxq "$EGRESS_IF"; then
+    warn "规则出口接口集合不包含当前默认路由出口 ${EGRESS_IF} —— NAT 不能判为有效"
+    FATAL=$((FATAL+1))
+  fi
 fi
 
 # ------------------------------------------------------------
 head2 "5. 判定"
 # ------------------------------------------------------------
 if [ "$FATAL" -eq 0 ]; then
-  pass "规则绑定的接口均存在，NAT 预期有效"
+  pass "本机可读的 NAT 前置条件一致（规则接口、默认出口与 forwarding）"
+  info "限制：本只读诊断未证明 PF 已加载或 VM 实际转发，不能据此称 NAT 已生效"
   echo
-  echo "  仍需注意：接口名可能在下次拔插单位网卡后再次漂移（本次 en10 → en11 即是此现象）。"
+  echo "  仍需注意：接口名可能在下次拔插单位网卡后再次漂移。"
   echo "  巡检时把本脚本列为常规项即可。"
   echo
   echo "============================================================"
@@ -163,7 +207,11 @@ if [ "$FATAL" -eq 0 ]; then
   exit 0
 fi
 
-printf '  \033[31mFAIL\033[0m 存在 %s 项失败 —— NAT 当前不生效\n' "$FATAL"
+if [ "$UNKNOWN" -gt 0 ]; then
+  printf '  \033[33mWARN\033[0m 存在 %s 项前置条件不可判定或不满足 —— NAT 不可判定\n' "$FATAL"
+else
+  printf '  \033[31mFAIL\033[0m 存在 %s 项前置条件不满足 —— NAT 不能判为有效\n' "$FATAL"
+fi
 echo
 echo "  两条路径（都需要你的当次授权，脚本不代执行）："
 echo

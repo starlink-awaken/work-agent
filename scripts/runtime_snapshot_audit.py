@@ -85,8 +85,13 @@ def machine_entry(registry, node):
 def measure_launchagents(launch_dir):
     """⚠ **实测：LaunchAgent**（⚠ 读不到 ⇒ ⇒ `None`，⚠ 不许折成 0）。"""
     try:
-        names = sorted(p.name[:-len('.plist')] for p in Path(launch_dir).glob('*.plist'))
-    except Exception:  # noqa: BLE001 —— 读失败就是读不到
+        with os.scandir(launch_dir) as entries:
+            names = sorted(
+                entry.name[:-len('.plist')]
+                for entry in entries
+                if entry.name.endswith('.plist') and entry.is_file(follow_symlinks=True)
+            )
+    except OSError:
         return None
     return {
         'total': len(names),
@@ -117,12 +122,20 @@ def read_crontab_lines(runner=None):
     return [ln for ln in text.split('\n') if ln.strip() and not ln.strip().startswith('#')]
 
 
-def _default_crontab_runner():
+def _default_crontab_runner(command_runner=None):
     # ⚠⚠⚥ **不许用 `subprocess.run(timeout=)`**（⚠ 那是 POSIX 陷阱形状）
     #   ⇒ ⇒ **唯一的硬边界是【进程边界】**（⚠ 实现见 `scripts/_bounded_read.py`）
-    proc = _br.run_compat(['crontab', '-l'], capture_output=True, text=True,
-                           timeout=SSH_TIMEOUT, check=False)
-    return proc.stdout or ''
+    run = command_runner or _br.run_compat
+    proc = run(['crontab', '-l'], capture_output=True, text=True,
+               timeout=SSH_TIMEOUT, check=False)
+    if proc.returncode == 0:
+        return proc.stdout or ''
+    # macOS reports an explicitly absent per-user crontab as exit 1 plus this
+    # message. Other failures (including an unresolvable uid) are unreadable.
+    error = (proc.stderr or '').strip().lower()
+    if error.startswith('crontab: no crontab for '):
+        return ''
+    raise RuntimeError('crontab read failed')
 
 
 def measure_ssh(aliases, runner=None):

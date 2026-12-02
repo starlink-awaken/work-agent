@@ -1,0 +1,198 @@
+---
+# 输入路径全部由原 owner 提供；此文件不生成清单、不授予部署权。
+- name: Verify and optionally apply the minimal Ubuntu baseline
+  hosts: ubuntu_managed
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  vars:
+    hop3_verifier_argv:
+      - "{{ ansible_playbook_python }}"
+      - -B
+      - "{{ playbook_dir }}/verify_baseline_candidate.py"
+      - --candidate
+      - "{{ baseline_candidate_path }}"
+      - --observed
+      - "{{ baseline_observed_path }}"
+      - --evidence-root
+      - "{{ baseline_evidence_root }}"
+      - --anchors
+      - "{{ baseline_anchors_path }}"
+      - --known-hosts
+      - "{{ baseline_known_hosts_path }}"
+      - --max-age-seconds
+      - "{{ baseline_max_age_seconds | string }}"
+      - --node
+      - "{{ inventory_hostname }}"
+      - --runtime-stdin
+    hop3_runtime:
+      ansible_connection: "{{ hostvars[inventory_hostname].ansible_connection | default('ssh') }}"
+      ansible_host: "{{ hostvars[inventory_hostname].ansible_host }}"
+      ansible_user: "{{ hostvars[inventory_hostname].ansible_user }}"
+      ansible_port: "{{ hostvars[inventory_hostname].ansible_port }}"
+      ansible_ssh_common_args: "{{ hostvars[inventory_hostname].ansible_ssh_common_args }}"
+      overrides: "{{ dict(hop3_override_keys | intersect(hostvars[inventory_hostname].keys()) | zip(hop3_override_keys | intersect(hostvars[inventory_hostname].keys()) | map('extract', hostvars[inventory_hostname]))) }}"
+    hop3_override_keys:
+      - ansible_ssh_extra_args
+      - ansible_ssh_args
+      - ansible_scp_extra_args
+      - ansible_sftp_extra_args
+      - ansible_ssh_host
+      - ansible_ssh_user
+      - ansible_ssh_port
+      - ansible_ssh_executable
+      - ansible_shell_executable
+      - ansible_shell_type
+      - ansible_become
+  tasks:
+    - name: Revalidate every candidate node and current runtime before any target connection
+      ansible.builtin.command:
+        argv: "{{ hop3_verifier_argv }}"
+        stdin: "{{ {'runtime': hop3_runtime} | to_json }}"
+      delegate_to: localhost
+      become: false
+      check_mode: false
+      changed_when: false
+      register: hop3_candidate_check
+
+    - name: Read live identity and fixed target paths without escalation
+      ansible.builtin.raw: |
+        set -eu
+        test -x /usr/bin/timeout
+        test -x /usr/bin/python3
+        test -x /usr/bin/systemd-detect-virt
+        HOP3_VIRT_RC=0
+        HOP3_VIRT="$(/usr/bin/timeout -k 1 5 /usr/bin/systemd-detect-virt 2>&1)" || HOP3_VIRT_RC=$?
+        export HOP3_VIRT HOP3_VIRT_RC
+        /usr/bin/timeout -k 1 10 /usr/bin/python3 -B - <<'HOP3_TARGET_PY'
+        {{ lookup('ansible.builtin.file', playbook_dir ~ '/target_preflight.py') }}
+        HOP3_TARGET_PY
+      become: false
+      check_mode: false
+      changed_when: false
+      register: hop3_live
+
+    - name: Recheck sources and compare live identity before any mutation
+      ansible.builtin.command:
+        argv: "{{ hop3_verifier_argv + ['--check-live'] }}"
+        stdin: "{{ {'runtime': hop3_runtime, 'live': (hop3_live.stdout | from_json)} | to_json }}"
+      delegate_to: localhost
+      become: false
+      check_mode: false
+      changed_when: false
+      register: hop3_live_check
+
+    - name: Show the verified plan including the check-mode boundary
+      ansible.builtin.debug:
+        msg:
+          node: "{{ inventory_hostname }}"
+          check_mode: "{{ ansible_check_mode }}"
+          packages: [ca-certificates, curl, python3]
+          app_root: /srv/apps
+          preserve_existing_directory_metadata: true
+          guest_agent: "{{ (hop3_live_check.stdout | from_json).hostvars.node_kind == 'ubuntu_guest' }}"
+
+    - name: Apply only the authorized minimal baseline after successful verification
+      become: true
+      when: not ansible_check_mode
+      block:
+        - name: Install minimal Ubuntu packages
+          ansible.builtin.apt:
+            name: [ca-certificates, curl, python3]
+            state: present
+            update_cache: true
+
+        - name: Check application parent again before directory mutation
+          ansible.builtin.stat:
+            path: /srv
+            follow: false
+          register: hop3_srv_now
+
+        - name: Reject a changed unsafe parent
+          ansible.builtin.assert:
+            that:
+              - not hop3_srv_now.stat.exists or (hop3_srv_now.stat.isdir | default(false) and not (hop3_srv_now.stat.islnk | default(false)))
+
+        - name: Check application directory again without following links
+          ansible.builtin.stat:
+            path: /srv/apps
+            follow: false
+          register: hop3_apps_now
+
+        - name: Reject an unsafe existing application path
+          ansible.builtin.assert:
+            that:
+              - not hop3_apps_now.stat.exists or (hop3_apps_now.stat.isdir | default(false) and not (hop3_apps_now.stat.islnk | default(false)))
+
+        - name: Create application directory only when absent preserving existing owner and mode
+          ansible.builtin.file:
+            path: /srv/apps
+            state: directory
+            owner: root
+            group: root
+            mode: '0750'
+            follow: false
+          when: not hop3_apps_now.stat.exists
+
+        - name: Install guest agent only on the verified guest with a proven channel
+          ansible.builtin.apt:
+            name: qemu-guest-agent
+            state: present
+          when: (hop3_live_check.stdout | from_json).hostvars.node_kind == 'ubuntu_guest'
+
+        - name: Start guest agent only on the verified guest
+          ansible.builtin.systemd_service:
+            name: qemu-guest-agent
+            state: started
+          when: (hop3_live_check.stdout | from_json).hostvars.node_kind == 'ubuntu_guest'
+
+        - name: Read installed baseline package versions
+          ansible.builtin.command:
+            argv: [/usr/bin/dpkg-query, --show, '--showformat=${Package} ${Version}\n', ca-certificates, curl, python3]
+          changed_when: false
+          register: hop3_packages
+
+        - name: Read final directory metadata
+          ansible.builtin.stat:
+            path: /srv/apps
+            follow: false
+          register: hop3_final_apps
+
+        - name: Read guest-agent package and service results
+          ansible.builtin.command:
+            argv: [/usr/bin/systemctl, show, qemu-guest-agent, --property=ActiveState, --property=SubState, --property=UnitFileState]
+          changed_when: false
+          register: hop3_qga_service
+          when: (hop3_live_check.stdout | from_json).hostvars.node_kind == 'ubuntu_guest'
+
+        - name: Read installed guest-agent version
+          ansible.builtin.command:
+            argv: [/usr/bin/dpkg-query, --show, '--showformat=${Package} ${Version}\n', qemu-guest-agent]
+          changed_when: false
+          register: hop3_qga_package
+          when: (hop3_live_check.stdout | from_json).hostvars.node_kind == 'ubuntu_guest'
+
+        - name: Verify final directory safety and preserved metadata
+          ansible.builtin.assert:
+            that:
+              - hop3_final_apps.stat.exists
+              - hop3_final_apps.stat.isdir
+              - not (hop3_final_apps.stat.islnk | default(false))
+              - not hop3_apps_now.stat.exists or hop3_final_apps.stat.uid == hop3_apps_now.stat.uid
+              - not hop3_apps_now.stat.exists or hop3_final_apps.stat.gid == hop3_apps_now.stat.gid
+              - not hop3_apps_now.stat.exists or hop3_final_apps.stat.mode == hop3_apps_now.stat.mode
+              - hop3_apps_now.stat.exists or (hop3_final_apps.stat.uid == 0 and hop3_final_apps.stat.gid == 0 and hop3_final_apps.stat.mode == '0750')
+
+        - name: Verify guest-agent service is active
+          ansible.builtin.assert:
+            that:
+              - "'ActiveState=active' in hop3_qga_service.stdout_lines"
+          when: (hop3_live_check.stdout | from_json).hostvars.node_kind == 'ubuntu_guest'
+
+        - name: Report observed post-apply results
+          ansible.builtin.debug:
+            msg:
+              packages: "{{ hop3_packages.stdout_lines }}"
+              app_directory: "{{ hop3_final_apps.stat }}"
+              qga_service: "{{ hop3_qga_service.stdout_lines | default([]) }}"
+              qga_package: "{{ hop3_qga_package.stdout_lines | default([]) }}"

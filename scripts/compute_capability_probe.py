@@ -37,9 +37,9 @@
 
 ## ④ 「能不能用」只对**已授权**的资产测（不变量 ①）
 
-**登记 ≠ 采集授权**：`collection_policy` 决定能不能碰。
+**登记 ≠ 采集授权**：域、`collection_policy` 和 `allowed_actions` 共同决定能不能碰。
 探针**只测**「域在 `in_scope_domains` 内 ＋ `collection_policy == authorized_read_only`」
-的资产；其余**明确标「不测」**，一个都不碰。
+且动作数组包含 `read_system_facts` 的资产；其余**明确标「不测」**，一个都不碰。
 
 ⚠ 且探针**自查**：万一去测了未授权资产，退出码 **3**（安全门禁）。
 
@@ -267,28 +267,39 @@ def assets_health(assets, ttl_hours=None, now=None):
     return h
 
 
+def _authorisation_reason(record, in_scope_domains):
+    """固定 SSH true 属于 read_system_facts 的最小子集；逐项核准。"""
+    if record.get('domain') not in (in_scope_domains or []):
+        return '域不在观测范围内'
+    if record.get('collection_policy') != 'authorized_read_only':
+        return '采集未授权（%s）' % record.get('collection_policy')
+    actions = record.get('allowed_actions')
+    if (not isinstance(actions, list)
+            or not all(isinstance(action, str) for action in actions)
+            or 'read_system_facts' not in actions):
+        return '动作未授权（需要 read_system_facts 字符串数组）'
+    return None
+
+
 def authorised_assets(assets, in_scope_domains):
-    """**登记 ≠ 采集授权**：只有「域在范围内 ＋ 已授权只读」的才允许探测。
+    """**登记 ≠ 采集授权**：只有「域在范围内 ＋ 已授权只读 ＋ 动作获准」的才允许探测。
 
     返回 `(可测列表, 不可测列表)` —— 不可测的**一个都不碰**。
     """
     scope = set(in_scope_domains or [])
     allowed, denied = [], []
     for a in assets or []:
-        ok = (a.get('domain') in scope
-              and (a.get('collection_policy') or '') == 'authorized_read_only')
+        reason = _authorisation_reason(a, scope)
         rec = {'asset_id': a.get('asset_id'), 'domain': a.get('domain'),
                'collection_policy': a.get('collection_policy'),
                'ssh_alias': a.get('ssh_alias'),
                'reachability': a.get('reachability'),
-               'reason': None}
-        if ok:
+               'allowed_actions': a.get('allowed_actions'),
+               'in_scope_domains': sorted(scope),
+               'reason': reason}
+        if reason is None:
             allowed.append(rec)
         else:
-            if a.get('domain') not in scope:
-                rec['reason'] = '域不在观测范围内'
-            else:
-                rec['reason'] = '采集未授权（%s）' % (a.get('collection_policy'))
             denied.append(rec)
     return allowed, denied
 
@@ -622,8 +633,11 @@ def coverage_gaps(names_by_registry):
 
 def probe_ssh(alias, timeout=8):
     """只读连通性：远端**只跑 `true`**，不读任何数据、不改任何状态。"""
+    if not isinstance(alias, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', alias):
+        return {'state': 'ERROR', 'detail': '非法 ssh_alias'}
     cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5',
-           str(alias), 'true']
+           '-o', 'StrictHostKeyChecking=yes', '-o', 'UpdateHostKeys=no',
+           alias, 'true']
     try:
         proc = _br.run_compat(cmd, capture_output=True, text=True,
                               timeout=timeout)
@@ -647,13 +661,18 @@ def probe_ssh(alias, timeout=8):
 def probe_usability(allowed):
     """对**已授权**资产做只读连通性探测。
 
-    ⚠ **自查**：任何被探测的 alias 必须来自 `allowed`；
-    万一混进未授权的，**立刻中止**并报 `UNAUTHORISED_PROBE`。
+    调用边界重新核对携带的域范围、policy 和动作；不完整记录明确不测。
+    返回 tuple 和违规退出码接口保持不变。
     """
     results = []
     violations = []
     for rec in allowed:
         alias = rec.get('ssh_alias')
+        reason = _authorisation_reason(rec, rec.get('in_scope_domains'))
+        if reason is not None:
+            results.append({'asset_id': rec.get('asset_id'), 'alias': alias,
+                            'state': 'NOT_AUTHORIZED', 'detail': reason})
+            continue
         if not alias:
             # 本机资产（reachability LOCAL_VERIFIED）—— 不需要连
             results.append({'asset_id': rec['asset_id'], 'alias': None,

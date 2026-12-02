@@ -35,7 +35,9 @@ import main as engine_main                              # noqa: E402
 
 # 允许引擎引入的顶层模块：仅标准库（v0.2 起零第三方依赖）
 STDLIB_ALLOW = {
-    'argparse', 'collections', 'datetime', 'json', 'os', 'pathlib', 'shutil',
+    'argparse', 'collections', 'datetime', 'json', 'os', 'pathlib',
+    'selectors',  # ⚠ 标准库（selectors —— _bounded_read 的就绪轮询）
+    'shutil', 'signal',  # ⚠ 标准库（signal —— _bounded_read 的超时中断）
     'sqlite3', 'stat', 'subprocess', 'sys', 'time', 'typing', 'urllib',
     # ⚠⚠⚥ `__future__` 是【编译器指令】的导入（⚠ `from __future__ import annotations`）
     #   ⚠ **它属于标准库** ⇒ ⇒ **不算第三方依赖**

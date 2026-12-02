@@ -81,3 +81,48 @@ PYTHONDONTWRITEBYTECODE=1 /Users/xiamingxing/Workspace/projects/omlxc/.venv/bin/
 ## 源码维护合同
 
 端口声明、自定义值覆盖、health-only维护、fresh固定release来源及仅维护工作台入口见[Studio维护说明](../../docs/STUDIO_MAINTENANCE.md)。这些是源码合同，不自动修改现有安装或继承历史周期验收。
+
+## 本地备份校验与回执边界（源码加固，未代表下发）
+
+`pull-backups.sh` 保留无参数同步入口与 `WORK_AGENT_STUDIO_SSH`、
+`WORK_AGENT_STUDIO_BACKUP_ROOT`。同步仍须遵守原授权、执行窗口和源版本约束；
+修复源码不证明 mini 已下发，也不证明两台 Studio 已恢复。远端固定路径仍是
+`.local/share/work-agent/config-snapshots/`（保留 bootstrap 创建的原软链契约）。
+SSH 固定 `StrictHostKeyChecking=yes`、`UpdateHostKeys=no`、`BatchMode=yes`、
+`ConnectTimeout=12`；未知或变化的主机密钥必须在原信任流程中处理，工具不自动接纳。
+目标只接受 SSH alias 或 `user@host`；需要跳板或端口时在已有 SSH config 中声明。
+
+只验证已有历史配置包，不发网络请求或更新业务文件：
+
+```bash
+bash ops/studio/pull-backups.sh --verify-only --root "$HOME/Backups/studio-work-agent"
+```
+
+stdout 为 JSON，成功退出 0，缺失、损坏、不可读、超时退出非 0；失败没有部分成功数。
+根必须已存在且不是软链。验证仅检查平面目录中每个 `*.tar.gz` 与对应
+`*.tar.receipt.json` 的 basename、正规文件类型及 SHA-256；保留旧 writer 的 receipt
+格式，不要求补造机器身份。拒绝路径逃逸、链接、FIFO、冲突、单边产物、畸形 receipt；
+receipt 上限 64 KiB，目录上限 10,000 项，archive 以 1 MiB 分块 hash，整个只读校验
+由子进程限制为 30 秒。大包/慢存储可因此超时，超时不等于损坏。verify-only 不 mkdir、
+chmod、写回执、修改包或运行 SSH/rsync；读取可能按文件系统策略更新 access time。
+
+同步依然 `rsync -a --ignore-existing`，只接收根目录的 tar.gz 与 receipt，
+不删除、不 prune、不覆盖既有包。关闭 rsync 的权限/owner/group 与目录时间传播，
+不改已有目录权限；新目录用私有 umask 创建。先验证已有状态，再传输，再完整验证；
+任何失败都不更新旧 `last-sync.json`，已拉到的追加文件留待人工处理，不自动修复坏包。
+传输上限 300 秒，整个同步子进程上限 360 秒。成功回执经同目录 fd 绑定的私有临时文件、
+flush/fsync 和 atomic replace 写入；非正规或变化的目标拒绝替换。
+
+`last-sync.json` 只证明“本地 archive 与 receipt 摘要一致”，不能证明源可信、完整覆盖、
+独立物理故障域或可恢复性：相应字段为 `UNKNOWN`/`UNPROVEN`。
+本次同步只记 `restore_validation_performed=false`，不再写全局 `restore_drill=NOT_RUN`；
+旧历史回执不迁移。health 读取的原 `second-host-backup.json` 路径不变，有限字段仅作为
+receipt 自报，新鲜状态为 `RECENT_BACKUP_RECEIPT_UNVERIFIED`；缺失恢复字段为 `UNKNOWN`，
+畸形、不可读/超时、未来或过期时间各自降级，不因回执异常退出整条 health。
+
+备份入口的完整依赖是同一源码树中的 `ops/studio/pull-backups.sh`、
+`ops/studio/backup_pull.py`、`scripts/_bounded_read.py`，以及 Bash、Python 3.9+
+标准库；只有真实同步需要系统 rsync、SSH 与已可信的 SSH config/known_hosts。
+不能只复制 shell 入口部署。health 仍自包含有界读取实现，沿用原发布单元的
+`ops/studio/health.py`、`ops/studio/studio_config.py`、`config/studio.json` 三文件依赖集合；
+不依赖新备份 helper，不改变原 HTTP/pmset 行为，也不改源冻结或发布清单。

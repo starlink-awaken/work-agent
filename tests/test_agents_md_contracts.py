@@ -399,3 +399,24 @@ class DeclaredTestCountsMustMatchTheStaticCount(unittest.TestCase):
         self.assertGreaterEqual(checked, 40,
                                 '⚠⚠ 契约表里带项数声明的测试行只剩 %s 条 ⇒ ⇒ '
                                 '这条尺子可能在量空气' % checked)
+
+
+class SizeBudgetContract(unittest.TestCase):
+    """规则 7：**本文有尺寸预算**（2026-11-07 治理立）。
+
+    ⚠⚠⚠ **为什么要有这条**：2026-11-07 实测 —— 每轮治理波次往条目内联
+    「⚠ §5.NNN 新增 …」增量注释层，682 个 §5.x 引用把本文撑到 342KB，
+    消费方（Hermes / agent 会话）只能截断注入 ⇒ 契约表尾部与 Testing 段
+    静默丢失。演变史的权威存档是 git log 与 .omo/plans/，不是本文。
+    超预算 ⇒ CI 当场红 ⇒ 追加方必须先剥等量旧层。
+    """
+
+    LIMIT = 112_000
+
+    def test_agents_md_within_size_budget(self):
+        size = len(read_agents())
+        self.assertLessEqual(
+            size, self.LIMIT,
+            '⚠⚠ AGENTS.md 已 %s 字符（预算 %s）⇒ ⇒ 先剥旧增量层再追加；'
+            '（⚠ §5.NNN …）括号块是历史层标志，演变史进 git 与 .omo/plans'
+            % (size, self.LIMIT))

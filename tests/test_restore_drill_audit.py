@@ -382,7 +382,8 @@ class Discipline(unittest.TestCase):
         self.assertEqual(bad, [])
 
     def test_main_returns_zero(self):
-        self.assertEqual(AUDIT.main([]), 0)
+        self.assertEqual(AUDIT.main(['--root', str(self.fx.root),
+                                     '--home', str(self.fx.home)]), 0)
 
 
 # ══════════════════════════════════════════════════════════════
@@ -397,23 +398,29 @@ class TestRealRepo(unittest.TestCase):
     ⚠ **⚠ 变异 harness 的 clone() 故意不带 .git** ⇒ ⇒ 依赖 git 的断言会 exit 128。
     """
 
-    def test_the_pull_script_hardcodes_not_run(self):
-        """⚠⚠⚥⚠▣ **⚠ 真仓那个假值就在这儿** —— ⚠ `pull-backups.sh` 把
-        `restore_drill` 写死成 `NOT_RUN` ⇒ ⇒ **⇒ 它每天把真相覆写成假象**"""
+    def test_the_pull_script_does_not_adjudicate_restore(self):
+        """同步只报告本次未演练，不再覆盖全局恢复裁决。"""
+        shell = ROOT / 'ops/studio/pull-backups.sh'
+        helper = ROOT / 'ops/studio/backup_pull.py'
+        self.assertTrue(shell.is_file())
+        self.assertTrue(helper.is_file())
+        self.assertIn('backup_pull.py', shell.read_text())
         found = AUDIT._hardcoded_in_shell(
             ROOT, 'ops/studio/pull-backups.sh', 'restore_drill')
-        self.assertTrue(found)
-        self.assertTrue(found[0]['constant'])
-        self.assertEqual(found[0]['literal'], 'NOT_RUN')
+        self.assertIsNone(found)
+        helper_source = helper.read_text()
+        self.assertNotIn("'restore_drill'", helper_source)
+        self.assertIn("'restore_validation_performed': False", helper_source)
 
-    def test_the_health_script_has_a_hardcoded_default(self):
-        """⚠⚠⚥⚠▣ **⚠ 第二处写死** —— ⚠ `health.py` 的
-        `.get('restore_drill', 'NOT_RUN')` 默认值 ⇒ ⇒ **⇒ 「NOT_RUN」被写死了两处**"""
+    def test_the_health_script_reports_missing_restore_as_unknown(self):
+        """未提供恢复证据时，只可报 UNKNOWN，不能编造 NOT_RUN 裁决。"""
         found = AUDIT._hardcoded_in_python(
             ROOT, 'ops/studio/health.py', 'restore_drill')
+        self.assertTrue(found)
         defaults = [f for f in found if f.get('shape') == 'get-default']
         self.assertTrue(defaults)
-        self.assertEqual(defaults[0]['literal'], 'NOT_RUN')
+        self.assertTrue(all(f['literal'] == 'UNKNOWN' for f in defaults))
+        self.assertFalse(any(f['literal'] == 'NOT_RUN' for f in found))
 
     def test_the_repo_digest_declares_the_repo_local_receipt_path(self):
         """⚠⚠⚥⚠▣ **⚠ 仓内事实**：⚠ 仓内 ops 汇总的输入表里确实写着【仓内那份回执】的路径

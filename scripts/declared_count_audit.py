@@ -177,6 +177,8 @@ DECLARED_SURFACES = (
 #: ⚠⚠⚥ **⚠ 登记在案 ≠ 判它腐** —— ⚠ 这些册里的数**当时确实是真的**
 #:   ⇒ ⇒ 拿今天的实物去比 ⇒ ⇒ **假红**（⚠ 假红比不判更坏）
 NON_SURFACES = (
+    (('docs', 'superpowers', 'plans', '2026-11-24-fleet-naming-and-access-plan.md'),
+     '命名方案的过程快照（⚠ 记的是【当时】的读数：34 host/150 项检查等 ⇒ ⇒ 不参与对账）'),
     (('tasks', 'PROGRESS.md'),
      '过程日志（⚠ 记的是【当时】的数 ⇒ ⇒ 不参与对账）'),
     (('tasks', 'USER-ACTIONS.md'),
