@@ -2,7 +2,7 @@
 
 ## 当前运维接续（2026-12-02）
 
-2026-12-02 单位现场网络兜底、账号与三中枢投产实测详见[舰队网络兜底、账号与各中枢投产验收](2026-12-02-FLEET-RESILIENCE-AND-HUB-COMMISSIONING.md)及[两台 235H 单位接线与交接](superpowers/plans/2026-11-27-235h-office-cutover-handoff.md)。当日核心实证：A（`unit-ops-01`）固定网口 `.77.31` 验收通过并完成主备口永久 MAC 绑定与 Netplan 有线导出，M6 正式归档扩充至 A 145 项 / B 24 项；B（`unit-net-01`）完成 Nginx 恢复策略、闲置 LXD 禁用及反向 DNS 停机演练（A 实际接管）；i9（`unit-node-04`）装回 2TB 后经 MAC 匹配 Netplan 恢复有线 DHCP `.77.215` 与 Tailnet worker 健康，离线恢复包已同步 MBP 与 M6；MBP 的 `fleet-ops-summary` 与 HawkUI 服务健康区已上线 B HTTPS → A SSH → M6 SSH 顺序回退；UM870 CT 110 已启用每日 00:45 独立 PBS 快照并完成原生非特权容器还原验收。待决与后续窗口：单位 Studio LAN 地址口径裁定、飞鱼星 LAN DNS 补登与多 WAN 切换、A 免密 `sudo` 物理控制台收口、i9 独立热点备用链路及 Tailnet ACL 从通配收紧。
+2026-12-02 单位现场网络兜底、账号与三中枢投产实测详见[舰队网络兜底、账号与各中枢投产验收](2026-12-02-FLEET-RESILIENCE-AND-HUB-COMMISSIONING.md)及[两台 235H 单位接线与交接](superpowers/plans/2026-11-27-235h-office-cutover-handoff.md)；全网优化总方案（含 8 台 VPS 实跑图谱、DERP 迁移、28 节点 KeyExpiry 倒排与 W1–W6 实施路线）见[全舰队网络体系 V6.3 优化规划与实施方案](2026-12-02-FLEET-NETWORK-OPTIMIZATION-PLAN.md)。当日核心实证：A（`unit-ops-01`）固定网口 `.77.31` 验收通过并完成主备口永久 MAC 绑定与 Netplan 有线导出，M6 正式归档扩充至 A 145 项 / B 24 项；B（`unit-net-01`）完成 Nginx 恢复策略、闲置 LXD 禁用及反向 DNS 停机演练（A 实际接管）；i9（`unit-node-04`）装回 2TB 后经 MAC 匹配 Netplan 恢复有线 DHCP `.77.215` 与 Tailnet worker 健康，离线恢复包已同步 MBP 与 M6；MBP 的 `fleet-ops-summary` 与 HawkUI 服务健康区已上线 B HTTPS → A SSH → M6 SSH 顺序回退；UM870 CT 110 已启用每日 00:45 独立 PBS 快照并完成原生非特权容器还原验收。待决与后续窗口：单位 Studio LAN 地址口径裁定、飞鱼星 LAN DNS 补登与多 WAN 切换、A 免密 `sudo` 物理控制台收口、i9 独立热点备用链路及 Tailnet ACL 从通配收紧。
 
 ## 较早运维接续（2026-11-26）
 

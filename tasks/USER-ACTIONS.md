@@ -2,23 +2,26 @@
 
 **来源时间：** 主线运维与家庭盘点截至 2026-10-20；Studio/舰队筹备回执见下方原文档。2026-10-21 仅作仓库合流，未复测现场。完成勾选只覆盖对应证据，不等于后续网络、认证或部署变更授权。当前工程顺序见[持续计划](../docs/ITERATION_PLAN.md)。
 
-## 📋 2026-12-03 单位现场 TODO（2026-12-02 晚整理）
+## 📋 2026-12-03 单位现场 TODO（2026-12-02 晚整理 · 方案见[网络体系 V6.3 优化方案](../docs/2026-12-02-FLEET-NETWORK-OPTIMIZATION-PLAN.md)）
 
 | 优先 | 事项 | 现场动作与关键参数 | 完成后回写 / 后续 |
 |---|---|---|---|
-| **P1** | **决定 `bwg2` 是否续费**（KiwiVM VPS，已降级 `optional` 止噪） | 登录 KiwiVM 控制台确认 `74.211.101.240` 是否欠费/到期（`gcp` 已于 12-02 标注退役） | 若续费恢复则重种 `known_hosts` 并升回 `active`；若放弃则从 `fleet-ops` 移除 |
+| **P1** | **排查 `unit-hv-04` (`285h-02`) 百兆退化**（12-02 实测 `nic1=100Mb`） | 检查 `unit-hv-04` 网线与交换机端口，更换六类线或改插 24 口 2.5G 核心交换机；顺手核查 A/B 与 `unit-hv-01/03` 迁至 2.5G 口 | 验收 `cat /sys/class/net/nic1/speed` ≥ `1000`（目标 `2500`） |
 | **P1** | **飞鱼星后台一次性配置**（`http://192.168.77.1`） | ① 给 B（`unit-net-01`）绑定 MAC `c8:ff:bf:0d:2f:6f` → 静态保留 `192.168.77.237`；② 裁定 `unit-studio-01`（MAC `bc:89:c1:d8:b6:83`，现 DHCP `.77.200`）是否设动态池 `.200–.239` 外静态保留（如 `.112`/`.110`）或主端点纯走 Tailnet；③ 补登 `unit-ops-01.unit.internal`（`.77.31`）与 `unit-net-01.unit.internal`（`.77.237`）LAN DNS | 解锁站内 `ops.svc.unit.internal` 发布；同步 `fleet-ops` 与 `config/machine-anchors.json` |
+| **P1** | **决定 `bwg2` 是否续费**（KiwiVM VPS，已降级 `optional` 止噪） | 登录 KiwiVM 控制台确认 `74.211.101.240` 是否欠费/到期（`gcp` 已于 12-02 标注退役） | 若续费恢复则重种 `known_hosts` 并升回 `active`；若放弃则从 `fleet-ops` 移除 |
+| **P1** | **批准并执行 `tencent-sh` SSH 口令加固 & MBP `:3425` 收窄** | ① 批准 Agent 在 `tencent-sh` 写 `/etc/ssh/sshd_config.d/00-work-agent-keyonly.conf` 关闭普通用户 `PasswordAuthentication`/`KbdInteractiveAuthentication` 并设 `PermitRootLogin prohibit-password`（日扫 600+ 次）；② 在 MBP Magpie 设置将 `:3425` 监听从 `*` 收窄至 `127.0.0.1`；③ 若继续留用 `aly` 则顺手启 `fail2ban`（`bd-bj` 已安全无需动） | 加固后核 `sshd -T` 全为 `no`、新公钥会话通；MBP `netstat` 仅听 `127.0.0.1.3425` |
+| **P2** | **自建 DERP 切换与 12 月撤收前置（W2）** | ① 批准给 `tencent-sh`（Region 900）补 `-stun-port 3478` 并写入 `derpMap`；② 按 `fleet-ops` 手册把北京 DERP 从 `bj-aly` 切至已就绪的 `bd-bj`（`derp-bj2`）；③ 确认 `tencent-light-01` 本机 `127.0.0.1:3000` node 服务归属，确认无生产依赖后再移除 Region 903 并撤收 `tencent-light-01` / `bj-aly` | 避免 12 月直接撤收 `tencent-light-01` 导致全网一半节点（13 台）回退海外公共 DERP |
 | **P2** | **A 节点免密 `sudo` 物理控制台收口** | 在 A（`unit-ops-01`）本地接键鼠登录 `ops` 文本控制台，执行 `sudo -k -- /usr/local/sbin/work-agent-a-sudo-console apply`（带 15 分钟自动回退）；MBP 验新 SSH 与自然采样通过后在 A 控制台执行提示的 `confirm` | 私有回执与手动回退见 `~/.local/state/work-agent/closeouts/20261127-a-sudo-console.U0WM50YI` |
-| **P2** | **i9（`unit-node-04`）备用热点与恢复包演练** | ① 接入用户管理的独立备用 Wi-Fi 热点，验主口断线切换、仅拒 `wlo1` TCP/22 与回切；② 择机用资料 U 盘实机演练 `~/.local/state/work-agent/closeouts/20261202-i9-network-recovery.aZ2llR` | 详情见 [2026-12-02 韧性投产文档](../docs/2026-12-02-FLEET-RESILIENCE-AND-HUB-COMMISSIONING.md) |
-| **P2** | **Tailnet ACL 最小权限收紧前确认** | 确认成员分组及需保留的跨站路由/共享设备清单（参考 `~/.local/state/work-agent/closeouts/20261201-services-policy-pilot.evlzE05e/操作与判定.md`） | 由 Agent 生成候选策略跑 `/acl/validate` 后分批撤通配 Grant |
-| **P2** | **公网 VPS SSH 加固（12-02 实测分级）** | ① **`tencent-sh`（优先）**：普通用户 `PasswordAuthentication yes` + `KbdInteractiveAuthentication yes` 仍开着（日扫 600+ 次），验公钥后关口令登录；② **`aly`**：已仅公钥但 `fail2ban` 未起且 `PermitRootLogin yes`，建议启 `fail2ban` + 改 `prohibit-password`；③ `bd-bj` 已仅公钥+fail2ban active（纯背景扫描噪声，无需动） | 加固前留回退连接与前像；加固后核新公钥会话通过、口令被拒 |
-| **P3** | **家庭小米 NAS 顺手确认**（✅ M6 `fleet-ops` 已于 12-02 20:06 快进至 `16c1dbd`，零漂移） | 回家顺手确认小米 NAS（`192.168.31.180`）供电/开机状态，决定是否作为 M6 的家庭 SMB 冷备目标 | 小米 NAS 无 SSH/Tailscale，仅可由 M6 走家庭 LAN SMB 挂载做加密冷备 |
+| **P2** | **Tailnet Tag 化、防 2027-05 雪崩 & 最小 ACL（W3）** | ① 在 Tailscale 后台为常驻基础设施关闭 KeyExpiry（或直接迁入 `tag:hub/ops/net/hv/inference/worker/storage` 自动永不过期，防 2027-05-23~31 19 台核心机集体到期；`drift_check` 已上线 30/7 天自动预警）；② 确认成员分组与需保留的跨站路由清单，进入 `/acl/validate` 撤全通配 Grant | 参考 `20261201-services-policy-pilot.evlzE05e/操作与判定.md` 与 V6.3 方案 W3 |
+| **P2** | **i9（`unit-node-04`）子网宣告核查 + 备用热点与恢复包演练** | ① 核实 i9 宣告 `192.168.77.0/24` 有无现役消费者（无则关闭）；② 接入独立备用 Wi-Fi 热点，验断线切换、仅拒 `wlo1` TCP/22 与回切；③ 择机用资料 U 盘实机演练 `20261202-i9-network-recovery.aZ2llR` | 详情见 [2026-12-02 韧性投产文档](../docs/2026-12-02-FLEET-RESILIENCE-AND-HUB-COMMISSIONING.md) |
+| **P3** | **家庭小米 NAS 顺手确认**（✅ M6 `fleet-ops` 已同步零漂移） | 回家顺手确认小米 NAS（`192.168.31.180`）供电/开机状态，决定是否作为 M6 的家庭 SMB 冷备目标 | 小米 NAS 无 SSH/Tailscale，仅可由 M6 走家庭 LAN SMB 挂载做加密冷备 |
 
-### 后续中短期收尾备忘（非明日必做，按窗口推进）
+### 后续中短期收尾备忘（W4–W6，按窗口推进）
 
 - **明早自动调度顺手回看**：核今晚 `00:45` UM870 CT 110 独立 PBS 快照 & 明早 `05:20` M6 扩充归档（A 145 / B 24 + 运行态）首次自然运行均 PASS。
-- **存储与记忆**：① MBP 外置 Model 盘（1.83 TB）迁往 `unit-mac-04`（先切回 Docker 映像位置、核 32 条符号链接、安全弹出后接入验 oMLX）；② M6 共享记忆从 `unit-mac-02` 一致性 SQLite 副本回迁并验 MOS 召回；③ UM870 VM 101/102 异机备份、单位 NAS 备份目录写权限及 PBS 生产令牌从 `DatastoreAdmin` 收敛至 `DatastoreBackup`。
-- **防复发与历史小尾巴**：① Tailscale 后台关闭 `y7000p` 等常驻节点的 key expiry；② i9 接备用热点前先核实其 `192.168.77.0/24` 子网宣告有无现役消费者；③ MBP Tailscale CLI (`1.104.7`) / daemon (`1.104.5`) 择窗重启对齐；④ 两台 Studio 交互 sudo 遗留（`studio-01` 死代理 plist/shell、`unit-studio-01` code-server A-D30 与 `644→600` 权限）；⑤ OMO 常驻调度器 `be1a900b` 窄范围发布并初始化生产队列；⑥ 待 Codex `baf6` 会话收工后再同步一次最新 12-02 文档增量并清理旧 worktree/stash。
+- **网络中长期演进（W4–W6）**：① 235H A/B 与 3×285H 接通第二 2.5G 网口做 L2 `active-backup` + 飞鱼星双 WAN 异网主备；② ACME DNS-01 自动受信证书替代 `pilot-public.pem` 并清掉 `unit-node-02` 旧名残影；③ 家庭 M6 部署第 3 套只读 CoreDNS 副本实现跨站 DNS 容灾；④ A 节点完成连续无缺槽观察期后演练断家网自治采集与告警。
+- **存储、记忆与调度**：① MBP 外置 Model 盘（1.83 TB）迁往 `unit-mac-04`（先切回 Docker 映像位置、核 32 条符号链接、安全弹出后接入验 oMLX）；② M6 共享记忆从 `unit-mac-02` 一致性 SQLite 副本回迁并验 MOS 召回；③ UM870 VM 101/102 异机备份、单位 NAS 备份目录写权限及 PBS 生产令牌从 `DatastoreAdmin` 收敛至 `DatastoreBackup`；④ OMO 常驻调度器 `be1a900b` 窄范围发布并初始化生产队列。
+- **主机与仓库小尾巴**：① MBP Tailscale CLI (`1.104.7`) / daemon (`1.104.5`) 择窗重启对齐；② 两台 Studio 交互 sudo 遗留（`studio-01` 死代理 plist/shell、`unit-studio-01` code-server A-D30 与 `644→600` 权限）；③ 待 Codex `baf6` 会话收工后再同步一次最新 12-02 文档增量并清理旧 worktree/stash。
 
 ## 🔴 高优先（解锁被阻塞的流程）
 
