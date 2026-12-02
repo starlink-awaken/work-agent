@@ -11,7 +11,14 @@
 | **P2** | **A 节点免密 `sudo` 物理控制台收口** | 在 A（`unit-ops-01`）本地接键鼠登录 `ops` 文本控制台，执行 `sudo -k -- /usr/local/sbin/work-agent-a-sudo-console apply`（带 15 分钟自动回退）；MBP 验新 SSH 与自然采样通过后在 A 控制台执行提示的 `confirm` | 私有回执与手动回退见 `~/.local/state/work-agent/closeouts/20261127-a-sudo-console.U0WM50YI` |
 | **P2** | **i9（`unit-node-04`）备用热点与恢复包演练** | ① 接入用户管理的独立备用 Wi-Fi 热点，验主口断线切换、仅拒 `wlo1` TCP/22 与回切；② 择机用资料 U 盘实机演练 `~/.local/state/work-agent/closeouts/20261202-i9-network-recovery.aZ2llR` | 详情见 [2026-12-02 韧性投产文档](../docs/2026-12-02-FLEET-RESILIENCE-AND-HUB-COMMISSIONING.md) |
 | **P2** | **Tailnet ACL 最小权限收紧前确认** | 确认成员分组及需保留的跨站路由/共享设备清单（参考 `~/.local/state/work-agent/closeouts/20261201-services-policy-pilot.evlzE05e/操作与判定.md`） | 由 Agent 生成候选策略跑 `/acl/validate` 后分批撤通配 Grant |
-| **P3** | **M6 `fleet-ops` 同步 & 家庭小米 NAS 确认** | ① 核对家庭 M6 本地 4 项 `fleet-ops` 未提交改动后快进至 `origin/main`（`16c1dbd`），消掉中枢 `mbp-5-rex` 与 `muse` 旧告警；② 回家顺手确认小米 NAS（`192.168.31.180`）供电/开机状态，决定是否作为 M6 的家庭 SMB 冷备目标 | 小米 NAS 无 SSH/Tailscale，仅可由 M6 走家庭 LAN SMB 挂载做加密冷备 |
+| **P2** | **公网 VPS SSH 加固（12-02 实测分级）** | ① **`tencent-sh`（优先）**：普通用户 `PasswordAuthentication yes` + `KbdInteractiveAuthentication yes` 仍开着（日扫 600+ 次），验公钥后关口令登录；② **`aly`**：已仅公钥但 `fail2ban` 未起且 `PermitRootLogin yes`，建议启 `fail2ban` + 改 `prohibit-password`；③ `bd-bj` 已仅公钥+fail2ban active（纯背景扫描噪声，无需动） | 加固前留回退连接与前像；加固后核新公钥会话通过、口令被拒 |
+| **P3** | **家庭小米 NAS 顺手确认**（✅ M6 `fleet-ops` 已于 12-02 20:06 快进至 `16c1dbd`，零漂移） | 回家顺手确认小米 NAS（`192.168.31.180`）供电/开机状态，决定是否作为 M6 的家庭 SMB 冷备目标 | 小米 NAS 无 SSH/Tailscale，仅可由 M6 走家庭 LAN SMB 挂载做加密冷备 |
+
+### 后续中短期收尾备忘（非明日必做，按窗口推进）
+
+- **明早自动调度顺手回看**：核今晚 `00:45` UM870 CT 110 独立 PBS 快照 & 明早 `05:20` M6 扩充归档（A 145 / B 24 + 运行态）首次自然运行均 PASS。
+- **存储与记忆**：① MBP 外置 Model 盘（1.83 TB）迁往 `unit-mac-04`（先切回 Docker 映像位置、核 32 条符号链接、安全弹出后接入验 oMLX）；② M6 共享记忆从 `unit-mac-02` 一致性 SQLite 副本回迁并验 MOS 召回；③ UM870 VM 101/102 异机备份、单位 NAS 备份目录写权限及 PBS 生产令牌从 `DatastoreAdmin` 收敛至 `DatastoreBackup`。
+- **防复发与历史小尾巴**：① Tailscale 后台关闭 `y7000p` 等常驻节点的 key expiry；② i9 接备用热点前先核实其 `192.168.77.0/24` 子网宣告有无现役消费者；③ MBP Tailscale CLI (`1.104.7`) / daemon (`1.104.5`) 择窗重启对齐；④ 两台 Studio 交互 sudo 遗留（`studio-01` 死代理 plist/shell、`unit-studio-01` code-server A-D30 与 `644→600` 权限）；⑤ OMO 常驻调度器 `be1a900b` 窄范围发布并初始化生产队列；⑥ 待 Codex `baf6` 会话收工后再同步一次最新 12-02 文档增量并清理旧 worktree/stash。
 
 ## 🔴 高优先（解锁被阻塞的流程）
 
