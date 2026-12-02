@@ -6,7 +6,7 @@
 
 | 优先 | 事项 | 现场动作与关键参数 | 完成后回写 / 后续 |
 |---|---|---|---|
-| **P1** | **核查 `bwg2`（KiwiVM VPS）** | 登录 KiwiVM 控制台查看 `74.211.101.240`（`reset_day=23`）是否停机、到期或重置改口/改 IP（12-02 MBP/`tencent-sv`/`mini-ts` 三路 TCP:22 均超时） | 恢复后重种 `known_hosts`；若弃用则从 `fleet-ops` 下线 |
+| **P1** | **决定 `bwg2` 是否续费**（KiwiVM VPS，已降级 `optional` 止噪） | 登录 KiwiVM 控制台确认 `74.211.101.240` 是否欠费/到期（`gcp` 已于 12-02 标注退役） | 若续费恢复则重种 `known_hosts` 并升回 `active`；若放弃则从 `fleet-ops` 移除 |
 | **P1** | **飞鱼星后台一次性配置**（`http://192.168.77.1`） | ① 给 B（`unit-net-01`）绑定 MAC `c8:ff:bf:0d:2f:6f` → 静态保留 `192.168.77.237`；② 裁定 `unit-studio-01`（MAC `bc:89:c1:d8:b6:83`，现 DHCP `.77.200`）是否设动态池 `.200–.239` 外静态保留（如 `.112`/`.110`）或主端点纯走 Tailnet；③ 补登 `unit-ops-01.unit.internal`（`.77.31`）与 `unit-net-01.unit.internal`（`.77.237`）LAN DNS | 解锁站内 `ops.svc.unit.internal` 发布；同步 `fleet-ops` 与 `config/machine-anchors.json` |
 | **P2** | **A 节点免密 `sudo` 物理控制台收口** | 在 A（`unit-ops-01`）本地接键鼠登录 `ops` 文本控制台，执行 `sudo -k -- /usr/local/sbin/work-agent-a-sudo-console apply`（带 15 分钟自动回退）；MBP 验新 SSH 与自然采样通过后在 A 控制台执行提示的 `confirm` | 私有回执与手动回退见 `~/.local/state/work-agent/closeouts/20261127-a-sudo-console.U0WM50YI` |
 | **P2** | **i9（`unit-node-04`）备用热点与恢复包演练** | ① 接入用户管理的独立备用 Wi-Fi 热点，验主口断线切换、仅拒 `wlo1` TCP/22 与回切；② 择机用资料 U 盘实机演练 `~/.local/state/work-agent/closeouts/20261202-i9-network-recovery.aZ2llR` | 详情见 [2026-12-02 韧性投产文档](../docs/2026-12-02-FLEET-RESILIENCE-AND-HUB-COMMISSIONING.md) |

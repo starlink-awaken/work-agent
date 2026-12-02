@@ -358,7 +358,7 @@
       "asset_id": "gcp",
       "kind": "cloud",
       "domain": "cloud",
-      "role": "已登记云节点；实际业务与账单待对账",
+      "role": "已下线退役云节点（2026-12-02 用户确认已下线；历史记录留档）",
       "ssh_alias": "gcp",
       "authority_path": "local:ssh-config-alias/gcp",
       "observed_specs": {},
