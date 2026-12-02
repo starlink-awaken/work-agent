@@ -1,0 +1,28 @@
+{
+  "observed_at": "2026-11-06T18:10:30.647391+00:00",
+  "machine_node": "mbp",
+  "scope": "user-level hook configuration and target script metadata only",
+  "claude_settings": {
+    "status": "READABLE",
+    "secret_guard_entry_count": 0
+  },
+  "codex_hooks": {
+    "status": "READABLE",
+    "secret_guard_entries": [
+      {
+        "event": "PreToolUse",
+        "matcher": "Bash",
+        "type": "command"
+      }
+    ]
+  },
+  "secret_guard_script": {
+    "exists": true,
+    "executable": true,
+    "mode": "0o755"
+  },
+  "limits": [
+    "configuration does not prove the hook was loaded or executed",
+    "no commands, credentials, fingerprints, or config values recorded"
+  ]
+}

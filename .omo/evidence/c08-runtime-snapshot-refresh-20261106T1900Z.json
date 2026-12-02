@@ -1,0 +1,34 @@
+{
+  "measured_on_host": "mbp",
+  "measured_at": "2026-11-06T19:01:40Z",
+  "source": "scripts/runtime_snapshot_audit.py",
+  "invocation": {
+    "json": true,
+    "no_ssh": true
+  },
+  "snapshot_measured_from": "2026-11-06T11:44:25Z",
+  "machine_id": "mbp-Darwin-27.2.0-arm64",
+  "row_count": 9,
+  "state_counts": {
+    "launchagents": {
+      "DRIFT": 3,
+      "INTACT": 1
+    },
+    "crontab": {
+      "UNJUDGEABLE": 5
+    }
+  },
+  "launchagent_counts": {
+    "total": 97,
+    "com_local": 26,
+    "com_fleetops": 3
+  },
+  "verdict": "DRIFT",
+  "ssh_measurement_performed": false,
+  "side_effects": {
+    "files_written_by_audit": false,
+    "remote_probes": false,
+    "service_control": false
+  },
+  "privacy": "No host inventory, paths, aliases, account values, or raw command output included."
+}

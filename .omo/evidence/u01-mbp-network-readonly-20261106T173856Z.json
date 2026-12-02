@@ -1,0 +1,23 @@
+{
+  "id": "U01-MBP-NETWORK-READONLY-20261106T173856Z",
+  "measured_at": "2026-11-06T17:38:56Z",
+  "host_role": "MBP relay",
+  "scope": "local route table and forwarding knob; one bounded SSH attempt to UM870",
+  "local": {
+    "default_route_interface": "en11",
+    "unit_host_route_interface": "en10",
+    "ipv4_forwarding": 0,
+    "pf_status": {
+      "state": "UNJUDGEABLE",
+      "reason": "pfctl -s info exited 1 without elevated privilege"
+    }
+  },
+  "remote": {
+    "state": "UNJUDGEABLE",
+    "reason": "SSH client exited 255 before connection: No user exists for uid 501",
+    "commands_executed": false
+  },
+  "network_packets_to_unit_or_internet": false,
+  "configuration_changed": false,
+  "conclusion": "Local MBP routing/forwarding evidence only; unit-side gateway, forwarding, firewall, and egress remain unverified."
+}

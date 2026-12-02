@@ -436,7 +436,7 @@ bash -n scripts/*.sh                      → 全部 PASS
 
 **⏸ 2026-10-21 后续决策（用户当次指示）：暂缓修复，等随身 WiFi 到货后与出口切换一并处理。**
 - **为何暂缓是对的（不是搁置）：** 出口切换（`docs/WISP-CUTOVER.md`）本来就要重定出向路径（撤 MBP 临时 NAT、新增随身 WiFi 出口），届时 `101.fw` 的 `policy_out` 需按新架构一次性定稿；现在改等于改两遍，且中途会开一个不属于目标架构的出向窗口。
-- **已补齐的前置分析：** `docs/WISP-CUTOVER.md` §2.1 已把本项列为出口切换的**硬前置**（网关换成 `192.168.77.1` 也一样出不了网），并给出新拓扑下的候选 OUT 规则集与两套只读核验脚本（`scripts/wisp-preflight.sh` / `scripts/wisp-verify.sh`）。
+- **已补齐的前置分析：** `docs/WISP-CUTOVER.md` §2.1 已把本项列为出口切换的**硬前置**（网关换成 `192.168.77.1` 也一样出不了网），并给出新拓扑下的候选 OUT 规则集与前置/收尾检查脚本（`scripts/wisp-preflight.sh` / `scripts/wisp-verify.sh`）；前置脚本会主动网络探测与 SSH 读取，不应笼统称为无副作用读文件。
 - **复查点：** 随身 WiFi 到货并确定型号后（见 `tasks/USER-ACTIONS.md` #9b），立即回来做上表 A/B 选择。
 - **暂缓期间的已知代价（明确接受）：** 每日闭环持续 3/3 失败、巡检持续 exit 1（唯一问题项即此）；**不影响 Ops Engine 观测**——引擎读的是节点可达性与资源水位，不依赖 VM101 出网。
 - 本节上方「待批准修复」的表述以本条为准：**状态 = 已定性、暂缓、非搁置**。
@@ -3356,3 +3356,598 @@ ops_config 注册 ✓。
 - **剩下的连带后果**：MBP 的 oMLX 软链（10/11 指向 `/Volumes/Model/LMStudio/**`）此刻仍指向读不出来的路径
   ⇒ ⇒ **MBP 的本地模型仍不可用** ⇒ **那 4 个单点模型（§5.78 判据）此刻 100% 不可用**；
   ⚠ **`~/.lmstudio/models` 那条路不依赖外置卷**（内部盘）⇒ **LM Studio 内部模型仍可用**。
+
+## 2026-11-07 · 1TB 机械盘迁至 i9、Studio 外置 SSD 与服务状态复核
+
+- **i9 scratch 落点** `[已验证]`：延续上节对同一 1TB 机械盘的历史记录；当前已从 um870 移至 `compute-i9-01`。只读 SSH 复核：`/dev/sda1` 为 ext4、label `scratch-1t`、UUID `1402b3ae-9a6a-4249-a919-d6398f91723a`，挂载 `/mnt/scratch`，916G 可用、约 2.1M 已用；fstab 按 UUID 配置 `defaults,nofail,noatime 0 2`。um870 已移除旧 fstab 条目并卸载旧挂载点；复核未再发现对应条目/挂载点。该盘目前是 i9 scratch，不是备份副本。
+- **家庭 Studio 外置盘** `[已验证]`：Studio `192.168.77.103` 的 `/dev/disk4` 为 4.1TB 单一物理外置设备，分成两个约 2TB APFS 容器，卷名包括 `MOVESPEED`、`SHAREDMODEL`、`SHAREDWORK`。因此“4TB SSD 已随家庭 Studio 搬入单位”已由设备盘点确认；卷名不是三个独立物理盘，也不证明模型权重完整或可恢复。
+- **Studio 服务** `[已验证]`：`:8000` 有 listener，`/api/status` 返回 `API key required`，且从另一台 Studio 可达；`:3425`、`:5000`、`:8001` 无监听。`:8000` 绑定 `*`，只读观察到 API key 门槛；没有读取凭据、逐模型推理、启动自愈、其他接口授权或跨网段暴露验证。不得把端口可达写成推理栈已验收。
+- **架构边界**：本次只订正资产/端口/锚点/运维登记并追加现场证据，不移动其他数据、不改变网络访问控制、不接入第二调度器。独立备份和恢复、Studio 模型分工与 C02 adapter 合同仍未完成，S00/S03 不升格为完成。
+
+
+## 2026-11-07 · MBP 运行态盘点的不可判语义修正
+
+- **修复** `[已验证]`：`scripts/mini_inventory.sh` 对 DiskManagement、`systemsetup`、SSH 本地预检和 `crontab` 读取失败分别报告 `UNJUDGEABLE`；SSH 本地求值失败不发网络探测，连接失败不直接解释为主机不可达；只有明确的 `crontab: no crontab for ...` 才代表空 crontab。
+- **合同测试** `[已验证]`：`tests/test_runtime_snapshot_audit.py` 当前 33 项；新增失败语义与命令注入覆盖，定向测试 33/33 通过。`scripts/project_check.py` 与 shell 语法检查通过。
+- **本机读数** `[已验证]`：当前执行上下文 UID 501 在 passwd 数据中无对应用户；`crontab -l` 因 UID 无 passwd 项失败。LaunchAgents 目录有 97 个 plist 文件，其中 `com.local.*` 26 个；这是磁盘文件数，不代表 launchd 已加载数。
+- **边界**：本轮运行态体检将 crontab 字段列为 `UNJUDGEABLE`，LaunchAgent 文件清单仍有漂移；不覆盖旧快照，因为无法取得同一时点完整字段。须在正常用户会话恢复后重测并单独更新快照。
+
+## 2026-11-07 00:22 · 第四阶段现场续核
+
+- **Dashboard** `[已验证]`：`127.0.0.1:43191/health` curl exit 7、TCP connection refused；服务注册、进程和停机原因仍 `UNJUDGEABLE`，未重启或手工启动。
+- **执行环境** `[已验证]`：UID 501 的本地用户名求值仍失败（`id -un` 返回 `501`，`dscacheutil` 无记录）；不执行依赖正常 GUI 用户会话的 LaunchAgent 控制操作。
+- **原生 OMO 门禁** `[已验证]`：Workspace 原生 status 本次为 `ok=false`、exit 1；两条旧 run 仍 active，stale locks 7、live locks 0。未清锁、关闭、接管或重试。
+- **下一步**：继续可独立进行的本仓只读审计与计划工作；跨仓实现等待原生 Broker 准入恢复。Dashboard 核验待正常登录用户会话中按原生 LaunchAgent 查询。私有只读回执 `.omo/evidence/phase4-live-recheck-20261107T0022Z.json`，权限 `0600`。
+
+## 2026-11-07 00:33 · 算力方案资产身份与 CPU 口径订正
+
+- **清单核对** `[已验证]`：`config/assets.json` 与 `config/machine-anchors.json` 均将 compute-i9-01 记为 Intel Core i9-14900HX **24C/32T**，且锚点注明 `nproc=32`；fleet-ops 清单中的 `bot-01` 是 lab 区 Debian worker，云端 `muse` 是 `unregistered`。这些身份事实不支持“i9 为 32 核”或“bot-01 是云节点”。
+- **方案订正** `[已验证]`：全局算力规划去掉把逻辑线程写成物理核心的说法；i9 派工作为待原生准入及真实构建/测试回执的能力候选；云中继保持未绑定具体资产，最近 `muse` 不可达读数标注其日期，不外推为当前状态。
+- **边界**：仅修改本仓方案与施工总账，没有更改 fleet-ops、资产注册表、机器锚点或任何云端实例；不据方案把节点标成可派工或已部署。
+- **独立复核与补订** `[已验证]`：跨仓资产清单 reviewer 发现家庭模型库权威归属、Mini 常驻能力与跨域同步接口仍有现状化表述；已统一改成目标/候选/历史读数，并明确同步实现、校验机制待验证。复审结论 `CLEAR / APPROVE`，无 blocker；报告 `.omo/evidence/compute-plan-fact-code-review.md`。
+- **验证** `[已验证]`：`python3 -B scripts/project_check.py` 通过（61 个候选任务、DAG、来源、文档、shell syntax）；运行态审计相关合同测试 52/52 通过；`git diff --check` 通过。Mermaid 浏览器渲染因本机 Chromium 无法启动仍未验证，不据静态检查宣称渲染通过。
+
+## 2026-11-07 00:44 CST · MBP 快照的现场续核
+
+- **本机身份与读取边界** `[已验证]`：只读执行 `id -u` / `id -un` 均为 `501`；`ssh -G -F ~/.ssh/config mini` 报 `No user exists for uid 501`，`crontab -l` 报 UID 不在 passwd 文件；`systemsetup -getremotelogin` 提示需要管理员权限。故本轮 SSH 别名、crontab、Remote Login 状态不可判，未对别名发起网络连接。
+- **LaunchAgent 磁盘文件** `[已验证]`：`bash scripts/mini_inventory.sh` 于 MBP 读到顶层 97 个 plist、其中 `com.local.*` 26 个。只代表磁盘文件清单，不代表 launchd 加载状态。
+- **快照对账** `[已验证]`：`python3 -B scripts/runtime_snapshot_audit.py --json --no-ssh` 的 provenance 时间为 `2026-11-06T16:43:48Z`；MBP 快照登记 96 个 plist、25 个 `com.local.*`，实测分别为 97、26，且名称集合有漂移；3 个 fleet-ops plist 数量一致。crontab 五项均 `UNJUDGEABLE`，总体 `DRIFT`。脱敏结构化回执 `.omo/evidence/mbp-runtime-recheck-20261106T164348Z.json` 权限 `0600`。
+- **处置边界**：没有覆盖 `config/runtime-snapshot.json`。该册给整组字段共用测量时间，而本次无法读取 Remote Login、SSH 连通性与 crontab，不能把部分新读数伪装为完整同刻快照。待正常用户身份映射与管理员上下文恢复后重测完整字段，再决定是否整体刷新。
+- **Workspace 门禁** `[已验证]`：只读运行原生 `agent-workflow status --json` 为 exit 1 / `ok=false`，随后依其建议运行 `observe --json`；复核到 7 个 expired locks，以及两条 2026-11-04 active run 均缺 project/root-gate 锁。未清锁、关闭、接管或写 Workspace。
+
+## 2026-11-07 00:53 CST · 原生 active run 责任与工作树复核
+
+- **运行来源** `[已验证]`：对两条 run 分别只读执行 `show-run --json`。`20261104T092627Z-project-code-change-356e143c` 仍标 active，actor 为 `xiamingxing`，绑定 BET-Y2Q4-T10-282（spine `repo_root` seam 与路径判别尺）；`20261104T115230Z-project-code-change-d825f60f` 仍标 active，actor 为 `claude-lead`，绑定 BET-Y2Q4-T10-285（Agora `/health`、端口注册与健康扫描）。两者记录的最后更新时间分别为 11-04 09:28:22Z、11:54:48Z，均早于本次检查。
+- **准入与状态** `[已验证]`：observe 仍为 `escalate`，7 个 expired locks，并指出两条 active run 均缺 project/root-gate 锁。T10-285 的绑定工作包声明 `human_gate=true`、R2，并要求子仓独立 PR 人工审批；不能因锁过期推定该任务可由本轮接手或已结束。
+- **工作树边界** `[已验证]`：Workspace `HEAD...origin/main` 差值为 `0/40`（本地落后 40）；路径限定状态只显示 `projects/agora` 子模块工作树有改动。没有读取或改动该子模块内容、执行其任务、清锁或关闭任一 run。
+- **下一步**：等待 run 原 owner/Broker 正式收口或恢复 claim/lock；之后按该 BET 自己的验收前置重读状态。与此同时继续本仓可独立的架构证据与规划工作，不把这两条正式 run 纳入本仓候选任务池。
+
+## 2026-11-07 00:58 CST · FIB-02/FIB-03 生产读面只读续核
+
+- **Dashboard 功能读面** `[已验证]`：本机 GET `http://127.0.0.1:43191/health` 连接拒绝，curl exit 7 / HTTP 000；准确 LaunchAgent 查询返回 `141: Reentrancy avoided`，进程表读取因 `sysmond service not found` 失败。只确认本次健康端点不可达，注册、进程和原因仍不可判。
+- **自然链最新日志** `[已验证]`：读取四个既有 plist 的 stdout/stderr 文件元信息，不读日志正文：fullrefresh 最后 mtime `2026-11-06T12:06:01Z`，republisher `13:00:32Z`，materialize `12:48:23Z`，Dashboard `2026-11-05T09:33:11Z`。采样时未发现晚于这些时间的现有日志文件变化。
+- **prod brief** `[已验证]`：仅解析白名单时间与版本字段；当前文件记录 revision 前缀 `000ebf533226`，`copied_at=2026-11-06T12:48:23.426893Z`、`data_generated_at=2026-11-05T14:59:43Z`、`data_observed_at=null`。当前文件大小 41,080 bytes；内容本身未输出或复制进仓。
+- **边界与处置**：这是 MBP 本地读面，时间为本轮采样时刻；日志 mtime 仅证明观测到的文件未更新，不能证明 launchd 停止或归因原因。未运行 producer、未发起推理请求、未改状态、未重启服务。原生工作树和 Broker 状态不因这些读取而改变。
+- **回执** `[已验证]`：脱敏结构化回执 `.omo/evidence/fib02-fib03-live-recheck-20261106T165816Z.json` 权限 `0600`；记录时刻为同一只读会话锚点，精确子命令时刻未逐条捕获。
+
+## 2026-11-07 01:07 CST · C09 知识与记忆链只读续核
+
+- **探针读数** `[已验证]`：MBP 上只读运行 `python3 -B scripts/memory_layer_probe.py --mode all --json`。`inventory` 为 61 present、4 missing、5 unresolvable；可判定分母 65，另 5 项不可解析，不将不可解析折为缺失。`fuel` 有 3 个索引声明、1 个可读、1 个未解析，verdict=`HAS_INDEXED_DOCUMENTS`，但本轮未取得可用的文档总数。`ingest`=`UNREADABLE`，所以单位/家庭敏感域是否落入个人检索覆盖范围不可判；`recall`=`LIVE_ONLY_UNDER_OVERRIDE`，不能表述为默认环境已有真实召回。
+- **统一入口接入面** `[已验证]`：单独复核 `entries`：4 个后端均可读且有内容（4/4 `HAS_FUEL`）；但 `registered=0/4`，`registered_without_fuel=0`，总体 `PARTIAL`。当前资料存量存在不等于 MCP 入口已注册或统一召回调用链已工作。
+- **架构裁决**：C09 当前只能确认 MBP 上有可读取数的多种资料后端。默认召回、注册接线、`data_class` 授权过滤和遗忘链均未通过端到端验证；本机 ingest 读数不可判，不做暴露安全或隔离通过的结论。需先在身份映射正常的会话解释 `UNREADABLE`，再按原 MOS 入口做获准样本验证；原生 Broker 未恢复前不做跨仓接线。
+- **边界与回执**：只读操作，无记忆内容输出、无索引/配置修改、无模型调用或服务控制。脱敏回执 `.omo/evidence/c09-memory-chain-readonly-20261106T170612Z.json` 权限 `0600`；完整结构化结果未复制入仓。
+- **不可判原因复核** `[已验证]`：01:10 CST 单独运行 ingest，注册表读取仍未成功、域清单无可判读数、`unit_exposed=null`。探针输出不区分底层 `MISSING` 与 `UNREADABLE`，故不归因文件缺失或权限问题；明确保留为 `UNJUDGEABLE`。
+
+## 2026-11-07 01:14 CST · C04 身份与凭据清单结构盘点
+
+- **只读结构读数** `[已验证]`：本仓 assets 29 条，包含 asset/domain/role/allowed_actions；machine anchors 17 条，包含 identity/endpoints；fleet-ops `hosts.toml` 含 29 个 host 对象及 SSH 主体/密钥字段名。仅读取字段名、条数和更新标记，未读取或输出账号、端点、密钥字段值或秘密。
+- **覆盖缺口** `[已验证]`：assets 与 machine anchors 没有显式 principal/credential/secret/certificate 引用字段；fleet-ops 主机清单没有 owner/principal/授权/凭据引用字段。它们作为资源清单不能独立证明跨人、Agent、设备的身份授权、凭据签发与撤销闭环；这不证明其他权威系统不存在。
+- **下一步与边界**：继续在既有服务和权威系统中逐项追溯身份源、秘密保管引用、准入实施点与撤销路径，由原 owner 确认；不建新 vault/审批系统，不改三份清单。私有结构回执 `.omo/evidence/c04-identity-inventory-shape-20261106T171426Z.json` 权限 `0600`。
+
+## 2026-11-07 01:17 CST · 原生准入与本机上下文复核
+
+- **本机身份及现场** `[已验证]`：MBP UID 501 的 `id -un` 仍为 `501`；Dashboard health GET curl exit 7 / HTTP 000，准确 LaunchAgent `print` 返回 `141: Reentrancy avoided`。当前不具备可靠的登录用户上下文或服务状态读取条件。
+- **Workspace 原生状态** `[已验证]`：用 `/opt/homebrew/bin/python3.13` 调用原生 workflow CLI；`status` exit 1 / `ok=false`，7 stale locks、0 live locks；`observe` 为 `escalate`，7 个 expired path locks。T10-282 与 T10-285 两条 11/04 run 仍 active。系统 Python 3.9 的一次读取因缺 `datetime.UTC` 在 CLI 初始化期失败，未到达状态读取阶段。
+- **仓库前置** `[已验证]`：不 fetch 前提下，Workspace `main` 相对本地 `origin/main` behind 40 / ahead 0；路径限定状态只显示所查三份治理输入无工作树改动。本轮未清理锁、关闭/接管 run、启动 claim、写 Workspace 或访问 Agora 子模块内容。
+- **回执与后续**：结构化脱敏回执 `.omo/evidence/phase4-prerequisite-recheck-20261106T171714Z.json` 权限 `0600`。跨仓准入继续 HOLD；本仓独立审计和规划可继续。
+
+## 2026-11-07 01:21 CST · C08 本机观测链读数
+
+- **执行** `[已验证]`：MBP 对 `scripts/runtime_snapshot_audit.py --json --no-ssh` 做本机只读检查。provenance 为 `2026-11-06T17:21:24Z`；被对账快照时间为 `11:44:25Z`，比测量早 5 小时 37 分。
+- **结果** `[已验证]`：9 项对账：LaunchAgent 3 `DRIFT`、1 `INTACT`，crontab 5 `UNJUDGEABLE`，总判 `DRIFT`。不具备 SSH 读数；本轮不把本机清单或旧快照推为跨机现状。
+- **采集边界**：`daily_readings.py` 对 runtime snapshot 登记的参数只有 `--json`，该审计默认开 SSH。本轮直接指定 `--no-ssh`，未调用聚合入口，未触发远端探测，也未写回读数包。要形成统一观测证据，仍需逐源核时钟、机器身份、关联键、告警责任和留存并验证实际证据链。
+- **回执**：脱敏结构化读数 `.omo/evidence/c08-runtime-observation-check-20261106T172124Z.json`，权限 `0600`。
+- **日常调度读面** `[已验证]`：本机 97 个 LaunchAgent plist 中没有 `daily_readings.py` 引用；现有观测 sweep wrapper 不调用该聚合器；`crontab -l` exit 1。因而 daily_readings 是否在 cron 或其他调度中运行仍不可判，不能把静态配置/计划写成当前调度事实。
+
+
+## 2026-11-07 01:26 CST · U09 既有元模型一致性与槽位覆盖修订
+
+- **权威源对照** `[已验证]`：当前 Workspace `main` @ `0b67fac4`，本地 `origin/main` ahead 0 / behind 40，工作树有 27 个已修改路径；本轮点名的 SFOP、道法术器、生成项目层索引与 ARCHITECTURE/registry 未改。来源摘要与本仓 S07/S08 记录一致；当前检视不能代表落后 40 提交的上游远端。
+- **覆盖缺口与修订** `[已验证]`：原 `SEQUENCING` 仅显式映射 12/15 个中心，漏 C01/C10/C11，并把 C08/C15 合并挂到 J/O。现已补充三项为跨层能力分类（具体组件仍用原 `sfop_slot`/`dao_layer`），并拆为 C08→J（投影，原始源仍各写各的）、C15→O（结果/评价，不审批执行）。
+- **冲突裁决** `[已验证]`：未发现第二 dispatcher 或第五套本体；十五中心仍是能力视图，不替代项目注册表或七域进度坐标。没有生成十五中心×七域一对一矩阵；若后续需要，只做引用映射，不建第二份域台账。
+- **独立审计与审阅** `[已验证]`：Architecture agent 的只读基线分析与 reviewer 首轮 `ITERATE` 存入 `.omo/evidence/u09-model-alignment-review.json`（权限 `0600`）。补入审计回执引用后复审 `CLEAR`；审阅确认15/15映射覆盖、C08/C15边界与不引入新权威。Workspace 和生成文件未修改。
+- **原生准入复核** `[已验证]`：01:32 CST status/observe 仍 `ok=false / escalate`、2 active、7 expired/stale、0 live locks；回执 `.omo/evidence/omo-native-readonly-status-20261106T173245Z.json`。未清理、接管或推进正式 run。
+
+## 2026-11-07 01:38 CST · U01 网络出口本机只读续核
+
+- **MBP 本机路由与转发** `[已验证]`：默认路由接口 `en11`；到 UM870 的本机路由接口 `en10`；`net.inet.ip.forwarding=0`。这些是本机路由表和内核开关读数，不证明单位侧默认网关、NAT、防火墙或实际外网可用。
+- **权限边界** `[已验证]`：`pfctl -s info` 退出码 1，未取得 PF 状态；没有提权读取或查看规则正文。SSH alias 与 0600 身份文件存在，但本机 `ssh` 在建立会话前报 `No user exists for uid 501` 并退出 255，远端命令未执行；故单位侧路由、转发、防火墙和出口仍 `UNJUDGEABLE`。
+- **处置**：只做本机只读检查和一次受限 SSH 尝试；未发外网探测流量、未改路由/防火墙/转发、未访问或控制单位设备。旧文档中的 MBP NAT 与历史 CPE 切换/故障均保留为历史，不作为当前出口结论。
+- **回执**：脱敏结构化回执 `.omo/evidence/u01-mbp-network-readonly-20261106T173856Z.json`，权限 `0600`。
+- **下一步**：先在 UID/passwd 映射正常的 MBP 会话恢复既有只读 SSH 通道，再分别读取单位侧路由、转发、防火墙状态；功能性出口需另以获准、低影响的实际流量场景验证。当前 U01 不可标记完成。
+- **独立文档复核** `[已验证]`：只读 reviewer 结论 `CLEAR`，确认本机与单位侧证据边界、SSH 未建立会话及脱敏回执表述准确；审阅回执 `.omo/evidence/u01-network-doc-review-20261107.json`（`0600`）。
+
+## 2026-11-07 · 网络文档历史状态校正
+
+- `docs/NETWORK_SECURITY.md` 与 `docs/WISP-CUTOVER.md` 中原本会被读成现状的 NAT、vmbr1 路由、PVE 出向规则、VM 网关和 `en11` 默认出口表述，已改成带时点的历史读数或执行前重新读取条件；旧命令保留为历史示例并注明不是授权。
+- 独立文档 reviewer 复审结论 `CLEAR`；回执 `.omo/evidence/u01-network-runbook-review-20261107.json`（`0600`）。`git diff --check`、`scripts/project_check.py` 及 `test_agents_md_contracts.py`（14 项，1 项既有条件跳过）通过。未触碰网络设备、路由、防火墙或服务。
+
+## 2026-11-07 01:47 CST · C04 秘密登记册结构与 SSH 文档时效补证
+
+- **现存凭据元数据登记册** `[已验证]`：只读检查 `~/local-ops/config/secrets/registry.yaml` 的字段结构，权限 `0600`、33 条；字段覆盖为 id/provider/ref/source 33、fingerprints 31、rotate_url 27、last_rotated 22、consumers 8、allowed_locations 25、present 6、exposed 10。没有读取或输出字段值、指纹或密钥，未运行扫描器。字段存在不证明值有效、授权仍生效或轮换/撤销已完成；其治理 owner 与写者未核，因此只列为候选来源，不称为已确认权威。
+- **SSH 说明时效**：`docs/SSH_ACCESS.md` 现标明 10/17–10/19 登录验证为历史读数；2026-11-07 本机 ssh 在远端连接前因 UID/passwd 映射错误退出，当前远端认证仍未验证。
+- **边界与回执**：将已有 registry 补入 C04 来源链，不另建 vault/台账；不修改凭据或权限。registry owner/写者未核，不称其为权威 SSOT。结构回执 `.omo/evidence/c04-secrets-registry-shape-20261106T174751Z.json` 权限 `0600`。
+- **候选管理面引用** `[已验证]`：local-ops README（HEAD `052239b`，SHA-256 `221d2036bd9f27f1cded49d0c43980fef4502526b38cf8fcbc2875c9aa4eed0e`）将 `bin/secretctl` 与 `config/secrets/` 描述为本地密钥管理面，包含登记表、Keychain 读写、模板和轮换引导。此为仓库职责声明；registry 治理 owner、全部写者和主体授权映射仍未核。local-ops 工作树有其他未提交/未跟踪内容，本轮只读，未改动。
+- **架构分类与审阅** `[已验证]`：CENTERS.md 将 `local-ops secretctl/config/secrets` 明确列为 C04 的现存候选管理面；EVIDENCE S15 固定其 README HEAD/SHA。独立 reviewer `CLEAR`，确认未把仓库职责声明升为 SSOT/授权或暴露敏感值。最终验证：`git diff --check`、`scripts/project_check.py`、`test_agents_md_contracts.py`（14 项，1 项既有条件跳过）、README SHA 对账和 0600 回执检查均通过。
+
+## 2026-11-07 01:55 CST · C02 本机模型 API 与卷身份续核
+
+- **模型列表面** `[已验证]`：MBP loopback GET `127.0.0.1:8000/v1/models` 返回 HTTP 200、11 个模型 ID；只保留数量，未输出 ID、发推理请求或调用加载/卸载接口。API 可读不代表模型权重就绪或推理已验收。
+- **存储路径** `[已验证]`：`/Volumes/Model` 不存在；`/Volumes/MODEL-STORE` 是挂载目录，约 1907.53 GiB 总量、1907.25 GiB 可用。`diskutil info` 因 DiskManagement framework 不可用而失败，卷 UUID/物理设备身份不可判；未读取目录内容。不得将此卷等同目标模型盘。
+- **边界与回执**：未访问远端、未运行推理/基准、未加载模型或改配置。脱敏回执 `.omo/evidence/c02-mbp-compute-readonly-20261106T175536Z.json` 权限 `0600`。算力服务与存储主库均未验收。
+- **独立复核** `[已验证]`：算力事实审阅原建议将续核段移入第六节；已完成移动，文档审阅复核结构无问题，原 reviewer 更新报告为 `CLEAR / APPROVE / blockers=[]`，见 `.omo/evidence/c02-mbp-compute-code-review.md`（`0600`）。
+
+## 2026-11-07 · C08 日常读数 SSH 范围收口
+
+- **发现**：`daily_readings.py` 已聚合 `runtime_snapshot_audit`，但入口参数只有 `--json`；该审计默认会执行 SSH 可达性读数。C08 日常聚合应只读本机快照，不应隐式尝试跨主机探测。
+- **修改**：聚合登记为该项增加 `--no-ssh`，其余项目参数不变；合同测试钉住实际 registry 参数。`AGENTS.md` 的该测试计数同步从 42 更新为 43。
+- **验证**：目标合同测试、`tests.test_daily_readings` 与声明计数合同共 45 项通过；`scripts/project_check.py` 通过；`git diff --check` 通过。独立审阅待复核计数订正后的最终 diff。
+- **边界**：未运行会落盘的 `daily_readings.py` 聚合器、未做 SSH/远端探测、未写入运行状态、未更改调度。
+- **后续**：重新核对 C08 的本机调度事实与三个观测链的时间关联/责任映射；聚合器调度仍不可判，不据此称其已启用。
+
+
+## 2026-11-07 · C04 凭据登记实现与生命周期路径只读核验
+
+- **来源状态** `[已验证]`：`~/local-ops` 当前 HEAD `052239b`；本轮读取的 `bin/secretctl`、README 与密钥管理说明在该仓工作树无局部改动。只检查源码/说明，不读取 `registry.yaml` 字段值或任何秘密。
+- **实现读数** `[已验证]`：`secretctl` 的保存函数可写 registry，文件头明确允许人工维护若干字段；Keychain 写入绑定当前账户，Magpie provider 写入有 mini 单写者保护。所查 CLI 路径没有统一 principal / approval 校验；该发现仅限这套实现，不推断外部 OS ACL、服务商 IAM 或其他域不存在。
+- **生命周期缺口** `[已验证]`：轮换助手在写入新 key 后仍要求人工去服务商控制台删除/吊销旧 key；本轮未发现自动撤销证明或吊销回执接线。密钥输出 hook 文档记载覆盖 Claude/Codex 的部分工具入口，但规则失败时 fail-open 且可关闭，因此不能视为身份授权/准入控制。
+- **架构裁决**：更新 U07 证据与锚点。`local-ops` 可列为本地 secret 操作和登记候选面；目前不能据此指定其为 C04 全域权威 SSOT，也不能声称凭据授权、轮换、撤销闭环已实现。
+- **边界**：无凭据读取、无 Keychain 操作、无轮换/撤销动作、无仓库或服务修改。
+
+- **用户级 hook 配置对照** `[已验证]`：MBP 当前 `.codex/hooks.json` 存在 1 条 `PreToolUse`/`Bash` 的 secret-guard 配置，目标脚本存在且 executable；`.claude/settings.json` 可解析但未发现匹配项。这与 2026-10-07 维护说明声称的 Claude/Codex 双接入不一致。仅读取经过脱敏结构，未输出命令字段；配置存在不证明 hook 已加载/执行。回执 `.omo/evidence/c04-hook-config-readonly-20261106T181030Z.json`，权限 `0600`。
+
+
+## 2026-11-07 · C09 域注册表不可判边界续核
+
+- **路径定位** `[已验证]`：从 `memory_layer_probe.py` 确认 ingest 读取的域注册表候选路径是 `~/Documents/@公共/_control/L4-DOMAIN-REGISTRY.yaml`。只作元数据检查，不读域清单正文。
+- **现场结果** `[已验证]`：Python existence probe 返回 true；随后 `stat` 在 35 秒内未返回，收到 Ctrl-C 后以 130 结束。故仍不能区分挂载/文件提供器延迟、读取环境异常、权限或其他原因；不判文件缺失，也不推断内容安全。此前 ingest 仍为 `UNREADABLE`。
+- **回执与边界**：`.omo/evidence/c09-domain-registry-metadata-timeout-20261106T1814Z.json`（`0600`）。没有读取域注册表正文、知识/记忆内容，未改权限或文件。C09 ingest 继续 `UNJUDGEABLE`；后续需在可稳定读取该控制路径的本机用户会话中处理，不在此环境反复触发可能挂起的文件系统元数据访问。
+
+
+## 2026-11-07 · U05 Home Assistant 项目入口可用性复核
+
+- 文档指向的 `/Users/xiamingxing/Project/home-agent` 在当前 MBP 不存在；`/Users/xiamingxing/Workspace/projects/home-agent` 与 `/Users/xiamingxing/local-ops/home-agent` 两个已知候选路径也不存在。
+- 该结果只说明已核路径没有本地检出，不能推出 HA、控制器或设备停机。本轮未扫描其他目录、未访问家庭网络、未读取任何设备状态。U05 继续保持 `UNJUDGEABLE`，待获得实际部署入口或家庭管理者授权的只读清单。
+
+## 2026-11-07 · C08 统一观测关联合同成形
+
+- **实测字段复核** `[已验证]`：从现有脱敏回执只提取时间与状态字段。runtime audit 为 `2026-11-06T17:21:24Z`，被比对快照自报 `11:44:25Z`；日志 mtime 为 fullrefresh `12:06:01Z`、republisher `13:00:32Z`、materialize `12:48:23Z`、Dashboard 前一日 `09:33:11Z`。brief revision 前缀 `000ebf533226`、`copied_at=12:48:23Z`、`data_generated_at=2026-11-05T14:59:43Z`、`data_observed_at=null`。这些是不同时间语义；日志 mtime 不能证明作业成功或源数据更新。现有抽查没有建立共同端到端 Trace ID；Dashboard health 连接拒绝只代表两个采样点，不能外推持续停机。
+- **合同与裁决** `[目标设计，未实现]`：在 `EVIDENCE_AND_SCENARIOS.md` 增加 C08 只读关联合同，定义来源/对象引用、分立 UTC 时间与 TTL、原状态/证据级别、强/弱/未关联、data_class/脱敏/留存/责任人，并禁止由 HTTP 200、文件存在、mtime 推导业务成功。消费路径沿用原生回执、既有 daily_readings、C08 投影和 Cockpit；不增加事件库、事实写者或 dispatcher。
+- **验收门**：字段语义、时间与 lineage、真实 Node→Service→Data→Outcome 显式关联、告警/权限、真实调度五步分开验收。daily_readings 调度仍为 `UNJUDGEABLE`。
+- **检查**：`scripts/project_check.py` 与 `git diff --check` 通过；独立文档复核为 CLEAR/APPROVE（`.omo/evidence/c08-contract-code-review.md`）。未运行生产聚合器、未访问网络或服务，也未修改运行态。
+
+
+## 2026-11-07 · C08 既有来源标识映射
+
+- **OMO 原生键** `[源码已核]`：`Workspace` 父仓在本地 `main` 落后 40；父树 gitlink `b22152e7` 与本机子模块 `3f52c6ba` 的代码对象都含 `workflow_run_id`/`trace_id`/`occurred_at`、外部观测 `run_id`/`trace_id`/`catalog_observation_id`/`started_at`/`finished_at`/`recorded_at`，以及 outbox `event_id`/投递 `receipt_id`。子模块自身 `uv.lock` dirty；只读通过 Git 对象检查，未切换或改动任何树。
+- **关联限制**：`receipt_id` 是事件投递或幂等回执标识，不等于业务 trace。外部观测写入器字段契约要求 trace 值，但该写入函数没有把它与 ledger 同值校验的逻辑。FIB-03 当前来源证据是 `revision_id` 与分立生成/观测/复制时间；本地运行快照是 `machine_node`/`measured_from`。本轮没有证明这些 ID 在真实运行记录间共用或传递。
+- **文档落点**：在 U08 中新增已定位来源键和可支持/不可推出的关联边界，并引用脱敏回执 `.omo/evidence/c08-omo-correlation-source-map-20261106T182730Z.json`（`0600`）。该能力仍是源码事实，不视为已部署或已验收。
+- **验证**：`scripts/project_check.py` 与 `git diff --check` 通过；没有网络请求、代码运行、submodule 切换或生产操作。
+- **FIB-03 发布源码补核** `[源码已核，运行态未证]`：只读检视干净发布源码检出 `~/.local/opt/omostation-publisher`（HEAD `4c662cdbb5335e5430fb2443de97c1ac0d53578f`）。republisher 继承既有工件，只刷新 manifest `generated_at`/`fresh_until` 并生成新 `revision_id`；payload `observed_at` 与内容不因续租刷新。agent brief materializer 保留源 `generated_at`、另记 `copied_at`。Cockpit full projection 需同时匹配 health revision 与 compact binding、以及 generation ID；新鲜度按内容生成时间判，读取时间 `fetched_at` 独立。故服务租约刷新、内容生成、源观测、复制和读取是五个不同时间/版本语义。
+- **边界**：该 checkout 干净且 SHA 已记，但这不证明安装位/当前进程部署了该版本；没有执行 republisher、materializer 或服务，也未改生产状态。U08 仍需实际同源样本与持续调度回执。
+- **MBP 启动配置续核** `[调度不可判]`：三个 `.plist` 文件路径的内容实际是 JSON 参数数组，不是有效 launchd plist；`plutil -lint` 均因首字符 `[` 失败，不能采信之前 PlistBuddy 返回的 Label/间隔/RunAtLoad 字段。数组中的参数分别指向 publisher checkout 或安装根；三个脚本文件在两根中的 SHA-256 一致，但这只证明源码文件相同。`launchctl list` 未返回相应名称的匹配行；结合格式无效的文件，当前是否已加载、是否实际触发及最近成功时间均不可判。未修复配置、未启动或重载作业。
+- **独立审阅** `[CLEAR / APPROVE]`：审阅指出并阻止了把 PlistBuddy 输出误当有效调度配置的表述；修订后确认无效 JSON、`plutil` 失败、源码 hash 一致和 launchctl 无匹配均按只读证据如实限定。回执 `.omo/evidence/c08-fib03-source-code-review.md` 与 `.omo/evidence/c08-launch-config-code-review.md`。
+- **候选写源追溯** `[源版本受限]`：Workspace 本机检出 `0b67fac4`（落后本地 `origin/main` 40；相关 registry/generator 路径无本地修改）声明 materializer 与 republisher `generate: true`，fullrefresh `generate: false` 且指向本机配置；生成器源码会输出 XML plist dict，`--write` 是机器级写入口。本轮未执行生成器。此旧检出仅供定位，不足以证明当前上游权威；也不能据此修复 `generate: false` 的 fullrefresh 或验证其历史 content digest。
+- **候选写源独立复核** `[CLEAR / APPROVE]`：确认生成/观察角色、`--write` 写入边界和 40 提交版本限制均准确。回执 `.omo/evidence/c08-candidate-config-writer-code-review.md`。
+- **生成型服务只读比对** `[已验证，限两份本机登记册]`：源码的默认 `canonical_root()` 在 `OMOSTATION_ROOT` 未设置时因 Workspace marker 解析到 `~/Workspace`。为明确读源，分别把 `OMOSTATION_ROOT` 显式设为 Workspace 与 publisher 后运行 `gen-service-configs.py --check --json`，两次都 `ok=false`、`drift_count=2`，均点名 republisher/materializer；两份 registry SHA 不同（Workspace `a361bd09…`，publisher `d1ffa850…`），是分别测出的相同漂移标签。fullrefresh `generate:false`，未纳入字节比对。命令只读；Workspace 落后 40，launchd 载入状态仍不可判。
+- **独立复核** `[CLEAR / APPROVE]`：确认 canonical 根解析、两份登记册独立重复得到的漂移、SHA 差异与时效限制均表达准确。回执 `.omo/evidence/c08-generated-service-check-code-review.md`。
+- **fullrefresh 历史回执与恢复候选对账** `[历史已证，当前不可判]`：T10-237 收尾回执记录 2026-10-29T03:08:33Z 的 SHA `357fa625…`、筛选字段和 loaded-state=true。当前文件 mtime `2026-11-07T02:36:28+08:00`、SHA `5f8ddb3f…`，是无效 JSON 数组。找到三份有效旧 XML（两份 10/15 adoption 保留件、一份 10/23 恢复尝试原件），SHA 均为 `d08c1e0e…`，与 10/17 回执相符但不等于 10/29 最终文件。复算 controller artifacts/`.omo/_delivery`/LaunchAgents 中普通 plist 分别为 49/2/149，共 200 份；其中 11 个 LaunchAgents 符号链接未计入。200 份都未匹配 `357fa625…`；10/29 回执只有筛选字段，不能直接恢复。`launchctl print gui/501/<label>` 三项均 exit 141、无状态字段，当前加载/执行与配置变动来源均不可判。
+- **独立复核** `[CLEAR / APPROVE]`：确认 200 份普通 plist 分母、11 个符号链接排除、三份有效 `d08c…` 候选及无 `357fa…` 匹配均准确；未将旧件推荐为直接恢复。回执 `.omo/evidence/c08-launch-recovery-candidate-code-review.md`。
+- **独立复核** `[CLEAR / APPROVE]`：确认双根独立漂移结果、历史 loaded-state 的时点边界、当前无效配置与备份搜索范围均未被外推。回执 `.omo/evidence/c08-historical-receipt-code-review.md`。
+
+## 2026-11-07 03:01 CST · C08 运行快照只读复核
+
+- **复核** `[已验证]`：MBP 再运行 `python3 -B scripts/runtime_snapshot_audit.py --json --no-ssh`。本次 audit provenance 为 `2026-11-06T19:01:40Z`；册内 snapshot 时间仍为 `2026-11-06T11:44:25Z`。9 项仍为 LaunchAgent 3 `DRIFT` / 1 `INTACT`、crontab 5 `UNJUDGEABLE`，总体 `DRIFT`。
+- **读数**：LaunchAgent 总数 97 / 登记 96，`com.local.*` 26 / 登记 25，`com.fleetops.*` 3 / 登记 3；crontab 读取仍不可判。本次不执行 SSH、不运行 daily_readings 聚合器、不控制服务，也不改快照册或启动项。
+- **回执**：脱敏汇总 `.omo/evidence/c08-runtime-snapshot-refresh-20261106T1900Z.json`，权限 `0600`；不含 plist 清单、路径、SSH alias 或原始命令输出。
+- **阶段结论**：再次确认的只是 MBP 局部差异和 cron 不可判，没有建立跨系统共同关联键或 Node→Service→Data→Outcome 实际链。下一步仍应从一条可授权的真实来源链取样，先验证原始回执中的对象 ID、时间戳、revision 与 outcome 引用能否逐跳对上；缺少共同 ID 时保持 `UNLINKED`，不基于时间邻近补造因果。
+
+## 2026-11-07 03:08 CST · 首批阶段入口与 FIB 编号消歧
+
+- **问题**：首批整合页仍把 FIB-01…05 概括为“尚未执行”，与后续阶段已有部分落地冲突；Splash Tailnet 绑定小节标题也复用了 Fleet 逐对象观测的 FIB-01，算力规划又把 OMLXC 路由与投影三时钟 FIB-02 放在同一指称里。
+- **修订**：首批表新增当前证据状态（FIB-01…04 `PARTIAL`、FIB-05 `PENDING`），保留 11/05 交付回执作为历史快照并指向第三/四阶段；Splash 小节改为算力专项标题，明确旧 `fib01-*` 回执名只属历史文件名；算力规划明确 OMLXC 路由为独立专项；全景 README、START_HERE 与 `.omo/STATE.md` 增加阶段入口导航，不复制正式状态或机器读数。
+- **审阅** `[CLEAR]`：独立只读复核确认逐项状态与阶段证据一致、历史回执未重命名或错算、路由编号已消歧且导航锚点有效。回执 `.omo/evidence/fib-index-disambiguation-review-20261106T1908Z.json`，权限 `0600`。
+- **验证**：`git diff --check` 与 `python3 scripts/project_check.py` 通过（61 candidate tasks、DAG、sources、documents、shell syntax）；未执行生产操作、未改正式 Ledger、未提交或推送。
+
+## 2026-11-07 03:14 CST · 网络集群候选与实例化验收基线
+
+- **架构缺口**：原部署规划区分三类部署域、六类网络区、七类资源池和十五中心，但尚未定义候选网络集群形态、默认互通基线或何时可将候选登记为实例。
+- **补充**：在 `DEPLOYMENT.md` 增加按家庭、单位个人实验、云端与边缘划分的九类候选形态；明确定义域/区/集群/资源池/中心的不同含义，并加入 default-deny 互通意图表和五项实例化验收门（成员身份、允许流、服务与容量责任、备份恢复、正反向连接证据）。所有项均为目标设计，没有填写机器、地址、端口或生产规则；实际网络例外仍由原权威网络仓登记。
+- **独立审阅** `[CLEAR]`：确认候选未冒充现网、域/区/集群/资源池/中心没有混为一层、默认拒绝与通信例外未被写成生产授权，验收门可执行。回执 `.omo/evidence/network-cluster-design-review-20261106T1914Z.json`，权限 `0600`。
+- **验证**：`git diff --check` 与 `python3 scripts/project_check.py` 通过；无网络配置或服务改动、无正式状态变更、无提交或推送。
+
+## 2026-11-07 03:18 CST · D-L 执行与备份候选清单静态对照
+
+- **读取源**：本仓 `ops_config.json` 与干净 fleet-ops `inventory/hosts.toml`（HEAD `2f3c75f2`），仅读类别/角色与候选 hostname 集合；未读取或保存 hostname、地址、用户、机器身份值或凭据。
+- **结果**：Ops `nodes` 以 host/VM/infra 分类，`bots_fleet` 单列 `type=bot`；该快照所有 bot 的 role 字段为 `idle`。fleet-ops `zone=lab` 则含 worker、backup、hypervisor、inference、compute、lab-gw 等不同角色。按 hostname/id 静态集合比较为 13 个重合、各有 1 个单边项；这是两张用途不同登记册之间的待核差异，不是统一成员表或已证身份。
+- **架构落点**：`DEPLOYMENT.md` 增加 D-L 首个候选的来源选择规则：infra 与 bot 执行候选分开，`zone=lab` 不当网络隔离证据，hostname 不作为物理身份/可达性依据；机器锚点用于核对身份，权限仍走原 owner。
+- **回执与边界**：脱敏结构回执 `.omo/evidence/dl-cluster-membership-static-20261106T1918Z.json`（`0600`）。没有 SSH、网络探测、派工、配置写入或角色调整；未把静态登记推为当前容量或在线状态。
+- **独立复核** `[CLEAR]`：重新核对当前两份源文件、HEAD、分组计数和 13/1/1 集合关系；确认 `zone=lab`、`role=idle` 与 hostname 重合均未被越界解释。回执 `.omo/evidence/dl-cluster-membership-review-20261106T1920Z.json`（`0600`）。
+
+## 2026-11-07 03:27 CST · C04 身份与凭据来源矩阵
+
+- **修订**：在 `AUTHORITY.md` 的身份记录模板后增加 C04 只读来源矩阵，区分资产登记、机器锚点、Ops 连接字段、fleet 职责提示、本地秘密管理工具与各服务准入。明确 `secretctl` 仅为本地候选管理面，不是全域权威；现有材料尚未证明主体/委托、实际准入和撤销回执闭环。
+- **来源范围**：work-agent HEAD `7f3065ed`、fleet-ops HEAD `2f3c75f2`、local-ops HEAD `052239b0`；逐文件摘要写入矩阵。没有读取秘密登记表或秘密值，没有运行轮换/扫描。
+- **独立复核** `[CLEAR]`：指出的三处细节已订正（Ops SSH 字段只归 `nodes`；fleet 的 `writer_of`/`ssh_key` 已区分于授权授予；人工撤销仅描述默认交互路径并注明 `rotate_cmd` 例外）。最终复核未发现秘密/指纹泄露或越界结论。
+- **验证**：`git diff --check` 与 `python3 scripts/project_check.py` 通过（61 candidate tasks、DAG、sources、documents、shell syntax）。未改原资产或凭据登记、未发起跨仓准入或机器动作、未提交或推送。
+
+## 2026-11-07 03:31 CST · 十五中心候选集群映射缺口核算
+
+- **补充**：`DEPLOYMENT.md` 已有 15×3 中心/域候选位置矩阵和候选集群形态表，但两者覆盖口径不同。新增 18 个尚无候选形态且未明确“不适用”的中心—域组合，按域标为待具体场景决定；D-C 的 C10/C11 仅以外部能力引用处理，不计作自管集群。C14/C15 在三域形态中均未映射，保持待决，不臆造专属池。
+- **独立复核** `[CLEAR]`：审阅纠正了初稿总数（表内 5+7+6=18，原写 16），修订后确认 18 个组合互异、排除项与边界一致。回执 `.omo/evidence/center-cluster-coverage-review-20261106T1931Z.json`（`0600`）。
+- **验证**：独立脚本核对 18 项及唯一性；`git diff --check` 与 `python3 scripts/project_check.py` 通过。此项仅补规划分类覆盖，不代表部署、网络连通或容量验收；未提交或推送。
+
+## 2026-11-07 03:34 CST · Workspace 原生准入只读刷新
+
+- **实测**：按 Workspace 自身只读入口运行 `agent-workflow status --json` 与 `observe --json`。该检出 `main` 落后本地跟踪引用 40 个提交，工作树 28 项变更；status `ok=false`、2 条 active run、7 个 stale 锁、0 个 live 锁；observe `escalate`、9 项 findings。私有脱敏回执 `.omo/evidence/omo-native-prerequisite-refresh-20261106T193416Z.json`（`0600`）。
+- **边界**：没有 fetch、claim/start、读取活动 run 内容、清锁、接管或修改 Workspace。该读数是 03:34 CST 的快照，不代表活动 run 已终止；新跨仓交付仍须先重查并满足原生治理条件。
+- **独立复核** `[CLEAR]`：核对文档与脱敏回执计数、UTC/CST 换算及边界措辞；复核不替代原命令输出。回执 `.omo/evidence/omo-native-prerequisite-review-20261106T193552Z.json`（`0600`）。
+
+## 2026-11-07 03:39 CST · 中心服务目录职责交界复核
+
+- **审计**：独立只读核对 C01–C15 服务卡字段完整性及 AUTHORITY 责任面；15 张卡均含职责/消费者、输入、输出、承载依据、依赖、数据/动作边界和证据状态。发现并修正三处未闭合交界：C04 仅索引身份/授权引用、Agora/BOS 写能力与入口路由目录；C11 输出作品/素材技术质检、C15 单独评价目标结果与价值；C10 的研究执行与报告 owner 当前未指定，落地时由实例服务卡按角色列明。
+- **独立复核** `[CLEAR]`：确认 C04 与能力目录字段分工、C11/C15 评价层级及 C10 候选承载表述无越界；不建立新的 SSOT 或运行事实。回执 `.omo/evidence/center-responsibility-boundaries-review-20261106T193943Z.json`（`0600`）。
+- **验证**：`git diff --check` 与 `python3 scripts/project_check.py` 通过。仅修订分类文档，不更改系统目录、授权或服务配置，未提交或推送。
+
+## 2026-11-07 03:43 CST · C14/C15 域内叠层与跨仓准入刷新
+
+- **架构补充**：在 `DEPLOYMENT.md` 增加家庭、单位实验、云端/边缘三个 C14/C15 域内治理/评价叠层；仅复用各域管理/服务入口及既有 P01/P03/P05/P06 候选池，不建独立集群或跨域数据面。覆盖缺口由 18 项降为 12 项（D-H 3、D-L 5、D-C 4）；D-C C10/C11 仍为外部引用，不作为自管成员。
+- **独立复核** `[CLEAR]`：核对三域映射、资源池候选、15/15 中心覆盖、12 项剩余缺口与外部引用排除；未将候选写成部署事实。
+- **原生准入刷新**：再次只读执行 Workspace `agent-workflow status/observe --json`：status `ok=false`、2 active runs、7 stale 锁、0 live 锁；observe `escalate`、9 findings；与 03:34 快照一致。未启动、接管、关闭或清理任何 run/lock，也未修改 Workspace。
+- **验证**：集合脚本核对缺口 12 项且无重复；后续运行 `git diff --check` 与 `scripts/project_check.py`。本仓文档与脱敏回执继续留在未提交工作树。
+
+## 2026-11-07 03:49 CST · C10 研究能力静态来源与职责挂接
+
+- **来源补核**：在本机 Workspace 落后 `origin/main` 40 个提交的检出中读取干净的架构/注册文件与子模块文档。C10 候选分工为 Agora 能力发现；Kairon/Iris 来源适配；research domain-cartridge 的 sources/filter/synthesis/pipeline；Kairon/Minerva 深研/报告；Kairon/Sophia 方法编译/评估；OMO/Workflow Mesh 准入与证据、Runtime 执行、AetherForge 模型/凭据/配额/成本。Kairon/KOS 检索仍属 C09，C10 仅消费引用。
+- **待决项**：Minerva README 自述多层研究能力；同一 OMO idea 仍列 MCP 集成与研究节奏为未决。因此这只是版本受限的候选职责图，不证明安装、接线、owner、质量或采纳。
+- **独立复核** `[CLEAR]`：核对 S16 版本锚点、职责与 C09/C10 边界，未发现候选被升级为运行事实。回执 `.omo/evidence/c10-research-capability-map-review-20261106T194942Z.json`（`0600`）。
+- **验证**：源文件 SHA-256 复算相同；`git diff --check` 与 `python3 scripts/project_check.py` 通过。没有改动 Workspace 或其子模块，未提交或推送。
+
+## 2026-11-07 03:52 CST · D-L 首个集群实例化验收卡
+
+- **补充**：`DEPLOYMENT.md` 增加 D-L 专用五面实例化卡：成员身份、owner/主体/准入、网络区与正反流、安装/容量/任务隔离、备份与恢复。明确当前是 `CANDIDATE`，无对象通过登记门；MBP 只作为授权中转入口，不计作单位集群成员。
+- **依据**：沿用 `ops_config` 的 nodes/bots 选择器、fleet-ops 实验观察选择器与机器锚点；13 项共有、两边各 1 项单边仍只是旧静态快照，不据此推断身份或网络状态。
+- **独立复核** `[CLEAR]`：确认候选状态、五面证据要求及中转/成员边界，无实测结果被伪装成验收。回执 `.omo/evidence/dl-instance-gate-review-20261106T195206Z.json`（`0600`）。
+- **验证**：结构核对五面与候选状态；`git diff --check`、`python3 scripts/project_check.py` 通过。未访问单位网、未派工、未改资产/网络或角色配置，未提交或推送。
+
+## 2026-11-07 03:56 CST · FIB-05 端到端证明切片退出门
+
+- **缺口**：独立架构覆盖审阅确认，分类、服务合同和 C08 关联规则已较完整，但还没有一条受 owner 授权的真实 S-B 服务交付切片证明“授权 → 源码 → 原生作业 → 制品 → 部署实例 → 运行观测 → 业务接受”逐跳可追溯。
+- **修订**：在 FIB-05 增加单一首批退出门，要求只选择一个已有授权服务实例与普通非敏感工作项；逐段引用原写方记录及原生 ID；强关联只能来自来源签发的共同 ID 或显式父子引用，缺键保持 `UNLINKED`；C08 只读展示，不新建服务、dispatcher、身份、数据 schema 或跨域通路。同步在 S-B 加入交叉引用。独立审阅发现原稿把 review 同时放在进入待验收之前和验收条件内，已改为“来源回执＋浏览器/API 对照＋业务接受后进入待独立验证，再由 verifier 核验”；二次复核确认修订后进入待独立验证与 verifier 顺序唯一 `[CLEAR]`。
+- **现场边界**：真实切片须在原生准入恢复、原 owner 选定实例后执行；Workspace 最近已核状态仍是 03:43 `escalate`，不能据此启动、清理或接管 run/lock。本次没有跨仓访问、生产读写、发布、测试或提交。
+- **验证**：`scripts/project_check.py` 与 `git diff --check` 通过。待独立审阅本次新增退出门；单个切片通过也不表示其它域/权限视角均完成。
+
+## 2026-11-07 04:06 CST · 全局计划底片 §4.3 声明行复核
+
+- **发现**：只读 `plan_coverage_probe.py --json` 首次得 `drifted=true`；§0.1 §4.3 读数格超出本计划自身 420 字符约束，且缺精确 `measured_from` 与已分类的不可判状态。
+- **修订**：仅压缩全局计划 §4.3 这一表格行，保留两机时间、分母/存量、索引与召回计数及 U06 引用。独立审阅发现原稿新增的 MBP 时间和值无回执支持；已改用保存回执支持的 inventory `2026-11-06T17:04:42Z` / entries `17:06:12Z`，把 13,588 明确标为历史 fuel 计数，并说明最新 MBP fuel 总数未读出；独立复核另发现同一行容量值缺少当前回执，现已移除未获本轮证据支持的容量表述；`ingest=UNREADABLE`、一处 fuel 索引 `UNRESOLVABLE`，不推断具体索引身份。
+- **验证**：修订后探针摘要为 `drifted=false`、sheet `CONSISTENT`；十角度齐备、读数格超长 0、缺时间标记 0、不可判原因未分类 0、引用 124 条且缺失 0；旧容量读数已从该行移除。`git diff --check` 与 `scripts/project_check.py` 通过；未运行软件测试、未重跑记忆探针或刷新机器读数。
+- **独立复核** `[CLEAR]`：三轮审阅后确认时间、inventory/entries 计数、索引与召回状态均在 C09 回执支持范围内；最新 fuel 总数保持未读出，历史 13,588 明确标旧值；U06 只表述为 `UNJUDGEABLE`，未扩展归因。未支持的容量值已移除。复核版读数格 367 字符。
+
+## 2026-11-07 04:14 CST · C08 盘点失败语义与无 SSH 聚合验证
+
+- **实施状态复核**：延续工作树中已有的 C08 修订，确认 `mini_inventory.sh` 将磁盘、Remote Login、crontab 读取失败标为 `UNJUDGEABLE`；仅系统明确返回“无 crontab”才记为空；SSH 配置解析失败在网络探测前退出，已连接尝试失败不误称“不可达”。LaunchAgent 计数限定顶层 `*.plist`，与运行态审计口径一致；`daily_readings` 的 runtime snapshot 条目固定传 `--no-ssh`。
+- **验证**：`python3 -B -m unittest tests.test_daily_readings tests.test_runtime_snapshot_audit tests.test_agents_md_contracts` 实跑 90 项通过、1 项既有条件跳过；独立审阅 `[CLEAR]`（`.omo/evidence/c08-observation-failure-semantics-code-review.md`）；`git diff --check`、`python3 scripts/project_check.py`（61 个候选任务、DAG、来源、文档及 shell syntax）通过。
+- **现场边界**：没有执行会发起 SSH 连接的真实盘点，没有运行完整 `daily_readings` 写入状态包，也没有改调度、网络、LaunchAgent 或机器配置；这些合同通过不等于任一机器的调度/服务运行态已验收。Workspace 原生 observe 本轮仍为 `escalate`，不创建/接管跨仓 run，不清理过期锁；未提交或推送。
+
+## 2026-11-07 04:19 CST · C08 MBP 当前清单与快照对账
+
+- **现场身份与采集范围**：确认宿主 `mbp`；`id -un` 返回数字 UID `501`。只读运行 `mini_inventory.sh` 后，以 `runtime_snapshot_audit.py --json --no-ssh` 对照快照；未发 SSH 远端命令、未运行完整读数聚合器或服务控制。
+- **实测**：inventory 启动时刻与审计 provenance 均落在 `2026-11-06T20:19:22Z`：97 个顶层 LaunchAgent plist、26 个 `com.local.*`；31 个 SSH alias 的本机配置预检均失败，因此 0 个远端尝试；磁盘、Remote Login、crontab 均不可判。9 行审计中 LaunchAgent 3 项 `DRIFT`、`com.fleetops.*` 1 项 `INTACT`、crontab 5 项 `UNJUDGEABLE`，总裁决 `DRIFT`。对照快照自报时间仍为 `2026-11-06T11:44:25Z`。
+- **回执与处置**：脱敏回执 `.omo/evidence/c08-mbp-runtime-reread-20261106T201922Z.json`（权限 `0600`）。部分字段不可判，不具备整体刷新统一测量时间快照的条件；未改 `config/runtime-snapshot.json`、系统配置或调度。C08 持续运行、跨来源 lineage 与真实业务链仍未验证；跨仓原生准入未获通过，本轮无提交/推送。
+- **Workspace 原生 observe**：`2026-11-06T20:21:24Z` 只读复核仍为 `ok=false / escalate`；7 个过期路径锁，2 条陈旧 active run 均缺全局锁。没有创建 claim/start、清锁、接管或关闭 run。
+
+## 2026-11-07 04:24 CST · C04 秘密生命周期源码链补证
+
+- **只读结构复核**：local-ops `config/secrets/registry.yaml` 权限 `0600`、33 条登记；只统计字段键存在数，未读取账号、引用、端点、指纹或秘密值。唯一 `rotate_cmd` 只确认键存在，未读命令值。回执 `.omo/evidence/c04-secret-lifecycle-structure-20261106T202444Z.json`（`0600`）。local-ops 工作树有其他 dirty/untracked 内容，本轮未修改或整理。
+- **源码可证链**：所审 `secretctl` 支持 Keychain/Magpie 读写，`exec` 把选定值放入子进程环境，模板通过临时文件以 `0600` 落盘；`set` 可更新本地指纹和轮换时间。默认轮换仍需人到提供方撤销旧 key；没有提供方撤销回执。自定义 `rotate_cmd` 会由 `/bin/sh -c` 以调用用户执行，但命令未审。源码未证明统一 principal/delegation、消费者授权或撤销完成。
+- **文档修订**：`AUTHORITY.md` 补入来源矩阵和生命周期分段；`EVIDENCE_AND_SCENARIOS.md` U07 增加本轮计数、消费交付、命令执行和撤销证据边界。结论维持 `UNPROVABLE`：不把本地管理工具升格为全域秘密权威，不新建 vault、审批系统或权限 schema。
+- **验证/审阅**：独立只读审阅首轮指出不应把 local-ops owner 写成已确认；已改为“登记册责任人与写入权限治理尚待确认”，复审 `[CLEAR]`。`git diff --check`、`scripts/project_check.py` 通过（61 项候选任务、DAG、来源、文档与 shell syntax）；`plan_coverage_probe.py --json` 为 `CONSISTENT`，方案引用无缺失。回执权限复核为 `0600`。未访问提供方、未读秘密、未触发扫描/轮换/服务动作，未提交或推送。
+
+## 2026-11-07 04:31 CST · C12 家居本地自治验收合同
+
+- **依据与当前缺口**：再次确认文档指向的三个 home-agent 检出位置均不存在；这仅说明当前本地路径不可用，不代表 HA 停机。没有读取家庭网络、HA 或设备运行态。
+- **修订**：在 S-C 增加未来验收卡，覆盖获准/未获准角色、状态回读、WAN 隔离下的本地自治、HA/门户不可用时人工接管、传感器过期/冲突、AI/云建议隔离及 C08 最小展示。明确测试对象必须由家庭管理者选定并授权；安全关键设备不作默认测试对象；没有现场恢复条件不做断服试验。
+- **验证**：`git diff --check`、`scripts/project_check.py` 通过；`plan_coverage_probe.py --json` 的总摘要与 action page 均 `CONSISTENT`，引用缺失为 0。独立架构审阅待回。该验收卡是目标合同，不是实测或授权。
+
+## 2026-11-07 · 三部署域中心覆盖裁决
+
+- **发现**：`DEPLOYMENT.md` 已列 15 个中心在三个部署域中的潜在服务位置，但另有 12 个中心×域组合没有说明其应单建网络集群、复用既有候选形态，还是仅引用域外/原生服务。
+- **修订**：增加家庭 AI/研究/创作工作台、单位个人实验资料/知识与独立实验设备、云托管归档/备份与获准知识服务等候选形态；逐条裁定 12 个组合：9 项归入候选或复用候选形态，3 项仅引用原生/外部服务、不形成该域自管集群。明确所有候选仍须 owner、授权、数据许可、网络和恢复责任核实；不代表部署状态，不新建任务台账或控制面。
+- **独立复核** `[CLEAR]`：核对原 12 项为 D-H 3、D-L 5、D-C 4；9 项候选/复用、3 项只引用；与候选形态、网络区、资源池和中心职责一致。45 个中心—域潜在位置仍不被写成部署事实，没有新增台账或 dispatcher。
+- **验证**：`git diff --check`、`scripts/project_check.py` 通过；`plan_coverage_probe.py` `drifted=false`，方案引用缺失 0，各主要矩阵为 `CONSISTENT`。
+
+## 2026-11-07 · C10 广度检索与深度研究验收合同
+
+- **缺口**：S-A 定义了研究中心协作与成功判据，但尚未逐场景验收查询外发、引用复现、证据冲突、模型回退路由、人类决策和知识回流。
+- **修订**：增加目标合同场景卡，要求先用合成夹具验证拒绝与引用绑定，再由问题 owner 选低敏真实问题；覆盖八项正反用例和证据包最低字段。要求查询、附件、摘要和日志均按可能携带敏感数据处理；禁止静默外部降级、无来源引用、把评分当批准或未获接受即写入知识库；只使用原系统签发 ID，缺键保持 `UNLINKED`。
+- **状态边界**：本卡不授权联网查询、外发数据、模型调用或写知识库，不创建通用研究数据库或 Trace ID；C10 真实研究质量、成本、采纳与权限仍未验收。
+- **独立复核** `[CLEAR]`：确认八类正反用例有可验收证据和失败判据，保持许可、原生写方、来源 ID 与目标态边界。
+- **验证/审阅**：`git diff --check`、`scripts/project_check.py` 通过；`plan_coverage_probe.py` `drifted=false`、方案引用缺失 0、主要矩阵 `CONSISTENT`。Workspace 原生 `status` 刷新为 `ok=false`（405 runs、2 active、7 stale locks、0 live locks）；`observe`=`escalate`（9 findings）。未接管 run、清锁或启动正式工作。
+
+## 2026-11-07 · C15 绩效评价与人类决定验收合同
+
+- **缺口**：C15 已有中心职责与“不代替人类决定”边界，但没有独立场景把评价口径、缺测、可比性、成本/质量权衡和决定回写变成验收条件。
+- **修订**：新增 S-D 价值评测场景与目标验收卡；要求指标/分母/时间窗在结果产生前固定，缺失不折为零；样本异构时分层、不盲排；成本、质量、风险、不确定性分别给来源；保护个人/协作者资料，不用 C15 自动提交决定或推进执行；最后回到 C13 原生记录，之后执行仍走 C06 原准入。
+- **状态边界**：S-D 未执行；不授权新增人员数据采集或个体排名，不创造评价数据库/综合评分，不代表成本、价值或长期绩效已实测。
+- **独立复核** `[CLEAR]`：确认 C13 原记录预登记口径、零/缺测区分、样本可比性、成本质量分别归因、个人数据停止条件，以及建议/决定/执行分离，未见不当排名或新增权威。
+- **验证/审阅**：`git diff --check`、`scripts/project_check.py` 通过；`plan_coverage_probe.py` `drifted=false`、方案引用缺失 0、主要矩阵 `CONSISTENT`。
+
+## 2026-11-07 · C11 多模态创作与交付验收合同
+
+- **缺口**：C11 有创作、技术质检和交付职责，但仍需把素材权利、模型外发、可编辑源件、发布授权与撤回留存串成单场景验收。
+- **修订**：在 S-E 增加目标合同，覆盖资产来源/许可、数据分级与外发路由、生成出处与版本哈希、技术/无障碍质检、人像与误导风险、私有/协作/外部/公开交付区分、独立发布批准及平台回执、纠错撤回和留存。修正覆盖表的场景计数为五场景。
+- **状态边界**：仅规划合同，未读取真实素材、调用生成模型、接入外部服务或发布内容；不创建新的素材主库、权利台账或发布控制面。真实场景仍须权利责任人批准并完成原系统验收。
+- **独立复核** `[CLEAR]`：复核确认素材逐项权利范围与不明素材隔离、分类/后端版本/外发条件、生成来源与可编辑源件、技术与人工/无障碍质检、人像/声音与事实核验、分层发布批准及平台回执、撤回/留存证据均有明确门槛；与 C01/C02/C04/C07/C08/C11/C13 职责相符，未发现新素材库、权利账或发布控制面。
+- **验证**：`git diff --check`、`scripts/project_check.py` 通过（61 项候选任务、DAG、来源、文档和 shell syntax）；`plan_coverage_probe.py --json` 为 `drifted=false`、缺失引用 0、sheet/action/metrics 均 `CONSISTENT`，计数过度声明 0。
+
+## 2026-11-07 · D-H 首个家庭域候选实例化门
+
+- **缺口**：部署全景已给出家庭域管理/常驻服务、个人数据/备份、家居设备和 AI 工作台等形态，但只有 D-L 有五面实例化验收卡；D-H 尚无从候选走到可登记的门槛。
+- **修订**：增加 D-H“管理与常驻服务”首个评估顺序及成员/物理身份、owner/主体/范围、真实网络流、安装/运行/故障责任、数据/备份/恢复五面证据要求。明确资产、锚点、fleet 清单仅用于发现差异，不能合表；没有证据则不指定或登记成员。
+- **状态边界**：仅补验收门，不选定 mini/MBP/Studio 或服务成员，不读家庭网络、不扫描端口、不改服务/网络/启动配置，不迁移数据、不创建新清单或控制面。
+- **独立复核** `[CLEAR]`：确认五面证据与 D-L 结构一致且适配家庭服务；各清单只作候选发现，不互相替代。未指定成员或部署事实，明确网络/设备/内容操作未获授权，无缺面。
+- **验证**：隔离 worktree 中 `git diff --check`、`scripts/project_check.py`（61 项候选任务）通过；`plan_coverage_probe.py --json` 为 `drifted=false`、`missing_references=0`，sheet/action/metrics 均 `CONSISTENT`。只把已核对的两处增量回填主工作树，未提交或发布。
+
+## 2026-11-07 · 网络互通矩阵的控制、外发与观测流补齐
+
+- **独立覆盖审计** `[ITERATE → CLEAR]`：首轮发现 C06 沙箱任务控制、工作负载到 Z-E 代理的发起方向、家庭控制主体到 HA 的方向未列；C08 观测目标和 Z-X 数据 API 范围过宽。修订后复审确认无实质性残缺。
+- **修订**：明确 worker 主动拉取获准任务（票据绑定 worker/任务/数据级别/动作/租约）；输入/产物提交到 C06 原生结果入口，worker 不写 C08 投影；家庭主体按实际区和 HA API 限定；外发拆成工作负载→Z-E 代理、Z-E→精确目的端并禁止直连绕行；C08 仅逐域读取原生只读事件/结果 API，不回写源状态。响应只沿原请求会话返回。
+- **状态边界**：修订仅为架构允许意图，未更改防火墙、路由、代理、HA 或 worker；不表示任何流当前已放通或已经测试。
+- **独立复核与验证**：隔离 worktree 两轮独立覆盖审阅：首轮 `[ITERATE]`、修订后 `[CLEAR]`；`git diff --check`、`scripts/project_check.py`（61 项候选任务）、`plan_coverage_probe.py --json` 均通过，摘要 `drifted=false`、引用缺失 0、sheet/action/metrics `CONSISTENT`，过度声明 0。只回填已比较的文档/进度增量，未提交或发布。
+
+## 2026-11-07 · D-C 云端自管实例与外部能力分界门
+
+- **缺口**：D-C 候选形态已按账号/地域分列管理入口、工作负载、归档、知识服务和外部能力引用；但缺少实例登记门来区分自管 account-region 工作负载与供应商托管的 SaaS/API。
+- **修订**：新增“首个候选实例选择与登记门”，按最小 account/tenant + region 分开实例，明确五面证据：资源身份、owner/主体/凭据/费用、网络暴露与互通、制品/环境/运行、数据留存/备份/恢复。明确外部 API 不成为集群成员，无合格对象时记录 `NO_REGISTERABLE_CANDIDATE`。
+- **状态边界**：仅设计验收门；未登录供应商、未读账号/凭据值、未创建或变更云资源、不启用费用/权限，不建立第二资源清单或成本账。
+- **独立复核** `[CLEAR]`：确认 account-region 边界、自管资源与外部 SaaS/API 分离、五面证据及原权威回写要求齐备；不授权供应商登录或资源变更，无新增清单/成本台账。
+- **验证**：隔离 worktree 中 `git diff --check`、`scripts/project_check.py`（61 项候选任务）及 `plan_coverage_probe.py --json` 通过；`drifted=false`、引用缺失 0，sheet/action/metrics `CONSISTENT`。只回填已审阅的 D-C 增量，未提交或发布。
+
+## 2026-11-07 · D-L 首个基础实例形态选择门
+
+- **缺口**：D-L 已有实例五面门，但首个评估候选没有选择顺序；并且全景表中的管理中转、个人资料知识、独立实验设备等形态不能被简化成两选一的穷尽清单。
+- **修订**：限定首轮选择只针对基础设施/执行实例，在计算/浏览器/任务执行与备份/恢复基础设施中按已获准真实需求二选一；分别要求原生工作项/owner/准入调度，或数据 owner/保护范围/恢复目标/隔离恢复方案。明确管理中转是后续支撑、资料知识需来源和摄入许可、实验设备走 C12 专项，仍保留候选但不进本轮分母。未选或证据不足记 `NO_REGISTERABLE_CANDIDATE`，不列主机、不造候选账、不把 PBS/infra 与 Bot 混并；选中后仍走原五面门。
+- **独立复核** `[CLEAR]`：首轮范围、延后候选及其依赖清晰；不预选实物，不扩大授权，不将规划描述成部署，继续引用原工作/数据权威记录。
+- **验证**：隔离 worktree 与主工作树均通过 `git diff --check`、`scripts/project_check.py`（61 项候选任务）及 `plan_coverage_probe.py --json`；覆盖摘要 `drifted=false`、方案引用缺失 0、sheet/action 一致、指标锚点连接 26、过度声明 0。未提交、推送或部署。
+
+## 2026-11-07 · C04 身份、凭据、证书与服务授权生命周期合同
+
+- **缺口**：U07 的只读审计显示主体、consumer、授权范围、服务端准入和撤销证明未形成完整链；单有 secret registry、Keychain、SSH alias 或 hook 不能证明某个服务动作获准。
+- **修订**：在证据与场景文档增加 C04 横切目标合同，覆盖 principal/委托、账号停用/退役、范围与期限、秘密/证书引用及 consumer、目标服务实际授权、消费隔离、轮换与提供方撤销、证书信任/吊销和原生证据关联；规定合成正反用例与 `UNLINKED`/`UNPROVABLE` 处理，并将 U07 保持为未验收。
+- **安全边界**：禁止秘密值进入合同/回执；不新建身份目录、秘密库、审批系统或授权 ID。当前不读取/修改 registry 值，不执行自定义 `rotate_cmd`，不访问供应商账户或操作真实凭据；真实动作必须另有覆盖具体目标的原生授权。
+- **独立复核** `[CLEAR]`：确认覆盖 U07 所需主体、账号、consumer、服务端、轮换撤销及证书链；未把 secretctl/hook 当成服务端授权，没有越权或新增事实权威。
+- **验证**：`git diff --check`、`scripts/project_check.py`（61 项候选任务）及 `plan_coverage_probe.py --json` 通过；`drifted=false`、引用缺失 0、sheet/action 一致、指标锚点连接 26、过度声明 0。未执行软件测试、真实凭据操作或部署；未提交或推送。
+- **原生准入复核**：只读 `agent-workflow status --json` 退出码 1、`ok=false`，仍列 2 条 `active` run；随后 `observe --json` 为 `ok=false / escalate`、9 项 findings。未 claim/start、清理锁、关闭/接管 run 或修改 Workspace；跨仓产品实施继续受原生观察器阻断。
+
+## 2026-11-07 · S-B 应用开发与多环境交付验收切片合同
+
+- **缺口**：S-B 只有流程总览；FIB-05 虽要求一条首批纵向来源链，但 Dashboard 投影/CI 绿/发布器健康不能证明一般应用从源码、构建到多环境运行的完整交付能力。
+- **修订**：增加目标验收切片，绑定原生需求/授权、源码与 CI run、可取回校验的 artifact digest、dev/test/stage/prod 环境批准、同一摘要提升、实际启动字节/配置/进程/状态根、功能与权限正反例、业务 owner 接受和原部署系统回滚；并规定最小证据包及缺键 `UNLINKED`、签名能力缺失 `UNPROVEN`。
+- **独立复核** `[CLEAR]`：确认覆盖源码→构建→制品→环境→实例→授权功能→业务接受→回滚；CI/C06/C07 writer、C04 凭据引用、C03 网络权威分离。未新建发布账或权限入口。
+- **验证**：`git diff --check`、`scripts/project_check.py`（61 项候选任务）及 `plan_coverage_probe.py --json` 通过；`drifted=false`、引用缺失 0、sheet/action 一致、指标锚点连接 26、过度声明 0。未运行构建、软件测试、真实部署或回滚演练；目标仓/环境未选，不代表交付链已验收。
+- **原生准入复核**：只读 `status --json` 仍为 `ok=false`（2 active runs、7 expired locks、0 live locks）；`observe --json` 为 `ok=false / escalate`、9 findings。未处置他人 run/锁或触发正式工作。
+
+## 2026-11-07 · C09 知识摄入、权限召回与遗忘传播合同
+
+- **缺口**：U06 的读数能指出当前燃料、默认/override 召回和域摄入不可判，但没有一张独立合同规定如何验证逐来源权限、默认运行环境和删除后备份恢复不复活。
+- **修订**：增加 C09 横切验收合同，按来源/许可、摄入 lineage、主体与数据域隔离、默认召回、来源级空/缺失/不可读、更新/撤回/删除传播、缓存与备份恢复 tombstone、防复活及人工知识接受逐面验收；状态沿用原来源定义，缺键/不可读不折为成功。
+- **当前状态**：U06 保持未验收；`LIVE_ONLY_UNDER_OVERRIDE` 不等于默认 live，ingest `UNREADABLE` 不等于空或无暴露。合同不授权真实资料读写、索引重建/删除或跨域操作，不新增索引、ACL、身份或 dispatcher。
+- **独立复核** `[CLEAR]`：确认逐源访问在召回前过滤，拒绝不泄露片段和命中数，删除/更正延伸到缓存及恢复副本，当前和目标清楚分离，未复制权威或使用错误状态。
+- **验证**：`git diff --check`、`scripts/project_check.py`（61 项候选任务）及 `plan_coverage_probe.py --json` 通过；`drifted=false`、引用缺失 0、sheet/action 一致、指标锚点连接 26、过度声明 0。未运行软件测试或真实资料场景。
+- **原生准入复核**：只读状态仍为 `ok=false`（2 active runs、7 expired locks、0 live locks）；`observe`=`escalate`（9 findings）。没有关闭/接管 run 或清锁。
+
+## 2026-11-07 · C01 数据保护、备份与恢复验收合同
+
+- **缺口**：U04/U10 仍缺当前 NAS/备份设备、覆盖范围和实际可恢复性的权威回执；文件存在、同步完成、RAID 或历史恢复记录均不足以证明业务数据可恢复。
+- **修订**：增加 C01 跨域目标合同，要求原 owner 先定数据范围、分类、保留和 RPO/RTO，再追踪原生作业、独立故障域、备份身份/密钥引用、隔离恢复、文件/数据库/应用一致性、业务接受及旧介质退役门。明确写、删、恢复角色隔离，并用合成集覆盖缺件、损坏、旧版本、密钥不可用和部分恢复。
+- **授权边界**：不选设备、RAID、迁移或采购方案；未登录 NAS/PBS、未读真实内容、未改阵列/网络、未创建副本/运行恢复或退役旧介质。具体域 owner 和原生授权仍是实施前置。
+- **独立复核** `[CLEAR]`：确认不混淆 RAID/同步与独立备份、恢复目标由 owner 定义、隔离演练和业务级恢复证据齐备；与 C09 的 tombstone/恢复防复活合同一致，未把候选设备写成已部署事实。
+- **验证**：`git diff --check`、`scripts/project_check.py`（61 项候选任务）及 `plan_coverage_probe.py --json` 通过；`drifted=false`、引用缺失 0、sheet/action 一致、指标锚点连接 26、过度声明 0。未运行软件测试或真实恢复演练。
+- **原生准入复核**：只读 `status --json` 仍为 `ok=false`（2 active runs、7 expired locks、0 live locks）；`observe --json` 为 `ok=false / escalate`、9 findings。没有创建正式任务、处置他人 run/锁或写 Workspace。
+
+## 2026-11-07 · C02 算力中心声明状态续核
+
+- **缺口**：中心目录已说明模型/后端职责，但现有实例声明的观测新鲜度、跨登记表差集与探测许可仍需一份同刻读数；离线声明不能代替运行可用性或受管路由验收。
+- **续核**：本机以 `/opt/homebrew/bin/python3.13 scripts/compute_capability_probe.py --json` 离线运行，未启用 `--probe-usability`；只输出摘要字段，不保存含资产明细的原始 JSON。探针生成时间 `2026-11-06T21:18:35Z`（2026-11-07 05:18 CST）：29 项资产声明、12 项获准探测候选、17 项不授权探测；锚点 17 项、未锚定族 0；覆盖差集 30、注册表差集 9；资产声明中 27/29 的观测时间超过 24 小时；来源可读、声明漂移 0。
+- **规划更新**：C02 中心目录与 U10 补入本次读数及口径限制；未将配置声明解释成机器在线、模型可用、质量/费用已知、备份可恢复或路由验收。实例差集、过期观测及授权仍由各原 owner 裁决；网络探测和推理请求留待原生准入与明确目标授权。
+- **独立复核** `[CLEAR]`：逐项核对探针生成时间、UTC/CST 换算、12/17 探测授权分桶、24h 资产 TTL 和其他汇总字段；确认离线模式未探测网络，文档未声称节点在线、模型/路由可用、费用已知或备份可恢复。
+- **验证**：`git diff --check` 通过；`scripts/project_check.py` 通过（61 项候选任务、DAG、来源/文档与 shell 语法）；`plan_coverage_probe.py --json` 的汇总 `drifted=false`、引用缺失 0、action page / task file 均 `CONSISTENT`、指标锚点连接 26、过度声明 0。未运行软件测试、连通性探测、推理请求或部署；未提交、推送。
+- **原生准入复核**：Workspace 原生只读 `status --json` 为 `ok=false`，2 条 active runs、0 个 live locks；`observe --json` 为 `ok=false / escalate`、9 项 findings。未 claim/start、处置 run/锁或写 Workspace。
+
+## 2026-11-07 · C03 MBP 出口诊断语义续核
+
+- **现场读数**：MBP 上以 `bash scripts/mbp-nat-anchor.sh` 执行本机只读诊断（05:23:45 CST），只输出脱敏字段。锚点规则接口 `en10` 存在，实验网地址 `192.168.77.2` 也在 `en10`；默认出口接口为 `en11`；`net.inet.ip.forwarding=0`。命令 exit 0，却报“规则绑定的接口均存在，NAT 预期有效”。
+- **根因与影响**：旧脚本将“规则引用接口仍存在”当成 NAT 可用判据，没有把 forwarding 与出口路由纳入裁决。实际输出已显示 forwarding=0，exit 0 是误导性 PASS。已修正为分别识别 `nat on X` 与转换地址 `-> (Y)`，逐个检查两者接口存在性，只检查 NAT 出口 `X` 是否包含当前默认路由接口，并要求 forwarding=1；无法读取/解析时失败关闭。即使 exit 0，也只表示本机可读前置条件相符，不证明 PF 已加载或 VM 实际转发。
+- **现场复验与架构更新**：修正后 05:27、05:34:58 CST 两次本机复测均 exit 1，点名默认路由 `en11` 不在 NAT 出口集合 `{en10}` 且 forwarding=0；C03/U01 已记录旧误报与新裁决。单位网和 VM 真实数据面仍未核，后续需在原生授权目标分别验路由、防火墙、PF 与 VM 出网。
+- **授权边界**：未改路由、防火墙、转发、锚点或 VM 网关；未执行 WISP preflight。按检查时的旧源码，它会对候选网关及公网 DNS 发 ICMP 探测、执行 SSH 读取；SSH 使用 `StrictHostKeyChecking=accept-new` 可能写 known_hosts，失败分支还执行 `arp -d` 清理本机 ARP 缓存。该段明确是修订前状态；未运行这些网络探测或远端命令。未提交或推送。
+- **独立复核**：C03 现场证据首轮复核指出 preflight 未执行理由需完整包含 ping、ARP 清理与 SSH known_hosts 副作用；现已补充，并修正 preflight 与相关文档。最终复审待回。
+
+## 2026-11-07 · WISP 前置核验的本机副作用收敛
+
+- **缺口**：`scripts/wisp-preflight.sh` 原自称只读，但失败重试会 `arp -d` 清本机 ARP 缓存，SSH `StrictHostKeyChecking=accept-new` 可接受并写入未知主机密钥；同时脚本会主动 ping 候选网关/公网 DNS 并执行 SSH 读取。
+- **修订**：移除 ARP 清理与自动重试；SSH 设为 `StrictHostKeyChecking=yes`、`UpdateHostkeys=no`，仅使用已登记主机密钥，未知/变更指纹时失败关闭。保留必要主动 ping/SSH 读取，并将契约改为“无本机缓存/信任/配置写入的主动网络预检”，不称作纯文件读取。
+- **文档同步**：START_HERE、NEXT-PLAN、USER-ACTIONS、WISP-CUTOVER、GLOBAL-ITERATION-PLAN、SYNC-RETROSPECTIVE 与本进度页更新了运行前提和副作用边界；需要现场确认目标网络与已登记 SSH 指纹，结果失败/不可判不能推导节点离线。
+- **语义修订**：网关和 VM 的 ICMP 无响应只记录为本次未响应，不推断离线/未接线；实验网接口按持有 `LAB_IP` 的实际接口解析，不硬编码接口名；公网地址结果只代表 ICMP；PVE 配置、集群/VM 防火墙、forwarding、HTTP、备份和快照读取失败/空值均不折成不存在或成功，未知状态阻断退出。VM ICMP 未响应为 WARN，后续 SSH/HTTP 仍可证明具体能力。`policy_out=DROP` 下任意 OUT 规则不再判 PASS；近期备份文件仅作为候选，不称作回滚点。exit 0 仅代表本轮阻断检查无 FAIL，不构成修改授权。
+- **NAT 规则解析修订**：先剥离 `#` 注释，再仅匹配以活动 `nat on` 开始的规则；锚点文件读失败/空文件不再继续判为前置条件一致。
+- **验证**：两份脚本 `bash -n`、`git diff --check`、`scripts/project_check.py`（61 项候选任务）及 `plan_coverage_probe.py --json` 通过。未运行软件测试、WISP preflight、ping、SSH 或远端命令；未提交、推送。静态检查回执见 `.omo/evidence/wisp-preflight-unknown-prerequisites-20261107.json`。
+- **独立复核**：修订后的最终复审待回。
+
+## 2026-11-07 05:55 CST · C08 LaunchAgent 盘点失败语义与 SSH 信任边界复修
+
+- **审阅发现**：独立代码复审发现 LaunchAgent 目录枚举失败会折成 0 个 plist（shell 管道吞掉 `find` 状态；Python `Path.glob` 对扫描错误不可靠），可能引入假读数。另发现只读盘点的 SSH 调用使用默认 host-key 更新行为，且将任意非零结果概括为连接/认证失败。
+- **修订**：`mini_inventory.sh` 用无管道的 `find` 命令替换检查枚举退出状态，目录不存在/扫描失败均报 `UNJUDGEABLE`；实际 SSH 与本地 `ssh -G` 均要求 `StrictHostKeyChecking=yes`、`UpdateHostkeys=no`，未知/变更密钥不自动接受；SSH 非零改报连接/认证/远端命令原因未判。`runtime_snapshot_audit.py` 改用 `os.scandir` 并在 `OSError` 时返回 `None`，不折成空清单。
+- **验证**：现有合同测试注入 fake `find` 失败和 `os.scandir` 权限错误；`python3 -B -m unittest tests.test_daily_readings tests.test_runtime_snapshot_audit tests.test_agents_md_contracts` 实跑 90 项通过、1 项既有条件跳过；`bash -n scripts/mini_inventory.sh`、`git diff --check`、`scripts/project_check.py`（61 项）通过。未运行真实 `mini_inventory.sh`、SSH、网络、LaunchAgent 控制或状态写入。
+- **独立复核** `[CLEAR / APPROVE]`：枚举失败不折零、SSH 主机密钥策略及错误表述通过复审；重复 `import os` 已清理。报告 `.omo/evidence/review_c08_dirty_changes-code-review.md`。
+
+## 2026-11-07 · 家庭单位v3规划整合与用户现况覆盖
+
+- **输入**：`home-office-platform-final-agent-kit.zip`（3.0-final），SHA-256 `3a6c36b3bdba4b1df06dbdbd652b954c68fefa3f8156720df1245564b03f2102`；38项文件摘要匹配，包内代码未执行。原件/展开仅本地忽略目录；独立来源元数据不改旧六源准入摘要。
+- **约束**：用户明确原架构不变，并确认双Studio已迁单位、新主机未到、家庭Mini/HA暂不迁移。保留原三域/七池/十五中心、唯一writer、原Broker；Studio只补迁后证据，新主机安装待到货，家庭迁移延期。
+- **产物**：新增 `HOME_OFFICE_V3_INTEGRATION.md` 和 `HOME_OFFICE_V3_TASK_CROSSWALK.md`，穷尽29项新来源任务与61项旧候选的适用性；更新全景、部署、算力专项、中心、START_HERE/NEXT-PLAN及原落地计划入口。明确bot-05/PBS身份冲突、首次业务写入前恢复门、HA原位修复与迁移分支、双Studio同址故障域。
+- **边界**：不导入包内planned为真实状态，不新建活跃设备/任务账，不修改现场资产/地址，不执行远端、安装、搬迁、设备操作或发布；未提交推送。文档整合不结项FIB/实机部署。
+- **验证与复审** `[CLEAR]`：压缩包及38文件摘要匹配；29任务DAG无环，逐项输入/产出/验收无缺失，61项旧候选各映射一次；`project_check.py`通过，计划覆盖`drifted=false`、引用缺失0、action/actions/metrics均一致；`git diff --check`通过。独立复审确认原架构、用户补充、历史/目标分离及原生权威边界正确。
+
+## 2026-11-07 · HOP3/S00 双Studio迁后来源关联
+
+- **结果**：当前assets/anchors中的studio与unit-studio均为work_lab；各自通过asset_ref/fleet ID关联单位Ops和fleet，锚点身份值分别与Ops历史记录相等，原观测日期2026-11-06/11-02。逻辑studio-a/b角色未自动绑定。
+- **现场前置**：两个现有单位SSH别名的`ssh -G`本地预检均exit255，原因`No user exists for uid 501`；未发起远端连接。原资产allowed_actions为空，未绕过collector范围。没有刷新实机字段或把旧模型盘/服务注记当当前故障。
+- **证据与审阅** `[CLEAR]`：`.omo/evidence/home-office-v3-studio-source-reconcile.json`（0600），保存四来源文件摘要与脱敏关联结果，不保存物理身份明文。独立复审确认来源摘要及相等关系、用户报告/现场分离与授权边界；S00只完成本机静态补证，现场身份、服务、备份和恢复仍未验收。
+
+## 2026-11-07 · HOP3/T00 执行工具离线采用审阅
+
+- **实测**：隔离临时副本中validator exit0/valid=true（明确无runtime验证），42项unittest全部通过；仅临时夹具操作，无collector、Ansible或实机命令。
+- **采用阻断**：collector含本仓禁用的POSIX超时等待形状；renderer尚未把ops节点严格限定为ops-01，身份/hostkey布尔确认不是当前目标身份与授权证明。保留原归档，不部署包工具，后续按原L1流程适配。
+- **范围**：不安装依赖、不运行become/apt、不修改生产清单；补充来源索引记录本次离线验证，既有六源冻结索引不动。
+
+## 2026-11-07 · HOP3/T01 Linux只读采集器适配候选
+
+- **实现**：隔离worktree新增`ops/home-office/collect_host.py`、README、12项hermetic合同；现有`_bounded_read.run_bounded`新增可选流式合并输出上限。默认分支保留；超时/超限关闭私有进程组，失败不会当成功；固定允许命令、未知CPU特性为null、machine-id只hash，网络/PVE默认不采，不SSH/sudo/写业务状态。
+- **独立复审** `[CLEAR / APPROVE]`：`.omo/evidence/hop3-linux-collector-code-review.md`；额外合成子孙进程清理验证通过。四文件已核原主树helper未被并行改动后按字节回填，其他脏改动保留。
+- **验证**：主树44项定向合同全部通过；`project_check.py`61项与`git diff --check`通过；原归档未修改。未做Linux真实盘点/远端/部署、未commit/push。T01现场验收与renderer采用缺口继续保留。
+
+## 2026-11-07 · HOP3/T05–T07 离线部署清单生成器候选
+
+- **实现**：独立worktree新增`ops/home-office/render_inventory.py`、24项hermetic合同，README仅追加；固定4目标，绑定原字节摘要/原anchors机器ID/采证时效/虚拟化/known_hosts，重复地址、锚点与克隆机器ID拒绝；仅stdout候选无文件写入/SSH/Ansible。
+- **审阅** `[CLEAR / APPROVE]`：`.omo/evidence/hop3-inventory-code-review.md`。同host多key保守拒绝与信任路径字符限制明确记录；候选不等于实时认证/部署批准，原playbook执行前身份门仍需适配。
+- **验证**：隔离46项定向合同通过；三文件字节相等回填主树，原README前文保留；主树68项整合合同全部通过，`project_check.py`61项与diff检查通过。未运行真实采集/远端/配置/部署，无commit/push，未改归档包或原清单。
+
+## 2026-11-07 · HOP3/T05–T07 执行前核验与Ubuntu最小基线候选
+
+- **实现**：新增controller verifier、目标只读preflight、Ubuntu基线playbook及28项合同；完整候选/source/trust/runtime先核，unprivileged raw取当前machine-id摘要/hostname/Ubuntu/virt/PVE/目录/guest通道，再重核来源与现场。关闭facts与全局become；check模式仅执行身份门，配置块整体跳过。正常模式只处理三个基础包、缺失的`/srv/apps`与已核guest的QGA；已有目录元数据守恒、guest active均有执行后断言。
+- **复盘修复**：独立复审发现collector的裸机none/rc1与consumer合同不可能相接。仅固定命令完整执行、strict rc1/none/空stderr/无超限才保留可核nonzero读数，其余失败不放行；ops合同通过实际collector生产者进入renderer/verifier。补拒绝unknown kernel；夹具时钟按报告对齐，不放宽生产时效；目标virt的stderr保留，错误诊断不折为正常裸机。
+- **独立审阅** `[CLEAR / APPROVE]`：`.omo/evidence/hop3-baseline-code-review.md`。七文件按字节回填，原README前文保留，renderer/helper只读依赖未改，共享主树其他改动保留。
+- **验证**：主树98项定向合同全部通过（26.631秒）；project_check61项与diff检查通过；计划覆盖drifted=false、引用缺失0。隔离Ansible Core2.22.0、空inventory语法通过；只含首个localhost门及断言的合成play正常ok2/changed0，额外SSH关闭host-key参数在首门exit2拒绝，为预期负例。未执行任何remote/raw/config任务；该Ansible版本不是生产选型。
+- **边界与后续**：新主机未到，两个Studio已迁单位但服务/备份仍需原owner现场核验；家庭Mini/HA原位且迁移延期。实际Ubuntu安装、QGA功能、备份恢复及业务交付仍未验收；下一步为到货验机与原锚点/信任登记后的小批实机验证。无commit/push/部署；回执`.omo/evidence/hop3-baseline-integration.json`。
+
+## 2026-11-07 · HOP3/S00 Studio迁后来源、历史配置与原Ops接入修复
+
+- **位置已对齐**：fleet-ops原清单studio-01.zone由home改lab，并追加用户位置来源；只回填hosts.toml/generated/nodes.json，另外28台不变，目标连接/身份字段不变，SSH/Ansible生成物字节一致。独立复审CLEAR，主树生成器check与16项inventory合同通过，无commit/push/远端。
+- **本机证据**：严格ssh-G仍在本地因UID501无用户名映射失败，两Studio未连接；Ops库旧heartbeat/is_online不作当前活体证据。3份历史配置包摘要匹配、成员全部可读，但机器来源未证；现有本机异机拉取/恢复回执缺失，不能验收当前双Studio独立恢复。bootstrap软链合同已核，不误判远端路径失配。
+- **实际缺口与修复**：原Ops忽略节点ssh_user/key_path并只读Linux/proc；隔离候选新增共用Linux/Darwin协议，支持动态页大小，严格SSH信任，失败null。unknown贯穿main/DB/dashboard/SwiftBar，不造离线/恢复翻转；静态upsert不再刷成功心跳。补系统解释器与孤立模块导入，未知/格式/非有限数值边界已覆盖，热阈值和动作保持。
+- **验证/复审**：系统Python3.9.6，152项定向整合合同PASS（10.756s），shell语法/diff PASS；独立复核CLEAR。3份包只读审计、fleet差异与代码修复分别有独立review；不把候选/历史包完整性当成实机业务验收。
+- **发布界限**：Ops LaunchAgent指向主树且shell逐周期重读，故本次10文件修复只留managed worktree与已核摘要的本地源码overlay；主树记录的10项原字节基线未改。未运行真实Ops cycle/SSH/ping/nc/通知/热控/部署。manifest与阶段回执见`.omo/evidence/hop3-studio-ops-candidate-manifest-20261107.json`、`hop3-studio-stage-20261107.json`；恢复正常用户上下文或明确已授权入口后再做现场/原生发布核验。新主机未到，家庭Mini/HA不迁移，整体目标继续未完成。
+
+## 2026-11-07 · 全面落地执行前沿与重复阻断审计
+
+- **范围未缩小**：逐项审计29个HOP3任务与原61候选；45项可关联新包，16项无直接等价但继续保留原验收目标，未用离线候选替代全面运行交付。独立审计结论NO_SAFE_RUNTIME_ACTION；本轮没有新增runtime交付。
+- **本轮原生实测**：Workspace原bin/agent-workflow.py的status/observe均exit1、ok=false；408条run中4 active，0 live锁、6 stale锁；观察器escalate，8 findings（6 expired_lock、2 active_run_missing_locks）。没有本目标已授权FIB02/BET286可接续active匹配；未bootstrap/start/claim、清锁、close或接管，未写Workspace。不能从本地候选runtime_task_ref为空外推原Broker无工作。
+- **同因连续复现**：两Studio严格host-key的本地ssh-G再次各255，仍No user exists for uid501，未连接远端；与原S00来源关联及上一轮访问审计构成至少连续三轮相同执行上下文阻断。此前已发执行入口问题，无回答不视为授权或恢复。
+- **家庭与硬件**：本机既有home-agent候选路径不可用，HA当前实例/地址未核，不扫网、不猜旧IP；家庭Mini/HA迁移延期保持。新主机按用户最后报告未到，不能执行其安装。不能用新门禁、重复说明书或重复合成测试冒充实交。
+- **解锁后的实际顺序**：恢复原授权可用上下文后，先做S00及既有UM870的T01/T02/T06，不必等待新主机；产品进入原Broker获准工作；HA先取原权威入口；到货后再验机安装。已审Ops源码overlay仍未发布，需原运维受控窗口。
+- **证据**：.omo/evidence/hop3-runtime-blocker-audit-20261107T005852Z.json；逐项审计 .omo/evidence/hop3-next-action-audit-20261107T005852Z.md。整体完成未获证明，所有已有代码/回执与其他工作树改动保留。
+
+## 2026-11-07 · HOP3 本地备份工具与算力动作边界修复
+
+- **落地**：9 个已独立审阅文件按摘要回填；备份链新增只读 verify-only、有界正规文件/流式摘要、严格 SSH、原子 last-sync，健康状态保留自报/UNKNOWN；算力探针按域/策略/动作三重校验，直接调用再次拒绝未授权输入。原清单、权限与调度不变，无真实同步/部署/提交。
+- **验证**：主树备份相关 147 项通过（系统 Python3.9.6，15.839s）；算力 99 项通过（Python3.13，最终 SSH guard 命中0）。独立审查 CLEAR/APPROVE，空 root P2 已修，未解决发现0。早期未替身 SSH/默认home测试缺口如实保留在回执，旧测试已改为隔离输入，没有排除测试求绿。
+- **实际只读读回**：现有3份历史配置包摘要全部一致，前后内容/集合/mode/mtime不变；来源、故障域、覆盖和恢复仍未知/未验证。已审Ops overlay仍未发布，当前本地修复不解除实机执行条件；新主机未到，家庭Mini/HA不迁。
+- **回执与后续**：`.omo/evidence/hop3-local-tools-integration-20261107.json`；按原owner发布完整依赖、做真实同步/独立恢复和Studio迁后现场验收，整体目标继续未完成。
+
+附加检查：项目筹备检查61项及diff检查通过；规划覆盖读数另报 `drifted=true`（6个探针未登记、41个面未匹配sweep，引用缺失0）。该读数保留原JSON，不据退出码0声称全仓全绿；本轮未修改相关登记表或sweep，待其原owner核对。
+
+## 2026-11-23 · 两地舰队状态整理与接续规划
+
+- **用户补充事实（含本轮进一步澄清）**：MBP已回家，6台尚未上线的主机确认为3台285H、2台235H、1台UM870；用户休假几天在家配置，配置完成后用于单位，不是家庭常驻节点。单位现留双Studio、1台M4 Pro、1台i9、1台x99、10台bot（含2台新未初始化）及1台NAS。只记录用户报告的物理放置/数量，不推导在线、身份绑定或网络和数据授权。
+- **本轮整理**：新增 `docs/2026-11-23-FLEET-CURRENT-STATE.md`，将61项旧候选、29项HOP3及58项V6.1口径分开，保留原正式状态权威；在 `docs/START_HERE.md` 与 `.omo/STATE.md` 前置当前导航及历史时效说明。网络与安装后续统一接至 `docs/2026-11-23-FLEET-NETWORK-AND-INSTALL-PLAN.md`。
+- **证据边界**：11月18日仓外审计58项为28 BLOCKED/24 PARTIAL/3 CONFLICT/3 UNKNOWN，全部UNBOUND，是历史部分复核；control-01身份、bot-05角色、源码/安装/运行权威、双Studio与生产恢复和业务价值缺口未据今天的位置报告解除。Fleet 34/29的历史口径已有解释，不重列为未解释故障。
+- **工作树保护与冲突合并**：既有改动/index已在 `~/.local/state/work-agent/closeouts/20261123-fleet-planning-20261123T145233/` 保全。三个冲突现已合并，本轮新增暂存仅限 `config/machine-anchors.json`、`config/ports.json`、`tests/test_declared_count_audit.py`，其余既有改动继续保留。锚点/端口历史配置确有调整，原证据日期和UUID未现场重采证，不表示当前实物身份已核；未修改生产设备、网络或原生任务。
+- **下一步与保留条件**：先确认暂存家中六台单位主机及单位十bot的逐台映射，再核两地接线和原授权管理路径；UM870旧磁盘/PVE/VM数据继续保护，六台现有磁盘与数据默认全部保留。真实服务、独立恢复和业务成果验收继续保留，不以本轮文档收口或定向测试代替。未commit/push，完整测试结果另记。
+- **较晚原清单补证**：本轮只读fleet-ops `inventory/hosts.toml`：`infra-ops-01`登记active，notes记载一台235H于11月10日装Ubuntu26.04.1、CPU为ES/QS工程片、内存标称12G实显10Gi待核，并已配置单位固定77.31/第二网口DHCP、持久化IPforward/NAT及10秒`lab-egress-guard v2`；`exec-host-01`记载UM870既有PVE/VM101/102自启及vzdump，另有原HDD挪走后同盘子目录假冗余历史。这些来源记录不证明今天远端健康；“在家未上线”不等于未装系统，235H旧单位NAT/guard不得直接接家网复用。两台235H中哪台对应原记录仍待核，不推定另一台已装；285H预登记名/占位地址不当实物验收。
+- **磁盘与用途边界**：用户已回答六台组合和回单位用途，但尚未回答磁盘数据保留问题，因此六台所有磁盘及现有数据默认全部保留，不授权擦盘。当前页、入口和状态已同步消除“逐型数量/第六台未确认”的旧描述；逐台物理身份与两台235H的原登记映射继续待核。单位舰队在家临时预配置不扩展数据域或跨域权限。
+- **阶段工程验证**：4个模块220项合同全部通过，`scripts/project_check.py`退出0。`AGENTS.md:64`现役nodes声明6→7订正，与原Ops清单7nodes+8bot一致；本轮没有据此新增现网主机。完整Python3.15.2 unittest discover退出1：Ran4418 in248.075s，failures8、skipped7，全仓检查未通过。失败涉及AGENTS静态test计数两处漂移（28→33、42→43）及体积217867>112000；5个候选测试未接CI导致2条断言失败；gate_baseline两项与gate_semantics一项静态基线失败；Ops Engine标准库白名单漏signal/selectors一项失败。compute_capability_probe的coverage-gap/declaration-drift/registry-drift三面仅probe_sha256滞后，红码[4]/[5]/[2]、nonred[0,3]未变，人工面0漂、38match/3drift；signal/selectors已实证为标准库而固定白名单漏列，本轮未修这些代码/基线。原日志为本轮仓外保全目录下`full-unittest.log`。Python3.13.18仅复验原8个失败case，8/8同样失败、errors0/skips0，排除3.15特有因素；复验日志`/private/tmp/work-agent-8failures-py313-20261123.log`（0600），不称第二次完整套件运行。工程归因已通过原151文件备份与原HEAD1e8e5e5逐字比对：8项失败条件本轮前已有；原树有语法冲突，不能声称此前已实际运行得到8fail。未commit/push。
+
+## 2026-11-23 · 站点自治全面方案与六台预配置手册
+
+- **用户目标**：在已确认3台285H、2台235H、UM870暂放家中预配置后回单位的范围内，基于站内自治、出口可替换、本地自动DNS和Tailscale受控互联形成全面方案。
+- **交付**：新增 `docs/2026-11-23-FLEET-SITE-AUTONOMY-MASTER-PLAN.md` 与 `docs/2026-11-23-FLEET-PRECONFIGURATION-RUNBOOK.md`；更新START_HERE、STATE、当前状态、第一版网络计划和infrastructure-landscape入口。本方案不替代原清单、ADR或正式任务状态。
+- **设计内容**：CPE只接WAN、站点LAN/DHCP/DNS稳定；路由承载A/B/C分支；全部设备职责与系统候选、双站profile、名称/身份/服务分层、LAN与Tailnet权限、D0—D4、迁移/回退、存储与恢复、验收矩阵。保护原235H Ubuntu/NAT/guard、UM870 PVE/VM及所有未获擦除许可的数据；NAS历史冲突不推成容量事实。
+- **独立审阅**：网络设计PASS，执行与证据边界CLEAR；修正设备处置R1—R4与路由A/B/C编号歧义，并澄清隔离预配置LAN可有唯一DHCP、家庭现网不得被新增DHCP影响。
+- **实际验证**：文档本地链接/锚点、围栏、冲突标记和shell片段语法检查通过；`python3 -B scripts/project_check.py`返回PROJECT_CHECK_PASSED（筹备范围）；工作树及暂存diff格式检查通过，unmerged index为空。没有重复全套单测，前条8项失败仍保留。
+- **执行边界**：未连接目标设备、写安装介质、安装系统、改Tailnet/路由/DNS/防火墙或执行恢复；未创建Task/Run/Claim，未commit/push。路由硬件/上游权限、逐机身份和盘级保留范围仍是具体执行前条件。
+
+## 2026-11-23 · 统一总方案v3与首批装机Agent交接
+
+- **来源整合**：将用户指定的五台235H/285H安装handoff纳入统一总方案v3，更新六台手册和入口。现有i9优先验证代表性任务，285h-02首批仅盘点保留，01/03为独立PVE候选，UM870保留既有系统；第二235H继续服从路由A/C或B/R3角色分支，不默认先装Ubuntu。
+- **可执行任务文档**：新增 `docs/superpowers/plans/2026-11-23-fleet-install-agent-tasks.md` 与 `2026-11-23-fleet-install-agent-prompt.md`，拆为INSTALL-00—06；包含逐机目标合同、Ubuntu/PVE/guest预置矩阵、阶段/结果/预置证据、独立验收、阻断与回退。两文件是实施交接，不是正式Task/Run/Claim或安装成功回执。
+- **具体基线**：新盘分区/VM预算受实测GiB约束；跨Intel/AMD恢复用双方实测兼容CPU基线及独立隔离目标；包准备、缓存、安装、启用、注册分别记录，不复制活身份或凭据。首批官方交互安装优先，旧renderer/Ansible/无人值守候选仍受其工程与目标门约束。
+- **独立审阅与实际检查**：v3整合及新增执行包分别获独立CLEAR；本机11文档检查140个本地链接、6个锚点、9个shell片段语法、围栏和冲突标记均通过；project_check返回PROJECT_CHECK_PASSED（仅筹备范围），diff格式通过。额外修正STATE一处历史相对链接。既有完整4418项中的8项失败未重跑或改写为通过。
+- **证据与后续授权**：整合前文档/index已保全至 `~/.local/state/work-agent/closeouts/20261123-unified-plan-20261123T154855/`；两ISO原字节SHA与官方匹配。用户随后明确授权准备新接入USB及预置材料，介质实际操作另记后续回执，不将此授权扩展到六台内置盘。未commit/push、未改正式清单或现场系统。
+
+## 2026-11-23 · USB实际盘点、预置包写入与管理员认证交接
+
+- **实际识别与保留**：四USB中两空64GB绑定Ubuntu/PVE启动盘候选；空32GB仅更名FLEETSETUP并拷材料，保留原FAT文件系统。另一支约32GB有工作资料，未格式化或复制其中内容；另有2TB Lexar外置SSD严格排除。
+- **签名与来源**：Ubuntu的官方SHA256SUMS.gpg实际VALIDSIG通过，完整指纹与官方教程一致，签名清单与本地ISO摘要吻合；PVE官方HTTPS页SHA匹配，不虚构独立ISO签名。原规划回执不覆盖，较晚签名证据另存。
+- **实际预置交付**：FLEETSETUP/FLEET-SETUP-20261123内28个文件（另有SHA256SUMS）从USB逐文件回读通过，283979字节；USB只读bundle校验器实际ok=true/checked28/errors0。包含具体包清单、两配置、Ubuntu/PVE人工配方、只读核验器、仅审阅autoinstall稿、候选公钥/验证材料、任务书与文档快照。未下载deb、未在目标机安装/启服务/注册Tailnet，没有自动apply或自动擦盘seed。
+- **独立验证**：预置包9项fixture测试、Python/YAML形状、16段shell语法和独立审阅CLEAR；写盘helper v1经审查被拦下未执行，修正v2后作者与审阅人分别8项合成测试通过并CLEAR，本机实际两目标PLAN_OK。固定IOMedia实例与原空卷、写前排他回执、raw全流程deadline、失败进度和字节回读均纳入。
+- **当前未完成的启动盘步骤**：macOS原生管理员授权调用返回-60007，尚未创建v2执行回执，未写两支启动盘。已打开本地Terminal一次性入口，必须由本机管理员在终端完成认证；不在聊天/日志索取密码。待真实写入、逐盘摘要回读及弹出后再更新成功状态，不把PLAN_OK算写盘通过。
+- **交接与边界**：较晚入口 `docs/superpowers/plans/2026-11-23-usb-media-and-preload-handoff.md`；私有回执/源码/日志 `~/.local/state/work-agent/closeouts/20261123-usb-preparation/`。未进行x86实机启动/六台安装/内置盘写入，未commit/push或改现网。最终文档检查148链接/6锚点/9shell块通过，project_check仅筹备PASS，既有8项全仓失败仍保留。
+
+## 2026-11-23 21:02:45 CST · 替代PVE32GB执行失败与CLI新版本待复核
+
+- **历史接续**：上一节“未创建v2回执/待认证”为早期断点。之后Ubuntu64GB已写入、完整等长回读SHA一致并弹出；原PVE64GB两遍读数不稳，已停用弹出，不能作安装盘。原预置66regular文件已在MBP完整备份，资料盘新目录33文件读回通过；以上沿用各自原时刻证据，本次未重新全验。
+- **替代批次真实结果**：本机认证已成功，`pve-replacement-v1.json`记录2026-11-23 21:02:32—21:02:45 CST实际执行，complete=false、state=FAILED、error_stage=RAW_OPEN_WRITE_1，total_written_confirmed=0、total_read_confirmed=0，worker_confirmed_exited=true。diskutil错误只保存了失败前缀，stdout/详情未捕获，根因未知；不猜成权限、占用或介质损坏，不重跑该失败入口。
+- **当前介质状态**：替代盘原FAT仍在，但零确认写数不能推出所有字节从未变化，本次未取得原文件全SHA再验；PVE安装盘仍未制作完成。资料盘当前卷标仍ESD-USB，最终rename FLEET-SETUP待执行。
+- **后续入口**：balenaEtcher已安装；CUA native pipe启动失败，未能点击，也未由界面启动新写盘。用户随后已选择继续修正CLI，replacement v2候选准备中，待独立复核和实际PLAN/范围核验后执行，当前没有新写盘。新版本须用全新回执/日志/入口，旧入口tee会截断原terminal.log，不重跑或覆盖旧证据。
+- **本次状态整理**：更新介质handoff、START_HERE、STATE及私有handoff-status.json，以FAILED替换当前“等待认证/NOT_CREATED”等失实状态；保留早期日志与回执，不改index、不改冻结payload/proof、不触USB，不commit/push。独立检查结果另报，不预写通过。
+
+## 2026-11-23 21:38:04 CST · 替代PVE v2两写后仍失败，原FAT已覆盖
+
+- **实际执行**：v2代码/入口先独立CLEAR，21:21:28—21:21:29 CST实际root PLAN通过；随后`pve-replacement-v2.json`记录21:35:56—21:38:04 CST运行，complete=false、FAILED、error_stage=WRITE_PASS_CLOSED_2，错误`disk9s3: list GUID/type/size/mount differs from source GPT`。两写各1,706,178,560字节，fsync_supported/closed均true，总确认写3,412,357,120；两读0且SHA=null、ejected=false、worker已退出。
+- **当前数据含义**：32GB目标的原FAT与原预置已被两写覆盖，不能把上一节v1零写时“原FAT仍在”继续作当前现况。两写不是完整SHA验收，PVE仍不可作已验安装盘；旧66文件MBP备份、资料盘新33文件回读证据保留，冻结payload/proof不改。
+- **失败后只读与卸载**：root原生元信息回执`replacement-v2-postfailure-metadata.json`确认macOS把disk9s3以RW HFS挂到`/Volumes/PVE`。随后固定IOMedia4295099866实核后卸载返回0；卸载后完整sourceGPT布局guard实际通过，没有新raw写入。布局通过不补出数据SHA，未新增成功弹出或启动验收。
+- **接续范围**：不重跑v1/v2失败入口；作者研究仅对固定设备临时DA mount-approval回调的v3恢复方案，不改全局/fstab，待验证后再决定执行。资料盘当前ESD-USB最终改名FLEET-SETUP仍待；六台内置盘安装/x86启动均未做。
+- **本次状态同步**：只更新四入口和私有handoff-status.json，保留原v1/v2回执及历史；不改index、payload/proof、不触USB，不commit/push。检查与独立复读另报，不预写完成。
+
+
+## 2026-11-23 21:48:11 CST · 替代PVE v3审阅及PLAN通过，原生认证待输入
+
+- **当前接续**：`V3_REVIEWED_PLAN_OK_NATIVE_AUTH_PENDING`。v3代码、wrapper、21项fixture已独立CLEAR；root普通实际PLAN于21:48:09—21:48:11 CST通过，私有日志`pve-replacement-v3-root-plan.log`记PLAN_OK、写读0、未注册DA、未创建新执行回执。新`Create-PVE-32GB-v3.command`已启动，OS原生认证待用户输入，不能写成认证成功或制作完成。
+- **已审执行边界**：固定IOMedia4295099866，临时DA回调只拒目标挂载、其他盘返回NULL；先实证NotPermitted且denied>=1再raw，两写/两读SHA/弹出后释放，硬30分钟deadline保留；不改全局/fstab。helper SHA256=`2bc2c760b6dd79e54dfb338ff15d52d92da757b8f20d3da71ab58a0ef73da1ce`。这些是设计/PLAN证据，尚无v3运行成功回执。
+- **保留真实失败**：v2两写总3,412,357,120字节、原FAT/原预置已覆盖、读0/SHA空/未弹出，仍是最新已结束执行结果；卸载后布局guard通过不等于数据SHA。PVE尚不可作已验安装盘。即使用户回复done，仍等实际可读执行回执再判。
+- **本次范围**：仅四状态入口与私有handoff-status.json；不改index、冻结payload/proof或USB，不commit/push。Ubuntu已验并弹出、MBP66文件备份和资料盘33文件回读沿用；ESD-USB最终改名及六台安装仍待。
+
+
+## 2026-11-24 07:29:02 CST · 替代PVE v3两写两读匹配并安全弹出
+
+- **真实终态**：已读取`pve-replacement-v3.json`，运行07:26:24—07:29:02 CST，complete=true、state=VERIFIED_EJECTED、stage=DA_GUARD_RELEASED_AFTER_EJECT。两写各1,706,178,560字节且fsync_supported/closed=true；两读各同长度、closed=true，两SHA均`4e88fe416df9b527624a175f24c9aa07c714d3332afb1ee3dbf3879573ef2c6c`，写/读累计分别3,412,357,120字节。回执SHA256=`93808ae09b909d96f5facf36766a0632b4a8abf24f902d6a80b717ef85a49a60`。
+- **保护与完成范围**：mount_guard_functional_test=true、写前denied=1、ejected=true、guard弹出后释放=true、worker_confirmed_exited=true。介质字节校验通过；actual_x86_boot_test=false，目标安装NOT_RUN。旧v1/v2失败原样保留，不能沿用此前“待认证/尚无v3回执”为当前状态。
+- **待收尾**：root另做资料盘旧33manifest复核与ESD-USB→FLEET-SETUP改名，本地payload/proof继续冻结，待明确改名完成后再更新交付快照。MBP66文件备份和资料盘33文件迁移读回沿用，本条不冒称重新全验。
+- **状态同步范围**：仅四入口及私有handoff-status.json；不改index、不触USB或冻结payload/proof，不commit/push。实机启动、内置盘目标合同与六台安装验收继续交现场执行。
+
+
+## 2026-11-24 07:31:04 CST · 资料盘完成改名，本地预置包进入最终更新
+
+- **真实改名**：已读取`preload-final-rename.json`，complete=true；同一卷由ESD-USB改名FLEET-SETUP，挂载`/Volumes/FLEET-SETUP`。改名前后源包与USB原33文件逐一SHA通过、原根目录名称保留，仅卷标写入，不改原用户文件路径；未建立旧约6.8GB资料全内容SHA基线，不声称逐字节保全验收。
+- **包的接续**：旧33文件预置包已在MBP另存归档及摘要，旧manifest/proof作为历史保留。按主执行人明确通知，仅更新本地payload的README、介质页、portable media字段、SOURCE-SNAPSHOT与SHA256SUMS；七份旧规划快照保留原来源时点。目录`FLEET-SETUP-20261123`保留批次ID，未新增秘密/私钥/活身份或自动擦盘seed。最终USB新包同步与回读由主执行人执行，不能用原33文件回读冒充新manifest已落盘。
+- **下一步**：PVE已弹出，交x86 UEFI实机试启动；不需回Mac挂载，macOS自动可写HFS可能改变介质元数据。六台目标安装与软件应用仍NOT_RUN；本次未触USB、不改index、不commit/push。
+
+
+## 2026-11-24 07:34:45 CST · 最终预置USB同步与实际整包核验通过
+
+- **真实交付**：`preload-final-sync.json` complete=true，FLEET-SETUP卷内FLEET-SETUP-20261123包33个清单文件、301,786字节逐一回读SHA通过，manifest SHA256=`24b4f50bbaf840436b285c00e19e8f97ff305837c9686e4d28d637afa2fb725e`；本次变更4个包文件，原根目录名称保留。含manifest共34文件305,159字节；未建立原个人资料全内容SHA基线。
+- **实际USB验收**：`preload-final-bundle-verification.json`记录从USB运行verify-readonly.py --bundle-only，exit0 / ok=true / checked33 / errors=[]，独立复核通过。状态FINAL_USB_READBACK_PASS、rename COMPLETE；资料盘安全弹出仍PENDING，等真实回执。
+- **冻结边界**：最终包/SHA不再改；包内docs是复制前生成快照，最终交付回执独立保留在MBP，根仓介质交接页的较晚状态优先。本次仅四入口/privateJSON收口，不触USB/localpayload，不改index、不commit/push。Ubuntu/PVE已校验弹出，实际x86启动与六台目标安装/软件应用仍NOT_RUN。
+
+
+## 2026-11-24 07:35:59 CST · 最终预置资料盘已安全弹出
+
+- `preload-final-eject.json`实证ejected=true、force=false，原生Disk /dev/disk4 ejected，弹出前重核同卷UUID/卷标/整盘归属与最终manifest。上一节PENDING属于此前时点，当前资料盘已安全弹出。Ubuntu及PVE已分别校验弹出，最终三支交付介质均完成各自回读与安全弹出。
+- 本次仅四入口/private状态收口，最终localpayload/USB/SHA冻结不再改。可携文档保留生成时点，较晚交付和弹出证据在MBP；实际x86启动、六台安装/目标软件应用仍NOT_RUN。
+
+
+## 2026-11-24 · 安装后初始化向导v2已交付，正常弹出受阻
+
+- **程序与边界**：现行入口`ops/fleet-setup/README.md`，Ubuntu `sudo bash setup.sh`、PVE root `bash setup.sh`；guided apply/plan/check已实现。系统仍由官方交互安装，向导不选盘、不装系统；网络/官方APT源/Python3.9+等前提按说明核，缺Python需人工最小引导，不宣称离线全自动。02、UM870、未定235B只读，旧NAT/guard与PVE既有工作负载保护保留。
+- **实际工程与Linux证据**：main定向67合同PASS/94.891秒，61+6独立双解释器review CLEAR；真实Ubuntu24基线、SSH首次socket激活与幂等已覆盖，最终包Ubuntu24入口/check和Ubuntu26实际首装/check/repeat PASS。首轮SSH PARTIAL及后续修复证据保留，未抹成从未失败。四QA容器及专用VM均已停止，不改原有VM/默认连接。既有全仓8失败仍为原工程债，定向通过不代表全仓全绿；PVE实机/TS真实登录/x86启动/六台安装均未验。
+- **实际USB发布**：`usb-v2-publish.json` complete=true/VERIFIED，新目录FLEET-SETUP-20261124，45项390,083字节逐一读回，manifest=`e1ad977518f9f494d11bc3b9f47cb0daca5af0fad2e263dd8848501d61921c26`；旧目录FLEET-SETUP-20261123的33项前后SHA同，原根目录名称保留，独立review通过。未raw写/格式化或改官方ISO，未建立原个人资料全部内容SHA基线。冻结v2及legacy-v1不再改，较晚执行状态取本仓入口及MBP私有回执。
+- **实际受阻收尾**：两次正常diskutil eject exit1，11:01:59 CST详细回执`usb-v2-eject-failed-details.json`显示loginwindow拒绝卸载；ejected=false/force=false，未kill系统/用户进程，保持挂载保护资料。当前V2_READY_USB_VERIFIED_EJECT_BLOCKED，关闭相关窗口后Finder正常弹出，未成功不要直接拔盘；旧07:35的v1弹出只留历史。
+- **文档收口**：仅6个入口/任务文档及私有delivery-status.json更新，不改index、不commit/push；程序源码、打包README、冻结packet/USB均不由本次文档修改。
+
+## 2026-12-01 17:16 CST · 两台单位 Studio 外置存储与可达性实测收口
+
+- **宿主订正(本节的前提)**:本轮执行宿主经 `uname -n` 实测是 **mbp**,不是 Mac mini。此前把宿主当成 mini 导致同一批 SSH 尝试被读成「mini 到单位 Studio 全不通」,与 `~/.local/state/work-agent/closeouts/20261201-studio-external.pQcXNGsn/` 里 17:03–17:05 的成功输出相矛盾。矛盾已解释:**成功的那几条就是 MBP 本机发起的**,16:59–17:02 的 timeout 是更早时点的旧回执,不是同一时刻的对照。先前 closeout 里「unit-mac-02 不可达」的判断按此作废。
+- **unit-mac-01(= `studio-01` 锚点)**[已验证]:tailnet `100.74.244.58`,LAN `192.168.77.202`(另有 `192.168.43.81`),`diskutil list external physical` **无任何输出 => 零外置物理盘**;内置 `/` 926Gi 已用 13Gi(2%);uptime 46 分钟。
+- **unit-mac-02(= `unit-studio-01` 锚点)**[已验证]:tailnet `100.124.50.75`,`uptime` 3:39。**外置物理盘 3 块**(`/dev/disk4` 2TB SSD · `/dev/disk5` Lexar SSD THOR PRO 2TB · `/dev/disk8` DK5A1-4T 4.1TB),**卷 5 个**全部可读:`/Volumes/Data`(1.9Ti 用 137Gi 8%)、`/Volumes/MOVESPEED`(1.9Ti 用 115Gi 7%)、`/Volumes/SHAREDMODEL`(1.9Ti 用 849Gi 45%)、`/Volumes/SHAREDWORK`(976Gi 用 100Ki 1%)、`MODEL-STORE`。**订正**:closeout 原记「4 块外置盘」是误读(把 APFS 容器虚拟盘算进了物理盘),物理盘实测 **3 块**。
+- **台账锚点漂移(`scripts/studio_ledger_anchor_audit.py` 实测, verdict=`aligned`)**:`unit-studio-01` 的物理身份(IOPlatformUUID `35B0E1A6-B9DE-5465-8DF6-0DCDD18AD035`)与锚点逐字一致;但 **hostname MISMATCH**(锚点写 `unit-studio-01`,实测 `unit-mac-02`)、**锚点声明的 LAN `192.168.77.112` 实测不存在**、实测地址 `192.168.77.200` 未登记;`studio-01` 侧 `192.168.77.202` / `169.254.216.196` / `192.168.43.81` 三个实测地址均未登记。端点面 3000/7890/8000/8001/9090 全部 MATCH。
+- **边界**:本节只做只读采集与文档回写,未改任何远端配置、未改 `~/Project/fleet-ops/inventory/hosts.toml`、未 commit/push。地址登记订正与 `.112 / .200 / .110` 三种写法的口径统一另登记为待办,不在本节自行改表。

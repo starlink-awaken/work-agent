@@ -1,0 +1,83 @@
+{
+  "schema": "work-agent.hop3-studio-stage/v1",
+  "observed_at": "2026-11-07T00:43:12.057604+00:00",
+  "current_host": "mbp",
+  "scope": "local sources and existing historical archives; no target connection",
+  "original_architecture_unchanged": true,
+  "fleet_location": {
+    "repo": "/Users/xiamingxing/Project/fleet-ops",
+    "id": "studio-01",
+    "old_zone": "home",
+    "new_zone": "lab",
+    "source": "user report 2026-11-07",
+    "other_hosts_unchanged": 28,
+    "only_target_zone_and_notes_changed": true,
+    "ssh_and_ansible_generated_bytes_unchanged": true,
+    "tests_run": 16,
+    "test_result": "OK",
+    "generator_check": "PASS",
+    "digests": {
+      "before": {
+        "inventory/hosts.toml": "cc09588a1b2ee05430302a881d05c0c19738c2e67b1b56bf2f34f2b627c42b84",
+        "generated/nodes.json": "276cc68e15c43f538b2ed750f38a9fdddc4473dcff31edea7af468e43e0b92c3"
+      },
+      "after": {
+        "inventory/hosts.toml": "86be33dc027a2a1505fea3ffaa6591888ab424df0cad8d1afaacd54fc0019aca",
+        "generated/nodes.json": "7e12298ba3b652b9d9366ccbdd1029def08a695db8a7b0eb3026f99fe7b49bcd"
+      }
+    }
+  },
+  "backups": {
+    "local_historical_archives": 3,
+    "all_receipt_digests_match": true,
+    "all_regular_member_bytes_readable": true,
+    "physical_origin_verified": false,
+    "current_dual_studio_independent_restore": "UNPROVABLE"
+  },
+  "access": {
+    "local_ssh_config_prechecks": 2,
+    "local_ssh_config_prechecks_exit_code": 255,
+    "reason": "No user exists for uid 501",
+    "remote_attempted": false
+  },
+  "ops_candidate": {
+    "worktree": "/Users/xiamingxing/.codex/worktrees/57eb/work-agent",
+    "status": "reviewed_candidate_not_published",
+    "main_live_source_untouched": true,
+    "launchagent_declared_main_source": true,
+    "loaded_runtime_unverified": true,
+    "tests_run": 152,
+    "test_result": "OK",
+    "test_duration_seconds": 10.756,
+    "python": "system 3.9.6",
+    "review_report": ".omo/evidence/hop3-studio-ops-review-20261107.md",
+    "candidate_manifest": ".omo/evidence/hop3-studio-ops-candidate-manifest-20261107.json",
+    "candidate_bundle": ".omo/evidence/hop3-studio-ops-candidate-20261107.tar.gz",
+    "root_live_source_digest_check": "10 recorded baseline files unchanged"
+  },
+  "studio_physical_migration": "user_reported_done",
+  "new_hosts": "not_arrived",
+  "home_mini_ha_migration": "deferred",
+  "network_or_deployment": false,
+  "commit_or_push": false,
+  "inputs": {
+    "hop3-studio-native-access-audit-20261107.json": "be25ccd7752bdf5767999c6cd1f7154f2254ce01504b3025814958ccb9717af6",
+    "hop3-studio-native-access-audit-20261107.md": "03f2ec525fafa84f0889e21485f812e13300e0b2133c6cb148ea4d7517c9e67d",
+    "hop3-studio-existing-backup-audit-20261107.json": "d6cdfc26337e5aba070ac63e4f474251c5b656016cae90aee7ffd8dc0c53738b",
+    "hop3-studio-existing-backup-audit-20261107.md": "904bc1e8ee523d08ecbf5d0d988a0e97cc6363aaa2088e9164db891c229f68a3",
+    "hop3-studio-evidence-review-20261107.md": "ef65b3f7e480a4291dfc68b7a67f638e2316b2ce8399c5f79fd84776af50a157",
+    "hop3-studio-fleet-location-review-20261107.md": "a08ceb5048bdf2def9468bb3976f38dd9a299c0aa503172b0ce705eab351df47"
+  },
+  "finalized_at": "2026-11-07T00:48:50.086579+00:00",
+  "open_runtime_requirements": [
+    "normal local user resolution or another already-authorized execution entry",
+    "controlled Ops release window (live-source main/shell and singleton process boundary)",
+    "two Studio identities and current authorized service observations",
+    "per-device data scope and independent backup/restore evidence",
+    "new hosts arrival and verification; home Mini/HA migration remains deferred"
+  ],
+  "stage_consistency_review": {
+    "result": "CLEAR",
+    "report": ".omo/evidence/hop3-studio-stage-final-review-20261107.md"
+  }
+}

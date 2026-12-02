@@ -1,0 +1,26 @@
+{
+  "task": "scripts/wisp-preflight.sh",
+  "scope": "remove local ARP deletion and unknown SSH host-key acceptance",
+  "mutating_commands_executed": false,
+  "network_commands_executed": false,
+  "checks": [
+    {
+      "command": "bash -n scripts/wisp-preflight.sh",
+      "exit_code": 0
+    },
+    {
+      "command": "rg -n 'arp[[:space:]]+-d|StrictHostKeyChecking=accept-new' scripts/wisp-preflight.sh",
+      "result": "no matches"
+    },
+    {
+      "command": "git diff --check -- scripts/wisp-preflight.sh",
+      "exit_code": 0
+    }
+  ],
+  "changes": {
+    "ssh_host_key_policy": "StrictHostKeyChecking=yes",
+    "ssh_hostkey_updates": "UpdateHostkeys=no",
+    "arp_retry": "removed",
+    "ping_retry": "removed"
+  }
+}

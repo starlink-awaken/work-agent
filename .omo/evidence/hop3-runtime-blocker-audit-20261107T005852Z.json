@@ -1,0 +1,91 @@
+{
+  "schema": "work-agent.hop3-runtime-blocker-audit/v1",
+  "observed_at": "2026-11-07T00:58:52.026733+00:00",
+  "scope": "current runtime prerequisites, not completion or new task authority",
+  "previous_goal_turn_classification": "progress: canonical fleet placement aligned, isolated Ops implementation verified",
+  "current_audit_verdict": "NO_SAFE_RUNTIME_ACTION",
+  "completion_proven": false,
+  "coverage": {
+    "source_tasks": 29,
+    "old_candidates": 61,
+    "old_candidates_linked_to_hop3": 45,
+    "old_candidates_without_direct_equivalent_retained": 16
+  },
+  "local_access": {
+    "uid": 501,
+    "aliases_prechecked": [
+      "studio",
+      "unit-studio"
+    ],
+    "exit_codes": [
+      255,
+      255
+    ],
+    "reason": "No user exists for uid 501",
+    "remote_attempted": false,
+    "prior_consecutive_goal_turn_evidence": [
+      {
+        "path": ".omo/evidence/home-office-v3-studio-source-reconcile.json",
+        "measured_at": "2026-11-06T23:46:58.458073+00:00",
+        "sha256": "3a8e79abab791f90a9364633d72f18c1067ba0808b7a8923212f2a75ee40d121",
+        "same_local_uid_blocker": true
+      },
+      {
+        "path": ".omo/evidence/hop3-studio-native-access-audit-20261107.json",
+        "measured_at": "2026-11-07T00:34:15.185276+00:00",
+        "sha256": "be25ccd7752bdf5767999c6cd1f7154f2254ce01504b3025814958ccb9717af6",
+        "same_local_uid_blocker": true
+      }
+    ],
+    "recurrence_threshold_satisfied": true
+  },
+  "native": {
+    "entry": "/Users/xiamingxing/Workspace/bin/agent-workflow.py",
+    "verbs_used": [
+      "status --json",
+      "observe --json"
+    ],
+    "exit_codes": [
+      1,
+      1
+    ],
+    "status_ok": false,
+    "run_count": 408,
+    "active_run_count": 4,
+    "live_locks": 0,
+    "stale_locks": 6,
+    "observer_ok": false,
+    "decision": "escalate",
+    "finding_count": 8,
+    "finding_categories": {
+      "expired_lock": 6,
+      "active_run_missing_locks": 2
+    },
+    "previously_authorized_fib02_active_match": false,
+    "claim_or_lock_or_owner_mutation": false,
+    "status_parsed_payload_sha256": "9c0494feafdef7785028a464fa3863b2110da8e812162dc110b6ea4c441b0abd",
+    "observer_parsed_payload_sha256": "0d1d52a80c4ea016c453d8677e3e54d94ef01d1fde372b34b3d03c3d720ea0c5"
+  },
+  "home": {
+    "known_local_project_paths_unavailable": true,
+    "current_ha_instance_and_address": "UNVERIFIED",
+    "network_scanned": false,
+    "migration": "deferred"
+  },
+  "new_hardware": "not arrived per latest user report; not independently inspected",
+  "next_real_actions": [
+    "restore normal user context or provide an already-authorized working entry, then verify S00 and existing UM870 T01/T02/T06",
+    "original Broker owners resolve escalated admission conditions before product changes",
+    "identify existing home-agent/HA authority entry before H00/H01/H02",
+    "verify new hardware on arrival before dependent installations"
+  ],
+  "pending_user_entry_question": "already asked, no response received; not treated as approval",
+  "preserved": {
+    "original_architecture": true,
+    "reviewed_ops_candidate_and_overlay_not_published": true,
+    "home_mini_ha_placement": true,
+    "unrelated_dirty_worktrees": true
+  },
+  "report": ".omo/evidence/hop3-next-action-audit-20261107T005852Z.md",
+  "report_sha256": "3fe448cf8d64e84731d3e364f70f66a1e5e004be2326f617b3a489654b3c4eab"
+}

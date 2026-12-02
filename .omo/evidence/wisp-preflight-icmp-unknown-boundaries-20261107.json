@@ -1,0 +1,25 @@
+{
+  "task": "scripts/wisp-preflight.sh",
+  "scope": "preserve unknown network state and keep preflight nonzero on unknown prerequisites",
+  "network_commands_executed": false,
+  "checks": [
+    {
+      "command": "bash -n scripts/wisp-preflight.sh",
+      "exit_code": 0
+    },
+    {
+      "command": "rg -n '不在线|尚未接线|LAN 段不可改|DNS 不通|多为 .*policy_out|arp[[:space:]]+-d|StrictHostKeyChecking=accept-new' scripts/wisp-preflight.sh",
+      "result": "no matches"
+    },
+    {
+      "command": "git diff --check -- scripts/wisp-preflight.sh",
+      "exit_code": 0
+    }
+  ],
+  "behavioral_contract": {
+    "icmp_failure": "reported as unresponsive/unknown, without physical-state inference",
+    "vm_icmp_failure": "fail recorded, then PVE configuration and HTTP read continue",
+    "ssh_or_http_failure": "fail recorded with cause unknown",
+    "unknown_prerequisite": "nonzero exit remains via FAIL_COUNT"
+  }
+}

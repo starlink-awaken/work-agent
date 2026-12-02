@@ -1,0 +1,16 @@
+{
+  "observed_at": "2026-11-06T23:48:45.873812+00:00",
+  "validator": {
+    "exit": 0,
+    "valid": true,
+    "runtime_validation_performed": false
+  },
+  "unittest": {
+    "run": 42,
+    "result": "OK"
+  },
+  "live_commands_run": false,
+  "collector_run": false,
+  "ansible_run": false,
+  "archive_sha256": "3a6c36b3bdba4b1df06dbdbd652b954c68fefa3f8156720df1245564b03f2102"
+}

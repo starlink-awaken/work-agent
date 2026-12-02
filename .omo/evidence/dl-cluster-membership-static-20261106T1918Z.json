@@ -1,0 +1,60 @@
+{
+  "measured_at": "2026-11-06T19:18:34Z",
+  "scope": "static local registry metadata only; no network probes or host connections",
+  "work_agent": {
+    "source": "scripts/ops_engine/config/ops_config.json",
+    "sha256": "1ff16caf342dfa251b49c4a428d49bc1ac6ce142584aa48978237f769f78e995",
+    "nodes": {
+      "count": 6,
+      "type_counts": {
+        "host": 2,
+        "vm": 2,
+        "infra": 2
+      },
+      "role_counts": {
+        "pending": 3,
+        "pbs": 1,
+        "storage": 1,
+        "infer": 1
+      }
+    },
+    "bots_fleet": {
+      "count": 8,
+      "type_counts": {
+        "bot": 8
+      },
+      "role_counts": {
+        "idle": 8
+      }
+    }
+  },
+  "fleet_ops": {
+    "source": "inventory/hosts.toml",
+    "head": "2f3c75f2036a21aeccac0f0bce095b40334dac55",
+    "sha256": "7355f6c7c10b45307ff288e5be8b372cd34a9a7927a8ffe849292d8adca5c737",
+    "zone_lab_records": 14,
+    "role_counts": {
+      "worker": 6,
+      "lab-gw": 1,
+      "backup": 4,
+      "hypervisor": 1,
+      "inference": 1,
+      "compute": 1
+    }
+  },
+  "name_set_comparison": {
+    "ops_distinct_hostnames": 14,
+    "fleet_zone_lab_ids": 14,
+    "hostname_id_intersection": 13,
+    "ops_only": 1,
+    "fleet_zone_lab_only": 1
+  },
+  "interpretation": [
+    "ops_config.nodes and bots_fleet are separate unit-domain inventory selectors; infra stays outside the bot execution pool",
+    "bots_fleet role=idle is registry metadata, not live capacity or dispatch readiness",
+    "fleet-ops zone=lab is an inventory/monitoring label, not proof of a network firewall zone",
+    "hostname/id overlap is not physical identity or network reachability proof; do not merge registries",
+    "membership remains a planning candidate; runtime and authorization are not established"
+  ],
+  "privacy": "No hostnames, IP addresses, credentials, users, machine IDs, aliases, or raw inventory rows included."
+}

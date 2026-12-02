@@ -1,0 +1,45 @@
+{
+  "kind": "reviewed_source_overlay_candidate_not_a_standalone_release",
+  "created_at": "2026-11-07T00:48:00.445143+00:00",
+  "candidate_worktree": "/Users/xiamingxing/.codex/worktrees/57eb/work-agent",
+  "source_files": {
+    "scripts/ops_engine/collectors/health_check.py": "66648b435ca945747f0856a9eaf643bb204afeb00f73e83ad14c4a186a290a85",
+    "scripts/ops_engine/collectors/resource_monitor.py": "a3467517ab0ee2c935313561f5c5f8588adbfdaef411b6aac82c745c15772087",
+    "scripts/ops_engine/collectors/remote_readings.py": "b05091953ae9c113aa15e9b2538450be208ab78bd1d5a111c9f45388be26ed9b",
+    "scripts/ops_engine/collectors/node_observation.py": "a7ceee216a5b8796994f091ca7bdf77e53344b7feb9ca9ee037cf8987c9958a3",
+    "scripts/ops_engine/scripts/node_health.sh": "c28920994a3a5c0876022e89a0b98dfc487c83cac127c451884bd26ec38363b5",
+    "scripts/ops_engine/main.py": "b02d7afea1306a4bd70e64a2350d421a6e693f86a07a567bbb3636e3db8baa67",
+    "scripts/ops_engine/db/models.py": "db4192300cedc42934f57e126dc0056e00df5d85b972c4431cbaf77a7e7bb49b",
+    "scripts/ops_engine/localbrain-ops.5m.sh": "71ea4b4b57d684339210b53d0f978785d2fc7b8c1ba1681b8134008f20543fdc",
+    "scripts/ops_engine/README.md": "21243852643b783e876f52374722ed554c5c6d2145f34f85f244b3d6dd750681",
+    "tests/test_ops_engine.py": "e91fe5e354337fa7191ab169c0b60c0246b1ecc8602451e7d07895eaf4ab557b"
+  },
+  "existing_target_baseline": {
+    "scripts/ops_engine/collectors/health_check.py": "585127fde7315409392fd3907c309f9779f79674c0a1bfe40985211bd7e3f579",
+    "scripts/ops_engine/collectors/resource_monitor.py": "74f523e152e5b60604e8a2f608b8d9733e08d3ef5c6c3fb64422ea07523f6efa",
+    "scripts/ops_engine/collectors/remote_readings.py": null,
+    "scripts/ops_engine/collectors/node_observation.py": null,
+    "scripts/ops_engine/scripts/node_health.sh": "ce2337cce0112e9779e65a3fdff30abaab4eecf34f0141d53f6c7506b7f29227",
+    "scripts/ops_engine/main.py": "283f0c8e7134eaa4c5cfb1418098546ebbfb7e49db34493ce741bb863f842a3b",
+    "scripts/ops_engine/db/models.py": "9c6148a9cb83b485b6bd1f268d3c603d331274cc650c0b65260620fa3800fc50",
+    "scripts/ops_engine/localbrain-ops.5m.sh": "53c7ae3b1c454bbc439a27eb6bad90586d4f2a0c28f210731476f401f6949c3c",
+    "scripts/ops_engine/README.md": "ff75f6d4a1b7947d82cf4d30e4a9af816b0013268d8312ae39e653f38952f57c",
+    "tests/test_ops_engine.py": "f9f133815a7a65d2632acb129e6f9beb7fca658d1d49449d6794cd98de3656c5"
+  },
+  "new_targets_expected_absent": [
+    "scripts/ops_engine/collectors/remote_readings.py",
+    "scripts/ops_engine/collectors/node_observation.py"
+  ],
+  "readonly_helper_dependency": {
+    "path": "scripts/_bounded_read.py",
+    "sha256": "3ef95e7fbcea122b7b648d46a5cbbe928dd1a100a505987ca6473a124b310465"
+  },
+  "published": false,
+  "active_source_unchanged": true,
+  "requires_original_ops_release_owner_and_window": true,
+  "bundle": {
+    "path": ".omo/evidence/hop3-studio-ops-candidate-20261107.tar.gz",
+    "sha256": "d1a3513b4583610e85e4411e7742c0322f4e927a9663128dfea85d69405d7e5c",
+    "verified_member_digests": 10
+  }
+}

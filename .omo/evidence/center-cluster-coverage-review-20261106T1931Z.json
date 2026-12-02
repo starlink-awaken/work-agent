@@ -1,0 +1,19 @@
+{
+  "schema": "work-agent.review-receipt/v1",
+  "subject": "docs/architecture/infrastructure-landscape/DEPLOYMENT.md#center-domain-cluster-coverage",
+  "reviewer": "c08_review",
+  "result": "CLEAR",
+  "measured_at": "2026-11-06T19:31:56Z",
+  "verified": {
+    "unmapped_center_domain_pairs": 18,
+    "per_domain_counts": {
+      "D-H": 5,
+      "D-L": 7,
+      "D-C": 6
+    },
+    "pairs_unique": true,
+    "excluded_external_references": ["D-C/C10", "D-C/C11"],
+    "C14_C15_unmapped_and_undecided": true
+  },
+  "scope": "architecture-document coverage review only; no runtime, network, capacity, or deployment verification"
+}

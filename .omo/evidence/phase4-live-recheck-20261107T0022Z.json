@@ -1,0 +1,37 @@
+{
+  "measured_at": "2026-11-07T00:22:04+08:00",
+  "host": "mbp",
+  "scope": "read-only live recheck",
+  "user_context": {
+    "uid": 501,
+    "gid": 20,
+    "id_un": "501",
+    "dscacheutil_uid_lookup": "no result"
+  },
+  "dashboard": {
+    "endpoint": "http://127.0.0.1:43191/health",
+    "curl_exit": 7,
+    "result": "connection refused",
+    "port_probe_exit": 1,
+    "launchd_state": "launchctl print gui/501 returned 141: Reentrancy avoided"
+  },
+  "directory_service_diagnostics_at": "2026-11-07T00:23:31+08:00",
+  "directory_service_diagnostics": {
+    "dscl_read_user_record_exit": 70,
+    "dscl_read_user_record_result": "Operation failed with error: eServerError",
+    "dscacheutil_lookup_by_name": "no result"
+  },
+  "omo_broker": {
+    "command": "uv run --offline --with pyyaml python bin/agent-workflow.py status --json",
+    "exit": 1,
+    "ok": false,
+    "active_runs": [
+      "20261104T092627Z-project-code-change-356e143c",
+      "20261104T115230Z-project-code-change-d825f60f"
+    ],
+    "stale_locks": 7,
+    "live_locks": 0
+  },
+  "actions_taken": [],
+  "decision": "No run cleanup or takeover; no Dashboard restart or manual launch. Continue repository-side independent work and retry native live reads in a normal logged-in user session."
+}

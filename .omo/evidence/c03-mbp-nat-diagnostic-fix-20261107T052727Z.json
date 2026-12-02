@@ -1,0 +1,22 @@
+{
+  "command": "bash scripts/mbp-nat-anchor.sh",
+  "observed_at": "2026-11-07T05:27:27+08:00",
+  "exit_code": 1,
+  "machine": "mbp",
+  "read_only": true,
+  "observations": {
+    "rule_interface": "en10",
+    "rule_interface_exists": true,
+    "lab_interface": "en10",
+    "default_route_interface": "en11",
+    "ip_forwarding": "0",
+    "overall": "FAIL_PREREQUISITE"
+  },
+  "validation": {
+    "bash_n": 0,
+    "git_diff_check": 0,
+    "network_configuration_changed": false,
+    "remote_connection_attempted": false,
+    "pf_or_vm_forwarding_proven": false
+  }
+}

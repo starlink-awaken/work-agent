@@ -1,5 +1,46 @@
 # 本轮状态
 
+## 2026-11-24（v2安装后初始化向导，当前）
+
+**当前状态：V2_READY_USB_VERIFIED_EJECT_BLOCKED（2026-11-24）。** 安装后初始化向导v2已实现并写入FLEET-SETUP的新目录`FLEET-SETUP-20261124`，45个清单文件/390,083字节逐一读回通过；旧`FLEET-SETUP-20261123`的33文件前后SHA一致，官方Ubuntu/PVE安装盘未改。正常弹出两次exit1，11:01:59 CST详细回执显示loginwindow阻止卸载；未force、未结束系统/用户进程，资料盘仍挂载。关闭相关窗口后从Finder正常弹出，未成功前不要直接拔盘。
+
+当前执行从[向导说明](../ops/fleet-setup/README.md)和[装机任务书](../docs/superpowers/plans/2026-11-23-fleet-install-agent-tasks.md)接续：Ubuntu `sudo bash setup.sh`、PVE root `bash setup.sh`，guided apply/plan/check已实现；联网/Python3.9+等前提按说明核实，缺Python需人工最小引导。此工具仅安装后初始化，不选盘装系统；只读角色与旧NAT、PVE工作负载保护保留。
+
+main定向67项合同通过（94.891秒），61+6项独立双解释器复核CLEAR；真实Ubuntu24基线、SSH首次socket激活及幂等已覆盖，Ubuntu26最终包实际首装/check/repeat均PASS，专用QA容器和VM已停止。以上不是全仓全绿或六台现场验收；PVE实机、Tailscale真实登录、x86启动及六台安装仍未做。 较晚交付证据取[介质交接](../docs/superpowers/plans/2026-11-23-usb-media-and-preload-handoff.md)，v1人工配方和旧弹出状态留历史，不能当成本次已弹出。
+
+## 2026-11-24（v1安装U盘与预置材料，早期历史）
+
+**较晚实际状态**：替代PVE32GB的v3于2026-11-24 07:26:24—07:29:02 CST完成，complete=true / VERIFIED_EJECTED / DA_GUARD_RELEASED_AFTER_EJECT；两写及两读各累计3,412,357,120字节，两遍回读SHA均匹配官方ISO。目标DA拒挂实测通过、写前denied=1，已弹出且随后释放guard、worker退出。Ubuntu64GB已校验并弹出，原PVE64GB不稳停用；v1/v2失败保留，原FAT/旧预置已被覆盖。MBP66文件备份及资料盘33文件回读沿用；资料盘于07:31:04 CST已由ESD-USB改名FLEET-SETUP，改名前后源包/USB原33文件SHA通过、原根目录名称保留；未对旧资料建立全内容SHA基线。最终USB包33个清单文件/301,786字节逐一回读通过，USB实际bundle-only退出0、ok=true/checked=33/errors=[]，FINAL_USB_READBACK_PASS；包已冻结、复制前docs快照不再改，较晚MBP回执及根仓交接页优先。资料盘已于07:35:59 CST实证安全弹出（非force），三支交付介质均已安全弹出。实际x86启动与六台安装均NOT_RUN。证据见[介质交接](../docs/superpowers/plans/2026-11-23-usb-media-and-preload-handoff.md)。
+
+最终当前执行指令以仓库最新prompt、taskbook及本介质交接页为准；USB内docs仅为生成时点快照，沿用已验成品，不为同步文档再次写盘。
+以下一段为早期盘点/等待认证时点的历史，不代表当前原FAT仍在或替代PVE仍在等待认证：
+
+用户明确授权检查四支USB并直接制作所需介质。已识别两空64GB作为Ubuntu/PVE启动盘目标、一空32GB已更名FLEETSETUP并写入预置包；另一支32GB有工作资料，2TB外置SSD另行排除。27文件初次USB回读SHA全通过，UbuntuGPG签名和官方完整指纹已通过。启动盘实际写入需本机管理员认证，较晚状态和回执见[介质与预置交接](../docs/superpowers/plans/2026-11-23-usb-media-and-preload-handoff.md)。本授权不扩展主机内置盘；未安装六台目标系统。
+
+## 2026-11-23（装机交接纳入统一总方案v3）
+
+用户随后明确先装机并交其他Agent实施。执行入口为[INSTALL-00—06任务书](../docs/superpowers/plans/2026-11-23-fleet-install-agent-tasks.md)和[启动指令](../docs/superpowers/plans/2026-11-23-fleet-install-agent-prompt.md)，展开适合预置的Ubuntu/PVE/guest基线。任务拆解与文档准备不等于设备已安装，逐盘保留和现网变更范围继续按具体目标处理。
+
+用户指定的五台235H/285H装机handoff已与站点自治设计整合，整体入口仍为[统一总方案v3](../docs/2026-11-23-FLEET-SITE-AUTONOMY-MASTER-PLAN.md)，六台顺序取[预配置手册](../docs/2026-11-23-FLEET-PRECONFIGURATION-RUNBOOK.md)。i9优先验真实任务，285h-02首批只盘点保留；01/03独立PVE，UM870保护原系统；第二235H按路由分支先裁角色。五台子计划提供具体安装细节，不能覆盖全局网络、保盘和原生准入。
+
+本轮保全整合前文档，只读重算MBP现存Ubuntu/PVE ISO的SHA-256并与官方HTTPS摘要匹配；Ubuntu GPG签名、USB写入/启动和系统安装均未通过本轮验证。未改生产设备、网络、原Fleet角色或Task/Run/Claim，未commit/push。旧8项工程失败继续保留；新方案的阶段/结果二维回执不代替正式任务状态。
+
+## 2026-11-23（站点自治总方案与六台预配置设计）
+
+用户要求基于“站内自治、出口可替换、本地自动DNS、Tailscale受控跨站管理”形成全面方案，当前目标架构见[站点自治总方案](../docs/2026-11-23-FLEET-SITE-AUTONOMY-MASTER-PLAN.md)，现场步骤见[六台预配置手册](../docs/2026-11-23-FLEET-PRECONFIGURATION-RUNBOOK.md)。保留3×285H、2×235H、UM870在家临时配置后回单位的范围，所有既有数据默认保留。
+
+已形成路由分支、职责/系统矩阵、DHCP/DNS与命名、访问策略、D0—D4、迁移/回退及恢复验收设计；路由硬件/接入权限和盘级范围仍未据计划自动决定。原infra-ops-01优先保留Ubuntu，第二235H仅在明确选择、NIC核验和具体系统处置获准后考虑专用OPNsense。NAS旧规格冲突与上轮工程8失败继续保留。本轮文档不创建正式Task/Run/Claim，不改设备、网络、活动数据库或原ADR；未commit/push。
+
+## 2026-11-23（仓库收口与两地舰队接续）
+
+当前入口为[舰队现况与任务接续](../docs/2026-11-23-FLEET-CURRENT-STATE.md)和[网络与安装计划](../docs/2026-11-23-FLEET-NETWORK-AND-INSTALL-PLAN.md)。用户已确认MBP回家，6台待上线主机=3台285H+2台235H+1台UM870；这是休假几天在家预配置的单位舰队，完成后用于单位，不是家庭常驻节点。单位现留双Studio、M4 Pro、i9、x99、10台bot（含2台未初始化）及NAS。逐台身份仍待核，不当作旧bot池，也不与历史mini-ts身份冲突机器强行绑定。
+
+本轮授权先整理状态与规划。原工作树/index已仓外保全，3个冲突现已合并，本轮新增暂存仅限原3个冲突文件，保留既有其他改动。锚点/端口历史配置实际有调整，原日期/UUID未现场重采证；AGENTS现役nodes口径6→7订正，与原清单7nodes+8bot对齐。4模块220项合同通过、project_check退出0；Python3.15.2完整unittest退出1，4418项/248.075秒，8失败、7跳过，全仓未通过。失败涉及AGENTS计数/体积、5个候选测试CI接线、门禁静态基线漂移及Ops Engine标准库白名单。Python3.13.18仅复验原8个失败case，8/8同样失败、errors0/skips0，排除3.15特有因素；原151文件备份及HEAD1e8e5e5逐字比对确认8项失败条件本轮前已有，但原树有语法冲突，不声称此前已实际跑出8fail。compute_capability_probe三面仅probe_sha256滞后，红码[4]/[5]/[2]、nonred[0,3]未变，人工面0漂、38match/3drift；signal/selectors实证为标准库，固定白名单漏列，本轮未修这些代码/基线。运行验收仍未完成。未commit/push，未改生产设备、网络或原生任务。物理位置更新不更改数据授权域，UM870既有系统/VM/磁盘数据继续保护。
+
+Fleet原清单记载一台235H于11月10日已装Ubuntu、登记active，并有单位固定地址/双网口DHCP、IPforward/NAT和10秒egress-guard；两台235H哪台对应此记录仍待核，另一台不推定已安装。UM870已有PVE/VM自启与vzdump，另有同盘目录假冗余历史。这些是原记录，不是本轮远端实测；在家未上线不等于空机。先核既有系统、数据及转发/守护，不直接复用旧单位出口配置到家网；285H预登记名不作实物事实。用户未回答磁盘保留问题，六台全部保留现有磁盘与数据，不授权擦盘；临时预配置地点不扩展单位数据授权域。
+
+原61项候选、29项HOP3与58项V6.1分别保留来源和责任，不能相加为待办或据候选状态计算完成率。11月18日 crosswalk 为历史快照（28 BLOCKED/24 PARTIAL/3 CONFLICT/3 UNKNOWN，58项 UNBOUND），不等于今天在线状态或工程准入。既有成果继续保留，runtime、独立恢复、控制面和真实业务价值缺口仍未闭合。以下各节均为其标注日期的历史记录。
+
 ## 2026-11-08（系统深度体检波：**入口层与状态层对齐**）
 
 - **体检范围**：mini ＋ MBP 两台机；三仓 = 本仓 `work-agent` ＋ `fleet-ops` ＋ `dotfiles`（omostation `~/Workspace` 作为只读引用面）。⚠ **本波只改文档层与状态层对齐，不改脚本/代码**（唯一例外：`scripts/sched_health_check.py` 增一项 crontab 重复条目检测）。
@@ -10,6 +51,12 @@
   ④ 三份 C2 计划（母计划 / launch / 方案C）此前都没有收口判定、留着 20 条未勾选项 ⇒ 已各加一行判定：母计划与 launch【并入当前主线】，方案C【待用户裁决】（新版本未安装，缺 installer/readback 新版实现与一次非活跃安装＋独立读回回执）。
 - **权威现状指针**：机器与服务端现状看 `docs/2026-11-06-RESPIRE-FLEET-VERIFICATION.md`（含 2026-11-07 各增量）；施工与已验证证据看 `tasks/PROGRESS.md`。
 - ⚠ **四态不许折**：本波只订正「文档比现实旧」，**没有**把任何「实测没做到」写成「坏了」；不可达 ≠ 不存在、读不到 ≠ 坏了。
+
+2026-11-07 最新家庭/单位规划输入及用户补充现况，统一从[家庭单位v3整合](../docs/architecture/infrastructure-landscape/HOME_OFFICE_V3_INTEGRATION.md)与[29项来源任务对照](../docs/architecture/infrastructure-landscape/HOME_OFFICE_V3_TASK_CROSSWALK.md)继续；原61项候选、FIB证据与正式Broker状态分别保留。
+
+基建多中心分类与实施进度从 [全景入口](../docs/architecture/infrastructure-landscape/README.md#实施阶段入口) 查看；阶段状态在对应实施文档维护，本文件不复制阶段台账或现网读数。
+
+本地可做增量：备份工具与算力动作边界修复已回填，246 项定向测试通过；三份历史包只读摘要校验通过，现场恢复与部署未验收。详情仍在上述整合文档和 `tasks/PROGRESS.md`，不替代正式 Broker 状态。
 
 ## 2026-10-27（#60 波：**入口层停更的根因** —— 复位序列弱于对齐契约）
 
@@ -812,7 +859,7 @@
 
 ## 2026-10-22（19:40 CST · 双机仓库同步 + 分支合并 + 复盘）
 
-- **mini 与 MBP 的 `work-agent` 已同步到同一 main（`ffe25cf`）**；MBP 本地 `main` 此前落后 8 个提交，现已快进对齐。复盘全文见 [`docs/2026-10-22-SYNC-RETROSPECTIVE.md`](../../docs/2026-10-22-SYNC-RETROSPECTIVE.md)。
+- **mini 与 MBP 的 `work-agent` 已同步到同一 main（`ffe25cf`）**；MBP 本地 `main` 此前落后 8 个提交，现已快进对齐。复盘全文见 [`docs/2026-10-22-SYNC-RETROSPECTIVE.md`](../docs/2026-10-22-SYNC-RETROSPECTIVE.md)。
 - **分支合并**：`origin/fix/egress-second-layer-uos-20261022`（`623d9e0`，origin/main 的后代）经 [PR #21](https://github.com/starlink-awaken/work-agent/pull/21) squash 合入 main（CI pass），+1492 行第二层出网阻断排查与随身 WiFi 切换实施包。
 - **远端分支 7 → 2**：删除已被 main 覆盖的 `feat/v34-merge-20261022`（`4f98f6e`）、`feat/sync-local-main-20261022`（`5691125`）与已合入的 `fix/egress-second-layer-uos-20261022`（`623d9e0`）、本轮的 `chore/sync-egress-20261022`（`2fb8d74`）；**保留** `prep/omo-studio-20261019`（`a991efa`，治理台账要求：main 上游历史 SHA 可达性 + CI 覆盖 `prep/**`）。
 - **MBP 上 932 行未提交工作已保住**：用户授权提交到 `fix/memory-secret-scan-surfaces` → `ffb77b2`（Ops Engine v0.3：温度监控接入引擎 + 物理过温安全闸 + 节点掉线告警），再合入 origin/main（`9b3addd`，3 处冲突按时间轴/并集解决），**两次 push CI 全绿**。该分支**尚未合入 main，待评审**。

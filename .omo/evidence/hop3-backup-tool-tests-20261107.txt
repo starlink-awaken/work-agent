@@ -1,0 +1,64 @@
+................................................................usage: install-monitor.py [-h] [--replace]
+                          [--only {health,snapshot,gateway,all}]
+                          [--script-root SCRIPT_ROOT]
+                          [--reviewed-source-manifest REVIEWED_SOURCE_MANIFEST]
+                          [--reviewed-snapshot-source-manifest REVIEWED_SNAPSHOT_SOURCE_MANIFEST]
+                          [--reviewed-gateway-source-manifest REVIEWED_GATEWAY_SOURCE_MANIFEST]
+                          [--health-url HEALTH_URL] [--config CONFIG]
+install-monitor.py: error: --only all with a fresh manifest requires --reviewed-snapshot-source-manifest
+......usage: install-monitor.py [-h] [--replace]
+                          [--only {health,snapshot,gateway,all}]
+                          [--script-root SCRIPT_ROOT]
+                          [--reviewed-source-manifest REVIEWED_SOURCE_MANIFEST]
+                          [--reviewed-snapshot-source-manifest REVIEWED_SNAPSHOT_SOURCE_MANIFEST]
+                          [--reviewed-gateway-source-manifest REVIEWED_GATEWAY_SOURCE_MANIFEST]
+                          [--health-url HEALTH_URL] [--config CONFIG]
+install-monitor.py: error: --reviewed-gateway-source-manifest requires --only all
+..usage: install-monitor.py [-h] [--replace]
+                          [--only {health,snapshot,gateway,all}]
+                          [--script-root SCRIPT_ROOT]
+                          [--reviewed-source-manifest REVIEWED_SOURCE_MANIFEST]
+                          [--reviewed-snapshot-source-manifest REVIEWED_SNAPSHOT_SOURCE_MANIFEST]
+                          [--reviewed-gateway-source-manifest REVIEWED_GATEWAY_SOURCE_MANIFEST]
+                          [--health-url HEALTH_URL] [--config CONFIG]
+install-monitor.py: error: --reviewed-snapshot-source-manifest requires --only all
+...........................................................................
+----------------------------------------------------------------------
+Ran 147 tests in 15.839s
+
+OK
+恢复演练回执对账（§5.129）
+  测量时刻 2026-11-07T07:08:29Z ｜ 机器 mbp-Darwin-27.2.0-arm64
+
+【记账方】2 份（读到 1 份）
+  ⚠ /var/folders/2s/pr52f6ys76v__sm_q1fkv_n40000gn/T/wa79-rd-ube21trs/home/.local/share/work-agent/second-host-backup.json（local）—— ⚠ 读不到
+  /var/folders/2s/pr52f6ys76v__sm_q1fkv_n40000gn/T/wa79-rd-ube21trs/home/Backups/studio-work-agent/last-sync.json（local）
+     键：observed_at · restore_drill · retention_cleanup · schema
+     observed_at=2026-10-26T19:30:06+00:00 ｜ 992303 秒前 ｜ ⚠ 已超 TTL
+
+【焦点键 `restore_drill` 下的说法】1 个来源
+  · "NOT_RUN"
+  ✅ 一致（或不足两份可比）
+
+【⚠ 只出现在一份里的键】（⚠ 机器上无法与别家对账）
+  ⚠ observed_at = "2026-10-26T19:30:06+00:00"  ← /var/folders/2s/pr52f6ys76v__sm_q1fkv_n40000gn/T/wa79-rd-ube21trs/home/Backups/studio-work-agent/last-sync.json
+  ⚠ restore_drill = "NOT_RUN"  ← /var/folders/2s/pr52f6ys76v__sm_q1fkv_n40000gn/T/wa79-rd-ube21trs/home/Backups/studio-work-agent/last-sync.json
+  ⚠ retention_cleanup = "DISABLED"  ← /var/folders/2s/pr52f6ys76v__sm_q1fkv_n40000gn/T/wa79-rd-ube21trs/home/Backups/studio-work-agent/last-sync.json
+  ⚠ schema = "work-agent.backup/v1"  ← /var/folders/2s/pr52f6ys76v__sm_q1fkv_n40000gn/T/wa79-rd-ube21trs/home/Backups/studio-work-agent/last-sync.json
+
+【⚠ 声明方与硬编码】声明方 2 个（⚠ 写死的有 2 个）
+  ops/studio/health.py ast `restore_drill` = "NOT_RUN"（second-host-backup.json）
+  ops/studio/pull-backups.sh text `restore_drill` = "NOT_RUN"（last-sync.json）
+
+【谁【提到】它】（⚠ ⚠ 提到 ≠ 读 · Python 侧 AST 权威 · shell 侧文本辅助）
+  ✅ ops/studio/health.py（AST）
+  ⚠ 仓内 ops 汇总的输入路径：2 条
+     · reports/local/ops-inputs/native-fleet.json
+     · reports/local/ops-inputs/second-host-backup.json
+  ⚠⚠⚥ **不在【仓内 ops 汇总】输入里的**：1
+     ⚠ /var/folders/2s/pr52f6ys76v__sm_q1fkv_n40000gn/T/wa79-rd-ube21trs/home/Backups/studio-work-agent/last-sync.json
+
+【结论】
+  ⚠⚠⚥ **⚠ 2 个「演练状态」的值是【硬编码常量】**
+  ⚠⚠⚥ **⚠ 「restore_drill」这个值在仓里被【写死】在 2 处**
+  ⚠⚠⚥ **⚠ 1 份回执【不在仓内 ops 汇总的输入里】**（⚠ ⚠ 这【不等于】「没人看它」—— ⚠ 运行时读取不在这个口径里）

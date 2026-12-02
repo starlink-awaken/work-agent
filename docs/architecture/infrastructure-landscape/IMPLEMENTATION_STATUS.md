@@ -13,10 +13,10 @@
 | 项目 | 已取得的证据 | 当前边界 |
 |---|---|---|
 | FIB-01 逐对象新鲜度 | 11 个冻结文件；90 项测试通过；独立产品与操作脚本审阅 PASS；mini 采集代码及 MBP 六个读面文件更新；实际 API／WebSocket 与隔离真实本机 canary 通过 | 完整生产采集→同步→读面链未证明；浏览器渲染未验证；不能记为完整验收 |
-| FIB-02 三个时钟 | `BET-Y2Q4-T10-286`，正式运行 `20261105T080040Z-bet-execution-266585a2`；5 个产品范围文件冻结并独立审阅 PASS | 未部署、无浏览器证据；116 PASS 与 2 项既有 FAIL 并存；两次本地提交已完成，发布未执行 |
+| FIB-02 三个时钟 | 11/05 隔离尝试冻结的 5 个文件与 T286 run 仍是冲突草稿；Workspace 后续以 `BET-Y2Q4-T10-290`、PR #5071 合入基础时间语义，70 项定向测试及原生收口证据见下方更新 | T290 台账为 `done`，但 `materialized_brief` 仍 `UNCONFIGURED`、价值轴 `NOT_PROVEN`；跨域复制时钟、Dashboard 消费、浏览器与人类验收仍未闭合。T286 隔离 run 仍 blocked，不是 T290 的登记或交付 |
 | FIB-03…05 | 沿用首批候选的责任与依赖 | 本轮未实施；身份、角色、权限及既有服务迁移不因本页扩大范围 |
 
-FIB-02 的 Ledger／spec 登记仅在隔离 worktree 留有差异；canonical Ledger 未改，其路径另有活跃 owner，未接管。正式源码 run 已通过原生 `close --status blocked` 终止，仅释放自身锁；BET 仍 pending。该终止不是 verification／closeout 通过，也没有执行 tag、submit 或 BET complete；回读见 `admission/blocked-close-readback.json`。单次登记授权已随登记成功结束，不延伸为后续动作授权。本阶段没有 push 或 merge。
+2026-11-05 的 T286 Ledger／spec 登记只在隔离 worktree 留有差异；当时 Workspace `main` 落后本地 `origin/main` 40 个提交，本地可见台账已将 T286 登记给 ADR-0456 B4b。该次 T286 源码 run 已通过原生 `close --status blocked` 终止，未执行 tag、submit 或 BET complete；回读见 `admission/blocked-close-readback.json`。2026-11-06 22:28 CST 再对齐 Workspace 远端与本地跟踪引用后，确认正确的 FIB-02 基础时间语义编号为 T290，已在 PR #5071 合入并由原生收口腿登记 `done`。旧 T286 冲突记录只描述那次隔离尝试，不再代表 T290 当前正式状态；完整 FIB-02 与第一批整合仍受上表及第四阶段复制时钟 `HOLD` 边界约束。本 work-agent 阶段没有执行 push 或 merge；Workspace 的 T290 合入由另一交付腿完成。
 
 ## 接口与时间语义
 
@@ -51,3 +51,9 @@ Multica 的 SIRI-56（Kimi）运行失败、原因未知；SIRI-57（Grok）首�
 2. FIB-02 本地提交已完成，原发布链处置仍由原 owner 核清；大小合同差异单独裁决，之后再用实际受管 revision 取得三时钟响应及浏览器证据。
 3. FIB-01 获得真实生产采集→同步→实际读面证据后，再补浏览器对象抽样与独立验收；现有 canary 继续只作为隔离真实局部采集证明。
 4. 后续仅按 [首批整合候选](FIRST_INTEGRATION_BATCH.md) 的原责任和前置条件推进；不自动迁移 43 个 plist、不进入 U02、不更改身份、角色或权限。全部测试、独立审阅、现场验证与人类接受分别记录，缺一项就保留对应未证明状态。
+
+## 2026-11-06 跨仓状态校正：FIB-02 基础时间语义
+
+22:28 CST 只读核对 Workspace 远端 `main`：`git ls-remote` 返回 `4c662cdbb5335e5430fb2443de97c1ac0d53578f`，与本机 `origin/main` 跟踪引用一致；未 fetch 或改写共享 Workspace。原生 BET 台账现将基础 FIB-02 投影时间语义登记为 `BET-Y2Q4-T10-290`，状态 `done`，工程提交 `3349250e8435c0f175da7eb3d29f01d48c9da036` 已通过 PR #5071 合入。T10-286 仍属于另一条 B4b 工作，不能再用于 FIB-02。
+
+收口证据 `docs/reports/2026-11-06-t10-290-fib02-projection-time-semantics-closeout.md` 记录 70 项定向测试通过，生产部署码与 `origin/main` 的两个核心文件 SHA-256 一致；自然发布器重写副本后，现网仍显示内容 `STALE`、租约 `VALID`，证明内容年龄与服务租约状态可区分。副本重写有现场读数，但 Dashboard 的 `materialized_brief` 整面为 `UNCONFIGURED`，实际复制时间读面仍未接通、不可判。台账 `value.status=NOT_PROVEN`。因此此校正只确认 T10-290 的工程与收口状态，不把完整 FIB-02 或第一批整合记为完成。当前跨域复制时钟的 `HOLD`、Dashboard 读面和浏览器/人类验收缺口继续以[第四阶段状态](PHASE4_STATUS.md)为准。证据来自已核对的远端主干及其原生收据，不代表本仓执行了部署。

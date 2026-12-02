@@ -1,0 +1,70 @@
+{
+  "observed_at": "2026-11-07T00:30:51.138755+00:00",
+  "scope": "offline_code_and_controller_fixture_validation_only",
+  "review": "CLEAR / APPROVE (independent agent, not human deployment approval)",
+  "review_report": ".omo/evidence/hop3-baseline-code-review.md",
+  "tests": {
+    "run": 98,
+    "result": "OK",
+    "duration_seconds": 26.631,
+    "command": "python3 -B -m unittest tests.test_home_office_collect_host tests.test_home_office_inventory tests.test_home_office_baseline tests.test_bounded_subprocess_contract tests.test_memory_layer_probe.BoundedReadContract tests.test_module_hygiene_contract tests.test_mutation_harness.HarnessAnchorTests"
+  },
+  "ansible": {
+    "isolated_core_version": "2.22.0",
+    "production_version_selected": false,
+    "syntax_check": "PASS_empty_inventory",
+    "controller_projection": "temporary copy retaining only first localhost delegate verification plus assertion; no raw or mutation tasks",
+    "normal_case": {
+      "exit_code": 0,
+      "ok": 2,
+      "changed": 0,
+      "failed": 0
+    },
+    "unsafe_override_case": {
+      "exit_code": 2,
+      "ok": 0,
+      "changed": 0,
+      "failed": 1,
+      "interpretation": "EXPECTED_REJECTION_before_remote"
+    }
+  },
+  "project_check": "PASS (61 candidates)",
+  "coverage": {
+    "drifted": false,
+    "missing_references": 0,
+    "action_page_verdict": "CONSISTENT",
+    "actions_file_verdict": "CONSISTENT",
+    "metrics_page_verdict": "CONSISTENT"
+  },
+  "resolved_findings": [
+    "Reject unknown kernel shape",
+    "Normalize only completed fixed virtualization detector none/rc1 with empty stderr; retain all other failures",
+    "Use actual collector producer shape in ops consumer contract and align fixture time without weakening freshness",
+    "Preserve live virtualization diagnostics for exact comparison"
+  ],
+  "files": {
+    "ops/home-office/verify_baseline_candidate.py": "920cc2bfd96566bfec4f1eb2a6fb8c5202efc6dc3519bb2bee3e4b22d55bb3d6",
+    "ops/home-office/target_preflight.py": "91315d97a88aa4ebd050339314adf7448c40d60e0d32c7a14002f2106efd7d4b",
+    "ops/home-office/ubuntu-baseline.yml": "e0381e3c79bd3832aebee6bb83bdc0f759d718ed4cd836faeab71bc6c275314b",
+    "tests/test_home_office_baseline.py": "0754facc3a41f36172d302c930f4949b9483beb33cc5e2b9d9b7cc3000331559",
+    "ops/home-office/README.md": "6bde0acb80b57f937e40933535cbb1eb8c9c941b37361489014edf338db1b3b4",
+    "ops/home-office/collect_host.py": "57d9fef61d0263fcbc1ec37dccd4cea5641592abc6be5803c3db0425589232b7",
+    "tests/test_home_office_collect_host.py": "24292812caf5bad15cf67304d3519b7090d0fa8346f300ec615ce565f2fe8a73"
+  },
+  "unchanged_readonly_dependencies": [
+    "ops/home-office/render_inventory.py",
+    "scripts/_bounded_read.py"
+  ],
+  "main_readme_prefix_preserved": true,
+  "source_archive_sha256_matches": true,
+  "real_host_collection": false,
+  "ssh_or_remote_ansible": false,
+  "target_configuration_changes": false,
+  "commit_or_push": false,
+  "remaining_acceptance": [
+    "new hosts arrival and enrolled identities",
+    "approved real target connection and current SSH identity",
+    "normal-mode Ubuntu package/directory/QGA outcome",
+    "business backup restore and platform acceptance"
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "measured_on_host": "mbp",
+  "measured_from": "2026-11-06T17:17:14Z",
+  "read_only": true,
+  "identity_context": {
+    "uid": 501,
+    "username_resolution": "UNRESOLVED"
+  },
+  "dashboard": {
+    "endpoint": "127.0.0.1:43191/health",
+    "curl_exit": 7,
+    "http_status": "000"
+  },
+  "launchd_query": {
+    "result": "141: Reentrancy avoided"
+  },
+  "native_workflow": {
+    "runtime": "/opt/homebrew/bin/python3.13",
+    "status_exit": 1,
+    "ok": false,
+    "stale_locks": 7,
+    "live_locks": 0,
+    "observe_decision": "escalate",
+    "expired_path_locks": 7,
+    "active_run_count": 2
+  },
+  "python_runtime_issue": {
+    "system_python": "3.9",
+    "failure": "ImportError: datetime.UTC unavailable",
+    "status_read_completed": false
+  },
+  "workspace_git": {
+    "branch": "main",
+    "origin_main_behind": 40,
+    "ahead": 0,
+    "fetched": false,
+    "scoped_governance_paths_dirty": false
+  },
+  "actions_not_taken": [
+    "no lock cleanup",
+    "no run close or takeover",
+    "no claim/start",
+    "no Workspace write",
+    "no Agora submodule read or write",
+    "no LaunchAgent control"
+  ]
+}

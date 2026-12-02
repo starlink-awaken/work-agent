@@ -1,0 +1,29 @@
+{
+  "measured_from": "2026-11-06T17:32:45Z",
+  "host": "mbp",
+  "runtime": "/opt/homebrew/bin/python3.13",
+  "status": {
+    "exit": 1,
+    "ok": false,
+    "active_runs": 2,
+    "lock_count": 7,
+    "stale_locks": 7,
+    "live_locks": 0
+  },
+  "observe": {
+    "exit": 1,
+    "ok": false,
+    "decision": "escalate",
+    "run_count": 405,
+    "finding_counts": {
+      "active_run_missing_locks": 2,
+      "expired_lock": 7
+    }
+  },
+  "actions_not_taken": [
+    "no lock cleanup",
+    "no run close or takeover",
+    "no claim/start",
+    "no Workspace write"
+  ]
+}

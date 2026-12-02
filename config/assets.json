@@ -75,27 +75,28 @@
     {
       "asset_id": "studio",
       "kind": "physical",
-      "domain": "home",
-      "role": "shadow物理推理节点，生产接入待正式omlxc/AetherForge准入",
+      "domain": "work_lab",
+      "role": "原家庭域 shadow 推理节点，2026-11-06 搬入单位实验网；2026-11-07 现场复核：4.1TB 外置 SSD 已随行（MOVESPEED / SHAREDMODEL / SHAREDWORK 分区/卷），oMLX 端口 8000 已监听且同网段可达、需 API key；Magpie 3425 未监听。具体模型可用性仍需按端点/模型分别验证",
       "ssh_alias": "studio",
-      "authority_path": "config/studio.json",
+      "authority_path": "scripts/ops_engine/config/ops_config.json",
       "observed_specs": {
-        "model": "Mac17,14",
+        "model": "Mac Studio (Mac17,14)",
         "cpu": "Apple M5 Max",
         "memory_gib": 64,
         "cpu_count": 18,
-        "os": "macOS 27.0",
-        "root_available_gib": 809
+        "os": "macOS 27.0.1",
+        "root_available_gib": 926,
+        "serial": "YY0C706R44",
+        "mac": "bc:89:c1:da:79:d5",
+        "ai_services": "2026-11-07 只读复核：*:8000 有 python3.1 listener；/api/status 返回 API key required，且经单位网内另一台 Studio 验证可达；3425 与 5000 无监听；外置物理 SSD disk4=4.1TB，含 2 个约 2TB APFS 容器，卷名 MOVESPEED / SHAREDMODEL / SHAREDWORK"
       },
-      "observed_at": "2026-10-20T11:18:53Z",
+      "observed_at": "2026-11-06T23:50:16Z",
       "reachability": "SSH_VERIFIED",
       "control": "UNKNOWN",
       "billing": "UNKNOWN",
       "backup": "UNKNOWN",
-      "allowed_actions": [
-        "read_system_facts"
-      ],
-      "collection_policy": "authorized_read_only"
+      "allowed_actions": [],
+      "collection_policy": "skip_pending_authorization"
     },
     {
       "asset_id": "y7000p",

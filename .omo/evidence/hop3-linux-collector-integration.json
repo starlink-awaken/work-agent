@@ -1,0 +1,15 @@
+{
+  "observed_at": "2026-11-07T00:00:34.880248+00:00",
+  "review": "CLEAR / APPROVE",
+  "tests_run": 44,
+  "tests_result": "OK",
+  "project_check": "PASS (61 candidates)",
+  "real_host_collection": false,
+  "deployment": false,
+  "files": {
+    "scripts/_bounded_read.py": "3ef95e7fbcea122b7b648d46a5cbbe928dd1a100a505987ca6473a124b310465",
+    "ops/home-office/collect_host.py": "3d2e1376ffde10f187e0fafd6d2bb0fe6a9c80fb19470b5b471e53e32be7386f",
+    "ops/home-office/README.md": "c94a9bbc91f84bfd66e103ff1975731f197a2c2ddc0e93fdaa88fa53a1d35ae7",
+    "tests/test_home_office_collect_host.py": "64dd14217e64b077ece8aeb2f12624fce226b7ff95807678bb5548f8afebc9bf"
+  }
+}

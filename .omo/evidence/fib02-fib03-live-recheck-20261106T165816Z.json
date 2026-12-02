@@ -1,0 +1,52 @@
+{
+  "schema": "work-agent.fib02-fib03-live-recheck.v1",
+  "session_anchor_at": "2026-11-06T16:58:16Z",
+  "measurement_time_precision": "same read-only work session; exact subcommand times not separately captured",
+  "machine": "mbp",
+  "dashboard_health": {
+    "url": "http://127.0.0.1:43191/health",
+    "method": "GET",
+    "curl_exit": 7,
+    "http_status": "000",
+    "result": "connection refused"
+  },
+  "runtime_visibility": {
+    "launchctl_query": "141: Reentrancy avoided",
+    "process_list": "UNAVAILABLE: sysmond service not found"
+  },
+  "observed_log_files": {
+    "method": "read plist log paths and file metadata only; log contents not read",
+    "com.omostation.zhixing-projection-fullrefresh": {
+      "mtime_utc": "2026-11-06T12:06:01.063752Z",
+      "size_bytes": 28423155
+    },
+    "com.omostation.zhixing-projection-republisher": {
+      "mtime_utc": "2026-11-06T13:00:32.512255Z",
+      "size_bytes": 3441882
+    },
+    "com.omostation.agent-brief-materialize": {
+      "mtime_utc": "2026-11-06T12:48:23.427660Z",
+      "size_bytes": 110514
+    },
+    "com.omostation.zhixing-dashboard": {
+      "mtime_utc": "2026-11-05T09:33:11.567151Z",
+      "size_bytes": 7256162
+    }
+  },
+  "prod_brief": {
+    "path": "~/.local/state/omostation/prod/runtime/dashboard/agent-brief.json",
+    "size_bytes": 41080,
+    "revision_id_prefix": "000ebf533226",
+    "copied_at": "2026-11-06T12:48:23.426893Z",
+    "data_generated_at": "2026-11-05T14:59:43Z",
+    "data_observed_at": null,
+    "content_emitted": false
+  },
+  "disposition": {
+    "producer_invoked": false,
+    "inference_requested": false,
+    "production_state_written": false,
+    "service_restarted": false,
+    "interpretation": "No newer log-file metadata or prod brief copy time was observed in this read session; mtime does not prove producer stopped or establish a cause."
+  }
+}

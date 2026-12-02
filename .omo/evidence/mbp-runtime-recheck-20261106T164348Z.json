@@ -1,0 +1,59 @@
+{
+  "schema": "work-agent.mbp-runtime-recheck.v1",
+  "inventory_measured_at": "2026-11-06T16:43:48Z",
+  "machine": {
+    "node": "mbp",
+    "os": "Darwin 27.2.0 arm64",
+    "uid": 501,
+    "user_lookup": "UNJUDGEABLE: id -un returned 501; dscacheutil and SSH config resolution report no passwd user for uid"
+  },
+  "commands": {
+    "inventory": "bash scripts/mini_inventory.sh",
+    "snapshot_audit": "python3 -B scripts/runtime_snapshot_audit.py --json --no-ssh",
+    "broker_status": "rtk proxy uv run --offline --with pyyaml python bin/agent-workflow.py status --json",
+    "broker_observe": "rtk proxy uv run --offline --with pyyaml python bin/agent-workflow.py observe --json"
+  },
+  "inventory": {
+    "launchagent_plist_files": 97,
+    "com_local_plist_files": 26,
+    "com_fleetops_plist_files": 3,
+    "crontab": "UNJUDGEABLE: crontab reported UID is not in passwd file",
+    "remote_login": "UNJUDGEABLE: systemsetup requires administrator access",
+    "ssh_local_preflight": "UNJUDGEABLE: ssh -G failed with No user exists for uid 501; no remote alias connection attempted",
+    "diskmanagement": "UNJUDGEABLE: unable to use DiskManagement framework"
+  },
+  "snapshot_audit": {
+    "provenance_measured_from": "2026-11-06T16:43:48Z",
+    "verdict": "DRIFT",
+    "launchagents_total": {"declared": 96, "measured": 97, "state": "DRIFT"},
+    "com_local_count": {"declared": 25, "measured": 26, "state": "DRIFT"},
+    "com_local_names": {"state": "DRIFT"},
+    "com_fleetops_count": {"declared": 3, "measured": 3, "state": "INTACT"},
+    "crontab_fields": "UNJUDGEABLE"
+  },
+  "workspace_omo": {
+    "observed_in_same_work_session": true,
+    "exact_timestamp_recorded": false,
+    "status": {"ok": false, "exit_code": 1, "active_runs": [
+      "20261104T092627Z-project-code-change-356e143c",
+      "20261104T115230Z-project-code-change-d825f60f"
+    ]},
+    "observe": {
+      "ok": false,
+      "decision": "escalate",
+      "run_count": 405,
+      "expired_lock_count": 7,
+      "active_run_missing_project_and_root_gate_locks": [
+        "20261104T092627Z-project-code-change-356e143c",
+        "20261104T115230Z-project-code-change-d825f60f"
+      ]
+    }
+  },
+  "disposition": {
+    "snapshot_registry_updated": false,
+    "remote_hosts_probed": false,
+    "workspace_written": false,
+    "locks_cleaned_or_runs_taken_over": false,
+    "reason": "Partial machine readings cannot refresh a registry entry whose fields share one measurement timestamp; user/passwd and administrator-dependent readings were unavailable."
+  }
+}

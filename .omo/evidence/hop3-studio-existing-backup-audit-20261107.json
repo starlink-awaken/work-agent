@@ -1,0 +1,211 @@
+{
+  "schema": "hop3.studio-existing-backup-audit/v1",
+  "sampled_at": "2026-11-07T00:34:46.127415+00:00",
+  "sampling_machine_node": "mbp",
+  "sampling_machine_role": "current local host; not either relocated Studio",
+  "repo_root": "/Users/xiamingxing/Project/work-agent",
+  "result": "PARTIAL_LOCAL_HISTORICAL_CONFIG_EVIDENCE; CURRENT_DUAL_STUDIO_S00_UNPROVABLE",
+  "source_files": {
+    "ops/studio/pull-backups.sh": {
+      "sha256": "32302e132b8079609155e49d3a0e21421eb2fccdfb1b9e9eeb0b998fe675e6bc",
+      "bytes": 1527
+    },
+    "ops/studio/snapshot.py": {
+      "sha256": "34c07a077e2a4866dbe346c57bb4d670da0806ccbb006862fee4822fdefe62ca",
+      "bytes": 1944
+    },
+    "docs/STUDIO_MAINTENANCE.md": {
+      "sha256": "890ae124b9258f0e2ffcccd4ddaad7951e36a90f5156486b80777ad7a45d6bbf",
+      "bytes": 8117
+    },
+    "scripts/backup_scope_audit.py": {
+      "sha256": "2c7367431cb6a817b478b55105593224193c8a64c43148655ee5eb4a68f1069d",
+      "bytes": 22985
+    },
+    "scripts/restore_drill_audit.py": {
+      "sha256": "6b08b854874c32ff24c545fe90faa9db2549848ddf100afec7c8c1434532109a",
+      "bytes": 27517
+    },
+    "scripts/backup_release_audit.py": {
+      "sha256": "ca6d419c3346e3a916a33df3dd8e856f49861302bec7bca85602658d745fea67",
+      "bytes": 12096
+    },
+    "scripts/_bounded_read.py": {
+      "sha256": "3ef95e7fbcea122b7b648d46a5cbbe928dd1a100a505987ca6473a124b310465",
+      "bytes": 21757
+    },
+    "ops/studio/bootstrap-user.py": {
+      "sha256": "00ad59b5dc83a5a161f071ae824ba670bce341cd57cad899719f2a38c8bdfdfa",
+      "bytes": 2708
+    }
+  },
+  "archive_roots": [
+    {
+      "path": "/Users/xiamingxing/Library/Application Support/WorkAgent/config-snapshots",
+      "status": "PRESENT",
+      "archive_count": 3,
+      "receipt_count": 3,
+      "archives": [
+        {
+          "name": "20261027T154655.908350Z.tar.gz",
+          "sha256": "17544546f9194b5a16ea90ecea498a24d30676d9062f8f06672c94efc20d93ec",
+          "bytes": 46031,
+          "mtime_utc": "2026-10-27T15:46:55.923254+00:00",
+          "archive_time_hint": "20261027T154655.908350Z",
+          "origin_machine": "UNIDENTIFIED: archive/receipt has no proven machine identity",
+          "historical": true,
+          "receipt": {
+            "name": "20261027T154655.908350Z.tar.receipt.json",
+            "sha256": "fdb43f69ce44d6f3c516ab4252663b785739e6c4bd6305e8dd482558504843be",
+            "field_count": 3,
+            "archive_name_matches": true,
+            "archive_digest_matches": true,
+            "machine_identity_present": false,
+            "source_manifest_present": false,
+            "scope_is_configuration_only": true
+          },
+          "tar": {
+            "status": "READABLE_ALL_REGULAR_MEMBER_BYTES",
+            "total_member_count": 27,
+            "regular_file_count": 26,
+            "regular_bytes_read": 138825,
+            "member_name_and_content_digest": "20726fa026420db584a694a13ff47105e1de918cec6dd240026d42c5a8f792c1",
+            "symlink_count": 0,
+            "unsafe_path_count": 0,
+            "current_repo_whitelist_count": 12,
+            "current_repo_whitelist_covered_count": 4,
+            "current_repo_whitelist_not_represented_count": 8,
+            "archived_writer_whitelist_count": 12,
+            "archived_writer_whitelist_represented_count": 4,
+            "coverage_limit": "Archive membership only. Missing whitelist member may have been absent at snapshot time. Current Studio file inventory was not read."
+          }
+        },
+        {
+          "name": "20261027T154656.359437Z.tar.gz",
+          "sha256": "b3f1847dde72e589d4e942c44a06879857880b43c39eea86422a2adba6416302",
+          "bytes": 46031,
+          "mtime_utc": "2026-10-27T15:46:56.375998+00:00",
+          "archive_time_hint": "20261027T154656.359437Z",
+          "origin_machine": "UNIDENTIFIED: archive/receipt has no proven machine identity",
+          "historical": true,
+          "receipt": {
+            "name": "20261027T154656.359437Z.tar.receipt.json",
+            "sha256": "a06fa28e6a468233698cc99924d658123d097f53713c3371ff84e3b9e58ad5d3",
+            "field_count": 3,
+            "archive_name_matches": true,
+            "archive_digest_matches": true,
+            "machine_identity_present": false,
+            "source_manifest_present": false,
+            "scope_is_configuration_only": true
+          },
+          "tar": {
+            "status": "READABLE_ALL_REGULAR_MEMBER_BYTES",
+            "total_member_count": 27,
+            "regular_file_count": 26,
+            "regular_bytes_read": 138825,
+            "member_name_and_content_digest": "20726fa026420db584a694a13ff47105e1de918cec6dd240026d42c5a8f792c1",
+            "symlink_count": 0,
+            "unsafe_path_count": 0,
+            "current_repo_whitelist_count": 12,
+            "current_repo_whitelist_covered_count": 4,
+            "current_repo_whitelist_not_represented_count": 8,
+            "archived_writer_whitelist_count": 12,
+            "archived_writer_whitelist_represented_count": 4,
+            "coverage_limit": "Archive membership only. Missing whitelist member may have been absent at snapshot time. Current Studio file inventory was not read."
+          }
+        },
+        {
+          "name": "20261027T154656.790727Z.tar.gz",
+          "sha256": "4262d60ecd50855739add93f6b27cbfd55cfb65d7abf219eda4c9f250dfafec2",
+          "bytes": 46031,
+          "mtime_utc": "2026-10-27T15:46:56.804233+00:00",
+          "archive_time_hint": "20261027T154656.790727Z",
+          "origin_machine": "UNIDENTIFIED: archive/receipt has no proven machine identity",
+          "historical": true,
+          "receipt": {
+            "name": "20261027T154656.790727Z.tar.receipt.json",
+            "sha256": "24a41b5e1e767e2f33fc94d5414a3ffb7d09b8fa72c18fc189498a08ec8ef04b",
+            "field_count": 3,
+            "archive_name_matches": true,
+            "archive_digest_matches": true,
+            "machine_identity_present": false,
+            "source_manifest_present": false,
+            "scope_is_configuration_only": true
+          },
+          "tar": {
+            "status": "READABLE_ALL_REGULAR_MEMBER_BYTES",
+            "total_member_count": 27,
+            "regular_file_count": 26,
+            "regular_bytes_read": 138825,
+            "member_name_and_content_digest": "20726fa026420db584a694a13ff47105e1de918cec6dd240026d42c5a8f792c1",
+            "symlink_count": 0,
+            "unsafe_path_count": 0,
+            "current_repo_whitelist_count": 12,
+            "current_repo_whitelist_covered_count": 4,
+            "current_repo_whitelist_not_represented_count": 8,
+            "archived_writer_whitelist_count": 12,
+            "archived_writer_whitelist_represented_count": 4,
+            "coverage_limit": "Archive membership only. Missing whitelist member may have been absent at snapshot time. Current Studio file inventory was not read."
+          }
+        }
+      ]
+    },
+    {
+      "path": "/Users/xiamingxing/.local/share/work-agent/config-snapshots",
+      "status": "MISSING",
+      "archive_count": null,
+      "receipt_count": null
+    },
+    {
+      "path": "/Users/xiamingxing/Backups/studio-work-agent",
+      "status": "MISSING",
+      "archive_count": null,
+      "receipt_count": null
+    }
+  ],
+  "original_restore_receipts": [
+    {
+      "path": "/Users/xiamingxing/.local/share/work-agent/second-host-backup.json",
+      "status": "MISSING"
+    },
+    {
+      "path": "/Users/xiamingxing/Backups/studio-work-agent/last-sync.json",
+      "status": "MISSING"
+    }
+  ],
+  "source_contract_findings": {
+    "snapshot_output_root": "~/Library/Application Support/WorkAgent/config-snapshots",
+    "pull_remote_source": ".local/share/work-agent/config-snapshots/",
+    "pull_local_destination": "~/Backups/studio-work-agent",
+    "snapshot_pull_source_path_contract": "BOOTSTRAP_SYMLINK_CONTRACT: bootstrap-user.py links .local/share/work-agent/config-snapshots to Library/Application Support/WorkAgent/config-snapshots. Local link missing does not establish remote Studio mismatch; remote contract unverified.",
+    "snapshot_scope": "12 optional allowlisted config/source items; omits nonexistent items; no completeness manifest",
+    "pull_digest_claim": "hash equality for receipt-referenced archive only",
+    "pull_restore_drill": "hardcoded NOT_RUN; not a restore test",
+    "pull_plist_default_path_status": "MISSING",
+    "pull_source_review_observations": [
+      "SSH transport does not explicitly set StrictHostKeyChecking=yes / UpdateHostKeys=no in pull script; effective SSH client configuration not read or judged here.",
+      "second physical host claim is hardcoded scope text, without source/target physical identity check.",
+      "rsync --ignore-existing skips existing target bytes; post-copy receipt hash check can detect a referenced corrupt target but does not repair it."
+    ]
+  },
+  "coverage_boundaries": {
+    "configuration_copy": "Historical local archive bytes/receipt integrity checked; current Studio completeness and off-device copy not proven",
+    "model_weights": "EXCLUDED by writer scope; not validated",
+    "authentication_material": "EXCLUDED by writer scope; not validated",
+    "user_and_business_data": "NOT COVERED by allowlist; not validated",
+    "whole_machine_recovery": "NOT PROVIDED; not validated",
+    "dual_studio_independent_restore_S00": "UNPROVABLE; no fresh per-Studio identity/source inventory plus independent restore execution and acceptance evidence"
+  },
+  "operations": {
+    "network": false,
+    "ssh": false,
+    "nas_probe": false,
+    "backup_or_restore_executed": false,
+    "tar_extracted_to_disk": false,
+    "business_state_written": false,
+    "owned_outputs": [
+      "/tmp/hop3-studio-existing-backup-audit.json",
+      "/tmp/hop3-studio-existing-backup-audit.md"
+    ]
+  }
+}

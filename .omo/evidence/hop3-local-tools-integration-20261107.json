@@ -1,0 +1,106 @@
+{
+  "schema": "work-agent.hop3-local-tools-integration/v1",
+  "observed_at": "2026-11-07T07:09:22.578995+00:00",
+  "scope": "reviewed_local_source_integration_and_existing_historical_archives_verify_only",
+  "files": [
+    {
+      "path": "ops/studio/pull-backups.sh",
+      "before_sha256": "32302e132b8079609155e49d3a0e21421eb2fccdfb1b9e9eeb0b998fe675e6bc",
+      "sha256": "77ad456136152d3da8adb5c54aea24171eafa42b4c09ae4d2c812f6255f8ebfb"
+    },
+    {
+      "path": "ops/studio/backup_pull.py",
+      "before_sha256": null,
+      "sha256": "e2780487fbd2c3361f97c6890d16f8d51243bf7baa7837d1deea0199292b7203"
+    },
+    {
+      "path": "ops/studio/health.py",
+      "before_sha256": "7dfbe6558d0d7e83b60952266fd60c8df532d4965176c47a83076e9f34710c26",
+      "sha256": "5890442e6aa7fe907357ba2243a8b245fcf465dd8a2ba16425353c28fd876016"
+    },
+    {
+      "path": "ops/studio/README.md",
+      "before_sha256": "6576e544eee6c3169768eb26f8ab83b4325d9b2658e07abbc20cd724b8b54e08",
+      "sha256": "8aeeb6537690749ab72ab8401a5464c1ad3d9dc0cc4b51cb648ed9f4c78660f8"
+    },
+    {
+      "path": "tests/test_studio_backup_pull.py",
+      "before_sha256": null,
+      "sha256": "fe4a129804daefc037c25d71cc239feed1d351680cd9c6b8d2bd227faf2b1290"
+    },
+    {
+      "path": "tests/test_restore_drill_audit.py",
+      "before_sha256": "a80ee2c30fcdcc4d0155b0bc4b29bfba7c3cf653155273a246a075a1aabe31f9",
+      "sha256": "21ca9ae523e42bd4aa922955718fc7514561ec20a8098710bae3140d62754c58"
+    },
+    {
+      "path": "scripts/compute_capability_probe.py",
+      "before_sha256": "7beddbe34273a2bbff7542c33a7a9537d09187143f0ec323515f7f7a14806fdd",
+      "sha256": "251ad25765a3e10cc95c7277b88c98862bb802eff4f5fcf950c4c13f15d66d44"
+    },
+    {
+      "path": "tests/test_compute_probe_transport.py",
+      "before_sha256": null,
+      "sha256": "31d500e49597587c96e540072c243ff52ddd6568558052ca8eeb9ceb8eff35bf"
+    },
+    {
+      "path": "tests/test_compute_capability_probe.py",
+      "before_sha256": "d461beae20f5cbd4bdd07533c431546323946ca30de08e840c0e97750a69f63e",
+      "sha256": "2050625ac4abd4f6e86596924e71294200e1d07c8d0a3244963dcfb27a791225"
+    }
+  ],
+  "independent_review": {
+    "specCompliance": "CLEAR",
+    "quality": "APPROVE",
+    "unresolved_findings": 0,
+    "report": "hop3-local-tools-code-review-20261107.md"
+  },
+  "tests": {
+    "backup": {
+      "count": 147,
+      "result": "PASS",
+      "seconds": 15.839,
+      "interpreter": "/usr/bin/python3 (3.9.6)"
+    },
+    "compute": {
+      "count": 99,
+      "result": "PASS",
+      "ssh_guard_blocked_calls": 0,
+      "interpreter": "/opt/homebrew/bin/python3.13"
+    }
+  },
+  "existing_archives": {
+    "count": 3,
+    "result": "LOCAL_ARCHIVE_DIGESTS_VERIFIED",
+    "content_modes_mtimes_entries_unchanged": true,
+    "source_identity": "UNKNOWN",
+    "physical_failure_domain": "UNPROVEN",
+    "coverage_completeness": "UNKNOWN",
+    "restore_validation_performed": false
+  },
+  "deviations": [
+    "Earlier compute test runs contained unmocked SSH paths; successful connections not proven; fixed original test and final guarded runs recorded.",
+    "Earlier backup audit test read default home paths; fixed to temporary home/root without excluding test."
+  ],
+  "runtime_deployment_performed": false,
+  "commit_or_push_performed": false,
+  "ops_candidate_still_unpublished": true,
+  "overall_goal_complete": false,
+  "additional_checks": {
+    "project_check": "PASS_61_PREPARATION_ONLY",
+    "git_diff_check": "PASS",
+    "plan_coverage": {
+      "drifted": true,
+      "missing_references": 0,
+      "unregistered_probes": 6,
+      "opt_in_faces_not_run_by_sweep": 41,
+      "scope": "additional_repository_declaration_reading_not_a_runtime_validation"
+    }
+  },
+  "final_independent_verification": {
+    "incremental_result": "PASS",
+    "plan_coverage_result": "PARTIAL",
+    "report": "hop3-local-tools-final-verification-20261107.md",
+    "sha256": "77976fe217c37cf0a1b1ee051fed58d351532431bdedf220f3e311b57aede49b"
+  }
+}

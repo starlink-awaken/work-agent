@@ -1,0 +1,60 @@
+{
+  "measured_at": "2026-11-06T23:46:58.458073+00:00",
+  "scope": "local source reconciliation only; no live or authority mutation",
+  "files": {
+    "assets": {
+      "path": "config/assets.json",
+      "sha256": "f899e047f4c7798d1cf070fb96dae5129aae64dad3bdd7436511919fd3ae7e01"
+    },
+    "anchors": {
+      "path": "config/machine-anchors.json",
+      "sha256": "05cf50495cf6bee44e98c0160c2d84b7b8dc2001712261ac23ad92896ab2ac02"
+    },
+    "ops": {
+      "path": "scripts/ops_engine/config/ops_config.json",
+      "sha256": "746e76fdaf365863dd7767d30ae64b4d182c5f825455568c2100a64e67806e1e"
+    },
+    "fleet": {
+      "path": "/Users/xiamingxing/Project/fleet-ops/inventory/hosts.toml",
+      "sha256": "cc09588a1b2ee05430302a881d05c0c19738c2e67b1b56bf2f34f2b627c42b84"
+    }
+  },
+  "rows": [
+    {
+      "asset_id": "studio",
+      "anchor_id": "studio-01",
+      "fleet_id": "studio-01",
+      "ops_hostname": "studio-01",
+      "asset_domain": "work_lab",
+      "anchor_domain": "work_lab",
+      "identity_same_in_declared_sources": true,
+      "identity_observation_date": "2026-11-06",
+      "fleet_ssh_alias": "studio-ts",
+      "fleet_tailnet_name": "studio-home-01",
+      "asset_actions": [],
+      "asset_collection_policy": "skip_pending_authorization",
+      "live_identity": "UNPROVEN",
+      "ssh_config_precheck": "FAILED_LOCAL_UID_LOOKUP",
+      "remote_attempted": false
+    },
+    {
+      "asset_id": "unit-studio",
+      "anchor_id": "unit-studio-01",
+      "fleet_id": "unit-studio-01",
+      "ops_hostname": "unit-studio-01",
+      "asset_domain": "work_lab",
+      "anchor_domain": "work_lab",
+      "identity_same_in_declared_sources": true,
+      "identity_observation_date": "2026-11-02",
+      "fleet_ssh_alias": "unit-studio",
+      "fleet_tailnet_name": "unit-studio-01",
+      "asset_actions": [],
+      "asset_collection_policy": "skip_pending_authorization",
+      "live_identity": "UNPROVEN",
+      "ssh_config_precheck": "FAILED_LOCAL_UID_LOOKUP",
+      "remote_attempted": false
+    }
+  ],
+  "user_report": "both Studios at office",
+  "logical_studio_a_b_assignment": "UNASSIGNED"
+}

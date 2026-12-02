@@ -1,0 +1,2 @@
+PROJECT_CHECK_PASSED: 61 candidate tasks, DAG, sources, documents, shell syntax
+Scope: repository preparation only; no claim about runtime or business outcomes.

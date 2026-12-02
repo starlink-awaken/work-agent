@@ -1,0 +1,50 @@
+{
+  "measured_on_host": "mbp",
+  "source": "scripts/memory_layer_probe.py",
+  "read_only": true,
+  "mode_all_measured_from": "2026-11-06T17:04:42Z",
+  "entries_recheck_measured_from": "2026-11-06T17:06:12Z",
+  "inventory": {
+    "present": 61,
+    "missing": 4,
+    "unresolvable": 5,
+    "determinable_denominator": 65,
+    "unresolvable_is_not_missing": true
+  },
+  "fuel": {
+    "declared_indexes": 3,
+    "readable_indexes": 1,
+    "unresolved_indexes": 1,
+    "verdict": "HAS_INDEXED_DOCUMENTS",
+    "document_total": null
+  },
+  "ingest": {
+    "layer_state": "UNREADABLE",
+    "sensitive_domain_exposure": "UNJUDGEABLE"
+  },
+  "recall": {
+    "verdict": "LIVE_ONLY_UNDER_OVERRIDE",
+    "default_environment_proven": false
+  },
+  "entries": {
+    "backend_count": 4,
+    "readable_and_fueled": 4,
+    "registered_in_mcp": 0,
+    "registered_without_fuel": 0,
+    "verdict": "PARTIAL"
+  },
+  "side_effects": {
+    "memory_written": false,
+    "indexes_or_configs_changed": false,
+    "model_service_called": false
+  },
+  "scope_limit": "Single-machine read-only evidence; does not verify default call path, data_class authorization filtering, or forgetting.",
+  "ingest_recheck": {
+    "measured_from": "2026-11-06T17:10:15Z",
+    "registry_read_ok": false,
+    "domain_list_available": false,
+    "unit_exposed": null,
+    "underlying_failure_class": "NOT_EXPOSED_BY_PROBE",
+    "missing_vs_unreadable_distinguished": false
+  }
+}

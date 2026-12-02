@@ -1,0 +1,189 @@
+{
+  "task": "HOP3/S00",
+  "measured_at_utc": "2026-11-07T00:34:15.185276+00:00",
+  "status": "PARTIAL",
+  "filesModified": [],
+  "report_files": [
+    "/tmp/hop3-studio-native-access-audit.json",
+    "/tmp/hop3-studio-native-access-audit.md"
+  ],
+  "network_calls": 0,
+  "current_local_evidence": {
+    "ssh_G": {
+      "studio": {
+        "exit_code": 255,
+        "stderr": "No user exists for uid 501",
+        "options": [
+          "StrictHostKeyChecking=yes",
+          "UpdateHostKeys=no"
+        ]
+      },
+      "unit-studio": {
+        "exit_code": 255,
+        "stderr": "No user exists for uid 501",
+        "options": [
+          "StrictHostKeyChecking=yes",
+          "UpdateHostKeys=no"
+        ]
+      }
+    },
+    "ops_db_read": {
+      "bounded_seconds": 8,
+      "uri_mode": "ro",
+      "immutable": false,
+      "status": "OK",
+      "payload": {
+        "unit-studio": {
+          "nodes": [
+            {
+              "hostname": "unit-studio-01",
+              "type": "host",
+              "role": "infer",
+              "os_version": "macOS 27.0",
+              "cpu_cores": 18,
+              "memory_gb": 64.0,
+              "disk_total_gb": null,
+              "first_seen": "2026-11-03 02:29:50",
+              "last_heartbeat": "2026-11-05 05:02:50",
+              "is_active": 1,
+              "is_online": 0,
+              "identity_present": false,
+              "identity_equals_config": false
+            },
+            {
+              "hostname": "unit-studio-01",
+              "type": "host",
+              "role": "infer",
+              "os_version": "macOS 27.0",
+              "cpu_cores": 18,
+              "memory_gb": 64.0,
+              "disk_total_gb": null,
+              "first_seen": "2026-11-05 05:18:22",
+              "last_heartbeat": "2026-11-07 00:32:14",
+              "is_active": 1,
+              "is_online": 0,
+              "identity_present": false,
+              "identity_equals_config": false
+            }
+          ],
+          "history": {
+            "metrics_history": {
+              "count": 0,
+              "latest_timestamp_utc": null
+            },
+            "thermal_history": {
+              "count": 0,
+              "latest_timestamp_utc": null
+            },
+            "alerts_log": {
+              "count": 0,
+              "latest_timestamp_utc": null
+            }
+          }
+        },
+        "studio": {
+          "nodes": [],
+          "history": {
+            "metrics_history": {
+              "count": 0,
+              "latest_timestamp_utc": null
+            },
+            "thermal_history": {
+              "count": 0,
+              "latest_timestamp_utc": null
+            },
+            "alerts_log": {
+              "count": 0,
+              "latest_timestamp_utc": null
+            }
+          }
+        }
+      }
+    },
+    "ops_db_schema": {
+      "tables": [
+        "nodes",
+        "metrics_history",
+        "alerts_log",
+        "job_dispatches",
+        "access_mappings",
+        "thermal_history",
+        "thermal_alert_log",
+        "cooling_config",
+        "sqlite_sequence"
+      ],
+      "nodes_fields_used": [
+        "hostname",
+        "type",
+        "role",
+        "os_version",
+        "cpu_cores",
+        "memory_gb",
+        "disk_total_gb",
+        "machine_id",
+        "first_seen",
+        "last_heartbeat",
+        "is_active",
+        "is_online"
+      ],
+      "service_metadata_table_present": false,
+      "interpretation": "nodes heartbeat reflects engine registration/update path; no sampled identity or service-functional proof. is_online=0 is historical stored interpretation, not current target offline verdict."
+    }
+  },
+  "source_declarations": {
+    "assets": {
+      "studio": {
+        "domain": "work_lab",
+        "allowed_actions": [],
+        "collection_policy": "skip_pending_authorization",
+        "observed_at": "2026-11-06T23:50:16Z"
+      },
+      "unit-studio": {
+        "domain": "work_lab",
+        "allowed_actions": [],
+        "collection_policy": "skip_pending_authorization",
+        "observed_at": "2026-11-02T16:30:00+08:00"
+      }
+    },
+    "fleet_drift": [
+      "studio-01 zone remains home; tailnet name studio-home-01 does not prove current location",
+      "unit-studio-01 service text is declaration only"
+    ],
+    "ops_authority": "Unit Ops README scopes health/resource observation and alerts; node registration does not grant new action authorization. Asset allowed_actions=[] governs separate home/cloud collector boundary."
+  },
+  "original_receipts": {
+    "integration_S00": "2026-11-07 documented studio 4.1TB external disk and :8000 listener with API key requirement; source receipt only, not rerun here",
+    "limits": "No loaded model, inference functionality, independent backup or restore verified"
+  },
+  "collector_findings": [
+    {
+      "source": "scripts/ops_engine/collectors/health_check.py:41",
+      "finding": "passes IP and shared key only; node_health.sh optional SSH_USER defaults root; remote command reads Linux /proc"
+    },
+    {
+      "source": "scripts/ops_engine/collectors/resource_monitor.py:41",
+      "finding": "root@IP and shared key; Linux /proc; collect_all_metrics ignores per-node ssh_user/key_path"
+    },
+    {
+      "source": "scripts/ops_engine/collectors/temp_sensor.py",
+      "finding": "SSH paths use StrictHostKeyChecking=no; no execution performed"
+    },
+    {
+      "source": "scripts/ops_engine/main.py",
+      "finding": "main writes DB, emits alerts and includes thermal actions; must not use for evidence-only probing"
+    }
+  ],
+  "gaps": [
+    "Local UID-to-user resolution prevents native ssh configuration evaluation",
+    "Current remote identity/service/storage/boot-unlock evidence not collected",
+    "Ops DB metadata freshness and field semantics do not prove functional inference or recoverable backup",
+    "Per-node Darwin collector adaptation is not established by registration alone"
+  ],
+  "next_actions": [
+    "Restore normal local account execution context through owner/admin; do not change UID from this task",
+    "Then repeat local ssh -G with strict host keys through same native channel",
+    "Reconfirm unit-domain read-only scope and owner before bounded remote identity/storage/launchd/service metadata collection",
+    "Use existing project admission to address Darwin and per-node SSH dispatch; do not bypass collector boundary",
+    "Collect model functionality and independent restore receipts separately"
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "task": "scripts/wisp-preflight.sh",
+  "scope": "precise ICMP readings, dynamic lab-interface routing, and fail-closed unknown prerequisites",
+  "network_commands_executed": false,
+  "checks": [
+    {
+      "scenario": "shell syntax",
+      "invocation": "bash -n scripts/wisp-preflight.sh",
+      "observable": "exit_code=0",
+      "artifact": "scripts/wisp-preflight.sh"
+    },
+    {
+      "scenario": "side-effect and stale-policy static scan",
+      "invocation": "rg -n 'arp[[:space:]]+-d|StrictHostKeyChecking=accept-new|en8' scripts/wisp-preflight.sh",
+      "observable": "no matches",
+      "artifact": "scripts/wisp-preflight.sh"
+    },
+    {
+      "scenario": "unknown-prerequisite and semantic static scan",
+      "invocation": "rg -n 'LAB_IP|iface_by_ip|route_info|policy_out|forwarding|qm config|ICMP|读取失败|结果为空' scripts/wisp-preflight.sh",
+      "observable": "dynamic LAB_IP interface comparison exists; route/firewall/forwarding/QM/snapshot unknowns call fail; VM ICMP miss calls warn and continues",
+      "artifact": "scripts/wisp-preflight.sh"
+    },
+    {
+      "scenario": "diff whitespace",
+      "invocation": "git diff --check -- scripts/wisp-preflight.sh",
+      "observable": "exit_code=0",
+      "artifact": "scripts/wisp-preflight.sh"
+    }
+  ],
+  "behavioral_contract": {
+    "public_ip_icmp": "reports ICMP only; does not label it DNS and does not fail solely because application-layer DNS/HTTP was not proven",
+    "lab_route": "resolves the interface holding LAB_IP and requires the gateway route to use that interface",
+    "vm_icmp_miss": "WARN only; subsequent SSH/PVE/HTTP reads remain authoritative and their failures remain nonzero",
+    "unknown_required_state": "route, PVE firewall/cluster, forwarding, QM command, and snapshot read failures remain FAIL"
+  }
+}

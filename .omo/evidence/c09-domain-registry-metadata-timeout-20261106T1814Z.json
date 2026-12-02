@@ -1,0 +1,14 @@
+{
+  "observed_at": "2026-11-06T18:14:01Z",
+  "machine": "mbp",
+  "scope": "metadata-only check of the declared knowledge-domain control registry; no content read",
+  "existence_probe": "returned true",
+  "metadata_probe": "stat call did not return within 35 seconds and was interrupted with KeyboardInterrupt",
+  "interpretation": "UNJUDGEABLE; this does not establish missing file, permission denial, corruption, or cause",
+  "prior_probe": "memory_layer_probe ingest remained UNREADABLE; no domain list was obtained",
+  "limits": [
+    "no registry contents read",
+    "no permissions or files changed",
+    "no memory or knowledge content read"
+  ]
+}

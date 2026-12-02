@@ -1,0 +1,44 @@
+{
+  "measured_on_host": "mbp",
+  "measured_from": "2026-11-06T17:14:26Z",
+  "read_only": true,
+  "value_policy": "field names and counts only; no field values, endpoints, account names, or secrets recorded",
+  "work_agent_assets": {
+    "file": "config/assets.json",
+    "updated_at": "2026-11-06",
+    "records": 29,
+    "fields": [
+      "asset_id",
+      "domain",
+      "role",
+      "allowed_actions"
+    ],
+    "explicit_principal_or_credential_reference_fields": false
+  },
+  "machine_anchors": {
+    "file": "config/machine-anchors.json",
+    "updated_at": "2026-11-06",
+    "records": 17,
+    "fields": [
+      "asset_id",
+      "hostname",
+      "identity",
+      "endpoints"
+    ],
+    "explicit_principal_or_credential_reference_fields": false
+  },
+  "fleet_ops_hosts": {
+    "file": "fleet-ops/inventory/hosts.toml",
+    "records": 29,
+    "has_ssh_user_field": true,
+    "has_ssh_key_field": true,
+    "has_owner_or_principal_authorization_credential_reference_fields": false,
+    "data_updated_marker_present": false
+  },
+  "conclusion": "These resource inventories alone do not prove the identity, credential issuance, authorization enforcement, or revocation lifecycle. This does not establish absence of other authority systems.",
+  "side_effects": {
+    "files_changed_by_probes": false,
+    "secrets_read_or_recorded": false,
+    "source_registries_modified": false
+  }
+}

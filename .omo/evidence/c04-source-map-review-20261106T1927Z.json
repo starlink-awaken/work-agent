@@ -1,0 +1,15 @@
+{
+  "schema": "work-agent.review-receipt/v1",
+  "subject": "docs/architecture/infrastructure-landscape/AUTHORITY.md#c04-identity-credential-source-map",
+  "reviewer": "gsd-doc-verifier",
+  "result": "CLEAR",
+  "measured_at": "2026-11-06T19:27:54Z",
+  "checks": [
+    "Ops SSH fields are limited to nodes; bots_fleet is not implied to carry them",
+    "fleet writer_of and ssh_key are distinguished from explicit identity and authorization grants",
+    "manual revocation is limited to secretctl default interactive rotation path; rotate_cmd exception is stated",
+    "source versions and file summaries match the reviewed checkouts",
+    "no secret values, credential fingerprints, or runtime authorization claims are disclosed"
+  ],
+  "scope": "static source and wording review only; no network, runtime, credential, or authorization verification"
+}

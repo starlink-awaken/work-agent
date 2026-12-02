@@ -1,0 +1,15 @@
+{
+  "schema": "work-agent.review-receipt/v1",
+  "subject": "CENTERS.md and AUTHORITY.md center responsibility boundaries",
+  "reviewer": "c04_matrix_review",
+  "result": "CLEAR",
+  "measured_at": "2026-11-06T19:39:43Z",
+  "checks": [
+    "C04 identity and authorization relations remain references to original authorities",
+    "Agora/BOS capability, entrypoint, and routing facts are separated from identity grants",
+    "C11 work/product technical checks are distinguished from C15 goal/value evaluation",
+    "C10 research workflow and single owner remain unassigned until a concrete instance is selected",
+    "no new single source of truth or runtime authorization claim is introduced"
+  ],
+  "scope": "document review only; no deployment or runtime verification"
+}

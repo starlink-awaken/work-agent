@@ -1,0 +1,41 @@
+{
+  "measured_on_host": "mbp",
+  "measured_from": "2026-11-06T17:21:24Z",
+  "source": "scripts/runtime_snapshot_audit.py",
+  "invocation": {
+    "json": true,
+    "no_ssh": true
+  },
+  "snapshot_measured_from": "2026-11-06T11:44:25Z",
+  "row_count": 9,
+  "state_counts": {
+    "launchagents": {
+      "DRIFT": 3,
+      "INTACT": 1
+    },
+    "crontab": {
+      "UNJUDGEABLE": 5
+    }
+  },
+  "verdict": "DRIFT",
+  "ssh_measurement_performed": false,
+  "daily_readings_runtime_snapshot_args": [
+    "--json"
+  ],
+  "daily_readings_would_use_audit_default_ssh": true,
+  "side_effects": {
+    "files_written": false,
+    "remote_probes": false,
+    "service_control": false
+  },
+  "privacy": "No host inventory, paths, aliases, account values, or raw command output included.",
+  "scheduler_recheck": {
+    "measured_from": "2026-11-06T17:23:21Z",
+    "launchagent_plist_count": 97,
+    "launchagent_references_to_daily_readings": 0,
+    "observation_wrapper_exists": true,
+    "observation_wrapper_calls_daily_readings": false,
+    "crontab_read_exit": 1,
+    "daily_readings_schedule": "UNJUDGEABLE"
+  }
+}

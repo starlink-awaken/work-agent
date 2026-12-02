@@ -1,0 +1,67 @@
+{
+  "schema": "work-agent/c08-mbp-runtime-reread/v1",
+  "measured_from": "2026-11-06T20:19:22Z",
+  "machine_node": "mbp",
+  "scope": "MBP local inventory plus no-SSH runtime snapshot comparison",
+  "mini_inventory": {
+    "started_at": "2026-11-06T20:19:22Z",
+    "top_level_launchagent_plist_files": 97,
+    "com_local_plist_files": 26,
+    "ssh_alias_local_preflight_unjudgeable": 31,
+    "disk_inventory": "UNJUDGEABLE",
+    "remote_login": "UNJUDGEABLE",
+    "crontab": "UNJUDGEABLE",
+    "remote_ssh_attempts": 0
+  },
+  "runtime_snapshot_audit": {
+    "command": "python3 -B scripts/runtime_snapshot_audit.py --json --no-ssh",
+    "snapshot_measured_from": "2026-11-06T11:44:25Z",
+    "verdict": "DRIFT",
+    "row_count": 9,
+    "rows": [
+      {
+        "field": "launchagents.total",
+        "state": "DRIFT"
+      },
+      {
+        "field": "launchagents.com_local_count",
+        "state": "DRIFT"
+      },
+      {
+        "field": "launchagents.com_fleetops_count",
+        "state": "INTACT"
+      },
+      {
+        "field": "launchagents.com_local_names",
+        "state": "DRIFT"
+      },
+      {
+        "field": "crontab.total",
+        "state": "UNJUDGEABLE"
+      },
+      {
+        "field": "crontab.to_workspace",
+        "state": "UNJUDGEABLE"
+      },
+      {
+        "field": "crontab.to_local_bin",
+        "state": "UNJUDGEABLE"
+      },
+      {
+        "field": "crontab.to_work_agent_repo",
+        "state": "UNJUDGEABLE"
+      },
+      {
+        "field": "crontab.other",
+        "state": "UNJUDGEABLE"
+      }
+    ],
+    "error_count": 0
+  },
+  "limitations": [
+    "id -un returned numeric UID 501",
+    "all SSH aliases failed local config preflight; no remote command was sent",
+    "partial readings do not justify refreshing the uniform-timestamp runtime snapshot",
+    "no machine configuration, service or system state was changed"
+  ]
+}

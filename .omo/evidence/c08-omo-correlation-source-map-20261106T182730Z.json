@@ -1,0 +1,57 @@
+{
+  "measured_at": "2026-11-06T18:27:30Z",
+  "source_repo": "Workspace/projects/omo",
+  "workspace_parent_branch": "main",
+  "workspace_parent_behind_local_origin": 40,
+  "workspace_parent_gitlink": "b22152e77a851f3825105a73fc8577724fd7fc3c",
+  "local_submodule_head": "3f52c6ba8cd0d49e8edbac9aa51811a37df51127",
+  "local_submodule_dirty_paths": [
+    "uv.lock"
+  ],
+  "field_presence_by_git_tree": {
+    "parent_gitlink": {
+      "ledger_trace.py": [
+        "workflow_run_id",
+        "trace_id",
+        "occurred_at"
+      ],
+      "omo_external_observation_run.py": [
+        "run_id",
+        "trace_id",
+        "catalog_observation_id",
+        "started_at",
+        "finished_at",
+        "recorded_at"
+      ],
+      "publisher.py": [
+        "event_id",
+        "receipt_id"
+      ]
+    },
+    "local_submodule_head": {
+      "ledger_trace.py": [
+        "workflow_run_id",
+        "trace_id",
+        "occurred_at"
+      ],
+      "omo_external_observation_run.py": [
+        "run_id",
+        "trace_id",
+        "catalog_observation_id",
+        "started_at",
+        "finished_at",
+        "recorded_at"
+      ],
+      "publisher.py": [
+        "event_id",
+        "receipt_id"
+      ]
+    }
+  },
+  "limits": [
+    "field presence is static source evidence only",
+    "no proof these IDs are shared across producers or checked for equality",
+    "no proof of installed/deployed version or runtime invocation",
+    "no fetch, checkout, source mutation, or runtime operation"
+  ]
+}

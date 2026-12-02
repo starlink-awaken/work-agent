@@ -1,0 +1,43 @@
+{
+  "id": "C02-MBP-COMPUTE-READONLY-20261106T175536Z",
+  "measured_at": "2026-11-06T17:55:36Z",
+  "host": "mbp",
+  "scope": "one loopback model-list GET plus filesystem metadata for two named volume paths; no model inference or file enumeration",
+  "model_api": {
+    "endpoint": "http://127.0.0.1:8000/v1/models",
+    "state": "READ",
+    "http_status": 200,
+    "model_id_count": 11,
+    "model_ids_retained": false
+  },
+  "volumes": {
+    "/Volumes/Model": {
+      "exists": false,
+      "is_mount": false,
+      "identity": "UNJUDGEABLE"
+    },
+    "/Volumes/MODEL-STORE": {
+      "exists": true,
+      "is_mount": true,
+      "object_type": "directory",
+      "total_gib": 1907.53,
+      "free_gib": 1907.25,
+      "physical_identity": "UNJUDGEABLE"
+    }
+  },
+  "diskutil": {
+    "exit_codes": {
+      "/Volumes/MODEL-STORE": 1,
+      "/Volumes/Model": 1
+    },
+    "state": "UNJUDGEABLE",
+    "reason": "DiskManagement framework unavailable; volume UUID and physical device identity not read"
+  },
+  "limitations": [
+    "model list does not prove weights are ready or inference works",
+    "MODEL-STORE mount and capacity do not prove it is the expected model volume",
+    "no directory contents or model weights read",
+    "no remote connection or configuration change"
+  ],
+  "conclusion": "Local API inventory answered and an unrelated named volume is mounted, but expected model volume identity remains unverified; compute service and storage readiness are not accepted."
+}

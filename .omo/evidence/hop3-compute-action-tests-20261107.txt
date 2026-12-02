@@ -1,0 +1,45 @@
+...................................................................................................
+----------------------------------------------------------------------
+Ran 99 tests in 0.407s
+
+OK
+算力层现状（只读 · 声明对账）—— §4.4 的第一个读数
+  声明处规模:
+    work-agent_assets                READ         29
+    omostation_nodes                 READ         4
+    omostation_engines               READ         4
+    local-ops_services               READ         6
+    local-ops_services_macmini       READ         3
+    omlxcd_backends                  READ         9
+    ops_config_bots                  READ         8
+  资产声明健康: 29 条 —— specs 空 3 · observed_at null 1 · control/billing/backup UNKNOWN 29/29/29
+    ⚠ **可达却没给任何动作**: ['studio', 'y7000p', 'nas']
+  授权面: 可测 11 项 · 不测 18 项（**登记 ≠ 采集授权**，不测的那些一个都不碰）
+  机器标识: 共 54 个不同写法 · 同族 8 组 · 逐字跨处共有 6 个
+    · 同族 bot-01: ['bot-01', 'intel-mini-01']
+    · 同族 bot-02: ['bot-02', 'intel-mini-02']
+    · 同族 bot-03: ['bot-03', 'intel-mini-03']
+    · 同族 bot-04: ['bot-04', 'intel-mini-04']
+    · 同族 bot-05: ['bot-05', 'intel-mini-05']
+    · 同族 bot-06: ['bot-06', 'intel-mini-06']
+  客观锚点（config/machine-anchors.json）: **17 台** 已归一 · 未锚定的多写法族 **0**（那些只有编号对应，**不判定是同一台**）
+  差集（**只在一处出现** ＝ 别处没人知道它）:
+    · local-ops_nodes: ['compute_i9', 'unit_studio']
+    · omlxcd_backends: ['macmini-m4pro-24g', 'mbp-m5-max-128g', 'studio-m5-max-64g', 'unit-studio-m5-max-64g', 'y7000p-rtx4070-8g']
+    · ops_config: ['compute-i9-01', 'dh4300plus-f517', 'exec-host-01', 'studio-01', 'unit-studio-01', 'vm-browser-01', 'vm-code-01']
+    · work-agent_assets: ['aly', 'bd-bj', 'bj-aly', 'bwg2', 'bwg3', 'embp2014', 'gcp', 'hk-vm', 'i9-14900', 'mini', 'nas', 'tencent-sh', 'tencent-sv', 'ugnas-unit', 'um870', 'um870-vm101', 'um870-vm102', 'unit-studio']
+  ⚠ 未测连通性（`--probe-usability` 才测，且**只测已授权的**）
+  声明矛盾: **0 处**
+  已知缺口（**不判红**）: 10 处
+    ○ ttl_expiry: updated_at=2026-11-06，TTL=24h ⇒ 观测已过期
+    ○ observed_at_stale: 27 条资产的逐条观测已超过 TTL=24h：aly, bd-bj, bj-aly, bwg2, bwg3, gcp, hk-vm, i9-14900, intel-mini-01, intel-mini-02, intel-mini-03, intel-mini-04, intel-mini-05, intel-mini-06, intel-mini-07, intel-mini-08, mbp, mini, nas, tencent-sh, tencent-sv, ugnas-unit, um870, um870-vm101, um870-vm102, unit-studio, y7000p
+    ○ reachable_but_no_actions: 可达已核实，但 allowed_actions 为空 ⇒ 采集仍被挡住
+    ○ reachable_but_no_actions: 可达已核实，但 allowed_actions 为空 ⇒ 采集仍被挡住
+    ○ reachable_but_no_actions: 可达已核实，但 allowed_actions 为空 ⇒ 采集仍被挡住
+    ○ specs_empty: observed_specs 为空：3 条
+    ○ observed_at_null: observed_at 为 null：1 条
+    ○ control_unknown: control 为 UNKNOWN：29 条
+    ○ billing_unknown: billing 为 UNKNOWN：29 条
+    ○ backup_unknown: backup 为 UNKNOWN：29 条
+  判定: **有差集（能力表没合一）** · ✓ 无矛盾
+GUARD_BLOCKED_SSH_CALLS=0

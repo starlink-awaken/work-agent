@@ -1,0 +1,8 @@
+{
+  "status": "OK",
+  "stdout": "{\"scope\": \"existing_local_historical_configuration_archives_only\", \"verification_process\": {\"status\": \"OK\", \"stdout\": \"{\\\"schema\\\": \\\"work-agent.backup/v1\\\", \\\"status\\\": \\\"LOCAL_ARCHIVE_DIGESTS_VERIFIED\\\", \\\"observed_at\\\": \\\"2026-11-07T07:08:58.200683+00:00\\\", \\\"scope\\\": \\\"local allowlisted archive/receipt consistency only\\\", \\\"verified_archive_count\\\": 3, \\\"latest_archive\\\": \\\"20261027T154656.790727Z.tar.gz\\\", \\\"physical_failure_domain\\\": \\\"UNPROVEN\\\", \\\"source_identity\\\": \\\"UNKNOWN\\\", \\\"coverage_completeness\\\": \\\"UNKNOWN\\\", \\\"restore_validation_performed\\\": false, \\\"retention_cleanup\\\": \\\"DISABLED\\\"}\\n\", \"stderr\": \"\", \"returncode\": 0, \"ran\": true, \"output_limit_exceeded\": false}, \"content_modes_mtimes_entries_unchanged\": true, \"input_fingerprint_sha256\": \"efc3a243d27920d1566202e15ea4e2b2d035c8b2b6a0f00dfdfe802a5dcba449\", \"network_or_sync_requested\": false, \"restore_validation_performed\": false}\n",
+  "stderr": "",
+  "returncode": 0,
+  "ran": true,
+  "output_limit_exceeded": false
+}

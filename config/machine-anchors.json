@@ -73,15 +73,15 @@
     {
       "anchor_id": "studio-01",
       "asset_id": "studio",
-      "fleet_name": null,
+      "fleet_name": "studio-01",
       "hostname": "studio-01",
-      "domain": "home",
+      "domain": "work_lab",
       "endpoints": {
-        "primary": "100.74.244.58",
-        "primary_kind": "tailscale",
+        "primary": "192.168.77.103",
+        "primary_kind": "unit_lab",
         "others": [
-          "192.168.77.103",
-          "192.168.77.104"
+          "192.168.77.104",
+          "100.74.244.58"
         ]
       },
       "identity": {
@@ -95,6 +95,9 @@
         "cpu_cores": 18,
         "memory_gib": 64,
         "os": "macOS 27.0.1",
+        "serial": "YY0C706R44",
+        "mac": "bc:89:c1:da:79:d5",
+        "en1_mac": "3a:fb:d3:ff:01:e4（本地管理地址）",
         "addresses_measured": [
           "192.168.77.103",
           "192.168.77.104",
@@ -102,7 +105,7 @@
         ]
       },
       "measured_at": "2026-11-08",
-      "note": "⚠ 2026-11-08 订正：hostname 由 `xiamingacStudio` 改为实测的 `studio-01`；`endpoints.others` 删掉已迁离的家庭旧网地址 `192.168.31.167`、补上实测的单位网地址 `192.168.77.103` / `192.168.77.104`。⚠ 物理身份（IOPlatformUUID）与 tailnet 主地址未变 ⇒ 【仍是同一台机器】。⚠ 实测依据：`scripts/studio_facts_collect.py`（只读 SSH 采集）。"
+      "note": "2026-11-23 仅合并历史记录，未重新连接或采证。2026-11-06 SSH 密钥通道 + system_profiler 记录 serial / mac / en1_mac，并登记从家庭网段（192.168.31.167）搬入单位实验网（192.168.77.103/104），fleet_name=studio-01、domain=work_lab；域和位置登记不授予采集或数据访问权限。2026-11-07 历史复核：4.1TB 外置 SSD 随行，disk4 含两个约 2TB APFS 容器（MOVESPEED / SHAREDMODEL / SHAREDWORK）；TCP 8000 有 listener 且从 192.168.77.112 可达、HTTP 要求 API key；当时 3425/5000 无监听，模型业务未逐项验收。2026-11-08 后续采证（scripts/studio_facts_collect.py）：hostname=xiamingacStudio→studio-01；删除家庭旧地址、保留单位地址与 Tailnet 地址；IOPlatformUUID 未变。endpoints.primary 按单位域原登记取 LAN 地址，不表示已改变访问策略或当前可达性；端口状态另见 config/ports.json 的分时历史。"
     },
     {
       "anchor_id": "exec-host-01",

@@ -1,0 +1,19 @@
+{
+  "measured_at": "2026-11-06T19:20:11Z",
+  "scope": [
+    "docs/architecture/infrastructure-landscape/DEPLOYMENT.md",
+    "tasks/PROGRESS.md",
+    ".omo/evidence/dl-cluster-membership-static-20261106T1918Z.json"
+  ],
+  "verdict": "CLEAR",
+  "reviewer": "architecture_coverage_audit",
+  "review_mode": "independent read-only review",
+  "verified": [
+    "source hashes and fleet-ops HEAD match current files",
+    "ops nodes and bots_fleet counts and role/type breakdowns match",
+    "fleet-ops zone=lab counts and role breakdown match",
+    "hostname/id overlap is 13 with one item on each side",
+    "zone=lab, role=idle and hostname overlap are not misrepresented as network, identity, reachability or capacity proof"
+  ],
+  "boundary": "No remote probes, SSH, dispatch, role change, or capacity conclusion."
+}

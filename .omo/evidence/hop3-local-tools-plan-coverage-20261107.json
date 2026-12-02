@@ -1,0 +1,4712 @@
+{
+  "action_page": {
+    "angle_claim_missing": false,
+    "angle_claims": [
+      {
+        "actual": 10,
+        "claimed": 10,
+        "matches": true,
+        "text": "十角度"
+      }
+    ],
+    "angle_count_mismatched": [],
+    "declared_ids": [
+      "21",
+      "22",
+      "23",
+      "24",
+      "25",
+      "26",
+      "27",
+      "28",
+      "29",
+      "30",
+      "31",
+      "32",
+      "33",
+      "34",
+      "35",
+      "36",
+      "37",
+      "38",
+      "39",
+      "40",
+      "42",
+      "43",
+      "44",
+      "45",
+      "46",
+      "47",
+      "48",
+      "49",
+      "50",
+      "51",
+      "52",
+      "53",
+      "57",
+      "58",
+      "59",
+      "60",
+      "61",
+      "70",
+      "71",
+      "72",
+      "73",
+      "74",
+      "75",
+      "76",
+      "77",
+      "78",
+      "79",
+      "80",
+      "81",
+      "82",
+      "83",
+      "84",
+      "86",
+      "89",
+      "91",
+      "96",
+      "97",
+      "98",
+      "99",
+      "101",
+      "102",
+      "103",
+      "104",
+      "105",
+      "106",
+      "108",
+      "109",
+      "110",
+      "122",
+      "134",
+      "135",
+      "136"
+    ],
+    "detail": "72 条方案待办全部可达 · 引用 72 个编号全是未完成真条目 · 角度 10 一致 · 标题说 4 件、实际 4 件",
+    "done_listed": [],
+    "ghost": [],
+    "heading_count_actual": 4,
+    "heading_count_claimed": 4,
+    "heading_count_mismatched": false,
+    "heading_count_missing": false,
+    "items_done": 55,
+    "items_pending": 88,
+    "items_total": 143,
+    "missing": [],
+    "pending_other": [
+      "1",
+      "4",
+      "9b",
+      "9e",
+      "10",
+      "11",
+      "15",
+      "62",
+      "63",
+      "64",
+      "65",
+      "66",
+      "67",
+      "68",
+      "69",
+      "137"
+    ],
+    "pending_plan_ids": [
+      "21",
+      "22",
+      "23",
+      "24",
+      "25",
+      "26",
+      "27",
+      "28",
+      "29",
+      "30",
+      "31",
+      "32",
+      "33",
+      "34",
+      "35",
+      "36",
+      "37",
+      "38",
+      "39",
+      "40",
+      "42",
+      "43",
+      "44",
+      "45",
+      "46",
+      "47",
+      "48",
+      "49",
+      "50",
+      "51",
+      "52",
+      "53",
+      "57",
+      "58",
+      "59",
+      "60",
+      "61",
+      "70",
+      "71",
+      "72",
+      "73",
+      "74",
+      "75",
+      "76",
+      "77",
+      "78",
+      "79",
+      "80",
+      "81",
+      "82",
+      "83",
+      "84",
+      "86",
+      "89",
+      "91",
+      "96",
+      "97",
+      "98",
+      "99",
+      "101",
+      "102",
+      "103",
+      "104",
+      "105",
+      "106",
+      "108",
+      "109",
+      "110",
+      "122",
+      "134",
+      "135",
+      "136"
+    ],
+    "verdict": "CONSISTENT"
+  },
+  "actions_file": {
+    "dangling_refs": [],
+    "detail": "143 个条目编号唯一 · 每条都有内容 · 交叉引用全存在 · 102 处本仓路径全在",
+    "duplicate_ids": [],
+    "empty_items": [],
+    "items": 143,
+    "missing_paths": [],
+    "repo_paths_checked": 102,
+    "verdict": "CONSISTENT"
+  },
+  "angles": [
+    {
+      "angle": "4.1",
+      "evidence_tags": {
+        "[已验证]": 0,
+        "[待核]": 0,
+        "[用户陈述]": 0,
+        "[设计]": 0
+      },
+      "has_probe": true,
+      "name": "模型：把三路收敛成一路，再把双网关收敛成单网关",
+      "probes": [
+        "model_gateway_probe"
+      ]
+    },
+    {
+      "angle": "4.2",
+      "evidence_tags": {
+        "[已验证]": 0,
+        "[待核]": 0,
+        "[用户陈述]": 0,
+        "[设计]": 0
+      },
+      "has_probe": true,
+      "name": "Agent：把 19 个 profile 收成 ≥1 个真在跑的 cell",
+      "probes": [
+        "agent_cell_probe"
+      ]
+    },
+    {
+      "angle": "4.3",
+      "evidence_tags": {
+        "[已验证]": 0,
+        "[待核]": 0,
+        "[用户陈述]": 0,
+        "[设计]": 0
+      },
+      "has_probe": true,
+      "name": "记忆：三层（不是八面），而且加工链必须先修",
+      "probes": [
+        "kems_pipeline_probe",
+        "memory_layer_probe"
+      ]
+    },
+    {
+      "angle": "4.4",
+      "evidence_tags": {
+        "[已验证]": 0,
+        "[待核]": 0,
+        "[用户陈述]": 0,
+        "[设计]": 0
+      },
+      "has_probe": true,
+      "name": "算力：把「谁有什么能力」收成一张表，把「能不能用」留成授权",
+      "probes": [
+        "compute_capability_probe"
+      ]
+    },
+    {
+      "angle": "4.5",
+      "evidence_tags": {
+        "[已验证]": 1,
+        "[待核]": 0,
+        "[用户陈述]": 0,
+        "[设计]": 0
+      },
+      "has_probe": true,
+      "name": "集群（bot 池）：**协议已部署，派工端也在跑 —— 缺的是 bot 的目标与身份**（v2 最重要的降本结论 · **2026-10-23 订正**）",
+      "probes": [
+        "bot_dispatch_probe"
+      ]
+    },
+    {
+      "angle": "4.6",
+      "evidence_tags": {
+        "[已验证]": 0,
+        "[待核]": 0,
+        "[用户陈述]": 0,
+        "[设计]": 0
+      },
+      "has_probe": true,
+      "name": "任务：两本账合流",
+      "probes": [
+        "card_records_probe",
+        "curation_candidates_probe"
+      ]
+    },
+    {
+      "angle": "4.7",
+      "evidence_tags": {
+        "[已验证]": 0,
+        "[待核]": 0,
+        "[用户陈述]": 0,
+        "[设计]": 0
+      },
+      "has_probe": true,
+      "name": "规划：一套日历 + 三个读数",
+      "probes": [
+        "agent_cell_probe",
+        "curation_candidates_probe",
+        "planning_probe"
+      ]
+    },
+    {
+      "angle": "4.8",
+      "evidence_tags": {
+        "[已验证]": 0,
+        "[待核]": 0,
+        "[用户陈述]": 0,
+        "[设计]": 0
+      },
+      "has_probe": true,
+      "name": "目标与愿景：一个北极星 + 一条闭合标志",
+      "probes": [
+        "goal_vision_probe"
+      ]
+    },
+    {
+      "angle": "4.9",
+      "evidence_tags": {
+        "[已验证]": 0,
+        "[待核]": 0,
+        "[用户陈述]": 0,
+        "[设计]": 0
+      },
+      "has_probe": true,
+      "name": "治理：把「增加规则」换成「减少通道」",
+      "probes": [
+        "channel_probe",
+        "plan_coverage_probe"
+      ]
+    },
+    {
+      "angle": "4.10",
+      "evidence_tags": {
+        "[已验证]": 1,
+        "[待核]": 0,
+        "[用户陈述]": 0,
+        "[设计]": 0
+      },
+      "has_probe": true,
+      "name": "家庭域（`home-agent`）：**方案的适用范围里有它，但九个角度里没有一个 owner 它**（v2.10 新增 · **2026-10-23**）",
+      "probes": [
+        "home_domain_probe",
+        "kems_pipeline_probe"
+      ]
+    }
+  ],
+  "convergence": {
+    "action_items": 3,
+    "action_labels": [
+      "①",
+      "②",
+      "③"
+    ],
+    "action_side": true,
+    "bet_mismatched": [],
+    "claims": [
+      {
+        "claimed": 3,
+        "text": "收敛成三件事",
+        "where": "§0.1 收敛声明"
+      },
+      {
+        "claimed": 3,
+        "text": "收敛成**三件事",
+        "where": "§0.1 收敛声明"
+      },
+      {
+        "claimed": 3,
+        "text": "#### 于是：只做这三件",
+        "where": "§0.1 收敛表标题"
+      }
+    ],
+    "count_mismatched": [],
+    "declared": 3,
+    "declared_missing": false,
+    "detail": "收敛成 3 件 · 3 处声明全对得上 · §0.1 表 3 行 · §9 第 1 项 3 条 · 编号序列一致 · bet 逐行对得上",
+    "label_mismatched": false,
+    "sheet_labels": [
+      "①",
+      "②",
+      "③"
+    ],
+    "sheet_ref_missing": false,
+    "sheet_rows": 3,
+    "sheet_side": true,
+    "verdict": "CONSISTENT"
+  },
+  "current_claim_mismatches": [],
+  "current_claims": [
+    {
+      "actual": 131,
+      "claimed": 131,
+      "doc": "AGENTS.md",
+      "matches": true,
+      "probe": "bot_dispatch_probe",
+      "subject": "bot_dispatch_probe"
+    },
+    {
+      "actual": 51,
+      "claimed": 51,
+      "doc": "AGENTS.md",
+      "matches": true,
+      "probe": "channel_probe",
+      "subject": "channel_probe"
+    },
+    {
+      "actual": 91,
+      "claimed": 91,
+      "doc": "AGENTS.md",
+      "matches": true,
+      "probe": "compute_capability_probe",
+      "subject": "compute_capability_probe"
+    },
+    {
+      "actual": 135,
+      "claimed": 135,
+      "doc": "AGENTS.md",
+      "matches": true,
+      "probe": "goal_vision_probe",
+      "subject": "goal_vision_probe"
+    },
+    {
+      "actual": 48,
+      "claimed": 48,
+      "doc": "AGENTS.md",
+      "matches": true,
+      "probe": "home_domain_probe",
+      "subject": "home_domain_probe"
+    },
+    {
+      "actual": 415,
+      "claimed": 415,
+      "doc": "AGENTS.md",
+      "matches": true,
+      "probe": "model_gateway_probe",
+      "subject": "model_gateway_probe"
+    },
+    {
+      "actual": 107,
+      "claimed": 107,
+      "doc": "AGENTS.md",
+      "matches": true,
+      "probe": "planning_probe",
+      "subject": "planning_probe"
+    },
+    {
+      "actual": 5,
+      "claimed": 5,
+      "doc": "AGENTS.md",
+      "matches": true,
+      "probe": null,
+      "subject": "tests.test_mutation_harness"
+    },
+    {
+      "actual": 64,
+      "claimed": 64,
+      "doc": "AGENTS.md",
+      "matches": true,
+      "probe": null,
+      "subject": "tests.test_studio_maintenance"
+    },
+    {
+      "actual": 24,
+      "claimed": 24,
+      "doc": "AGENTS.md",
+      "matches": true,
+      "probe": null,
+      "subject": "tests.test_studio_maintenance.ReleaseBuilder"
+    }
+  ],
+  "declared_vs_measured": {
+    "checks": [
+      {
+        "declared": 21,
+        "measured": null,
+        "path": "route_table.models",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 26,
+        "measured": null,
+        "path": "route_table.placements",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 7,
+        "measured": null,
+        "path": "route_table.backends",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 11,
+        "measured": null,
+        "path": "storage_dependency.models_count",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 0,
+        "measured": null,
+        "path": "agent_cell.non_smoke_cells",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 61,
+        "measured": null,
+        "path": "memory.inventory_paths_present",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 13588,
+        "measured": null,
+        "path": "memory.fuel_documents",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 0,
+        "measured": null,
+        "path": "memory.recall_registered_entries",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 4,
+        "measured": null,
+        "path": "memory.recall_fueled_entries",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 3,
+        "measured": null,
+        "path": "memory.indexes_declared",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 1,
+        "measured": null,
+        "path": "memory.indexes_existing",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 1,
+        "measured": null,
+        "path": "memory.indexes_readable",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 1,
+        "measured": null,
+        "path": "memory.indexes_unresolved",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 0,
+        "measured": null,
+        "path": "memory.entity_doc_links",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 29,
+        "measured": null,
+        "path": "compute_capability.declared_assets",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 12,
+        "measured": null,
+        "path": "compute_capability.authorised_assets",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 17,
+        "measured": null,
+        "path": "compute_capability.unauthorised_assets",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 18,
+        "measured": null,
+        "path": "compute_capability.one_place_assets",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 30,
+        "measured": null,
+        "path": "compute_capability.coverage_gap_total",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 8,
+        "measured": null,
+        "path": "bot_pool.bots_declared",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 0,
+        "measured": null,
+        "path": "bot_pool.jobs_bots_observed",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 0,
+        "measured": null,
+        "path": "bot_pool.dispatch_targets",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 5,
+        "measured": null,
+        "path": "dispatch.fleet_token_gap",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 0,
+        "measured": null,
+        "path": "card_records.adjudication_reachable",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 355,
+        "measured": null,
+        "path": "planning.premature_done_bets",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 1,
+        "measured": null,
+        "path": "planning.live_readings",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 2,
+        "measured": null,
+        "path": "planning.static_readings",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": "不可判",
+        "measured": null,
+        "path": "planning.producer_frozen",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 421,
+        "measured": null,
+        "path": "closure.curation_output_count",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 423,
+        "measured": null,
+        "path": "ledger.value_axis_total_count",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 29,
+        "measured": null,
+        "path": "ledger.value_axis_accepted_count",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 30,
+        "measured": null,
+        "path": "episodes.target_count",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 1,
+        "measured": null,
+        "path": "meter_census.schema_ok_count",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 0,
+        "measured": null,
+        "path": "channel.statically_dead_entries",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 0,
+        "kind": "equal",
+        "measured": 0,
+        "path": "sheet.rows_without_trace",
+        "state": "MATCH"
+      },
+      {
+        "declared": 0,
+        "kind": "equal",
+        "measured": 0,
+        "path": "sheet.missing_angles",
+        "state": "MATCH"
+      },
+      {
+        "declared": 0,
+        "kind": "equal",
+        "measured": 0,
+        "path": "sheet.probe_count_mismatched",
+        "state": "MATCH"
+      },
+      {
+        "declared": 0,
+        "measured": null,
+        "path": "home.wired_lines",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 3,
+        "measured": null,
+        "path": "home.wired_total",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 0,
+        "measured": null,
+        "path": "storage_dependency.volumes_dirty_count",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 5,
+        "measured": null,
+        "path": "deploy_drift.expected_count",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 5,
+        "measured": null,
+        "path": "deploy_drift.present_count",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 0,
+        "measured": null,
+        "path": "deploy_drift.missing_count",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 10,
+        "measured": null,
+        "path": "storage_dependency.models_on_external_volume_count",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 0,
+        "measured": null,
+        "path": "adjudication.human_verified_count",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 0,
+        "measured": null,
+        "path": "episodes.qualifying_count",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 0,
+        "measured": null,
+        "path": "episodes.canonical_qualifying_count",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 202,
+        "measured": null,
+        "path": "episodes.canonical_total_count",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 18,
+        "measured": null,
+        "path": "closure.revised_by_adjudication_count",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 19879,
+        "measured": null,
+        "path": "memory.unit_restricted_files",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 1,
+        "measured": null,
+        "path": "memory.unit_restricted_domain_count",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 1,
+        "measured": null,
+        "path": "memory.home_private_domain_count",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 0,
+        "measured": null,
+        "path": "dispatch.protocol_client_hits",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 0,
+        "measured": null,
+        "path": "card_records.history_rows",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 0,
+        "measured": null,
+        "path": "card_records.history_rows_imported",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 0,
+        "measured": null,
+        "path": "card_records.history_rows_adjudication",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 0,
+        "measured": null,
+        "path": "card_records.history_rows_signed",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 8,
+        "measured": null,
+        "path": "bot_pool.idle_declared_bots",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 6,
+        "measured": null,
+        "path": "vision.site_count",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 0,
+        "measured": null,
+        "path": "vision.drift_count",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 423,
+        "measured": null,
+        "path": "ledger.engineering_axis_verified_count",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 423,
+        "measured": null,
+        "path": "ledger.operational_axis_proven_count",
+        "state": "UNKNOWN_METRIC"
+      },
+      {
+        "declared": 4,
+        "measured": null,
+        "path": "meter_census.meter_count",
+        "state": "UNKNOWN_METRIC"
+      }
+    ],
+    "declaration_zones": [
+      "§0.1",
+      "§7"
+    ],
+    "detail": "✅ **本机上 3 条声明与实测一致**；⚠ **另有 66 条别的机器的声明 ⇒ 本机不可判**；⚠ **同指标在两台机上声明不同 ⇒ 配置是机器相对的**；⚠ **有 6 条声明在表格里被写了两遍⇒ 已按「同一份声明只算一次」折叠**（⚠ 重复不是缺陷）",
+    "duplicate_declarations": [
+      {
+        "count": 2,
+        "kind": "equal",
+        "machine": "Mac-mini",
+        "path": "sheet.rows_without_trace",
+        "value": 0
+      },
+      {
+        "count": 2,
+        "kind": "equal",
+        "machine": "Mac-mini",
+        "path": "sheet.missing_angles",
+        "value": 0
+      },
+      {
+        "count": 2,
+        "kind": "equal",
+        "machine": "Mac-mini",
+        "path": "sheet.probe_count_mismatched",
+        "value": 0
+      },
+      {
+        "count": 2,
+        "kind": "equal",
+        "machine": "mbp",
+        "path": "sheet.rows_without_trace",
+        "value": 0
+      },
+      {
+        "count": 2,
+        "kind": "equal",
+        "machine": "mbp",
+        "path": "sheet.missing_angles",
+        "value": 0
+      },
+      {
+        "count": 2,
+        "kind": "equal",
+        "machine": "mbp",
+        "path": "sheet.probe_count_mismatched",
+        "value": 0
+      }
+    ],
+    "machine_node": "mbp",
+    "machine_relative": [
+      {
+        "by_machine": {
+          "Mac-mini": 12,
+          "mbp": 0
+        },
+        "path": "card_records.adjudication_reachable"
+      },
+      {
+        "by_machine": {
+          "Mac-mini": 400,
+          "mbp": 0
+        },
+        "path": "card_records.history_rows"
+      },
+      {
+        "by_machine": {
+          "Mac-mini": 8,
+          "mbp": 0
+        },
+        "path": "card_records.history_rows_adjudication"
+      },
+      {
+        "by_machine": {
+          "Mac-mini": 392,
+          "mbp": 0
+        },
+        "path": "card_records.history_rows_imported"
+      },
+      {
+        "by_machine": {
+          "Mac-mini": 400,
+          "mbp": 0
+        },
+        "path": "card_records.history_rows_signed"
+      },
+      {
+        "by_machine": {
+          "Mac-mini": 8,
+          "mbp": 421
+        },
+        "path": "closure.curation_output_count"
+      },
+      {
+        "by_machine": {
+          "Mac-mini": 0,
+          "mbp": 18
+        },
+        "path": "closure.revised_by_adjudication_count"
+      },
+      {
+        "by_machine": {
+          "Mac-mini": 22,
+          "mbp": 30
+        },
+        "path": "compute_capability.coverage_gap_total"
+      },
+      {
+        "by_machine": {
+          "Mac-mini": 27,
+          "mbp": 29
+        },
+        "path": "compute_capability.declared_assets"
+      },
+      {
+        "by_machine": {
+          "Mac-mini": 16,
+          "mbp": 18
+        },
+        "path": "compute_capability.one_place_assets"
+      },
+      {
+        "by_machine": {
+          "Mac-mini": 15,
+          "mbp": 17
+        },
+        "path": "compute_capability.unauthorised_assets"
+      },
+      {
+        "by_machine": {
+          "Mac-mini": 1,
+          "mbp": 0
+        },
+        "path": "episodes.canonical_qualifying_count"
+      },
+      {
+        "by_machine": {
+          "Mac-mini": 5,
+          "mbp": 202
+        },
+        "path": "episodes.canonical_total_count"
+      },
+      {
+        "by_machine": {
+          "Mac-mini": 1,
+          "mbp": 0
+        },
+        "path": "episodes.qualifying_count"
+      },
+      {
+        "by_machine": {
+          "Mac-mini": 1,
+          "mbp": 0
+        },
+        "path": "home.wired_lines"
+      },
+      {
+        "by_machine": {
+          "Mac-mini": 1102,
+          "mbp": 13588
+        },
+        "path": "memory.fuel_documents"
+      },
+      {
+        "by_machine": {
+          "Mac-mini": 2,
+          "mbp": 1
+        },
+        "path": "memory.indexes_existing"
+      },
+      {
+        "by_machine": {
+          "Mac-mini": 2,
+          "mbp": 1
+        },
+        "path": "memory.indexes_readable"
+      },
+      {
+        "by_machine": {
+          "Mac-mini": 0,
+          "mbp": 1
+        },
+        "path": "memory.indexes_unresolved"
+      },
+      {
+        "by_machine": {
+          "Mac-mini": 39,
+          "mbp": 61
+        },
+        "path": "memory.inventory_paths_present"
+      },
+      {
+        "by_machine": {
+          "Mac-mini": 2,
+          "mbp": 4
+        },
+        "path": "memory.recall_fueled_entries"
+      },
+      {
+        "by_machine": {
+          "Mac-mini": 4,
+          "mbp": 0
+        },
+        "path": "memory.recall_registered_entries"
+      },
+      {
+        "by_machine": {
+          "Mac-mini": 19535,
+          "mbp": 19879
+        },
+        "path": "memory.unit_restricted_files"
+      },
+      {
+        "by_machine": {
+          "Mac-mini": 6,
+          "mbp": 7
+        },
+        "path": "route_table.backends"
+      },
+      {
+        "by_machine": {
+          "Mac-mini": 28,
+          "mbp": 21
+        },
+        "path": "route_table.models"
+      },
+      {
+        "by_machine": {
+          "Mac-mini": 33,
+          "mbp": 26
+        },
+        "path": "route_table.placements"
+      },
+      {
+        "by_machine": {
+          "Mac-mini": 14,
+          "mbp": 11
+        },
+        "path": "storage_dependency.models_count"
+      },
+      {
+        "by_machine": {
+          "Mac-mini": 14,
+          "mbp": 10
+        },
+        "path": "storage_dependency.models_on_external_volume_count"
+      }
+    ],
+    "not_mine": [
+      {
+        "declared": 21,
+        "path": "route_table.models"
+      },
+      {
+        "declared": 26,
+        "path": "route_table.placements"
+      },
+      {
+        "declared": 7,
+        "path": "route_table.backends"
+      },
+      {
+        "declared": 11,
+        "path": "storage_dependency.models_count"
+      },
+      {
+        "declared": 0,
+        "path": "agent_cell.non_smoke_cells"
+      },
+      {
+        "declared": 61,
+        "path": "memory.inventory_paths_present"
+      },
+      {
+        "declared": 13588,
+        "path": "memory.fuel_documents"
+      },
+      {
+        "declared": 0,
+        "path": "memory.recall_registered_entries"
+      },
+      {
+        "declared": 4,
+        "path": "memory.recall_fueled_entries"
+      },
+      {
+        "declared": 3,
+        "path": "memory.indexes_declared"
+      },
+      {
+        "declared": 1,
+        "path": "memory.indexes_existing"
+      },
+      {
+        "declared": 1,
+        "path": "memory.indexes_readable"
+      },
+      {
+        "declared": 1,
+        "path": "memory.indexes_unresolved"
+      },
+      {
+        "declared": 0,
+        "path": "memory.entity_doc_links"
+      },
+      {
+        "declared": 29,
+        "path": "compute_capability.declared_assets"
+      },
+      {
+        "declared": 12,
+        "path": "compute_capability.authorised_assets"
+      },
+      {
+        "declared": 17,
+        "path": "compute_capability.unauthorised_assets"
+      },
+      {
+        "declared": 18,
+        "path": "compute_capability.one_place_assets"
+      },
+      {
+        "declared": 30,
+        "path": "compute_capability.coverage_gap_total"
+      },
+      {
+        "declared": 8,
+        "path": "bot_pool.bots_declared"
+      },
+      {
+        "declared": 0,
+        "path": "bot_pool.jobs_bots_observed"
+      },
+      {
+        "declared": 0,
+        "path": "bot_pool.dispatch_targets"
+      },
+      {
+        "declared": 5,
+        "path": "dispatch.fleet_token_gap"
+      },
+      {
+        "declared": 0,
+        "path": "card_records.adjudication_reachable"
+      },
+      {
+        "declared": 355,
+        "path": "planning.premature_done_bets"
+      },
+      {
+        "declared": 1,
+        "path": "planning.live_readings"
+      },
+      {
+        "declared": 2,
+        "path": "planning.static_readings"
+      },
+      {
+        "declared": "不可判",
+        "path": "planning.producer_frozen"
+      },
+      {
+        "declared": 421,
+        "path": "closure.curation_output_count"
+      },
+      {
+        "declared": 423,
+        "path": "ledger.value_axis_total_count"
+      },
+      {
+        "declared": 29,
+        "path": "ledger.value_axis_accepted_count"
+      },
+      {
+        "declared": 30,
+        "path": "episodes.target_count"
+      },
+      {
+        "declared": 1,
+        "path": "meter_census.schema_ok_count"
+      },
+      {
+        "declared": 0,
+        "path": "channel.statically_dead_entries"
+      },
+      {
+        "declared": 0,
+        "path": "home.wired_lines"
+      },
+      {
+        "declared": 3,
+        "path": "home.wired_total"
+      },
+      {
+        "declared": 0,
+        "path": "storage_dependency.volumes_dirty_count"
+      },
+      {
+        "declared": 5,
+        "path": "deploy_drift.expected_count"
+      },
+      {
+        "declared": 5,
+        "path": "deploy_drift.present_count"
+      },
+      {
+        "declared": 0,
+        "path": "deploy_drift.missing_count"
+      },
+      {
+        "declared": 10,
+        "path": "storage_dependency.models_on_external_volume_count"
+      },
+      {
+        "declared": 0,
+        "path": "adjudication.human_verified_count"
+      },
+      {
+        "declared": 0,
+        "path": "episodes.qualifying_count"
+      },
+      {
+        "declared": 0,
+        "path": "episodes.canonical_qualifying_count"
+      },
+      {
+        "declared": 202,
+        "path": "episodes.canonical_total_count"
+      },
+      {
+        "declared": 18,
+        "path": "closure.revised_by_adjudication_count"
+      },
+      {
+        "declared": 19879,
+        "path": "memory.unit_restricted_files"
+      },
+      {
+        "declared": 1,
+        "path": "memory.unit_restricted_domain_count"
+      },
+      {
+        "declared": 1,
+        "path": "memory.home_private_domain_count"
+      },
+      {
+        "declared": 0,
+        "path": "dispatch.protocol_client_hits"
+      },
+      {
+        "declared": 0,
+        "path": "card_records.history_rows"
+      },
+      {
+        "declared": 0,
+        "path": "card_records.history_rows_imported"
+      },
+      {
+        "declared": 0,
+        "path": "card_records.history_rows_adjudication"
+      },
+      {
+        "declared": 0,
+        "path": "card_records.history_rows_signed"
+      },
+      {
+        "declared": 8,
+        "path": "bot_pool.idle_declared_bots"
+      },
+      {
+        "declared": 6,
+        "path": "vision.site_count"
+      },
+      {
+        "declared": 0,
+        "path": "vision.drift_count"
+      },
+      {
+        "declared": 423,
+        "path": "ledger.engineering_axis_verified_count"
+      },
+      {
+        "declared": 423,
+        "path": "ledger.operational_axis_proven_count"
+      },
+      {
+        "declared": 4,
+        "path": "meter_census.meter_count"
+      }
+    ],
+    "other_machine": [
+      {
+        "machine": "Mac-mini",
+        "path": "route_table.models",
+        "value": 28
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "route_table.placements",
+        "value": 33
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "route_table.backends",
+        "value": 6
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "storage_dependency.models_count",
+        "value": 14
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "agent_cell.non_smoke_cells",
+        "value": 0
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "memory.inventory_paths_present",
+        "value": 39
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "memory.fuel_documents",
+        "value": 1102
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "memory.recall_registered_entries",
+        "value": 4
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "memory.recall_fueled_entries",
+        "value": 2
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "memory.indexes_declared",
+        "value": 3
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "memory.indexes_existing",
+        "value": 2
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "memory.indexes_readable",
+        "value": 2
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "memory.indexes_unresolved",
+        "value": 0
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "memory.entity_doc_links",
+        "value": 0
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "compute_capability.declared_assets",
+        "value": 27
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "compute_capability.authorised_assets",
+        "value": 12
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "compute_capability.unauthorised_assets",
+        "value": 15
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "compute_capability.one_place_assets",
+        "value": 16
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "compute_capability.coverage_gap_total",
+        "value": 22
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "card_records.adjudication_reachable",
+        "value": 12
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "planning.premature_done_bets",
+        "value": 355
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "planning.live_readings",
+        "value": 1
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "planning.static_readings",
+        "value": 2
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "planning.producer_frozen",
+        "value": 0
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "closure.curation_output_count",
+        "value": 8
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "ledger.value_axis_total_count",
+        "value": 423
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "ledger.value_axis_accepted_count",
+        "value": 29
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "episodes.target_count",
+        "value": 30
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "meter_census.schema_ok_count",
+        "value": 1
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "channel.statically_dead_entries",
+        "value": 0
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "sheet.rows_without_trace",
+        "value": 0
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "sheet.missing_angles",
+        "value": 0
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "sheet.probe_count_mismatched",
+        "value": 0
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "home.wired_lines",
+        "value": 1
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "home.wired_total",
+        "value": 3
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "storage_dependency.volumes_dirty_count",
+        "value": 0
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "deploy_drift.expected_count",
+        "value": 5
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "deploy_drift.present_count",
+        "value": 5
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "deploy_drift.missing_count",
+        "value": 0
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "storage_dependency.models_on_external_volume_count",
+        "value": 14
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "adjudication.human_verified_count",
+        "value": 0
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "episodes.qualifying_count",
+        "value": 1
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "episodes.canonical_qualifying_count",
+        "value": 1
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "episodes.canonical_total_count",
+        "value": 5
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "closure.revised_by_adjudication_count",
+        "value": 0
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "kems.domains_with_instances",
+        "value": 12
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "kems.instances_total",
+        "value": 133
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "kems.evidence_count",
+        "value": 88
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "memory.unit_restricted_files",
+        "value": 19535
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "memory.unit_restricted_domain_count",
+        "value": 1
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "memory.home_private_domain_count",
+        "value": 1
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "bot_pool.jobs_bots_observed",
+        "value": 0
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "bot_pool.bots_declared",
+        "value": 8
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "bot_pool.dispatch_targets",
+        "value": 0
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "dispatch.protocol_client_hits",
+        "value": 0
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "dispatch.fleet_token_gap",
+        "value": "不可判"
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "card_records.history_rows",
+        "value": 400
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "card_records.history_rows_imported",
+        "value": 392
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "card_records.history_rows_adjudication",
+        "value": 8
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "card_records.history_rows_signed",
+        "value": 400
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "bot_pool.idle_declared_bots",
+        "value": 8
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "vision.site_count",
+        "value": 6
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "vision.drift_count",
+        "value": 0
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "ledger.engineering_axis_verified_count",
+        "value": 423
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "ledger.operational_axis_proven_count",
+        "value": 423
+      },
+      {
+        "machine": "Mac-mini",
+        "path": "meter_census.meter_count",
+        "value": 4
+      }
+    ],
+    "readings": {
+      "sheet.missing_angles": 0,
+      "sheet.probe_count_mismatched": 0,
+      "sheet.rows_without_trace": 0
+    },
+    "self_conflict": [],
+    "self_conflict_not_mine": [],
+    "state": "READ",
+    "verdict": "CONSISTENT"
+  },
+  "documents": [
+    {
+      "exists": true,
+      "path": "docs/2026-10-22-GLOBAL-ITERATION-PLAN.md"
+    },
+    {
+      "exists": true,
+      "path": "AGENTS.md"
+    },
+    {
+      "exists": true,
+      "path": "tasks/USER-ACTIONS.md"
+    }
+  ],
+  "exit_code_claims": [
+    {
+      "code": 2,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 352,
+      "probe": "bot_dispatch_probe"
+    },
+    {
+      "code": 7,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 352,
+      "probe": "bot_dispatch_probe"
+    },
+    {
+      "code": 8,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 352,
+      "probe": "bot_dispatch_probe"
+    },
+    {
+      "code": 9,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 352,
+      "probe": "bot_dispatch_probe"
+    },
+    {
+      "code": 10,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 352,
+      "probe": "bot_dispatch_probe"
+    },
+    {
+      "code": 2,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 358,
+      "probe": "bot_dispatch_probe"
+    },
+    {
+      "code": 7,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 358,
+      "probe": "bot_dispatch_probe"
+    },
+    {
+      "code": 8,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 358,
+      "probe": "bot_dispatch_probe"
+    },
+    {
+      "code": 9,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 358,
+      "probe": "bot_dispatch_probe"
+    },
+    {
+      "code": 10,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 358,
+      "probe": "bot_dispatch_probe"
+    },
+    {
+      "code": 3,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 614,
+      "probe": "compute_capability_probe"
+    },
+    {
+      "code": 2,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 618,
+      "probe": "compute_capability_probe"
+    },
+    {
+      "code": 2,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 621,
+      "probe": "compute_capability_probe"
+    },
+    {
+      "code": 4,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 621,
+      "probe": "compute_capability_probe"
+    },
+    {
+      "code": 5,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 621,
+      "probe": "compute_capability_probe"
+    },
+    {
+      "code": 2,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 623,
+      "probe": "compute_capability_probe"
+    },
+    {
+      "code": 3,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 623,
+      "probe": "compute_capability_probe"
+    },
+    {
+      "code": 4,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 623,
+      "probe": "compute_capability_probe"
+    },
+    {
+      "code": 5,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 623,
+      "probe": "compute_capability_probe"
+    },
+    {
+      "code": 2,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 695,
+      "probe": "goal_vision_probe"
+    },
+    {
+      "code": 3,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 695,
+      "probe": "goal_vision_probe"
+    },
+    {
+      "code": 4,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 695,
+      "probe": "goal_vision_probe"
+    },
+    {
+      "code": 5,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 695,
+      "probe": "goal_vision_probe"
+    },
+    {
+      "code": 6,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 695,
+      "probe": "goal_vision_probe"
+    },
+    {
+      "code": 2,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 696,
+      "probe": "goal_vision_probe"
+    },
+    {
+      "code": 3,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 696,
+      "probe": "goal_vision_probe"
+    },
+    {
+      "code": 4,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 696,
+      "probe": "goal_vision_probe"
+    },
+    {
+      "code": 5,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 696,
+      "probe": "goal_vision_probe"
+    },
+    {
+      "code": 6,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 696,
+      "probe": "goal_vision_probe"
+    },
+    {
+      "code": 2,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 342,
+      "probe": "home_domain_probe"
+    },
+    {
+      "code": 3,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 342,
+      "probe": "home_domain_probe"
+    },
+    {
+      "code": 2,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 343,
+      "probe": "home_domain_probe"
+    },
+    {
+      "code": 3,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 343,
+      "probe": "home_domain_probe"
+    },
+    {
+      "code": 2,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 394,
+      "probe": "model_gateway_probe"
+    },
+    {
+      "code": 2,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 460,
+      "probe": "model_gateway_probe"
+    },
+    {
+      "code": 3,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 460,
+      "probe": "model_gateway_probe"
+    },
+    {
+      "code": 4,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 460,
+      "probe": "model_gateway_probe"
+    },
+    {
+      "code": 5,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 460,
+      "probe": "model_gateway_probe"
+    },
+    {
+      "code": 2,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 465,
+      "probe": "model_gateway_probe"
+    },
+    {
+      "code": 3,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 465,
+      "probe": "model_gateway_probe"
+    },
+    {
+      "code": 4,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 465,
+      "probe": "model_gateway_probe"
+    },
+    {
+      "code": 5,
+      "doc": "AGENTS.md",
+      "in_source": true,
+      "line": 465,
+      "probe": "model_gateway_probe"
+    }
+  ],
+  "foreign_section_refs": {
+    "foreign_refs": 26,
+    "readable": true,
+    "refs": [
+      {
+        "annotated": true,
+        "line": 897,
+        "number": "3.4",
+        "source": "DOMAIN-META-MODEL.md"
+      },
+      {
+        "annotated": true,
+        "line": 2505,
+        "number": "2.2",
+        "source": "2026-08-25-y1-value-loop-phase.md"
+      },
+      {
+        "annotated": true,
+        "line": 11540,
+        "number": "9.4",
+        "source": "MEMORY-INVENTORY.md"
+      },
+      {
+        "annotated": true,
+        "line": 11690,
+        "number": "5.92",
+        "source": "Studio"
+      },
+      {
+        "annotated": true,
+        "line": 11754,
+        "number": "5.92",
+        "source": "Studio"
+      },
+      {
+        "annotated": true,
+        "line": 11826,
+        "number": "5.89",
+        "source": "Studio"
+      },
+      {
+        "annotated": true,
+        "line": 11826,
+        "number": "5.93",
+        "source": "Studio"
+      },
+      {
+        "annotated": true,
+        "line": 11851,
+        "number": "5.93",
+        "source": "Studio"
+      },
+      {
+        "annotated": true,
+        "line": 11861,
+        "number": "5.89",
+        "source": "Studio"
+      },
+      {
+        "annotated": true,
+        "line": 11862,
+        "number": "5.90",
+        "source": "Studio"
+      },
+      {
+        "annotated": true,
+        "line": 11863,
+        "number": "5.91",
+        "source": "Studio"
+      },
+      {
+        "annotated": true,
+        "line": 11864,
+        "number": "5.92",
+        "source": "Studio"
+      },
+      {
+        "annotated": true,
+        "line": 11865,
+        "number": "5.93",
+        "source": "Studio"
+      },
+      {
+        "annotated": true,
+        "line": 12413,
+        "number": "5.89",
+        "source": "Studio"
+      },
+      {
+        "annotated": true,
+        "line": 12413,
+        "number": "5.93",
+        "source": "Studio"
+      },
+      {
+        "annotated": true,
+        "line": 12527,
+        "number": "5.93",
+        "source": "Studio"
+      },
+      {
+        "annotated": true,
+        "line": 13741,
+        "number": "2.2",
+        "source": "蓝图"
+      },
+      {
+        "annotated": true,
+        "line": 13742,
+        "number": "9.4",
+        "source": "MEMORY-INVENTORY.md"
+      },
+      {
+        "annotated": true,
+        "line": 13743,
+        "number": "2.2",
+        "source": "2026-08-25-y1-value-loop-phase.md"
+      },
+      {
+        "annotated": true,
+        "line": 13750,
+        "number": "3.4",
+        "source": "DOMAIN-META-MODEL.md"
+      },
+      {
+        "annotated": true,
+        "line": 13780,
+        "number": "3.4",
+        "source": "DOMAIN-META-MODEL.md"
+      },
+      {
+        "annotated": true,
+        "line": 15544,
+        "number": "5.89",
+        "source": "Studio"
+      },
+      {
+        "annotated": true,
+        "line": 15544,
+        "number": "5.93",
+        "source": "Studio"
+      },
+      {
+        "annotated": true,
+        "line": 15548,
+        "number": "5.92",
+        "source": "Studio"
+      },
+      {
+        "annotated": true,
+        "line": 19116,
+        "number": "2.2",
+        "source": "蓝图"
+      },
+      {
+        "annotated": true,
+        "line": 20089,
+        "number": "2.2",
+        "source": "2026-08-25-y1-value-loop-phase.md"
+      }
+    ],
+    "unannotated": []
+  },
+  "generated_at": "2026-11-07T07:10:46+00:00",
+  "layers": {
+    "angle_count_claims": [
+      {
+        "actual": 10,
+        "claimed": 10,
+        "matches": true,
+        "text": "十个角度",
+        "zone": "§0.1"
+      },
+      {
+        "actual": 10,
+        "claimed": 10,
+        "matches": true,
+        "text": "十角度",
+        "zone": "§0.1"
+      },
+      {
+        "actual": 10,
+        "claimed": 10,
+        "matches": true,
+        "text": "十个角度",
+        "zone": "§0.1"
+      },
+      {
+        "actual": 10,
+        "claimed": 10,
+        "matches": true,
+        "text": "10 个角度",
+        "zone": "§0.1"
+      },
+      {
+        "actual": 10,
+        "claimed": 10,
+        "matches": true,
+        "text": "十角度",
+        "zone": "§7"
+      }
+    ],
+    "angle_count_mismatched": [],
+    "assumptions": [
+      {
+        "id": "A1",
+        "refs": [
+          "5.26"
+        ]
+      },
+      {
+        "id": "A2",
+        "refs": [
+          "5.27",
+          "5.28",
+          "5.33"
+        ]
+      },
+      {
+        "id": "A3",
+        "refs": [
+          "5.23",
+          "5.7"
+        ]
+      },
+      {
+        "id": "A4",
+        "refs": [
+          "5.21",
+          "5.25"
+        ]
+      }
+    ],
+    "bets": [
+      {
+        "id": "B1",
+        "refs": [
+          "5.102",
+          "5.104",
+          "5.110",
+          "5.26"
+        ]
+      },
+      {
+        "id": "B2",
+        "refs": [
+          "5.27"
+        ]
+      },
+      {
+        "id": "B3",
+        "refs": [
+          "5.19",
+          "5.20",
+          "5.48",
+          "5.71",
+          "5.80"
+        ]
+      },
+      {
+        "id": "B4",
+        "refs": [
+          "5.22",
+          "5.23"
+        ]
+      },
+      {
+        "id": "B5",
+        "refs": [
+          "5.28"
+        ]
+      }
+    ],
+    "detail": "4 项拍板 ＋ 5 个 bet 都追得到出处 · 角度个数 10 一致",
+    "rows_without_source": [],
+    "verdict": "CONSISTENT"
+  },
+  "metrics_page": {
+    "anchor_claimed_but_no_decl": [],
+    "anchor_column_present": true,
+    "anchor_connectable": 0,
+    "anchor_connected": 26,
+    "anchor_contradicts_decl": [],
+    "anchor_missing": [],
+    "anchor_rows": 29,
+    "anchor_unconnectable": 3,
+    "anchor_vague_reason": [],
+    "anchor_without_reason": [],
+    "anchor_without_timestamp": [],
+    "declared_claim_conflicts": [],
+    "declared_claim_duplicates": 64,
+    "declared_claim_instances": 195,
+    "declared_claimers": 12,
+    "declared_only_rows": [
+      "每日闭环红任务数",
+      "重算成本",
+      "决策通道数"
+    ],
+    "declared_path_conflicts": [],
+    "declared_path_unclaimed": [],
+    "declared_paths_claimed": 66,
+    "declared_paths_total": 66,
+    "declared_probe_errors": [],
+    "detail": "§7 29 行结构齐 · 出处全可达 · 3 行声明无即时锚点 · ⚠ **重跑锚点：已接 26 / 可接 0 / 不可接 3** · · 声明路径 66/66 被认领 · §8 16 行都有出处 · 负向指标五词都有对应禁止条款",
+    "duplicate_metrics": [],
+    "metrics_cols": 6,
+    "metrics_rows": 29,
+    "missing_direction": [],
+    "negative_metrics": {
+      "block_found": true,
+      "missing_terms": [],
+      "terms": [
+        "文档",
+        "ADR",
+        "台账",
+        "bet",
+        "治理表格"
+      ]
+    },
+    "negative_terms_uncovered": [],
+    "non_prohibitions": [],
+    "orphan_rows": [],
+    "prohibitions_rows": 16,
+    "prohibitions_structure_broken": [],
+    "prohibitions_unreachable_sources": [],
+    "prohibitions_without_source": [],
+    "rowcount_claimed": 29,
+    "rowcount_mismatched": false,
+    "rows_without_source": [],
+    "structure_broken": [],
+    "unreachable_sources": [],
+    "verdict": "CONSISTENT"
+  },
+  "missing_references": [],
+  "opt_in_faces": {
+    "face_count": 41,
+    "faces_not_run_by_sweep": [
+      [
+        "agent_cell_probe",
+        "--fail-on-declaration-drift"
+      ],
+      [
+        "agent_cell_probe",
+        "--fail-on-path-divergence"
+      ],
+      [
+        "agent_cell_probe",
+        "--fail-on-stale"
+      ],
+      [
+        "agent_cell_probe",
+        "--fail-on-unreadable"
+      ],
+      [
+        "bot_dispatch_probe",
+        "--fail-on-declaration-drift"
+      ],
+      [
+        "bot_dispatch_probe",
+        "--fail-on-identity-mismatch"
+      ],
+      [
+        "bot_dispatch_probe",
+        "--fail-on-registry-drift"
+      ],
+      [
+        "bot_dispatch_probe",
+        "--fail-on-unwired-dispatch"
+      ],
+      [
+        "bot_dispatch_probe",
+        "--fail-on-worker-down"
+      ],
+      [
+        "card_records_probe",
+        "--fail-on-broken-receipt"
+      ],
+      [
+        "card_records_probe",
+        "--fail-on-declaration-drift"
+      ],
+      [
+        "card_records_probe",
+        "--fail-on-empty-review"
+      ],
+      [
+        "card_records_probe",
+        "--fail-on-no-scheduler"
+      ],
+      [
+        "card_records_probe",
+        "--fail-on-ssot-divergence"
+      ],
+      [
+        "card_records_probe",
+        "--fail-on-stale"
+      ],
+      [
+        "card_records_probe",
+        "--fail-on-undecidable"
+      ],
+      [
+        "compute_capability_probe",
+        "--fail-on-coverage-gap"
+      ],
+      [
+        "compute_capability_probe",
+        "--fail-on-declaration-drift"
+      ],
+      [
+        "compute_capability_probe",
+        "--fail-on-registry-drift"
+      ],
+      [
+        "curation_candidates_probe",
+        "--fail-on-no-fuel"
+      ],
+      [
+        "curation_candidates_probe",
+        "--fail-on-self-reference"
+      ],
+      [
+        "curation_candidates_probe",
+        "--fail-on-unit-exposure"
+      ],
+      [
+        "goal_vision_probe",
+        "--fail-on-claim-drift"
+      ],
+      [
+        "goal_vision_probe",
+        "--fail-on-declaration-drift"
+      ],
+      [
+        "goal_vision_probe",
+        "--fail-on-ledger-drift"
+      ],
+      [
+        "goal_vision_probe",
+        "--fail-on-meter-drift"
+      ],
+      [
+        "goal_vision_probe",
+        "--fail-on-vision-drift"
+      ],
+      [
+        "home_domain_probe",
+        "--fail-on-declaration-drift"
+      ],
+      [
+        "home_domain_probe",
+        "--fail-on-unwired"
+      ],
+      [
+        "kems_pipeline_probe",
+        "--fail-on-declaration-drift"
+      ],
+      [
+        "kems_pipeline_probe",
+        "--fail-on-gate-alert"
+      ],
+      [
+        "kems_pipeline_probe",
+        "--fail-on-stale"
+      ],
+      [
+        "kems_pipeline_probe",
+        "--fail-on-stale-control"
+      ],
+      [
+        "memory_layer_probe",
+        "--fail-on-declaration-drift"
+      ],
+      [
+        "memory_layer_probe",
+        "--fail-on-unit-exposure"
+      ],
+      [
+        "model_gateway_probe",
+        "--fail-on-config-drift"
+      ],
+      [
+        "model_gateway_probe",
+        "--fail-on-declaration-drift"
+      ],
+      [
+        "model_gateway_probe",
+        "--fail-on-route-ambiguity"
+      ],
+      [
+        "model_gateway_probe",
+        "--fail-on-shared-key"
+      ],
+      [
+        "plan_coverage_probe",
+        "--fail-on-declaration-drift"
+      ],
+      [
+        "plan_coverage_probe",
+        "--fail-on-plan-drift"
+      ]
+    ],
+    "inventory_readable": true,
+    "readable": true,
+    "registered_count": 41,
+    "sweep_face_flags": [],
+    "sweep_face_flags_possible": [
+      "--fail-on-hole"
+    ],
+    "sweep_readable": true,
+    "unregistered_faces": []
+  },
+  "plan_probes_not_registered": [
+    "agent_cell_probe",
+    "card_records_probe",
+    "curation_candidates_probe",
+    "kems_pipeline_probe",
+    "memory_layer_probe",
+    "plan_coverage_probe"
+  ],
+  "probe_inventory": [
+    {
+      "actual_tests": null,
+      "declared_tests": null,
+      "probe": "agent_cell_probe",
+      "registered": false,
+      "script_exists": true,
+      "test_exists": true
+    },
+    {
+      "actual_tests": 131,
+      "declared_tests": 131,
+      "probe": "bot_dispatch_probe",
+      "registered": true,
+      "script_exists": true,
+      "test_exists": true
+    },
+    {
+      "actual_tests": null,
+      "declared_tests": null,
+      "probe": "card_records_probe",
+      "registered": false,
+      "script_exists": true,
+      "test_exists": true
+    },
+    {
+      "actual_tests": 51,
+      "declared_tests": 51,
+      "probe": "channel_probe",
+      "registered": true,
+      "script_exists": true,
+      "test_exists": true
+    },
+    {
+      "actual_tests": 91,
+      "declared_tests": 91,
+      "probe": "compute_capability_probe",
+      "registered": true,
+      "script_exists": true,
+      "test_exists": true
+    },
+    {
+      "actual_tests": null,
+      "declared_tests": null,
+      "probe": "curation_candidates_probe",
+      "registered": false,
+      "script_exists": true,
+      "test_exists": true
+    },
+    {
+      "actual_tests": 135,
+      "declared_tests": 135,
+      "probe": "goal_vision_probe",
+      "registered": true,
+      "script_exists": true,
+      "test_exists": true
+    },
+    {
+      "actual_tests": 48,
+      "declared_tests": 48,
+      "probe": "home_domain_probe",
+      "registered": true,
+      "script_exists": true,
+      "test_exists": true
+    },
+    {
+      "actual_tests": null,
+      "declared_tests": null,
+      "probe": "kems_pipeline_probe",
+      "registered": false,
+      "script_exists": true,
+      "test_exists": true
+    },
+    {
+      "actual_tests": null,
+      "declared_tests": null,
+      "probe": "memory_layer_probe",
+      "registered": false,
+      "script_exists": true,
+      "test_exists": true
+    },
+    {
+      "actual_tests": 415,
+      "declared_tests": 415,
+      "probe": "model_gateway_probe",
+      "registered": true,
+      "script_exists": true,
+      "test_exists": true
+    },
+    {
+      "actual_tests": null,
+      "declared_tests": null,
+      "probe": "plan_coverage_probe",
+      "registered": false,
+      "script_exists": true,
+      "test_exists": true
+    },
+    {
+      "actual_tests": 107,
+      "declared_tests": 107,
+      "probe": "planning_probe",
+      "registered": true,
+      "script_exists": true,
+      "test_exists": true
+    }
+  ],
+  "probes_without_test": [],
+  "provenance": {
+    "machine_id": "mbp-Darwin-27.2.0-arm64",
+    "machine_node": "mbp",
+    "measured_from": "2026-11-07T07:10:47Z",
+    "os_machine": "arm64",
+    "os_release": "27.2.0",
+    "os_system": "Darwin",
+    "python_version_raw": "3.9.6"
+  },
+  "references": [
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/_bounded_read.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/_declared_vs_measured.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/_plist_reader.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/_provenance.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/_retention.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/_ro_sqlite.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/_skip_surface.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/accepted_red_link_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/action_page_coverage_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/attribution_readiness_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/backup_release_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/backup_scope_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/bot_dispatch_probe.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/candidate_source_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/cards_prune_orphans.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/channel_probe.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/ci_gate_reachability_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/ci_scope_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/compute_capability_probe.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/daily_reading_coverage_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/daily_readings.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/data_class_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/declaration_admission.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/declaration_drift_sweep.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/declaration_stability_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/declared_count_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/declared_surface_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/deploy_tree_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/documents_change_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/domain_boundary_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/evidence_index_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/fleet_worker_drift_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/gate_baseline_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/gate_semantics_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/goal_vision_probe.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/home_domain_probe.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/invariant_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/kems_reflux_candidates.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/memory_secret_scan.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/model_gateway_probe.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/model_residency_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/mutation_harness.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/pending_item_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/planning_probe.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/project_check.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/readings_receipt_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/readings_trend_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/red_attribution_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/rehearse_card_migration.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/release_closure_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/release_manifest_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/release_unit_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/resident_tick_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/restore_drill_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/rule_registry_scope_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/runtime_snapshot_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/sched_health_check.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/section_number_registry.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/section_pointer_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/self_limit_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/skip_surface_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/suite_denominator_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/thermal_threshold_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "scripts/weekly_adjudication_check.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_accepted_red_link_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_action_page_coverage_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_agents_md_contracts.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_attribution_readiness_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_backup_release_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_backup_scope_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_bounded_subprocess_contract.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_candidate_source_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_ci_contract.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_ci_gate_reachability_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_ci_scope_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_daily_reading_coverage_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_daily_readings.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_data_class_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_declaration_admission.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_declaration_drift_exit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_declaration_drift_sweep.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_declaration_stability_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_declared_count_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_declared_surface_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_declared_vs_measured.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_deploy_tree_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_documents_change_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_domain_boundary_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_evidence_index_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_fleet_worker_drift_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_gate_baseline_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_gate_semantics_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_invariant_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_model_residency_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_module_hygiene_contract.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_mutation_harness.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_pending_item_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_plan_coverage_probe.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_portability_contract.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_readings_receipt_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_readings_trend_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_red_attribution_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_release_closure_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_release_manifest_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_release_unit_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_resident_tick_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_restore_drill_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_rule_registry_scope_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_runtime_snapshot_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_section_number_registry.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_section_pointer_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_self_limit_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_skip_surface_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_state_dir_hermeticity.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_studio_native_benchmark.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_suite_denominator_audit.py"
+    },
+    {
+      "doc": "AGENTS.md",
+      "exists": true,
+      "path": "tests/test_thermal_threshold_audit.py"
+    }
+  ],
+  "retractions": {
+    "detail": "4 条撤回登记，已扫当前口径区（§0.1、§9、§10、§11）**没有残留**",
+    "invalid_marks": [],
+    "retracted": [
+      "两机的 `config.toml` 逐字节相同",
+      "从未生效 —— 这条断言是统计假象",
+      "同一份 `config.toml` 在两台上「谁是自己」相反",
+      "同一份 `config.toml` 拷到两台机器"
+    ],
+    "still_present": [],
+    "verdict": "CONSISTENT",
+    "zones_absent": [],
+    "zones_scanned": [
+      "§0.1",
+      "§9",
+      "§10",
+      "§11"
+    ],
+    "zones_unbounded": []
+  },
+  "root": "/Users/xiamingxing/Project/work-agent",
+  "rule_registry": {
+    "detail": "⚠ **同号两说 0 个 · 悬挂引用 0 个 · 缺前缀 0 处**",
+    "readable": true,
+    "referenced_numbers": 418,
+    "rule_dangling_refs": [],
+    "rule_prefix_missing": [],
+    "rule_title_conflicts": [],
+    "titled_numbers": 418,
+    "titled_occurrences": 419,
+    "verdict": "CLEAN"
+  },
+  "section5_duplicates": {
+    "duplicates": [],
+    "readable": true,
+    "unregistered_duplicates": []
+  },
+  "sheet": {
+    "decl_value_not_in_reading": [],
+    "detail": "10 个角度齐备 · 每行都追得到自己的 §5.x · 每行都写了测量时刻 · 每行都写清了窗口口径 · 「不可判」都分清了尺子/数据问题 · 探针数 13 对得上 · 读数列合计 3797 字符（每行 ≤ 420）",
+    "machine_column_rows": 10,
+    "missing_angles": [],
+    "probe_count_claims": [
+      {
+        "actual": 13,
+        "claimed": 13,
+        "matches": true,
+        "section": "§0.1",
+        "text": "13 个只读探针"
+      },
+      {
+        "actual": 13,
+        "claimed": 13,
+        "matches": true,
+        "section": "§0.1",
+        "text": "13 个探针"
+      },
+      {
+        "actual": 13,
+        "claimed": 13,
+        "matches": true,
+        "section": "§0.1",
+        "text": "13 个探针"
+      },
+      {
+        "actual": 13,
+        "claimed": 13,
+        "matches": true,
+        "section": "§7",
+        "text": "13 个只读探针"
+      },
+      {
+        "actual": 13,
+        "claimed": 13,
+        "matches": true,
+        "section": "§7",
+        "text": "13 个探针"
+      },
+      {
+        "actual": 13,
+        "claimed": 13,
+        "matches": true,
+        "section": "§7",
+        "text": "13 个探针"
+      },
+      {
+        "actual": 13,
+        "claimed": 13,
+        "matches": true,
+        "section": "§10",
+        "text": "13 个探针"
+      },
+      {
+        "actual": 13,
+        "claimed": 13,
+        "matches": true,
+        "section": "§10",
+        "text": "13 个探针"
+      }
+    ],
+    "reading_chars_total": 3797,
+    "row_declarations": {
+      "4.1": [
+        {
+          "machine": "Mac-mini",
+          "path": "route_table.models",
+          "value": 28
+        },
+        {
+          "machine": "Mac-mini",
+          "path": "route_table.placements",
+          "value": 33
+        },
+        {
+          "machine": "Mac-mini",
+          "path": "route_table.backends",
+          "value": 6
+        },
+        {
+          "machine": "Mac-mini",
+          "path": "storage_dependency.models_count",
+          "value": 14
+        },
+        {
+          "machine": "mbp",
+          "path": "route_table.models",
+          "value": 21
+        },
+        {
+          "machine": "mbp",
+          "path": "route_table.placements",
+          "value": 26
+        },
+        {
+          "machine": "mbp",
+          "path": "route_table.backends",
+          "value": 7
+        },
+        {
+          "machine": "mbp",
+          "path": "storage_dependency.models_count",
+          "value": 11
+        }
+      ],
+      "4.10": [
+        {
+          "machine": "Mac-mini",
+          "path": "home.wired_lines",
+          "value": 1
+        },
+        {
+          "machine": "Mac-mini",
+          "path": "home.wired_total",
+          "value": 3
+        },
+        {
+          "machine": "mbp",
+          "path": "home.wired_lines",
+          "value": 0
+        },
+        {
+          "machine": "mbp",
+          "path": "home.wired_total",
+          "value": 3
+        }
+      ],
+      "4.2": [
+        {
+          "machine": "Mac-mini",
+          "path": "agent_cell.non_smoke_cells",
+          "value": 0
+        },
+        {
+          "machine": "mbp",
+          "path": "agent_cell.non_smoke_cells",
+          "value": 0
+        }
+      ],
+      "4.3": [
+        {
+          "machine": "Mac-mini",
+          "path": "memory.inventory_paths_present",
+          "value": 39
+        },
+        {
+          "machine": "Mac-mini",
+          "path": "memory.fuel_documents",
+          "value": 1102
+        },
+        {
+          "machine": "Mac-mini",
+          "path": "memory.recall_registered_entries",
+          "value": 4
+        },
+        {
+          "machine": "Mac-mini",
+          "path": "memory.recall_fueled_entries",
+          "value": 2
+        },
+        {
+          "machine": "Mac-mini",
+          "path": "memory.indexes_declared",
+          "value": 3
+        },
+        {
+          "machine": "Mac-mini",
+          "path": "memory.indexes_existing",
+          "value": 2
+        },
+        {
+          "machine": "Mac-mini",
+          "path": "memory.indexes_readable",
+          "value": 2
+        },
+        {
+          "machine": "Mac-mini",
+          "path": "memory.indexes_unresolved",
+          "value": 0
+        },
+        {
+          "machine": "Mac-mini",
+          "path": "memory.entity_doc_links",
+          "value": 0
+        },
+        {
+          "machine": "mbp",
+          "path": "memory.inventory_paths_present",
+          "value": 61
+        },
+        {
+          "machine": "mbp",
+          "path": "memory.fuel_documents",
+          "value": 13588
+        },
+        {
+          "machine": "mbp",
+          "path": "memory.recall_registered_entries",
+          "value": 0
+        },
+        {
+          "machine": "mbp",
+          "path": "memory.recall_fueled_entries",
+          "value": 4
+        },
+        {
+          "machine": "mbp",
+          "path": "memory.indexes_declared",
+          "value": 3
+        },
+        {
+          "machine": "mbp",
+          "path": "memory.indexes_existing",
+          "value": 1
+        },
+        {
+          "machine": "mbp",
+          "path": "memory.indexes_readable",
+          "value": 1
+        },
+        {
+          "machine": "mbp",
+          "path": "memory.indexes_unresolved",
+          "value": 1
+        },
+        {
+          "machine": "mbp",
+          "path": "memory.entity_doc_links",
+          "value": 0
+        }
+      ],
+      "4.4": [
+        {
+          "machine": "Mac-mini",
+          "path": "compute_capability.declared_assets",
+          "value": 27
+        },
+        {
+          "machine": "Mac-mini",
+          "path": "compute_capability.authorised_assets",
+          "value": 12
+        },
+        {
+          "machine": "Mac-mini",
+          "path": "compute_capability.unauthorised_assets",
+          "value": 15
+        },
+        {
+          "machine": "Mac-mini",
+          "path": "compute_capability.one_place_assets",
+          "value": 16
+        },
+        {
+          "machine": "Mac-mini",
+          "path": "compute_capability.coverage_gap_total",
+          "value": 22
+        },
+        {
+          "machine": "mbp",
+          "path": "compute_capability.declared_assets",
+          "value": 29
+        },
+        {
+          "machine": "mbp",
+          "path": "compute_capability.authorised_assets",
+          "value": 12
+        },
+        {
+          "machine": "mbp",
+          "path": "compute_capability.unauthorised_assets",
+          "value": 17
+        },
+        {
+          "machine": "mbp",
+          "path": "compute_capability.one_place_assets",
+          "value": 18
+        },
+        {
+          "machine": "mbp",
+          "path": "compute_capability.coverage_gap_total",
+          "value": 30
+        }
+      ],
+      "4.5": [
+        {
+          "machine": "mbp",
+          "path": "bot_pool.bots_declared",
+          "value": 8
+        },
+        {
+          "machine": "mbp",
+          "path": "bot_pool.jobs_bots_observed",
+          "value": 0
+        },
+        {
+          "machine": "mbp",
+          "path": "bot_pool.dispatch_targets",
+          "value": 0
+        },
+        {
+          "machine": "mbp",
+          "path": "dispatch.fleet_token_gap",
+          "value": 5
+        }
+      ],
+      "4.6": [
+        {
+          "machine": "Mac-mini",
+          "path": "card_records.adjudication_reachable",
+          "value": 12
+        },
+        {
+          "machine": "mbp",
+          "path": "card_records.adjudication_reachable",
+          "value": 0
+        }
+      ],
+      "4.7": [
+        {
+          "machine": "Mac-mini",
+          "path": "planning.premature_done_bets",
+          "value": 355
+        },
+        {
+          "machine": "Mac-mini",
+          "path": "planning.live_readings",
+          "value": 1
+        },
+        {
+          "machine": "Mac-mini",
+          "path": "planning.static_readings",
+          "value": 2
+        },
+        {
+          "machine": "Mac-mini",
+          "path": "planning.producer_frozen",
+          "value": 0
+        },
+        {
+          "machine": "mbp",
+          "path": "planning.premature_done_bets",
+          "value": 355
+        },
+        {
+          "machine": "mbp",
+          "path": "planning.live_readings",
+          "value": 1
+        },
+        {
+          "machine": "mbp",
+          "path": "planning.static_readings",
+          "value": 2
+        },
+        {
+          "machine": "mbp",
+          "path": "planning.producer_frozen",
+          "value": "不可判"
+        }
+      ],
+      "4.8": [
+        {
+          "machine": "Mac-mini",
+          "path": "closure.curation_output_count",
+          "value": 8
+        },
+        {
+          "machine": "Mac-mini",
+          "path": "ledger.value_axis_total_count",
+          "value": 423
+        },
+        {
+          "machine": "Mac-mini",
+          "path": "ledger.value_axis_accepted_count",
+          "value": 29
+        },
+        {
+          "machine": "Mac-mini",
+          "path": "episodes.target_count",
+          "value": 30
+        },
+        {
+          "machine": "Mac-mini",
+          "path": "meter_census.schema_ok_count",
+          "value": 1
+        },
+        {
+          "machine": "mbp",
+          "path": "closure.curation_output_count",
+          "value": 421
+        },
+        {
+          "machine": "mbp",
+          "path": "ledger.value_axis_total_count",
+          "value": 423
+        },
+        {
+          "machine": "mbp",
+          "path": "ledger.value_axis_accepted_count",
+          "value": 29
+        },
+        {
+          "machine": "mbp",
+          "path": "episodes.target_count",
+          "value": 30
+        },
+        {
+          "machine": "mbp",
+          "path": "meter_census.schema_ok_count",
+          "value": 1
+        }
+      ],
+      "4.9": [
+        {
+          "machine": "Mac-mini",
+          "path": "channel.statically_dead_entries",
+          "value": 0
+        },
+        {
+          "machine": "Mac-mini",
+          "path": "sheet.rows_without_trace",
+          "value": 0
+        },
+        {
+          "machine": "Mac-mini",
+          "path": "sheet.missing_angles",
+          "value": 0
+        },
+        {
+          "machine": "Mac-mini",
+          "path": "sheet.probe_count_mismatched",
+          "value": 0
+        },
+        {
+          "machine": "mbp",
+          "path": "channel.statically_dead_entries",
+          "value": 0
+        },
+        {
+          "machine": "mbp",
+          "path": "sheet.rows_without_trace",
+          "value": 0
+        },
+        {
+          "machine": "mbp",
+          "path": "sheet.missing_angles",
+          "value": 0
+        },
+        {
+          "machine": "mbp",
+          "path": "sheet.probe_count_mismatched",
+          "value": 0
+        }
+      ]
+    },
+    "rows": [
+      {
+        "angle": "4.1",
+        "continuation_chars": 0,
+        "declarations": [
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "route_table.models",
+            "value": 28
+          },
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "route_table.placements",
+            "value": 33
+          },
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "route_table.backends",
+            "value": 6
+          },
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "storage_dependency.models_count",
+            "value": 14
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "route_table.models",
+            "value": 21
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "route_table.placements",
+            "value": 26
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "route_table.backends",
+            "value": 7
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "storage_dependency.models_count",
+            "value": 11
+          }
+        ],
+        "line": " **（mini 跑探针、路由表在对机；`measured_from 2026-10-27`）**  **§5.15 / §5.19 / §5.72 / §5.80** —— 路由表 **mini 28 模型 / 33 落点 / 6 端点 · MBP 21 模型 / 26 落点 / 7 端点**（⚠ **§5.156：6→7**）：端点层 **6/6 可连 = 100%**、落点层 **84.9%**；⚠ **mini 22/33 挂错节点** ⇒ **严格口径 76.2%**，⚠ **MBP 严格口径不可判**（UNDECIDED）；端到端 **45.5%**；⚠ **可路由 23/28 = 82.1%**（§5.68）；⚠ **权重 mini 14/14 机械盘**；✅ **MBP 权重 11/10 可核**（⚠ 当天 `/Volumes/Model` 挂过 ⇒ 已改有界）；⚠ **运行时 5/5 在位、部署链无人看守** | 「端点活着」≠「**它供得上路由表要的模型**」；唯一 100% 健康的是 **omlx_app（8/8）**；⚠ 「**端口可达**」≠「**服务在那台机器上**」；⚠ **加载着 ≠ 可路由** | 〔机检 `route_table.models=28` `route_table.placements=33` `route_table.backends=6` `storage_dependency.models_count=14` @Mac-mini〕〔机检 `route_table.models=21` `route_table.placements=26` `route_table.backends=7` `storage_dependency.models_count=11` @mbp〕 |",
+        "mismatched": [],
+        "reading_chars": 420,
+        "refs": [
+          "5.15",
+          "5.156",
+          "5.19",
+          "5.68",
+          "5.72",
+          "5.80"
+        ],
+        "traced": [
+          "5.15",
+          "5.19"
+        ]
+      },
+      {
+        "angle": "4.2",
+        "continuation_chars": 0,
+        "declarations": [
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "agent_cell.non_smoke_cells",
+            "value": 0
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "agent_cell.non_smoke_cells",
+            "value": 0
+          }
+        ],
+        "line": " **（mini 读数；MBP 侧 359 个 cell；`measured_from 2026-10-24`）**  **§5.22** —— `agent_cells` / `persistent_roles` = **`UNREADABLE`（不是 0）**；「真在跑的 agent cell」= **0**（写方 3 个全是冒烟 ⇒ 剔冒烟后 0，**真 0 不是未知**）；读方 3 个 cell ＋ 2 条 role **全是冒烟产物**；写方 `memory-network/` 是**单元测试写进生产状态目录的** |   读数产物**过期**（机制活着，读数死了）＋ **看着有东西、实际是 0**（§5.22） | 〔机检 `agent_cell.non_smoke_cells=0` @Mac-mini〕〔机检 `agent_cell.non_smoke_cells=0` @mbp〕 |",
+        "mismatched": [],
+        "reading_chars": 266,
+        "refs": [
+          "5.22"
+        ],
+        "traced": [
+          "5.22"
+        ]
+      },
+      {
+        "angle": "4.3",
+        "continuation_chars": 0,
+        "declarations": [
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "memory.inventory_paths_present",
+            "value": 39
+          },
+          {
+            "kind": "floor",
+            "machine": "Mac-mini",
+            "path": "memory.fuel_documents",
+            "value": 1102
+          },
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "memory.recall_registered_entries",
+            "value": 4
+          },
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "memory.recall_fueled_entries",
+            "value": 2
+          },
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "memory.indexes_declared",
+            "value": 3
+          },
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "memory.indexes_existing",
+            "value": 2
+          },
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "memory.indexes_readable",
+            "value": 2
+          },
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "memory.indexes_unresolved",
+            "value": 0
+          },
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "memory.entity_doc_links",
+            "value": 0
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "memory.inventory_paths_present",
+            "value": 61
+          },
+          {
+            "kind": "floor",
+            "machine": "mbp",
+            "path": "memory.fuel_documents",
+            "value": 13588
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "memory.recall_registered_entries",
+            "value": 0
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "memory.recall_fueled_entries",
+            "value": 4
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "memory.indexes_declared",
+            "value": 3
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "memory.indexes_existing",
+            "value": 1
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "memory.indexes_readable",
+            "value": 1
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "memory.indexes_unresolved",
+            "value": 1
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "memory.entity_doc_links",
+            "value": 0
+          }
+        ],
+        "line": " **（mini 旧读数 `measured_from 2026-10-27`；MBP inventory `2026-11-06T17:04:42Z` / entries `17:06:12Z`）** **§5.20 / §5.24 / §5.87 / §5.113** —— 台账 70 条（可解析 mini/MBP 66/65）；inventory present 39/61；fuel 历史计数 mini 1,102 / MBP 13,588（§5.24），MBP 最新 fuel 总数未读出；索引声明/存在/可读/不可判 mini 3/2/2/0、MBP 3/1/1/1；注册/燃料 mini 4/2、MBP 0/4；MBP ingest `UNREADABLE`、1 处 fuel `UNRESOLVABLE`（U06） |   台账跨机失真；单位域边界未闭；mini 召回已有 2 个两端有燃料入口；MBP fuel 最新文档数未取得且 ingest/索引有不可判项（U06） | 〔机检 `memory.inventory_paths_present=39` `memory.fuel_documents>=1102` `memory.recall_registered_entries=4` `memory.recall_fueled_entries=2` `memory.indexes_declared=3` `memory.indexes_existing=2` `memory.indexes_readable=2` `memory.indexes_unresolved=0` `memory.entity_doc_links=0` @Mac-mini〕〔机检 `memory.inventory_paths_present=61` `memory.fuel_documents>=13588` `memory.recall_registered_entries=0` `memory.recall_fueled_entries=4` `memory.indexes_declared=3` `memory.indexes_existing=1` `memory.indexes_readable=1` `memory.indexes_unresolved=1` `memory.entity_doc_links=0` @mbp〕 |",
+        "mismatched": [],
+        "reading_chars": 367,
+        "refs": [
+          "5.113",
+          "5.20",
+          "5.24",
+          "5.87"
+        ],
+        "traced": [
+          "5.20",
+          "5.24"
+        ]
+      },
+      {
+        "angle": "4.4",
+        "continuation_chars": 0,
+        "declarations": [
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "compute_capability.declared_assets",
+            "value": 27
+          },
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "compute_capability.authorised_assets",
+            "value": 12
+          },
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "compute_capability.unauthorised_assets",
+            "value": 15
+          },
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "compute_capability.one_place_assets",
+            "value": 16
+          },
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "compute_capability.coverage_gap_total",
+            "value": 22
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "compute_capability.declared_assets",
+            "value": 29
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "compute_capability.authorised_assets",
+            "value": 12
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "compute_capability.unauthorised_assets",
+            "value": 17
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "compute_capability.one_place_assets",
+            "value": 18
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "compute_capability.coverage_gap_total",
+            "value": 30
+          }
+        ],
+        "line": " （mini 与 MBP **判定不同**；`measured_from 2026-11-02`）** **§5.16 / §5.98 / §5.100 / §5.156** —— 能力表 mini **5 处** / MBP **6 处**；声明 mini **27** 台 / MBP **29** 台（⚠ **2026-11-06**：MBP 侧 +unit-studio 单位 Studio ＋ +ugnas-unit 绿联 NAS）；只在一处出现 mini **16** / MBP **18** 台；差集总数 mini **22** / MBP **30** 台；授权面 **12** 可测 / 不测 mini **15** / MBP **17** | 「能用」≠「已授权」；**差集才是真缺口**；⚠⚠ **「读不到」有两种**：**尺子问题**（`NO_TOMLLIB` / `NO_PYYAML`）≠ **数据问题**（`UNREADABLE`）—— **混为一谈 ⇒ 静默降级**（推广规则第一百一十版） | 〔机检 `compute_capability.declared_assets=27` `compute_capability.authorised_assets=12` `compute_capability.unauthorised_assets=15` `compute_capability.one_place_assets=16` `compute_capability.coverage_gap_total=22` @Mac-mini〕〔机检 `compute_capability.declared_assets=29` `compute_capability.authorised_assets=12` `compute_capability.unauthorised_assets=17` `compute_capability.one_place_assets=18` `compute_capability.coverage_gap_total=30` @mbp〕 |",
+        "mismatched": [],
+        "reading_chars": 332,
+        "refs": [
+          "5.100",
+          "5.156",
+          "5.16",
+          "5.98"
+        ],
+        "traced": [
+          "5.16"
+        ]
+      },
+      {
+        "angle": "4.5",
+        "continuation_chars": 0,
+        "declarations": [
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "bot_pool.bots_declared",
+            "value": 8
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "bot_pool.jobs_bots_observed",
+            "value": 0
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "bot_pool.dispatch_targets",
+            "value": 0
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "dispatch.fleet_token_gap",
+            "value": 5
+          }
+        ],
+        "line": " **（扫 10,000 / 8,084 个代码文件，两机都零命中；`measured_from 2026-10-30`）**  **§5.14 / §5.28** —— ⚠ **2026-10-30 复测（@mbp）**：派工表 **7**→**8** 台 ⇒ **5** 台在听 · **2** 台拒连；**工单总数实测真的是 0**（从未被 POST 过）；派工目标里 **0** 个 bot；⚠ **派工端早就在跑**（`scripts/daily_jobs.sh` ＋ MBP launchd）⇒ ⇒ **缺的不是派工端，是目标与 bot 的身份**；身份 `PAIRED` 但舰队 **7** 台 ⇒ **worker token 缺口 5**；协议层拒收 `unit-restricted`/`home-private` ⇒ **只接 `public`**；⚠ **bot-05 实测是 PBS 宿主**（已移出执行池） |   算力买了，**派工端不缺、接线缺**；⚠ **接 bot 进目标清单的真实前置**（token 配对 / **散热（bot-02/03/04）** / `data_class` 边界 / **目标是写死常量** / 派工端必须在 MBP）｜⚠ **2026-10-23 复算订正（§5.35）**：**「bot-05 登录」这一条不是前置**（MBP 的 um870 公钥 **5 台全通**），bot-05 拒连的真因是**它压根没装 worker**（`/opt/lb-worker/` 不存在）且它**是 PVE/PBS 宿主**；bot-02/03/04 **最近一轮 74–78 °C**（⚠ **§5.120 订正**：⚠ 原写的「空载 74–81 °C」是 **2026-10-23** 的旧读数；⚠ **实测历史最高 82 / 81 / 79 °C**、⚠ **bot-02 已越 80 °C 告警线** · `measured_from 2026-10-27` · MBP）｜⚠ **2026-10-23 二次订正（§5.39）**：bot-05 **实测是 PBS 宿主**（跑 `proxmox-backup-api`/`proxmox-backup-proxy`、监听 **:8007**、**无 `/opt/lb-worker/`**）⇒ **已从执行池移出**，登记为 `type: infra`；⚠ 它此前登记成 `bot` ⇒ **物理保护闸会把它当可牺牲的执行池第一个断电** —— 备份服务器比执行池先死｜⚠ **2026-10-30 订正（§5.152）**：⚠ **bot-06/07/08 于 2026-10-28 进池** ⇒ ⇒ 派工表 **7** 台；⚠ **「在听台数（5）」与「派工表台数（7）」是两个量** ⇒ ⇒ **别混**；⚠ **2 台拒连**（bot-07/08）（⚠ 拒连 ≠ 没装 worker ⇒ ⚠ 未查）；⚠ **mini 读不到 `.secrets/` ⇒ 那条声明是「不可判」**（⚠ 不是 2）| 〔机检 `bot_pool.bots_declared=8` `bot_pool.jobs_bots_observed=0` `bot_pool.dispatch_targets=0` `dispatch.fleet_token_gap=5` @mbp〕 |",
+        "mismatched": [],
+        "reading_chars": 418,
+        "refs": [
+          "5.120",
+          "5.14",
+          "5.152",
+          "5.28",
+          "5.35",
+          "5.39"
+        ],
+        "traced": [
+          "5.14",
+          "5.28"
+        ]
+      },
+      {
+        "angle": "4.6",
+        "continuation_chars": 0,
+        "declarations": [
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "card_records.adjudication_reachable",
+            "value": 12
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "card_records.adjudication_reachable",
+            "value": 0
+          }
+        ],
+        "line": " **（卡片 SSOT：mini **394** 行；✅ **MBP 侧 36 行可核**（⚠ 当天 readdir 挂过 ⇒ 已改有界）；`measured_from 2026-10-27`）**  **§5.11 / §5.23 / §5.60** —— 可见卡 **408** / 唯一 id **392**（7 个重复）；最新 mtime **39 天前**（⚠ **停更还在继续**）；✅ **SSOT mini 回灌 392 张 ⇒ 孤儿 392 → 0**；⚠ **两侧无调度**；✅ **周回顾 10 张卡·裁决写方 **12** 张·选中 10/10 都看得到**（交集 = 10 ⇒ 覆盖率 **1.0**）⇒ **裁决这一步现在能成**；⚠ **回执链仍断**（`changed_by` 未署名）；⚠ **代价已算清**（§5.34：三处假读数 ＋ 丢 6 字段） |   ✅ **燃料进库了**（孤儿 392 → 0）⚠ **但回执链仍断**（`changed_by` 未署名）⇒ ⇒ **「读的不是同一批」已修，「写方看不见」也已修** | 〔机检 `card_records.adjudication_reachable=12` @Mac-mini〕〔机检 `card_records.adjudication_reachable=0` @mbp〕 |",
+        "mismatched": [],
+        "reading_chars": 394,
+        "refs": [
+          "5.11",
+          "5.23",
+          "5.34",
+          "5.60"
+        ],
+        "traced": [
+          "5.23"
+        ]
+      },
+      {
+        "angle": "4.7",
+        "continuation_chars": 0,
+        "declarations": [
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "planning.premature_done_bets",
+            "value": 355
+          },
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "planning.live_readings",
+            "value": 1
+          },
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "planning.static_readings",
+            "value": 2
+          },
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "planning.producer_frozen",
+            "value": 0
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "planning.premature_done_bets",
+            "value": 355
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "planning.live_readings",
+            "value": 1
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "planning.static_readings",
+            "value": 2
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "planning.producer_frozen",
+            "value": "不可判"
+          }
+        ],
+        "line": " **（mini 入口层 `SCHEDULED_OK`；`measured_from 2026-10-26`）**  **§5.7 / §5.26 / §5.104 / §5.105** —— 候选 **108** 条、**文档燃料 0**；单位域 505 / 家庭域 13 **已排除**；⚠ **规划层仍坏**：**日历是 md 表**；三读数**只有台账活**（活 **1** / 静态 **2**、**可比对 0**）；⚠ **日历未到的 Y1Q2–Y1Q4 = 355 条已记 done**（时间作弊）；✅ **台账机读出口已修**；入口页**已接真调度**（`com.omostation.agent-brief-materialize` · 1800 s）⇒ **年龄 0.02 天**；✅ **生产侧已恢复且在产**（§5.110/§5.111）· ⚠ **MBP 不可判**（**不存在** revision 血统） |   规则会让**主环自转**；⚠ **日历表自带「唯一验收问题」列，而三个读数没有一个在回答它** | 〔机检 `planning.premature_done_bets=355` `planning.live_readings=1` `planning.static_readings=2` `planning.producer_frozen=0` @Mac-mini〕〔机检 `planning.premature_done_bets=355` `planning.live_readings=1` `planning.static_readings=2` `planning.producer_frozen=不可判` @mbp〕 |",
+        "mismatched": [],
+        "reading_chars": 418,
+        "refs": [
+          "5.104",
+          "5.105",
+          "5.110",
+          "5.111",
+          "5.26",
+          "5.7"
+        ],
+        "traced": [
+          "5.26"
+        ]
+      },
+      {
+        "angle": "4.8",
+        "continuation_chars": 0,
+        "declarations": [
+          {
+            "kind": "floor",
+            "machine": "Mac-mini",
+            "path": "closure.curation_output_count",
+            "value": 8
+          },
+          {
+            "kind": "floor",
+            "machine": "Mac-mini",
+            "path": "ledger.value_axis_total_count",
+            "value": 423
+          },
+          {
+            "kind": "floor",
+            "machine": "Mac-mini",
+            "path": "ledger.value_axis_accepted_count",
+            "value": 29
+          },
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "episodes.target_count",
+            "value": 30
+          },
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "meter_census.schema_ok_count",
+            "value": 1
+          },
+          {
+            "kind": "floor",
+            "machine": "mbp",
+            "path": "closure.curation_output_count",
+            "value": 421
+          },
+          {
+            "kind": "floor",
+            "machine": "mbp",
+            "path": "ledger.value_axis_total_count",
+            "value": 423
+          },
+          {
+            "kind": "floor",
+            "machine": "mbp",
+            "path": "ledger.value_axis_accepted_count",
+            "value": 29
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "episodes.target_count",
+            "value": 30
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "meter_census.schema_ok_count",
+            "value": 1
+          }
+        ],
+        "line": " **（mini：产出 **≥8** / 本人裁决 0；MBP 是 **≥421** / 0；`measured_from 2026-10-26`）**  **§5.17 / §5.18 / §5.21 / §5.25** —— 北极星 **6** 处声明一致（0 漂移）；环 I **NOT_ESTABLISHED**（产出 8 → 本人裁决 0 → 改进 0）；候选仪表 **4** 个，只 **1** 个读真 schema；权威口径「合格个人 episode」= **0** / 门槛 **30**；⚠ **「合格」按规范链 12 段 —— 台账里一段都没有**（`CANONICAL_CHAIN_EMPTY`）⇒ **「决策 3 条」按规范链 = 0 条**；value 轴 **394** 未证 / **29** 已证（mini **423** / MBP **423**；⚠ §5.158 已证数改【下限声明 ≥29】） |   **判据在，读数链路断**；⚠ **数一下 `event_type` 会得到「本人裁决 2 次」这个错误结论**；⚠ **「合格」有两个都对的口径**（legacy 3 条 vs 规范链 0 条）—— **差别不在数，在定义** | 〔机检 `closure.curation_output_count>=8` `ledger.value_axis_total_count>=423` `ledger.value_axis_accepted_count>=29` `episodes.target_count=30` `meter_census.schema_ok_count=1` @Mac-mini〕〔机检 `closure.curation_output_count>=421` `ledger.value_axis_total_count>=423` `ledger.value_axis_accepted_count>=29` `episodes.target_count=30` `meter_census.schema_ok_count=1` @mbp〕 |",
+        "mismatched": [],
+        "reading_chars": 417,
+        "refs": [
+          "5.158",
+          "5.17",
+          "5.18",
+          "5.21",
+          "5.25"
+        ],
+        "traced": [
+          "5.17",
+          "5.18",
+          "5.21",
+          "5.25"
+        ]
+      },
+      {
+        "angle": "4.9",
+        "continuation_chars": 0,
+        "declarations": [
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "channel.statically_dead_entries",
+            "value": 0
+          },
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "sheet.rows_without_trace",
+            "value": 0
+          },
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "sheet.missing_angles",
+            "value": 0
+          },
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "sheet.probe_count_mismatched",
+            "value": 0
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "channel.statically_dead_entries",
+            "value": 0
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "sheet.rows_without_trace",
+            "value": 0
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "sheet.missing_angles",
+            "value": 0
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "sheet.probe_count_mismatched",
+            "value": 0
+          }
+        ],
+        "line": " **（`plan_coverage` 跨机 1057 项判定级零差异 ⇒ 文档契约不依赖机器；⚠ 那 2 处差异是出处块（按定义就该不同）；`measured_from 2026-10-25`）**  **§5.13 / §5.27 / §5.86 / §5.87** —— **十角度 10/10** 都有探针；**13 个探针全部登记**且全部自带合同测试；声明项数 / 退出码 / 引用 **0** 处不符；✅ **环 II 的判据今天能机检了**：契约「排程里不许有静态不可达的条目」= **0**（两机）；⚠ **「通道数」是趋势读数**（排程入口 mini **31** / MBP **77**）⇒ **不作声明**；⚠ **环 II 仍悬着** —— 「下降」要看两次快照之差 |   ⚠ **治理侧不是「已闭合」，是「悬着」** —— ⚠ **能机检的是那条【本该恒为 0 的不变量】**（静态不可达 = 0）⇒ ⇒ **「通道数下降」仍是趋势，要看两次快照之差**；⚠ **「不可接」≠「接不上」** —— §7 那 3 行仍不可接，但**理由已写精确**（等外网 / 没有聚合角色 / 待拍板） | 〔机检 `channel.statically_dead_entries=0` `sheet.rows_without_trace=0` `sheet.missing_angles=0` `sheet.probe_count_mismatched=0` @Mac-mini〕〔机检 `channel.statically_dead_entries=0` `sheet.rows_without_trace=0` `sheet.missing_angles=0` `sheet.probe_count_mismatched=0` @mbp〕 |",
+        "mismatched": [],
+        "reading_chars": 348,
+        "refs": [
+          "5.13",
+          "5.27",
+          "5.86",
+          "5.87"
+        ],
+        "traced": [
+          "5.27"
+        ]
+      },
+      {
+        "angle": "4.10",
+        "continuation_chars": 0,
+        "declarations": [
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "home.wired_lines",
+            "value": 1
+          },
+          {
+            "kind": "equal",
+            "machine": "Mac-mini",
+            "path": "home.wired_total",
+            "value": 3
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "home.wired_lines",
+            "value": 0
+          },
+          {
+            "kind": "equal",
+            "machine": "mbp",
+            "path": "home.wired_total",
+            "value": 3
+          }
+        ],
+        "line": " **（mini 更全：报告 30 份 / MBP 0 份 —— ⚠ **MBP 上 `home-agent` 目录不存在 ⇒ 那一侧是「不可判」不是「0 份」**；`measured_from 2026-10-24`）**  **§5.30 / §5.60** —— 家庭域**知识面是干净的**（7 实例 / 13 边 / 14 facts / 3 模型 / 零老化）；但**接线 1 / 3**（⚠ **§5.155 实测 2026-10-31**：✅ `home-agent` **已在 git 仓**（`a9e0f5d`））；⚠ 报告**停更 9.2 天**（单调漂移）；❌ **0 条调度**；❌ **HA 盒子离线**（对照组通 ⇒ 真的离线）；⚠ `_knowledge` **8.2 GB / 2,923 文件**（占家庭域 99.5%）；⚠ **恢复点是单点**（上次备份 10-14、下次 10-21 已过期） |   ⚠ **不是「坏了」，是「卡住 ＋ 单点 ＋ 没人看」**；⚠ **恢复点是单点**：上次备份 10-14、**下次计划 10-21 已过期**，唯一副本加密后**只在本机**（NAS 独立副本未做）；✅ **已落定：本轮不纳入建设**（§5.33）—— §4.10 变**范围声明**，「恢复点单点」记为**独立风险**（认领人＝本人） | 〔机检 `home.wired_lines=1` `home.wired_total=3` @Mac-mini〕〔机检 `home.wired_lines=0` `home.wired_total=3` @mbp〕 |",
+        "mismatched": [],
+        "reading_chars": 417,
+        "refs": [
+          "5.155",
+          "5.30",
+          "5.33",
+          "5.60"
+        ],
+        "traced": [
+          "5.30"
+        ]
+      }
+    ],
+    "rows_too_long": [],
+    "rows_with_unclassified_undecidable": [],
+    "rows_with_undefined_window": [],
+    "rows_without_declaration": [],
+    "rows_without_measured_from": [],
+    "rows_without_trace": [],
+    "sections_scanned": [
+      "§0.1",
+      "§7",
+      "§10"
+    ],
+    "trace_mismatches": [],
+    "verdict": "CONSISTENT"
+  },
+  "structure": {
+    "detail": "⚠ **§5.x 章节号 173 个（唯一 173）· 推广规则定义点 181 个（唯一 181）**",
+    "duplicate_rules": [],
+    "duplicate_sections": [],
+    "duplicate_subsections": [],
+    "out_of_order": [],
+    "readable": true,
+    "rule_definition_count": 181,
+    "section_count": 173,
+    "unique_rule_count": 181,
+    "unique_section_count": 173,
+    "unregistered_duplicate_rules": [],
+    "verdict": "UNIQUE"
+  },
+  "subsection_integrity": {
+    "ambiguous_pointers": [],
+    "dangling_pointers": [],
+    "pointer_count": 125,
+    "readable": true,
+    "reused_markers": [
+      {
+        "base_lines": [
+          4292
+        ],
+        "continuation_forms": [
+          "word"
+        ],
+        "continuation_lines": [
+          4303
+        ],
+        "label": "③",
+        "level": 4,
+        "out_of_order": false,
+        "scope": "5.43",
+        "scope_title": "### 5.43 可路由模型数：**「加载着」不等于「可路由」，而且探活会一票否决整个后端**（2026-10-23）"
+      },
+      {
+        "base_lines": [
+          6242
+        ],
+        "continuation_forms": [
+          "hyphen"
+        ],
+        "continuation_lines": [
+          6253
+        ],
+        "label": "⑦",
+        "level": 4,
+        "out_of_order": false,
+        "scope": "5.60",
+        "scope_title": "### 5.60 §0.1 剩余 4 个角度重测 —— 并查出**探针自己**的病：**「读不到」的两种原因被混为一谈**（2026-10-"
+      },
+      {
+        "base_lines": [
+          9992
+        ],
+        "continuation_forms": [
+          "hyphen"
+        ],
+        "continuation_lines": [
+          10004
+        ],
+        "label": "③",
+        "level": 4,
+        "out_of_order": false,
+        "scope": "5.80",
+        "scope_title": "### 5.80 **部署链本身是一条没人看守的缝隙** —— 上游修了、机器没跟上、而没有任何一层会告诉你（2026-10-24）"
+      },
+      {
+        "base_lines": [
+          10065
+        ],
+        "continuation_forms": [
+          "hyphen"
+        ],
+        "continuation_lines": [
+          10085
+        ],
+        "label": "⑤",
+        "level": 4,
+        "out_of_order": true,
+        "scope": "5.80",
+        "scope_title": "### 5.80 **部署链本身是一条没人看守的缝隙** —— 上游修了、机器没跟上、而没有任何一层会告诉你（2026-10-24）"
+      },
+      {
+        "base_lines": [
+          10077
+        ],
+        "continuation_forms": [
+          "hyphen"
+        ],
+        "continuation_lines": [
+          10132
+        ],
+        "label": "⑥",
+        "level": 4,
+        "out_of_order": false,
+        "scope": "5.80",
+        "scope_title": "### 5.80 **部署链本身是一条没人看守的缝隙** —— 上游修了、机器没跟上、而没有任何一层会告诉你（2026-10-24）"
+      }
+    ]
+  },
+  "summary": {
+    "action_page_angle_count_mismatched": 0,
+    "action_page_done_listed": 0,
+    "action_page_ghost": 0,
+    "action_page_heading_count_mismatched": false,
+    "action_page_missing": 0,
+    "action_page_verdict": "CONSISTENT",
+    "actions_file_dangling_refs": 0,
+    "actions_file_duplicate_ids": 0,
+    "actions_file_missing_paths": 0,
+    "actions_file_verdict": "CONSISTENT",
+    "ambiguous_section_pointers": 0,
+    "angles_total": 10,
+    "angles_without_probe": [],
+    "convergence_bet_mismatched": 0,
+    "convergence_count_mismatched": 0,
+    "convergence_declared": 3,
+    "convergence_label_mismatched": false,
+    "convergence_sheet_ref_missing": false,
+    "convergence_verdict": "CONSISTENT",
+    "count_claims_checked": 10,
+    "count_claims_overstated": 0,
+    "current_claims_mismatched": 0,
+    "dangling_section_pointers": 0,
+    "drifted": true,
+    "duplicate_section_numbers": 0,
+    "exit_code_claims_checked": 42,
+    "exit_code_claims_mismatched": 0,
+    "foreign_section_refs": 26,
+    "foreign_section_refs_unannotated": 0,
+    "layers_angle_count_mismatched": 0,
+    "layers_rows_without_source": 0,
+    "layers_verdict": "CONSISTENT",
+    "metrics_anchor_claimed_but_no_decl": 0,
+    "metrics_anchor_connectable": 0,
+    "metrics_anchor_connected": 26,
+    "metrics_anchor_contradicts_decl": 0,
+    "metrics_anchor_missing": 0,
+    "metrics_anchor_rows": 29,
+    "metrics_anchor_unconnectable": 3,
+    "metrics_anchor_vague_reason": 0,
+    "metrics_anchor_without_reason": 0,
+    "metrics_anchor_without_timestamp": 0,
+    "metrics_declared_claim_conflicts": 0,
+    "metrics_declared_claim_duplicates": 64,
+    "metrics_declared_claim_instances": 195,
+    "metrics_declared_claimers": 12,
+    "metrics_declared_only_rows": 3,
+    "metrics_declared_path_conflicts": 0,
+    "metrics_declared_path_unclaimed": 0,
+    "metrics_declared_paths_claimed": 66,
+    "metrics_declared_paths_total": 66,
+    "metrics_page_verdict": "CONSISTENT",
+    "metrics_rows": 29,
+    "metrics_rows_without_source": 0,
+    "metrics_structure_broken": 0,
+    "metrics_unreachable_sources": 0,
+    "missing_references": 0,
+    "negative_terms_uncovered": 0,
+    "opt_in_face_count": 41,
+    "opt_in_faces_not_run_by_sweep": 41,
+    "opt_in_faces_unregistered": 0,
+    "orphan_rows": 0,
+    "probes_in_repo": 13,
+    "probes_without_test": 0,
+    "prohibitions_rows": 16,
+    "prohibitions_unreachable_sources": 0,
+    "prohibitions_without_source": 0,
+    "references_checked": 117,
+    "retractions_invalid_marks": 0,
+    "retractions_registered": 4,
+    "retractions_still_present": 0,
+    "retractions_verdict": "CONSISTENT",
+    "retractions_zones_absent": 0,
+    "retractions_zones_scanned": 4,
+    "retractions_zones_unbounded": 0,
+    "reused_subsection_markers": 5,
+    "rule_dangling_refs": 0,
+    "rule_prefix_missing": 0,
+    "rule_title_conflicts": 0,
+    "section_pointer_count": 125,
+    "sheet_decl_value_not_in_reading": 0,
+    "sheet_machine_column_rows": 10,
+    "sheet_missing_angles": 0,
+    "sheet_probe_count_mismatched": 0,
+    "sheet_rows_too_long": 0,
+    "sheet_rows_with_unclassified_undecidable": 0,
+    "sheet_rows_with_undefined_window": 0,
+    "sheet_rows_without_declaration": 0,
+    "sheet_rows_without_measured_from": 0,
+    "sheet_rows_without_trace": 0,
+    "sheet_trace_mismatched": 0,
+    "sheet_verdict": "CONSISTENT",
+    "unregistered_duplicate_section_numbers": 0,
+    "unregistered_probes": 6
+  },
+  "test_count_claims": [
+    {
+      "actual": 5,
+      "claimed": 5,
+      "doc": "AGENTS.md",
+      "kind": "module",
+      "line": 755,
+      "matches": true,
+      "module": "test_mutation_harness",
+      "overstated": false,
+      "probe": null,
+      "subject": "tests.test_mutation_harness"
+    },
+    {
+      "actual": 64,
+      "claimed": 64,
+      "doc": "AGENTS.md",
+      "kind": "module",
+      "line": 756,
+      "matches": true,
+      "module": "test_studio_maintenance",
+      "overstated": false,
+      "probe": null,
+      "subject": "tests.test_studio_maintenance"
+    },
+    {
+      "actual": 24,
+      "claimed": 24,
+      "doc": "AGENTS.md",
+      "kind": "module",
+      "line": 756,
+      "matches": true,
+      "module": "test_studio_maintenance",
+      "overstated": false,
+      "probe": null,
+      "subject": "tests.test_studio_maintenance.ReleaseBuilder"
+    },
+    {
+      "actual": 131,
+      "claimed": 131,
+      "doc": "AGENTS.md",
+      "kind": "probe",
+      "line": 358,
+      "matches": true,
+      "module": null,
+      "overstated": false,
+      "probe": "bot_dispatch_probe",
+      "subject": "bot_dispatch_probe"
+    },
+    {
+      "actual": 51,
+      "claimed": 51,
+      "doc": "AGENTS.md",
+      "kind": "probe",
+      "line": 729,
+      "matches": true,
+      "module": null,
+      "overstated": false,
+      "probe": "channel_probe",
+      "subject": "channel_probe"
+    },
+    {
+      "actual": 91,
+      "claimed": 91,
+      "doc": "AGENTS.md",
+      "kind": "probe",
+      "line": 623,
+      "matches": true,
+      "module": null,
+      "overstated": false,
+      "probe": "compute_capability_probe",
+      "subject": "compute_capability_probe"
+    },
+    {
+      "actual": 135,
+      "claimed": 135,
+      "doc": "AGENTS.md",
+      "kind": "probe",
+      "line": 696,
+      "matches": true,
+      "module": null,
+      "overstated": false,
+      "probe": "goal_vision_probe",
+      "subject": "goal_vision_probe"
+    },
+    {
+      "actual": 48,
+      "claimed": 48,
+      "doc": "AGENTS.md",
+      "kind": "probe",
+      "line": 343,
+      "matches": true,
+      "module": null,
+      "overstated": false,
+      "probe": "home_domain_probe",
+      "subject": "home_domain_probe"
+    },
+    {
+      "actual": 415,
+      "claimed": 415,
+      "doc": "AGENTS.md",
+      "kind": "probe",
+      "line": 465,
+      "matches": true,
+      "module": null,
+      "overstated": false,
+      "probe": "model_gateway_probe",
+      "subject": "model_gateway_probe"
+    },
+    {
+      "actual": 107,
+      "claimed": 107,
+      "doc": "AGENTS.md",
+      "kind": "probe",
+      "line": 715,
+      "matches": true,
+      "module": null,
+      "overstated": false,
+      "probe": "planning_probe",
+      "subject": "planning_probe"
+    }
+  ],
+  "unregistered_probes": [
+    {
+      "probe": "agent_cell_probe",
+      "registered": false
+    },
+    {
+      "probe": "card_records_probe",
+      "registered": false
+    },
+    {
+      "probe": "curation_candidates_probe",
+      "registered": false
+    },
+    {
+      "probe": "kems_pipeline_probe",
+      "registered": false
+    },
+    {
+      "probe": "memory_layer_probe",
+      "registered": false
+    },
+    {
+      "probe": "plan_coverage_probe",
+      "registered": false
+    }
+  ]
+}

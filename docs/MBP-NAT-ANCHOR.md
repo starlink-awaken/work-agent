@@ -112,8 +112,8 @@ sudo sysctl -w net.inet.ip.forwarding=0
 ### 验证
 
 ```bash
-# 1) 规则引用接口存在
-bash scripts/mbp-nat-anchor.sh        # 期望：PASS「规则绑定的接口均存在」
+# 1) 本机可读的 NAT 前置条件
+bash scripts/mbp-nat-anchor.sh        # exit 0 仅表示接口、默认路由与转发前置一致
 
 # 2) pf 实际加载了规则
 sudo pfctl -s nat | grep -v '^#'
@@ -144,7 +144,7 @@ bash scripts/um870_monitor.sh        # 期望 exit 0
 无论走哪条路径，都建议把下面的检查纳入日常巡检，**目的只有一个：不让「静默失效」再次无声发生**。
 
 ```bash
-bash scripts/mbp-nat-anchor.sh    # 退出码 1 = 规则绑定的接口已不存在
+bash scripts/mbp-nat-anchor.sh    # 退出码 1 = 前置条件不满足或不可判
 ```
 
-`wisp-preflight.sh` 第 5 项已覆盖同一条规则的存在性检查；`mbp-nat-anchor.sh` 额外给出接口拓扑与候选修复命令，可作为独立巡检项。
+`mbp-nat-anchor.sh` 只读检查 NAT 规则接口、实验网接口、当前默认路由和 IP forwarding；exit 0 不证明 PF 已加载或 VM 实际转发。需另行核对 PF 实际规则，再由获准目标上的 VM 功能测试确认出网。`wisp-preflight.sh` 第 5 项覆盖规则存在性读取；它会主动进行网络探测，未知 SSH 主机密钥不会自动接受。

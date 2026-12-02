@@ -1,0 +1,87 @@
+{
+  "schema": "work-agent.supplemental-source/v1",
+  "purpose": "planning_source_not_runtime_authority",
+  "source": {
+    "filename": "home-office-platform-final-agent-kit.zip",
+    "bytes": 1041337,
+    "sha256": "3a6c36b3bdba4b1df06dbdbd652b954c68fefa3f8156720df1245564b03f2102",
+    "source": "user Desktop",
+    "access": "local-only",
+    "plan_version": "3.0-final",
+    "planning_date": "2026-11-06",
+    "import_date": "2026-11-07",
+    "integrity": "38 SHA256SUMS entries matched; original archive unchanged",
+    "integration": "docs/architecture/infrastructure-landscape/HOME_OFFICE_V3_INTEGRATION.md"
+  },
+  "supersedes": "target placement and task applicability only; original six-source admission baseline unchanged",
+  "user_updates": {
+    "date": "2026-11-07",
+    "studios": "both relocated to office; user-reported, service acceptance unverified",
+    "new_hosts": "not yet arrived",
+    "home_mini_ha": "migration deferred"
+  },
+  "offline_validation": {
+    "date": "2026-11-07",
+    "location": "isolated temporary copy",
+    "validator_valid": true,
+    "runtime_validation_performed": false,
+    "tests_run": 42,
+    "tests_result": "OK",
+    "collector_executed": false,
+    "ansible_executed": false,
+    "production_adoption": "not_approved_pending_tool_contract_fixes"
+  },
+  "local_adapter": {
+    "path": "ops/home-office/collect_host.py",
+    "status": "reviewed_offline_candidate_not_deployed",
+    "tests_run": 44,
+    "result": "OK",
+    "source_archive_unchanged": true,
+    "renderer_adoption": "local offline candidate implemented; archived renderer not deployed; execution gate pending"
+  },
+  "local_renderer_adapter": {
+    "path": "ops/home-office/render_inventory.py",
+    "status": "reviewed_offline_candidate_not_deployed",
+    "fixed_targets": [
+      "prod-core",
+      "prod-services",
+      "staging-01",
+      "ops-01"
+    ],
+    "tests_run": 68,
+    "result": "OK",
+    "source_archive_unchanged": true,
+    "actual_execution": "not_performed"
+  },
+  "local_baseline_adapter": {
+    "paths": [
+      "ops/home-office/verify_baseline_candidate.py",
+      "ops/home-office/target_preflight.py",
+      "ops/home-office/ubuntu-baseline.yml"
+    ],
+    "status": "reviewed_offline_candidate_not_deployed",
+    "tests_run": 98,
+    "result": "OK",
+    "ansible_core_for_isolated_validation": "2.22.0",
+    "syntax_check": "PASS_empty_inventory",
+    "controller_only_synthetic_smoke": {
+      "normal": "PASS_changed_0",
+      "unsafe_ssh_override": "EXPECTED_REJECTION_exit_2_before_remote"
+    },
+    "source_archive_unchanged": true,
+    "actual_target_execution": "not_performed",
+    "review_report": ".omo/evidence/hop3-baseline-code-review.md"
+  },
+  "studio_followup": {
+    "date": "2026-11-07",
+    "fleet_location": "studio-01 zone corrected to lab in canonical fleet inventory; original identity/endpoints retained",
+    "existing_local_config_archives": 3,
+    "historical_archive_integrity": "PASS_local_bytes_only_origin_unproven",
+    "current_dual_studio_restore": "UNPROVABLE",
+    "ops_adapter": "reviewed_candidate_in_isolated_worktree_not_published",
+    "ops_tests_run": 152,
+    "ops_tests_result": "OK",
+    "real_target_connection": false,
+    "stage_receipt": ".omo/evidence/hop3-studio-stage-20261107.json"
+  }
+}

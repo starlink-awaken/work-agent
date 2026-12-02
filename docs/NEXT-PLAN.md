@@ -1,4 +1,6 @@
-# 后续规划（2026-10-21 起）
+# 后续规划（2026-10-21 起，历史方案）
+
+> **2026-11-07 当前入口**：本页“唯一卡点/基础设施已到位”等判断限于原测量时期，不是当前全局结论。保持原全景架构，以[家庭单位v3整合](architecture/infrastructure-landscape/HOME_OFFICE_V3_INTEGRATION.md)与[任务对照](architecture/infrastructure-landscape/HOME_OFFICE_V3_TASK_CROSSWALK.md)继续。用户确认双Studio已搬单位、新主机未到、家庭Mini/HA暂不迁移；不得据本页旧序列重演搬迁或重装。
 
 **建立：** 2026-10-21 ｜ **触发：** 用户「帮我继续做全面规划吧，目前我也不太确定后续咋弄」
 **性质：** 规划与决策依据，**不是**执行授权。任何改动仍需按 `local-brain-agent-handoff-v4/docs/06-SECURITY-APPROVAL.md` 与本仓红线逐项批准。
@@ -29,7 +31,7 @@
 ### 到货当天的动作序列（**已写好脚本，不用临场想**）
 
 ```bash
-bash scripts/wisp-preflight.sh    # 只读前置核验：候选网关可达性/网段冲突/双VM现状/
+bash scripts/wisp-preflight.sh    # 主动网络前置核验（ping/SSH读取；不改配置、不清 ARP、不接受未知 host key）
                                   # PVE出向策略/MBP NAT现状/备份可回滚性 —— 全 PASS/WARN/FAIL 三态
 ```
 

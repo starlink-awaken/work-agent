@@ -1,0 +1,22 @@
+{
+  "schema": "work-agent.review-receipt/v1",
+  "subject": "CENTERS.md C10 candidate flow and EVIDENCE_AND_SCENARIOS.md S16",
+  "reviewer": "c04_matrix_review",
+  "result": "CLEAR",
+  "measured_at": "2026-11-06T19:49:42Z",
+  "sources": {
+    "workspace_main_head": "0b67fac45451",
+    "workspace_main_behind_local_origin": 40,
+    "kairon_submodule_head": "d775951e2fc9",
+    "omo_submodule_head": "3f52c6ba8cd0",
+    "minerva_readme_sha256": "a387ce61891f30a511e88586624bff71c5ab799521e377fb36d0dbcc00aa830b",
+    "omo_research_idea_sha256": "0c0493bd448f54a11e1fd884fcb07d7fa9458bd3b7eee83cc445c0101b7e3cae"
+  },
+  "checks": [
+    "candidate component mapping matches local architecture and registry documents",
+    "Minerva remains README-described candidate; no install, MCP, owner, quality, or adoption claim",
+    "C09 retains KOS indexing/retrieval; C10 consumes referenced retrieval results",
+    "Workspace freshness limitation is explicit"
+  ],
+  "scope": "static local checkout review only; no runtime or upstream verification"
+}

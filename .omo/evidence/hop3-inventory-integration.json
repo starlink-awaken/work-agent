@@ -1,0 +1,13 @@
+{
+  "observed_at": "2026-11-07T00:13:41.034487+00:00",
+  "review": "CLEAR / APPROVE",
+  "tests_run": 68,
+  "tests_result": "OK",
+  "project_check": "PASS (61 candidates)",
+  "network_or_deployment": false,
+  "files": {
+    "ops/home-office/render_inventory.py": "96e82481d67e958974491fc66f4078ec5bf69e94ff37fe64419a8f77574cdb0b",
+    "ops/home-office/README.md": "48341cf935bd5448b0f3eaaba62734f72b26bf859f8ee25cb43270f4ba354b8b",
+    "tests/test_home_office_inventory.py": "457c5956d8b85a90367431bc3240b9ad3ae1f0c8c1fb001bc8c64e8291dd8e7b"
+  }
+}

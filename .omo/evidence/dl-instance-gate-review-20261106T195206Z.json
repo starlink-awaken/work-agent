@@ -1,0 +1,15 @@
+{
+  "schema": "work-agent.review-receipt/v1",
+  "subject": "docs/architecture/infrastructure-landscape/DEPLOYMENT.md#dl-first-instance-gate",
+  "reviewer": "architecture_coverage_audit",
+  "result": "CLEAR",
+  "measured_at": "2026-11-06T19:52:06Z",
+  "checks": [
+    "candidate status is explicit and no object is represented as passing registration",
+    "13 shared and one-sided inventory differences remain static name/id comparisons only",
+    "MBP is described as a possible authorized transit entry, not a D-L cluster member",
+    "five instance gates specify evidence required before promotion",
+    "no new machine/task ledger or runtime acceptance is claimed"
+  ],
+  "scope": "document review only; no network, capacity, authorization, task, or restore tests were performed"
+}

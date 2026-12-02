@@ -1,0 +1,22 @@
+{
+  "schema": "work-agent.readonly-governance-observation/v1",
+  "measured_at": "2026-11-06T19:43:21Z",
+  "source": "Workspace bin/agent-workflow.py status --json and observe --json",
+  "status": {
+    "exit_code": 1,
+    "ok": false,
+    "run_count": 405,
+    "active_run_count": 2,
+    "lock_count": 7,
+    "stale_lock_count": 7,
+    "live_lock_count": 0,
+    "changed_file_count": 28
+  },
+  "observe": {
+    "exit_code": 1,
+    "ok": false,
+    "decision": "escalate",
+    "finding_count": 9
+  },
+  "scope": "aggregated counts only; run and lock identifiers and paths omitted; no fetch, claim, start, close, takeover, lock mutation, or repository edit"
+}

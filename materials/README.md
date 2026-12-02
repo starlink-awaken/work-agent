@@ -1,4 +1,6 @@
-# 六份资料的归档与使用
+# 资料归档与使用
+
+2026-11-07 新增家庭与单位执行包 v3（2026-11-06）；包原件及展开材料仅本地保留，38项文件摘要全部匹配；后续隔离副本的纯离线validator与42项夹具测试通过，未运行collector/Ansible/实机操作。该包补充具体部署与三线任务，保留原全景架构；用户随后确认双Studio已在单位、新主机未到、家庭Mini/HA暂不迁移。来源元数据见 `home-office-v3-source.json`；原六源清单继续冻结以保持已有准入草案摘要。当前整合与冲突裁决见[规划迭代](../docs/architecture/infrastructure-landscape/HOME_OFFICE_V3_INTEGRATION.md)，29项来源对照见[任务映射](../docs/architecture/infrastructure-landscape/HOME_OFFICE_V3_TASK_CROSSWALK.md)。
 
 ## 原件与派生物
 
