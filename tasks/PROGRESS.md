@@ -3985,3 +3985,15 @@ ops_config 注册 ✓。
 - **核验已处最佳状态（未乱改）**：`UPnP=OFF`、`WAN Web 远程管理=OFF`、`HTTPS=ON`、`定时重启=OFF`、`连接限制=OFF`、`智能流控=OFF`、`测速模式=已关闭`（保证安全防御与多 WAN 策略生效且 CPU 仅 3%）、`IPv6 防火墙=ON`、`NTP=ntp1.aliyun.com`、`系统日志=flash`、`DHCP IP 冲突检测=ON`。
 - **后像备份与复测 `[已验证]`**：`dig @192.168.77.1` 与 `dig +tcp @192.168.77.1` 复测 LAN（`unit-sw-01`/`unit-net-01`/`unit-ops-01`/`unit-mac-02`）与公网（`www.baidu.com`/`aliyun.com`/`example.com`/`qq.com`）全通，`https://www.baidu.com` HTTP 200；最终原始二进制备份 `router.opt-after.dat`（`23247` 字节，SHA-256 `42ad6002029033ba60177cf9512ad1d6773f0a0c67cbb4ae31885da1d9f9b10a`）已归档至 `~/.local/state/work-agent/closeouts/20261203-volans-router-config/`。
 - **`unit-studio-01` SSOT 同步（用户批准）**：统一将 `~/Project/fleet-ops/inventory/hosts.toml`（及自动生成物）、`config/machine-anchors.json`、`scripts/ops_engine/config/ops_config.json` 与对应合同测试中的 `unit-studio-01` LAN 口径从历史 `.77.112` 更新为实证静态保留地址 `192.168.77.200`。
+
+## 2026-12-03 10:15 CST · DERP W2 全链根治、`aly` SSH 加固与 Tailnet 25 台常驻机防到期收口
+
+- **单位网代理白名单热修（`fleet-ops` `6405285`）**：巡检发现 UM870（`192.168.77.10:17890`）`ts-controlplane-proxy` 未放行 `derp-bj2.fshwjw.top` / `120.48.23.127`，导致单位网内节点持续 `403 Forbidden`。已补入 `DEFAULT_DIRECT_HOSTS` 与 `NO_PROXY` 脚本并热更部署到 UM870（备份 `/usr/local/bin/ts_controlplane_proxy.py.bak-20261203`），日志即刻转为 `[ALLOW-DIRECT]` / `[ALLOW]`。
+- **北京 DERP（`bd-bj` `120.48.23.127`）SNI 拦截根治 + Region 903 撤收 `[已验证]`**：
+  - `openssl s_client` 对比实证：百度云对未备案域名 SNI `derp-bj2.fshwjw.top` 发 TCP RST（`ECONNRESET`），而无 SNI 纯 IP 握手可穿透直达 `derper`。
+  - 在 `bd-bj` 备份 `/var/backups/derper-20261203/` 后签发 10 年 ECDSA P-256 自签 IP 证书（`SAN=IP:120.48.23.127`，`sha256-raw:1b06763939ae1115429bca7f1eb55cf1a7c9c962dea37e4fb6ef78805b4d7593`），改 `derper -hostname 120.48.23.127 -a :8443 -http-port -1 -stun-port 3478`；MBP 与 `tencent-sh` 双端 `curl` 均返 `HTTP/1.1 200 OK`。
+  - 通过 Tailscale Admin 控制台分两阶段更新 ACL（前后像存档于 `~/.local/state/work-agent/closeouts/20261203-derp-and-tailnet-hardening/`）：① Region 900（`tencent-sh`）补 `"STUNPort": 3478`、Region 901（`bd-bj`）改 IP + `CertName` 钉扎；② 验通 `bd-bj` 承接 14+ 实时活跃连接且实证 `tencent-light-01` `:3000` 仅是 2024 出厂 `Hello World` 示例后，移除 Region 903（`sh-light`），全网平滑收敛至双自建 DERP（Region 900 + 901），`tencent-light-01` 与 `bj-aly` 可随时撤收。
+  - 同步升级 `~/Project/fleet-ops/tools/derp_tls_check.py` 支持 IP 证书 SHA-256 指纹钉扎拨测并移除已撤收节点。
+- **`aly`（`47.253.89.56`）SSH 仅公钥加固 `[已验证]`**：备份 `/var/backups/work-agent-sshd-20261203/sshd_config.before`（SHA-256 `c01da26a...`），收紧 `/etc/ssh/sshd_config` 为 `PermitRootLogin prohibit-password`、`PasswordAuthentication no`、`ChallengeResponseAuthentication no`（SHA-256 `4380304f...`），`/usr/sbin/sshd -t` + `reload` 后经 MBP/M6 全新密钥登录均 `OK`，强制无公钥登录被拒 `Permission denied (publickey,...)`；另记录 CentOS 8.2 EOL 仓库无现成 `fail2ban` 包。
+- **Tailnet 25/25 常驻设施关闭 KeyExpiry（根除 2027-05 集体到期雪崩） `[已验证]`**：经 Tailscale Admin 为全部 25 台常驻服务器/工作站关闭密钥过期，经 `tailscale status --json` 复测 `Total=28, ExpiryDisabled(NEVER)=25, WithExpiry=3`（仅 3 台随身终端 `mobile-mac-01`、`mobile-phone-01`、`mbp-5-rex` 保留 180 天过期）。
+- **其他只读核对**：`i9`（`unit-node-04`）实测 `extra_routes=[]` 无残留子网宣告；`unit-hv-04` `nic1` 仍为 `100Mb`（待物理换线）；MBP `:3425` 监听 `[::]:3425` 根因系 Magpie `settings.json` 中 `lan: true`，待用户在菜单关闭局域网共享后复验。
