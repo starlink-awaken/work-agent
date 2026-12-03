@@ -4015,3 +4015,13 @@ ops_config 注册 ✓。
 - **A/B 站内运维源激活与反向校验 `[已验证]`**：用户在 MBP 交互终端完成 `activate-office.sh --dhcp-reservation-read-back`，`verify-mbp.sh` 全绿通过：`LAN_PINNED_SUMMARY source=control-01 stale=false`、`REMOTE_SUMMARY source=control-01 stale=false`、`LAN_SCOPE_AND_METHOD_OK`。
 - **飞鱼星发布 `ops.svc.unit.internal` 并端到端验通 `[已验证]`**：新增 LAN DNS `ops.svc.unit.internal → 192.168.77.237`（域名转发共 16 条），`dig @192.168.77.1` UDP/TCP 均返回 `192.168.77.237`；携带受信证书 `pilot-public.pem` 实测 `/healthz`、`HTTP 200`、`/readyz`（`source=control-01`、`HTTP 200`）、`/ops/summary`（`stale=false`、`hosts=36`、`HTTP 200`）。最终原始二进制备份 `router.ops-dns-after.dat`（`23567` 字节，SHA-256 `4512c161...`）已归档至 `~/.local/state/work-agent/closeouts/20261203-volans-router-config/`。
 - **绿联 NAS（`unit-nas-01`）容器重启恢复 `[已验证]`**：重启 `tailscale` 容器后恢复 `online=True, relay=bjc`，家庭 M6 直连 `100.78.228.91` 实测 41ms、`M6_TO_NAS_OK`。
+
+## 2026-12-03 11:29 CST · PBS 生产令牌收敛（防勒索）、服务端维护调度与 MBP `:3425` 闭环
+
+- **PBS 令牌权限收敛 + 服务端 Prune/Verify/GC 落地（`bot-05` `192.168.77.25` 容器 `proxmox-backup-server`）`[已验证]`**：
+  - 备份前像至 `/var/backups/pbs-20261203/etc-proxmox-backup.before`。
+  - 在 PBS 服务端新增 `prune-backup1`（每日 `03:00`，`keep-daily=7, keep-weekly=4, keep-monthly=3`）、`verify-backup1`（每周日 `04:00`，`ignore-verified=true, outdated-after=30`）并开启 `backup1` 的 `gc-schedule=sun 05:00`；同步将 UM870 `daily-botpool-pbs` 调整为 `prune-backups keep-all=1`（保留清理权收归 PBS 服务端）。
+  - 将 `root@pam!pve-token` 在 `/datastore/backup1` 的 ACL 从 `DatastoreAdmin` 收敛至 **`DatastoreBackup`**（防备份端删除/篡改历史快照）。
+  - **收权后实测验证**：UM870 使用收权后的 `DatastoreBackup` 令牌实跑 `vzdump 101 --storage bot-05-pbs --mode snapshot` 2 秒成功生成 `bot-05-pbs:backup/vm/101/2026-12-03T03:29:09Z`，且 `acl list` 确认已无 `DatastoreAdmin`。
+- **MBP `:3425`（magpie）监听收窄复测闭环 `[已验证]`**：经 `sh -c 'netstat -an -p tcp | grep "\.3425 " | grep LISTEN'` 复测仅听 `127.0.0.1.3425`（`*.3425` 与 IPv6 监听已消除）。
+- **`fleet-ops` 投影零漂移对齐**：补推 `generated/iterm2-fleet.json`（`49be540`）并同步拉取至家庭 M6，MBP `drift_check.py` 与 M6 `inventory_gen.py` 均通过校验。
