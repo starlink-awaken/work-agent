@@ -3997,3 +3997,9 @@ ops_config 注册 ✓。
 - **`aly`（`47.253.89.56`）SSH 仅公钥加固 `[已验证]`**：备份 `/var/backups/work-agent-sshd-20261203/sshd_config.before`（SHA-256 `c01da26a...`），收紧 `/etc/ssh/sshd_config` 为 `PermitRootLogin prohibit-password`、`PasswordAuthentication no`、`ChallengeResponseAuthentication no`（SHA-256 `4380304f...`），`/usr/sbin/sshd -t` + `reload` 后经 MBP/M6 全新密钥登录均 `OK`，强制无公钥登录被拒 `Permission denied (publickey,...)`；另记录 CentOS 8.2 EOL 仓库无现成 `fail2ban` 包。
 - **Tailnet 25/25 常驻设施关闭 KeyExpiry（根除 2027-05 集体到期雪崩） `[已验证]`**：经 Tailscale Admin 为全部 25 台常驻服务器/工作站关闭密钥过期，经 `tailscale status --json` 复测 `Total=28, ExpiryDisabled(NEVER)=25, WithExpiry=3`（仅 3 台随身终端 `mobile-mac-01`、`mobile-phone-01`、`mbp-5-rex` 保留 180 天过期）。
 - **其他只读核对**：`i9`（`unit-node-04`）实测 `extra_routes=[]` 无残留子网宣告；`unit-hv-04` `nic1` 仍为 `100Mb`（待物理换线）；MBP `:3425` 监听 `[::]:3425` 根因系 Magpie `settings.json` 中 `lan: true`，待用户在菜单关闭局域网共享后复验。
+
+## 2026-12-03 10:49 CST · 飞鱼星无线 WAN1 防震荡回调与 SwiftBar 收敛实证
+
+- **故障回溯**：09:42 开启飞鱼星 `WAN1`（中国移动 4G/5G CPE `39.144.78.161`）公网 `Ping 223.5.5.5` 探测与外网入站/端口/泛洪拦截后，无线链路偶发 ICMP 抖动触发 `WAN1 ↔ WAN3`（`192.168.44.3`）反复主备切换，打断 UM870 控制面 SSH 隧道（`ts-proxy-tunnel-sv` 重启 12 次、`hk` 重启 6 次），导致 SwiftBar 中单位网节点间歇闪红。
+- **稳态回调（保留全部高价值改动）**：经飞鱼星后台将 `set_wandetection` 回调至默认留空（本地网关检测，消除 4G/5G 抖动震荡），并关闭 `BLOCK_WAN_REQUEST` / `ENABLE_PORT_PROTECT` / `SYNFLOOD` / `ICMPFLOOD` / `ARPREQ`；**完整保留** 10 条 DHCP 静态保留、15 条 LAN DNS、LAN1 1 天租期、网关 `SENDARP`（5/s）与广播风暴抑制。原始二进制稳态备份 `router.stable-after.dat`（`23434` 字节，SHA-256 `d9aea4f010aa390231ed581543fc96505701465c25553f84eeedb39ab90d1b70`）已归档至 `~/.local/state/work-agent/closeouts/20261203-volans-router-config/`。
+- **同步消噪与复验**：在 `fleet-ops`（`c5234df`，已同步 M6）将已确认欠费停用的 `bwg2` 调为 `unregistered`；同步修复并重启单位网 8 台曾粘滞旧 Region 903 的节点 `tailscaled`（补齐 `120.48.23.127` 至 `NO_PROXY`），UM870 双 SOCKS5 上行实测 `HTTP/2 302` 正常，M6 刷新采集并同步 SwiftBar。
