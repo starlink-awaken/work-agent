@@ -18,7 +18,7 @@
 ### 后续中短期收尾备忘（W4–W6，按窗口推进）
 
 - ~~**明早自动调度顺手回看**~~ **✅ 2026-12-03 11:00 双项实测 PASS**：① 今晚 `00:45` UM870 CT 110 PBS 快照 `bot-05-pbs:backup/ct/110/2026-12-02T16:45:01Z`（639 MB）PASS；② 今早 `05:20` M6 `com.work-agent.235h-config-backup` 首次自然运行 `LastExitStatus=0`，A/B 归档 `2026-12-03.*.tar.gz` 均已落盘 `~/.local/state/work-agent-235h-config-backup/`。
-- **网络中长期演进（W4–W6）**：① 有线宽带切主 WAN1、4G/5G 降备 WAN2（治本 `39.144.78.161` CGNAT 偶发重置 `:8443`）+ 235H A/B 与 3×285H 接通第二 2.5G 网口做 L2 `active-backup`；② 交互终端在 A/B 执行 `20261202-lan-ops-origin.WoweGa0S`（本地 6/6 SHA + 3/3 校验已全绿）后于飞鱼星发布 `ops.svc.unit.internal`；③ ACME DNS-01 自动受信证书替代 `pilot-public.pem` 并清掉 `unit-node-02` 旧名残影；④ 家庭 M6 部署第 3 套只读 CoreDNS 副本实现跨站 DNS 容灾；⑤ A 节点完成连续无缺槽观察期后演练断家网自治采集与告警。
+- **网络中长期演进（W4–W6）**（✅ **`ops.svc.unit.internal` 站内运维 HTTPS 入口已于 12-03 11:15 全链路激活并通过飞鱼星发布验通**）：① 有线宽带切主 WAN1、4G/5G 降备 WAN2（治本 `39.144.78.161` CGNAT 偶发重置 `:8443`）+ 235H A/B 与 3×285H 接通第二 2.5G 网口做 L2 `active-backup`；② ACME DNS-01 自动受信证书替代 `pilot-public.pem` 并清掉 `unit-node-02` 旧名残影；③ 家庭 M6 部署第 3 套只读 CoreDNS 副本实现跨站 DNS 容灾；④ A 节点完成连续无缺槽观察期后演练断家网自治采集与告警。
 - **存储、记忆与调度**（✅ **UM870 VM 101/102 每日 `01:30` 异机 PBS 备份 `daily-botpool-pbs` 已于 12-03 10:59 落地并首跑 PASS**）：① MBP 外置 Model 盘（1.83 TB）迁往 `unit-mac-04`（先切回 Docker 映像位置、核 32 条符号链接、安全弹出后接入验 oMLX）；② M6 共享记忆从 `unit-mac-02` 一致性 SQLite 副本回迁并验 MOS 召回；③ 单位 NAS 备份目录写权限及 PBS 生产令牌从 `DatastoreAdmin` 收敛至 `DatastoreBackup`；④ OMO 常驻调度器 `be1a900b` 窄范围发布并初始化生产队列。
 - **主机与仓库小尾巴**（✅ 12-03 复测 `unit-studio-01` `mihomo`/`code-server`/`omlx` 凭据权限已全为 `600`，`studio-01` `proxy.zsh` 已 `unset` 死代理）：① MBP Tailscale CLI (`1.104.7`) / daemon (`1.104.5`) 择窗重启对齐；② `studio-01` root 级死代理 plist 与 `unit-studio-01` `code-server` A-D30 交互 sudo 遗留；③ 待 Codex `baf6` 会话收工后再同步一次最新 12-02 文档增量并清理旧 worktree/stash。
 
