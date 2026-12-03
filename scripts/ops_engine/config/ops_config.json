@@ -88,7 +88,7 @@
       "measured_at": "2026-11-06"
     },
     {
-      "ip": "192.168.77.112",
+      "ip": "192.168.77.200",
       "hostname": "unit-studio-01",
       "type": "host",
       "role": "infer",

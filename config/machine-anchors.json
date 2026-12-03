@@ -438,7 +438,7 @@
       "hostname": "unit-studio-01",
       "domain": "work_lab",
       "endpoints": {
-        "primary": "192.168.77.112",
+        "primary": "192.168.77.200",
         "primary_kind": "unit_lab",
         "others": [
           {
@@ -452,7 +452,7 @@
         "value": "35B0E1A6-B9DE-5465-8DF6-0DCDD18AD035"
       },
       "measured": {
-        "via": "ssh unit-studio-01（只读 · mini 侧实测）",
+        "via": "ssh unit-studio-01 + 2026-12-03 飞鱼星租约/DHCP静态保留实证",
         "model": "Mac17,14",
         "cpu": "Apple M5 Max",
         "cpu_cores": 18,
@@ -466,13 +466,12 @@
           "/Volumes/Model/models"
         ],
         "addresses_measured": [
-          "192.168.77.112",
-          "100.124.50.75",
-          "192.168.46.141"
+          "192.168.77.200",
+          "100.124.50.75"
         ]
       },
-      "measured_at": "2026-11-08",
-      "note": "⚠ 2026-11-08 订正：tailscale 端点由旧值 `100.90.191.45` 改为实测的 `100.124.50.75`（旧值是迁网前的历史地址 ⇒ 实测不在 ⇒ 陈旧登记）。⚠ 物理身份（IOPlatformUUID）与 LAN 主地址未变 ⇒ 【仍是同一台机器】。⚠ 实测依据：`scripts/studio_facts_collect.py`（只读 SSH 采集）。"
+      "measured_at": "2026-12-03",
+      "note": "⚠ 2026-11-08 订正：tailscale 端点由旧值 `100.90.191.45` 改为实测的 `100.124.50.75`。✅ 2026-12-03 闭环同步（用户批准）：飞鱼星租约表实证 MAC `bc:89:c1:d8:b6:83`（本机）当前为 `unit-mac-02` = `192.168.77.200`，已原位设 DHCP 静态保留并配 LAN DNS `unit-mac-02.unit.internal -> 192.168.77.200`（历史 `.112` 不再存在，`.203` 实为 `unit-mac-03` `d0:11:e5:0c:e6:40`）；LAN 主地址已与 `fleet-ops` 同步统一为 `192.168.77.200`。"
     }
   ],
   "not_anchored": [

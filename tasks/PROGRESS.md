@@ -3961,3 +3961,27 @@ ops_config 注册 ✓。
   - 正向：MBP 与家庭 M6 均以全新无复用会话仅公钥登录通过（`MBP_FRESH_KEY_OK` / `M6_FRESH_KEY_OK`）。
   - 反向：`root` 与 `lighthouse` 强制走 `PubkeyAuthentication=no` 均被服务端拒绝并返回 `Permission denied (publickey,gssapi-keyex,gssapi-with-mic).`。
 - **回退方式**：保留既有公钥会话，删除 `/etc/ssh/sshd_config.d/00-work-agent-keyonly.conf`（或按 `/var/backups/work-agent-sshd-20261202/` 还原）后执行 `/usr/sbin/sshd -t && systemctl reload sshd`。
+
+## 2026-12-03 09:31 CST · 飞鱼星路由器 DHCP 静态保留与 LAN DNS 批量配置实证
+
+- **执行环境与授权**：宿主 `mbp`（`192.168.77.2`），经用户已登录浏览器会话操作飞鱼星后台（`http://192.168.77.1/home/index.html`）；未改动 WAN/多 WAN、子网段或重启路由器，未入库任何路由器凭据或完整配置。
+- **DHCP 静态保留（2 → 9 条，全部返回 `{"type":1,"msg":"ok"}` 且重读确认）**：
+  - 保留既有：`192.168.77.2` (`mbp-management`)、`192.168.77.33` (`285h-01-management`)。
+  - 原位新增（7 条，零断连）：`192.168.77.237` (`c8:ff:bf:0d:2f:6f` `unit-net-01`)、`192.168.77.200` (`bc:89:c1:d8:b6:83` `unit-mac-02`)、`192.168.77.202` (`bc:89:c1:da:79:d5` `unit-mac-01`)、`192.168.77.203` (`d0:11:e5:0c:e6:40` `unit-mac-03`)、`192.168.77.204` (`bc:89:c1:d8:c4:ba` `unit-mac-04`)、`192.168.77.215` (`00:e0:4c:b5:03:41` `unit-node-04`)、`192.168.77.235` (`6c:1f:f7:ae:44:d0` `unit-nas-01`)。
+  - **物理身份闭环**：路由器实时租约表证实 `unit-mac-02` 的 MAC 为 `bc:89:c1:d8:b6:83`，与 `config/machine-anchors.json` 及 `fleet-ops` 中 `unit-studio-01` 登记 MAC 逐字一致，对应 `.77.200`；`.77.203` 实为 `unit-mac-03`（`d0:11:e5:0c:e6:40`）。本轮未改写 `fleet-ops` 或 `machine-anchors.json`，待用户确认是否同步。
+- **LAN DNS「域名转发」（5 → 14 条，全部返回 `{"type":1,"msg":"ok"}` 且 `dig` UDP/TCP 双验通 `[已验证]`）**：
+  - 既有 5 条保留：`router.unit.internal` (`.1`)、`285h-01.unit.internal` (`.33`)、`unit-hv-01.unit.internal` (`.33`)、`unit-hv-04.unit.internal` (`.34`)、`unit-hv-03.unit.internal` (`.35`)。
+  - 新增 9 条：`unit-ops-01.unit.internal` (`.31`)、`unit-net-01.unit.internal` (`.237`)、`unit-hv-02.unit.internal` (`.10`)、`unit-nas-01.unit.internal` (`.235`)、`unit-mac-01.unit.internal` (`.202`)、`unit-mac-02.unit.internal` (`.200`)、`unit-mac-03.unit.internal` (`.203`)、`unit-mac-04.unit.internal` (`.204`)、`unit-node-04.unit.internal` (`.215`)。
+  - 全部 13 个规范 `*.unit.internal` 域名经 `dig @192.168.77.1` 与 `dig +tcp @192.168.77.1` 返回一致 IPv4；不存在域名返回 `NXDOMAIN`；公网 `example.com` 正常解析。按 `20261202-lan-ops-origin/RUNBOOK.md` 边界，暂未发布 `ops.svc.unit.internal`。
+- **私有备份与回执**：保存于 `~/.local/state/work-agent/closeouts/20261203-volans-router-config/`（目录 `0700`、文件 `0600`），含原始二进制后像备份 `router.after.dat`（`22805` 字节，SHA-256 `35e44f7c4cbaf093748309245ae5b5b7899b67d932fe33fd1544673ffce5508b`）及 `closeout-receipt.json`（说明：初始 `router.before.txt` 在识别为二进制 `application/x-octet-stream` 前以文本解码保存，变更前结构化基线已完整留档于回执）。
+
+## 2026-12-03 09:45 CST · 飞鱼星路由器全面优化与 `unit-studio-01` SSOT 同步
+
+- **多 WAN 主备真连通检测修复（高价值修复）**：全面盘点发现 `WAN1` (`192.168.1.179`) / `WAN2` (`192.168.177.100`) / `WAN3` (`192.168.44.x`) 虽设为 `主备模式`，但线路检测目标均留空（仅 ping 本地 RFC1918 上游网关，上游断网时主备不会切换）。已为三路 WAN 分别配置互不冲突的国内 Anycast 公网探测目标：`WAN1 → 223.5.5.5`、`WAN2 → 119.29.29.29`、`WAN3 → 223.6.6.6`（`set_wandetection` 返回 `ok`，三路 WAN 均保持在线且公网 DNS/HTTPS 正常）。
+- **边界与内网安全防御加固**：
+  - 外网防御（`set_extr_pro`）：开启 `BLOCK_WAN_REQUEST=YES`（阻断未经请求的外网入站）、`ENABLE_PORT_PROTECT=YES`（阈值 `500`），保持 `ENABLE_EXTERNAL_PING=NO`。
+  - 内网防御（`set_intr_pro`）：开启 `SENDARP_ENABLE=YES`（5 包/秒防 ARP 欺骗）、`ENABLE_BLOCK_BROADCAST=YES`（广播风暴抑制）、`ARPREQ_PROTECT=YES` (`500`)、`SYNFLOOD_PROTECT=YES` (`500`)、`ICMPFLOOD_PROTECT=YES` (`200`)；刻意保持 `UDPFLOOD_PROTECT=NO`、`UNKNOW_PROTECT=NO`、`USER_ISOLATION=NO`、`DISABLE_MUTISC=NO`，避免误杀 Tailscale WireGuard/QUIC/mDNS 与内网互通。
+- **交换机补齐与 DHCP 租期优化**：补加管理交换机 `TEG2208D`（`0c:85:09:8c:c0:aa` → `192.168.77.201`）静态保留（共 10 条，8/8 在线租约 100% 固定）与 LAN DNS `unit-sw-01.unit.internal → 192.168.77.201`（共 15 条）；将 `LAN1` DHCP 租期从 `60` 分钟调整为 `-1`（1 天，减少动态终端续租抖动，保留 `dns1=192.168.77.1`）。
+- **核验已处最佳状态（未乱改）**：`UPnP=OFF`、`WAN Web 远程管理=OFF`、`HTTPS=ON`、`定时重启=OFF`、`连接限制=OFF`、`智能流控=OFF`、`测速模式=已关闭`（保证安全防御与多 WAN 策略生效且 CPU 仅 3%）、`IPv6 防火墙=ON`、`NTP=ntp1.aliyun.com`、`系统日志=flash`、`DHCP IP 冲突检测=ON`。
+- **后像备份与复测 `[已验证]`**：`dig @192.168.77.1` 与 `dig +tcp @192.168.77.1` 复测 LAN（`unit-sw-01`/`unit-net-01`/`unit-ops-01`/`unit-mac-02`）与公网（`www.baidu.com`/`aliyun.com`/`example.com`/`qq.com`）全通，`https://www.baidu.com` HTTP 200；最终原始二进制备份 `router.opt-after.dat`（`23247` 字节，SHA-256 `42ad6002029033ba60177cf9512ad1d6773f0a0c67cbb4ae31885da1d9f9b10a`）已归档至 `~/.local/state/work-agent/closeouts/20261203-volans-router-config/`。
+- **`unit-studio-01` SSOT 同步（用户批准）**：统一将 `~/Project/fleet-ops/inventory/hosts.toml`（及自动生成物）、`config/machine-anchors.json`、`scripts/ops_engine/config/ops_config.json` 与对应合同测试中的 `unit-studio-01` LAN 口径从历史 `.77.112` 更新为实证静态保留地址 `192.168.77.200`。

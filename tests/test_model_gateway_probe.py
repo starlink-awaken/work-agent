@@ -2345,7 +2345,7 @@ class TestPortAttribution(unittest.TestCase):
         unit = idx['by_asset'].get('unit-studio') or {}
         self.assertIn('100.124.50.75', unit.get('endpoints') or [])
         self.assertEqual(unit.get('endpoints'),
-                         ['192.168.77.112', '100.124.50.75'])
+                         ['192.168.77.200', '100.124.50.75'])
 
     def test_single_instance_service_is_not_multi(self):
         """⚠ 只有**一台**机器有的服务**不算**「多机各一份」——
