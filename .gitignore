@@ -48,3 +48,6 @@ scripts/ops_engine/data/
 #   ⇒ ⇒ 那正是 §5.175 想修的那个面 ⇒ ⇒ ⇒ 所以它必须不入库
 .omc/
 .worktrees/
+
+# zvec-grep local index cache (rebuildable, generated per workspace)
+.zvec-grep/
