@@ -219,7 +219,9 @@
       "machine_id": "15d58730b9484993ab3e2df17dc53ce2",
       "machine_id_measured_at": "2026-11-02",
       "asset_ref": "i9-14900",
-      "notes": "2026-11-07 用户报告 1TB 机械盘已接入；只读复核 /dev/sda1 ext4 label=scratch-1t UUID=1402b3ae-9a6a-4249-a919-d6398f91723a，挂载 /mnt/scratch（916G 可用，1% 已用），fstab 使用 UUID + nofail/noatime。"
+      "notes": "2026-11-07 用户报告 1TB 机械盘已接入；只读复核 /dev/sda1 ext4 label=scratch-1t UUID=1402b3ae-9a6a-4249-a919-d6398f91723a，挂载 /mnt/scratch（916G 可用，1% 已用），fstab 使用 UUID + nofail/noatime。",
+      "verified_at": "2026-12-06",
+      "evidence": "docs/2026-12-05-FLEET-HUBS-IDENTITY-AND-RESILIENCE-BLUEPRINT.md"
     }
   ],
   "monitoring_thresholds": {
