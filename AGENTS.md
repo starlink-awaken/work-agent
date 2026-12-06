@@ -317,7 +317,7 @@
 | `~/.kems-pilot/reflux/` | mini | 是 | 周审清单与已裁决名单（append-only `_adjudicated.txt`）；**人逐条裁决的唯一入口**（方案 B：机器只出候选，accept 才回流） |
 | `scripts/sched_health_check.py` | 双机 | 是 | **调度链健康守卫**（2026-10-30）：cards/kems 两条日链的日志 mtime ≤30h，超期 Bark 推送 + 退出码 2（「守卫不跑没人看见」§5.77 的对策，本守卫自身也挂 cron 09:00）；日志 `~/.local/log/sched-health.log`；⚠ 2026-11-08 增 crontab 完全重复条目检测（读 `crontab -l`，忽略空行与注释行，完全相同的行每条只报一次并给出现次数；有重复 Bark 推送 + 退出码 2，无重复通过，⚠ crontab 读不到只报「不可判」不许折成「无重复」） |
 | `scripts/weekly_adjudication_check.py` | mini | 是 | **周裁决进度守卫**（2026-10-30）：本周合格 episode（12 段链完整，`mode=ro` 查 event-ledger）< 3 则 Bark 推送补办提醒；cron 周日 20:00 |
-| `/Library/LaunchDaemons/com.local.cockpit-dashboard.plist` | mini | 是 | **裁决链入口守护**（2026-10-30）：cockpit dashboard 8091 升格 LaunchAgent（`RunAtLoad`+`KeepAlive`，env 带 KEYS_FILE/PERSONAL_SIGNAL_DIR）——重启自愈，替代裸 nohup。⚠⚠⚥ **2026-11-09 20:38 实测订正**：⚠（详记于 git log） |
+| `~/Library/LaunchAgents/com.omostation.cockpit-dashboard.plist` | mini | 是 | **裁决链入口守护**：cockpit dashboard 端口 **8090**（部署副本 `cockpit dashboard` 的 `COCKPIT_DASHBOARD_PORT` 设计默认 8090；gui 域 LaunchAgent `com.omostation.cockpit-dashboard`，程序 = `~/.local/opt/omostation/projects/cockpit/.venv/bin/python -m cockpit.dashboard_server`，`KeepAlive.Crashed`）。⚠ **2026-12-06 实测订正**：8090 `/api/health` 200、8091 无监听；2026-10-30 旧登记「`/Library/LaunchDaemons/com.local.cockpit-dashboard.plist` + 8091」与现装置不符（详见 git log） |
 <!-- contract-table:end -->
 
 > ⚠ **§5.147 那条的由来**：`docs/DOC-LAYERS.md` 里的**资产条数声明**曾长期腐着（⚠ 那是本判据的起因；⚠ **§5.149 已把四册登记成【在册声明面】**（⚠ 2026-11-09 加进 `docs/2026-11-08-STUDIO-FLEET-GOVERNANCE-PLAN.md` ⇒ ⚠ 因为批次 1 让它第一次有了【可认领的条数声明】⇒ ⇒ 按「**有认领的册必须被登记**」补进去），⚠ 那句「登记 **23** 项资产」从此只作历史叙述）。
