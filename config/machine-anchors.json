@@ -327,7 +327,9 @@
         "os": "Ubuntu 24.04.5 LTS（kernel 6.8.0-147-generic）",
         "mac": "00:e0:4c:b5:03:41（ARP 复核与 2026-10-28 登记一致 ⇒ 同一物理机）",
         "identity_note": "旧 identity netbios_name=HX-C512 随 Windows 重装失效，升格为 /etc/machine-id（逐机身份地面真值）；旧 DHCP .103 已废弃；2026-12-04 Fleet Ops 曾记录 LAN .215，2026-12-06 M4 现读确认 enp3s0 MAC 00:e0:4c:b5:03:41、LAN 192.168.77.215/24、默认路由 192.168.77.1；Tailnet 100.99.19.109 Online。无线 wlo1 当前 DOWN，无已验证的独立备用路径"
-      }
+      },
+      "verified_at": "2026-12-06",
+      "evidence": "docs/2026-12-05-FLEET-HUBS-IDENTITY-AND-RESILIENCE-BLUEPRINT.md"
     },
     {
       "anchor_id": "bot-06",
