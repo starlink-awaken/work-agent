@@ -107,6 +107,9 @@ AUDIT_REGISTRY = (
     ('declaration_admission', 'scripts/declaration_admission.py', ('--json',), None),
     ('declared_count_audit', 'scripts/declared_count_audit.py', ('--json',), None),
     ('declared_surface_audit', 'scripts/declared_surface_audit.py', ('--json',), None),
+    # ⚠ 部署副本漂移体检（2026-12-06）—— 只读 git 读命令，不 fetch/不改仓；
+    #   部署根不存在时报 undecidable（不可判 ≠ 没漂）。
+    ('deploy_drift_audit', 'scripts/deploy_drift_audit.py', ('--json',), None),
     ('deploy_tree_audit', 'scripts/deploy_tree_audit.py', ('--json',), None),
     ('documents_change_audit', 'scripts/documents_change_audit.py', ('--json', '--no-write'), None),
     ('domain_boundary_audit', 'scripts/domain_boundary_audit.py', ('--json',), None),
