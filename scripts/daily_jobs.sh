@@ -10,8 +10,8 @@ SUMMARY=""
 FAIL=0
 submit() { # $1=worker_url $2=token $3=name $4=payload_json $5=outfile
   local resp st
-  resp=$(curl -s --max-time 180 -X POST "$1/jobs" -H "Content-Type: application/json" \
-         -H "X-Token: $2" -d "$4")
+  resp=$(printf 'Content-Type: application/json\nX-Token: %s\n' "$2" |
+         curl -q --noproxy '*' -s --max-time 180 -X POST "$1/jobs" --header @- -d "$4")
   echo "$resp" > "$5"
   st=$(echo "$resp" | python3 -c "import json,sys;print(json.load(sys.stdin).get('status','parse-err'))" 2>/dev/null || echo curl-fail)
   # v0 同步执行，只有 succeeded 算通过；failed/rejected/outcome_unknown/curl-fail/parse-err 均计入失败

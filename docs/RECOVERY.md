@@ -1,6 +1,6 @@
 # 恢复与回滚手册
 
-**更新：** 2026-10-20
+**更新：** 2026-12-06（网络与追加备份复核）
 
 ## 备份现状 [已验证]
 
@@ -8,7 +8,7 @@
 |---|---|---|
 | VM 101/102 基线 ×3 | `backup-staging:dump/`（101 初始版 / 101 工具版 / 102 基线） | vzdump stop 模式，zstd |
 | 每日自动备份 | PVE 备份作业，每日 21:00，keep-last=3 | API `enabled=1` |
-| 异机副本 | MBP `~/Backups/um870-dump`（rsync 镜像，每日 09:00） | `SYNC_OK newest=...` |
+| 异机副本 | MBP `~/Backups/um870-dump`（rsync 追加副本，每日 09:00） | `SYNC_OK newest=...`；源端轮转不删除本地历史副本 |
 | 宿主配置快照 | PVE `backup-staging/host-config/pve-etc-<date>.tar.gz` → 异机同步回 MBP `~/Backups/um870-host-config` | tar czf + rsync |
 | cloud 镜像 | PVE `/var/lib/vz/template/debian-13-generic-amd64.qcow2` | 可随时重建任意 VM |
 
@@ -28,7 +28,7 @@
 ```
 PVE 备份作业 21:00 (keep-last=3)
   → PVE backup-staging/dump（与系统同盘 Kingston，仅防误删）
-  → rsync 镜像 09:00 → MBP ~/Backups/um870-dump   ← 当前唯一异机副本
+  → rsync 追加副本 09:00 → MBP ~/Backups/um870-dump   ← 当前唯一异机副本
   → 巡检 09:30 检查 48h 新鲜度，不足则告警
 ```
 
@@ -36,6 +36,8 @@ PVE 备份作业 21:00 (keep-last=3)
 - `backup-staging` 与 PVE 系统同盘（Kingston），**不防整盘故障**；当前异机副本仅 MBP 一份，同站点，非真正 3-2-1
 - 第三副本去向待定：NAS vs VPS（`tasks/USER-ACTIONS.md` #7 / #10）
 - 远期方案：第五台 mini 改作 Proxmox Backup Server（`docs/ROADMAP.md` P4 联动决策）
+- 当前追加同步使用 `--ignore-existing`：避免覆盖历史归档，但不会修复同名损坏文件；新鲜度告警只证明近期有文件，不证明内容正确或能还原。参照 `tasks/USER-ACTIONS.md` 的哈希审计与恢复演练待办。
+- 网络管理的 LAN/Tailscale 路径若共用站点网关或 WAN，不构成独立物理冗余；DNS 双解析器也不构成业务后端自动切换。按 `docs/FLEET-INCIDENT-QUICK-RUNBOOK.md` 的故障域顺序处理并记录真实断链/恢复演练。
 
 ## 常见故障回滚
 
