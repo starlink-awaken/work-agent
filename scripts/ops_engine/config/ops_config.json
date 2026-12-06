@@ -209,7 +209,7 @@
       "notes": "2026-10-28 U盘13.7.0全新安装验收：4C/15Gi/根分区207G；apt相关初始化暂缓（CPE下行0故障），清单在机内 /etc/bot-init-pending；CPU 实测 i5-3210M（Ivy Bridge 2012，与老 fleet 同代，卖家宣称 i9 与实物不符）"
     },
     {
-      "ip": "192.168.77.109",
+      "ip": "192.168.77.215",
       "hostname": "compute-i9-01",
       "type": "bot",
       "role": "idle",

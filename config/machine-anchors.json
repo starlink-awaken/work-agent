@@ -306,9 +306,11 @@
       "hostname": "compute-i9-01",
       "domain": "work_lab",
       "endpoints": {
-        "primary": "192.168.77.109",
+        "primary": "192.168.77.215",
         "primary_kind": "unit_lab",
         "others": [
+          "100.99.19.109（Tailnet 管理寻址；2026-12-06 经 M4 严格 SSH 实测 Online，与 LAN 共用同一上游故障域）",
+          "192.168.77.109（旧 LAN 登记，2026-12-06 已非本机地址）",
           "192.168.77.103（旧 DHCP，Windows/NetBIOS 时代，已失效）"
         ]
       },
@@ -317,14 +319,14 @@
         "value": "15d58730b9484993ab3e2df17dc53ce2"
       },
       "measured": {
-        "via": "2026-11-02 装机后经 init 脚本指纹采集（root SSH 密钥通道）",
+        "via": "2026-11-02 装机后经 init 脚本指纹采集；2026-12-06 经 unit-mac-03 严格 HostKey SSH 现读接口/路由并与 NIC MAC 复核",
         "dmi_product": "UNKNOWN",
         "cpu": "Intel Core i9-14900HX（24C/32T 实测 nproc=32）",
         "memory_gib": 32,
         "storage": "Great Wall GW3500 512GB NVMe（nvme0n1 476.9G）",
         "os": "Ubuntu 24.04.5 LTS（kernel 6.8.0-147-generic）",
         "mac": "00:e0:4c:b5:03:41（ARP 复核与 2026-10-28 登记一致 ⇒ 同一物理机）",
-        "identity_note": "旧 identity netbios_name=HX-C512 随 Windows 重装失效，升格为 /etc/machine-id（逐机身份地面真值）；旧 DHCP .103 已废弃，现为 .109"
+        "identity_note": "旧 identity netbios_name=HX-C512 随 Windows 重装失效，升格为 /etc/machine-id（逐机身份地面真值）；旧 DHCP .103 已废弃；2026-12-04 Fleet Ops 曾记录 LAN .215，2026-12-06 M4 现读确认 enp3s0 MAC 00:e0:4c:b5:03:41、LAN 192.168.77.215/24、默认路由 192.168.77.1；Tailnet 100.99.19.109 Online。无线 wlo1 当前 DOWN，无已验证的独立备用路径"
       }
     },
     {
