@@ -188,6 +188,206 @@ class DeployDriftAuditContract(unittest.TestCase):
         for c in calls:
             self.assertEqual(c[:1], ("git",))
 
+class DiscoveryAndSuperrootContract(unittest.TestCase):
+    """扩面判据（2026-12-07）：自动发现 / 非仓根不可判 / pin 面 / superroot 面。
+
+    夹具真实形状：superroot 自身是 git 根（.git 在根上，projects/ 只是
+    普通目录）；两个 superroot 共享对象（fetch 互取）⇒ gitlink pin 能指向
+    对方仓里的 commit（gitlink pin 不要求本地可达）。
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        # 树形（与实物同构）：
+        #   deploy-super/            ← git 根, projects/ 是它的普通目录
+        #     projects/repo/          ← deployed 子仓（真实嵌在 gitlink 路径上）
+        #   canon-super/             ← git 根
+        #     projects/repo/          ← canonical 子仓
+        self.deployed_super = self.root / "deploy-super"
+        self.canonical_super = self.root / "canon-super"
+        self.deployed_root = self.deployed_super / "projects"
+        self.canonical_root = self.canonical_super / "projects"
+        self.deployed = self.deployed_root / "repo"
+        self.canonical = self.canonical_root / "repo"
+        for repo in (self.deployed, self.canonical,
+                     self.deployed_super, self.canonical_super):
+            repo.mkdir(parents=True, exist_ok=True)
+            _run_git(repo, "init", "-q", "--initial-branch=main")
+            _run_git(repo, "config", "user.email", "t@e.c")
+            _run_git(repo, "config", "user.name", "t")
+        # 各 superroot: 只提交 note.txt（不含 projects/）, origin/main = HEAD
+        for sup in (self.deployed_super, self.canonical_super):
+            (sup / "note.txt").write_text("super\n")
+            _run_git(sup, "add", "note.txt")
+            _run_git(sup, "commit", "-q", "-m", "s1")
+            _run_git(sup, "update-ref", "refs/remotes/origin/main", "HEAD")
+        # canonical 子仓 tip: c1（= deploy repo 想对齐的目标）
+        (self.canonical / "f.txt").write_text("content\n")
+        _run_git(self.canonical, "add", "-A")
+        _run_git(self.canonical, "commit", "-q", "-m", "c1")
+        _run_git(self.canonical, "update-ref", "refs/remotes/origin/main", "HEAD")
+        # deployed 子仓: 同内容自提交（HEAD ≠ canonical tip 的情形由各用例自定）
+        (self.deployed / "f.txt").write_text("content\n")
+        _run_git(self.deployed, "add", "-A")
+        _run_git(self.deployed, "commit", "-q", "-m", "d1")
+
+    def _share_objects(self) -> None:
+        """两个 superroot fetch 互取 ⇒ gitlink pin 可指向对方对象。"""
+        _run_git(self.deployed_super, "fetch", "-q",
+                 str(self.canonical_super), "main")
+        _run_git(self.canonical_super, "fetch", "-q",
+                 str(self.deployed_super), "main")
+
+    def _deployed_head(self) -> str:
+        return _run_git_rev(self.deployed, "rev-parse", "HEAD")
+
+    def _align_deployed_to_canonical_tip(self) -> None:
+        """部署子仓 HEAD = canonical tip ⇒ 排除 pointer, 单看 pin 面。"""
+        _run_git(self.deployed, "fetch", "-q", str(self.canonical), "main")
+        _run_git(self.deployed, "reset", "-q", "--hard", "FETCH_HEAD")
+
+    def _canonical_pin(self, after: bool = True) -> str:
+        """canonical superroot: 记 repo pin = deployed 子仓当前 HEAD 并进 origin/main。
+
+        after=True: 先把 deployed 子仓 reset 到 canonical tip 再记 pin
+        （模拟「canonical 已合流、部署副本落后」的实物形态）。
+        """
+        if after:
+            self._align_deployed_to_canonical_tip()
+        self._share_objects()
+        pin = self._deployed_head()
+        _run_git(self.canonical_super, "update-index", "--add",
+                 "--cacheinfo", f"160000,{pin},projects/repo")
+        _run_git(self.canonical_super, "commit", "-q", "-m", "s2")
+        _run_git(self.canonical_super, "update-ref", "refs/remotes/origin/main", "HEAD")
+        return pin
+
+    def _commit_gitlink(self, superroot: Path, pin: str) -> None:
+        """把 superroot 树里 projects/repo 记为 gitlink pin 并提交（进 HEAD）。"""
+        _run_git(superroot, "update-index", "--add",
+                 "--cacheinfo", f"160000,{pin},projects/repo")
+        _run_git(superroot, "commit", "-q", "-m", "gitlink")
+
+    def test_discovery_finds_git_repos_and_ignores_plain_dirs(self):
+        (self.deployed_root / "plaindir").mkdir()
+        (self.deployed_root / "plaindir" / "x.txt").write_text("x\n")
+        found = audit._discover_repos(self.deployed_root)
+        self.assertIn("repo", found)
+        self.assertNotIn("plaindir", found)
+
+    def test_discovery_finds_nested_group_repos(self):
+        nested = self.deployed_root / "knowledge" / "kairon"
+        nested.mkdir(parents=True)
+        _run_git(nested, "init", "-q", "--initial-branch=main")
+        found = audit._discover_repos(self.deployed_root)
+        self.assertIn("knowledge/kairon", found)
+
+    def test_discovery_empty_when_root_missing(self):
+        self.assertEqual(audit._discover_repos(self.root / "nope"), [])
+
+    def test_not_a_git_repo_root_is_undecidable_not_misattributed(self):
+        """superroot 里的普通 tree 借 git -C 会上溯归因到 superroot —— 不许。"""
+        plain = self.deployed_root / "plaindir"
+        plain.mkdir()
+        (plain / "x.txt").write_text("x\n")
+        res = audit._audit_repo("plaindir", self.deployed_root, self.canonical_root, [])
+        self.assertEqual(res["verdict"], "undecidable")
+        self.assertIn("not a git repo root", res["error"])
+
+    def test_supermodule_pin_drift_when_worktree_matches_canonical_tip(self):
+        """工作树已同步 canonical tip 但 superroot HEAD 树里的 pin 还是旧的。"""
+        self._align_deployed_to_canonical_tip()
+        self._canonical_pin()
+        # deployed superroot: 记**旧** pin（canonical s1 提交）—— 比对面是
+        # canonical origin/main 的 pin(deployed HEAD), 故不同 ⇒ pin_drift。
+        self._share_objects()
+        old_pin = _run_git_rev(self.canonical_super, "rev-parse", "main~1")
+        self._commit_gitlink(self.deployed_super, old_pin)
+        res = audit._audit_repo(
+            "repo", self.deployed_root, self.canonical_root, [],
+            self.deployed_super, self.canonical_super,
+        )
+        self.assertEqual(res["supermodule_pin"], "pin_drift")
+        self.assertEqual(res["verdict"], "supermodule_pin_drift")
+
+    def test_supermodule_pin_absent_locally_not_judged(self):
+        """deployed superroot 没记 gitlink ⇒ ls-tree 无条目 ⇒ 不判。"""
+        self._align_deployed_to_canonical_tip()
+        self._canonical_pin()
+        res = audit._audit_repo(
+            "repo", self.deployed_root, self.canonical_root, [],
+            self.deployed_super, self.canonical_super,
+        )
+        # deployed superroot HEAD 树里没有 projects/repo 条目 ⇒ None ⇒ 不判
+        self.assertIsNone(res["supermodule_pin"])
+
+    def test_supermodule_pin_in_sync_when_pins_match(self):
+        self._align_deployed_to_canonical_tip()
+        self._canonical_pin()
+        self._commit_gitlink(self.deployed_super, self._deployed_head())
+        res = audit._audit_repo(
+            "repo", self.deployed_root, self.canonical_root, [],
+            self.deployed_super, self.canonical_super,
+        )
+        self.assertIsNone(res["supermodule_pin"])
+        self.assertEqual(res["verdict"], "in_sync")
+
+    def test_superroot_face_reports_pin_drift_and_behind(self):
+        """干净的 deployed superroot（pin=子仓实际 HEAD）但落后 canonical
+        ⇒ pointer_drift + behind 计数 + gitlink pin 差异清单。"""
+        old_head = self._deployed_head()
+        self._canonical_pin()
+        # 互取对象 ⇒ rev-list HEAD..tip 在 deployed superroot 里可算（不共享时
+        # tip 不可达 ⇒ Invalid revision range ⇒ behind_count=None）。
+        self._share_objects()
+        # canonical 合流后, deployed 子仓退回旧提交（本地对象仍在）⇒
+        # superroot 记 pin=旧 HEAD（=子仓当前 HEAD ⇒ 干净）而 canonical pin=c1。
+        _run_git(self.deployed, "reset", "-q", "--hard", old_head)
+        self._commit_gitlink(self.deployed_super, self._deployed_head())
+        res = audit._audit_superroot(self.deployed_super, self.canonical_super)
+        # deployed superroot HEAD(s1+gitlink) ≠ canonical origin/main(s2) ⇒ pointer
+        self.assertEqual(res["verdict"], "pointer_drift")
+        self.assertIsNotNone(res["behind_count"])
+        drifts = [e for e in res["gitlink_pins"] if e["verdict"] == "pin_drift"]
+        self.assertEqual(len(drifts), 1)
+        self.assertEqual(drifts[0]["path"], "projects/repo")
+
+    def test_superroot_face_dirty_wins(self):
+        (self.deployed_super / "untracked.txt").write_text("x\n")
+        res = audit._audit_superroot(self.deployed_super, self.canonical_super)
+        self.assertEqual(res["verdict"], "dirty")
+
+    def test_superroot_face_undecidable_when_canonical_missing(self):
+        res = audit._audit_superroot(self.deployed_super, self.root / "nope")
+        self.assertEqual(res["verdict"], "undecidable")
+        self.assertIn("canonical superroot missing", res["error"])
+
+    def test_main_json_with_superroot_face_and_discovery(self):
+        argv = [
+            "--deployed-root", str(self.deployed_root),
+            "--canonical-root", str(self.canonical_root),
+            "--deployed-superroot", str(self.deployed_super),
+            "--canonical-superroot", str(self.canonical_super),
+            "--superroot-face", "--json",
+        ]
+        import io
+        buf = io.StringIO()
+        with mock.patch("sys.stdout", buf):
+            rc = audit.main(argv)
+        self.assertEqual(rc, 0)
+        data = json.loads(buf.getvalue())
+        self.assertTrue(data["discovery_used"])
+        self.assertIn("repo", data["repos"])
+        self.assertIn("superroot", data)
+
+
+def _run_git_rev(cwd: Path, *args: str) -> str:
+    res = _br.run_compat(["git", "-C", str(cwd), *args], timeout=15, text=True)
+    assert res.returncode == 0, res.stderr
+    return (res.stdout or "").strip()
+
 
 if __name__ == "__main__":
     unittest.main()
