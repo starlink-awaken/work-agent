@@ -4065,3 +4065,20 @@ ops_config 注册 ✓。
 - **三部署仓归因（`[已验证]`）**：漂移非本轮引入——agora 8 条本地提交全部是部署固化时的 cherry-pick（上游 squash 换 hash：`3f78c2a`→`a18e629`、`b98a17f`→`f8de367` 等，核心四文件逐字节 cmp 一致）；kairon 同型（`e31c274`≡`a9a842f`、`e47b3d4`≡`9fb6f48`）；cockpit 脏树 = 上游 e6fa101（#272 载荷 tool→name + Bearer 鉴权）的工作树子集——上游版本更完整，本地热修可弃。
 - **收敛动作（12-07 07:2x `[已验证]`）**：三仓各 `git reset origin/main` + 工作树对齐（agora `0dc9a01` / cockpit `bbff93c` / kairon `a9a842f`），cockpit 遗留热修 stash 存档（`wa-legacy: tool→name payload quickfix`）。复跑 `deploy_drift_audit.py` = **counts {'in_sync': 3}**（首跑 12-06 23:23 曾为 2×pointer_drift + 1×dirty）。agora-sse + cockpit-dashboard kickstart 重启后：`/api/health` 200、kos `:8766` search 200、重订阅后 sub 表 2 条不增（07:21→07:24 复测）。部署侧测试实跑：agora 76 passed + kairon 25 passed/1 skip + cockpit 37 passed。
 - **E1 收尾回执落盘**：`~/.local/state/work-agent/closeouts/20261206-kos-stdio-http-arc.mhAdf3bs/e2e-receipts.txt` §10（五 PR 台账 + 脱敏回归证据 + 订阅收敛计数 + 漂移审计首跑/复跑对比 + 三仓处置 + orchestrator 已知限制），ops-hardening 批次至此全闭环。
+
+## 2026-12-07 07:25 CST · zvec_grep 根因修复的收尾验证与措施降级
+
+- **过夜验证 `[已验证]`**：12-06 20:12 修复 `~/.config/magpie/library.json` 后至 12-07 07:20，`mcp-health-guard` 的 `REPAIRED` 计数保持 4 次未增长（最后一次为 12-06 12:41:40），即约 18.6 小时零复发；期间唯一一次 `rc=1` 为 12-07 07:03:38 serena 冷启动超时（20s），下一周期 07:08:46 即恢复 4 pass。
+- **数据库深度校验后方才删除观察期备份 `[已验证]`**：对 `~/.local/share/opencode/opencode.db` 执行 `PRAGMA integrity_check`（ok）、`PRAGMA quick_check`（ok）、`PRAGMA foreign_key_check`（空，无违规）、孤儿 `part` 计数（0）；实测 `session` 1,921 / `session_v2` 2,718 / `session_message` 87,601 / `message` 15,276 / `part` 64,602，`session list` 可正常返回会话。确认后删除 `~/.local/state/opencode-db-pre-prune-20261206.db`（4.23 GB），磁盘可用由 357Gi 增至 361Gi。
+- **守卫频率降级 `[已验证]`**：根因已消除后，`com.omostation.mcp-health-guard` 的 `StartInterval` 由 300 秒改回 1800 秒（备份 `com.omostation.mcp-health-guard.plist.bak-20261207-071839`）；`plutil -lint` 通过，语义 diff 仅此一项变化，`RunAtLoad=true` 与 `EnvironmentVariables.PATH` 均保留；`launchctl print` 显示 `run interval = 1800 seconds`、`last exit code = 0`，kickstart 后最新日志块为 `4 pass, 0 fail, 0 skipped`。
+- **保留的兜底**：`mcp-health-guard.sh` 中针对 `zvec_grep` 参数翻转的自愈逻辑继续保留（成本近零），若未来再次出现 `REPAIRED` 说明有新的回写源，应据时间戳回溯。
+- **已知遗留（不影响使用）**：`~/Library/Application Support/orca/codex-runtime-home/home/config.toml` 仍为旧写法 `["server","--stdio"]`，因 `orca` 不在 Magpie 的 `agents` 列表内而不会被回写，预计 Orca 下次重建环境时从已修正的 `~/.codex/config.toml` 自愈；serena 在 launchd 冷启动下偶发超过 20s 超时，如需可将其超时上调。
+
+## 2026-12-07 11:2x CST · 部署面全量对齐（扩面体检后的用户批准执行）
+
+- **批准范围**：deployed superroot（`~/.local/opt/omostation`）reset + omo/ecos 子模块对齐；本仓扩面体检已先合并（`702ed57`，CI 绿）。
+- **预检 `[已验证]`**：deployed superroot HEAD `a165289c` 落后 origin/main `4679cd3e` **151 提交、ahead=0**（无本地独有提交，纯 ff）；脏面仅 4 个 gitlink M。ecos 工作树 3 个文件改动（mof-validate `os.walk` fail-closed + 域声明 type/status + 回归测试）**不在任何 canonical 分支/stash**（全部搜过：origin 全分支、Workspace stash@{0} 为 9-27 的无关内容）且最后写入 12-05 08:32（>50 小时无活动、`lsof` 零进程占用 deployed ecos）⇒ 判定为滞留未提交 WIP，归档后清。
+- **ecos 活改动归档（先归档后 reset）**：`~/.local/state/work-agent/deploy-align-20261207/ecos-wip/`（dirty-worktree.patch 60 行 + 3 文件原件）——将来要用 `git apply dirty-worktree.patch` 可整体恢复。
+- **执行 `[已验证]`**：① `git -C ~/.local/opt/omostation reset --hard origin/main`（HEAD → `4679cd3e`，189 文件）；② ecos `reset --hard 9f01ee66`（其 pin，ff 2 提交）+ 清归档过的 untracked 测试文件；③ omo `reset --hard 8214b4cb`（其 pin，纯 ff，部署原 HEAD `397992` 是 pin 祖先、落后 13 提交）。omlxc 保持 pin `c24eae13` **不动**——superroot origin/main 本来就钉它，repo 面 `pointer_drift` 是 canonical superroot registry 自身落后 omlxc tip 1 提交（`99774ff` role-based rebuilder），抬 pin 属 omostation 仓变更（走 pointer-bump-pr），不在本轮部署授权内。
+- **对齐后全景 `[已验证]`**：superroot `status --porcelain` 空；16 个 gitlink 全部 pin==HEAD（含嵌套 knowledge/kairon、knowledge/gbrain）；`deploy_drift_audit --superroot-face` = **superroot `in_sync` / behind 0 / dirty 空 / 16 pins 全 in_sync**，repo 面 16 仓 = **15 in_sync + 1 omlxc pointer_drift（上述 registry 侧遗留）**。
+- **服务重启与健康验收 `[已验证]`**：kickstart agora-sse / cockpit-dashboard / kos.web 后：agora `:8710/health` 200、cockpit `:8090/api/health` 200、kos `:8766/api/v1/search?q=kems` 200 返回真实结果（此前会话回执里的「search 200」实为 `/api/v1/search`，`/search` 404 属路由本貌）。agora 订阅表 total=2（memory/brain 各 1）不增长。
