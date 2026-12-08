@@ -4082,3 +4082,12 @@ ops_config 注册 ✓。
 - **执行 `[已验证]`**：① `git -C ~/.local/opt/omostation reset --hard origin/main`（HEAD → `4679cd3e`，189 文件）；② ecos `reset --hard 9f01ee66`（其 pin，ff 2 提交）+ 清归档过的 untracked 测试文件；③ omo `reset --hard 8214b4cb`（其 pin，纯 ff，部署原 HEAD `397992` 是 pin 祖先、落后 13 提交）。omlxc 保持 pin `c24eae13` **不动**——superroot origin/main 本来就钉它，repo 面 `pointer_drift` 是 canonical superroot registry 自身落后 omlxc tip 1 提交（`99774ff` role-based rebuilder），抬 pin 属 omostation 仓变更（走 pointer-bump-pr），不在本轮部署授权内。
 - **对齐后全景 `[已验证]`**：superroot `status --porcelain` 空；16 个 gitlink 全部 pin==HEAD（含嵌套 knowledge/kairon、knowledge/gbrain）；`deploy_drift_audit --superroot-face` = **superroot `in_sync` / behind 0 / dirty 空 / 16 pins 全 in_sync**，repo 面 16 仓 = **15 in_sync + 1 omlxc pointer_drift（上述 registry 侧遗留）**。
 - **服务重启与健康验收 `[已验证]`**：kickstart agora-sse / cockpit-dashboard / kos.web 后：agora `:8710/health` 200、cockpit `:8090/api/health` 200、kos `:8766/api/v1/search?q=kems` 200 返回真实结果（此前会话回执里的「search 200」实为 `/api/v1/search`，`/search` 404 属路由本貌）。agora 订阅表 total=2（memory/brain 各 1）不增长。
+
+## 2026-12-08 13:0x CST · omlxc 指针抬升 PR 合并与部署面最终 16/16 in_sync 收口
+
+- **指针抬升与 PR `[已验证]`**：使用 `pointer-bump-pr.sh`（omostation `origin/main` 内置编排器）在干净 worktree 内一键完成 `projects/omlxc` 指针抬升（`c24eae1` → `99774ff`）；PR [omostation#5929](https://github.com/starlink-awaken/omostation/pull/5929) 开出，CI 27 pass / 0 fail / 3 skip 全绿后 squash 合并至主干（commit `12c51837ced2`）。
+- **部署端拉取与子模块对齐 `[已验证]`**：`~/.local/opt/omostation` fetch 并 `reset --hard origin/main`（HEAD `1c6723604`），`projects/omlxc` `reset --hard 99774ff`；superroot `status --porcelain` 保持为空。
+- **全量审计复跑 `[已验证]`**：`deploy_drift_audit.py --superroot-face --json` 结果收敛为：
+  - **repo 面**：`total=16, counts={'in_sync': 16}`（此前遗留的唯一 1 处 omlxc `pointer_drift` 彻底消除，16 仓全部 `in_sync`，无 dirty / content_drift / pointer_drift）；
+  - **superroot 面**：`verdict='in_sync', behind=0, dirty=[]`，16 个 gitlink pins 判定全部 `in_sync`。
+- **服务健康确认 `[已验证]`**：agora `:8710/health` 200 · cockpit `:8090/api/health` 200 · kos `:8766/api/v1/search?q=kems&k=1` 200。
