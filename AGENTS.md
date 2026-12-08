@@ -588,6 +588,11 @@
 - 提交信息用 conventional commits（仓库实际前缀：`feat:` `fix:` `docs:` `ops:` `chore:`）
 - 使用隔离分支与 PR，按 `docs/GITHUB_MAINTENANCE.md` 审查并通过当前 CI 后再合并；commit、push 与合并以用户当次明确授权为准。主线旧的直接推送方式不作为本批执行路径。
 - 提交前确认 `git status` 无意外文件：`.secrets/`、`preseed/*.seed`、`*.iso` 不得入库
+- **多会话并发提交纪律**（2026-12-08 实测踩坑）：
+  - 共享索引不是你的：提交前先 `git status --short` 看清已暂存项；别的会话可能已经 `git add` 了无关文件。**禁用 `git add -A` / `git add .`**，一律显式 pathspec。
+  - 提交前确认 `git branch --show-current` 与 `git log -1 origin/main..HEAD` —— 若 HEAD 停在别人的分支上，直接提交会把你的改动叠进对方的 PR。
+  - 索引可能在你两条命令之间被别的会话重置（`git add` 后文件仍显示 `??`）。此时**不要**反复重试；改用临时索引：`GIT_INDEX_FILE=/tmp/x git read-tree origin/main && GIT_INDEX_FILE=/tmp/x git add -- <paths> && git commit-tree <tree> -p origin/main -m "<msg>"`，再把该 SHA 推到新分支。
+  - ⚠ **临时索引的副作用**：提交后工作区文件仍是 `untracked`，而远端同路径已存在 ⇒ 下一次 `git merge --ff-only` 会被拒（`untracked working tree files would be overwritten`）。**收尾必须二选一**：`git read-tree HEAD` 让索引跟上，或 `git checkout -- <path>` 覆盖工作区文件；若两边内容不同，先 `diff` 再决定保留哪个，不要直接删。
 
 ## Security
 
