@@ -124,6 +124,8 @@ AUDIT_REGISTRY = (
     ('invariant_audit', 'scripts/invariant_audit.py', ('--json',), None),
     ('model_residency_audit', 'scripts/model_residency_audit.py', ('--json',), None),
     ('pending_item_audit', 'scripts/pending_item_audit.py', ('--json',), None),
+    # ⚠ PVE 异机备份完整性体检（2026-12-08）—— 只读检查两端备份哈希、抽样覆盖与新鲜度
+    ('pve_backup_integrity_audit', 'scripts/pve_backup_integrity_audit.py', ('--json',), None),
     # ⚠⚠⚥⚠§ **端口漂移的那条链**（2026-11-08）
     #   ⚠ **端点/端口的唯一真源在 fleet-ops**（`inventory/hosts.toml`）⇒ 本仓 `config/ports.json`
     #     退成语义层（域 / 转发 / 同名异服消歧）+ 指针 ⇒ ⇒ **两份事实的漂移必须机器判**
