@@ -27,6 +27,8 @@ jobs:
         run: python3 -B -m unittest discover -s tests -p test_bounded_read_semantics_contract.py -v
       - name: Validate deploy drift audit contracts (hermetic; no host writes)
         run: python3 -B -m unittest discover -s tests -p test_deploy_drift_audit.py -v
+      - name: Validate PVE backup integrity audit contracts (hermetic; no SSH, no host writes)
+        run: python3 -B -m unittest discover -s tests -p test_pve_backup_integrity_audit.py -v
       - name: Validate existing gateway dependency contracts (mocked)
         run: python3 -B -m unittest discover -s tests -p test_gateway_existing_dependencies.py -v
       - name: Validate assertion reachability contracts (§5.151)
