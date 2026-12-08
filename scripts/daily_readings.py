@@ -109,7 +109,7 @@ AUDIT_REGISTRY = (
     ('declared_surface_audit', 'scripts/declared_surface_audit.py', ('--json',), None),
     # ⚠ 部署副本漂移体检（2026-12-06）—— 只读 git 读命令，不 fetch/不改仓；
     #   部署根不存在时报 undecidable（不可判 ≠ 没漂）。
-    ('deploy_drift_audit', 'scripts/deploy_drift_audit.py', ('--json',), None),
+    ('deploy_drift_audit', 'scripts/deploy_drift_audit.py', ('--json', '--superroot-face'), None),
     ('deploy_tree_audit', 'scripts/deploy_tree_audit.py', ('--json',), None),
     ('documents_change_audit', 'scripts/documents_change_audit.py', ('--json', '--no-write'), None),
     ('domain_boundary_audit', 'scripts/domain_boundary_audit.py', ('--json',), None),
@@ -124,6 +124,8 @@ AUDIT_REGISTRY = (
     ('invariant_audit', 'scripts/invariant_audit.py', ('--json',), None),
     ('model_residency_audit', 'scripts/model_residency_audit.py', ('--json',), None),
     ('pending_item_audit', 'scripts/pending_item_audit.py', ('--json',), None),
+    # ⚠ PVE 异机备份完整性体检（2026-12-08）—— 只读检查两端备份哈希、抽样覆盖与新鲜度
+    ('pve_backup_integrity_audit', 'scripts/pve_backup_integrity_audit.py', ('--json',), None),
     # ⚠⚠⚥⚠§ **端口漂移的那条链**（2026-11-08）
     #   ⚠ **端点/端口的唯一真源在 fleet-ops**（`inventory/hosts.toml`）⇒ 本仓 `config/ports.json`
     #     退成语义层（域 / 转发 / 同名异服消歧）+ 指针 ⇒ ⇒ **两份事实的漂移必须机器判**
