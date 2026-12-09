@@ -4101,3 +4101,12 @@ ops_config 注册 ✓。
 - **等价遗留清理 `[已验证]`**：mini 侧删 3 个工作树（`2026-12-06-network-health-integrated` / `network-health-integration-origin-main-20261207` / `network-health-hub-current-base-20261207`，后者强删前唯一未跟踪文件 `network-health-integration-code-review.md` 已 diff 比对保全至 `~/.local/state/fleet-ops/cleanup-20261208/`）并删 3 条等价分支；节点侧 prune 失效工作树 + 删 `fleet-ops-network-health-main-2bc2e6f`（脏0）+ 删 2 条等价分支。保留：mini 上 `codex/network-health-cycle-20261206`（脏3，并行会话在飞）、`/private/tmp/fo-*` 他轨、节点 `fleet-ops-runbook-fix`（脏1 他轨）与 `wip/*`。
 - **观察记录（未处置）**：unit-mac-01 的 system 域 `com.fleetops.cycle`（runs=66, exit 0）跑的是 208 落后 `origin/main` 的旧代 cycle（`c687e02`，无 network-health 步骤、ME/HUB 配置缺失故不触发 service-health）——按上游 ME/HUB 门控只有 unit-mac-03 是权威写者，同步 unit-mac-01 超出本轮授权，登记待后续。
 - **证据**：`.omo/evidence/network-health-option2-deploy-cleanup-20261208T1558CST.json`。
+
+## 2026-12-09 14:2x CST 仓库全面治理波次（本会话）
+
+- **未提交改动收口 `[已验证]`**：占位确认无活跃会话（60s mtime 窗口零变化 + 无相关进程）后分 3 个主题提交——`0d3f7cb` fix(ops) sync-backups 别名修复、`7a33666` docs(ops) 12-08 AGY 回执与日志 181 文件、`b1b76ad` docs(claude) CLAUDE.md 重写。
+- **worktree/分支清理 `[已验证]`**：22 → 2 个 worktree（删 3 agent + 1 orca + 3 codex + 2 closeout 注册树；保留主仓与 tmp tracki 活跃隔离区）；删 5 条含于 main 的分支（`--is-ancestor` 逐一判定）。脏改动全部先归档至 `~/.local/state/work-agent/governance-backup-20261209/`（8 份 diff/status + 5 个 untracked tar，含 rollup 6656 行 diff 与 46 项 untracked）。
+- **closeout 快照清理 `[已验证]`**：删 161 个 202611* 快照回收 ~10Gi（比提问时误估的 ~100M 多，严格按"清 11 月留 12 月"规则执行）；12 月 480 个 / 21G 完整保留。建议后续建立滚动清理机制。
+- **source-catalog 重建 `[已验证]`**：用户确认 6 个旧原件系有意移出；删旧 catalog 后 `--refresh` 收缩至现存 17 份来源（含 5 份 11 月报告），`--check` 恢复 PASS（`fe123ce`）。
+- **AGENTS.md 瘦身探明 `[已验证]`**：§5 锚点被 tests/scripts 约 140 处引用锁定，白名单保护下安全剥离仅 358 字符（82,227 → 81,869，水位 91%）；激进剥 3,577 字符会破坏 §5.130 等注册锚（model_residency 测试红，已回滚）。深度瘦身需先解耦锚点引用体系，另立项（`40e1996`）。
+- **测试 `[已验证]`**：治理全程 7 项 AGENTS 相关合同测试绿；全量 discover 终验见本波次提交后记录。
