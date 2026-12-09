@@ -1,5 +1,7 @@
 # 个人数字大脑 · 全景迭代与优化方案（v2）
 
+> **SUPERSEDED 状态声明（2026-12-09）**：本方案（含 §9 行动页）保留作历史参考，不再作为活跃执行入口；2026-12 起活跃执行以 Track-I 的 J01–J06 轨道与 FLEET-HUBS 现场验收为准（见 `tasks/USER-ACTIONS.md` 与 `docs/START_HERE.md` 最新时间戳条目）。冻结登记：WorldGenesis `DEC-20261209-10` 与对齐审计报告 §4.2。
+
 **日期：** 2026-10-22 ｜ **起草：** 基础设施 Agent（mini 本机）｜ **状态：** 提案（**未写入任何台账 done，未派生 bet**）
 **适用范围：** `work-agent`（AI 基建）· `local-ops`（本机运行时）· `home-agent`（家庭域）· `omostation`（大脑）· `~/Documents`（知识）
 **上游依据：** `~/Workspace/docs/plans/2026-08-25-y1-value-loop-phase.md`（织星中段蓝图）、`~/Workspace/.omo/_knowledge/decisions/`（429 条决策）、本仓 `docs/ROADMAP.md`（七域 SSOT）/ `docs/DOC-LAYERS.md` / `.omo/plans/2026-10-19-landing-plan.md`

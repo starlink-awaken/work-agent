@@ -1,5 +1,7 @@
 # 本地与云端持续落地计划
 
+> **SUPERSEDED 状态声明（2026-12-09）**：I0–I6 的交付记录保留作历史参考，不再作为活跃执行入口；2026-12 起活跃执行以 Track-I 的 J01–J06 轨道与 FLEET-HUBS 现场验收为准（见 `tasks/USER-ACTIONS.md` 与 `docs/START_HERE.md` 最新时间戳条目）。冻结登记：WorldGenesis `DEC-20261209-10` 与对齐审计报告 §4.2。
+
 日期：2026-10-20。范围：reports全部来源与证据、本地工作站、存储/虚拟机/旧硬件、已登记云主机、agent协作和运行治理。资产、声明配置、观测与正式任务状态分开维护；复用既有OMO、AetherForge/omlxc和local-ops权威。
 
 ## 1. 已落实的第一批

@@ -1,5 +1,7 @@
 # 织星全面落地实施计划
 
+> **SUPERSEDED 状态声明（2026-12-09）**：本计划的波次结构（B0–B6）与 61 项候选保留作历史参考，不再作为活跃执行入口；2026-12 起活跃执行以 Track-I 的 J01–J06 轨道与 FLEET-HUBS 现场验收为准（见 `tasks/USER-ACTIONS.md` 与 `docs/START_HERE.md` 最新时间戳条目）。冻结登记：WorldGenesis `DEC-20261209-10` 与对齐审计报告 §4.2。
+
 > **2026-11-07 续版入口**：原架构与61项候选来源保留；具体家庭/单位硬件放置和实施顺序按[家庭单位v3整合](../../docs/architecture/infrastructure-landscape/HOME_OFFICE_V3_INTEGRATION.md)与[29项对照](../../docs/architecture/infrastructure-landscape/HOME_OFFICE_V3_TASK_CROSSWALK.md)迭代。用户确认双Studio已在单位、新主机未到、家庭Mini/HA暂不迁移；旧HW-P3安装UM870等动作不能照旧重演。
 
 > 版本：2026-10-19，筹备基线。执行者逐项使用目标仓既有治理流程；本文件不代发生产 Task/Run/Claim。Studio 基础配置已获本轮用户明确授权，其余生产切换按实际范围办理。
