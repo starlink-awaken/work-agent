@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T05:44:14+08:00",
+  "observation_time_precision": "The memory sample was read during the 05:42-05:44 CST command window; exact remote time was not captured alongside that command. The 05:44 timestamp is the local record time.",
+  "work_package": "SDR-007/Track-I/P1 Fleet Ops service reliability",
+  "node": "unit-mac-03",
+  "scope": "read_only_current_tailnet_cycle_and_memory_readback",
+  "observations": {
+    "tailnet": {
+      "backend_state": "Running",
+      "self_online": true,
+      "ipv4": "100.93.88.38",
+      "ipv6_present": true
+    },
+    "fleet_ops": {
+      "maintenance": "PASS=0 PENDING=23 BLOCKED=14 INVALID=0 inventory=OK snapshot=FRESH",
+      "cycle_interval_seconds": 300,
+      "cycle_runs": 192,
+      "last_exit_code": 0,
+      "job_state": "exited",
+      "snapshot_age_seconds_at_maintenance_read": 200.1,
+      "unit_mac_03_sample": "UP"
+    },
+    "memory": {
+      "physical_ram_gib": 24,
+      "system_free_percent": 26,
+      "swap_total_mib": 6144.0,
+      "swap_used_mib": 5319.31,
+      "swap_free_mib": 824.69,
+      "vm_stat_pageouts_cumulative": 18905,
+      "vm_stat_swapins_cumulative": 170765,
+      "vm_stat_swapouts_cumulative": 905339,
+      "trend_rate": "UNKNOWN_NO_COMPARABLE_VM_STAT_BASELINE"
+    },
+    "lm_studio": {
+      "cli_readback": "lms ps",
+      "models": [
+        {"id": "glm-ocr", "status": "IDLE", "size_gib": 1.43},
+        {"id": "google/gemma-4-e4b", "status": "IDLE", "size_gib": 6.33},
+        {"id": "qwen/qwen3-vl-4b", "status": "IDLE", "size_gib": 3.11}
+      ],
+      "largest_llama_server_rss_kib": 5203968,
+      "second_llama_server_rss_kib": 707728
+    }
+  },
+  "assessment": "Fleet Ops natural cycle is healthy and the sample is fresh. Swap remains above the configured warning threshold, while system free memory is 26%. LM Studio reports three local models idle. Cumulative VM counters have no comparable prior sample, so swap/pageout growth rate and causal attribution are unknown. No process was stopped and no service, threshold, or configuration was changed.",
+  "next_action": "Recheck only after a later natural Fleet Ops cycle and compare VM counters; consult service owner before changing model residency or unloading models.",
+  "changes_made": false
+}

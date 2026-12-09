@@ -1,0 +1,44 @@
+{
+  "schema": "track-i-read-only-evidence/v1",
+  "measured_at": "2026-12-08T21:10:00+08:00",
+  "subject": "unit-mac-04 Model volume and native oMLX liveness",
+  "transport": {
+    "target": "unit-mac-04 / 100.106.3.109",
+    "host_key_alias": "192.168.77.204",
+    "strict_host_key_checking": true,
+    "batch_mode": true
+  },
+  "scope": {
+    "actions_taken": [
+      "read hostname and diskutil volume metadata",
+      "read filesystem capacity",
+      "list process names for oMLX liveness only",
+      "unauthenticated loopback HTTP status checks"
+    ],
+    "actions_not_taken": [
+      "read settings or authentication material",
+      "read service environment",
+      "authenticated API request",
+      "model load, inference, or unload",
+      "service, configuration, volume, network, or permission changes"
+    ]
+  },
+  "volume": {
+    "mount_path": "/Volumes/Model",
+    "mounted": true,
+    "protocol": "PCI-Express",
+    "uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B",
+    "available_human": "992 GiB",
+    "capacity_percent": 48
+  },
+  "native_omlx": {
+    "omlx_process_visible": true,
+    "health_http_status": 200,
+    "anonymous_model_catalog_http_status": 401,
+    "configured_model_root_rechecked": false,
+    "loaded_model_identity_from_volume_proven": false
+  },
+  "verdict": "LIVE_AND_HEALTHY_BUT_AUTHENTICATED_MODEL_IDENTITY_UNPROVEN",
+  "remaining_gate": "Service-owner-approved in-memory authentication helper and authenticated pre-run baseline remain required by Decision 006.",
+  "mutations": []
+}

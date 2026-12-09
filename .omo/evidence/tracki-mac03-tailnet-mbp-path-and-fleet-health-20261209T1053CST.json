@@ -1,0 +1,49 @@
+{
+  "work_package": "SDR-007/Track-I/P1 network reliability",
+  "task_id": "TRACK-I-MAC03-TAILSCALE-CONTROL-RECOVERY",
+  "observed_at": "2026-12-09T10:53:43+08:00",
+  "observer": "MBP using configured strict SSH alias unit-mac-03",
+  "target": "unit-mac-03",
+  "checks": {
+    "ssh_transport": "PASS over Tailnet",
+    "ssh_connection_tuple": "100.68.80.44 54222 100.93.88.38 22",
+    "tailscale_backend": "Running",
+    "tailscale_self_online": true,
+    "tailscale_dns_name": "unit-mac-03.starling-lungfish.ts.net.",
+    "tailscale_ips": [
+      "100.93.88.38",
+      "fd7a:115c:a1e0::6c2b:5827"
+    ],
+    "tailscale_ping_from_mbp": "pong via 192.168.77.203:41642 in 1ms",
+    "launchdaemon": "system/com.tailscale.tailscaled running, active_count=1",
+    "fleet_ops_service_health": {
+      "observed_at_epoch": 1796784823.719008,
+      "file_mtime": "2026-12-09T10:53:43.720096+08:00",
+      "infra-net-01-coredns": {
+        "status": "PASS",
+        "address": "PASS",
+        "tcp": "PASS",
+        "udp": "PASS"
+      },
+      "infra-net-01-ops-https": {
+        "status": "PASS",
+        "address": "PASS",
+        "https": "PASS",
+        "tls_expiry": "PASS"
+      },
+      "infra-ops-01-coredns": {
+        "status": "PASS",
+        "address": "PASS",
+        "tcp": "PASS",
+        "udp": "PASS"
+      }
+    }
+  },
+  "assessment": "Mac03 is reachable over Tailnet from the MBP; target SSH_CONNECTION confirms traffic source 100.68.80.44 and destination 100.93.88.38:22. The earlier unit-mac-01-to-Mac03 timeout remains consistent with its source-specific ACL denial in the last policy readback, not a general Mac03 daemon outage. Fleet Ops service-health file shows all three registered endpoints PASS at the current natural-sample timestamp.",
+  "changes_made": false,
+  "limits": [
+    "No cold-boot persistence test was performed.",
+    "No Tailnet ACL or service configuration was changed.",
+    "Bootstrap error 5 root cause remains unknown."
+  ]
+}

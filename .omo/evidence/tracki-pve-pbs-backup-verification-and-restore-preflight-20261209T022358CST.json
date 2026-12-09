@@ -1,0 +1,69 @@
+{
+  "schema": "track-i-read-only-evidence/v1",
+  "measured_at": "2026-12-09T02:23:58+08:00",
+  "subject": "PVE-to-PBS scheduled backup continuation, verification and isolated restore preflight",
+  "scope": {
+    "pve": "exec-host-01 / unit-hv-02 / 100.100.39.106",
+    "pbs": "unit-bot-05 / 100.71.54.25 / proxmox-backup-server container",
+    "actions": [
+      "read PVE recent vzdump task list and selected task logs",
+      "read PVE storage and backup job definitions",
+      "read PBS task list and latest verification task log",
+      "read PVE inventory for isolated restore VMID and target storage"
+    ],
+    "actions_not_taken": [
+      "backup start or retry",
+      "restore or guest boot",
+      "backup payload read",
+      "credential read/export",
+      "storage, network, permission, schedule, or service change"
+    ]
+  },
+  "pve_backup_tasks": [
+    {
+      "job": "daily-botpool-pbs",
+      "started_cst": "2026-12-09 01:30",
+      "result": "TASK OK",
+      "guests": ["VM 101", "VM 102"],
+      "backup_finish_cst": ["2026-12-09 01:30:07", "2026-12-09 01:30:11"]
+    },
+    {
+      "job": "a42f1e33-2c90-43b3-a95e-39bb161bd8c6",
+      "started_cst": "2026-12-09 00:45",
+      "result": "TASK OK",
+      "guest": "CT 110",
+      "backup_finish_cst": "2026-12-09 00:45:05"
+    }
+  ],
+  "pbs_verification": {
+    "task_started_cst": "2026-12-09 02:15",
+    "result": "OK",
+    "latest_snapshots_checked": {
+      "ct/110": {"snapshot": "2026-12-08T16:45:02Z", "errors": 0},
+      "vm/101": {"snapshot": "2026-12-08T17:30:02Z", "errors": 0},
+      "vm/102": {"snapshot": "2026-12-08T17:30:07Z", "errors": 0}
+    },
+    "task_terminal": "TASK OK"
+  },
+  "capacity": {
+    "bot-05-pbs": {"status": "active", "used_percent": 3.45, "available_kib": 211534156},
+    "backup-staging": {"status": "active", "used_percent": 11.68, "available_kib": 342650964},
+    "backup-hdd": {"status": "active", "used_percent": 11.68, "available_kib": 342650964}
+  },
+  "fault_domain_notes": [
+    "Prior live mount readback identified backup-staging and backup-hdd as directories on the same ext4 filesystem, so they are not independent copies.",
+    "PBS runs on a separate host from PVE; site/power/network independence and immutability were not established."
+  ],
+  "restore_preflight": {
+    "candidate_source": "bot-05-pbs:backup/vm/101/2026-12-08T17:30:02Z",
+    "target_vmid": 99110,
+    "target_vmid_present_in_qemu_or_lxc_inventory": false,
+    "target_storage": "vm-fast",
+    "target_storage_status": "active",
+    "existing_test_ct_9110": "stopped; unchanged",
+    "authorization": "pending explicit creator approval",
+    "restore_performed": false,
+    "guest_boot_or_network_test_performed": false
+  },
+  "verdict": "SCHEDULED_PVE_TO_PBS_BACKUP_AND_PBS_CHECKSUM_VERIFICATION_CURRENTLY_PASS; RESTORE_NOT_PROVEN"
+}

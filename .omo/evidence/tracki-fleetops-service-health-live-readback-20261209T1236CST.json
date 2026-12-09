@@ -1,0 +1,15 @@
+{
+  "observed_at": "2026-12-09T12:38:19+08:00",
+  "node": "unit-mac-03",
+  "source": "~/.local/state/fleet-ops/service-health/service-health.json",
+  "source_observed_at_epoch": 1796791007.705118,
+  "source_age_seconds": 91.9,
+  "schema": 1,
+  "observer": "unit-mac-03",
+  "endpoints": {
+    "infra-net-01-coredns": {"status": "PASS", "address": "PASS", "tcp": "PASS", "udp": "PASS"},
+    "infra-net-01-ops-https": {"status": "PASS", "address": "PASS", "https": "PASS", "tls_expiry": "PASS", "liveness": "PASS", "readiness": "PASS"},
+    "infra-ops-01-coredns": {"status": "PASS", "address": "PASS", "tcp": "PASS", "udp": "PASS"}
+  },
+  "scope_limit": "One fresh natural-cycle readback; does not establish failover, WAN resilience, alert delivery, or application-level recovery."
+}

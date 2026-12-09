@@ -1,0 +1,60 @@
+{
+  "measured_at": "2026-12-08T23:36:48+08:00",
+  "scope": "read_only_derp_map_and_reachability",
+  "fleetops_runtime": {
+    "node": "unit-mac-03",
+    "commit": "f4c215d2649e355dfde13fd1c3aedcb7ba19ea6d",
+    "worktree_clean": true
+  },
+  "live_control_plane_map": {
+    "region_901": {
+      "code": "bjc",
+      "hostname": "120.48.23.127",
+      "ipv4": "120.48.23.127",
+      "derp_port": 8443,
+      "stun_port": 3478,
+      "cert_name": "sha256-raw:1b06763939ae1115429bca7f1eb55cf1a7c9c962dea37e4fb6ef78805b4d7593"
+    },
+    "region_900": {
+      "code": "shanghai",
+      "hostname": "derp.fshwjw.top",
+      "derp_port": 8443,
+      "stun_port": 3478,
+      "dns_ipv4_at_read": "43.142.115.242"
+    }
+  },
+  "fleetops_expected_map": {
+    "region_901": {
+      "hostname": "derp.fshwjw.top",
+      "ipv4": "",
+      "cert_name": "sha256-raw:bd17d60d3b1243450f2b497f6a46fdd2f2c8f534aec76fdbb590b538450458b3"
+    },
+    "region_900": {
+      "hostname": "derp.fshwjw.top",
+      "ipv4": "",
+      "cert_name": ""
+    },
+    "fault_domain_effect": "Both expected region IDs resolve to the same DERP host/IP; this would remove independent physical hosting between the two custom regions."
+  },
+  "validator": {
+    "command": "python3.12 tools/derp_map_check.py",
+    "result": "DRIFT 901; OK 900",
+    "drifted_fields": ["region_901.hostname", "region_901.ipv4", "region_901.cert_name"]
+  },
+  "runtime_checks": {
+    "unit_mac_03_netcheck_at": "2026-12-08T23:30:25+08:00",
+    "unit_mac_03_nearest_derp": "Beijing",
+    "unit_mac_03_latency_ms": {"bjc": 42.4, "shanghai": 96.3},
+    "mbp_netcheck_at": "2026-12-08T23:30:34+08:00",
+    "mbp_nearest_derp": "Beijing",
+    "mbp_latency_ms": {"bjc": 62.0, "shanghai": 81.8},
+    "tcp_8443_from_unit_mac_03": {"120.48.23.127": "open", "43.142.115.242": "open"},
+    "https_probe_new_derp_from_mbp": 200,
+    "https_probe_new_derp_from_unit_mac_03": 200,
+    "ssh_22_to_tencent_sh_from_mbp": "connection refused",
+    "ssh_22_to_tencent_sh_from_unit_mac_03": "connection refused"
+  },
+  "interpretation": "The current 900 and 901 DERP paths are both discoverable and the current endpoints are reachable. The new tencent-sh DERP listener is also reachable on its configured port 8443; SSH management port 22 refuses connections. The effective map has not adopted the expected region-901 change.",
+  "decision_needed": "Whether to preserve independent custom DERP fault domains (901 on bd-bj and 900 on tencent-sh) or follow the recorded region-901 move which would place both region IDs on tencent-sh.",
+  "changes_made": false
+}

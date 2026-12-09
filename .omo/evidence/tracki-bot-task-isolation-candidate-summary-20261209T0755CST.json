@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T07:55:00+08:00",
+  "work_package": "SDR-007/Track-I/P1 worker reliability",
+  "task_id": "TRACK-I-BOT02-03-PER-JOB-CONTAINMENT-CANDIDATE",
+  "status": "CANDIDATE_REVIEWED_NOT_DEPLOYED",
+  "worktree": "/private/tmp/work-agent-task-isolation",
+  "branch": "tracki/bot-task-isolation-20261209",
+  "changed_paths": [
+    "services/lb-worker/app.py",
+    "tests/test_worker_task_isolation.py"
+  ],
+  "source_sha256": "542cf791f797f681d10dbd21817eb125cafd29545c1e2c60c88fb2682bd8fcec",
+  "test_sha256": "c4f4719f820d8cab3cb919108f7f78c72498b1763478ac27c28ce7a335f58861",
+  "review": "PASS",
+  "verification": {
+    "targeted_tests": "94/94 PASS",
+    "mutation_harness": "5/5 PASS",
+    "project_check": "PASS",
+    "diff_check": "PASS",
+    "full_discovery": "4717 tests; 12 failures, 9 errors, 18 skipped; not green"
+  },
+  "boundary": {
+    "default_off_flag": "LB_GUARD_TASK_ISOLATION",
+    "enforces": ["per-task cgroup CPU", "memory", "task count", "runtime", "process-tree termination"],
+    "usage_sampled": false,
+    "network_or_filesystem_sandbox": false,
+    "linux_systemd_host_drill": "NOT_RUN",
+    "production_deployment": "NOT_AUTHORIZED",
+    "formal_worker_admission": "NOT_ADMITTED"
+  },
+  "evidence": {
+    "candidate": "/private/tmp/work-agent-task-isolation/.omo/evidence/task_isolation_candidate/EVIDENCE.md",
+    "independent_review": "/private/tmp/work-agent-task-isolation/.omo/evidence/review_task_isolation/REVIEW.txt"
+  },
+  "next_gate": "Specific approval for a single-node Bot02 canary; include backup, bounded restart, functional/cancel/timeout acceptance, rollback and service-owner evidence."
+}

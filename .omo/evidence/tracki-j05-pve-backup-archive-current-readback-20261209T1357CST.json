@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T05:57:08Z",
+  "observer": "MBP via unit-hv-02 SSH alias with HostKeyAlias 100.100.39.106 and strict checking",
+  "work_package": "SDR-007/Track-I/P1 J05 backup and recovery",
+  "scope": "read-only current PVE task and archive catalog readback",
+  "commands": [
+    "pvesh get /cluster/tasks",
+    "pvesh get /nodes/exec-host-01/tasks/<upid>/log",
+    "pvesm list <storage> --content backup"
+  ],
+  "latest_catalogued_archives": {
+    "backup-staging": {
+      "qemu-101": "2026-12-08 21:00 CST",
+      "qemu-102": "2026-12-08 21:00 CST",
+      "lxc-110": "2026-12-08 23:15 CST"
+    },
+    "backup-hdd": {
+      "qemu-102": "2026-12-08 22:00 CST"
+    },
+    "bot-05-pbs": {
+      "qemu-101": "2026-12-09 01:30 CST",
+      "qemu-102": "2026-12-09 01:30 CST"
+    }
+  },
+  "task_readback": {
+    "latest_visible_vzdump_tasks": "status OK",
+    "latest_multi_vm_task_log": [
+      "VM 101 backup started and finished",
+      "VM 102 backup started and finished",
+      "TASK OK"
+    ],
+    "latest_lxc_110_tasks": "status OK; log records VM 110 backup completion"
+  },
+  "limits": [
+    "Archive listing and successful task status do not prove content hash integrity or application-level restoreability.",
+    "backup-staging and backup-hdd share the same ext4 mount source as established by the preceding live reconciliation; they are not independent physical failure domains.",
+    "NAS registered backup directories remain outside the enabled PVE job targets per the preceding readback.",
+    "No backup verification job, restore, configuration change, or data copy was performed."
+  ],
+  "actions": {
+    "configuration_changed": false,
+    "restore_run": false,
+    "data_copied": false
+  }
+}

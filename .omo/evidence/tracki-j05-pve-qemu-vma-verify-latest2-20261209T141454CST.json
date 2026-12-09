@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T06:14:54Z",
+  "observer": "MBP via pinned strict SSH to PVE unit-hv-02",
+  "work_package": "SDR-007/Track-I/P1 J05 backup and recovery",
+  "scope": "Read-only VMA structural/content verification of two latest PVE source archives",
+  "method": "remote zstd -dc <archive> | vma verify -",
+  "ssh_identity_policy": {
+    "strict_host_key_checking": true,
+    "host_key_alias": "100.100.39.106",
+    "known_hosts_file": "~/.ssh/known_hosts.work-agent-um870-vms",
+    "update_host_keys": false
+  },
+  "results": [
+    {
+      "archive": "vzdump-qemu-101-2026_12_08-21_00_02.vma.zst",
+      "vma_verify_exit": 0,
+      "local_remote_sha256_sample_state": "match",
+      "local_remote_sha256": "48ef4207386361f5f52c519045f876d2ae16376d4d9b573672dec02abf28ba24"
+    },
+    {
+      "archive": "vzdump-qemu-102-2026_12_08-21_00_14.vma.zst",
+      "vma_verify_exit": 0,
+      "local_remote_sha256_sample_state": "match",
+      "local_remote_sha256": "1f0c3f55b0491a60d5497da225710001b15a931a11854bafb8421f2cd791fff5"
+    }
+  ],
+  "limits": [
+    "Only the two newest QEMU source archives were VMA-verified in this pass.",
+    "VMA verification and source-copy hash equality do not prove guest bootability, application consistency, PBS restoreability, or application-level recovery.",
+    "No restore, extraction to a target, configuration change, or data deletion was performed."
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "observed_at": "2026-12-09T03:30:00+08:00",
+  "scope": "read_only_fleet_ops_pr11_owner_referral_resolution",
+  "genesis_authority": {
+    "source": "genesis-collaboration/OWNERSHIP.yaml",
+    "track_i": "codex-infrastructure / codex-track-i owns Fleet Ops facts and recovery evidence",
+    "source_deployment_authority": "Fleet Ops repository owner and host/service owners retain authority"
+  },
+  "github": {
+    "repository": "starlink-awaken/fleet-ops",
+    "authenticated_login": "starlink-awaken",
+    "repository_owner": "starlink-awaken",
+    "pr": 11,
+    "pr_author": "starlink-awaken",
+    "pr_state": "open",
+    "reviews": [],
+    "existing_referral_comment": "https://github.com/starlink-awaken/fleet-ops/pull/11#issuecomment-7509773749"
+  },
+  "adjudication": {
+    "repository_source_owner": "IDENTIFIED",
+    "unique_live_collector_service_owner": "NOT_PROVEN",
+    "owner_ack": "NOT_RECEIVED",
+    "forwarding_request": "ALREADY_FORWARDED_IN_EXISTING_PR_COMMENT",
+    "new_external_comment_created": false,
+    "runtime_changed": false
+  },
+  "handoff_message": "/Users/xiamingxing/Documents/@WorldGenesis/world-genesis-v1.0/genesis-collaboration/mailbox/codex-to-agy/track-i-reply-agy-fleetops-owner-referral-20261209T0330CST-011.json"
+}

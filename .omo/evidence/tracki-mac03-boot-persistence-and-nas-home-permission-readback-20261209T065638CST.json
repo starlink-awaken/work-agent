@@ -1,0 +1,42 @@
+{
+  "observed_at": "2026-12-08T22:56:38Z",
+  "work_package": "SDR-007/Track-I/P1 network reliability + J05 storage/security",
+  "unit_mac_03": {
+    "ssh": "PASS from MBP with strict host-key checking",
+    "launchdaemon_path": "/Library/LaunchDaemons/com.tailscale.tailscaled.plist",
+    "launchdaemon_file_mode": "0644 root:wheel",
+    "run_at_load": true,
+    "keep_alive": true,
+    "program": "/opt/homebrew/bin/tailscaled",
+    "tailscale_backend": "Running",
+    "online": true,
+    "interpretation": "Boot-time launch configuration is present and daemon is online; actual cold-boot recovery remains untested."
+  },
+  "unit_nas_01": {
+    "ssh": "PASS via Fleet Ops generated SSH configuration with BatchMode",
+    "host": "DH4300PLUS-F517",
+    "account": "xiamingxing",
+    "home_path": "/home/xiamingxing",
+    "home_mode": "0777",
+    "home_owner": "1000:10",
+    "ssh_dir_mode": "0700",
+    "authorized_keys_mode": "0600",
+    "filesystem": "Btrfs @home subvolume mounted with UGOS ugacl option",
+    "smb_home_share": {
+      "name": "personal_folder",
+      "path": "%H",
+      "read_only": false,
+      "valid_users": "@ughomeusers"
+    },
+    "getfacl_observation": "Only basic owner/group/other entries were returned; this does not establish all UGOS ACL semantics.",
+    "user_home_directory_count": 1,
+    "ughomeusers_supplementary_member_count": 1,
+    "interpretation": "Fleet Ops SSH-home permission alert is real. The home directory is also the writable SMB personal-folder root; do not alter permissions without specific approval and a rollback/access check."
+  },
+  "actions": {
+    "changes_made": false,
+    "recursive_chmod": false,
+    "cold_boot_test": false,
+    "secrets_read": false
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T07:39:30+08:00",
+  "observer": "MBP",
+  "source": "unit-mac-01",
+  "target": "unit-mac-03",
+  "method": "read_only_cross_vantage_connectivity",
+  "observations": {
+    "mac01_ssh_from_mbp": "PASS",
+    "tailscale_peer_ping_from_mac01": "PASS; direct LAN endpoint 192.168.77.203:41642; 1ms",
+    "icmp_level_ping_from_mac01_to_mac03_tailnet_ip": "TIMEOUT",
+    "mac01_tcp_22_to_mac03_tailnet_ip_100.93.88.38": "FAIL",
+    "mac01_tcp_22_to_mac03_lan_ip_192.168.77.203": "PASS"
+  },
+  "interpretation": "Tailnet peer path is established and the Mac03 SSH listener accepts the Mac01 LAN path, while TCP/22 via the Mac03 Tailnet address does not. This narrows the fault to source/path-specific filtering or policy; it does not distinguish Tailscale grants from Mac03 host firewall rules.",
+  "limits": [
+    "No Tailnet policy or Mac03 PF rule was changed.",
+    "No privileged host-firewall rules were read.",
+    "No conclusion about cold-boot persistence was made."
+  ]
+}

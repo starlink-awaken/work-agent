@@ -1,0 +1,134 @@
+{
+  "schema": "track-i-live-readback-v1",
+  "measured_at": "2026-12-08T22:25:07+08:00",
+  "scope": "Mac03 Tailscale manual recovery plus bot-02/03 worker physical readback",
+  "mac03": {
+    "ssh": "reachable",
+    "hostname": "unit-mac-03",
+    "launchdaemon": "system/com.tailscale.tailscaled running; active_count=1",
+    "tailscale": {
+      "backend_state": "Running",
+      "online": true,
+      "dns_name": "unit-mac-03.starling-lungfish.ts.net",
+      "ips": [
+        "100.93.88.38",
+        "fd7a:115c:a1e0::6c2b:5827"
+      ]
+    },
+    "recovery_context": "prior bypass script bootstrap returned EIO and rolled back; creator manually bootstrapped the original daemon from unit-mac-01; this readback confirms current operation only, not cold-boot persistence or EIO root cause"
+  },
+  "workers": {
+    "bot-02": {
+      "ssh": "reachable using inventory root identity and pinned host key",
+      "hostname": "unit-bot-02",
+      "uid": 0,
+      "worker_service": "active",
+      "tailscaled": "active",
+      "http_health": {
+        "ok": true,
+        "worker_id": "bot-02",
+        "protocol": "lb-task/0.1",
+        "running": 0,
+        "queued": 0,
+        "max_concurrency": 1,
+        "auth_guard": true,
+        "domain_guard": true,
+        "cancel_guard": true,
+        "lease_guard": true,
+        "target_host_guard": true
+      },
+      "systemd": {
+        "CPUQuotaPerSecUSec": "1.500000s",
+        "MemoryMax": "4294967296",
+        "TasksMax": "100",
+        "User": "root",
+        "NoNewPrivileges": "no",
+        "ProtectSystem": "no",
+        "ProtectHome": "no",
+        "PrivateNetwork": "no"
+      },
+      "listener": "0.0.0.0:8080"
+    },
+    "bot-03": {
+      "ssh": "reachable using inventory root identity and pinned host key",
+      "hostname": "unit-bot-03",
+      "uid": 0,
+      "worker_service": "active",
+      "tailscaled": "active",
+      "http_health": {
+        "ok": true,
+        "worker_id": "bot-03",
+        "protocol": "lb-task/0.1",
+        "running": 0,
+        "queued": 0,
+        "max_concurrency": 1,
+        "auth_guard": true,
+        "domain_guard": true,
+        "cancel_guard": true,
+        "lease_guard": true,
+        "target_host_guard": true
+      },
+      "systemd": {
+        "CPUQuotaPerSecUSec": "1.500000s",
+        "MemoryMax": "4294967296",
+        "TasksMax": "100",
+        "User": "root",
+        "NoNewPrivileges": "no",
+        "ProtectSystem": "no",
+        "ProtectHome": "no",
+        "PrivateNetwork": "no"
+      },
+      "listener": "0.0.0.0:8080"
+    },
+    "prior_isolation_capability_evidence": {
+      "receipt": "/Users/xiamingxing/Documents/@WorldGenesis/world-genesis-v1.0/genesis-collaboration/evidence/agy-r5-bot02-and-bot03-forensic-l1-isolation-20261206.json",
+      "result": "both nodes passed five bounded Linux L1 capability probes on 2026-12-06",
+      "boundary": "capability probe is not evidence that current idle worker.service launches every future task inside the tested isolation boundary; formal native OMO admission remains NOT_ADMITTED"
+    }
+  },
+  "actions_taken": "read-only SSH, launchd/Tailscale status and local worker health/status reads; no dispatch, config change, restart or credential read",
+  "admission": "both worker services remain NOT_ADMITTED to native OMO; live health and guard booleans do not prove required host/process/filesystem/network isolation or native Task/Grant/Claim",
+  "fleet_ops_natural_cycle": {
+    "observed_after_manual_daemon_bootstrap": true,
+    "collector": "unit-mac-03",
+    "fleet_collect_observed_at_epoch": 1796768708.260503,
+    "fleet_cycle_heartbeat_epoch": 1796768708.466036,
+    "unit_mac_03_state": "up",
+    "observation_result": "success",
+    "tailscale_mode": "daemon",
+    "tailscale_running": 1,
+    "network_health": {
+      "infra-net-01-coredns": {
+        "status": "PASS",
+        "address": "PASS",
+        "tcp": "PASS",
+        "udp": "PASS"
+      },
+      "infra-net-01-ops-https": {
+        "status": "PASS",
+        "address": "PASS",
+        "https": "PASS",
+        "tls_expiry": "PASS",
+        "gateway_liveness": "PASS",
+        "gateway_readiness": "PASS"
+      },
+      "infra-ops-01-coredns": {
+        "status": "PASS",
+        "address": "PASS",
+        "tcp": "PASS",
+        "udp": "PASS"
+      }
+    },
+    "derp_tls": {
+      "ok_count": 2,
+      "failed_count": 0,
+      "map_status": "OK",
+      "missing_regions": [],
+      "unsupported_regions": []
+    },
+    "limits": [
+      "This confirms a fresh post-recovery natural observation and service-health cycle, not cold-boot recovery or WAN failover.",
+      "Mac03 reports swap_used_pct=87.5 with swap breach warn; live memory_pressure=0 was reported in the earlier same-session readback."
+    ]
+  }
+}

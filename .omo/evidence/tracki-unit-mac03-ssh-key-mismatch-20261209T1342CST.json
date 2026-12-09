@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T05:42:28Z",
+  "observer": "MBP via existing strict SSH aliases to unit-mac-01 and unit-mac-03",
+  "work_package": "SDR-007/Track-I/P1 remote engineering environment",
+  "scope": "read-only compare source SSH key fingerprint with target authorized_keys",
+  "changes": [],
+  "source": {
+    "node": "unit-mac-01",
+    "ssh_user": "xiamingxing",
+    "offered_ed25519_fingerprint": "SHA256:A4HlnBOxKZhwb+VxiAK8edWDNGnOIKA2lURMnT4oEgg"
+  },
+  "target": {
+    "node": "unit-mac-03",
+    "ssh_user": "xiamingxing",
+    "source_fingerprint_present_in_authorized_keys": false
+  },
+  "network": {
+    "unit_mac_01_to_unit_mac_03_tcp_22": "REACHABLE",
+    "mbp_to_unit_mac_03_strict_ssh": "PASS"
+  },
+  "result": "SSH_AUTHENTICATION_BLOCKED_BY_MISSING_SOURCE_KEY",
+  "required_change": "Append only the identified source public key to unit-mac-03 xiamingxing authorized_keys, if explicitly approved by the account owner.",
+  "actions": {
+    "authorized_keys_read": true,
+    "authorized_keys_changed": false,
+    "private_key_read": false,
+    "private_key_transferred": false,
+    "network_policy_changed": false
+  }
+}

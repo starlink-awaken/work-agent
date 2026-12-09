@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T09:35:12+08:00",
+  "asset": "unit-mac-03",
+  "work_package": "SDR-007/Track-I/P1 Mac03 Tailscale reliability",
+  "task_id": "TRACK-I-UNIT-MAC03-TAILSCALE-LAUNCHDAEMON-RECOVERY",
+  "scope": "local_only_rollback_truthfulness_candidate",
+  "root_cause_found": {
+    "defect": "Bash errexit is suppressed inside a function used as the left side of an OR-list. The prior restore() therefore continued after launchctl bootstrap failed and printed TAILSCALE_CONFIG_ROLLED_BACK as though recovery succeeded.",
+    "reproduction": "A minimal Bash repro with set -e, restore(){ false; echo TAILSCALE_CONFIG_ROLLED_BACK; }, and `if restore; then ...` emitted BUG_FALSE_SUCCESS.",
+    "limits": "This explains the false rollback success message, not the original Bootstrap EIO; the EIO cause remains unknown."
+  },
+  "candidate": {
+    "path": "/Users/xiamingxing/.local/state/work-agent/closeouts/20261208-unit-mac03-ts-control-bypass/apply-v3-truthful-rollback-candidate.sh",
+    "sha256": "1e9d1562527a6ef17f933998f718864bac58b26dbecbe21d7a93c65f2138cbe2",
+    "derived_from": "/Users/xiamingxing/.local/state/work-agent/closeouts/20261208-unit-mac03-ts-control-bypass/apply-v2-explicit-socket.sh",
+    "change": "Explicitly checks plist copy/lint, launchd bootstrap and loaded/running state, and Tailscale online state using the configured Homebrew socket. Reports daemon-running/Tailnet-unverified separately; no longer prints rollback success after failed recovery.",
+    "verification": {
+      "bash_n": "PASS",
+      "offline_contract_tests": "4/4 PASS",
+      "test_file": "/Users/xiamingxing/.local/state/work-agent/closeouts/20261208-unit-mac03-ts-control-bypass/verify-v3-rollback-contract.py"
+    }
+  },
+  "changes_by_agent": [
+    "Created local candidate apply-v3-truthful-rollback-candidate.sh and offline regression harness only."
+  ],
+  "not_done": [
+    "No upload to unit-mac-03.",
+    "No launchd plist, ACL, daemon, network, or production change.",
+    "No claim that the original Bootstrap EIO was fixed or explained."
+  ],
+  "next_gate": "Independent review before any operational use. Any future live experiment still needs a specific approved maintenance window and a working LAN recovery route; cold-boot behavior is not established."
+}

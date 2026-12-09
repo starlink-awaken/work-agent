@@ -1,0 +1,13 @@
+{
+  "observed_at": "2026-12-08T20:18:48+08:00",
+  "observer": "MBP",
+  "target": "unit-nas-01",
+  "method": "strict existing SSH alias; metadata-only read",
+  "stdout": "drwxrwxrwx 777 xiamingxing:admin /home/xiamingxing\ndrwx------ 700 xiamingxing:admin /home/xiamingxing/.ssh\n-rw------- 600 xiamingxing:admin /home/xiamingxing/.ssh/authorized_keys\nTARGET SOURCE                                                 FSTYPE OPTIONS\n/home  /dev/mapper/ug_AE44D0_1793954509_pool1-volume1[/@home] btrfs  rw,relatime,ugacl,space_cache=v2,subvolid=256,subvol=/@home\nactive\ninclude include = /etc/samba/smbglb.conf\ninclude include = /etc/samba/smbdomain.conf\ninclude include = /etc/samba/smbshare.conf\nuser::rwx\ngroup::rwx\nother::rwx\n\nactive_share_count 0\n",
+  "stdout_sha256": "dc42d135e607c05193484ce856964cc03ab5dff2ef2b0272f6bd83da33f59ac9",
+  "ssh_exit_code": 0,
+  "limitations": [
+    "no chmod, ACL, Samba, SSH, or backup configuration changes",
+    "current active-share count is point-in-time and does not establish all UGOS consumers"
+  ]
+}

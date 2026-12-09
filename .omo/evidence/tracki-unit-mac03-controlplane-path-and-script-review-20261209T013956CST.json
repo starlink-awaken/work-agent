@@ -1,0 +1,45 @@
+{
+  "observed_at": "2026-12-08T17:39:56Z",
+  "task_id": "TRACK-I-MAC03-TAILSCALE-CONTROL-RECOVERY",
+  "asset": "unit-mac-03",
+  "scope": "read_only_proxy_path_and_failed_script_review",
+  "daemon": {
+    "state": "running",
+    "tailscale_backend": "Running",
+    "online": true,
+    "health": [],
+    "current_plist_lint": "previously verified OK"
+  },
+  "controlplane_https": {
+    "direct": {
+      "http_status": 200,
+      "proxy_used": false
+    },
+    "via_192.168.77.10_17890": {
+      "http_status": 200,
+      "connect_status": 200
+    },
+    "via_192.168.77.31_17890": {
+      "http_status": 200,
+      "connect_status": 200
+    }
+  },
+  "current_launchdaemon_no_proxy": {
+    "controlplane_tailscale_com_explicit_in_NO_PROXY": false,
+    "controlplane_tailscale_com_explicit_in_no_proxy": false
+  },
+  "failed_script_review": {
+    "bootstrap_EIO_root_cause": "not established from available user-readable launchd logs",
+    "separate_verification_defect": "script polls tailscale status without --socket=/var/run/tailscale.brew.sock although daemon uses that Homebrew socket; a successful bootstrap could be misread as offline",
+    "rollback_path": "restored original plist; user later manually bootstrapped it"
+  },
+  "actions": {
+    "config_change": false,
+    "daemon_restart": false,
+    "reboot": false
+  },
+  "limits": [
+    "HTTP success confirms this unauthenticated control-plane endpoint is reachable through each tested path at observation time; it does not prove DERP path, sustained connectivity, failover, or cold-boot recovery.",
+    "No matching launchd log lines were returned by the bounded non-root query; this does not establish that logs do not exist."
+  ]
+}

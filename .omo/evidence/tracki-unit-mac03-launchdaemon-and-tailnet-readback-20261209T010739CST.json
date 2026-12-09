@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "recorded_at": "2026-12-09T01:07:39+08:00",
+  "asset": "unit-mac-03",
+  "work_package": "SDR-007/Track-I/P1 network reliability",
+  "evidence_source": "read-only SSH from MBP after creator manual bootstrap",
+  "observed": {
+    "launchd_plist": "/Library/LaunchDaemons/com.tailscale.tailscaled.plist",
+    "plist_lint": "OK",
+    "run_at_load": true,
+    "keep_alive": true,
+    "launchd_label": "system/com.tailscale.tailscaled",
+    "backend": "Running",
+    "self_online": true,
+    "tailnet_dns_name": "unit-mac-03.starling-lungfish.ts.net.",
+    "tailnet_ipv4": "100.93.88.38",
+    "tailnet_ipv6_present": true,
+    "health_entries": 0,
+    "ssh_hostname_check": "PASS unit-mac-03",
+    "checked_from": "mbp"
+  },
+  "not_established": [
+    "cold-boot recovery without a logged-in user",
+    "independent network fault-domain resilience"
+  ],
+  "next_action": "Validate cold-boot recovery in an approved maintenance window; do not restart during this observation.",
+  "safety": "Read-only verification only; no service, plist, key, or network changes."
+}

@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T06:36:51+08:00",
+  "scope": "read_only_current_pve_pbs_restore_preflight",
+  "host": {
+    "id": "exec-host-01",
+    "pve_version": "pve-manager/9.2.2",
+    "host_key": "strict match in existing known_hosts pin"
+  },
+  "source": {
+    "vmid": 101,
+    "state": "running",
+    "source_snapshot": "bot-05-pbs:backup/vm/101/2026-12-08T17:30:02Z",
+    "snapshot_size_bytes": 68719477973,
+    "latest_snapshot_among_listed_vm101_snapshots": true
+  },
+  "target": {
+    "vmid": 99110,
+    "present_in_qm_list": false,
+    "storage": "vm-fast",
+    "storage_total_kib": 1966710784,
+    "storage_used_kib": 11800264,
+    "storage_available_kib": 1954910519,
+    "source_nic_count": 1
+  },
+  "pbs": {
+    "storage_id": "bot-05-pbs",
+    "status": "active",
+    "available_kib": 211517252
+  },
+  "restore_contract_candidate": {
+    "restore_snapshot_to_vm_id": 99110,
+    "destination": "vm-fast",
+    "after_restore": "delete cloned net0 and keep VM stopped",
+    "start_guest": false,
+    "source_vm_or_backup_modified": false
+  },
+  "authorization": "awaiting creator approval for this exact isolated restore; no restore started",
+  "actions": {
+    "configuration_changed": false,
+    "storage_written": false,
+    "vm_restored": false,
+    "guest_started": false
+  }
+}

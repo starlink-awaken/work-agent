@@ -1,0 +1,21 @@
+{
+  "observed_at": "2026-12-09T02:39:27+08:00",
+  "node": "unit-mac-03",
+  "path": "MBP direct LAN SSH to 192.168.77.203; strict host-key checking against MBP known_hosts",
+  "checks": {
+    "launchdaemon": "system/com.tailscale.tailscaled running",
+    "run_at_load": true,
+    "keep_alive": true,
+    "tailscale_backend": "Running",
+    "tailscale_online": true,
+    "tailscale_ips": [
+      "100.93.88.38",
+      "fd7a:115c:a1e0::6c2b:5827"
+    ]
+  },
+  "change_made": false,
+  "limits": [
+    "Cold boot recovery without GUI login remains untested.",
+    "No WAN failover or long-duration stability test performed."
+  ]
+}

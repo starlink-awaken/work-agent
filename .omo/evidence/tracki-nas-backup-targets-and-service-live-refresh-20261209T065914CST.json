@@ -1,0 +1,44 @@
+{
+  "observed_at": "2026-12-09T06:59:14+08:00",
+  "task_id": "TRACK-I-NAS-BACKUP-TARGET-AND-SCHEDULER-READBACK",
+  "node": "unit-nas-01",
+  "host": "DH4300PLUS-F517",
+  "scope": "read_only_service_scheduler_and_target_entry_count",
+  "service": {
+    "name": "syncbackup_serv.service",
+    "active_state": "active",
+    "sub_state": "running",
+    "unit_file_state": "disabled",
+    "main_pid": 17025,
+    "exec_start": "/var/targets/syncbackup_serv",
+    "triggered_by": [],
+    "triggers": []
+  },
+  "systemd_backup_related_timers": [
+    "dpkg-db-backup.timer"
+  ],
+  "user_data_backup_timer_seen": false,
+  "declared_targets": {
+    "/volume1/backups/pve-vzdump": {
+      "direct_entries": 0
+    },
+    "/volume1/backups/fleet-state": {
+      "direct_entries": 0
+    },
+    "/volume1/backups/models-archive": {
+      "direct_entries": 0
+    }
+  },
+  "storage": {
+    "mount": "/volume1",
+    "filesystem": "Btrfs",
+    "size": "11T",
+    "used": "41G",
+    "available": "11T",
+    "used_percent": "1%"
+  },
+  "interpretation": "No current OS-level user-data backup schedule or target content was evidenced. UGOS-native scheduling and other backup systems remain UNKNOWN. The three directories share one filesystem and do not form independent copies.",
+  "changes_made": false,
+  "backup_started": false,
+  "contents_read": false
+}

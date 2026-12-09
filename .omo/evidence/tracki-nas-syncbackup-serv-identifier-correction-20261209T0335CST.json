@@ -1,0 +1,36 @@
+{
+  "observed_at": "2026-12-09T03:35:00+08:00",
+  "target": "unit-nas-01 / DH4300PLUS-F517",
+  "scope": "read_only_corrected_systemd_unit_identity_and_trigger_readback",
+  "identity": {
+    "hostname": "DH4300PLUS-F517",
+    "address": "192.168.77.235",
+    "kernel": "Linux 6.1.84"
+  },
+  "unit": {
+    "actual_name": "syncbackup_serv.service",
+    "previous_misspelling": "syncbackup-serv.service",
+    "description": "Sync and Backup Server",
+    "active_state": "active",
+    "sub_state": "running",
+    "main_pid": 17025,
+    "fragment_path": "/lib/systemd/system/syncbackup_serv.service",
+    "unit_file_state": "disabled",
+    "exec_start": "/var/targets/syncbackup_serv",
+    "triggered_by": [],
+    "triggers": [],
+    "condition_path_exists": "/etc/sysconfig/syncbackup_serv.sh"
+  },
+  "interpretation": {
+    "daemon_running": "PROVEN",
+    "systemd_timer_or_trigger": "NOT_FOUND_FOR_THIS_UNIT",
+    "user_data_backup_execution": "NOT_PROVEN",
+    "ugos_native_schedule": "UNKNOWN"
+  },
+  "change_made": false,
+  "limits": [
+    "A running Sync and Backup Server daemon does not prove that user data backup tasks have run or written complete backups.",
+    "UGOS native scheduler remains outside this systemd unit readback.",
+    "Previous evidence is preserved and superseded only for the service-name spelling/status reading."
+  ]
+}

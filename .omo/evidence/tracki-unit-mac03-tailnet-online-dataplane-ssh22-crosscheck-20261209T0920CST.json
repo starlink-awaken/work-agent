@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T09:20:46+08:00",
+  "observer": "MBP via strict SSH to unit-mac-01",
+  "target": "unit-mac-03",
+  "scope": "read_only_tailnet_control_dataplane_and_tcp22_crosscheck",
+  "source_transport": {
+    "ssh_alias": "unit-mac-01",
+    "batch_mode": true,
+    "connect_timeout_seconds": 8,
+    "result": "connected"
+  },
+  "tailnet_status_from_unit_mac_01": {
+    "backend_state": "Running",
+    "self_online": true,
+    "target_host_name": "unit-mac-03",
+    "target_online": true,
+    "target_ips": ["100.93.88.38", "fd7a:115c:a1e0::6c2b:5827"]
+  },
+  "tailnet_ping": {
+    "command": "tailscale ping --c=1 100.93.88.38",
+    "result": "pong from unit-mac-03 via 192.168.77.203:41642 in 7ms",
+    "path": "direct LAN endpoint"
+  },
+  "tcp22": {
+    "command": "nc -G 4 -vz 100.93.88.38 22",
+    "result": "Operation timed out"
+  },
+  "prior_lan_bootstrap_evidence": ".omo/evidence/tracki-unit-mac03-creator-manual-bootstrap-followup-20261209T0916CST.json",
+  "assessment": "Tailnet control-plane online state and peer dataplane reachability are confirmed from unit-mac-01; TCP/22 remains unreachable. The latest prior ACL readback did not allow unit-mac-01 to unit-mac-03 TCP/22, so ACL is a plausible/expected explanation, but the policy was not re-read during this observation. Do not classify TCP/22 timeout as a Tailscale daemon outage.",
+  "actions_by_agent": [],
+  "limits": [
+    "The daemon state=running came from creator-pasted LAN launchctl output at the prior observation, not from a fresh direct SSH session to unit-mac-03.",
+    "No current ACL readback or ACL write was performed.",
+    "Cold-boot recovery remains unverified."
+  ],
+  "next_action": "Use LAN as the proven management path for Mac03. Await the existing exact ACL decision before enabling Tailnet TCP/22. Test cold-boot persistence only in an approved maintenance window with LAN recovery available."
+}

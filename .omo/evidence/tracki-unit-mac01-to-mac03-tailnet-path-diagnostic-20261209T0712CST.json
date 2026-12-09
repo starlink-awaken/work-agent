@@ -1,0 +1,27 @@
+{
+  "work_package": "SDR-007/Track-I/P1 network reliability",
+  "task_id": "TRACK-I-MAC03-TAILSCALE-CONTROL-RECOVERY",
+  "observed_at": "2026-12-09T07:12:00+08:00",
+  "observer": "MBP",
+  "source": "unit-mac-01",
+  "source_tailnet": {
+    "backend": "Running",
+    "online": true,
+    "ip": "100.85.78.34"
+  },
+  "destination": "unit-mac-03",
+  "destination_tailnet": {
+    "online": true,
+    "ip": "100.93.88.38"
+  },
+  "path_tests": {
+    "unit_mac_01_tailscale_ping_to_mac03": "PASS; pong via 192.168.77.203:41642 in 1ms",
+    "unit_mac_01_tcp_22_to_mac03": "TIMEOUT",
+    "mbp_strict_ssh_to_mac03": "PASS",
+    "unit_mac_01_default_tailscale_socket": "UNAVAILABLE; /var/run/tailscaled.socket absent",
+    "unit_mac_01_configured_tailscale_socket": "/var/run/tailscale.brew.sock; status read succeeds"
+  },
+  "assessment": "Tailnet peer discovery and Tailscale ping work from unit-mac-01. The failure is specific to TCP/22. A previously verified Tailnet policy snapshot lacked an inference-to-hub TCP/22 grant, but current policy was not reread in this turn; host firewall was not independently ruled out.",
+  "changes_made": false,
+  "authorization_boundary": "No Tailnet policy, firewall, daemon or SSH configuration was changed."
+}

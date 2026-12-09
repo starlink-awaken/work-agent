@@ -1,0 +1,79 @@
+{
+  "schema": 1,
+  "scope": "bounded local readback: current Fleet Ops snapshot, inventory declaration, and existing Genesis evidence only; no device login, secret read, backup, restore, service, permission, or volume action",
+  "observed_at_utc": "2026-12-08T05:13:21Z",
+  "fleet_snapshot": {
+    "path": "/Users/xiamingxing/.local/state/fleet-ops/state.json",
+    "sha256": "0783b66ec56e981c40e9c75b7b0ac769a068ec8393750615b2009a48ccb5956a",
+    "freshness_scope": "host/resource telemetry only; not native backup-job, Time Machine, PBS-task, or restore evidence"
+  },
+  "findings": [
+    {
+      "subject": "NAS / unit-nas-01",
+      "authority": "Fleet Ops current state for host health; UGOS native UI for backup job/history",
+      "current_reading": {
+        "host_state": "up",
+        "observation_result": "success",
+        "nas_storage_state": "healthy",
+        "raid": "raid5, 4 disks, degraded_disks=0, action=idle",
+        "capacity": {"total_bytes": 11953653153792, "used_bytes": 43788652544, "available_bytes": 11908137922560},
+        "ssh_permission_alert": "sshkey_perm_bad=1, breach=crit",
+        "archive_access": "read_only"
+      },
+      "backup_configured": "UNKNOWN",
+      "successful_backup": "UNKNOWN",
+      "restore_success": "UNKNOWN",
+      "why": "The current snapshot proves an online healthy data plane and an SSH-key-permission alert only. Existing 2026-12-05 UGOS evidence explicitly says syncbackup_serv being active/disabled does not prove an UGOS backup job, run history, retention, or restoration.",
+      "minimum_read_only_entry": "NAS service owner opens UGOS Backup/Sync task list and exports only task name, source/target identifiers, schedule, retention, and latest result/time; then reads one non-destructive restore-history or sample-restore receipt. No file contents or credentials."
+    },
+    {
+      "subject": "PBS / bot-05",
+      "authority": "PBS native task/datastore metadata; Fleet Ops only supplies host liveness",
+      "current_reading": {"host_state": "up", "observation_result": "success", "role": "backup", "disk_used_pct": 4.0},
+      "identity": "UNKNOWN_CURRENT",
+      "backup_configured": "UNKNOWN_CURRENT",
+      "successful_backup": "HISTORICAL_METADATA_ONLY",
+      "restore_success": "UNPROVEN",
+      "historical_evidence": "TASK-REGISTRY SDR007-J05-CURRENT-RESTORE-TARGET-FEASIBILITY-20261208T091721CST says PBS container up but no registered PBS target/isolated bridge. Earlier refresh metadata recorded CT110 snapshot 2026-12-06 and VM101/VM102 latest 2026-12-05; it explicitly excluded manifest/chunk verify and restore.",
+      "minimum_read_only_entry": "PBS owner runs a native read-only task/datastore listing under an already-authorized observer identity, returning datastore IDs, snapshot timestamps, owners, task result, and verification state; do not read payloads, credentials, chunks, or execute verify/restore."
+    },
+    {
+      "subject": "128GB Studio TimeMachine volume / unit-mac-04-aux",
+      "authority": "Fleet Ops inventory declaration for the physical volume; macOS tmutil destinationinfo for current target state",
+      "volume_mounted": "DECLARED_MOUNTED",
+      "backup_configured": "NOT_CONFIGURED_IN_LATEST_DECLARATION",
+      "successful_backup": "NOT_PROVEN",
+      "restore_success": "NOT_PROVEN",
+      "evidence": "inventory/hosts.toml identifies UUID 123E6409-F3CC-4154-B5C3-94952AF1DCDF at /Volumes/TimeMachine, 1TB USB APFS, 964KiB metadata only; recorded tmutil destinationinfo='No destinations configured'. The current Fleet snapshot sees unit-mac-04 up and vol_mounts MODEL:48, but does not expose Time Machine state.",
+      "minimum_read_only_entry": "Studio owner runs tmutil destinationinfo and tmutil latestbackup locally after console login, returning destination UUID/name and timestamp only. This is a read, not a backup/restore action."
+    },
+    {
+      "subject": "128GB Studio Model volume",
+      "authority": "Fleet Ops inventory declaration plus separately SHA-verified direct 2026-12-08 09:11 CST volume readback; native oMLX service qualification remains separately gated",
+      "volume_mounted": "PROVEN_AT_2026-12-08T09:11_CST",
+      "backup_configured": "UNKNOWN",
+      "successful_backup": "UNKNOWN",
+      "restore_success": "UNKNOWN",
+      "qualification_boundary": "Fleet snapshot still reports model_volume_confirmation=unknown and oMLX_confirmation=unknown/profile_invalid. Do not turn the prior physical mount/path proof into model discovery, loading, inference, backup, or restore proof."
+    },
+    {
+      "subject": "WorldGenesis memory / knowledge data",
+      "authority": "Actual KOS/MOS/gbrain/Vault service owners; current registry only establishes a limited KOS status",
+      "authority_location": "UNKNOWN_FOR_GENESIS_DOMAIN",
+      "capacity": "UNKNOWN",
+      "backup_configured": "UNKNOWN",
+      "successful_backup": "UNKNOWN",
+      "restore_success": "UNKNOWN",
+      "evidence": "J04-KOS-DOMAIN-LIVE-READBACK-20261207T013120CST reports one workspace KOS domain and 29,682 documents, with no Genesis domain, owner, ACL, writer API, or revocation evidence. Historical synthetic/isolated recovery evidence is not a production Genesis memory restore proof.",
+      "minimum_read_only_entry": "The existing KOS/MOS/gbrain/Vault service owner provides a metadata-only authority record: canonical dataset/service ID, owning volume/object-store identifier, logical size/count, latest completed backup job/result, and a prior or absent restore receipt. No private records, query payloads, tokens, or index mutation."
+    }
+  ],
+  "safe_action_now": "NONE: no existing authorization permits a backup/restore or configuration write. The smallest immediately useful next operation is the NAS owner's metadata-only UGOS task/history read, because it can distinguish an online array from an actual backup job without changing data.",
+  "separation_rule": "mounted volume != configured backup != completed backup != successful restore",
+  "sources": [
+    "/Users/xiamingxing/.local/state/fleet-ops/state.json",
+    "/Users/xiamingxing/Project/fleet-ops/inventory/hosts.toml",
+    "/Users/xiamingxing/Project/work-agent/docs/2026-12-02-FLEET-RESILIENCE-AND-HUB-COMMISSIONING.md",
+    "/Users/xiamingxing/Documents/@WorldGenesis/world-genesis-v1.0/genesis-collaboration/TASK-REGISTRY.yaml"
+  ]
+}

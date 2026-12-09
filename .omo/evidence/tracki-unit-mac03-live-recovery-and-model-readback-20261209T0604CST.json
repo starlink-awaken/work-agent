@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T06:04:07+08:00",
+  "work_package": "SDR-007/Track-I/P1 fleet operations and model service reliability",
+  "node": "unit-mac-03",
+  "scope": "read_only_followup_after_creator_manual_launchdaemon_bootstrap",
+  "creator_report": {
+    "source_node": "unit-mac-01",
+    "launchctl_bootstrap": "succeeded",
+    "launchctl_print": "system/com.tailscale.tailscaled running",
+    "tailscaled_pid": 11029,
+    "historical_bypass_script": "failed with Bootstrap failed: 5: Input/output error; original plist restored"
+  },
+  "live_readback": {
+    "ssh_from_current_management_host": "succeeded",
+    "hostname": "unit-mac-03",
+    "launchdaemon": {
+      "label": "system/com.tailscale.tailscaled",
+      "state": "running",
+      "active_count": 1,
+      "program": "/opt/homebrew/bin/tailscaled",
+      "socket": "/var/run/tailscale.brew.sock"
+    },
+    "tailscale": {
+      "backend_state": "Running",
+      "self_online": true,
+      "dns_name": "unit-mac-03.starling-lungfish.ts.net",
+      "ipv4": "100.93.88.38",
+      "peer_count_reported": 24,
+      "cli_socket_note": "The default CLI socket /var/run/tailscaled.socket fails; querying the configured /var/run/tailscale.brew.sock succeeds."
+    },
+    "fleet_ops": {
+      "snapshot_path": "~/.local/state/fleet-ops/state.json",
+      "snapshot_mtime": "2026-12-09T06:01:47+08:00",
+      "snapshot_ts": "2026-12-09T06:01:47+08:00",
+      "collector": "unit-mac-03",
+      "host_count": 36
+    },
+    "local_models": {
+      "lms_ps": "succeeded",
+      "all_reported_idle": true,
+      "models": [
+        {"id": "glm-ocr", "status": "IDLE", "size_gib": 1.43},
+        {"id": "google/gemma-4-e4b", "status": "IDLE", "size_gib": 6.33},
+        {"id": "qwen/qwen3-vl-4b", "status": "IDLE", "size_gib": 3.11}
+      ]
+    },
+    "memory": {
+      "free_percent": 26,
+      "swap_total_mib": 7168.0,
+      "swap_used_mib": 5938.5,
+      "swap_free_mib": 1229.5,
+      "pageouts_cumulative": 19476,
+      "swapins_cumulative": 171356,
+      "swapouts_cumulative": 945479
+    }
+  },
+  "assessment": "Manual launchd bootstrap restored the remote management path. Tailscale reports Running and Self.Online=true when queried through its configured socket; the Fleet Ops snapshot is fresh and covers 36 hosts. Three local models are currently reported IDLE. Memory free is 26%; swap is 5938.5/7168 MiB used. No model or configuration was changed. Cold-boot/power-loss recovery and the original Bootstrap EIO cause remain unverified.",
+  "changes_made": false,
+  "next_action": "Preserve the current daemon and plist. Continue monitoring through the recovered SSH path. Validate cold-boot recovery only during an approved maintenance window; assess any model unload with its service owner before changing model residency."
+}

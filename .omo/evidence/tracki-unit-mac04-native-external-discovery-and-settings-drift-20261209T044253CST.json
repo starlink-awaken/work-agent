@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T04:42:53+08:00",
+  "task_id": "TRACK-I-J03-NATIVE-EXTERNAL-DISCOVERY-AND-SERVICE-CONFIG-ALIGNMENT",
+  "node": "unit-mac-04",
+  "scope": "read_only_native_oMLX_external_model_discovery_and_configured_root_comparison",
+  "source": "direct BatchMode SSH from MBP; installed oMLX discovery module; no authenticated API request",
+  "volume": {
+    "mount_point": "/Volumes/Model",
+    "mounted": true,
+    "uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B",
+    "protocol": "PCI-Express",
+    "size_bytes": 2048198492160
+  },
+  "native_discovery": {
+    "module": "/Applications/oMLX.app/Contents/Resources/omlx/model_discovery.py",
+    "runtime": "/Applications/oMLX.app/Contents/Resources/Python/cpython-3.11/bin/python3.11",
+    "method": "discover_models(Path('/Volumes/Model/LMStudio'), gguf_root=None)",
+    "environment": ["HF_HUB_OFFLINE=1", "TRANSFORMERS_OFFLINE=1"],
+    "discovered_model_count": 25,
+    "target_model_id": "Qwen3-4B-Instruct-2507-MLX-4bit",
+    "target_model_found": true,
+    "target_model_type": "llm",
+    "target_model_path": "/Volumes/Model/LMStudio/lmstudio-community/Qwen3-4B-Instruct-2507-MLX-4bit",
+    "estimated_size_bytes": 2376173655,
+    "model_loaded": false,
+    "inference_run": false,
+    "service_started": false
+  },
+  "model_volume_links": {
+    "models_active_path": "/Volumes/Model/omlx/models-active",
+    "inspected_links_point_to_existing_model_directories": true,
+    "qwen_candidate_is_in_lmstudio_tree": true
+  },
+  "effective_service_configuration": {
+    "settings_file": "~/.omlx/settings.json",
+    "model_dirs": ["/Users/xiamingxing/.local/share/work-agent/models"],
+    "external_model_root_configured": false,
+    "documented_admin_key_file_present": false,
+    "health_http": 200,
+    "anonymous_model_catalog_http": 401
+  },
+  "warnings": [
+    "Native scanner reported stale shard-index metadata for Qwen3-VL-8B and Qwen3-Embedding; it registered both because present weight files form a complete set.",
+    "The plain bundled Python initially lacked the app's framework-mlx-base dependency path; adding the app-bundled site-packages path enabled the same installed native scanner."
+  ],
+  "assessment": "The installed oMLX discovery code currently recognizes Qwen3-4B at the exact external Model-volume path. The live service settings still point only at the internal user model directory, and the authenticated live catalog remains unavailable, so this does not prove the running service exposes or can load that model.",
+  "decision006": {
+    "one_shot_native_qualification_approval": "present; within original bounds",
+    "execution_gate": "blocked: approved credential-safe in-memory catalog/control helper and immediate loaded-model baseline are unavailable",
+    "service_or_config_changes": false
+  },
+  "changes_made": false
+}

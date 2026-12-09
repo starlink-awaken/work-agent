@@ -1,0 +1,28 @@
+{
+  "observed_at": "2026-12-09T02:08:42+08:00",
+  "host": "unit-mac-03",
+  "scope": "read_only_followup_after_manual_launchctl_bootstrap",
+  "tailscale": {
+    "launchdaemon_label": "com.tailscale.tailscaled",
+    "launchdaemon_state": "running",
+    "run_at_load": true,
+    "keep_alive": true,
+    "backend_state": "Running",
+    "online": true,
+    "tailscale_ipv4": "100.93.88.38",
+    "socket": "/var/run/tailscale.brew.sock"
+  },
+  "fleet_ops": {
+    "maintenance_check": "PASS command exit 0; inventory=OK; snapshot=FRESH",
+    "ledger": {"PASS": 0, "PENDING": 23, "BLOCKED": 14, "INVALID": 0},
+    "unit_mac_03_sample": "UP",
+    "cycle_interval_seconds": 300,
+    "cycle_job_state_after_run": "exited"
+  },
+  "provenance": "Live SSH readback from unit-mac-03; no remote configuration changes in this follow-up.",
+  "limits": [
+    "Cold boot without GUI login has not been exercised.",
+    "LaunchDaemon configuration indicates intended boot-time start but does not prove cold-boot recovery.",
+    "Fleet maintenance ledger remains pending; PASS=0 is not equivalent to operational readiness."
+  ]
+}

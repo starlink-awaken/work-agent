@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T04:59:42+08:00",
+  "asset": "unit-mac-03",
+  "scope": "strict-ssh-and-tailnet-status-after-creator-manual-launchdaemon-bootstrap",
+  "ssh": {
+    "target": "unit-mac-03.starling-lungfish.ts.net",
+    "strict_host_key_checking": true,
+    "host_key_alias": "192.168.77.203",
+    "result": "PASS",
+    "remote_hostname": "unit-mac-03"
+  },
+  "tailscale": {
+    "socket": "/var/run/tailscale.brew.sock",
+    "backend_state": "Running",
+    "self_online": true,
+    "dns_name": "unit-mac-03.starling-lungfish.ts.net",
+    "ipv4": "100.93.88.38",
+    "ipv6_present": true,
+    "peer_count": 24
+  },
+  "diagnosis": {
+    "creator_reported_launchctl_bootstrap": "returned successfully after earlier Bootstrap failed: 5",
+    "launchdaemon_and_process": "running per creator terminal output",
+    "default_socket_cli_error": "CLI without --socket could not connect to local tailscaled; explicitly selecting configured brew socket succeeds",
+    "cold_boot_recovery": "NOT_VERIFIED",
+    "bootstrap_eio_root_cause": "UNKNOWN"
+  },
+  "changes_made_by_agent": false,
+  "next_action": "Keep the current daemon and plist unchanged. Cold-boot acceptance remains for an approved maintenance window."
+}

@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "measured_at": "2026-12-09T01:23:26+08:00",
+  "task_id": "TRACK-I-J03-DECISION006-CURRENT-PREFLIGHT-20261209",
+  "node": "unit-mac-04",
+  "scope": "read-only Decision 006 preflight; no authenticated API request",
+  "creator_approval": "Decision 006 explicitly records single-run creator approval, expiry 2026-12-10 23:59 CST.",
+  "observed": {
+    "candidate_model_path": "/Volumes/Model/LMStudio/lmstudio-community/Qwen3-4B-Instruct-2507-MLX-4bit",
+    "candidate_path": "PRESENT",
+    "volume_uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B",
+    "mount_point": "/Volumes/Model",
+    "filesystem": "APFS",
+    "launchd_label": "system/com.local.work-agent.studio-omlx-headless",
+    "launchd_state": "running",
+    "health_status": "healthy",
+    "health_model_count": null,
+    "health_loaded_count": null,
+    "physical_memory_bytes": 137438953472,
+    "memory_pressure_free_percent": 93,
+    "vm_stat_pages": {
+      "page_size_bytes": 16384,
+      "free": 70236,
+      "inactive": 5431493,
+      "speculative": 474,
+      "purgeable": 4894
+    }
+  },
+  "initial_command_error": "An initial read-only shell used nonexistent /usr/bin/test and /usr/bin/sysctl paths, yielding invalid candidate-path and memory reads; corrected with shell [ -d ] and /usr/sbin/sysctl. The corrected candidate path is PRESENT. No initial error is treated as device state.",
+  "not_performed": [
+    "authenticated model list",
+    "model load",
+    "inference",
+    "unload",
+    "service/config/launchd/network/volume/permission changes"
+  ],
+  "blocking_preconditions": [
+    "no current service-owner-approved credential-safe local auth helper identified",
+    "/health does not expose model_count or loaded_count, so authenticated baseline is still unavailable",
+    "memory pressure and vm_stat values are raw; the decision’s ≥32 GiB available precondition lacks a scope-matched measurement contract"
+  ],
+  "verdict": "PREFLIGHT_PASS_FOR_HOST_VOLUME_SERVICE_HEALTH; QUALIFICATION_NOT_RUN_AUTH_AND_BASELINE_GATES_OPEN",
+  "credential_exposure": false,
+  "external_egress": false,
+  "cash_spend": 0
+}

@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T04:45:42+08:00",
+  "task_id": "TRACK-I-NAS-BACKUP-TARGET-AND-SCHEDULER-READBACK",
+  "node": "unit-nas-01",
+  "host_reported": "DH4300PLUS-F517",
+  "scope": "read_only_backup_service_scheduler_and_declared_target_metadata",
+  "source": "direct BatchMode SSH from MBP; no backup content read or changed",
+  "service": {
+    "name": "syncbackup_serv.service",
+    "active_state": "active",
+    "sub_state": "running",
+    "unit_file_state": "disabled",
+    "active_since": "2026-12-02T10:37:34+08:00"
+  },
+  "systemd_timers": {
+    "backup_related_timer_seen": false,
+    "observed_timers_included": [
+      "unit-nas-tailscale-ssh-fw.timer",
+      "sysstat-collect.timer",
+      "logrotate.timer",
+      "apt-daily-upgrade.timer",
+      "dpkg-db-backup.timer"
+    ]
+  },
+  "declared_backup_targets": [
+    {
+      "path": "/volume1/backups/pve-vzdump",
+      "direct_files": 0,
+      "child_directories": 0,
+      "filesystem": "/volume1",
+      "source_device": "/dev/mapper/ug_AE44D0_1793954509_pool1-volume1",
+      "filesystem_type": "btrfs"
+    },
+    {
+      "path": "/volume1/backups/fleet-state",
+      "direct_files": 0,
+      "child_directories": 0,
+      "filesystem": "/volume1",
+      "source_device": "/dev/mapper/ug_AE44D0_1793954509_pool1-volume1",
+      "filesystem_type": "btrfs"
+    },
+    {
+      "path": "/volume1/backups/models-archive",
+      "direct_files": 0,
+      "child_directories": 0,
+      "filesystem": "/volume1",
+      "source_device": "/dev/mapper/ug_AE44D0_1793954509_pool1-volume1",
+      "filesystem_type": "btrfs"
+    }
+  ],
+  "volume_capacity_readback": {
+    "size": "11T",
+    "used": "41G",
+    "available": "11T",
+    "used_percent": "1%"
+  },
+  "assessment": "The backup receiver service is running but disabled for boot and no backup-specific systemd timer was visible. All three declared target directories were empty and share the same Btrfs /volume1 filesystem. This does not establish that no other backup scheduler or UGOS-native job exists, nor does it establish any actual backup or restore. UGOS schedule and source/restore contracts remain unknown.",
+  "changes_made": false
+}

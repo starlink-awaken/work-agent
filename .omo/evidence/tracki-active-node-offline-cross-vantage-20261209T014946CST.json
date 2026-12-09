@@ -1,0 +1,35 @@
+{
+  "observed_at": "2026-12-08T17:49:46Z",
+  "observer": "unit-mac-03 plus current Tailscale client",
+  "scope": "targeted_ssh22_reachability_only",
+  "fleet_inventory_head": "f4c215d",
+  "inventory_clean_main": true,
+  "targets": [
+    {
+      "asset": "285h-02",
+      "lan": "192.168.77.34",
+      "tailnet": "100.110.196.119",
+      "m4_lan_tcp22": "TIMEOUT",
+      "m4_tailnet_tcp22": "TIMEOUT",
+      "current_tailnet_peer_online": false
+    },
+    {
+      "asset": "compute-i9-01",
+      "lan": "192.168.77.215",
+      "tailnet": "100.99.19.109",
+      "m4_lan_tcp22": "TIMEOUT",
+      "m4_tailnet_tcp22": "TIMEOUT",
+      "current_tailnet_peer_online": false
+    }
+  ],
+  "power_state_intent": "UNKNOWN",
+  "actions": {
+    "wake_on_lan": false,
+    "power_command": false,
+    "target_config_change": false
+  },
+  "limits": [
+    "Confirms SSH/peer unreachability from these vantage points only; does not distinguish powered off, OS/network failure, Tailnet policy, or path failure.",
+    "285h-02 is inventory-active for monitoring but role_deployed=false."
+  ]
+}

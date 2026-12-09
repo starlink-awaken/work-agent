@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "scope": "attempted official Tailscale read-only refresh; no browser, policy write, device/account/tag/grant change, credential read/output, or persistent state write",
+  "result": "NOT_EXECUTED__RECOVERY_SAFE_FAIL_CLOSED",
+  "baseline": {
+    "source": "tasks/USER-ACTIONS.md P1 Tailnet identity row",
+    "measured_at": "2026-12-06T22:56:00+08:00",
+    "devices_authorized": 27,
+    "devices_tagged": 24,
+    "grants": 25,
+    "custom_human_groups": 0,
+    "tag_owners": 10,
+    "services": 0,
+    "apps_or_app_connectors": "no declared connector observed",
+    "users_roster": "UNKNOWN: credential lacked users:read; prior Users API returned 404"
+  },
+  "approved_reader_contract": {
+    "source": "ops/tailnet-observer/tailnet_observer.py",
+    "oauth_scopes": ["policy_file:read", "dns:read", "devices:core:read", "devices:posture_attributes:read", "services:read"],
+    "reads": ["ACL policy", "split DNS", "DNS preferences", "DNS nameservers", "DNS search paths", "devices fields=all", "VIP services"],
+    "outputs": "counts, change digests, policy ETag digest, and aggregate App Connector declarations; no raw policy/device payloads",
+    "explicit_unknowns": ["human user roster: users:read absent", "Apps product inventory: no Apps API endpoint/scope in this observer", "service runtime health: separate observation required"]
+  },
+  "blocked_reader": {
+    "path": "/Users/xiamingxing/.local/state/work-agent/closeouts/20261203-tailnet-current-access.003HZE9b/run-current.sh",
+    "sha256": "f4ebc97d3a46441d94c64c9421f766e9bd17489fda1abb89971d7cbf0f8bf90a",
+    "security_boundary": "uses systemd-run DynamicUser, LoadCredentialEncrypted, no-new-privileges and private filesystem controls on unit-ops-01",
+    "unavailable_reason": "the runner hard-codes infra-ops-lan; that alias was previously unresolved. Current MBP SSH configuration has no alternate resolved, strict-HostKey target for unit-ops-01/infra-ops-01. This attempt did not retry the failed alias or bypass host-key verification.",
+    "remote_execution": false
+  },
+  "verification": {
+    "invocation": "cd ops/tailnet-observer && /usr/bin/python3 -B -m unittest test_tailnet_observer -v",
+    "observable": "10 tests passed; fixtures verify exact OAuth scope, fixed read-only endpoints, no bearer request after scope failure, non-raw private summary, and app-connector summary separate from Services",
+    "live_state_claim": "none"
+  },
+  "current_delta_from_2026_12_06": "UNKNOWN: no live official read was safely executable, so no counts/digests may be compared or appended to USER-ACTIONS.",
+  "minimum_unblock": "Fleet Ops/Tailnet service owner supplies one existing strict-HostKey SSH target for unit-ops-01 (or repairs only the approved runner's alias in the owner-controlled SSH configuration), then invokes the deployed DynamicUser/LoadCredentialEncrypted observer once. The returned digest/count projection may update volatile state; Users and Apps remain UNKNOWN until separately granted official read scopes/endpoints."
+}

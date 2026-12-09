@@ -1,0 +1,21 @@
+{
+  "observed_at": "2026-12-08T23:16:00+08:00",
+  "scope": "read_only_launchdaemon_integrity_check",
+  "node": "unit-mac-03",
+  "plist": "/Library/LaunchDaemons/com.tailscale.tailscaled.plist",
+  "plist_lint": "PASS",
+  "plist_sha256": "0c5a05fe20b6e73d750f8e1ec53f234e0248128b6cd8d7008babb1aa7c001835",
+  "comparison": "matches creator-provided backup_sha256 from the failed-and-rolled-back script output",
+  "launchd": {
+    "label": "system/com.tailscale.tailscaled",
+    "state": "running",
+    "runs": 2,
+    "last_exit_code": 0,
+    "RunAtLoad": true,
+    "KeepAlive": true
+  },
+  "staged_plist_residue": "none found",
+  "script_intended_change": "add controlplane.tailscale.com to NO_PROXY/no_proxy, then bootout/bootstrap the daemon",
+  "root_cause_of_bootstrap_eio": "not established",
+  "changes_made": false
+}

@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T05:09:07+08:00",
+  "work_package": "SDR-007/Track-I/P1 J03 model physical qualification",
+  "host": "unit-mac-04",
+  "access": {
+    "transport": "MagicDNS SSH",
+    "strict_host_key_checking": true,
+    "host_key_alias": "192.168.77.204",
+    "result": "PASS"
+  },
+  "model_volume": {
+    "name": "Model",
+    "uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B",
+    "mounted": true,
+    "mount_point": "/Volumes/Model",
+    "protocol": "PCI-Express",
+    "apfs": true,
+    "size_bytes": 2048198492160,
+    "free_bytes": 1065585889280,
+    "encrypted": false,
+    "smart": "Verified"
+  },
+  "native_omlx": {
+    "endpoint": "http://127.0.0.1:8000/health",
+    "auth_used": false,
+    "http_status": 200,
+    "status": "healthy",
+    "default_model": "MiniCPM5-1B-MLX",
+    "model_count": 2,
+    "loaded_count": 0,
+    "current_model_memory": 0,
+    "final_ceiling_bytes": 91784204954
+  },
+  "qualification": {
+    "creator_approval": "Decision 006 explicit one-shot approval remains valid through 2026-12-10 23:59 CST",
+    "currently_satisfied": "mounted Model UUID/path and immediate anonymous health baseline including loaded_count=0",
+    "still_blocked": "authenticated read-only model identity check and service-owner-approved in-memory authentication helper/control path",
+    "bounded_recent_local_closeout_filename_search": "no newly staged candidate filename matched oMLX/model auth helper patterns; this is not proof no helper exists elsewhere",
+    "credentials_read_or_exported": false,
+    "load_inference_unload_performed": false,
+    "service_config_or_permissions_changed": false
+  },
+  "limits": [
+    "Health confirms the public service state, not the exact authenticated Qwen model identity or its eligibility.",
+    "No credentials or settings file were read.",
+    "No inference or service operation was performed."
+  ]
+}

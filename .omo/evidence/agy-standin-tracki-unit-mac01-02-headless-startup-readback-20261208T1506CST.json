@@ -1,0 +1,77 @@
+{
+  "schema": "track-i-read-only-evidence/v1",
+  "measured_at": "2026-12-08T15:06:10+08:00",
+  "scope": {
+    "scenario": "Unit Mac 01/02 startup-management readback via registered Tailnet FQDNs and strict known-host aliases",
+    "target_constraints": [
+      "fixed inventory targets only",
+      "BatchMode strict host-key SSH only",
+      "no authentication prompt, restart, service/configuration change, wide scan, WAN probe, or control-plane request"
+    ],
+    "secret_boundary": "No credential, token, private-key, NO_PROXY value, or user-data content was read or emitted."
+  },
+  "hosts": {
+    "unit-mac-01": {
+      "inventory_endpoint": "unit-mac-01.starling-lungfish.ts.net",
+      "hostkey_alias": "100.85.78.34",
+      "strict_ssh": "PASS",
+      "console_login_window": false,
+      "filevault": "Off",
+      "sshd": {
+        "launchd_domain": "system/com.openssh.sshd",
+        "system_domain_readable": true,
+        "state_at_read": "not running",
+        "socket_activation_marker": true,
+        "interpretation": "Idle state is expected for socket-activated sshd; the strict SSH session itself succeeded."
+      },
+      "tailscaled": {
+        "launchd_domain": "system/com.tailscale.tailscaled",
+        "state": "running",
+        "uid": 0,
+        "ppid": 1,
+        "program": "/opt/homebrew/bin/tailscaled",
+        "same_expected_label_in_console_gui_domain": false,
+        "static_proxy_environment": "READABLE_NO_PROXY_KEYS_CONFIGURED",
+        "runtime_proxy_key_present": false
+      },
+      "classification": "SYSTEM_STARTUP_CAPABLE_AT_READ__NO_FILEVAULT_PREBOOT_BLOCK__GUI_SESSION_PRESENT__COLD_BOOT_NOT_EXERCISED"
+    },
+    "unit-mac-02": {
+      "inventory_endpoint": "unit-mac-02.starling-lungfish.ts.net",
+      "hostkey_alias": "100.124.50.75",
+      "strict_ssh": "PASS",
+      "console_login_window": true,
+      "filevault": "Off",
+      "sshd": {
+        "launchd_domain": "system/com.openssh.sshd",
+        "system_domain_readable": true,
+        "state_at_read": "not running",
+        "socket_activation_marker": true,
+        "interpretation": "Idle state is expected for socket-activated sshd; strict SSH succeeded while the console was at the login window."
+      },
+      "tailscaled": {
+        "process": {
+          "uid": 0,
+          "ppid": 1,
+          "program": "/opt/homebrew/opt/tailscale/bin/tailscaled"
+        },
+        "expected_system_label": "UNREADABLE",
+        "expected_static_plist": "MISSING",
+        "same_expected_label_in_console_gui_domain": false,
+        "static_proxy_environment": "UNKNOWN_EXPECTED_PLIST_MISSING",
+        "runtime_proxy_environment": "UNKNOWN_EXPECTED_SYSTEM_LABEL_UNREADABLE"
+      },
+      "classification": "LOGINWINDOW_REMOTE_ACCESS_PROVEN__NO_FILEVAULT_PREBOOT_BLOCK__SYSTEM_MANAGED_PROCESS_INFERRED__TAILSCALE_LABEL_AND_PROXY_CONFIGURATION_UNKNOWN__COLD_BOOT_NOT_EXERCISED"
+    }
+  },
+  "registered_proxy_host_check": {
+    "unit-mac-01": "NOT_APPLICABLE_NO_DECLARED_PROXY",
+    "unit-mac-02": "NOT_PERFORMED_PROXY_CONFIGURATION_UNKNOWN_NO_REGISTERED_ENDPOINT"
+  },
+  "non_claims": [
+    "Neither process/listener/service state proves Tailnet control-plane Online or external proxy usability.",
+    "No cold-boot or FileVault-preboot recovery scenario was exercised.",
+    "The unit-mac-02 alternate Tailscale launchd/package layout must be identified by its service owner before any configuration decision."
+  ],
+  "next_authorized_step": "In a maintenance window, owner identifies unit-mac-02's authoritative Tailscale install/launchd label and proxy contract; then conduct one-at-a-time cold-boot recovery acceptance without changing the currently proven management path."
+}

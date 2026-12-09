@@ -1,0 +1,29 @@
+{
+  "observed_at": "2026-12-09T02:42:43+08:00",
+  "node": "unit-mac-03",
+  "scope": "live_tailnet_and_natural_fleetops_cycle_readback",
+  "tailscale": {
+    "backend": "Running",
+    "online": true,
+    "ipv4": "100.93.88.38",
+    "launchdaemon_run_at_load": true,
+    "launchdaemon_keep_alive": true
+  },
+  "fleet_ops": {
+    "collector_state_timestamp": "2026-12-09T02:38:28.122050+08:00",
+    "unit_mac_03_sample": "up",
+    "cycle_runs": 161,
+    "cycle_last_exit_code": 0,
+    "cycle_interval_seconds": 300,
+    "network_service_health": {
+      "infra-net-01-coredns": "PASS",
+      "infra-net-01-ops-https": "PASS",
+      "infra-ops-01-coredns": "PASS"
+    }
+  },
+  "change_made": false,
+  "limits": [
+    "Cold boot after power cycle without GUI login remains untested.",
+    "WAN failover, long-duration stability and alert delivery were not tested."
+  ]
+}

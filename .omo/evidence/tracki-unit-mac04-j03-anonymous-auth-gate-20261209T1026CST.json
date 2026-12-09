@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T10:26:44+08:00",
+  "work_package": "SDR-007/Track-I/P1 J03 native oMLX authentication gate",
+  "observer": "MBP via strict SSH unit-mac-04",
+  "scope": "unauthenticated GET only; no credentials read or sent; no service/model/config mutation",
+  "node": "unit-mac-04",
+  "requests": [
+    {
+      "method": "GET",
+      "path": "/v1/models/status",
+      "http_status": 401,
+      "meaning": "service reachable; authentication required"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/models",
+      "http_status": 401,
+      "meaning": "service reachable; authentication required"
+    }
+  ],
+  "credential_boundary": {
+    "documented_file": "~/.omlx/admin_api_key",
+    "prior_metadata_readback": "file absent",
+    "settings_json": "not read",
+    "keychain_or_other_credential_source": "not searched",
+    "authenticated_catalog": "not queried"
+  },
+  "qualification": {
+    "physical_model_volume": "PASS",
+    "external_model_service_processes": "LIVE",
+    "anonymous_catalog_and_residency": "AUTH_REQUIRED",
+    "native_omlx_model_path_mapping": "NOT_PROVEN",
+    "formal_model_admission": "PENDING"
+  },
+  "next_owner_boundary": "Track-A/model authority must provide or approve an exact credential-safe helper and model admission decision; Track-I evidence proves physical/runtime facts only."
+}

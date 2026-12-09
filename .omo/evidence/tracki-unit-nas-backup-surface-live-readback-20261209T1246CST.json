@@ -1,0 +1,28 @@
+{
+  "observed_at": "2026-12-09T12:46:57+08:00",
+  "observer": "MBP via strict pinned SSH",
+  "node": "unit-nas-01",
+  "scope": "read_only_declared_backup_surface",
+  "changes": [],
+  "service": {
+    "unit": "syncbackup_serv.service",
+    "load_state": "loaded",
+    "active_state": "active",
+    "sub_state": "running",
+    "unit_file_state": "disabled",
+    "fragment": "/lib/systemd/system/syncbackup_serv.service"
+  },
+  "scheduling": {
+    "backup_sync_or_backup_named_system_timers": ["dpkg-db-backup.service"],
+    "interpretation": "No data-backup schedule identified by this filtered systemd timer read; UGOS-native scheduling and system-wide cron were not inspected.",
+    "user_crontab_entries": 0
+  },
+  "declared_targets": {
+    "pve-vzdump": {"path": "/volume1/backups/pve-vzdump", "files": 0, "bytes": 0},
+    "fleet-state": {"path": "/volume1/backups/fleet-state", "files": 0, "bytes": 0},
+    "models-archive": {"path": "/volume1/backups/models-archive", "files": 0, "bytes": 0}
+  },
+  "volume": {"mount": "/volume1", "filesystem_device": "/dev/mapper/ug_AE44D0_1793954509_pool1-volume1", "size": "11T", "used": "41G", "available": "11T"},
+  "result": "DECLARED_TARGETS_EMPTY_BACKUP_SCHEDULE_UNVERIFIED",
+  "limits": ["This read does not establish that no backups exist elsewhere.", "No restore was performed or authorized."]
+}

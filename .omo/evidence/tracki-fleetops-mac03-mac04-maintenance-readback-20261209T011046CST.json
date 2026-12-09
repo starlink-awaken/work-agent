@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "measured_at": "2026-12-09T01:10:46+08:00",
+  "source": "unit-mac-03 Fleet Ops tools/maintenance_check.py over SSH",
+  "inventory": "OK",
+  "snapshot": "FRESH",
+  "fleet_summary": {
+    "PASS": 0,
+    "PENDING": 23,
+    "BLOCKED": 14,
+    "INVALID": 0
+  },
+  "nodes": {
+    "unit-mac-03": {
+      "sample": "UP",
+      "identity": "PASS",
+      "monitoring": "PASS",
+      "management_access": "PENDING",
+      "network_performance": "PENDING",
+      "service_health": "PENDING",
+      "updates": "PENDING",
+      "backup_restore": "PENDING"
+    },
+    "unit-mac-04": {
+      "sample": "UP",
+      "identity": "PASS",
+      "monitoring": "PASS",
+      "service_health": "PASS",
+      "management_access": "PENDING",
+      "network_performance": "PENDING",
+      "updates": "PENDING",
+      "backup_restore": "PENDING"
+    }
+  },
+  "model_service_distinction": {
+    "external_model_volume_runtime": "2026-12-08 23:00 CST prior evidence verifies direct generation and local gateway generation from /Volumes/Model; current maintenance readback does not re-run inference",
+    "native_omlx_readiness_probe": "installed probe remains pinned to former GUI LaunchAgent; candidate aligns it to current system LaunchDaemon but is isolated and not deployed",
+    "service_health_pass_scope": "Fleet Ops maintenance service_health PASS for unit-mac-04 does not itself prove the stale dedicated readiness probe or cold-start inference"
+  },
+  "changes_made": false
+}

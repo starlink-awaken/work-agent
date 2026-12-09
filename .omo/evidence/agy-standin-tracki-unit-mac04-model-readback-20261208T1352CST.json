@@ -1,0 +1,64 @@
+{
+  "schema": "track-i-read-only-evidence/v1",
+  "measured_at": "2026-12-08T13:52:00+08:00",
+  "subject": "unit-mac-04 Model volume and native oMLX runtime",
+  "transport": {
+    "target": "unit-mac-04.starling-lungfish.ts.net",
+    "host_key_alias": "192.168.77.204",
+    "strict_host_key_checking": true,
+    "update_host_keys": false,
+    "control_path": "none",
+    "batch_mode": true
+  },
+  "scope": {
+    "actions_taken": [
+      "disk metadata read",
+      "filesystem capacity read",
+      "allowlisted native oMLX model-path configuration read",
+      "listener and open-file path-count read",
+      "unauthenticated loopback endpoint status read"
+    ],
+    "actions_not_taken": [
+      "authentication-material read or output",
+      "authenticated model catalog query",
+      "model load or unload",
+      "inference request",
+      "configuration, service, volume, or reboot change"
+    ]
+  },
+  "volume": {
+    "mount_path": "/Volumes/Model",
+    "mounted": true,
+    "filesystem": "APFS",
+    "protocol": "PCI-Express",
+    "uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B",
+    "bytes_total": 2048198492160,
+    "df_kb": {
+      "total": 2000193840,
+      "used": 959285464,
+      "available": 1040611220
+    }
+  },
+  "native_omlx": {
+    "configured_model_paths": [
+      "/Users/xiamingxing/.local/share/work-agent/models"
+    ],
+    "model_settings_configured_model_paths": [],
+    "listener_port": 8000,
+    "listener_pid_observed": true,
+    "open_model_path_counts": {
+      "under_model_volume": 0,
+      "under_configured_internal_root": 0
+    },
+    "anonymous_health_http_status": 200,
+    "anonymous_models_http_status": 401
+  },
+  "verdict": {
+    "model_volume_identity_and_mount_proven": true,
+    "native_omlx_health_proven": true,
+    "native_omlx_configured_to_model_volume_proven": false,
+    "loaded_model_source_from_model_volume_proven": false,
+    "reason": "The only safely visible native configuration path is internal; the anonymous catalog is access-controlled, and no authenticated catalog, loading, or inference operation was authorized in this read-only check. Zero open paths does not establish unloaded state or model provenance."
+  },
+  "next_authorized_boundary": "Decision 006 remains required for an operation-specific native oMLX discovery/load/cold-start/fallback qualification."
+}

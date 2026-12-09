@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T10:21:36+08:00",
+  "work_package": "SDR-007/Track-I/P1 J03 model physical service",
+  "observer": "MBP via strict SSH unit-mac-04",
+  "scope": "read-only live check; no model load, service restart, config change, or volume change",
+  "node": "unit-mac-04",
+  "model_volume": {
+    "name": "Model",
+    "uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B",
+    "mounted": true,
+    "mount_point": "/Volumes/Model",
+    "filesystem": "APFS",
+    "protocol": "PCI-Express",
+    "smart": "Verified",
+    "size_bytes": 2048198492160,
+    "available": "992GiB",
+    "used": "915GiB"
+  },
+  "runtime": {
+    "omlx_autostart": {
+      "state": "running",
+      "path": "/Volumes/Model/omlx/bin/omlx-autostart",
+      "user": "xiamingxing"
+    },
+    "litellm_gateway": {
+      "state": "running",
+      "path": "/Volumes/Model/omlx/gateway/venv/bin/litellm",
+      "user": "xiamingxing"
+    },
+    "external_model_servers": [
+      {
+        "state": "running",
+        "path": "/Volumes/Model/LMStudio/mlx-community/mistralai_Devstral-Small-2-24B-Instruct-2512-MLX-8Bit",
+        "user": "xiamingxing",
+        "port": 8082
+      },
+      {
+        "state": "running",
+        "path": "/Volumes/Model/LMStudio/lmstudio-community/GLM-4.7-Flash-MLX-8bit",
+        "user": "xiamingxing",
+        "port": 8083
+      }
+    ],
+    "omlx_health": {
+      "http_status": 200,
+      "status": "healthy",
+      "default_model": "MiniCPM5-1B-MLX"
+    },
+    "loaded_model_count": "UNKNOWN: health endpoint did not expose this field in the current response"
+  },
+  "qualification": {
+    "physical_volume": "PASS",
+    "external_model_processes": "LIVE",
+    "native_omlx_authenticated_catalog_and_load": "NOT_REPROVEN_IN_THIS_READ_ONLY_SAMPLE",
+    "prior_readiness_candidate_at_2026_12_09T07:27+08:00": "ready; source-stream path only, deployment-invocation evidence gap remains",
+    "formal_model_qualification": "PENDING"
+  },
+  "changes": {
+    "files": false,
+    "services": false,
+    "volume": false,
+    "credentials_read": false
+  }
+}

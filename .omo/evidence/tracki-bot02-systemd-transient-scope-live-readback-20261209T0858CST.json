@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T08:58:30+08:00",
+  "observer": "MBP via strict pinned SSH",
+  "target": "bot-02 / unit-bot-02 / 100.82.35.75",
+  "scope": "ephemeral_noop_systemd_cgroup_scope_preflight",
+  "probe": {
+    "command": "/usr/bin/sleep 2",
+    "unit": "work-agent-j02-cgroup-readback-20261209T0858CST.scope",
+    "properties_requested": ["CPUQuota=100%", "MemoryMax=2G", "TasksMax=32", "KillMode=control-group", "CPUAccounting=yes", "MemoryAccounting=yes", "TasksAccounting=yes", "RuntimeMaxSec=5s"],
+    "active_readback": {
+      "LoadState": "loaded",
+      "ActiveState": "active",
+      "ControlGroup": "/system.slice/work-agent-j02-cgroup-readback-20261209T0858CST.scope",
+      "CPUQuotaPerSecUSec": "1s",
+      "MemoryMax": "2147483648",
+      "TasksMax": "32",
+      "KillMode": "control-group"
+    },
+    "wrapper_exit": 0,
+    "stderr": "",
+    "after_cleanup": {"LoadState": "not-found", "ActiveState": "inactive"}
+  },
+  "post_probe_worker": {
+    "unit_active": true,
+    "health": {"ok": true, "worker_id": "bot-02", "protocol": "lb-task/0.1"}
+  },
+  "interpretation": "The live Debian 13/systemd host accepted a short transient scope and exposed the expected CPU, memory, task-count and process-tree cgroup properties; the collected unit disappeared after completion. Worker service and health remained normal. This validates host/systemd capability only; the candidate app was not deployed and this scope was not launched by worker.service.",
+  "changes": [],
+  "limits": [
+    "No lb-task job was submitted, dispatched, cancelled, or timed out.",
+    "No worker app, unit, drop-in, network, or persistent configuration changed.",
+    "Bot03 was not modified.",
+    "Formal Worker admission remains pending."
+  ]
+}

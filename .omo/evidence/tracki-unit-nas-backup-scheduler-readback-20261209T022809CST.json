@@ -1,0 +1,57 @@
+{
+  "schema": "track-i-read-only-evidence/v1",
+  "measured_at": "2026-12-09T02:28:09+08:00",
+  "target": "unit-nas-01 / DH4300PLUS-F517",
+  "scope": "read_only_OS_backup_schedule_and_declared_target_check",
+  "observations": {
+    "ssh_identity": "uid=1000(xiamingxing), NAS reports DH4300PLUS-F517",
+    "systemd_timers": {
+      "count": 12,
+      "user_data_backup_timer_found": false,
+      "observed_timers": "unit-nas-tailscale-ssh-fw, sysstat-collect, logrotate, apt-daily-upgrade, anacron, systemd-tmpfiles-clean, apt-daily, dpkg-db-backup, sysstat-summary, e2scrub_all, fstrim, ntpsec-rotate-stats"
+    },
+    "syncbackup_serv": {
+      "active_state": "active",
+      "sub_state": "running",
+      "unit_file_state": "disabled",
+      "triggered_by": "empty",
+      "triggers": "empty",
+      "active_since": "2026-12-02 10:37:34 CST"
+    },
+    "user_crontab": "empty",
+    "visible_cron_file_names": [
+      "/etc/cron.d/.placeholder",
+      "/etc/cron.d/anacron",
+      "/etc/cron.d/e2scrub_all",
+      "/etc/cron.d/ntpsec",
+      "/etc/cron.d/sysstat",
+      "/etc/cron.daily/0anacron",
+      "/etc/cron.daily/apt-compat",
+      "/etc/cron.daily/dpkg",
+      "/etc/cron.daily/quota",
+      "/etc/cron.daily/samba",
+      "/etc/cron.daily/sysstat",
+      "/etc/cron.weekly/.placeholder",
+      "/etc/cron.weekly/0anacron",
+      "/etc/cron.monthly/.placeholder",
+      "/etc/cron.monthly/0anacron"
+    ],
+    "known_backup_markers_in_checked_cron_files": "no matching file reported",
+    "declared_target_dirs": {
+      "/volume1/backups/pve-vzdump": "directory exists; no direct child entries observed",
+      "/volume1/backups/fleet-state": "directory exists; no direct child entries observed",
+      "/volume1/backups/models-archive": "directory exists; no direct child entries observed"
+    }
+  },
+  "interpretation": {
+    "nas_backup_execution": "NOT_PROVEN",
+    "system_os_scheduler": "no user-data/NAS backup timer found; dpkg-db-backup is only the OS package database timer; no matching backup marker found in visible cron files",
+    "ugos_native_schedule": "UNKNOWN; not exposed by these OS-level reads",
+    "syncbackup_serv": "running service alone does not prove a backup job or successful write"
+  },
+  "actions_not_taken": [
+    "no backup initiated",
+    "no file content read from backup targets",
+    "no schedule, service, permission, or storage change"
+  ]
+}

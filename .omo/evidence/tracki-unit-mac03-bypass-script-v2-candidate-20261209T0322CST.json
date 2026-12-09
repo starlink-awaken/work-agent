@@ -1,0 +1,17 @@
+{
+  "observed_at": "2026-12-09T03:22:39+08:00",
+  "scope": "local_candidate_correction_for_mac03_tailscale_bypass_status_probe",
+  "original_script": "/Users/xiamingxing/.local/state/work-agent/closeouts/20261208-unit-mac03-ts-control-bypass/apply.sh",
+  "original_sha256": "48f83f2878e651747340fe7f128ef5aa095a3ca66b8983b818cbd4aa5c027a8a",
+  "candidate_script": "/Users/xiamingxing/.local/state/work-agent/closeouts/20261208-unit-mac03-ts-control-bypass/apply-v2-explicit-socket.sh",
+  "candidate_sha256": "bb5bef8b82d75e9ebb644b42fd0d13a352efcdcd57d11c7866b171ea4dfd7cc9",
+  "change": "Only the post-bootstrap Tailscale status probe now targets /var/run/tailscale.brew.sock, matching the configured daemon socket.",
+  "original_preserved": true,
+  "deployed": false,
+  "tests_run": false,
+  "reason_not_applied": "Earlier launchctl bootstrap returned EIO. Its root cause is unestablished; the active service is currently online after manual bootstrap. A further daemon plist rewrite/reload is not justified by the read-only evidence.",
+  "limits": [
+    "This corrects a false-negative/rollback path only; it does not explain or fix launchctl EIO.",
+    "No cold-boot or power-loss recovery validation."
+  ]
+}

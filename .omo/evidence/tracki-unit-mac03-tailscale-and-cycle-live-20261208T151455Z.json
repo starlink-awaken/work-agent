@@ -1,0 +1,54 @@
+{
+  "observed_at": "2026-12-08T23:14:55+08:00",
+  "scope": "read_only_live_followup",
+  "node": "unit-mac-03",
+  "creator_supplied_terminal_evidence": {
+    "initial_script": "Bootstrap failed: 5: Input/output error; original Tailscale daemon plist restored; TAILSCALE_CONFIG_ROLLED_BACK",
+    "manual_bootstrap": "sudo launchctl bootstrap system /Library/LaunchDaemons/com.tailscale.tailscaled.plist; command session closed after authentication",
+    "launchctl_print": "system/com.tailscale.tailscaled state=running; active count=1; process 11029 shown"
+  },
+  "mbp_live_readback": {
+    "ssh_alias": "unit-mac-03",
+    "ssh": "PASS",
+    "tailscale_backend_state": "Running",
+    "tailscale_hostname": "unit-mac-03",
+    "tailscale_ipv4": "100.93.88.38",
+    "launchdaemon": "system/com.tailscale.tailscaled state=running",
+    "fleetops_cycle": {
+      "label": "gui/502/com.fleetops.cycle",
+      "state": "idle_between_intervals",
+      "runs": 125,
+      "last_exit_code": 0,
+      "interval_seconds": 300
+    },
+    "fleetops_state_json": {
+      "age_seconds_at_read": 198,
+      "host_status_counts": {
+        "up": 28,
+        "down": 4,
+        "noaccess": 1,
+        "skipped": 3
+      }
+    },
+    "unit_endpoint_health_json": {
+      "age_seconds_at_read": 227,
+      "source": "unit-mac-03",
+      "endpoint_states": {
+        "bot-01-lb-worker": "UP",
+        "bot-02-lb-worker": "UP",
+        "bot-03-lb-worker": "UP",
+        "bot-04-lb-worker": "UP",
+        "bot-06-lb-worker": "UP",
+        "bot-05-pbs": "UP"
+      }
+    }
+  },
+  "interpretation": "The Tailscale LaunchDaemon is currently running and this node has rejoined its Tailnet. The natural Fleet Ops cycle continues to finish successfully and its snapshots are fresh within the 300-second interval.",
+  "not_verified": [
+    "cold reboot persistence",
+    "root cause of the initial launchctl bootstrap EIO",
+    "behavior during control-plane or network failure",
+    "end-to-end alert delivery and recovery notification"
+  ],
+  "changes_made_by_this_readback": false
+}

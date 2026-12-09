@@ -1,0 +1,51 @@
+{
+  "observed_at": "2026-12-09T03:11:02Z",
+  "work_package": "SDR-007/Track-I/P1 storage and recovery",
+  "task_id": "TRACK-I-P1-J05-NAS-BACKUP-RESTORE",
+  "observer": "MBP via strict SSH alias unit-nas-01",
+  "target": "DH4300PLUS-F517",
+  "checks": {
+    "syncbackup_serv": {
+      "active": "active",
+      "sub": "running",
+      "unit_file_state": "disabled",
+      "restart": "on-failure"
+    },
+    "declared_data_targets": {
+      "/volume1/backups/pve-vzdump": {
+        "exists": true,
+        "files_maxdepth_2": 0
+      },
+      "/volume1/backups/fleet-state": {
+        "exists": true,
+        "files_maxdepth_2": 0
+      },
+      "/volume1/backups/models-archive": {
+        "exists": true,
+        "files_maxdepth_2": 0
+      }
+    },
+    "volume1": {
+      "filesystem": "btrfs",
+      "size": "11T",
+      "used": "41G",
+      "available": "11T"
+    },
+    "visible_system_timers": [
+      "dpkg-db-backup.timer",
+      "unit-nas-tailscale-ssh-fw.timer",
+      "sysstat-collect.timer",
+      "apt-daily.timer",
+      "anacron.timer",
+      "logrotate.timer"
+    ],
+    "visible_user_data_backup_or_snapshot_timers": 0,
+    "syncbackup_service_unit_present_and_active": true
+  },
+  "limits": [
+    "UGOS-native backup schedules were not inspected and remain UNKNOWN.",
+    "This read did not query the PVE backup scheduler; its existing strict host-key mismatch remains a boundary until reconciled.",
+    "No copy, backup, restore, schedule, or configuration action was performed."
+  ],
+  "next_action": "Service owner to identify whether syncbackup_serv is intended to provide a user-data backup flow and its configured source/destination; then validate a real backup source and authorized isolated restore before claiming recovery coverage."
+}

@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T08:30:54+08:00",
+  "observer": "MBP via verified unit-mac-01 SSH exec bridge",
+  "target": "unit-mac-03",
+  "method": "read_only_launchd_plist_and_system_domain_check",
+  "observations": {
+    "plist_path": "/Library/LaunchDaemons/com.tailscale.tailscaled.plist",
+    "plist_sha256": "0c5a05fe20b6e73d750f8e1ec53f234e0248128b6cd8d7008babb1aa7c001835",
+    "plist_owner_mode": "root:wheel 0644",
+    "plutil_lint": "OK",
+    "RunAtLoad": true,
+    "KeepAlive": true,
+    "launchd_domain": "system",
+    "launchd_label_enabled": true,
+    "launchd_state": "running",
+    "tailscaled_pid": 19813,
+    "program": "/opt/homebrew/bin/tailscaled",
+    "state_path": "/var/lib/tailscale/tailscaled.state",
+    "socket_path": "/var/run/tailscale.brew.sock",
+    "port": 41642,
+    "boot_time": "2026-12-08T09:58:32 CST"
+  },
+  "interpretation": "Configuration is a valid enabled system LaunchDaemon with RunAtLoad and KeepAlive, so it is configured to start independently of a GUI login. The current boot was not restarted for this check; cold-boot behavior is not yet proven. Current plist SHA matches the rollback backup SHA reported by the creator.",
+  "limits": [
+    "No reboot or service reload was performed.",
+    "No Tailnet ACL or PF change was performed.",
+    "The earlier bootstrap EIO cause remains unknown."
+  ]
+}

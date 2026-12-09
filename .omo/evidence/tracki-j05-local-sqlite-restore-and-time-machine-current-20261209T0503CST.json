@@ -1,0 +1,67 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T05:03:26+08:00",
+  "work_package": "SDR-007/Track-I/P1 J05 backup and recovery",
+  "sqlite_backup": {
+    "host": "mbp",
+    "latest_run_id": "20261208T210005Z-6933667871ab4492933e7585891bbefc",
+    "completed_at": "2026-12-09T05:00:06+08:00",
+    "run_status": "SUCCESS",
+    "runner_status": "SUCCESS",
+    "report_status": "REPORTED",
+    "datasets": [
+      {
+        "id": "resident_prod",
+        "status": "SUCCESS",
+        "bytes": 1679360,
+        "snapshot_quick_check": "ok",
+        "isolated_restore_quick_check": "ok",
+        "snapshot_restore_hash_equal": true,
+        "structure_and_row_counts_equal": true
+      },
+      {
+        "id": "workspace_ledger",
+        "status": "SUCCESS",
+        "bytes": 2084864,
+        "snapshot_quick_check": "ok",
+        "isolated_restore_quick_check": "ok",
+        "snapshot_restore_hash_equal": true,
+        "structure_and_row_counts_equal": true
+      },
+      {
+        "id": "workspace_semantic_queue",
+        "status": "SUCCESS",
+        "bytes": 176128,
+        "snapshot_quick_check": "ok",
+        "isolated_restore_quick_check": "ok",
+        "snapshot_restore_hash_equal": true,
+        "structure_and_row_counts_equal": true
+      }
+    ],
+    "restore_mechanism": "copy snapshot into isolated scratch directory, verify SHA-256 and SQLite quick_check/schema/table row counts, then delete this invocation scratch",
+    "independent_failure_domain_verified": false,
+    "application_recovery_verified": false,
+    "interpretation": "real local isolated file restore validation; not an off-host backup or application-level recovery test"
+  },
+  "studio_time_machine": {
+    "host": "unit-mac-04",
+    "tmutil_destinationinfo": "No destinations configured",
+    "tmutil_latestbackup": "Failed to mount destination",
+    "planned_1tb_disk_enumerated": false,
+    "external_physical_disks_seen": [
+      "Lexar SSD NM1090 PRO 2TB (Model volume)"
+    ],
+    "time_machine_volume_path": "/Volumes/TimeMachine",
+    "path_present": false,
+    "disk_failure": "NOT_ESTABLISHED",
+    "change_made": false,
+    "interpretation": "no current Time Machine destination or latest backup proven; planned HDD is not currently enumerated"
+  },
+  "authorization_boundary": "read-only; did not attach, format, mount, configure or trigger a backup",
+  "evidence_sources": [
+    "MBP ~/.local/share/fleet-ops/backups/sqlite-scheduled/last-success.json and runner-latest.json",
+    "MBP pinned Fleet Ops release tools/sqlite_backup.py:307-320, 323-385",
+    "MBP pinned Fleet Ops release tools/sqlite_backup_runner.py:132-170",
+    "strict SSH read-only tmutil destinationinfo/latestbackup and diskutil list external physical on unit-mac-04"
+  ]
+}

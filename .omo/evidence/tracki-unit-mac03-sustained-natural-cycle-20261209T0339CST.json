@@ -1,0 +1,27 @@
+{
+  "observed_at": "2026-12-09T03:39:36+08:00",
+  "scope": "mac03_tailnet_and_subsequent_natural_fleetops_cycle",
+  "fleet_ops": {
+    "state_file": "/Users/xiamingxing/.local/state/fleet-ops/state.json",
+    "file_mtime": "2026-12-09T03:35:51+08:00",
+    "collector": "unit-mac-03",
+    "sample_time": "2026-12-09T03:35:46.409959+08:00",
+    "nodes": {
+      "unit-mac-03": "up/success",
+      "infra-net-01": "up/success",
+      "infra-ops-01": "up/success"
+    },
+    "tailscale_mode": "daemon",
+    "tailscale_running": true
+  },
+  "tailscale_live": {
+    "backend_state": "Running",
+    "online": true,
+    "peer_count": 24,
+    "socket": "/var/run/tailscale.brew.sock"
+  },
+  "change_made": false,
+  "limits": [
+    "This confirms a later natural collection after the prior 03:30 cycle but not WAN failover, alert delivery, or cold-boot recovery."
+  ]
+}

@@ -1,0 +1,84 @@
+{
+  "schema": 1,
+  "work_package": "SDR-007/Track-I/P1 Fleet Ops runtime",
+  "task_id": "TRACK-I-J01-FLEETOPS-NETWORK-HEALTH-RUNTIME",
+  "observed_at": "2026-12-09T10:38:25+08:00",
+  "observer": "current Track-I host via strict SSH to authoritative unit-mac-03 checkout",
+  "source": {
+    "host": "unit-mac-03",
+    "repo": "~/Project/fleet-ops",
+    "branch": "main",
+    "head": "f4c215d2649e",
+    "working_tree": "clean"
+  },
+  "scheduler": {
+    "label": "gui/502/com.fleetops.cycle",
+    "program": "/Users/xiamingxing/Project/fleet-ops/tools/cycle.sh",
+    "start_interval_seconds": 300,
+    "observed_launchctl_state": "not running between interval invocations",
+    "last_natural_cycle_at": "2026-12-09T10:36:26+08:00"
+  },
+  "latest_service_health": {
+    "observer": "unit-mac-03",
+    "observed_at": "2026-12-09T10:36:26+08:00",
+    "reconciliation_state": "complete",
+    "endpoints": {
+      "infra-net-01-coredns": {
+        "status": "PASS",
+        "checks": {
+          "address": "PASS",
+          "tcp": "PASS",
+          "udp": "PASS"
+        }
+      },
+      "infra-net-01-ops-https": {
+        "status": "PASS",
+        "checks": {
+          "address": "PASS",
+          "https": "PASS",
+          "tls_expiry": "PASS",
+          "gateway_liveness": "PASS",
+          "gateway_readiness": "PASS"
+        }
+      },
+      "infra-ops-01-coredns": {
+        "status": "PASS",
+        "checks": {
+          "address": "PASS",
+          "tcp": "PASS",
+          "udp": "PASS"
+        }
+      }
+    }
+  },
+  "recent_natural_cycles": {
+    "utc_timestamps": [
+      "2026-12-09T02:19:09Z",
+      "2026-12-09T02:24:14Z",
+      "2026-12-09T02:29:55Z",
+      "2026-12-09T02:35:51Z"
+    ],
+    "cycle_samples": "SAMPLED",
+    "endpoint_status": "all three registered endpoints PASS",
+    "pending_reconciliation": false,
+    "delivery_failures": 0,
+    "opened_or_refreshed": 0,
+    "resolved": 0,
+    "unknown": 0
+  },
+  "targeted_tests": {
+    "command": "/opt/homebrew/bin/python3.13 -B -m unittest -v tests.test_service_health tests.test_service_health_monitor",
+    "result": "28 passed",
+    "executed_on": "unit-mac-03 authoritative checkout at f4c215d2649e"
+  },
+  "prior_transient": {
+    "evidence_ref": "/Users/xiamingxing/Project/work-agent/.omo/evidence/tracki-fleetops-dns-transient-recovery-20261209T0411CST.json",
+    "summary": "04:00 infra-net-01-coredns DEGRADED with TCP/UDP query failure; 04:11 natural cycle and direct TCP/UDP probes PASS; cause unknown; no configuration changed"
+  },
+  "changes_made": false,
+  "limits": [
+    "No fault injection was performed in this readback.",
+    "No WAN failover, cold-boot recovery or service takeover was tested.",
+    "The transient DNS query failure cause remains unknown."
+  ]
+}

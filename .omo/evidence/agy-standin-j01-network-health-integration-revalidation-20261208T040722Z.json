@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "task": "P1 Fleet Ops network health candidate integration revalidation",
+  "captured_at_utc": "2026-12-08T04:07:22Z",
+  "scope": "local Git and offline test only; no device, network, account, service, deployment, push, or merge operation",
+  "authorizations_read": [
+    "genesis-collaboration/decisions/004-agy-r3-specific-operation-approval-batch-20261206.md",
+    "creator direct override and circular-block authorization appendices in the same decision record"
+  ],
+  "authoritative_git_observations": {
+    "origin_main_at_readback": "00d4aa59cdd5a0046c8aa011c8ee580115ea9c36",
+    "formal_integration_commit": "2bc2e6f7226855a76a9cda707819d96f377e746d",
+    "candidate_runtime_commit": "f66459e65b7343bb13d74c5cc115e36cabd0dca7",
+    "four_j01_paths": [
+      "tools/cycle.sh",
+      "tools/service_health.py",
+      "tools/service_health_monitor.py",
+      "tests/test_service_health_monitor.py"
+    ],
+    "candidate_to_formal_four_path_diff_exit": 0,
+    "formal_to_current_origin_main_four_path_diff": "empty",
+    "blob_ids": {
+      "tools/cycle.sh": "f056a8169ef01aded344da5def94f91ff7c57a46",
+      "tools/service_health.py": "256dcc3c5941ae94a372e441b995c7ece3aa5aff",
+      "tools/service_health_monitor.py": "784fbb816933f2f7ca057ae81f76ce1d7fc49b12",
+      "tests/test_service_health_monitor.py": "e0117c177d09c4773f4cf496e0a30cdd7e8850ef"
+    }
+  },
+  "isolated_worktree": "/Users/xiamingxing/Project/fleet-ops-worktrees/network-health-hub-current-base-20261207",
+  "isolated_head": "f66459e65b7343bb13d74c5cc115e36cabd0dca7",
+  "preexisting_untracked": [".omo/"],
+  "validation": {
+    "invocation": "python3.13 -B -m unittest tests.test_service_health_monitor -v",
+    "observable": "Ran 15 tests ... OK",
+    "result": "15/15 PASS",
+    "duration_seconds": 0.087
+  },
+  "conclusion": "Integration implementation is already complete in the recorded formal main commit and current origin/main preserves the exact four J01 blobs. No additional code change or local commit was warranted.",
+  "scope_limits": [
+    "This validates only the registered network-health integration paths and their isolated offline tests.",
+    "It does not establish full-fleet health, WAN failover, notification-failure recovery, reboot recovery, or scheduled-trigger provenance.",
+    "No production acceptance state was changed by this revalidation."
+  ]
+}

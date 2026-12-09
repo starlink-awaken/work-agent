@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T06:04:55Z",
+  "observer": "MBP local archive read-only check",
+  "work_package": "SDR-007/Track-I/P1 J05 backup and recovery",
+  "archive": "vzdump-lxc-110-2026_12_08-23_15_03.tar.zst",
+  "checks": {
+    "zstd_full_decode": "PASS",
+    "tar_member_enumeration": "PASS",
+    "tar_member_count": 744,
+    "source_copy_sha256_sample": "MATCH",
+    "source_copy_sha256": "21d8755eb8aaa34dfbdc28f74711fdb39273848da589e1bece88e6591befd1ec"
+  },
+  "scope_limits": [
+    "Archive decoding and member enumeration do not prove guest bootability or application consistency.",
+    "Remote VMA structural verification was not performed in this pass because the strict SSH invocation lacked a matching known host key; host verification was not weakened.",
+    "No restore, configuration change, data deletion, or service restart was performed."
+  ]
+}

@@ -1,0 +1,137 @@
+{
+  "schema_version": 1,
+  "recorded_at_utc": "2026-12-08T04:44:04Z",
+  "actor": "AGY stand-in / Track-I",
+  "scope": "read-only authorization decision and declared-role projection; no device, Tailnet, network, account, volume, model, or service mutation",
+  "inputs": {
+    "decision_006": {
+      "path": "/Users/xiamingxing/Documents/@WorldGenesis/world-genesis-v1.0/genesis-collaboration/decisions/006-track-i-j03-one-shot-native-omlx-model-qualification.md",
+      "status": "PENDING_OPERATION_SPECIFIC_CREATOR_APPROVAL__PREFLIGHT_ONLY",
+      "direct_execution_authorized": false,
+      "required_before_execution": [
+        "creator approval of the exact one-shot load, synthetic completion, unload contract",
+        "service-owner-approved credential-safe local helper using the existing authentication mechanism only in memory"
+      ]
+    },
+    "latest_j03_read_only_preflight": {
+      "path": "/Users/xiamingxing/Documents/@WorldGenesis/world-genesis-v1.0/genesis-collaboration/evidence/j03-resumed-current-readback-20261208T091123CST.json",
+      "captured_at_local": "2026-12-08T09:11:23+08:00",
+      "ssh_exit_code": 0,
+      "health_http_status": 200,
+      "anonymous_admin_model_list_http_status": 401,
+      "credential_sent": false,
+      "model_load_inference_unload": "NOT_PERFORMED",
+      "interpretation": "The existing service answered health and rejected anonymous inventory access. This is not native external-model discovery, loading, inference, cold-start, or missing-volume recovery evidence."
+    },
+    "fleet_ops_inventory": {
+      "path": "/Users/xiamingxing/Project/fleet-ops/inventory/hosts.toml",
+      "git_head": "2a9011e55cc96c7312ef824dd0936d81532af3ce",
+      "git_status": "shared dirty worktree; no modification made",
+      "source_sha256": "4d04f7a0350de74d54d161004527ffc6666e7f9ffbfc3d149c9742e2fc6580bc",
+      "source_mtime_utc": "2026-12-08T02:53:21.166888+00:00"
+    },
+    "fleet_ops_snapshot": {
+      "path": "/Users/xiamingxing/.local/state/fleet-ops/state.json",
+      "source_mtime_utc": "2026-12-08T04:38:11+00:00",
+      "unit_mac_04": {
+        "state": "up",
+        "observation_result": "success",
+        "transport": "tailnet",
+        "observed_at_epoch": 1796704691.039807,
+        "model_volume_confirmation": "unknown / confirmed=false",
+        "omlx_confirmation": "unknown / confirmed=false",
+        "omlx_readiness": "unknown / profile_invalid",
+        "reported_loaded_models": 2,
+        "reported_loaded_gb": 32.0,
+        "interpretation": "Live host reachability and reported runtime counters do not establish Model-volume provenance or qualified native oMLX execution."
+      }
+    }
+  },
+  "j03_result": {
+    "direct_action_taken": "none",
+    "reason": "Decision 006 expressly remains preflight-only, and the required creator approval plus credential-safe service-owner helper are absent.",
+    "only_pending_operation_contract": {
+      "target": "unit-mac-04 / existing loopback oMLX service",
+      "sequence": [
+        "recheck UUID, exact candidate path, service health and free memory",
+        "in-memory authenticated model-id-to-path identity check",
+        "one native load",
+        "one tool-free LOCAL_CANARY_OK completion with at most 16 output tokens",
+        "one native unload and baseline-state poll"
+      ],
+      "limits": "one execution; six minutes; no external egress; no service/config/network/volume/permission change; stop on identity, health, resource, or timeout failure",
+      "approval_gap": "The exact operation-specific creator approval and service-owner helper approval must both be present before any load/inference/unload."
+    }
+  },
+  "declared_nonhuman_role_projection": {
+    "authority": "Fleet Ops inventory is the device/service declaration source; this projection is not a Tailnet policy, human roster, entitlement record, or competing inventory.",
+    "host_count": 38,
+    "tailnet_ip_declared_count": 27,
+    "ssh_user_declared_count": 26,
+    "ssh_user_declaration_counts": {
+      "ops": 2,
+      "root": 15,
+      "xia": 1,
+      "xiamingxing": 8
+    },
+    "declared_role_counts": {
+      "backup": 3,
+      "compute": 4,
+      "hub": 1,
+      "hypervisor": 5,
+      "inference": 2,
+      "infra-net": 1,
+      "infra-ops": 1,
+      "lab-gw": 1,
+      "nas": 2,
+      "vps": 8,
+      "worker": 7,
+      "workstation": 3
+    },
+    "declared_node_type_counts": {
+      "app": 10,
+      "bot": 10,
+      "compute": 14,
+      "memory": 1,
+      "network": 10,
+      "ops": 7,
+      "storage": 7
+    },
+    "selected_control_nodes": {
+      "infra-net-01": {
+        "declared_role": "infra-net",
+        "declared_node_types": ["network"],
+        "declared_ssh_user": "ops",
+        "live_snapshot": "up via Tailnet"
+      },
+      "infra-ops-01": {
+        "declared_role": "infra-ops",
+        "declared_node_types": ["ops"],
+        "declared_ssh_user": "ops",
+        "live_snapshot": "up via Tailnet"
+      },
+      "unit-mac-04": {
+        "declared_role": "compute",
+        "declared_node_types": ["compute"],
+        "declared_ssh_user": "xiamingxing",
+        "declared_tailnet_ip": "100.106.3.109",
+        "declared_lan_ip": "192.168.77.204",
+        "live_snapshot": "up via Tailnet"
+      }
+    },
+    "known_not_proven_by_this_projection": [
+      "No human Tailnet roster, Owner roster, recovery-person count, or group membership is available: the approved observer scope lacks users:read.",
+      "No per-device current tag, tagOwner, grant, port entitlement, service owner, or ACL-effective-access result is established from inventory declarations.",
+      "A declared SSH username is not proof of account existence, sudo/PVE/NAS/cloud privilege, credential validity, break-glass recovery, or shared identity across platforms.",
+      "Node types are operational labels only and must not be treated as Tailnet authorization principals."
+    ]
+  },
+  "next_safe_single_action": {
+    "id": "TAILNET-IDENTITY-READONLY-SNAPSHOT-V1",
+    "owner": "authorized Tailscale administrator with the existing Tailnet observer service owner",
+    "required_new_capability": "a separately scoped, credential-safe read-only users:read source or official console roster export",
+    "allowed_reads": ["Users", "Policy", "Devices", "Services", "DNS"],
+    "forbidden": ["policy writes", "ACL validation", "tag/group/grant/service/DNS changes", "credential export", "raw policy persistence", "device/network/storage/model actions"],
+    "acceptance": "same start/end policy ETag, sanitized counts and mappings, explicit UNKNOWNs, and no raw credential or policy output persisted"
+  }
+}

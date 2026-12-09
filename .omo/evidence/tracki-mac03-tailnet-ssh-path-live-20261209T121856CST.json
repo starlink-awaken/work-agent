@@ -1,0 +1,18 @@
+{
+  "work_package": "SDR-007/Track-I/P1 network reliability",
+  "task_id": "TRACK-I-MAC03-TAILSCALE-CONTROL-RECOVERY",
+  "observed_at": "2026-12-09T12:18:56+08:00",
+  "observer": "Track-I host via strict SSH to unit-mac-01 and unit-mac-03",
+  "checks": {
+    "unit_mac_01_to_mac03_tailnet_tcp_22": "PASS; nc to 100.93.88.38:22 succeeded",
+    "unit_mac_01_to_mac03_tailscale_ping": "PASS; pong via 192.168.77.203:41642 in 23ms",
+    "mac03_application_firewall": "enabled",
+    "mac03_stealth_mode": "enabled",
+    "mac03_pf_rules": "UNREADABLE; sudo -n requires a password"
+  },
+  "changes_made": false,
+  "limits": [
+    "The supplied Tailscale API key returned HTTP 401 in the prior attempt; no policy change was confirmed through that credential.",
+    "This proves current TCP/22 reachability from unit-mac-01, not cold-boot persistence or Mac03 host PF rule contents."
+  ]
+}

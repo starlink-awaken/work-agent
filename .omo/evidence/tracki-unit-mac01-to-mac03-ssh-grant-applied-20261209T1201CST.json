@@ -1,0 +1,41 @@
+{
+  "observed_at": "2026-12-09T12:01:08+08:00",
+  "change": "approved_exact_single_device_grant",
+  "creator_approval": "批准精确单机规则",
+  "policy_change": {
+    "method": "Tailscale API policy_file",
+    "validate_http": 200,
+    "write_http": 200,
+    "readback_http": 200,
+    "exact_rule_present": true,
+    "grant": {
+      "src": [
+        "100.85.78.34"
+      ],
+      "dst": [
+        "100.93.88.38"
+      ],
+      "ip": [
+        "tcp:22"
+      ]
+    }
+  },
+  "source_validation": {
+    "from": "unit-mac-01 / 100.85.78.34",
+    "to": "unit-mac-03 / 100.93.88.38",
+    "tcp_22": "OPEN",
+    "tcp_443": "NOT_OPEN",
+    "tcp_8006": "NOT_OPEN",
+    "neighbor_100.85.78.35_tcp_22": "NOT_OPEN"
+  },
+  "temporary_api_credential": {
+    "secret_recorded": false,
+    "self_revoke_http": 200,
+    "post_revoke_self_read_http": 401,
+    "revocation_confirmed": true
+  },
+  "limits": [
+    "Mac03 cold-boot persistence remains unverified.",
+    "Mac03 PF rules were not read in this transaction."
+  ]
+}

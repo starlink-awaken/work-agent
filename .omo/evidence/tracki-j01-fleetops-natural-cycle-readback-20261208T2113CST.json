@@ -1,0 +1,50 @@
+{
+  "schema": "track-i-live-evidence/v1",
+  "measured_at": "2026-12-08T21:13:17+08:00",
+  "subject": "Fleet Ops J01 network health natural-cycle readback on unit-mac-03",
+  "host": "unit-mac-03",
+  "fleet_ops": {
+    "head": "f4c215d2649e355dfde13fd1c3aedcb7ba19ea6d",
+    "worktree_dirty_count": 0,
+    "launch_agent_label": "com.fleetops.cycle",
+    "launch_agent_interval_seconds": 300,
+    "launch_agent_runs": 104,
+    "launch_agent_last_exit_code": 0,
+    "launch_agent_job_state": "exited",
+    "program_arguments_path": "/Users/xiamingxing/Project/fleet-ops/tools/cycle.sh",
+    "cycle_source_calls": [
+      "unit_endpoint_health.py --sample",
+      "tools/service_health_monitor.py --trust-dir ... --output .../service-health.json"
+    ],
+    "cycle_log_mtime": "2026-12-08 21:13:17 +0800"
+  },
+  "readbacks": {
+    "unit_endpoint_health": {
+      "sampled_at": "2026-12-08T21:12:33+08:00",
+      "record_count": 6,
+      "records": ["bot-01-lb-worker", "bot-02-lb-worker", "bot-03-lb-worker", "bot-04-lb-worker", "bot-05-pbs", "bot-06-lb-worker"],
+      "reason_field": "VERIFIED",
+      "claim_limit": "This receipt readback did not establish a per-record PASS status."
+    },
+    "service_health": {
+      "observed_at": "2026-12-08T21:13:17+08:00",
+      "observer": "unit-mac-03",
+      "endpoint_status": {
+        "infra-net-01-coredns": {"status": "PASS", "checks": {"address": "PASS", "tcp": "PASS", "udp": "PASS"}},
+        "infra-net-01-ops-https": {"status": "PASS", "checks": {"address": "PASS", "https": "PASS", "tls_expiry": "PASS"}},
+        "infra-ops-01-coredns": {"status": "PASS", "checks": {"address": "PASS", "tcp": "PASS", "udp": "PASS"}}
+      }
+    },
+    "reconciliation": {
+      "completed_at": "2026-12-08T21:13:17+08:00",
+      "state": "complete",
+      "snapshot_endpoint_count": 3,
+      "snapshot_observed_at": "2026-12-08T21:13:17+08:00"
+    }
+  },
+  "limits": [
+    "This proves a current healthy sample and completed reconciliation, not degraded-state behavior or alert recovery.",
+    "No forced outage, failover, notification failure, or reboot was performed."
+  ],
+  "mutations": []
+}

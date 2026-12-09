@@ -1,0 +1,26 @@
+{
+  "work_package": "SDR-007/Track-I/P1 network reliability",
+  "task_id": "TRACK-I-MAC03-TAILSCALE-CONTROL-RECOVERY",
+  "observed_at": "2026-12-09T07:10:00+08:00",
+  "observer": "MBP",
+  "method": "strict SSH using existing unit-mac-03 host configuration; read-only remote Tailscale status via configured LaunchDaemon socket",
+  "observations": {
+    "ssh": "PASS",
+    "host": "unit-mac-03",
+    "tailscale_backend": "Running",
+    "tailscale_online": true,
+    "tailscale_dns": "unit-mac-03.starling-lungfish.ts.net",
+    "tailscale_ips": [
+      "100.93.88.38",
+      "fd7a:115c:a1e0::6c2b:5827"
+    ],
+    "configured_socket": "/var/run/tailscale.brew.sock",
+    "creator_provided_launchctl_print": "system/com.tailscale.tailscaled state=running active_count=1 program=/opt/homebrew/bin/tailscaled"
+  },
+  "limits": [
+    "cold-boot persistence remains unverified",
+    "root cause of the earlier launchctl Bootstrap error 5 remains unverified",
+    "unit-mac-01 to unit-mac-03 MagicDNS SSH timeout was not retested from unit-mac-01 in this readback; MBP-to-unit-mac-03 succeeds"
+  ],
+  "changes_made": false
+}

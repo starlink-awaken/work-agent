@@ -1,0 +1,45 @@
+{
+  "observed_at": "2026-12-09T05:35:05+08:00",
+  "observer": "MBP",
+  "target": "unit-mac-04",
+  "volume": {
+    "name": "Model",
+    "uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B",
+    "mounted": true,
+    "filesystem": "APFS",
+    "protocol": "PCI-Express",
+    "smart": "Verified",
+    "size_bytes": 2048198492160
+  },
+  "candidate_path": {
+    "path": "/Volumes/Model/LMStudio/lmstudio-community/Qwen3-4B-Instruct-2507-MLX-4bit",
+    "exists": true
+  },
+  "omlx_health": {
+    "http_status": 200,
+    "status": "healthy",
+    "default_model": "MiniCPM5-1B-MLX",
+    "model_count": 2,
+    "loaded_count": 0,
+    "current_model_memory": 0
+  },
+  "auth_gate": {
+    "documented_admin_key_file_present": false,
+    "credential_value_read": false,
+    "anonymous_catalog_http_status": 401,
+    "approved_in_memory_helper": "NOT_EVIDENCED",
+    "authenticated_model_id_to_path_mapping": "NOT_PROVEN"
+  },
+  "actions": {
+    "model_loaded": false,
+    "inference_run": false,
+    "service_or_config_changed": false,
+    "volume_changed": false
+  },
+  "verdict": "PHYSICAL_VOLUME_AND_HEALTH_PASS__J03_AUTHENTICATED_DISCOVERY_AND_LOAD_BLOCKED",
+  "limits": [
+    "The existence of the filesystem path does not prove the running oMLX service catalog exposes it.",
+    "No authenticated catalog was queried because the approved helper is not evidenced and the documented key file is absent.",
+    "No model load or inference was attempted."
+  ]
+}

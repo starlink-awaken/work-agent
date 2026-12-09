@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T08:54:50+08:00",
+  "observer": "MBP",
+  "scope": "strict_ssh_read_only_worker_runtime_and_cgroup_preflight",
+  "nodes": {
+    "bot-02": {
+      "tailscale_ip": "100.82.35.75",
+      "strict_ssh": "PASS",
+      "hostname": "unit-bot-02",
+      "os": "Debian 13",
+      "health_endpoint": "PASS",
+      "health_worker_id": "bot-02",
+      "listener": "0.0.0.0:8080",
+      "deployed_app_sha256": "4e6eea40f201e8ace24891f539c2e79c4264f466b699ba7e6a8a2eaf5bae1239",
+      "candidate_app_sha256": "542cf791f797f681d10dbd21817eb125cafd29545c1e2c60c88fb2682bd8fcec",
+      "isolation_flag": "unset",
+      "unit": "worker.service",
+      "unit_state": "active/running",
+      "unit_user": "root",
+      "unit_cgroup": "/system.slice/worker.service",
+      "unit_limits": {"cpu_quota": "1.5s per second (150%)", "memory_max_bytes": 4294967296, "tasks_max": 100, "kill_mode": "control-group", "restart": "always"},
+      "systemd": "257.13-1~deb13u1",
+      "systemd_run": "present",
+      "cgroup_fs": "cgroup2fs",
+      "cgroup_controllers": ["cpuset", "cpu", "io", "memory", "hugetlb", "pids", "rdma", "misc"],
+      "relevant_unit_properties": {"delegate": "no", "protect_control_groups": "no", "no_new_privileges": "no", "private_users": "no", "system_call_filter": "~"},
+      "drop_in": "/etc/systemd/system/worker.service.d/20-lb-task-02-p1.conf"
+    },
+    "bot-03": {
+      "tailscale_ip": "100.105.254.65",
+      "strict_ssh": "PASS",
+      "hostname": "unit-bot-03",
+      "os": "Debian 13",
+      "health_endpoint": "PASS",
+      "health_worker_id": "bot-03",
+      "listener": "0.0.0.0:8080",
+      "deployed_app_sha256": "4e6eea40f201e8ace24891f539c2e79c4264f466b699ba7e6a8a2eaf5bae1239",
+      "candidate_app_sha256": "542cf791f797f681d10dbd21817eb125cafd29545c1e2c60c88fb2682bd8fcec",
+      "isolation_flag": "unset",
+      "unit": "worker.service",
+      "unit_state": "active/running",
+      "unit_user": "root",
+      "unit_cgroup": "/system.slice/worker.service",
+      "unit_limits": {"cpu_quota": "1.5s per second (150%)", "memory_max_bytes": 4294967296, "tasks_max": 100, "kill_mode": "control-group", "restart": "always"},
+      "systemd": "257.13-1~deb13u1",
+      "systemd_run": "present",
+      "cgroup_fs": "cgroup2fs",
+      "cgroup_controllers": ["cpuset", "cpu", "io", "memory", "hugetlb", "pids", "rdma", "misc"],
+      "relevant_unit_properties": {"delegate": "no", "protect_control_groups": "no", "no_new_privileges": "no", "private_users": "no", "system_call_filter": "~"},
+      "drop_in": "/etc/systemd/system/worker.service.d/20-lb-task-02-p1.conf"
+    }
+  },
+  "interpretation": "Both nodes support cgroup v2 CPU/memory/pids and have systemd-run available. Current workers run as root inside a service-level cgroup with 150% CPU, 4 GiB memory and 100-task ceilings, KillMode=control-group and Restart=always. The per-task candidate is not deployed on either node (different app hash; LB_GUARD_TASK_ISOLATION unset). This is a host capability preflight, not a per-task isolation drill or formal Worker admission.",
+  "changes": [],
+  "limits": [
+    "Only local health was read; no task was submitted or dispatched.",
+    "No transient systemd scope was started.",
+    "No node configuration, service, network, ACL, or admission state was changed.",
+    "Single-node Bot02 canary still requires specific approval and bounded rollback acceptance."
+  ]
+}

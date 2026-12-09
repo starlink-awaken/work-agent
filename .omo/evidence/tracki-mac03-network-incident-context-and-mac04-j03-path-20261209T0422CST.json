@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T04:22:30+08:00",
+  "scope": "tracki_mac03_tailnet_dns_incident_context_and_j03_model_path",
+  "mac03": {
+    "host": "unit-mac-03",
+    "tailnet_ping": "pong via 192.168.77.203:41642",
+    "ssh": "succeeded after one banner timeout",
+    "launchd_path": "/Users/xiamingxing/.local/state/fleet-ops/cycle-launchd-migration/executable-overrides:/Users/xiamingxing/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+    "tailscale_wrapper": "/Users/xiamingxing/.local/bin/tailscale explicitly passes --socket=/var/run/tailscale.brew.sock",
+    "manual_probe_caveat": "Calling /opt/homebrew/bin/tailscale directly without --socket fails because it uses /var/run/tailscaled.socket; this is not the scheduled collector command path.",
+    "incident_context": {
+      "at": "2026-12-09T04:00:05+08:00",
+      "drift_check": "tailscale-unavailable informational skip",
+      "service_health": {
+        "infra-net-01-coredns": "DEGRADED",
+        "infra-ops-01-coredns": "PASS",
+        "infra-net-01-ops-https": "PASS"
+      },
+      "next_natural_sample": "all registered endpoints PASS; incident ledger resolved 2",
+      "cause": "UNKNOWN"
+    }
+  },
+  "unit_mac04_j03": {
+    "model_volume_uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B",
+    "qwen3_4b_weight_path": "/Volumes/Model/LMStudio/lmstudio-community/Qwen3-4B-Instruct-2507-MLX-4bit",
+    "qwen3_4b_under_omlx_models_active": false,
+    "admin_key_file_present": false,
+    "finding": "The observed Qwen3-4B directory belongs to LMStudio; this readback does not prove native oMLX discovery or an approved loadable ID-to-path mapping. No model was loaded or called."
+  },
+  "changes_made": false
+}

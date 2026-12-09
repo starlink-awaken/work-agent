@@ -1,0 +1,29 @@
+{
+  "schema": "track-i-read-only-evidence/v1",
+  "measured_at": "2026-12-08T14:50:37+08:00",
+  "subject": "unit-mac-03 and unit-mac-04 tailscaled proxy-startup dependency",
+  "scope": {
+    "scenario": "Strict HostKey SSH read of each Mac's system tailscaled LaunchDaemon and its declared proxy environment; strict HostKey SSH read of the fixed registered proxy host only.",
+    "invocation": "BatchMode SSH with StrictHostKeyChecking=yes, UpdateHostKeys=no, ControlPath=none; macOS reads launchctl/plistlib/ps only; exec-host-01 reads systemctl show plus ss and lsof only for TCP 17890.",
+    "actions_not_taken": ["credential or proxy-value output", "control-plane or WAN probe", "service/network/account/launchd change", "restart or failover test"]
+  },
+  "mac_hosts": {
+    "unit-mac-03": {
+      "tailscaled": {"launchd_domain":"system/com.tailscale.tailscaled","state":"running","uid":0,"ppid":1,"program":"/opt/homebrew/bin/tailscaled","same_label_in_console_gui_domain":false,"runtime_proxy_key_present":true},
+      "static_proxy": {"HTTP_PROXY":"192.168.77.10:17890","HTTPS_PROXY":"192.168.77.10:17890","ALL_PROXY":"192.168.77.10:17890","NO_PROXY":"SET_REDACTED_BYPASS_LIST","lowercase_variants":"same endpoint or redacted bypass list"},
+      "classification":"SYSTEM_LAUNCHDAEMON_DEPENDS_ON_REGISTERED_LAN_PROXY_FOR_RECONNECTION__NOT_AQUA_DEPENDENT"
+    },
+    "unit-mac-04": {
+      "tailscaled": {"launchd_domain":"system/com.tailscale.tailscaled","state":"running","uid":0,"ppid":1,"program":"/opt/homebrew/bin/tailscaled","same_label_in_console_gui_domain":false,"runtime_proxy_key_present":false},
+      "static_proxy": {},
+      "classification":"SYSTEM_LAUNCHDAEMON_WITH_NO_DECLARED_CONTROL_PLANE_PROXY"
+    }
+  },
+  "proxy_host": {
+    "fleet_identity":"exec-host-01 / unit-hv-02",
+    "endpoint":"192.168.77.10:17890",
+    "service":{"name":"ts-controlplane-proxy.service","manager_domain":"systemd system service","load_state":"loaded","active_state":"active","sub_state":"running","main_pid":3058924,"uid":0,"ppid":1,"command":"python3"},
+    "listener_crosscheck":{"ss":["127.0.0.1:17890","192.168.77.10:17890"],"lsof":[{"command":"python3","pid":3058924,"uid":"root"}],"result":"Both mechanisms identify the declared listener and service process."}
+  },
+  "verdict":"03 has a system-level dependency on the registered LAN proxy; 04 does not. The proxy was active and listening at this observation. This does not prove control-plane Online state, external proxy reachability, or independent fault-domain recovery."
+}

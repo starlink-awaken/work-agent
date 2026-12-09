@@ -1,0 +1,32 @@
+{
+  "work_package": "SDR-007/Track-I/P1 network reliability",
+  "task_id": "TRACK-I-MAC03-TAILSCALE-CONTROL-RECOVERY",
+  "observed_at": "2026-12-09T10:38:25+08:00",
+  "observer": "current Track-I host via strict SSH alias unit-mac-03",
+  "method": "read-only Tailscale status through configured socket; launchctl system job and disabled-state read; plist property read",
+  "target": "unit-mac-03",
+  "checks": {
+    "ssh": "PASS",
+    "tailscale_backend": "Running",
+    "tailscale_self_online": true,
+    "tailscale_dns_name": "unit-mac-03.starling-lungfish.ts.net.",
+    "tailscale_ips": [
+      "100.93.88.38",
+      "fd7a:115c:a1e0::6c2b:5827"
+    ],
+    "launchdaemon_state": "running",
+    "launchdaemon_active_count": 1,
+    "launchdaemon_path": "/Library/LaunchDaemons/com.tailscale.tailscaled.plist",
+    "launchdaemon_disabled_state": "enabled",
+    "plist_run_at_load": true,
+    "plist_keep_alive": true,
+    "program": "/opt/homebrew/bin/tailscaled"
+  },
+  "changes_made": false,
+  "limits": [
+    "Cold-boot persistence is not proven until a safe reboot test is completed.",
+    "The earlier candidate bootstrap EIO root cause remains unknown; its script rolled back the candidate plist.",
+    "Tailnet SSH tcp:22 from unit-mac-01 remains denied by the last read-only policy evidence; this check did not change ACLs."
+  ],
+  "source_note": "Readback includes creator-provided launchctl output and current strict-SSH live status; no credentials or private keys were read."
+}

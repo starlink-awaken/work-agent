@@ -1,0 +1,147 @@
+{
+  "observed_at": "2026-12-09T03:19:02Z",
+  "work_package": "SDR-007/Track-I/P1 storage and recovery",
+  "task_id": "TRACK-I-P1-J05-NAS-BACKUP-RESTORE",
+  "scope": "read-only current backup coverage across reachable PVE hosts and NAS",
+  "host_identity": {
+    "unit_hv_01": {
+      "tailnet_ip": "100.101.117.120",
+      "host_key_method": "strict SSH using HostKeyAlias 192.168.77.33 after live ED25519 fingerprint matched the existing pinned LAN identity",
+      "known_hosts_changed": false,
+      "ssh_user": "root"
+    },
+    "other_hosts": "strict host-key checking retained; no key acceptance or bypass"
+  },
+  "pve": {
+    "285h-01": {
+      "os_hostname": "285h-01",
+      "cluster_backup_jobs": 0,
+      "backup_storage": [
+        {
+          "name": "local",
+          "type": "dir",
+          "status": "active"
+        }
+      ],
+      "qm_count": 0,
+      "pct_count": 0
+    },
+    "285h-03": {
+      "os_hostname": "unit-hv-03",
+      "cluster_backup_jobs": 0,
+      "backup_storage": [
+        {
+          "name": "local",
+          "type": "dir",
+          "status": "active"
+        }
+      ],
+      "qm_count": 0,
+      "pct_count": 0
+    },
+    "285h-02": {
+      "tailnet_name": "unit-hv-04",
+      "tailnet_ip": "100.110.196.119",
+      "tailnet_online": false,
+      "last_seen_utc": "2026-12-08T08:02:58.1Z",
+      "lan_ip": "192.168.77.34",
+      "lan_probe_from_unit_mac_03": "Host is down",
+      "backup_configuration": "UNKNOWN because host is unreachable"
+    },
+    "exec-host-01": {
+      "scheduled_backup_jobs_enabled": 5,
+      "jobs": [
+        {
+          "id": "daily-botpool",
+          "schedule": "21:00",
+          "guests": [
+            "101",
+            "102"
+          ],
+          "storage": "backup-staging"
+        },
+        {
+          "id": "daily-botpool-hdd",
+          "schedule": "22:00",
+          "guests": [
+            "101",
+            "102"
+          ],
+          "storage": "backup-hdd"
+        },
+        {
+          "id": "daily-data-center",
+          "schedule": "23:15",
+          "guests": [
+            "110"
+          ],
+          "storage": "backup-staging"
+        },
+        {
+          "id": "a42f1e33-2c90-43b3-a95e-39bb161bd8c6",
+          "schedule": "00:45",
+          "guests": [
+            "110"
+          ],
+          "storage": "bot-05-pbs"
+        },
+        {
+          "id": "daily-botpool-pbs",
+          "schedule": "01:30",
+          "guests": [
+            "101",
+            "102"
+          ],
+          "storage": "bot-05-pbs"
+        }
+      ],
+      "latest_five_vzdump_task_statuses": [
+        "OK",
+        "OK",
+        "OK",
+        "OK",
+        "OK"
+      ],
+      "storage_status": [
+        {
+          "name": "backup-hdd",
+          "type": "dir",
+          "status": "active",
+          "used_percent": 11.68
+        },
+        {
+          "name": "backup-staging",
+          "type": "dir",
+          "status": "active",
+          "used_percent": 11.68
+        },
+        {
+          "name": "bot-05-pbs",
+          "type": "pbs",
+          "status": "active",
+          "used_percent": 3.4
+        },
+        {
+          "name": "local",
+          "type": "dir",
+          "status": "active",
+          "used_percent": 8.66
+        }
+      ]
+    }
+  },
+  "cross_reference": {
+    "nas_declared_backup_targets_current": "all three registered targets exist but contain zero files to depth 2",
+    "prior_pbs_verification": "latest snapshots for VM 101, VM 102, CT 110 were verified OK at 2026-12-09 02:15 CST with zero errors; this is earlier evidence and not a restore test",
+    "local_copy_fault_domain": "backup-staging and backup-hdd were previously measured as directories on the same ext4 filesystem; they are not independent copies",
+    "pbs_independence": "separate host; site/power/network independence and immutability not established"
+  },
+  "not_proven": [
+    "real restore of any guest or file",
+    "backup coverage for unit-hv-04/285h-02 while unreachable",
+    "UGOS-native NAS backup task configuration and history",
+    "Time Machine destination remains absent per prior 11:01 CST live read"
+  ],
+  "changes_made": [],
+  "next_action": "Keep restore authorization pending. Recover/reconcile unit-hv-04 reachability and obtain the UGOS job/history readout from its owner; then use existing approved isolated restore scope if still current."
+}

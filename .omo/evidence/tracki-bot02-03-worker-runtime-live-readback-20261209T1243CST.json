@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T12:43:59+08:00",
+  "observer": "MBP via strict pinned SSH and LAN GET",
+  "scope": "read_only_worker_runtime_security_readback",
+  "changes": [],
+  "nodes": {
+    "bot-02": {
+      "tailnet_ip": "100.82.35.75",
+      "lan_ip": "192.168.77.22",
+      "hostname": "unit-bot-02",
+      "service": "worker.service",
+      "state": "active/running",
+      "user": "root",
+      "main_pid": 814,
+      "cgroup_limits": {"cpu": "150%", "memory_bytes": 4294967296, "tasks": 100, "kill_mode": "control-group", "restart": "always"},
+      "hardening": {"no_new_privileges": false, "protect_system": false, "protect_home": false, "private_tmp": false, "private_devices": false, "protect_control_groups": false, "system_call_filter": "~", "restrict_suid_sgid": false},
+      "systemd_analyze_security": "9.6 UNSAFE",
+      "listener": "0.0.0.0:8080",
+      "health": {"lan_get_http": 200, "auth_guard": true, "lease_guard": true, "domain_guard": true, "target_host_guard": true, "concurrency_guard": true, "persist_guard": true, "cancel_guard": true, "allowed_domains": ["work_lab"], "running": 0, "queued": 0}
+    },
+    "bot-03": {
+      "tailnet_ip": "100.105.254.65",
+      "lan_ip": "192.168.77.23",
+      "hostname": "unit-bot-03",
+      "service": "worker.service",
+      "state": "active/running",
+      "user": "root",
+      "main_pid": 850,
+      "cgroup_limits": {"cpu": "150%", "memory_bytes": 4294967296, "tasks": 100, "kill_mode": "control-group", "restart": "always"},
+      "hardening": {"no_new_privileges": false, "protect_system": false, "protect_home": false, "private_tmp": false, "private_devices": false, "protect_control_groups": false, "system_call_filter": "~", "restrict_suid_sgid": false},
+      "systemd_analyze_security": "9.6 UNSAFE",
+      "listener": "0.0.0.0:8080",
+      "health": {"lan_get_http": 200, "auth_guard": true, "lease_guard": true, "domain_guard": true, "target_host_guard": true, "concurrency_guard": true, "persist_guard": true, "cancel_guard": true, "allowed_domains": ["work_lab"], "running": 0, "queued": 0}
+    }
+  },
+  "network": {
+    "input_policy": "ACCEPT",
+    "tailscale_input_chain": "allows tailscale0; drops non-tailscale 100.64.0.0/10 source range",
+    "lan_health_reachable_from_mbp": true,
+    "interpretation": "Port 8080 is reachable on the lab LAN. Health exposes guard state; no job endpoint was called."
+  },
+  "existing_candidate": {
+    "status": "CANDIDATE_REVIEWED_NOT_DEPLOYED",
+    "per_task_cgroup_candidate": "LB_GUARD_TASK_ISOLATION unset on both nodes",
+    "known_limits": ["no network sandbox", "no filesystem sandbox", "does not remove root service identity"],
+    "next_gate": "Specific approval for a single-node bot-02 canary; no service or candidate changes performed."
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "schema": "track-i-read-only-evidence/v1",
+  "measured_at": "2026-12-08T21:30:00+08:00",
+  "subject": "Fleet Ops MBP collector PR #11 service-owner referral",
+  "scope": {
+    "read_only": true,
+    "repo_worktree_modified": false,
+    "pr_mutated": false,
+    "messages_sent": false
+  },
+  "authority_source": {
+    "path": "/Users/xiamingxing/Documents/@WorldGenesis/world-genesis-v1.0/genesis-collaboration/OWNERSHIP.yaml",
+    "track_i_role": "Fleet-Ops device/service/volume/operations facts and recovery evidence",
+    "source_and_deployment_rights": "Fleet Ops repository owner and host/service owners retain authority for source and deployment changes",
+    "named_collector_service_owner": "not named in the inspected authority record"
+  },
+  "github_pr_readback": {
+    "url": "https://github.com/starlink-awaken/fleet-ops/pull/11",
+    "state": "OPEN",
+    "title": "fix(fleet-ops): avoid blocking mobile Mac CPU probe",
+    "head_sha": "46519fecc2908f58420515ef8c7f1773088a5b28",
+    "repository_owner_and_pr_author": "starlink-awaken",
+    "author_association": "OWNER",
+    "assignees": [],
+    "review_requests": [],
+    "reviews": [],
+    "comments": 1,
+    "existing_comment": "The repo OWNER has already been asked to confirm whether they are the unique collector service owner or identify the responsible owner and authority. No reply/confirmation was present in the current PR readback."
+  },
+  "adjudication": {
+    "repository_owner_identity": "PROVEN: starlink-awaken is the GitHub repository owner/PR author with OWNER association",
+    "collector_service_owner": "UNKNOWN: no explicit service-owner ACK or separate appointment record found in inspected sources",
+    "referral": "The existing PR comment already directs the confirmation request to the repository owner; do not duplicate the comment.",
+    "track_i_acceptance_authority": "NOT_ESTABLISHED; no Track-I adoption or production permission inferred"
+  },
+  "checks": {
+    "fleet_ops_git_status_before_and_after": "shared worktree already dirty; this read did not modify it",
+    "local_pr_head_match": "PR head equals the requested frozen commit",
+    "no_merge_or_deployment": "true"
+  }
+}

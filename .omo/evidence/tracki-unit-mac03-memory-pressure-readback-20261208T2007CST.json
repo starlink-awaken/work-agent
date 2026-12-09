@@ -1,0 +1,22 @@
+{
+  "observed_at": "2026-12-08T20:08:07+08:00",
+  "target": "unit-mac-03",
+  "collector_snapshot": {
+    "source": "/Users/xiamingxing/.local/state/fleet-ops/state.json",
+    "snapshot_at": "2026-12-08T12:04:49.204911+00:00",
+    "state": "up",
+    "swap_used_pct": 64.8,
+    "swap_breach": "warn"
+  },
+  "live_read": {
+    "method": "strict SSH alias unit-mac-03; macOS memory_pressure and sysctl read-only",
+    "stdout": "The system has 25769803776 (1572864 pages with a page size of 16384).\n\nStats: \nPages free: 9978 \nPages purgeable: 2512 \nPages purged: 2295606 \n\nSwap I/O:\nSwapins: 134493 \nSwapouts: 441599 \n\nPage Q counts:\nPages active: 238014 \nPages inactive: 241677 \nPages speculative: 1560 \nPages throttled: 0 \nPages wired down: 527793 \n\nCompressor Stats:\nPages used by compressor: 520042 \nPages decompressed: 8801136 \nPages compressed: 15083667 \n\nFile I/O:\nPageins: 13781279 \nPageouts: 11618 \n\nSystem-wide memory free percentage: 31%\nvm.swapusage: total = 2048.00M  used = 1327.94M  free = 720.06M  (encrypted)\nvm.memory_pressure: 0\n",
+    "sha256": "d92643d143e4c53e7d36f3fbaabcf1dfc5c33c42dc8608bc23a95392ad260519",
+    "exit_code": 0
+  },
+  "interpretation": "Fleet Ops snapshot reports a swap-used warning. The direct sample reports 31% system-wide memory free and vm.memory_pressure=0, with 1327.94M of 2048M swap used. This is a point-in-time sample; it does not prove long-term stability or justify changing thresholds.",
+  "limitations": [
+    "no memory or process configuration changed",
+    "the Fleet Ops source worktree is dirty and 93 commits behind origin/main; its local threshold text is not asserted to be deployed config"
+  ]
+}

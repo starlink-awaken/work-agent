@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T06:09:45Z",
+  "observer": "MBP local read-only archive inspection",
+  "work_package": "SDR-007/Track-I/P1 J05 backup and recovery",
+  "scope": "Full tar member-index traversal for all locally staged LXC archives",
+  "method": "zstd -dc -- <archive> | /usr/bin/tar -tf -",
+  "archives_checked": 12,
+  "unverified": 0,
+  "results": [
+    {"name":"vzdump-lxc-110-2026_11_26-23_15_01.tar.zst","tar_exit":0,"members":22010},
+    {"name":"vzdump-lxc-110-2026_11_27-23_15_06.tar.zst","tar_exit":0,"members":22017},
+    {"name":"vzdump-lxc-110-2026_11_28-23_15_01.tar.zst","tar_exit":0,"members":22017},
+    {"name":"vzdump-lxc-110-2026_11_30-23_15_00.tar.zst","tar_exit":0,"members":22017},
+    {"name":"vzdump-lxc-110-2026_12_01-23_15_06.tar.zst","tar_exit":0,"members":22020},
+    {"name":"vzdump-lxc-110-2026_12_02-23_15_01.tar.zst","tar_exit":0,"members":22020},
+    {"name":"vzdump-lxc-110-2026_12_03-23_15_07.tar.zst","tar_exit":0,"members":22020},
+    {"name":"vzdump-lxc-110-2026_12_04-23_15_04.tar.zst","tar_exit":0,"members":22020},
+    {"name":"vzdump-lxc-110-2026_12_05-23_15_03.tar.zst","tar_exit":0,"members":22020},
+    {"name":"vzdump-lxc-110-2026_12_06-23_15_04.tar.zst","tar_exit":0,"members":22020},
+    {"name":"vzdump-lxc-110-2026_12_07-23_15_07.tar.zst","tar_exit":0,"members":22020},
+    {"name":"vzdump-lxc-110-2026_12_08-23_15_03.tar.zst","tar_exit":0,"members":22020}
+  ],
+  "correction": {
+    "supersedes": ".omo/evidence/tracki-j05-pve-archive-structure-readback-20261209T140455CST.json:checks.tar_member_count",
+    "previous_value": 744,
+    "corrected_value_latest_archive": 22020,
+    "reason": "The earlier bsdtar -I invocation produced a filtered entry count rather than a full member traversal. Explicit zstd decompression piped to tar -tf traversed the full index. Preserve the earlier receipt as historical evidence but do not use its count."
+  },
+  "limits": [
+    "Tar index traversal plus zstd integrity does not prove VMA guest structure, guest bootability, application consistency, PBS restoreability, or application-level recovery.",
+    "No archive was extracted to a restore target; no restore, configuration change, or data deletion was performed."
+  ]
+}

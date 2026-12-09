@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T05:46:00+08:00",
+  "work_package": "SDR-007/Track-I/P1 Fleet Ops service reliability",
+  "node": "unit-mac-03",
+  "scope": "read_only_followup_after_natural_cycle",
+  "observations": {
+    "fleet_ops": {
+      "snapshot_mtime": "2026-12-09T05:44:25+08:00",
+      "cycle_interval_seconds": 300,
+      "cycle_runs": 193,
+      "last_exit_code": 0,
+      "job_state": "exited"
+    },
+    "memory": {
+      "system_free_percent": 25,
+      "swap_total_mib": 6144.0,
+      "swap_used_mib": 5404.75,
+      "swap_free_mib": 739.25,
+      "prior_same_session_swap_used_mib": 5319.31,
+      "observed_swap_used_delta_mib": 85.44,
+      "vm_stat_pageouts_cumulative": 18906,
+      "vm_stat_swapins_cumulative": 170777,
+      "vm_stat_swapouts_cumulative": 910807,
+      "prior_vm_stat": {
+        "pageouts": 18905,
+        "swapins": 170765,
+        "swapouts": 905339
+      },
+      "elapsed_time_exact": false
+    }
+  },
+  "assessment": "The Fleet Ops cycle advanced naturally from 192 to 193 and exited 0. Swap used increased by 85.44 MiB between same-session samples; exact elapsed seconds were not captured. System free memory is now 25%. This confirms a short-window increase but does not establish sustained rate, pressure severity, or cause. No process or configuration was changed.",
+  "next_action": "Continue read-only monitoring. Ask the LM Studio/model service owner to assess whether idle resident models are intended and whether a model-unload policy is approved; do not unload models or change runtime settings without that owner decision.",
+  "changes_made": false
+}

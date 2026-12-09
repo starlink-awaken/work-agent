@@ -1,0 +1,30 @@
+{
+  "observed_at": "2026-12-09T02:47:36+08:00",
+  "node": "unit-mac-04",
+  "scope": "read_only_model_volume_mount_daemon_and_loopback_health",
+  "model_volume": {
+    "mount_point": "/Volumes/Model",
+    "mounted": true,
+    "filesystem": "APFS",
+    "uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B"
+  },
+  "mount_guard": {
+    "label": "system/com.work-agent.model-volume-mount",
+    "runs": 1007,
+    "last_exit_code": 0,
+    "run_interval_seconds": 60
+  },
+  "service_health": {
+    "url": "http://127.0.0.1:8082/health",
+    "http_status": 200,
+    "body_status": "ok"
+  },
+  "actions": {
+    "credential_read": false,
+    "authenticated_catalog_request": false,
+    "model_load": false,
+    "inference": false,
+    "service_or_config_change": false
+  },
+  "verdict": "PHYSICAL_VOLUME_AND_HEALTH_ONLY; MODEL_CATALOG_AND_INFERENCE_QUALIFICATION_NOT_ESTABLISHED"
+}

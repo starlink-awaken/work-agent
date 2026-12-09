@@ -1,0 +1,26 @@
+{
+  "observed_at": "2026-12-09T01:53:58+08:00",
+  "node": "unit-mac-03",
+  "source": "current Codex host via SSH alias unit-mac-03",
+  "checks": {
+    "ssh_hostname": "unit-mac-03",
+    "tailscale_backend": "Running",
+    "tailscale_online": true,
+    "tailscale_ipv4": "100.93.88.38",
+    "tailscale_ipv6_present": true,
+    "tailscale_health": [],
+    "launchd_service": "system/com.tailscale.tailscaled running",
+    "launchd_run_at_load": true,
+    "launchd_keep_alive": true,
+    "daemon_socket": "/var/run/tailscale.brew.sock",
+    "launchd_stdout_stderr": "/var/log/tailscaled.log"
+  },
+  "scope": "read-only live verification after creator manually bootstrapped the original LaunchDaemon",
+  "not_proven": [
+    "cold-boot recovery",
+    "proxy independence",
+    "WAN failover",
+    "long-duration stability"
+  ],
+  "change_made": false
+}

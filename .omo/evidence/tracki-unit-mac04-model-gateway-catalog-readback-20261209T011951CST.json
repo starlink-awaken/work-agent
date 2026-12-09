@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "measured_at": "2026-12-09T01:19:51+08:00",
+  "node": "unit-mac-04",
+  "transport": "strict configured SSH alias from MBP",
+  "scope": "read-only loopback LiteLLM catalog; no inference or credential",
+  "endpoint": "http://127.0.0.1:9000/coding/v1/models",
+  "http": 200,
+  "model_count": 1,
+  "model_ids": [
+    "/Volumes/Model/LMStudio/mlx-community/mistralai_Devstral-Small-2-24B-Instruct-2512-MLX-8Bit"
+  ],
+  "interpretation": "Declared coding route currently resolves to the Devstral model on the registered external Model volume. This is discovery/routing metadata only; no generation occurred.",
+  "mutations": [],
+  "not_established": [
+    "fresh generation through this route",
+    "restart/cold-start",
+    "missing-volume recovery",
+    "native oMLX authenticated model load under Decision 006"
+  ]
+}

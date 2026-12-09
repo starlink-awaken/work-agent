@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T03:11:53+08:00",
+  "task_id": "TRACK-I-J03-DECISION006-LIVE-PREFLIGHT-20261209",
+  "node": "unit-mac-04",
+  "scope": "strict_ssh_read_only_volume_service_and_resource_preflight",
+  "ssh": {
+    "host_key_alias": "192.168.77.204",
+    "strict_host_key_checking": true,
+    "result": "connected"
+  },
+  "volume": {
+    "mount_point": "/Volumes/Model",
+    "volume_name": "Model",
+    "mounted": true,
+    "filesystem": "APFS",
+    "uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B"
+  },
+  "candidate": {
+    "model": "Qwen3-4B-Instruct-2507-MLX-4bit",
+    "path": "/Volumes/Model/LMStudio/lmstudio-community/Qwen3-4B-Instruct-2507-MLX-4bit",
+    "directory_present": true
+  },
+  "service": {
+    "launchd_label": "system/com.local.work-agent.studio-omlx-headless",
+    "state": "running",
+    "active_count": 1,
+    "health_url": "http://127.0.0.1:8000/health",
+    "http_status": 200,
+    "body_status": "healthy",
+    "model_count": 2,
+    "loaded_count": 0,
+    "default_model_name": "MiniCPM5-1B-MLX"
+  },
+  "resources": {
+    "physical_memory_bytes": 137438953472,
+    "memory_pressure_free_percent": 94,
+    "vm_stat_page_size_bytes": 16384,
+    "vm_stat_pages_free": 95431,
+    "vm_stat_pages_inactive": 5431437,
+    "vm_stat_pages_speculative": 405,
+    "available_gib_measurement_contract": "UNDEFINED_BY_DECISION_006; free-percent reading was not converted into GiB"
+  },
+  "actions": {
+    "credential_read": false,
+    "authenticated_model_list": false,
+    "model_load": false,
+    "inference": false,
+    "unload": false,
+    "service_or_config_change": false
+  },
+  "gates_remaining": [
+    "service-owner-approved credential-safe in-memory API helper/control path is not identified",
+    "authenticated exact model ID to candidate path association remains unverified",
+    "Decision 006 requires at least 32 GiB available; no approved scope-matched GiB measurement method is defined"
+  ],
+  "verdict": "HOST_VOLUME_SERVICE_AND_ANONYMOUS_LOADED_COUNT_BASELINE_CONFIRMED; STOP_BEFORE_AUTHENTICATED_MODEL_OPERATION"
+}

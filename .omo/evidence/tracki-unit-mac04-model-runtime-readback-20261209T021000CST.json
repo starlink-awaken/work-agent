@@ -1,0 +1,29 @@
+{
+  "observed_at": "2026-12-09T02:13:03+08:00",
+  "node": "unit-mac-04",
+  "scope": "read_only_model_volume_mount_daemon_and_backend_health",
+  "volume": {
+    "mountpoint": "/Volumes/Model",
+    "uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B",
+    "mounted": true,
+    "filesystem": "APFS"
+  },
+  "mount_daemon": {
+    "label": "com.work-agent.model-volume-mount",
+    "run_interval_seconds": 60,
+    "runs": 974,
+    "last_exit_code": 0,
+    "current_state": "oneshot exited"
+  },
+  "backend": {
+    "endpoint": "http://127.0.0.1:8082/health",
+    "http": 200,
+    "body_status": "ok"
+  },
+  "limits": [
+    "Health endpoint does not establish authenticated model discovery or generation.",
+    "Cold-boot persistence and missing-volume recovery remain untested.",
+    "Decision 006 authenticated Qwen3-4B qualification remains blocked on an approved credential-safe API path and baseline contract."
+  ],
+  "mutation": "A temporary response body file was created under /tmp for the HTTP status readback and removed in the same command; no persistent configuration or service state was changed."
+}

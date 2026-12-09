@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T07:27:00+08:00",
+  "work_package": "SDR-007/Track-I/P1 J03 model physical qualification and Fleet Ops readiness truth",
+  "node": "unit-mac-04",
+  "scope": "read-only candidate-source streamed over existing MBP SSH session; no remote file install",
+  "candidate": {
+    "path": "/private/tmp/fleet-ops-tracki-omlx-readiness/hosts/unit-mac-04/ssh/studio-readiness.py",
+    "sha256": "4a3ff61a8ae620ccce13999fcaf621b8b3b424f8cfa0ea7b18db45ce8b190609",
+    "independent_review": "WATCH / APPROVE; no HIGH or CRITICAL findings; one MEDIUM deployment-invocation evidence gap"
+  },
+  "live_run": {
+    "python": "/Applications/oMLX.app/Contents/Resources/Python/cpython-3.11/bin/python3.11 -I -",
+    "transport": "ssh stdin, candidate set SSH_ORIGINAL_COMMAND=studio-omlx-health-v1 in remote command environment",
+    "result": {
+      "schema": 1,
+      "host": "unit-mac-04",
+      "service": "omlx",
+      "readiness": "ready",
+      "model_volume": "mounted",
+      "observed_at": 1796772281.2038
+    }
+  },
+  "installed_target": {
+    "path": "/Users/xiamingxing/.local/state/work-agent/studio128-readiness-v1/studio-readiness.py",
+    "sha256": "fa461647acba349f0103b5db34e76eb9de0c10803faa7cb3e26ac52eeba19cf8",
+    "mode": "0600",
+    "uid": 501,
+    "gid": 20,
+    "bytes": 8588,
+    "mtime": "2026-12-04T10:11:06+0800"
+  },
+  "live_crosscheck": {
+    "launchdaemon": "system/com.local.work-agent.studio-omlx-headless running",
+    "health": "healthy HTTP 200",
+    "model_volume_uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B",
+    "collector_snapshot_readiness": "unavailable",
+    "collector_snapshot_volume": "mounted"
+  },
+  "limits": [
+    "Source-stream run is not proof of invocation through the production authorized_keys forced-command path",
+    "No forced-command/key, service config, collector, or host file was changed",
+    "No authenticated model catalog was queried; no model loaded and no inference run",
+    "Production install and forced-command end-to-end verification remain pending explicit owner/creator authorization"
+  ],
+  "rollback_plan": "Before install, create a mode-preserving backup of the existing target; atomically replace only the read-only probe; verify target hash and invoke existing restricted command from its authorized collector; on any mismatch restore backup atomically. No service restart required."
+}

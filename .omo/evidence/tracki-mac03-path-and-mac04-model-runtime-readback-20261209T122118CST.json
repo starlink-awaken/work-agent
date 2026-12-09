@@ -1,0 +1,39 @@
+{
+  "work_package": "SDR-007/Track-I/P1 network reliability and J03 model physical qualification",
+  "observed_at": "2026-12-09T12:21:18+08:00",
+  "observer": "Track-I host using strict configured SSH host identities",
+  "unit_mac_03": {
+    "strict_ssh": "PASS",
+    "hostname": "unit-mac-03",
+    "tailscale_online": true,
+    "tailscale_dns_name": "unit-mac-03.starling-lungfish.ts.net.",
+    "unit_mac_01_to_mac03_tcp_22": "PASS",
+    "macos_application_firewall": "enabled",
+    "stealth_mode": "enabled",
+    "pf_rules": "UNREADABLE; sudo -n requires a password",
+    "cold_boot_persistence": "NOT_TESTED"
+  },
+  "unit_mac_04": {
+    "model_volume": {
+      "mounted": true,
+      "volume_uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B",
+      "filesystem": "APFS",
+      "protocol": "PCI-Express",
+      "capacity_bytes": 2048198492160,
+      "smart_status": "Verified"
+    },
+    "native_omlx_health_http": 200,
+    "native_omlx_server_process": "present",
+    "external_mlx_servers": [
+      {"process": "mlx_lm.server", "listen": "127.0.0.1:8082"},
+      {"process": "mlx_lm.server", "listen": "127.0.0.1:8083"}
+    ],
+    "litellm_gateway_listen": "127.0.0.1:4000",
+    "model_catalog_and_inference": "NOT_VERIFIED; no credential was read or used"
+  },
+  "changes_made": false,
+  "limits": [
+    "A successful health endpoint and live listeners do not establish model discovery, loaded weights, inference quality, or cold-start recovery.",
+    "No Tailnet, firewall, storage, model, or service configuration was changed."
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T05:46:37Z",
+  "observer": "MBP via existing strict SSH aliases",
+  "work_package": "SDR-007/Track-I/P1 remote engineering environment",
+  "scope": "creator-approved addition of one source public key to unit-mac-03 xiamingxing authorized_keys",
+  "approval": "Creator replied \"追加吧\" to the exact single-key account-authorization request.",
+  "source": {
+    "node": "unit-mac-01",
+    "ssh_user": "xiamingxing",
+    "key_type": "ED25519",
+    "fingerprint": "SHA256:A4HlnBOxKZhwb+VxiAK8edWDNGnOIKA2lURMnT4oEgg"
+  },
+  "target": {
+    "node": "unit-mac-03",
+    "ssh_user": "xiamingxing",
+    "authorized_keys_owner": "xiamingxing",
+    "authorized_keys_mode": "600",
+    "matching_key_count": 1
+  },
+  "backup": "/Users/xiamingxing/.ssh/authorized_keys.tracki-backup.20261209T134615",
+  "verification": {
+    "source_to_target_ssh_batch_mode": "PASS",
+    "strict_host_key_checking": "PASS",
+    "reported_hostname": "unit-mac-03",
+    "tailnet_tcp_22": "reachable"
+  },
+  "changes": [
+    "Appended only the approved public key to unit-mac-03 xiamingxing authorized_keys."
+  ],
+  "not_changed": [
+    "Tailscale ACL/policy",
+    "other authorized keys",
+    "SSH daemon configuration",
+    "Tailscale API key"
+  ],
+  "credentials": {
+    "private_key_read_or_transferred": false,
+    "api_key_used": false
+  }
+}

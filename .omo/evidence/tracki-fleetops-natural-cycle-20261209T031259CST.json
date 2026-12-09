@@ -1,0 +1,42 @@
+{
+  "observed_at": "2026-12-09T03:12:59+08:00",
+  "scope": "live_fleetops_natural_cycle_and_state_sync_readback",
+  "source": "/Users/xiamingxing/.local/state/fleet-ops/state.json",
+  "collector": "unit-mac-03",
+  "state_file_mtime": "2026-12-09T03:12:59+08:00",
+  "nodes": {
+    "unit-mac-03": {
+      "state": "up",
+      "observation_result": "success",
+      "observed_at": "2026-12-09T03:12:58.544576+08:00",
+      "tailscale_mode": "daemon",
+      "tailscale_running": true
+    },
+    "infra-net-01": {
+      "state": "up",
+      "observation_result": "success",
+      "observed_at": "2026-12-09T03:12:58.544576+08:00",
+      "tailscale_mode": "daemon",
+      "tailscale_running": true
+    },
+    "infra-ops-01": {
+      "state": "up",
+      "observation_result": "success",
+      "observed_at": "2026-12-09T03:12:58.544576+08:00",
+      "tailscale_mode": "daemon",
+      "tailscale_running": true
+    }
+  },
+  "fleetops_sync": {
+    "launchd_label": "system/com.fleetops.sync",
+    "state_at_read": "running",
+    "run_interval_seconds": 60,
+    "runs": 6854,
+    "last_exit_code": 0
+  },
+  "change_made": false,
+  "limits": [
+    "Current natural-cycle success does not verify WAN failover, alert delivery, or long-duration stability.",
+    "unit-mac-03 cold-boot recovery after power loss without GUI login remains unverified."
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "schema": "track-i-read-only-evidence/v1",
+  "measured_at": "2026-12-08T14:11:29Z",
+  "task_id": "TRACK-I-J03-UNIT-MAC04-EXTERNAL-MODEL-RUNTIME-LIVE-20261208",
+  "target": "unit-mac-04",
+  "transport": {
+    "endpoint": "192.168.77.204",
+    "host_key_alias": "192.168.77.204",
+    "strict_host_key_checking": true,
+    "batch_mode": true
+  },
+  "external_model_volume": {
+    "mount_path": "/Volumes/Model",
+    "uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B",
+    "protocol": "PCI-Express",
+    "device_id": 16777244,
+    "available": "992 GiB",
+    "used_percent": 48
+  },
+  "external_model_runtime": {
+    "config_path": "/Volumes/Model/omlx/conf/models.json",
+    "configured_model_count": 23,
+    "proxy_bind": "127.0.0.1:9000",
+    "proxy_catalog_http": 200,
+    "live_backends": [
+      {
+        "key": "coding",
+        "port": 8082,
+        "listener": true,
+        "catalog_http": 200,
+        "model_id": "/Volumes/Model/LMStudio/mlx-community/mistralai_Devstral-Small-2-24B-Instruct-2512-MLX-8Bit"
+      },
+      {
+        "key": "reasoning",
+        "port": 8083,
+        "listener": true,
+        "catalog_http": 200,
+        "model_id": "/Volumes/Model/LMStudio/lmstudio-community/GLM-4.7-Flash-MLX-8bit"
+      }
+    ]
+  },
+  "separate_native_headless_service": {
+    "system_launchd_label": "com.local.work-agent.studio-omlx-headless",
+    "run_at_load": true,
+    "gui_502_domain": "NOT_PRESENT_AT_OBSERVATION",
+    "configured_model": "Qwen3-4B-Instruct-2507-MLX-4bit",
+    "configured_model_root": "/Users/xiamingxing/.local/share/work-agent/models",
+    "internal_home_device_id": 16777230,
+    "health_http": 200,
+    "anonymous_model_catalog_http": 401,
+    "source_preflight_requires_model_root_device_to_match_home": true
+  },
+  "resources": {
+    "system_memory_free_percent": 93,
+    "swap_used": "0.00M"
+  },
+  "qualification": {
+    "external_volume_model_identity": "PROVEN_FOR_TWO_LIVE_BACKENDS",
+    "external_runtime_catalog": "LIVE",
+    "inference": "NOT_TESTED",
+    "cold_boot": "NOT_TESTED",
+    "missing_volume_recovery": "NOT_TESTED",
+    "native_headless_authenticated_baseline": "PENDING_DECISION_006_SERVICE_OWNER_APPROVED_IN_MEMORY_HELPER",
+    "interpretation": "The external Model-volume runtime and the native headless service are separate chains. The two loaded external backends are proven by configured ports and their own /v1/models responses. The native headless service's configured model root is on the internal system volume, not /Volumes/Model."
+  },
+  "mutations": []
+}

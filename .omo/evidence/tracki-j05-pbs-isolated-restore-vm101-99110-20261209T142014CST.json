@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T06:20:14Z",
+  "observer": "MBP via pinned strict SSH to PVE unit-hv-02",
+  "work_package": "SDR-007/Track-I/P1 J05 backup and recovery",
+  "creator_approval": "Approved in-thread for this exact operation: restore PBS VM 101 snapshot to unused VMID 99110 on vm-fast, remove cloned network interface, leave stopped; do not start guest or modify source backup.",
+  "preflight": {
+    "source_snapshot": "bot-05-pbs:backup/vm/101/2026-12-08T17:30:02Z",
+    "source_snapshot_bytes": 68719477973,
+    "target_vmid_before_restore": "absent",
+    "target_storage": "vm-fast",
+    "target_storage_before_restore": "active; 1954910519 KiB available",
+    "pbs_storage_before_restore": "active; 211634424 KiB available",
+    "source_vm_before_restore": "running"
+  },
+  "operation": {
+    "command": "qmrestore bot-05-pbs:backup/vm/101/2026-12-08T17:30:02Z 99110 --storage vm-fast --start 0",
+    "pve_task_upid": "UPID:exec-host-01:003AE911:02912356:6B18F2AC:qmrestore:99110:root@pam:",
+    "pve_task_status": "OK",
+    "restore_bytes": 68719476736,
+    "duration_seconds": 9.99,
+    "target_volumes": [
+      "vm-fast:vm-99110-disk-0 (64 GiB)",
+      "vm-fast:vm-99110-cloudinit"
+    ]
+  },
+  "post_restore_safety": {
+    "target_name": "restore-check-vm101-99110",
+    "target_status": "stopped",
+    "target_onboot": 0,
+    "target_network_interfaces": [],
+    "target_system_disk": "vm-fast:vm-99110-disk-0",
+    "source_vm_101_status": "running",
+    "source_vm_101_config_unchanged_readback": {
+      "name": "vm-code-01",
+      "onboot": 1,
+      "net0": "virtio=BC:24:11:F7:0A:05,bridge=vmbr0,firewall=1",
+      "disk": "vm-fast:vm-101-disk-0"
+    },
+    "source_snapshot_still_present": true,
+    "guest_started": false
+  },
+  "limits": [
+    "This proves a PBS snapshot was restored successfully to new PVE volumes and the task ended TASK OK.",
+    "The restored guest was intentionally not booted; guest OS, network isolation inside the guest, and application-level recovery are unverified.",
+    "No source backup or VM 101 volume was modified."
+  ]
+}

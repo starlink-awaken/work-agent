@@ -1,0 +1,129 @@
+{
+  "schema_version": 1,
+  "evidence_id": "AGY-STANDIN-TRACKI-TAILNET-MODEL-READINESS-20261208T042243Z",
+  "captured_at": "2026-12-08T04:22:43Z",
+  "scope": {
+    "read_only": true,
+    "tailnet_policy_writes": false,
+    "network_switches": false,
+    "volume_operations": false,
+    "inference_operations": false,
+    "service_changes": false,
+    "credentials_printed": false,
+    "credentials_persisted": false,
+    "raw_policy_persisted": false,
+    "not_an_inventory": true,
+    "not_a_competing_authority": true
+  },
+  "approved_read_only_entrypoints": {
+    "observer_source": "ops/tailnet-observer/tailnet_observer.py",
+    "observer_service": "ops/tailnet-observer/work-agent-tailnet-observer.service",
+    "observer_contract": "A DynamicUser systemd oneshot loads an encrypted credential and requests only policy_file:read, dns:read, devices:core:read, devices:posture_attributes:read and services:read. Its durable output is counts, change digests and app-connector summary, not people/group or per-rule mappings.",
+    "current_fuller_read_contract": "/Users/xiamingxing/.local/state/work-agent/closeouts/20261203-tailnet-current-access.003HZE9b/run-current.sh",
+    "keychain_provisioning_receipt": "/Users/xiamingxing/.local/state/work-agent/closeouts/20261129-a-tailnet-keychain-stage.cTEQNy/operator-output.Bxf7gE",
+    "keychain_receipt_observed": [
+      "A_PREFLIGHT_VERIFIED",
+      "KEYCHAIN_ITEM_FOUND",
+      "OAUTH_READONLY_BASELINE_VERIFIED",
+      "CREDENTIAL_TPM_PROVISIONED",
+      "A_SOURCE_AND_MBP_MATCHED_TIMER_ENABLED"
+    ],
+    "users_read_available": false,
+    "reason": "The existing observer scope does not include users:read; its historical read-current contract records the Users endpoint as unavailable without that scope."
+  },
+  "management_plane_attempt": {
+    "command_shape": "existing run-current.sh piped into an in-memory sanitizer; sanitizer emits only summary fields",
+    "result": "not_run_remotely",
+    "binary_observable": "ssh: Could not resolve hostname infra-ops-lan",
+    "effect": "The SSH client failed before remote systemd-run or encrypted credential loading. No Tailnet API result, policy write, credential value, or raw policy artifact was produced."
+  },
+  "local_contract_validation": {
+    "first_invocation": "python3 -B -m unittest ops.tailnet-observer.test_tailnet_observer -v",
+    "first_result": "failed only because the hyphenated directory is not an importable package path",
+    "full_relevant_invocation": "cd ops/tailnet-observer && python3 -B -m unittest test_tailnet_observer -v",
+    "result": "PASS",
+    "tests": 10,
+    "observable": "fixed scoped requests, private summaries, OAuth scope failure handling, redirection rejection and stale-state preservation all passed"
+  },
+  "latest_fleet_ops_unit_mac_04_snapshot": {
+    "source": "/Users/xiamingxing/.local/state/fleet-ops/state.json",
+    "source_mtime_utc": "2026-12-08T04:20:29Z",
+    "sample_observed_at_utc": "2026-12-08T04:20:29.288666+00:00",
+    "transport": "tailnet via unit-mac-03 collector",
+    "host_state": "up",
+    "observation_result": "success",
+    "model_volume_confirmation": {
+      "confirmed": false,
+      "class": "unknown",
+      "observed_at_utc": "2026-12-08T04:20:04.422059+00:00"
+    },
+    "omlx_confirmation": {
+      "confirmed": false,
+      "class": "unknown",
+      "observed_at_utc": "2026-12-08T04:20:04.422059+00:00"
+    },
+    "omlx_readiness": {
+      "status": "profile_invalid",
+      "readiness": "unknown",
+      "source_transport": "none"
+    },
+    "reported_nonacceptance_metrics": {
+      "loaded_models": 2,
+      "loading_models": 0,
+      "loaded_gb": 32.0,
+      "budget_gb": 72.0,
+      "headroom_gb": 40.0,
+      "model_volume_used_pct": 48.0
+    },
+    "interpretation": "The current Fleet Ops transport can observe the Studio, but its own model-volume and oMLX confirmation fields are UNKNOWN/false. The reported model metrics are not acceptance evidence for mounted volume, native model discovery, inference, cold start or recovery."
+  },
+  "declared_volume_reference": {
+    "authority": "/Users/xiamingxing/Project/fleet-ops/inventory/hosts.toml",
+    "volume_id": "infer-01-models",
+    "host": "unit-mac-04",
+    "mount": "/Volumes/Model",
+    "uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B",
+    "declared_state": "mounted",
+    "reconciliation": "The declaration does not override the fresh collector's UNKNOWN confirmation. Preserve both until a separately approved physical/service evidence run resolves the difference."
+  },
+  "single_next_maintenance_contract": {
+    "id": "TAILNET-IDENTITY-READONLY-SNAPSHOT-V1",
+    "owner": "Authorized Tailscale admin and existing Tailnet observer service owner",
+    "purpose": "Obtain one current, non-writing control-plane basis for the people/group, device/tag and ACL mapping; do not create or modify a group, tag, grant, service or App Connector.",
+    "preconditions": [
+      "Administrator authorizes a separately scoped read-only identity credential that includes users:read, or exports the current Users roster from the official console.",
+      "Existing observer identity, strict host key and source host are revalidated; do not repair this workstation's missing infra-ops-lan alias as part of the read.",
+      "The operation runs from the existing encrypted-credential path under a transient DynamicUser boundary, not from a copied token or browser session."
+    ],
+    "allowed_operations": [
+      "OAuth client-credentials exchange using the existing protected mechanism",
+      "GET current policy, Users, Devices, Services and DNS endpoints",
+      "compare policy ETag before and after the GET sequence"
+    ],
+    "forbidden_operations": [
+      "policy PUT/PATCH/POST or ACL validate against a candidate",
+      "tag, group, grant, service, DNS, App Connector or device authorization changes",
+      "router/WAN, host network, volume, inference or service lifecycle changes",
+      "printing or persisting bearer tokens, client credentials or raw policy"
+    ],
+    "permitted_receipt_fields": [
+      "sample timestamp and start/end ETag digest",
+      "user role/status counts plus service-owner-confirmed roster reference",
+      "group membership counts",
+      "device authorization/connection/tag-combination counts",
+      "tagOwner and grant selector-category counts",
+      "services, Apps Connector and DNS route counts",
+      "explicit UNKNOWN fields when an endpoint/scope is unavailable"
+    ],
+    "acceptance": [
+      "all endpoint reads complete or each failure is explicitly classified",
+      "start/end policy ETag is equal; otherwise safe-stop with no interpretation",
+      "receipt contains no credential or raw policy bytes",
+      "Fleet Ops may consume only the sanitized receipt and keeps Tailscale as the policy authority"
+    ],
+    "rollback": "None required because the contract writes no control-plane, node, network or volume state; terminate the transient process and retain only the sanitized receipt."
+  },
+  "handoff": {
+    "for_parent_and_agy": "Do not infer a human account matrix from device tags. First authorize TAILNET-IDENTITY-READONLY-SNAPSHOT-V1. In parallel, treat unit-mac-04 model service and Model volume as currently observable but unconfirmed; Decision 006 remains the separate bounded qualification path."
+  }
+}

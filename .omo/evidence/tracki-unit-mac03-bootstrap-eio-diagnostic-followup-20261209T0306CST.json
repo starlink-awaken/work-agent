@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T03:06:00+08:00",
+  "asset": "unit-mac-03",
+  "scope": "read_only_failed_bootstrap_script_and_unified_log_review",
+  "script_source": "/Users/xiamingxing/.local/state/work-agent/closeouts/20261208-unit-mac03-ts-control-bypass/apply.sh",
+  "script_findings": {
+    "service_operation_order": [
+      "replace reviewed LaunchDaemon plist",
+      "launchctl bootout system/com.tailscale.tailscaled",
+      "launchctl bootstrap system /Library/LaunchDaemons/com.tailscale.tailscaled.plist",
+      "poll Tailscale status for up to 48 seconds",
+      "on failure restore original plist and bootout/bootstrap again"
+    ],
+    "verified_check_defect": "The status poll invokes /opt/homebrew/bin/tailscale status --json without --socket=/var/run/tailscale.brew.sock, although the daemon uses that Homebrew socket. A successful bootstrap could therefore be misclassified as offline and trigger rollback.",
+    "defect_explains_first_bootstrap_eio": false
+  },
+  "unified_log_query": {
+    "target_window_local": "2026-12-08 15:23:00 through 15:30:00 +0800",
+    "queries": [
+      "launchd process with tailscale/bootstrap/com.tailscale message predicates",
+      "all processes with com.tailscale/Bootstrap/I-O/Input-output message predicates"
+    ],
+    "relevant_launchd_diagnostic_found": false,
+    "limitation": "Read-only unprivileged log query only; absence of returned entries does not prove no diagnostic exists."
+  },
+  "assessment": "The socket mismatch is a confirmed independent false-negative risk in the failed script. The original launchctl Bootstrap failed with I/O error; its root cause remains unestablished. No further bootstrap, rollback, plist write, or service restart was attempted.",
+  "next_safe_step": "Keep current daemon running. If a future approved maintenance window permits another controlled experiment, fix the socket selection and collect privileged launchd diagnostics before changing the plist; do not repeat the current script unchanged."
+}

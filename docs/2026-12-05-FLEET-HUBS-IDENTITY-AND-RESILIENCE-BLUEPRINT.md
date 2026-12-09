@@ -1520,7 +1520,7 @@ Apps 页显示尚无 App Connector；Services 页显示尚无已发布 Service�
 
 1. **身份与名称层**：Tailnet 设备身份 + MagicDNS 用于稳定管理寻址；LAN 地址仅作现场局部路径，不作为唯一身份。Split DNS 两台解析器分散故障，但须再消除共同上游故障域。
 2. **物理承载层**：关键管理节点至少有一条不同 WAN/上游的备用接入。备用上游建议独立 CPE/蜂窝数据；物理上分开供电/接入条件可行时再补。第二网卡、Wi‑Fi profile 或 Tailscale 节点列表本身都不算已实现冗余。
-3. **服务入口层**：Tailscale Service 可为 Tailnet 内 TCP 服务提供稳定 `svc`/MagicDNS/TailVIP 入口，让多个带 tag 的主机广告同一个服务，适合低风险 HTTPS 运维入口试点；Service 接口目前以 TCP 为主，DNS UDP 53 继续使用 CoreDNS/Split DNS。Service host 必须是 tag identity；管理员需审批广告或显式配置 auto-approval。Service 的 `Connected` 只说明至少一台主机在广告，不等于应用 readiness 已被端到端验证。停机前按官方方法 drain，再改/移除 host。
+3. **服务入口层**：Tailscale Service 为 Tailnet 内 TCP 服务提供稳定 `svc`/MagicDNS/TailVIP 入口，让多个带 tag 的主机广告同一个服务，适合低风险 HTTPS 运维入口试点。官方当前文档标注标准 endpoint 为 TCP；另有 Linux 专用 Layer 3 endpoint 可承载 UDP，但需要额外 OS 网络配置，所以 CoreDNS UDP/TCP 53 继续留在现有 CoreDNS/Split DNS 路径，本次不把它塞进 Service。Service host 必须是 tag identity；管理员需审批广告或显式配置 auto-approval。Service 的 `Connected` 只说明至少一个 host 正在广告，不等于应用 readiness 或后端依赖已通过；读数和 drain/恢复演练仍由 Fleet Ops 监测。停机前按官方方法 drain，再改/移除 host。
 4. **应用路由层**：Tailscale App Connector 将明确的 SaaS/私有 FQDN 流量经 Linux connector 转发，可为同一应用部署多个 connector 并按 Tailnet route-selection 选择；每个域名、DNS、出口 IP allowlist、route acceptance 和服务所有者必须先登记。它用于应用流量路由，不是内部 DNS 服务目录、反向代理或 WAN 备援；connector 故障且无健康替代时访问会失败。
 5. **运营记录层**：机器/端口/服务仍在 Fleet Ops 单一资产登记，任务/审批仍在 OMO Broker/Ledger；HawkUI/SwiftBar 只显示这些权威状态。配置中心留来源引用、版本摘要、漂移、备份/恢复和变更回执，第一阶段不写机器、不保存秘密、不接管调度。
 
@@ -1607,6 +1607,12 @@ MBP 本机 Tailscale CLI 返回 `BackendState=Running`、本机在线、24 个 p
 
 这次没有读取 authorized_keys 公钥行、SSH 私钥或 API 凭据，没有更改任何启动项。下一步应从源仓/安全的只读输出核对每条受限 key 的 `command=` 指向、脚本哈希、目录权限与当前 PID 对应关系；再查 Model 卷挂载恢复、端口消费者和现役 Service 暴露面。任何退出/失联演练均需先保存证据并确认可回滚。
 
+### 2026-12-06 20:06 CST Model 卷记录 ID 保留意图复核
+
+先前将 `infer-01-models` 怀疑为需改名的主机归属漂移；随后核对了 Fleet Ops 最新 `origin/main`，该卷备注明确写有“保留原卷登记 ID 和 UUID”。Fleet Ops README 还规定 `id` 是永久资产身份，继续供本机 identity、状态索引、告警和历史使用；卷解析器按当前 `host + role` 选卷，并用 UUID 验证实际挂载，`volume_id` 只是结果字段。因此 `infer-01-models` 是有意保留的稳定记录键，`unit-mac-04` 是当前归属，UUID `74AFF121-F175-4001-BC1B-41108B19DB9B` 是物理卷核验值。当前记录不构成需要改名的漂移。
+
+已撤回“由 Fleet Ops owner 改卷记录键”的误导性待办；不改该 ID。未来只有确认稳定 ID 语义本身变更、并评估历史状态/告警/外部消费者后，才可提出迁移。实际应用应继续以当前主机与角色解析，并验证 UUID，不能只靠 `/Volumes/Model` 或旧 ID 定位。
+
 ### 2026-12-06 19:42 CST Tailnet observer 刷新与策略摘要变化
 
 经 MBP 使用 `~/.ssh/work-agent-linux-strict.conf` 的固定 HostKeyAlias 严格 SSH 到 A `unit-ops-01`，只读检查 timer/service 和权限受限快照。`work-agent-tailnet-observer.timer` active，下一轮计划 19:45；service 最近一次 `Result=success`，启动于 19:30。`latest.json`/`last-good.json` 均 `status=ok`、测量时间 19:30:07、`fresh_until=20:00:07` CST。摘要：设备 27、已授权 27、在线 26、Grants 25、旧 ACL 0、Split DNS routes 1、Tailscale Services 0、App Connector definitions/domain patterns/selectors 0。
@@ -1626,3 +1632,93 @@ MBP 本机 Tailscale CLI 返回 `BackendState=Running`、本机在线、24 个 p
 从 M4 `launchctl list com.fleetops.cycle` 只读确认正式周期 job 当前正在运行（PID 8490，`LastExitStatus=0`）；周期日志有连续 fleet collect、heartbeat、DERP TLS 与快照发布步骤。安装的单位网 capsule 被下一个周期更新为 19:46:05Z，读取时年龄 75 秒，六个 Bot/PBS endpoint 均 `UP/VERIFIED`，说明本机周期确实再次运行了既有单位网探针。随即运行正式只读摘要 `maintenance_check.py --summary`，账面仍为 `PASS=0 PENDING=23 BLOCKED=14 INVALID=0 inventory=OK snapshot=FRESH`。
 
 连续周期采样强化了“Bot/PBS 单位网观测在跑”的证据，但该探针范围与 A/B 网络中枢健康不同。M4 cycle 的 0 exit/collector freshness 也不能代表中枢 DNS/HTTPS 的 alert lifecycle 已纳管；这一覆盖缺口及 review blockers 保持未结。
+
+### 2026-12-06 20:38 CST Tailnet 与 128G Studio 在线复核
+
+20:38:04 CST 再次刷新 Tailscale 官方只读 API：九类策略、DNS、设备和 Services 视图均 HTTP 200，policy ETag 仍为 `947e5097…3e4081`。27 台设备均已授权、25 台 connected；此时离线的是 `unit-node-04` 与 `夏明星的MacBook Pro (2)`。同一快照里 `unit-mac-04` 已变为 connected，`lastSeen=12:38:05Z`。随后 MBP 通过 MagicDNS 解析到 Tailnet 地址 `100.106.3.109`，使用严格 HostKey alias `192.168.77.204` 的 SSH 公钥认证成功。因此 20:29 快照中 `unit-mac-04` 的离线状态已过期；不要用设备快照的短时延迟覆盖当前 SSH 实测。
+
+同一 SSH 会话确认 128G Studio 的登记 Model 卷 UUID `74AFF121-F175-4001-BC1B-41108B19DB9B` 已挂载，APFS/PCI-Express/SSD，挂载点 `/Volumes/Model`，owner `xiamingxing:staff`、mode `0775`。现役 `com.local.work-agent.studio-omlx-headless` 系统 LaunchDaemon 为 running；`127.0.0.1:8000/health` 为 healthy，认证 catalog 为两个内置盘模型，`loaded_count=0`。oMLX 随附 Python 3.11 进程通过只读 `open/pread` 能读取外盘一份模型 `config.json` 和一份 2.27 GB safetensors 权重的 4 KiB 样本；这证明当前 Unix/TCC 调用上下文能够读到样本文件，但不证明现役 LaunchDaemon 已发现外盘模型或完成原生推理。
+
+现役启动器仍强制使用内置模型根；已暂存的 `install-local-backend.py` 预检因系统服务占用 8000 端口而拒绝，且试图注册相同 label 的 GUI LaunchAgent，不可直接运行或覆盖现役服务。oMLX CLI 支持独立 host/port/model-dir/base-path 参数；下一步要设计回环绑定、独立端口、单独配置和秘密安全的原生 canary，再验证外盘模型发现/推理、资源占用与回滚，不能只改现役配置。Time Machine 仍按用户选择“暂时只接盘，稍后设置”保持未配置。
+
+本轮没有改 Tailnet、服务、模型设置或磁盘；OAuth 凭据只用于官方 GET，model API key 只在目标机进程内存/HTTP 请求头使用。Fleet Ops 本地 checkout 当前落后 `origin/main` 70 个提交且多处脏改；不在该旧脏树中补接服务监控或改唯一正式周期，后续需先由 Fleet Ops owner 整合并复审。
+
+### 2026-12-06 20:29 CST Tailnet 官方 API 只读刷新
+
+通过 MBP 上既有只读 OAuth 客户端刷新 Tailscale 官方 API，快照时间 `2026-12-06T12:29:23Z`（20:29:23 CST）；九类策略、DNS、设备和 Services 视图全部 HTTP 200。Policy ETag 仍为 `947e5097…3e4081`，与 19:51 CST 快照一致；本次没有写 API。当前设备 27 台均已授权、25 台 connected，未连接控制面的为 `unit-node-04`（Fleet Ops 资产 `compute-i9-01`）和 `夏明星的MacBook Pro (2)`。这是 API 设备清单状态，不替代 LAN/Tailnet SSH 实测。
+
+策略当前为 25 条 Grants、`groups` 为空（0 自定义人员组）、10 个 `tagOwners` 定义，且所有 tag 均由 `autogroup:admin` 管理；`autogroup:admin` 仍有目标和端口通配访问。设备清单含 27 个设备，仍须将主体、设备 tag、grant、实际服务端口和 owner 逐项关联，不能单看规则条数推断真实权限。
+
+DNS 仍启用 MagicDNS 与 `remote.svc.unit.internal` Split DNS；Tailscale Services `vipServices=0`。本次 OAuth 读取范围没有用户/Owner 名册，也没有 Apps Connector 专用配置视图，因此账号分组成员、Owner 数量及 Apps Connector 是否存在均为 `UNJUDGEABLE`，不能把不可读当成空配置。现有策略与 19:51 快照一致；没有证据表明这次之前疑似新增的 `tag:inference` 自访问 `tcp:4000` 又变化。下一步先补足人员和恢复责任名册，再建立权限矩阵与 break-glass 复验；完成前不更改通配 admin Grant、不添加组/标签、不发布 Service。Apps Connector 只有出现明确 SaaS/FQDN 路由需求后才评估。
+
+快照保存在 MBP 权限受限目录：`~/.local/state/work-agent/closeouts/20261128-tailnet-api-handoff.Tryfsp/20261206T122923Z-snapshot-oz50sw88/`。凭据未进入快照回执或仓库。
+
+### 2026-12-06 19:51 CST Tailnet 完整策略与设备快照
+
+在 MBP 上使用现有只读 OAuth 客户端，从钥匙串取凭据后直接向 Tailscale 官方 API 刷新完整视图；令牌只在进程内存中使用，快照写入权限受限的本地 closeout 目录。Policy、policy settings、DNS preferences/nameservers/search paths/split DNS、devices 和 services 九类视图均 HTTP 200。最新策略 ETag 为 `"947e50976f40761c59328113f90fb6cca8d8cacd2e7f370c23ce7db13e3d4081"`，采集时刻 `2026-12-06T11:51:20Z`。与前一份完整策略对比，唯一 grant 变化是 `tag:inference` 到自身的模型端口规则增加 `tcp:4000`；其余 grant、tagOwners、nodeAttrs、SSH rule 和 DERP policy 均相同。只有策略版本变化，没有对应的管理审计事件，因此不能归因修改操作者或目的。
+
+当前策略有 25 条 grants、0 个自定义人员组，10 种设备 tag；`autogroup:admin` 仍有通配设备/端口许可。设备共 27 台、27 台授权、26 台 connected；标签计数：hub 2、hv 4、inference 5、net 1、ops 1、storage 2、worker 10，3 台无 tag。设备、grant 与管理主体尚未逐项连成授权图，不能只由规则文本断言每台机器的实权。DNS 已开 MagicDNS，Split DNS 为 `remote.svc.unit.internal` 且含两个 resolver；搜索域为空。Tailscale Services `vipServices=0`。`policy-settings` 当前显示 ACL 非外部管理；现有只读 API 视图没有 App Connector 专用配置读取端点，因此本轮不把旧 observer 的零计数当成这次完整实时 Apps 验证。
+
+此快照明确了此前 `policy=changed` 的实际差异，但没有审计日志来判定该变化是否经过预期审批。没有写策略或创建资源。应继续保留该变化，先对照 128G Studio 的 `127.0.0.1:4000` LiteLLM 网关与已批准消费端，确认自访问授权是否为预期；随后完成所有 tag→设备与 grant→端口/服务/owner 映射。`autogroup:admin` 通配规则和当前人员组缺席需纳入分步权限设计，禁止盲目添加人员组或直接收窄规则，以免管理账号锁出。Service pilot 仍需完整矩阵、应用 TLS/健康验收与回退准备后再发布；App Connector 暂无明确 SaaS 域名路由需求，不启用。
+### 2026-12-06 19:51 CST 128G Studio Model 卷与服务的再次只读抽验
+
+经严格 SSH 访问 `unit-mac-04`：APFS Model 卷仍挂载于 `/Volumes/Model`，UUID 仍为 `74AFF121-F175-4001-BC1B-41108B19DB9B`。本机当前可读的五个回环端口 `4000/8000/8082/8083/9000` 均在监听；oMLX 8000、外盘 MLX 8082/8083 与 LiteLLM 4000 的契约健康端点均返回 HTTP 200。进程列表显示原生 `omlx-server` 及两个从 `/Volumes/Model/LMStudio` 启动的 MLX server；LiteLLM 入口及其 venv 位于 `/Volumes/Model/omlx/gateway`。受限 SSH keys 的三条 `command=` 分别固定为 Model 卷上的按需代理、LiteLLM gateway 和 resident 守护脚本，来源限制为 loopback 且启用 `restrict`；另有一条独立 readiness 命令允许已登记观察源。没有显示私钥内容。
+
+该现读证明 Model 盘被当前 MLX/LiteLLM 服务使用且对应本机健康端点可应答；不证明原生 oMLX 使用外盘，因为此前现读仍显示原生 `model.model_dirs` 只指向内置路径。普通 SSH 用户没有 sudo 权限读取 system launchd job 定义，因此本次不能确认这些 SSH 子进程的准确 launchd 父作业状态；正在运行的进程/健康端点与过去的 plist 观察需分开记录。`/opt/homebrew/bin/tailscale` CLI 存在，但 `tailscale serve status` 在 4 秒硬超时内没有输出，退出码 124；这是 CLI/daemon 查询未完成，不是 Serve 已关闭的证据。没有改服务、权限、挂载或配置，也未触发推理。下一步仍是本机 TCC 授权后的独立 canary、单模型请求、外盘缺失保护与冷启动验收；需本机授权时记入用户行动项。
+
+### 2026-12-06 20:02 CST Tailnet 设备与 Fleet Ops 角色逐项映射
+
+从 Tailnet 完整设备快照（19:51 CST）按 `tailnet_name` 与 M4 权威 Fleet Ops `inventory/hosts.toml` 的 `tailnet_name` 只读配对：27 个已命名 Tailnet 设备中 26 个与 Fleet Ops 资产一一对应；Tailnet 侧独有 `mobile-phone-01`（iOS，在线），Fleet Ops 侧有一个 Tailnet 名为 `mbp-5-rex` 的 active 资产未出现在这份设备快照。`home-mac-02` 对应 `embp2014`，Tailnet 离线且 Fleet Ops 标记 `expected_offline=true`；其余匹配设备在快照时均在线。不得将 Tailnet 快照设备数或 Fleet Ops 资产总数直接当成同一分母。
+
+已发现的分类关系：`unit-node-04` ↔ `compute-i9-01`（Fleet 类型 compute）却标 `tag:worker`；`unit-bot-07`、`unit-bot-08` 的 Fleet 角色为 backup 且类型含 storage，却标 `tag:worker`；`unit-bot-05` 的 backup/storage 角色则标 `tag:storage`。`home-pc-01` ↔ `y7000p` 是 compute 类型但标 `tag:inference`；`unit-mac-04` 是 compute 类型但标 `tag:inference`；`unit-mac-03` 的 Fleet 类型为 compute/ops/app、Tailnet 同时标 hub/inference。后面三项可能反映“能力 tag”与主角色不同的分类方式，需由服务 owner 明确 tag 语义；不能仅靠名称自动重标。
+
+本次为基于现役资产名和 Tailnet 设备快照的身份对账，不等于 ACL/grant 实际访问矩阵，也没有变更设备 tags。Tailscale 官方建议在多 tag 设备上显式记录 tag 约定，因为任何一个 tag 都可能参与访问策略匹配。[设备标签最佳实践](https://tailscale.com/docs/features/tags) 下一步把 26 个匹配项、一个 Tailnet 独有设备和一个登记未见设备写入授权图，逐项追踪 tagOwner → tag → grant → 真实端口/服务 → owner，并保留 unknown 桶；经 owner 确认后才分批校正 i9 与 bot-07/08 等 tag，逐项做允许/拒绝、撤销和管理恢复验证。
+
+
+### 2026-12-06 20:14 CST M4 网络中枢健康是否进入正式周期复核
+
+### 2026-12-06 20:24 CST MBP 本地 Tailscale CLI 只读现状
+
+在原始运行环境 MBP (`mbp`, MacBook Pro M5 Max) 检查本机 Tailscale CLI 与 system LaunchDaemon：`BackendState=Running`、本机 `Online=true`、MagicDNS 后缀为 `starling-lungfish.ts.net`；本机 `tailscale serve status --json` 返回空配置；`/Library/LaunchDaemons/com.tailscale.brew.plist` 存在且 `RunAtLoad=true`、`KeepAlive=true`。状态 CLI 返回 24 条 peer 记录，其中包含 `localhost`；记录中 22 条 Online、2 条 Offline，离线项显示为 `unit-node-04` 与 `夏明星的MacBook Pro (2)`。这只是 MBP 当前 network map 的设备读数，不能当作权威 roster，也不能证明尾网全局没有 Services、Apps、人员组或 Grants。
+
+CLI 回执只暴露设备名、tag、在线状态与 exit-node-option 等字段；本轮没有读取 policy/API 凭据，没有改策略或设备设置。Chrome 管理控制通道不可用时，CLI `serve status` 只回答当前 MBP 本机 Serve，不回答 tailnet Services 定义；全局 Services/Apps/grants 与账号组仍需官方管理面完整只读快照。基于这一边界，不以本机 `serve_configured=false` 创建或撤销全局资源。MBP 的 Tailscale LaunchDaemon 环境变量引用本地 `127.0.0.1:7890` 代理；随后用 `lsof` 交叉核对时没有 7890 TCP listener，ClashX Meta GUI 进程存在，Tailscale 仍 Online。故当前只证明 daemon 的环境配置有代理值，尚未证明它实际依赖该 listener；GUI 登录窗口下的启动顺序也未验收。不更改代理或 Tailscale daemon，另择维护窗观察无 GUI 冷启动与控制面恢复。
+
+从 MBP 通过严格 SSH 在权威 M4 checkout 运行只读 `maintenance_check.py --summary`，结果仍为 `PASS=0 PENDING=23 BLOCKED=14 INVALID=0 inventory=OK snapshot=FRESH`。只读源码核对 `tools/cycle.sh` 与 `tools/collect.py`：正式周期仍只调用 `unit_endpoint_health.py`，现存 `unit-endpoint-health.json` 顶层端点仅为 Bot worker 与 PBS 项；没有登记 A/B CoreDNS UDP/TCP 或网络中枢 HTTPS/TLS/readiness 的周期读数。故此前手动 3/3 PASS 仍只是即时探测，不能算持续监控或切换验收。
+
+本轮未改 M4/Fleet Ops、未改调度/告警/生产状态、未新增或运行测试。网络健康接入仍由 Fleet Ops owner 在最新干净工作树处理：先解决旧候选缺少故障恢复告警、observer 异常、端点退役与原子私有快照覆盖的审查项；接入唯一正式周期后，再分别验证 A/B DNS、HTTPS/TLS、故障告警、恢复消警和采样器自身失败可见性。
+
+
+### 2026-12-06 20:46 CST 权威维护账与网络容错缺口复核
+
+通过 MBP 严格 SSH 连接 `unit-mac-03`，在其当前 Fleet Ops checkout 以离线 uv 执行只读 `tools/maintenance_check.py --json`。本机 Fleet Ops checkout 仍落后 70 个提交且有大量未提交工作，未拿它代替 M4 权威运行态，也未编辑该仓。
+
+本次报告 37 个对象，`PASS=0 / PENDING=23 / BLOCKED=14 / INVALID=0`，inventory `OK`、snapshot `FRESH`，采集样本年龄约 3.9 分钟。逐项聚合：identity `PASS=20/PENDING=17`；management access `BLOCKED=13/PENDING=24`；network performance `PASS=0/PENDING=37`；service health `PASS=4/PENDING=33`；monitoring `PASS=6/PENDING=31`；updates `PASS=2/PENDING=34/BLOCKED=1`；backup/restore `PASS=2/PENDING=35`。14 个 BLOCKED 中，13 个由 management access 字段导致，另一个是 `aly` updates；13 个里 11 个采样仍 UP。另有 `compute-i9-01` 为 active 且样本 DOWN；`embp2014`、`bwg2` 为 optional 且样本 DOWN；`y7000p` 是 SKIPPED。当前 0 PASS 不等于节点全掉线，BLOCKED 也不等于在线检查失败。
+
+`maintenance_check.py` 源码确认它只读取各节点 `maintenance/<id>.json` 回执和 `state.json` 快照，按检查项显式的 `PENDING/BLOCKED/PASS` 归纳；缺回执会保持 PENDING，不能通过重跑探针把历史回执或完成状态自动补出来。本次只读命令没有写周期快照、告警或维护回执。
+
+**对全局落地的影响：**现在有 fresh 的可达性与维护账基线，但网络性能容错没有任何节点取得验收 PASS。A/B 与 LAN/Tailnet 的旧单次健康样本不构成独立链路，仍需独立 WAN/供电/交换故障域及恢复演练。下一步：①在现场重新确认 `compute-i9-01` 的电源、物理链路和尾网状态，并验证身份后再纳入；②针对 13 个管理受阻节点逐台审查授权入口、账号 owner、恢复路由，只在真实允许/拒绝/撤销测试后写回执；③为每类网络角色补实际吞吐/丢包/切换证据；④重核 Tailscale 当前全量成员、Owner、grant/tag 映射后再谈分组或 Services 发布。Apps Connector 无明确 SaaS/FQDN 需求时继续不启用。配置控制面与账号模型仍是计划层，不将此次读取写成已部署能力。
+
+
+### 2026-12-06 20:51 CST 网络即时健康复核
+
+在 M4 权威 Fleet Ops checkout 执行现役 `tools/service_health.py --trust-dir ~/.local/state/fleet-ops/service-health-trust`，没有传 `--output`，仅输出 stdout。A `infra-net-01` 与 B `infra-ops-01` CoreDNS 的地址、UDP、TCP 共 6 项均 PASS；B 运维 HTTPS 的地址、TLS 有效期、HTTPS、liveness、readiness 均 PASS；3 个登记 endpoint 全 PASS。
+
+这是从观察端到三类服务的即时通路读数，不写正式周期状态、历史回执或告警；没有停用 A/B、断开 WAN 或模拟设备/上游故障，也没有证明 DNS/HTTPS 后端切换、独立物理故障域或告警自愈。因此网络健康探针仍需由 Fleet Ops owner 在权威主线做正式周期接入并完成监控行为审查；本次结果不得折算为 37 台网络性能维护 PASS。
+
+### 2026-12-06 20:56 CST 部署副本漂移只读审计
+
+在 MBP 对现有候选 `scripts/deploy_drift_audit.py --json` 做一次只读运行，未 fetch、未改任何源仓或部署仓。结果为 `agora=pointer_drift`（部署 HEAD `e9edba1`，canonical checkout 缓存的 `origin/main=ce1e0b7`，哨兵 `etc/bos-services.yaml` 内容不同）；`cockpit=dirty`（工作树有 `bos_invoker.py`、`api_knowledge.py` 两处未提交改动，同时 HEAD `1ebbab9` 与缓存的 `origin/main=bbff93c` 不同）；`knowledge/kairon=pointer_drift`（部署 HEAD `e31c2742`，缓存上游 `a9a842f1` 不同）。三仓 summary 是 2 个 pointer drift、1 个 dirty。
+
+该结果让配置控制面的只读漂移面有了实际样本，但不能直接当作远端最新主线差异：审计不 fetch，比较的是本机 canonical checkout 的缓存引用；哨兵文件也只覆盖少数代码文件，没覆盖主机配置、服务状态、秘密引用、备份/恢复或 Tailnet 策略。尤其 `cockpit` 有未提交改动，任何同步/覆盖前必须由对应 owner 审查并保留工作。该工具仍是工作区未提交候选，合同测试尚未运行；不应安装调度或据此批量分发配置。
+
+### 2026-12-06 20:59 CST M4 运维账与网络中枢即时复测
+
+从 MBP 通过已配置的严格 SSH alias `unit-mac-03`，只读运行 M4 Fleet Ops `maintenance_check.py --summary` 与 `service_health.py --trust-dir ...`。维护账仍为 `PASS=0 PENDING=23 BLOCKED=14 INVALID=0 inventory=OK snapshot=FRESH`。即时网络读数中 A/B CoreDNS 的地址、UDP、TCP 均 PASS；B 运维 HTTPS 的地址、TLS 有效期、liveness、readiness 均 PASS，3 个登记 endpoint 全部 PASS，测量约为 20:59:30 CST。
+
+这次只证明该时刻 M4 到 A/B 的 DNS 与 B HTTPS 服务可应答。它没有写入维护回执或正式周期，也未执行断 WAN、停服务、独立上游或故障恢复/回切演练；所以网络性能验收仍没有 PASS，A/B 也不能据此标记为 HA。命令未修改路由、DNS、Tailnet、配置或目标节点。
+
+### 2026-12-06 21:04 CST Fleet Ops 权威周期与配置仓状态重核
+
+此前使用的 M4 周期证据版本已过期。经严格 SSH 在权威 `unit-mac-03` 重新读取 Fleet Ops：HEAD=`5e3995d`，`main...origin/main` 无 ahead/behind 标记；工作树只有既有 `docs/RUNBOOK-machine-maintenance.md` 改动。远端不提供 `rg`，本次改用系统 `grep` 与 `sed`。当前 `tools/cycle.sh` 在 M4 分支仍显式调用独立 `unit_endpoint_health.py --sample`，以及有配置文件时的 `service_alert_feed.py`；`tools/collect.py` 也消费 endpoint capsule。它没有调用通用 `tools/service_health.py`，所以 20:59 手动 DNS/HTTPS 健康样本仍没有进入正式周期采样。正式周期可收已持久化事件，但不能据此证明服务观察器及状态转换已接线。
+
+Fleet Ops MBP checkout 仍停在 `2a9011e`、比本地 `origin/main` 落后 70 个提交，且 inventory、生成物、HawkUI、collector/cycle 等多文件有在途改动；不要在该树同步、覆盖或部署。已有 detached `/private/tmp/fo-main` 与权威 M4 当前提交相同，可作为只读参考，但这不构成已认领的实现 worktree。下一步应由 Fleet Ops owner 在基于 `5e3995d` 的独立 worktree 盘清现有 `unit_endpoint_health`、`service_alert_feed` 与 `service_health` 的职责和状态契约，再接入 DNS/HTTPS 告警生命周期；未完成失败/恢复/观察器故障语义的复审前不改正式周期。此次只读读取，未改周期、服务、快照或告警。

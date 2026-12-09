@@ -1,0 +1,215 @@
+{
+  "schema": "track-i-read-only-evidence/v1",
+  "measured_at": "2026-12-08T20:42:41+08:00",
+  "subject": "PVE scheduled backup to containerized PBS plus separate NAS target status",
+  "scope": {
+    "actions_taken": [
+      "read Fleet Ops M4 inventory and snapshot for PBS/PVE identity and reachability",
+      "read PVE backup-job definitions and backup storage status",
+      "read sanitized PVE storage metadata excluding credential fields",
+      "read selected completed PVE task logs",
+      "read PBS Docker container status, mount metadata, and datastore list"
+    ],
+    "actions_not_taken": [
+      "backup start/retry",
+      "restore",
+      "backup payload read",
+      "credential read/export",
+      "configuration, service, permission, or network change"
+    ]
+  },
+  "pve": {
+    "node": "exec-host-01",
+    "access_name": "unit-hv-02",
+    "observed_state": "up",
+    "backup_jobs": [
+      {
+        "id": "daily-botpool",
+        "enabled": true,
+        "storage": "backup-staging",
+        "schedule": "21:00",
+        "vmid": "101,102"
+      },
+      {
+        "id": "daily-botpool-hdd",
+        "enabled": true,
+        "storage": "backup-hdd",
+        "schedule": "22:00",
+        "vmid": "101,102"
+      },
+      {
+        "id": "daily-data-center",
+        "enabled": true,
+        "storage": "backup-staging",
+        "schedule": "23:15",
+        "vmid": "110"
+      },
+      {
+        "id": "a42f1e33-2c90-43b3-a95e-39bb161bd8c6",
+        "enabled": true,
+        "storage": "bot-05-pbs",
+        "schedule": "00:45",
+        "vmid": "110"
+      },
+      {
+        "id": "daily-botpool-pbs",
+        "enabled": true,
+        "storage": "bot-05-pbs",
+        "schedule": "01:30",
+        "vmid": "101,102"
+      }
+    ],
+    "storage_status": {
+      "backup-hdd": {
+        "type": "dir",
+        "status": "active",
+        "total_kib": 411725224,
+        "used_kib": 47298348,
+        "available_kib": 343438972
+      },
+      "backup-staging": {
+        "type": "dir",
+        "status": "active",
+        "total_kib": 411725224,
+        "used_kib": 47298348,
+        "available_kib": 343438972
+      },
+      "bot-05-pbs": {
+        "type": "pbs",
+        "status": "active",
+        "total_kib": 231343272,
+        "used_kib": 7736008,
+        "available_kib": 211782880
+      }
+    },
+    "verified_completed_pbs_tasks": [
+      {
+        "task": "daily-botpool-pbs",
+        "schedule_local": "2026-12-08 01:30 CST",
+        "vms": [
+          "101",
+          "102"
+        ],
+        "storage": "bot-05-pbs",
+        "result": "TASK OK",
+        "archives": [
+          "vm/101/2026-12-07T17:30:07Z",
+          "vm/102/2026-12-07T17:30:10Z"
+        ],
+        "incremental_reuse_reported": true
+      },
+      {
+        "task": "a42f1e33-2c90-43b3-a95e-39bb161bd8c6",
+        "schedule_local": "2026-12-08 00:45 CST",
+        "guest": "CT 110",
+        "storage": "bot-05-pbs",
+        "result": "TASK OK",
+        "archive": "ct/110/2026-12-07T16:45:07Z"
+      }
+    ],
+    "observed_directory_storage_fault_domain": {
+      "backup-staging": {
+        "path": "/mnt/pve/backup-staging",
+        "filesystem_source": "/dev/mapper/pve-backup--staging",
+        "filesystem": "ext4",
+        "uuid": "d1280ffc-2bef-4587-9ee7-eeeb294ce663",
+        "total_kib": 411725224,
+        "used_kib": 47298348,
+        "available_kib": 343438972
+      },
+      "backup-hdd": {
+        "path": "/mnt/pve/backup-staging/hdd",
+        "filesystem_source": "/dev/mapper/pve-backup--staging",
+        "filesystem": "ext4",
+        "uuid": "d1280ffc-2bef-4587-9ee7-eeeb294ce663",
+        "total_kib": 411725224,
+        "used_kib": 47298348,
+        "available_kib": 343438972
+      },
+      "verdict": "same mounted filesystem; backup-staging and backup-hdd are not independent physical backup copies"
+    }
+  },
+  "pbs_host": {
+    "fleet_id": "bot-05",
+    "hostname": "unit-bot-05",
+    "tailnet_ip": "100.71.54.25",
+    "lan_ip": "192.168.77.25",
+    "host_os": "Debian 13",
+    "implementation": "Docker container proxmox-backup-server, image ayufan/proxmox-backup-server:latest",
+    "container_state": "running",
+    "container_started_at": "2026-12-01T07:13:50Z",
+    "network_mode": "host",
+    "host_data_mount": "/var/lib/proxmox-backup/datastore1 -> /backups (read/write)",
+    "datastore": {
+      "name": "backup1",
+      "path_in_container": "/backups"
+    }
+  },
+  "nas_separate_chain": {
+    "unit": "unit-nas-01 syncbackup_serv.service",
+    "status_at": "2026-12-08T20:29:20+08:00",
+    "service": "active/running, unit disabled, main start 2026-12-02 10:37:30 CST",
+    "registered_target_dirs_empty": [
+      "/volume1/backups/pve-vzdump",
+      "/volume1/backups/fleet-state",
+      "/volume1/backups/models-archive"
+    ],
+    "interpretation": "NAS service/UGOS task schedule remains unverified; this does not contradict the separate successful PVE-to-PBS chain."
+  },
+  "verdict": {
+    "scheduled_pve_to_pbs_backup_proven": "PASS for the two inspected successful task logs",
+    "pbs_datastore_active": "PASS at observation time",
+    "nas_ugos_backup_schedule": "UNKNOWN",
+    "restore_drill": "NOT_PERFORMED",
+    "application_level_recovery": "NOT_PROVEN"
+  },
+  "no_mutations": true,
+  "pbs_maintenance_jobs": {
+    "verify_job": {
+      "id": "verify-backup1",
+      "store": "backup1",
+      "schedule": "18:15",
+      "ignore_verified": true,
+      "outdated_after_days": 30,
+      "execution_result": "UNKNOWN; configured job exists but no task completion evidence was recovered"
+    },
+    "prune_job": {
+      "id": "prune-backup1",
+      "store": "backup1",
+      "schedule": "03:00",
+      "keep_daily": 7,
+      "keep_weekly": 4,
+      "execution_result": "not independently verified in this readback"
+    },
+    "sync_jobs": "none listed"
+  },
+  "restore_preflight": {
+    "observed_at": "2026-12-08T12:59:38Z",
+    "pve_endpoint": "unit-hv-02 / 100.100.39.106",
+    "host_key_validation": "live ED25519 fingerprint matched the already trusted 100.100.39.106 entry; strict checking retained",
+    "source_snapshot": "bot-05-pbs:backup/vm/101/2026-12-07T17:30:07Z",
+    "target_vmid": 99110,
+    "target_vmid_free": true,
+    "target_storage": "vm-fast",
+    "target_storage_active": true,
+    "target_storage_available_kib": 1954910519,
+    "existing_9110": "stopped; synthetic-only isolated acceptance CT; unchanged",
+    "restore_authorization": "pending creator approval",
+    "restore_performed": false,
+    "boot_or_network_test_performed": false
+  },
+  "pbs_maintenance_execution_readback": {
+    "observed_at": "2026-12-08T13:06:12Z",
+    "task_query": "proxmox-backup-manager task list --all --limit 100 --output-format json",
+    "latest_verificationjob_cst": "2026-12-08 02:15",
+    "verification_status": "OK",
+    "verification_log_summary": {
+      "ct_110": "group contains 6 snapshots; latest snapshot checked in this run with 0 errors; older snapshots skipped as recently verified",
+      "vm_101": "group contains 6 snapshots; latest snapshot checked in this run with 0 errors; older snapshots skipped as recently verified",
+      "vm_102": "group contains 6 snapshots; latest snapshot checked in this run with 0 errors; older snapshots skipped as recently verified"
+    },
+    "latest_prunejob_cst": "2026-12-08 11:00",
+    "prune_status": "OK",
+    "restore": "not performed; exact isolated restore awaits creator approval"
+  }
+}

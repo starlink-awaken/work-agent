@@ -1,0 +1,135 @@
+{
+  "schema_version": 1,
+  "recorded_at_utc": "2026-12-08T05:08:14Z",
+  "actor": "AGY stand-in / Track-I",
+  "purpose": "A read-only projection of existing identity evidence for account-group sequencing. It is not an identity store, authorization decision, policy, or inventory replacement.",
+  "rules": [
+    "Only a source's native control plane can establish its current privileges.",
+    "Time-bounded historical observations are retained as historical, not silently promoted to current state.",
+    "No identity is inferred from a matching name, a Fleet Ops role, a device tag, an SSH username, or a public-key fingerprint."
+  ],
+  "mapping": [
+    {
+      "class": "human_administrator",
+      "subject": "Tailnet administrators and recovery owners",
+      "native_authority": "Tailscale admin control plane Users, Groups and policy",
+      "known": "Historical policy snapshots report zero named Tailnet groups and an autogroup:admin break-glass permission shape; no named member roster is present in the allowed local evidence.",
+      "status": "UNKNOWN_CURRENT_MEMBERSHIP_AND_MFA",
+      "minimum_read_to_advance": "A credential-safe, read-only users:read snapshot or official administrator roster export, captured with the matching policy ETag and without persisting raw policy or tokens.",
+      "prohibited_inference": "Do not treat tag owners, device UserID, or an autogroup label as a confirmed human owner or recovery-person count."
+    },
+    {
+      "class": "human_operator",
+      "subject": "Tailnet group:fleet-operators / system-operator candidates",
+      "native_authority": "Tailscale Users/Groups plus each target OS/PVE platform",
+      "known": "group:fleet-operators is a target name only. Existing documentation says no Tailnet personnel group has been created.",
+      "status": "TARGET_ONLY_NO_MEMBERSHIP_OR_EFFECTIVE_ACCESS_PROVEN",
+      "minimum_read_to_advance": "Read-only roster, device-owner mapping, group/policy snapshot and native target-account list; then separate positive and negative access tests in an approved maintenance task.",
+      "prohibited_inference": "A Linux ops user or tag:ops does not establish Tailnet group membership."
+    },
+    {
+      "class": "human_auditor",
+      "subject": "Tailnet group:fleet-auditors candidate",
+      "native_authority": "Tailscale Users/Groups and policy",
+      "known": "The Tailnet human group is not established in the allowed sources.",
+      "status": "TARGET_ONLY",
+      "minimum_read_to_advance": "Same credential-safe roster and policy snapshot as other human groups; no group creation is authorized by this readback.",
+      "prohibited_inference": "The separate PVE-local fleet-auditors group does not grant Tailnet rights."
+    },
+    {
+      "class": "pve_auditor",
+      "subject": "xiamingxing-audit@pve / fleet-auditors / FleetNodeObserver",
+      "native_authority": "Per-node PVE user, group and ACL data",
+      "known": "The 2026-12-05 recorded native readback says the four independent PVE nodes each enabled the named audit user, with one non-propagating node-local Sys.Audit grant. Recorded HTTPS matrix: anonymous 401, node status 200, syslog 403.",
+      "status": "HISTORICALLY_VERIFIED_NOT_REFRESHED_THIS_TURN",
+      "minimum_read_to_advance": "A private interactive run of the existing pinned-TLS verifier with passwords typed only in the terminal, or a native PVE read-only ACL/user snapshot; do not export passwords.",
+      "prohibited_inference": "PVE realm identity is not an OS SSH account, Tailnet user, or root-equivalent administrator."
+    },
+    {
+      "class": "node_os_operator",
+      "subject": "Linux ops accounts on unit-ops-01, unit-net-01 and compute-i9-01",
+      "native_authority": "Each Linux host's passwd/group/sudoers and SSH configuration",
+      "known": "A 2026-12-05 direct record: all three had ops in sudo; unit-ops-01 had NOPASSWD:ALL, unit-net-01 required interactive sudo, compute-i9-01 allowed complete interactive sudo.",
+      "status": "HISTORICALLY_OBSERVED_PER_HOST_PRIVILEGES_DIFFER",
+      "minimum_read_to_advance": "Read-only, per-host account/group/sudo and second-recovery-path check from a known management route. A's NOPASSWD exception requires a console/KVM rollback path before any restriction.",
+      "prohibited_inference": "Do not standardize or remove sudo/root based on this historical comparison."
+    },
+    {
+      "class": "macos_administrator",
+      "subject": "xiamingxing local administrator samples",
+      "native_authority": "Each Mac's local directory service and admin group",
+      "known": "Historical samples name xiamingxing as admin on unit-mac-03, unit-mac-04 and home-mac-01. Fleet Ops declarations list eight hosts with that SSH username, but declarations do not prove account existence or admin rights.",
+      "status": "PARTIAL_HISTORICAL_SAMPLES_ONLY",
+      "minimum_read_to_advance": "A per-host native group readback after FileVault/system startup state is available; no automatic-login or FileVault change is part of this work.",
+      "prohibited_inference": "The same local username must not be merged with Tailnet, PVE or service identities."
+    },
+    {
+      "class": "worker_and_bot_os_accounts",
+      "subject": "bot-01 through bot-08 and vm-code-01/vm-browser-01",
+      "native_authority": "Each host's local accounts, SSH configuration and systemd unit metadata",
+      "known": "2026-12-05 record: all ten were reachable with root public-key SSH; bot-01 alone had ops with NOPASSWD:ALL, bot-02..08 and the two VMs had no observed ops user; worker.service on bot-01/02/03/04/06 ran as root.",
+      "status": "HISTORICALLY_OBSERVED_HIGH_PRIVILEGE_AND_INCOMPLETE_MANAGEMENT_IDENTITY",
+      "minimum_read_to_advance": "Per-node recovery and service-dependency readback before a one-node rootless shadow-worker trial. This is not authorized to create ops users, alter sudoers, change root SSH or modify worker services.",
+      "prohibited_inference": "A reachable root key does not identify the private-key custodian or establish a safe batch-migration path."
+    },
+    {
+      "class": "pve_automation_and_monitoring",
+      "subject": "agent@pve and fleet-monitor@pve on unit-hv-02",
+      "native_authority": "unit-hv-02 PVE realm, ACL and the owning automation consumer",
+      "known": "Historical native record names both identities as distinct from the auditor; their full current consumers and required permissions are not established by this readback.",
+      "status": "KNOWN_NAMES_UNKNOWN_CURRENT_CONSUMERS_AND_SCOPE",
+      "minimum_read_to_advance": "Read-only PVE permission and consumer/service dependency mapping; no key rotation, revocation or ACL change until consumers and alternate recovery are verified.",
+      "prohibited_inference": "Do not treat these service identities as human operators or reuse their privileges for Fleet Ops."
+    },
+    {
+      "class": "nas_pbs_backup_identity",
+      "subject": "NAS/UGOS syncbackup, PBS and backup consumers",
+      "native_authority": "UGOS task configuration/history, PBS users/ACL and associated backup service owners",
+      "known": "Existing material observes NAS RAID/service health but explicitly does not establish backup job configuration, identity, schedule, retention or restore result.",
+      "status": "UNKNOWN",
+      "minimum_read_to_advance": "Owner-authorized, read-only UGOS/PBS task, user/ACL and recent-job-history view with no credential content."
+    },
+    {
+      "class": "cloud_vps_identity",
+      "subject": "Cloud and VPS provider IAM/accounts",
+      "native_authority": "Each provider's IAM/account control plane",
+      "known": "Fleet Ops declares VPS assets but provides no current provider-IAM membership or entitlement evidence.",
+      "status": "UNKNOWN",
+      "minimum_read_to_advance": "Each provider owner supplies a read-only IAM/account roster and resource-role export; no assumption from an SSH alias or host role."
+    },
+    {
+      "class": "break_glass",
+      "subject": "PVE root@pam, Linux root SSH and physical console/KVM recovery",
+      "native_authority": "Native platform access controls plus physical recovery procedure",
+      "known": "PVE root@pam and Linux root/console recovery paths are recorded. A's existing console workflow has a time-bounded rollback mechanism. Current private-key custody, second person, off-device recovery material and per-host physical-console availability are not proven.",
+      "status": "PARTIAL_RECOVERY_PATHS_RECORDED_CUSTODY_UNKNOWN",
+      "minimum_read_to_advance": "Owner-approved, non-secret break-glass custody/second-recovery inventory plus per-host console availability check. Do not read or export private keys."
+    }
+  ],
+  "safe_executable_item": {
+    "exists": false,
+    "reason": "Every remaining current-state gap needs either a protected Tailnet Users/Groups read, a native platform/account read, a private interactive password, or a physical recovery check. None is covered by the supplied non-mutating local authority material.",
+    "safe_preparation_completed": "The existing PVE verifier was parsed without execution: it requires an interactive TTY, does not read a password from a pipe, and asserts anonymous 401 / node-status 200 / syslog 403. Parsing validates tool shape only; it is not a new PVE result."
+  },
+  "sources": {
+    "role_and_historical_native_evidence": {
+      "path": "docs/2026-12-02-FLEET-RESILIENCE-AND-HUB-COMMISSIONING.md",
+      "sha256": "fbabe2e53fea815ea624654a4069608b075d9c17be0f05d22323a1bd3d0d8aeb"
+    },
+    "operational_todos": {
+      "path": "tasks/USER-ACTIONS.md",
+      "sha256": "3c5377d7dac4afcdd1ab33191fcb0b69598243a60e2c784b9bfb7b29c26784d4"
+    },
+    "device_declarations": {
+      "path": "/Users/xiamingxing/Project/fleet-ops/inventory/hosts.toml",
+      "sha256": "4d04f7a0350de74d54d161004527ffc6666e7f9ffbfc3d149c9742e2fc6580bc"
+    },
+    "interactive_pve_verifier_shape": {
+      "path": "/Users/xiamingxing/.local/state/work-agent/closeouts/pve-audit-activation-20261205/verify-audit-https.py",
+      "sha256": "2ceddb9c3a76a43649c7def767f49cddd006140244ec700c601e64150ad840ba",
+      "ast_parsed": true,
+      "requires_private_interactive_tty": true
+    }
+  },
+  "handoff": "When AGY quota returns, consume this projection with the existing NETWORK-FAILOVER-OBSERVATION-01 contract. AGY may coordinate read-only roster collection and review, but must not create a parallel identity registry or alter Tailnet/native privileges without specific owner authorization."
+}

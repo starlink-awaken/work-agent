@@ -1,0 +1,21 @@
+{
+  "observed_at": "2026-12-08T23:38:43+08:00",
+  "scope": "read_only_model_volume_and_runtime_readback",
+  "node": "unit-mac-04",
+  "ssh": "PASS",
+  "model_volume": {
+    "name": "Model",
+    "mount_point": "/Volumes/Model",
+    "filesystem": "APFS",
+    "protocol": "PCI-Express",
+    "uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B"
+  },
+  "active_processes": [
+    "omlx-autostart from /Volumes/Model/omlx/bin/omlx-autostart",
+    "LiteLLM gateway from /Volumes/Model/omlx/gateway/venv/bin/litellm",
+    "two mlx_lm.server processes with model paths under /Volumes/Model"
+  ],
+  "unauthenticated_local_models_endpoint": 401,
+  "interpretation": "The registered Model volume remains mounted and the native model/runtime processes are alive. Direct unauthenticated /v1/models is protected and returned HTTP 401; no credential was used or exposed in this readback. This readback does not repeat a generation request; the previous successful direct and gateway inference receipt remains the current generation evidence.",
+  "changes_made": false
+}

@@ -1,0 +1,15 @@
+{
+  "work_package": "SDR-007/Track-I/P1 network reliability",
+  "task_id": "TRACK-I-MAC03-TAILSCALE-CONTROL-RECOVERY",
+  "observed_at": "2026-12-09T07:18:30+08:00",
+  "observer": "MBP",
+  "method": "SSH to Mac03, then non-mutating local TCP connect to its own Tailscale IPv4",
+  "target": "unit-mac-03 / 100.93.88.38:22",
+  "result": "PASS; TCP connect to own Tailscale address port 22 succeeded",
+  "limits": [
+    "Does not rule out source-address filtering on Mac03 or Tailnet ACL denial for unit-mac-01",
+    "No privileged firewall rules were read",
+    "No configuration was changed"
+  ],
+  "correlates_with": "2026-12-09T07:12 Mac01-to-Mac03 path readback: Tailscale ping succeeds, remote TCP/22 times out; MBP SSH succeeds"
+}

@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T08:20:34+08:00",
+  "observer": "MBP through infra-ops-01 read-only systemd credential runner",
+  "source": {
+    "hostname": "unit-mac-01",
+    "tailnet_ip": "100.85.78.34",
+    "authorized": true,
+    "connected_to_control": true,
+    "tags": [
+      "tag:inference"
+    ]
+  },
+  "destination": {
+    "hostname": "unit-mac-03",
+    "tailnet_ip": "100.93.88.38",
+    "authorized": true,
+    "connected_to_control": true,
+    "blocks_incoming_connections": false,
+    "tags": [
+      "tag:hub",
+      "tag:inference"
+    ]
+  },
+  "current_policy": {
+    "format": "grants",
+    "etag": "7e1274809124f55a87415abbf0295bf04aba14e4e9ffd84c460273c02789b111",
+    "matching_grant_ports": [
+      "tcp:8000",
+      "tcp:8001",
+      "tcp:8002",
+      "icmp:*",
+      "tcp:4000",
+      "tcp:1234"
+    ],
+    "tcp22_allowed": false
+  },
+  "macos_application_firewall": {
+    "global_state": "enabled",
+    "sshd": "permitted",
+    "stealth_mode": "enabled",
+    "block_all": "disabled"
+  },
+  "candidate_validation": {
+    "rule": {
+      "src": [
+        "100.85.78.34"
+      ],
+      "dst": [
+        "100.93.88.38"
+      ],
+      "ip": [
+        "tcp:22"
+      ]
+    },
+    "validator_http": 200,
+    "valid": true,
+    "negative_tests": {
+      "reverse_ssh_denied": true,
+      "source_to_target_443_denied": true,
+      "source_to_target_8006_denied": true,
+      "neighbor_source_100.85.78.35_ssh_denied": true
+    },
+    "policy_after_validation_unchanged": true,
+    "policy_etag_after": "7e1274809124f55a87415abbf0295bf04aba14e4e9ffd84c460273c02789b111"
+  },
+  "limits": [
+    "No ACL change was applied.",
+    "PF rules remain unread because sudo password is required on unit-mac-03.",
+    "Cold-boot Tailscale persistence remains unverified."
+  ],
+  "next_action": "Await creator approval before applying the exact single-device TCP/22 grant; separately read Mac03 PF rules."
+}

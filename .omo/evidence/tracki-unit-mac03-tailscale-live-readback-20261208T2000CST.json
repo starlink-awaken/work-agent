@@ -1,0 +1,20 @@
+{
+  "observed_at": "2026-12-08T20:03:00+08:00",
+  "observer": "MBP",
+  "target": "unit-mac-03",
+  "method": "strict existing SSH alias; read-only launchctl, plist and tailscale status checks",
+  "checks": {
+    "launchd_running": true,
+    "plist_lint_ok": true,
+    "run_at_load_true": true,
+    "tailscale_online": true,
+    "tailscale_self_address": true
+  },
+  "command_output": "system/com.tailscale.tailscaled = {\n\tactive count = 1\n\tpath = /Library/LaunchDaemons/com.tailscale.tailscaled.plist\n\ttype = LaunchDaemon\n\tstate = running\n\n\tprogram = /opt/homebrew/bin/tailscaled\n\targuments = {\n\t\t/opt/homebrew/bin/tailscaled\n\t\t--state=/var/lib/tailscale/tailscaled.state\n\t\t--socket=/var/run/tailscale.brew.sock\n\t\t--port\n/Library/LaunchDaemons/com.tailscale.tailscaled.plist: OK\ntrue\ntrue\n{\"backend_state\": \"Running\", \"dns_name\": \"unit-mac-03.starling-lungfish.ts.net.\", \"online\": true, \"tailscale_ips\": [\"100.93.88.38\", \"fd7a:115c:a1e0::6c2b:5827\"]}\n",
+  "command_output_sha256": "a228c4c3b4c1caa8a5097aff98254e0cbb3c2b889064181b9414a18ae27d019a",
+  "ssh_exit_code": 0,
+  "limitations": [
+    "cold reboot persistence not tested",
+    "no daemon or network configuration changed"
+  ]
+}

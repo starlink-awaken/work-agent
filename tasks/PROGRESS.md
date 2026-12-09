@@ -4091,3 +4091,13 @@ ops_config 注册 ✓。
   - **repo 面**：`total=16, counts={'in_sync': 16}`（此前遗留的唯一 1 处 omlxc `pointer_drift` 彻底消除，16 仓全部 `in_sync`，无 dirty / content_drift / pointer_drift）；
   - **superroot 面**：`verdict='in_sync', behind=0, dirty=[]`，16 个 gitlink pins 判定全部 `in_sync`。
 - **服务健康确认 `[已验证]`**：agora `:8710/health` 200 · cockpit `:8090/api/health` 200 · kos `:8766/api/v1/search?q=kems&k=1` 200。
+
+## 2026-12-08 15:5x CST · Fleet Ops 选项2收口：network-health-integrated 等价合入核验 + unit-mac-03 部署 + 等价遗留清理
+
+- **合并核验 `[已验证]`**：`codex/network-health-cycle-integrated-20261206`（`875889e`）经 `git cherry origin/main` 输出 `-` ⇒ 与主干 **patch-id 等价**（PR #10 已 squash 合入为 `2bc2e6f`），不再重复 merge；同源两条分支 `integration/network-health-hub-current-base-20261207`（`f66459e`）、`integration/network-health-hub-origin-main-20261207`（`f29a074`）同法判定等价。Track 2 SSOT 订正确认已在 `origin/main:inventory/hosts.toml:742`（`unit-mac-04 tailnet_ip=100.106.3.109`，经 `3b4f1b8`）。
+- **远端核对 `[已验证]`**：`git ls-remote origin main` = `7ed6263`；部署所用 `f4c215d` 经 `git merge-base --is-ancestor` 判定为其祖先 ⇒ 部署面未漂移（7ed6263 仅为并行会话的文档提交）。
+- **部署 `[已验证]`**：unit-mac-03（192.168.77.203）主工作树 `reset --hard f4c215d`，`status --porcelain`=0 行；`sync_unit_mac03.sh --check` 无漂移。
+- **部署后一轮 cycle 实证 `[已验证]`**：07:49:21Z collect（up=28，PUBLISHED）→ 07:50:12Z heartbeat → derp_tls 地图 OK 2/2 → `SAMPLED observer=unit-mac-03` 三端点全 PASS（infra-net-01-coredns / infra-ops-01-coredns / infra-net-01-ops-https），`resolved=7, opened_or_refreshed=0, pending_reconciliation=false`；`service-health.json` mtime 15:50:14、709B、lifecycle.active=3。
+- **等价遗留清理 `[已验证]`**：mini 侧删 3 个工作树（`2026-12-06-network-health-integrated` / `network-health-integration-origin-main-20261207` / `network-health-hub-current-base-20261207`，后者强删前唯一未跟踪文件 `network-health-integration-code-review.md` 已 diff 比对保全至 `~/.local/state/fleet-ops/cleanup-20261208/`）并删 3 条等价分支；节点侧 prune 失效工作树 + 删 `fleet-ops-network-health-main-2bc2e6f`（脏0）+ 删 2 条等价分支。保留：mini 上 `codex/network-health-cycle-20261206`（脏3，并行会话在飞）、`/private/tmp/fo-*` 他轨、节点 `fleet-ops-runbook-fix`（脏1 他轨）与 `wip/*`。
+- **观察记录（未处置）**：unit-mac-01 的 system 域 `com.fleetops.cycle`（runs=66, exit 0）跑的是 208 落后 `origin/main` 的旧代 cycle（`c687e02`，无 network-health 步骤、ME/HUB 配置缺失故不触发 service-health）——按上游 ME/HUB 门控只有 unit-mac-03 是权威写者，同步 unit-mac-01 超出本轮授权，登记待后续。
+- **证据**：`.omo/evidence/network-health-option2-deploy-cleanup-20261208T1558CST.json`。

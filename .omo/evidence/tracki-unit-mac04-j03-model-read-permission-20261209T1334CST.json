@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T05:34:42Z",
+  "observer": "MBP via strict SSH alias unit-mac-04",
+  "work_package": "SDR-007/Track-I/P1 J03 model physical qualification",
+  "scope": "read-only compare native oMLX process account with candidate model path access",
+  "changes": [],
+  "node": "unit-mac-04",
+  "ssh_user": "xiamingxing",
+  "omlx_process": {
+    "pid_observed": true,
+    "user": "xiamingxing"
+  },
+  "candidate_model": {
+    "path": "/Volumes/Model/LMStudio/lmstudio-community/Qwen3-4B-Instruct-2507-MLX-4bit",
+    "directory_readable_by_service_account": true,
+    "config_readable_by_service_account": true,
+    "safetensors_sample_present": true,
+    "safetensors_sample_readable_by_service_account": true
+  },
+  "qualification": {
+    "service_account_file_read_access": "PASS",
+    "native_catalog_mapping": "NOT_VERIFIED",
+    "native_external_model_loaded": "NOT_VERIFIED",
+    "inference": "NOT_RUN",
+    "cold_boot_and_missing_volume_recovery": "NOT_VERIFIED",
+    "formal_model_qualification": "PENDING"
+  },
+  "actions": {
+    "credentials_read": false,
+    "authenticated_request": false,
+    "model_load_or_inference": false,
+    "service_or_volume_changed": false
+  }
+}

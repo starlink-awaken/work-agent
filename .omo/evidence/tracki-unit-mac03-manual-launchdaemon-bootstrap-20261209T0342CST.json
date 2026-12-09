@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T03:42:00+08:00",
+  "asset": "unit-mac-03",
+  "scope": "creator-provided-live-terminal-readback-after-manual-launchdaemon-bootstrap",
+  "source": "terminal transcript pasted by creator; LAN SSH from unit-mac-01 to 192.168.77.203",
+  "observed": {
+    "launchd_label": "system/com.tailscale.tailscaled",
+    "state": "running",
+    "active_count": 1,
+    "plist": "/Library/LaunchDaemons/com.tailscale.tailscaled.plist",
+    "program": "/opt/homebrew/bin/tailscaled",
+    "state_file": "/var/lib/tailscale/tailscaled.state",
+    "socket": "/var/run/tailscale.brew.sock",
+    "process_present": true,
+    "process_id_observed": 11029,
+    "manual_bootstrap_command_returned": true
+  },
+  "historical_failure": {
+    "bypass_script_bootstrap": "failed with launchctl Bootstrap failed: 5: Input/output error",
+    "script_action": "restored original daemon plist and reported rollback",
+    "root_cause": "unknown"
+  },
+  "not_established": [
+    "Tailnet control-plane online status from this transcript",
+    "remote tailnet SSH recovery",
+    "cold-boot auto-start and recovery after power loss"
+  ],
+  "changes_made": [
+    "Creator manually bootstrapped the original LaunchDaemon in the later pasted transcript"
+  ],
+  "next_step": "Preserve the original plist; verify tailscale status with the explicit Homebrew socket, then validate cold-boot recovery only in an approved maintenance window."
+}

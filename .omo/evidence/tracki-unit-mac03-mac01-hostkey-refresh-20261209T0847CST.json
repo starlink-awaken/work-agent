@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T08:47:00+08:00",
+  "target": "unit-mac-01 SSH known_hosts entry for unit-mac-03",
+  "change": "replaced only the 192.168.77.203 ED25519 host-key entry with the key already trusted by MBP strict known_hosts",
+  "verification_basis": {
+    "mbp_strict_ssh_fingerprint": "SHA256:PQcErAM1VRuyl69lKPj23JENdHDm6goKzCf9kF68hls",
+    "remote_hostname": "unit-mac-03",
+    "remote_local_hostname": "unit-mac-03",
+    "arp_mac_from_unit_mac_01": "d0:11:e5:0c:e6:40",
+    "fleet_inventory_mac_match": true
+  },
+  "backup": "/Users/xiamingxing/.ssh/known_hosts.pre-unit-mac03-20261209T0845CST",
+  "post_change_fingerprint": "SHA256:PQcErAM1VRuyl69lKPj23JENdHDm6goKzCf9kF68hls",
+  "post_change_ssh_attempt": {
+    "strict_host_key_checking": true,
+    "endpoint": "192.168.77.203 via unit-mac-01",
+    "result": "host-key accepted; non-interactive user authentication denied",
+    "interpretation": "No host-key mismatch was reported. This did not test password authentication or Tailnet ACL access."
+  },
+  "other_changes": [],
+  "limits": [
+    "No Tailnet ACL, firewall, daemon, service, or network configuration changed.",
+    "Mac03 cold-boot persistence remains unverified."
+  ]
+}

@@ -1,0 +1,80 @@
+{
+  "schema": "track-i-read-only-evidence/v1",
+  "measured_at": "2026-12-08T14:24:00+08:00",
+  "subject": "unit-nas-01 backup task and target metadata",
+  "transport": {
+    "target": "unit-nas-01",
+    "host_key_alias": "100.78.228.91",
+    "strict_host_key_checking": true,
+    "update_host_keys": false,
+    "control_path": "none",
+    "batch_mode": true
+  },
+  "scope": {
+    "scenario": "Read the NAS service definition, scheduler surfaces, target metadata, and UGOS task-candidate file metadata without reading backup payloads or task-file contents.",
+    "invocation": "ssh with strict HostKey options to unit-nas-01; remote commands were systemctl show/list timers/list dependencies, metadata-only stat/file/findmnt, bounded candidate-path discovery, and journal aggregate counts.",
+    "actions_taken": [
+      "systemd service metadata read",
+      "timer, reverse-dependency, and standard cron surface read",
+      "backup target mount/capacity/entry-count metadata read",
+      "UGOS syncbackup candidate file and log metadata read",
+      "journal aggregate status-token count read"
+    ],
+    "actions_not_taken": [
+      "backup start or retry",
+      "restore",
+      "backup payload or task-file content read",
+      "UGOS API call",
+      "configuration, permission, service, or reboot change"
+    ]
+  },
+  "service": {
+    "unit": "syncbackup_serv.service",
+    "active_state": "active",
+    "sub_state": "running",
+    "result": "success",
+    "restart_count": 0,
+    "unit_file_state": "disabled",
+    "main_start": "2026-12-02T10:37:30+08:00",
+    "exec_path": "/var/targets/syncbackup_serv"
+  },
+  "schedule": {
+    "systemd_timer_match": false,
+    "reverse_dependency_match": false,
+    "standard_cron_match": false,
+    "ugos_internal_schedule": "UNKNOWN"
+  },
+  "targets": {
+    "filesystem": "btrfs",
+    "source": "/dev/mapper/ug_AE44D0_1793954509_pool1-volume1",
+    "uuid": "eb26f4d0-1e92-41c4-999c-789813ed87a9",
+    "mount": "/volume1",
+    "total_bytes": 11953653153792,
+    "available_bytes": 11908137545728,
+    "paths": {
+      "/volume1/backups/pve-vzdump": {"entry_count": 0, "newest_mtime_epoch": null},
+      "/volume1/backups/fleet-state": {"entry_count": 0, "newest_mtime_epoch": null},
+      "/volume1/backups/models-archive": {"entry_count": 0, "newest_mtime_epoch": null}
+    }
+  },
+  "ugos_artifact_metadata": {
+    "marker_files": [
+      {"path": "/var/lib/ugb/com.ugreen.syncbackup.enable", "size": 0, "mtime_epoch": 1796178669, "content_read": false},
+      {"path": "/var/lib/ugb/com.ugreen.syncbackup.files", "size": 8728, "mtime_epoch": 1796179047, "content_read": false},
+      {"path": "/var/lib/ugb/com.ugreen.syncbackup.uuid", "size": 36, "mtime_epoch": 1796179047, "content_read": false}
+    ],
+    "log_metadata_only": true,
+    "journal_lines_since_2026_12_01": 1,
+    "journal_success_token_present": false,
+    "journal_failure_token_present": false
+  },
+  "verdict": {
+    "nas_service_running": true,
+    "task_definition_proven": false,
+    "schedule_proven": false,
+    "recent_successful_backup_proven": false,
+    "restore_proven": false,
+    "reason": "The service is resident, but no verified read-only UGOS task catalog or API contract was available. Empty registered targets and service success do not establish a scheduled or successful backup task."
+  },
+  "minimum_next_read": "NAS or UGOS owner supplies a management-plane view or approved sanitized read of task ID, enabled state, schedule, source and target UUID/path, last start/end/result, and retention policy; only then perform an independent read-only verification."
+}

@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "measured_at": "2026-12-09T01:18:17+08:00",
+  "task_id": "TRACK-I-J03-UNIT-MAC04-EXTERNAL-MODEL-RUNTIME-LIVE-20261208",
+  "node": "unit-mac-04",
+  "transport": "strict configured SSH alias from MBP",
+  "scope": "read-only Model volume identity and external MLX backend catalog",
+  "volume": {
+    "mount_point": "/Volumes/Model",
+    "uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B",
+    "filesystem": "APFS",
+    "device": "disk7s1"
+  },
+  "backends": [
+    {
+      "port": 8082,
+      "catalog_http": 200,
+      "model_count": 1,
+      "model_id": "/Volumes/Model/LMStudio/mlx-community/mistralai_Devstral-Small-2-24B-Instruct-2512-MLX-8Bit"
+    },
+    {
+      "port": 8083,
+      "catalog_http": 200,
+      "model_count": 1,
+      "model_id": "/Volumes/Model/LMStudio/lmstudio-community/GLM-4.7-Flash-MLX-8bit"
+    }
+  ],
+  "mutations": [],
+  "not_established": [
+    "inference was not repeated in this readback",
+    "cold start after reboot",
+    "missing-volume recovery",
+    "native oMLX authenticated model inventory/load path under Decision 006"
+  ],
+  "qualification_boundary": "These two external MLX backend catalogs are separate from the native oMLX service on 127.0.0.1:8000. The generic Fleet Ops service_health PASS does not qualify the native probe. Decision 006 remains pending; no credential or authenticated API was used."
+}

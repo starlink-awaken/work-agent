@@ -1,0 +1,97 @@
+{
+  "observed_at": "2026-12-08T20:24:40+08:00",
+  "machine": "unit-mac-03",
+  "change_scope": "read_only_verification_after_creator_manual_LaunchDaemon_bootstrap",
+  "prior_attempt": {
+    "action": "temporary tailscale control-bypass LaunchDaemon plist apply",
+    "result": "launchctl bootstrap failed with exit 5 Input/output error; script restored original plist and reported TAILSCALE_CONFIG_ROLLED_BACK",
+    "backup_sha256": "0c5a05fe20b6e73d750f8e1ec53f234e0248128b6cd8d7008babb1aa7c001835"
+  },
+  "creator_recovery_evidence": {
+    "command": "sudo launchctl bootstrap system /Library/LaunchDaemons/com.tailscale.tailscaled.plist",
+    "launchd_service_state": "running",
+    "process": "/opt/homebrew/bin/tailscaled --state=/var/lib/tailscale/tailscaled.state --socket=/var/run/tailscale.brew.sock --port 41642"
+  },
+  "fresh_verification_from_mbp": {
+    "ssh_alias_hostname": "unit-mac-03.starling-lungfish.ts.net",
+    "tailscale_ping": "pong from unit-mac-03 (100.93.88.38) via 192.168.77.203:41642 in 1ms",
+    "ssh": "SSH_TAILNET_OK",
+    "remote_tailscale_backend_state": "Running",
+    "remote_self_online": true,
+    "remote_tailnet_dns_name": "unit-mac-03.starling-lungfish.ts.net."
+  },
+  "verdict": "REMOTE_TAILNET_MANAGEMENT_RESTORED",
+  "remaining": [
+    "cold-boot persistence unverified",
+    "root cause of the first bootstrap EIO not established"
+  ],
+  "mutations_by_this_verification": [],
+  "post_manual_bootstrap_check": {
+    "observed_at": "2026-12-08T12:59:38Z",
+    "launchd_service_state": "running",
+    "plist_path": "/Library/LaunchDaemons/com.tailscale.tailscaled.plist",
+    "plist_owner_mode": "root:wheel 0644",
+    "plist_run_at_load": true,
+    "plist_keep_alive": true,
+    "tailnet_ssh_recheck": "passed earlier in this session",
+    "cold_boot_test": "not performed"
+  },
+  "creator_followup_and_fresh_readback": {
+    "creator_reported_action": {
+      "source": "creator-provided terminal output",
+      "method": "from unit-mac-01, strict host-key SSH to LAN 192.168.77.203, manually bootstrap original system LaunchDaemon",
+      "result": "subsequent launchctl print showed system/com.tailscale.tailscaled state running; process PID 11029 was reported at that observation",
+      "note": "the earlier sudo bootstrap response ended with SSH connection closed; the later launchctl readback is the evidence of running state"
+    },
+    "fresh_mbp_readback": {
+      "observed_at": "2026-12-08T21:23:07+08:00",
+      "ssh_destination": "unit-mac-03.starling-lungfish.ts.net",
+      "resolved_tailnet_ip": "100.93.88.38",
+      "ssh": "strict configured alias connected and returned unit-mac-03",
+      "tailscale_ping": "pong from unit-mac-03 (100.93.88.38) via 192.168.77.203:41642 in 223ms",
+      "launchd_service": "system/com.tailscale.tailscaled state running",
+      "daemon_process": "/opt/homebrew/bin/tailscaled --state=/var/lib/tailscale/tailscaled.state --socket=/var/run/tailscale.brew.sock --port 41642; PID 19813 at this readback",
+      "plist": "root:wheel 0644; RunAtLoad=true; KeepAlive=true",
+      "remote_tailscale_cli_status": "not readable in unprivileged session; no backend state inferred from this command",
+      "cold_boot_test": "not performed"
+    },
+    "updated_verdict": "CURRENT_TAILNET_SSH_AND_SYSTEM_DAEMON_VERIFIED; COLD_BOOT_PERSISTENCE_AND_INITIAL_BOOTSTRAP_EIO_CAUSE_UNVERIFIED",
+    "mutations_by_fresh_readback": []
+  },
+  "bootstrap_failure_diagnostic": {
+    "observed_at": "2026-12-08T21:27:41+08:00",
+    "failed_script_readback": {
+      "path": "/tmp/work-agent-mac03-ts-control-bypass.sh",
+      "sha256": "48f83f2878e651747340fe7f128ef5aa095a3ca66b8983b818cbd4aa5c027a8a",
+      "mode": "0700 xiamingxing:wheel",
+      "sequence": "The script backs up the original plist, writes a temporary plist that adds controlplane.tailscale.com to NO_PROXY variants, replaces the live plist, then runs launchctl bootout followed immediately by bootstrap. On failure its trap restores the original and again attempts bootout/bootstrap.",
+      "interpretation": "The operation order makes immediate bootout/bootstrap timing a possible avenue to investigate, but does not prove the cause of EIO.",
+      "root_backup_read": "Permission denied to unprivileged SSH; no escalation or read attempted"
+    },
+    "live_restored_plist": {
+      "sha256": "0c5a05fe20b6e73d750f8e1ec53f234e0248128b6cd8d7008babb1aa7c001835",
+      "matches_reported_original_backup_sha256": true,
+      "plutil_lint": "OK",
+      "launchd_state": "running"
+    },
+    "unified_log_check": {
+      "window": "last 4h",
+      "launchd_matching_service_or_io_entries": "none returned",
+      "tailscaled_following_activity": "present",
+      "diagnostic_value": "No historical launchd error detail recovered; EIO cause remains unknown"
+    },
+    "mutations_by_diagnostic": []
+  },
+  "latest_readback": {
+    "observed_at": "2026-12-08T22:23:58+08:00",
+    "observer": "MBP",
+    "tailnet_ping": "pong from unit-mac-03 (100.93.88.38) via 192.168.77.203:41642 in 288ms",
+    "strict_ssh": "passed; hostname=unit-mac-03",
+    "launchd_service_state": "running",
+    "launchdaemon_path": "/Library/LaunchDaemons/com.tailscale.tailscaled.plist",
+    "backend_cli_status": "not established by this readback; unprivileged CLI returned no JSON",
+    "cold_boot_persistence": "not tested",
+    "mutations": []
+  },
+  "updated_verdict": "CURRENT_TAILNET_PING_STRICT_SSH_AND_LAUNCHDAEMON_RUNNING_VERIFIED; COLD_BOOT_PERSISTENCE_AND_INITIAL_BOOTSTRAP_EIO_CAUSE_UNVERIFIED"
+}

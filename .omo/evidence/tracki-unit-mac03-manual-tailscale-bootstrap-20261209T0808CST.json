@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "received_at": "2026-12-09T08:08:35+08:00",
+  "observer": "creator terminal transcript from unit-mac-01",
+  "target": "unit-mac-03",
+  "method": "manual_launchdaemon_bootstrap_and_lan_ssh",
+  "observations": {
+    "prior_control_bypass_attempt": "Bootstrap failed with EIO; original plist restored; rollback receipt reported",
+    "manual_launchctl_bootstrap": "command returned after authentication; no explicit success line in transcript",
+    "launchctl_print": "system/com.tailscale.tailscaled state=running; active count=1; LaunchDaemon path=/Library/LaunchDaemons/com.tailscale.tailscaled.plist",
+    "tailscaled_process": "PID 11029; /opt/homebrew/bin/tailscaled --state=/var/lib/tailscale/tailscaled.state --socket=/var/run/tailscale.brew.sock --port 41642",
+    "lan_host_keyscan": "192.168.77.203 ED25519 fingerprint SHA256:PQcErAM1VRuyl69lKPj23JENdHDm6goKzCf9kF68hls",
+    "lan_ssh": "interactive SSH to xiamingxing@192.168.77.203 reached remote sudo commands and launchctl output"
+  },
+  "interpretation": "Tailscale daemon is running in the current boot session and the LAN SSH path is usable. The manual bootstrap command has no explicit success output but subsequent launchctl state proves the service is active. The original EIO cause is unknown; cold-boot persistence is unverified.",
+  "limits": [
+    "No reboot persistence test was performed.",
+    "No ACL or firewall rule was changed.",
+    "The host key was scanned from the LAN but not independently matched to an inventory fingerprint in this transcript."
+  ]
+}

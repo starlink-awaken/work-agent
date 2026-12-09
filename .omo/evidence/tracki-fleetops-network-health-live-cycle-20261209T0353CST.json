@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T03:55:43+08:00",
+  "task_id": "TRACK-I-J01-FLEETOPS-NETWORK-HEALTH-LIVE-CYCLE-20261209",
+  "source": "direct read-only SSH from MBP to unit-mac-03",
+  "deployment": {
+    "host": "unit-mac-03",
+    "repo": "~/Project/fleet-ops",
+    "head": "f4c215d2649e355dfde13fd1c3aedcb7ba19ea6d",
+    "worktree_porcelain_entries": 0
+  },
+  "scheduler": {
+    "label": "gui/502/com.fleetops.cycle",
+    "plist": "~/Library/LaunchAgents/com.fleetops.cycle.plist",
+    "program": "/bin/sh ~/Project/fleet-ops/tools/cycle.sh",
+    "start_interval_seconds": 300,
+    "runs": 174,
+    "last_exit_code": 0,
+    "cycle_log_mtime": "2026-12-09T03:53:36+08:00"
+  },
+  "service_health": {
+    "path": "~/.local/state/fleet-ops/service-health/service-health.json",
+    "mtime": "2026-12-09T03:53:36+08:00",
+    "observed_at_epoch": 1796759616.11654,
+    "observer": "unit-mac-03",
+    "lifecycle": {
+      "active": [
+        "infra-net-01-coredns",
+        "infra-net-01-ops-https",
+        "infra-ops-01-coredns"
+      ],
+      "retired": []
+    },
+    "endpoints": {
+      "infra-net-01-coredns": {
+        "status": "PASS",
+        "checks": {
+          "address": "PASS",
+          "tcp": "PASS",
+          "udp": "PASS"
+        }
+      },
+      "infra-net-01-ops-https": {
+        "status": "PASS",
+        "checks": {
+          "address": "PASS",
+          "https": "PASS",
+          "tls_expiry": "PASS"
+        }
+      },
+      "infra-ops-01-coredns": {
+        "status": "PASS",
+        "checks": {
+          "address": "PASS",
+          "tcp": "PASS",
+          "udp": "PASS"
+        }
+      }
+    }
+  },
+  "assessment": "A fresh natural periodic cycle wrote all three registered endpoint results PASS; current runtime path is observed. This alone does not prove WAN failover, alert delivery, or recovery under network fault.",
+  "changes_made": false
+}

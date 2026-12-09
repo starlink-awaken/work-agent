@@ -1,0 +1,79 @@
+{
+  "schema": "track-i-read-only-evidence/v1",
+  "measured_at": "2026-12-08T21:40:04+08:00",
+  "observer": "unit-mac-03",
+  "scope": {
+    "mode": "read_only_live_runtime",
+    "actions_taken": [
+      "read memory pressure summary",
+      "read swap usage and vm_stat throttled pages",
+      "read launchd cycle metadata",
+      "read current Fleet Ops state snapshot and service-health receipt",
+      "read cycle log metadata and tail"
+    ],
+    "actions_not_taken": [
+      "manual collection cycle",
+      "service restart",
+      "host/network/storage change",
+      "failure injection",
+      "backup or restore"
+    ]
+  },
+  "mac03_resource_health": {
+    "memory_free_percent": "46",
+    "swap_total_mib": 3072.0,
+    "swap_used_mib": 1358.75,
+    "pages_throttled": 0,
+    "interpretation": "No current memory throttling seen in vm_stat; nonzero swap is recorded but is not by itself a failure verdict."
+  },
+  "fleet_cycle": {
+    "launchd_label": "gui/502/com.fleetops.cycle",
+    "program": "/bin/sh /Users/xiamingxing/Project/fleet-ops/tools/cycle.sh",
+    "run_interval_seconds": 300,
+    "runs": 108,
+    "last_exit_code": 0,
+    "job_state": "exited between interval runs",
+    "cycle_log_mtime": "2026-12-08T21:36:01+08:00",
+    "last_cycle_log_excerpt": "2026-12-08T13:35:58Z == heartbeat; OK fleet-collect age=4s; 2026-12-08T13:35:58Z == derp_tls; 2/2 probes pass",
+    "snapshot": {
+      "measured_at_epoch": 1796736953.607898,
+      "collector": "unit-mac-03",
+      "counts": {
+        "up": 28,
+        "down": 4,
+        "noaccess": 1,
+        "skipped": 3
+      },
+      "down": [
+        "285h-02",
+        "bwg2",
+        "compute-i9-01",
+        "embp2014"
+      ],
+      "noaccess": [
+        "tencent-sh"
+      ],
+      "skipped": [
+        "mbp-5-rex",
+        "nas",
+        "y7000p"
+      ]
+    },
+    "network_health_receipt": {
+      "measured_at_epoch": 1796736961.2516322,
+      "active_endpoint_count": 3,
+      "endpoint_status": {
+        "infra-net-01-coredns": "PASS",
+        "infra-net-01-ops-https": "PASS",
+        "infra-ops-01-coredns": "PASS"
+      },
+      "retired_endpoint_count": 0
+    }
+  },
+  "limits": [
+    "This is one fresh operating sample, not full-fleet admission or availability acceptance.",
+    "DOWN, NOACCESS and SKIPPED are reported as distinct collector states; this receipt does not infer whether a host is intentionally offline.",
+    "Three network endpoint PASS results do not prove WAN failover, independent power/upstream fault domains, alert delivery or reboot recovery."
+  ],
+  "mutations": []
+}

@@ -1,0 +1,28 @@
+{
+  "work_package": "SDR-007/Track-I/P1 network reliability",
+  "task_id": "TRACK-I-MAC03-TAILSCALE-CONTROL-RECOVERY",
+  "observed_at": "2026-12-09T11:39:35+08:00",
+  "observer": "MBP via strict SSH alias unit-mac-03",
+  "creator_provided_source_observation": {
+    "source": "unit-mac-01",
+    "manual_launchctl_bootstrap": "system/com.tailscale.tailscaled subsequently reported running; active count 1",
+    "tailnet_ssh_to_mac03": "TIMEOUT"
+  },
+  "live_readback": {
+    "ssh_from_mbp_to_mac03": "PASS",
+    "tailscale_backend": "Running",
+    "self_online": true,
+    "dns_name": "unit-mac-03.starling-lungfish.ts.net.",
+    "tailscale_ips": [
+      "100.93.88.38",
+      "fd7a:115c:a1e0::6c2b:5827"
+    ]
+  },
+  "assessment": "Mac03 tailscaled is running and connected to the Tailnet. The timeout is specific to the unit-mac-01-to-Mac03 TCP/22 path; MBP-to-Mac03 Tailnet SSH currently works. Existing read-only policy evidence showed no matching unit-mac-01-to-Mac03 tcp:22 grant. Distinguishing the current policy from Mac03 host firewall still requires a fresh read of both surfaces.",
+  "changes_made": false,
+  "limits": [
+    "No Tailscale ACL, macOS firewall, LaunchDaemon, or network configuration was changed.",
+    "The earlier bootstrap EIO cause remains unknown.",
+    "Daemon running now does not prove persistence across a cold boot."
+  ]
+}

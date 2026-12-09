@@ -1,0 +1,41 @@
+{
+  "schema": "track-i-read-only-evidence/v1",
+  "measured_at": "2026-12-08T13:56:29Z",
+  "task_id": "TRACK-I-J03-UNIT-MAC04-HEADLESS-OMLX-READBACK-20261208",
+  "target": "unit-mac-04",
+  "transport": {
+    "endpoint": "192.168.77.204",
+    "host_key_alias": "192.168.77.204",
+    "strict_host_key_checking": true,
+    "batch_mode": true
+  },
+  "volume": {
+    "mount_path": "/Volumes/Model",
+    "uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B",
+    "protocol": "PCI-Express",
+    "capacity": "2.0 TB",
+    "available": "992 GiB",
+    "used_percent": 48
+  },
+  "services": {
+    "system_launchd_jobs": {
+      "com.omlx.resident": {"state": "running", "run_at_load": true, "runs": 1},
+      "com.omlx.autostart": {"state": "running", "run_at_load": true, "runs": 1},
+      "com.omlx.gateway": {"state": "running", "run_at_load": true, "runs": 1},
+      "com.local.work-agent.studio-omlx-headless": {"state": "running", "run_at_load": true, "runs": 1}
+    },
+    "gui_502_domain": "NOT_PRESENT_AT_OBSERVATION",
+    "health_http": 200,
+    "anonymous_model_catalog_http": 401
+  },
+  "qualification": {
+    "headless_service_runtime": "OBSERVED_RUNNING_IN_SYSTEM_LAUNCHD_WITHOUT_GUI_502_DOMAIN",
+    "model_volume_mount": "PASS",
+    "authenticated_model_identity": "UNKNOWN",
+    "inference": "NOT_TESTED",
+    "cold_boot": "NOT_TESTED",
+    "missing_volume_recovery": "NOT_TESTED",
+    "decision_006_gate": "SERVICE_OWNER_APPROVED_IN_MEMORY_AUTH_HELPER_AND_AUTHENTICATED_PRE_RUN_BASELINE_STILL_REQUIRED"
+  },
+  "mutations": []
+}

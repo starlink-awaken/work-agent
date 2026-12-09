@@ -1,0 +1,49 @@
+{
+  "observed_at": "2026-12-09T13:00:40+08:00",
+  "observer": "MBP via strict pinned SSH",
+  "scope": "read-only PBS task freshness and Mac-04 Time Machine target status",
+  "changes": [],
+  "pbs": {
+    "node": "bot-05",
+    "container": "proxmox-backup-server",
+    "container_state": "running",
+    "container_started_at_utc": "2026-12-01T07:13:50Z",
+    "datastore": {
+      "name": "backup1",
+      "path_in_container": "/backups"
+    },
+    "task_window": "latest 100 PBS tasks",
+    "latest_backup_task": {
+      "started_local": "2026-12-09T01:30+08:00",
+      "status": "OK"
+    },
+    "latest_verification_task": {
+      "started_local": "2026-12-09T02:15+08:00",
+      "status": "OK"
+    },
+    "latest_prune_task": {
+      "started_local": "2026-12-09T11:00+08:00",
+      "status": "OK"
+    },
+    "limits": [
+      "No restore was performed.",
+      "Task success does not prove an application-level restore or independent failure-domain recovery."
+    ]
+  },
+  "time_machine": {
+    "node": "unit-mac-04",
+    "destination_configured": false,
+    "external_physical_disks": [
+      {
+        "size": "2.0 TB",
+        "filesystem_container": "APFS"
+      }
+    ],
+    "planned_1tb_hdd_enumerated": false,
+    "limits": [
+      "The absent disk may be disconnected, unpowered, or not enumerated; this read does not establish disk failure.",
+      "No Time Machine backup is proven."
+    ]
+  },
+  "result": "PBS_RECENT_BACKUP_VERIFY_PRUNE_OK_RESTORE_UNPROVEN; TIMEMACHINE_DESTINATION_ABSENT"
+}

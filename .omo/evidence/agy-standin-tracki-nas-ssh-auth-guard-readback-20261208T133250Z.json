@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "scope": "bounded read-only NAS SSH authorization-permission diagnosis; no key contents, credential material, permission, service, network, backup, or configuration write",
+  "sources": {
+    "fleet_snapshot": {
+      "path": "/Users/xiamingxing/.local/state/fleet-ops/state.json",
+      "mtime_utc": "2026-12-08T05:31:03Z",
+      "sha256": "ba5eafb0428dcd5da6ba1e4d0585725caff0d0e9f4f2746ab2720e5f3a09faf0",
+      "values": {"sshhome_mode": 777, "sshdir_mode": 700, "sshkey_mode": 600, "sshkey_perm_bad": 1, "breach": "crit"}
+    },
+    "collector": {
+      "host": "unit-mac-03",
+      "path": "$HOME/Project/fleet-ops/probes.d/ssh_auth_guard.sh",
+      "rule": "Only when HOME, HOME/.ssh, and HOME/.ssh/authorized_keys are all readable as metadata, the probe emits sshkey_perm_bad. It marks bad if any group/other mode digit is 2,3,6,or7, or owner UID is neither the login UID nor root. It follows symlinks with stat -L."
+    },
+    "nas_metadata_read": {
+      "transport": "MBP -> unit-nas-01 SSH, BatchMode, StrictHostKeyChecking=yes, UpdateHostKeys=no, ConnectTimeout=10",
+      "timestamp_scope": "current command during this attempt",
+      "content_boundary": "stat metadata only; no authorized_keys or private-key content read",
+      "paths": [
+        {"path": "/home/xiamingxing", "mode": "777", "uid": 1000, "owner": "xiamingxing:admin", "policy_result": "noncompliant: group/other write bits"},
+        {"path": "/home/xiamingxing/.ssh", "mode": "700", "uid": 1000, "owner": "xiamingxing:admin", "policy_result": "compliant"},
+        {"path": "/home/xiamingxing/.ssh/authorized_keys", "mode": "600", "uid": 1000, "owner": "xiamingxing:admin", "policy_result": "compliant"}
+      ]
+    }
+  },
+  "conclusion": "sshhome_mode=777 and sshkey_perm_bad=1 both derive from /home/xiamingxing. The alert is deliberately broader than a key-file mode: it protects OpenSSH authorized_keys acceptance across the home-directory chain. The collector's sshkey_mode=600 refers to authorized_keys, not a private key file.",
+  "existing_authorization": "USER-ACTIONS records a completed, bounded 2026-12-06 correction for config-backup key directories/files and root conf-backups boundary. It does not authorize changing the interactive NAS account home directory, and the current source set does not prove its SMB/UGOS/home-folder consumers or a separate recovery path.",
+  "safe_repair_status": "NOT_AUTHORIZED_AND_NOT_SAFE_TO_INFER",
+  "minimum_operation_contract": {
+    "owner": "NAS/UGOS service owner",
+    "preconditions": ["identify SMB/UGOS/home-folder consumers of /home/xiamingxing", "verify an independent NAS console or owner recovery path", "capture stat/ACL preimage and SSH/Samba baseline"],
+    "proposed_bounded_change": "change only /home/xiamingxing mode from 777 to an owner-approved non-group/other-writable mode (normally 750 or 700), preserving owner/group and leaving .ssh/authorized_keys untouched",
+    "positive_and_negative_acceptance": ["new SSH public-key login succeeds", "authorized_keys guard returns sshkey_perm_bad=0", "approved SMB/UGOS user flow remains available", "unapproved account cannot write the home directory"],
+    "rollback": "restore the captured original mode only if the approved consumer check fails",
+    "excluded": ["no key rotation", "no key content inspection", "no account/group/ACL/service/network/backup change"]
+  }
+}

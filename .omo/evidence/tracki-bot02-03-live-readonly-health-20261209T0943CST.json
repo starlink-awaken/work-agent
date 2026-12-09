@@ -1,0 +1,38 @@
+{
+  "task_id": "TRACK-I-J02-BOT02-03-LIVE-RELIABILITY-READBACK",
+  "observed_at": "2026-12-09T09:43:16+08:00",
+  "observer": "MBP",
+  "status": "READ_ONLY_LIVE_HEALTH_PASS_CANDIDATE_NOT_DEPLOYED",
+  "nodes": {
+    "bot-02": {
+      "address": "100.82.35.75",
+      "hostname": "unit-bot-02",
+      "worker_service": "active",
+      "main_pid": 814,
+      "restart_count": 0,
+      "health": {
+        "ok": true,
+        "worker_id": "bot-02",
+        "protocol": "lb-task/0.1"
+      }
+    },
+    "bot-03": {
+      "address": "100.105.254.65",
+      "hostname": "unit-bot-03",
+      "worker_service": "active",
+      "main_pid": 850,
+      "restart_count": 0,
+      "health": {
+        "ok": true,
+        "worker_id": "bot-03",
+        "protocol": "lb-task/0.1"
+      }
+    }
+  },
+  "method": "Strict-known-host SSH BatchMode read-only systemd and loopback HTTP health checks.",
+  "limits": [
+    "No task was dispatched.",
+    "No service, application, or system configuration was changed.",
+    "Task-isolation candidate remains not deployed pending the specific Bot02 canary approval."
+  ]
+}

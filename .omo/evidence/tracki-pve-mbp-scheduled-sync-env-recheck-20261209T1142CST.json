@@ -1,0 +1,41 @@
+{
+  "work_package": "SDR-007/Track-I/P1 backup reliability",
+  "task_id": "TRACK-I-PVE-MBP-APPEND-ONLY-BACKUP-SYNC",
+  "observed_at": "2026-12-09T11:42:10+08:00",
+  "source": "MBP read-only scheduler inspection and append-only sync execution",
+  "scheduler": {
+    "launchd_label": "gui/501/com.localbrain.scheduled-jobs",
+    "state_after_runs": "not running (calendar task exits after dispatch)",
+    "calendar_hours": [3, 8, 9, 15, 21],
+    "runs": 3,
+    "last_exit_code": 0,
+    "log_path": "~/.local/log/schedulers/localbrain-scheduled-jobs.log",
+    "recent_backup_sync_failures": "permission denied as xiamingxing@unit-hv-02; previous failures also included stale um870 alias and network timeout"
+  },
+  "repair_validation": {
+    "script_target": "root@unit-hv-02",
+    "ssh_identity": "~/.ssh/id_ed25519_um870",
+    "execution_environment": "env -i with the LaunchAgent HOME and PATH",
+    "sync_result": "SYNC_OK",
+    "exit_code": 0,
+    "behavior": "existing append-only rsync using --ignore-existing; no overwrite or deletion"
+  },
+  "integrity_audit": {
+    "verdict": "green",
+    "local_newest": "vzdump-lxc-110-2026_12_08-23_15_03.tar.zst",
+    "remote_newest_by_name": "vzdump-lxc-110-2026_12_08-23_15_03.tar.zst",
+    "sampled_archives": 1,
+    "sampled_sha256_state": "match",
+    "local_archive_count": 28,
+    "remote_archive_count": 18
+  },
+  "assessment": "The scheduled command is registered and recent failures were caused by the remote login resolving to xiamingxing. The corrected script succeeded under a clean LaunchAgent-like environment. The next calendar invocation at 15:00 has not yet been observed.",
+  "changes_made": [
+    "Existing script's remote target is explicitly root@unit-hv-02, preserving the user's selected Tailnet alias and strict host-key alias."
+  ],
+  "limits": [
+    "No launchd schedule was enabled, disabled, or edited.",
+    "The next scheduled invocation is still pending live verification.",
+    "Only one archive SHA was sampled; no full archive verification or restore was performed."
+  ]
+}

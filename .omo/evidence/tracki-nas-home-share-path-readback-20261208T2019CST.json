@@ -1,0 +1,13 @@
+{
+  "observed_at": "2026-12-08T20:19:49+08:00",
+  "target": "unit-nas-01",
+  "method": "strict SSH; filtered Samba share/path directives only",
+  "source": "/etc/samba/smbshare.conf",
+  "stdout": "[personal_folder]\npath                    = %H\npath            = /volume1/docker\npath            = /mnt/@usb/sda\npath            = /mnt/@usb/sdb\n",
+  "stdout_sha256": "92540ded9a05947911927684488c84bc4ab44abb232fb4b65b1a7c17c7170c0c",
+  "ssh_exit_code": 0,
+  "limitations": [
+    "no file contents outside matching share/path directives read",
+    "no config changed"
+  ]
+}

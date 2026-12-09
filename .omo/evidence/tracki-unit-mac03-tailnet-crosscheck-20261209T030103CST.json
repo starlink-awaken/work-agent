@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T03:01:03+08:00",
+  "asset": "unit-mac-03",
+  "scope": "strict_ssh_live_launchd_and_tailscale_status_readback",
+  "ssh": {
+    "alias": "unit-mac-03",
+    "host_key_alias": "192.168.77.203",
+    "strict_host_key_checking": true,
+    "batch_mode": true,
+    "connect_timeout_seconds": 8,
+    "result": "connected"
+  },
+  "launchd": {
+    "label": "system/com.tailscale.tailscaled",
+    "state": "running",
+    "active_count": 1,
+    "pid": 19813,
+    "program": "/opt/homebrew/bin/tailscaled",
+    "socket": "/var/run/tailscale.brew.sock"
+  },
+  "tailscale_status": {
+    "backend_state": "Running",
+    "online": true,
+    "dns_name": "unit-mac-03.starling-lungfish.ts.net.",
+    "tailscale_ips": [
+      "100.93.88.38",
+      "fd7a:115c:a1e0::6c2b:5827"
+    ],
+    "peer_count": 24,
+    "socket_explicitly_selected": true
+  },
+  "actions": {
+    "configuration_changed": false,
+    "service_restarted": false,
+    "rebooted": false
+  },
+  "limits": [
+    "This readback confirms current daemon and Tailnet state only; cold-boot recovery without GUI login remains untested.",
+    "The earlier launchctl bootstrap EIO root cause remains unestablished.",
+    "No WAN failover or long-duration stability test was performed."
+  ]
+}

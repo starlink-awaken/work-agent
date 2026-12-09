@@ -1,0 +1,39 @@
+{
+  "observed_at": "2026-12-09T00:26:31+08:00",
+  "node": "unit-mac-04",
+  "scope": "readonly_headless_omlx_readiness_probe_contract",
+  "live_service": {
+    "system_launchd_job": "system/com.local.work-agent.studio-omlx-headless",
+    "launchd_state": "running",
+    "program": "/Applications/oMLX.app/Contents/Resources/Python/cpython-3.11/bin/python3.11",
+    "model_volume": {
+      "mountpoint": "/Volumes/Model",
+      "uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B",
+      "probe_result": "mounted"
+    },
+    "http": {
+      "GET /health": 200,
+      "unauthenticated GET /v1/models": 401
+    }
+  },
+  "readiness_probe": {
+    "command": "studio-omlx-health-v1",
+    "observed_result": "unavailable",
+    "deployed_script_sha256": "fa461647acba349f0103b5db34e76eb9de0c10803faa7cb3e26ac52eeba19cf8",
+    "pinned_launchd_job": "gui/501/com.local.work-agent.studio-omlx",
+    "pinned_plist": "/Users/xiamingxing/Library/LaunchAgents/com.local.work-agent.studio-omlx.plist",
+    "mismatch": "probe requires the former GUI LaunchAgent while the actual service runs as a system LaunchDaemon"
+  },
+  "fleetops_source_boundary": {
+    "unit_mac_03_checkout": "f4c215d2649e355dfde13fd1c3aedcb7ba19ea6d, clean at readback",
+    "local_origin_main": "dc515de3d34d6fb92916ee9e95cbb110f7803cff",
+    "local_checkout": "main is 93 commits behind origin/main and contains unrelated dirty/untracked changes; no edits made",
+    "deployed_probe_source_in_git_tree": "not found in searched tools/ and hosts/ paths; collector invocation and output parser are present in origin/main",
+    "matching_staged_source_copy": "/Users/xiamingxing/.local/state/work-agent/closeouts/20261204-studio-model-volume-monitor.6Dd82klo/studio.py",
+    "matching_staged_source_sha256": "fa461647acba349f0103b5db34e76eb9de0c10803faa7cb3e26ac52eeba19cf8"
+  },
+  "verdict": "HEADLESS_OMLX_LIVE_BUT_READINESS_PROBE_FALSE_UNAVAILABLE_DUE_TO_STALE_GUI_JOB_CONTRACT",
+  "changes_made": false,
+  "tests_run": false,
+  "next_action": "Have the authoritative owner place the restricted probe source under a clean, versioned release path, update its launchd contract to the active system job, then perform scoped offline review and live read-only verification before publishing."
+}

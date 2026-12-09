@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T05:57:35Z",
+  "observer": "MBP via unit-mac-04 SSH alias",
+  "work_package": "SDR-007/Track-I/P1 J05 backup and recovery",
+  "scope": "read-only Time Machine destination and external physical disk refresh",
+  "commands": [
+    "/usr/bin/tmutil destinationinfo",
+    "/usr/sbin/diskutil list external physical"
+  ],
+  "results": {
+    "time_machine_destination": "none configured",
+    "external_physical_disks": [
+      {
+        "size": "2.0 TB",
+        "device": "disk6",
+        "partition": "GUID_partition_scheme",
+        "volume": "APFS Container disk7"
+      }
+    ],
+    "expected_time_machine_hdd": "not enumerated"
+  },
+  "interpretation": "The expected 1TB Time Machine disk is absent from the current external-disk enumeration. This does not distinguish disconnected, unpowered, or device-enumeration failure.",
+  "actions": {
+    "destination_changed": false,
+    "disk_changed": false,
+    "backup_started": false
+  }
+}

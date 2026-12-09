@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T05:59:58Z",
+  "observer": "MBP via scripts/pve_backup_integrity_audit.py and strict pinned-host SSH",
+  "work_package": "SDR-007/Track-I/P1 J05 backup and recovery",
+  "scope": "read-only sample comparison of local MBP PVE archives against live PVE source archives",
+  "tool": "scripts/pve_backup_integrity_audit.py --json --sample-size 3",
+  "result": {
+    "verdict": "green",
+    "sample_picked": 3,
+    "sample_pool": 28,
+    "local_archive_count": 28,
+    "remote_archive_count": 18,
+    "local_newest": "vzdump-lxc-110-2026_12_08-23_15_03.tar.zst",
+    "remote_newest_by_name": "vzdump-lxc-110-2026_12_08-23_15_03.tar.zst",
+    "local_age_days": 0.61,
+    "local_only_archives": 10,
+    "samples": [
+      {
+        "name": "vzdump-lxc-110-2026_12_08-23_15_03.tar.zst",
+        "state": "match",
+        "sha256": "21d8755eb8aaa34dfbdc28f74711fdb39273848da589e1bece88e6591befd1ec"
+      },
+      {
+        "name": "vzdump-qemu-102-2026_12_08-21_00_14.vma.zst",
+        "state": "match",
+        "sha256": "1f0c3f55b0491a60d5497da225710001b15a931a11854bafb8421f2cd791fff5"
+      },
+      {
+        "name": "vzdump-qemu-101-2026_12_08-21_00_02.vma.zst",
+        "state": "match",
+        "sha256": "48ef4207386361f5f52c519045f876d2ae16376d4d9b573672dec02abf28ba24"
+      }
+    ]
+  },
+  "limits": [
+    "Only 3 of 28 local archives were rehashed; remaining archives were not content-verified in this sample.",
+    "This compares the MBP copy to the PVE backup-staging source; it does not prove PBS restoreability or application-level recovery.",
+    "The 10 local-only archives are retained copies absent from the current source listing; this audit does not delete or classify their long-term retention value."
+  ],
+  "actions": {
+    "data_written": false,
+    "data_deleted": false,
+    "restore_run": false,
+    "configuration_changed": false
+  }
+}

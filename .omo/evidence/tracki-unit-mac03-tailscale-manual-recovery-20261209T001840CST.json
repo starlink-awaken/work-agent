@@ -1,0 +1,32 @@
+{
+  "observed_at": "2026-12-09T00:18:40+08:00",
+  "node": "unit-mac-03",
+  "scope": "tailscale_system_launchdaemon_recovery_readback",
+  "creator_report": {
+    "failed_script": "work-agent-mac03-ts-control-bypass.sh",
+    "result": "Bootstrap failed: 5: Input/output error; original LaunchDaemon plist restored",
+    "backup_sha256": "0c5a05fe20b6e73d750f8e1ec53f234e0248128b6cd8d7008babb1aa7c001835",
+    "manual_recovery": "launchctl bootstrap system /Library/LaunchDaemons/com.tailscale.tailscaled.plist",
+    "post_recovery_launchctl": "system/com.tailscale.tailscaled running; active count=1; program=/opt/homebrew/bin/tailscaled"
+  },
+  "independent_readback": {
+    "ssh": "passed; hostname=unit-mac-03",
+    "tailscale_backend": "Running",
+    "tailscale_online": true,
+    "tailscale_ipv4": "100.93.88.38",
+    "launchdaemon_state": "running",
+    "launchdaemon_active_count": 1,
+    "RunAtLoad": true,
+    "KeepAlive": true,
+    "plist_sha256": "0c5a05fe20b6e73d750f8e1ec53f234e0248128b6cd8d7008babb1aa7c001835",
+    "plist_matches_creator_backup_sha256": true
+  },
+  "verdict": "TAILSCALE_SYSTEM_DAEMON_RUNNING_AND_TAILNET_ONLINE",
+  "unverified": [
+    "cold_boot_persistence",
+    "root_cause_of_bootstrap_exit_5_input_output_error",
+    "whether the original bypass was needed; current plist remains unchanged"
+  ],
+  "changes_made_by_observer": false,
+  "tests_run": false
+}

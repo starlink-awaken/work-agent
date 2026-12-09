@@ -1,0 +1,26 @@
+{
+  "task_id": "TRACK-I-UNIT-MAC03-TAILSCALE-LAUNCHDAEMON-RECOVERY",
+  "observed_at": "2026-12-09T09:39:58+08:00",
+  "observer": "MBP",
+  "target": "unit-mac-03",
+  "status": "LIVE_RECOVERED_REBOOT_PERSISTENCE_UNVERIFIED",
+  "facts": {
+    "ssh_alias_fqdn": "unit-mac-03.starling-lungfish.ts.net",
+    "ssh_batchmode": "PASS",
+    "tailscale_backend": "Running",
+    "tailscale_self_online": true,
+    "tailscale_ipv4": "100.93.88.38",
+    "tailscale_ping": "PASS via 192.168.77.203:41642, 1ms",
+    "ssh22_listener": "PASS on 127.0.0.1:22",
+    "launchdaemon": "system/com.tailscale.tailscaled state=running; program=/opt/homebrew/bin/tailscaled; current pid=19813",
+    "plist_owner_mode": "root 0644",
+    "run_at_load": true,
+    "keep_alive": true
+  },
+  "limits": [
+    "No reboot was performed; cold-boot persistence remains unverified.",
+    "The earlier Bootstrap failed: 5 was followed by a successful manual bootstrap; the original transient EIO cause is not established.",
+    "The local v3 rollback-truth candidate was not deployed."
+  ],
+  "evidence_method": "Read-only SSH from MBP, launchctl print, Tailscale status/ip/ping, local SSH port probe, and PlistBuddy reads."
+}

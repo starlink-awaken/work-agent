@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "task_id": "TRACK-I-P1-J05-PVE-ASYNC-COPY",
+  "observed_at": "2026-12-09T11:35:22+08:00",
+  "observer": "MBP",
+  "status": "SYNC_OK_AND_POST_SYNC_AUDIT_GREEN",
+  "pre_sync": {
+    "audit_verdict": "stale",
+    "local_newest": "vzdump-lxc-110-2026_12_05-23_15_03.tar.zst",
+    "remote_newest": "vzdump-lxc-110-2026_12_08-23_15_03.tar.zst",
+    "local_age_days": 3.51
+  },
+  "root_cause": "The edited sync script switched from the old um870 alias to unit-hv-02, whose default SSH user is xiamingxing; the PVE source requires root. First run stopped at source preflight and made no backup changes.",
+  "repair": "Retained the user-selected alias and qualified it as root@unit-hv-02; strict host-key alias remains 100.100.39.106.",
+  "sync_receipt": "SYNC_OK newest=vzdump-qemu-102-2026_12_08-21_00_14.vma.zst hostcfg=pve-etc-2026-12-09.tar.gz",
+  "post_sync_audit": {
+    "verdict": "green",
+    "local_newest": "vzdump-lxc-110-2026_12_08-23_15_03.tar.zst",
+    "remote_newest": "vzdump-lxc-110-2026_12_08-23_15_03.tar.zst",
+    "local_age_days": 0.51,
+    "local_archive_count": 28,
+    "remote_archive_count": 18,
+    "sample_size": 1,
+    "sample_name": "vzdump-lxc-110-2026_12_08-23_15_03.tar.zst",
+    "sample_state": "match",
+    "sample_sha256": "21d8755eb8aaa34dfbdc28f74711fdb39273848da589e1bece88e6591befd1ec"
+  },
+  "limits": [
+    "One latest archive was SHA-256 sampled; this does not prove all archive hashes or a successful restore.",
+    "The root backup-sync LaunchAgent remains absent/disabled; no schedule was changed."
+  ],
+  "actions": [
+    "Append-only backup sync executed; existing local archives were not overwritten or deleted.",
+    "No restore was run."
+  ]
+}

@@ -1,0 +1,96 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T05:46:37Z",
+  "observer": "MBP via strict pinned-host SSH to PVE 100.100.39.106 and NAS unit-nas-01",
+  "work_package": "SDR-007/Track-I/P1 J05 backup and recovery",
+  "scope": "read-only reconcile enabled PVE backup jobs, storage targets, and NAS registered directories",
+  "changes": [],
+  "pve_backup_jobs": [
+    {
+      "id": "daily-botpool",
+      "enabled": true,
+      "schedule": "21:00",
+      "storage": "backup-staging",
+      "vmid": "101,102"
+    },
+    {
+      "id": "daily-botpool-hdd",
+      "enabled": true,
+      "schedule": "22:00",
+      "storage": "backup-hdd",
+      "vmid": "101,102"
+    },
+    {
+      "id": "daily-data-center",
+      "enabled": true,
+      "schedule": "23:15",
+      "storage": "backup-staging",
+      "vmid": "110"
+    },
+    {
+      "id": "a42f1e33-2c90-43b3-a95e-39bb161bd8c6",
+      "enabled": true,
+      "schedule": "00:45",
+      "node": "exec-host-01",
+      "storage": "bot-05-pbs",
+      "vmid": "110"
+    },
+    {
+      "id": "daily-botpool-pbs",
+      "enabled": true,
+      "schedule": "01:30",
+      "storage": "bot-05-pbs",
+      "vmid": "101,102"
+    }
+  ],
+  "storage": {
+    "backup-staging": {
+      "type": "dir",
+      "path": "/mnt/pve/backup-staging",
+      "active": true,
+      "archive_rows": 18,
+      "mount_source": "/dev/mapper/pve-backup--staging",
+      "filesystem": "ext4"
+    },
+    "backup-hdd": {
+      "type": "dir",
+      "path": "/mnt/pve/backup-staging/hdd",
+      "active": true,
+      "archive_rows": 20,
+      "mount_source": "/dev/mapper/pve-backup--staging",
+      "filesystem": "ext4"
+    },
+    "bot-05-pbs": {
+      "type": "pbs",
+      "server": "192.168.77.25",
+      "active": true,
+      "archive_rows": 21
+    }
+  },
+  "nas": {
+    "host": "DH4300PLUS-F517",
+    "syncbackup_serv": {
+      "active": true,
+      "enabled": false
+    },
+    "taskmgr_serv": {
+      "active": true,
+      "enabled": true
+    },
+    "registered_directories": {
+      "/volume1/backups/pve-vzdump": 0,
+      "/volume1/backups/fleet-state": 0,
+      "/volume1/backups/models-archive": 0
+    }
+  },
+  "interpretation": [
+    "The NAS registered backup directories are not targets of the observed enabled PVE scheduled jobs and currently contain no files.",
+    "PVE backup-staging and backup-hdd resolve to the same ext4 mount source; their labels do not establish independent physical failure domains.",
+    "PBS is a separate configured host target, but no restore was run and archive row counts do not prove restore integrity."
+  ],
+  "actions": {
+    "backup_config_changed": false,
+    "data_copied": false,
+    "restore_run": false
+  }
+}

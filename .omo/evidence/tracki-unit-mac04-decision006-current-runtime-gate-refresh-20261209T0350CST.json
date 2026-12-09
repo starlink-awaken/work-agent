@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T03:50:53+08:00",
+  "task_id": "TRACK-I-J03-DECISION006-CURRENT-RUNTIME-GATE-REFRESH-20261209",
+  "node": "unit-mac-04",
+  "scope": "strict_ssh_read_only_model_volume_runtime_auth_path_and_raw_memory_pressure",
+  "source": "direct BatchMode SSH from MBP; no authenticated API request",
+  "volume": {
+    "mount_point": "/Volumes/Model",
+    "mounted": true,
+    "filesystem": "APFS",
+    "uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B"
+  },
+  "processes": [
+    {
+      "pid": 435,
+      "executable": "oMLX.app bundled Python",
+      "argv_target": "/Volumes/Model/omlx/bin/omlx-autostart"
+    },
+    {
+      "pid": 442,
+      "executable": "litellm",
+      "argv_target": "/Volumes/Model/omlx/gateway"
+    },
+    {
+      "pid": 524,
+      "executable": "mlx_lm.server",
+      "model_arg": "/Volumes/Model/LMStudio/mlx-community/mistralai_Devstral-Small-2-24B-Instruct-2512-MLX-8Bit",
+      "parent_pid": 1
+    }
+  ],
+  "candidate_operation": {
+    "model": "Qwen3-4B-Instruct-2507-MLX-4bit",
+    "target_path": "/Volumes/Model/LMStudio/lmstudio-community/Qwen3-4B-Instruct-2507-MLX-4bit",
+    "operation_performed": false
+  },
+  "auth_safe_path": {
+    "documented_key_file": "~/.omlx/admin_api_key",
+    "metadata_check": "absent",
+    "credential_read": false,
+    "authenticated_request": false,
+    "installed_fixed_release_health_helper": "not found under ~/.local/share/work-agent/releases"
+  },
+  "service_api": {
+    "unauthenticated_v1_models_http": 401,
+    "interpretation": "service reachable and authentication required; no model identity inferred"
+  },
+  "resources": {
+    "physical_memory_bytes": 137438953472,
+    "memory_pressure_free_percent": 94,
+    "gib_available": "not derived; Decision 006 has no approved scope-matched conversion contract"
+  },
+  "decision006_gates_remaining": [
+    "service-owner-approved credential-safe in-memory helper/control path unavailable",
+    "authenticated exact model ID to Qwen candidate path mapping unverified",
+    "approved GiB available-memory measurement contract absent"
+  ],
+  "safety": "No credential value read, no authenticated API call, no model load/inference/unload, no process/service/config/storage change."
+}

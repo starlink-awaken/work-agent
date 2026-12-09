@@ -1,0 +1,31 @@
+{
+  "observed_at": "2026-12-09T03:05:04Z",
+  "work_package": "SDR-007/Track-I/P1 network reliability",
+  "task_id": "TRACK-I-P1-UNIT-MAC03-TAILNET-STARTUP",
+  "observer": "MBP via strict SSH aliases",
+  "source_nodes": {
+    "mbp": {
+      "tailscale_ipv4": "100.68.80.44",
+      "to_mac03_tailnet_ssh": "PASS",
+      "remote_hostname": "unit-mac-03"
+    },
+    "unit_mac_01": {
+      "tailscale_backend": "Running",
+      "tailscale_ipv4": "100.85.78.34",
+      "peer_ping_to_mac03": "PASS; via 192.168.77.203:41642; 2ms",
+      "tcp_22_to_mac03_tailnet_ipv4": "TIMEOUT"
+    }
+  },
+  "target": {
+    "name": "unit-mac-03",
+    "tailscale_ipv4": "100.93.88.38",
+    "macos_application_firewall": "enabled"
+  },
+  "interpretation": "Mac03 Tailnet daemon and peer datapath are active. TCP/22 works from MBP but times out from unit-mac-01, although unit-mac-01 Tailscale ping reaches Mac03. This is source-specific port reachability. Tailscale access policy versus target host firewall is not yet distinguished.",
+  "limits": [
+    "Mac03 PF rules could not be read without interactive sudo authorization.",
+    "No ACL, PF, or firewall changes were made.",
+    "Cold-boot persistence remains unverified."
+  ],
+  "next_action": "B03/service owner to check existing Tailnet grant and Mac03 host firewall for 100.85.78.34 to 100.93.88.38:22; keep current working configuration and LAN recovery."
+}

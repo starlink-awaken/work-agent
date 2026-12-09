@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T09:16:25+08:00",
+  "asset": "unit-mac-03",
+  "evidence_source": "creator-pasted-terminal-output; commands executed from unit-mac-01",
+  "scope": "manual_launchdaemon_bootstrap_followup_and_tailnet_ssh_path",
+  "sequence": [
+    {
+      "operation": "sudo /bin/launchctl bootstrap system /Library/LaunchDaemons/com.tailscale.tailscaled.plist",
+      "transport": "strict SSH to 192.168.77.203 using a freshly scanned ED25519 key",
+      "result": "command returned and SSH session closed after authentication"
+    },
+    {
+      "operation": "ssh unit-mac-03",
+      "transport": "unit-mac-01 to unit-mac-03 Tailnet DNS name",
+      "result": "TCP/22 operation timed out"
+    },
+    {
+      "operation": "strict LAN SSH to 192.168.77.203; launchctl print system/com.tailscale.tailscaled",
+      "result": "LaunchDaemon state=running; program=/opt/homebrew/bin/tailscaled; PID=11029"
+    }
+  ],
+  "identity": {
+    "ed25519_fingerprint_from_keyscan": "SHA256:PQcErAM1VRuyl69lKPj23JENdHDm6goKzCf9kF68hls",
+    "matches_previously_verified_mbp_fingerprint": true
+  },
+  "interpretation": [
+    "The daemon can be manually bootstrapped and is currently reported running via the LAN management path.",
+    "Tailnet SSH timeout is a separate access-path result; the latest prior ACL readback denied unit-mac-01 to unit-mac-03 TCP/22, but current policy was not re-read in this observation.",
+    "The earlier temporary-plist bypass attempt returned Bootstrap EIO and rolled back; its root cause remains unknown."
+  ],
+  "not_established": [
+    "Tailscale backend online state after this bootstrap, because no tailscale status output was included in the pasted result.",
+    "Cold-boot or power-loss recovery without GUI login.",
+    "Current Tailnet ACL contents or TCP/22 policy at this exact observation time."
+  ],
+  "changes_by_agent": [],
+  "next_action": "Preserve the existing LaunchDaemon; do not retry the bypass script. Re-read daemon and Tailnet state through LAN. Apply no ACL rule without the pending exact creator approval. Validate cold boot only in an approved maintenance window with independent LAN recovery."
+}

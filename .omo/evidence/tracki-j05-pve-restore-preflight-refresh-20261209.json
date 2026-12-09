@@ -1,0 +1,38 @@
+{
+  "observed_at": "2026-12-09T13:05:36+08:00",
+  "observer": "MBP via strict pinned SSH and designated UM870 key",
+  "work_package": "SDR-007/Track-I/P1 J05 isolated PBS restore",
+  "scope": "read-only restore preflight refresh",
+  "changes": [],
+  "host": {
+    "id": "exec-host-01",
+    "tailnet_name": "unit-hv-02",
+    "os_hostname": "exec-host-01"
+  },
+  "source": {
+    "vmid": 101,
+    "state": "running",
+    "network_interfaces": 1,
+    "latest_snapshot": "bot-05-pbs:backup/vm/101/2026-12-08T17:30:02Z",
+    "snapshot_started_local": "2026-12-09T01:30:02+08:00",
+    "snapshot_bytes": 68719477973
+  },
+  "target": {
+    "vmid": 99110,
+    "present": false,
+    "destination_storage": "vm-fast"
+  },
+  "storage": {
+    "vm_fast_status": "active",
+    "vm_fast_available_kib": 1954910519,
+    "pbs_status": "active",
+    "pbs_available_kib": 211634492
+  },
+  "restore_candidate": {
+    "operation": "restore VM 101 snapshot to VMID 99110 on vm-fast",
+    "post_restore": "remove cloned net0; keep VM stopped; do not start guest",
+    "source_vm_or_backup_modified": false
+  },
+  "authorization": "awaiting creator approval for this exact restore",
+  "result": "PREFLIGHT_READY_RESTORE_NOT_STARTED"
+}

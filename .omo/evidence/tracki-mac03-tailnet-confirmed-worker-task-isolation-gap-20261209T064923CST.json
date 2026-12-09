@@ -1,0 +1,63 @@
+{
+  "observed_at": "2026-12-08T22:49:23Z",
+  "track": "I",
+  "work_package": "SDR-007/P1 network reliability + J02 worker reliability",
+  "observations": {
+    "unit_mac_03": {
+      "ssh_vantage": "MBP",
+      "hostname": "unit-mac-03",
+      "tailscale_backend": "Running",
+      "tailscale_dns_name": "unit-mac-03.starling-lungfish.ts.net.",
+      "tailscale_ips": [
+        "100.93.88.38",
+        "fd7a:115c:a1e0::6c2b:5827"
+      ],
+      "evidence": "Fresh strict-hostkey SSH read and explicit Homebrew tailscaled socket query succeeded after creator manually bootstrapped the original LaunchDaemon."
+    },
+    "bot_02_bot_03": {
+      "app_path": "/opt/lb-worker/app.py",
+      "sha256_both": "4e6eea40f201e8ace24891f539c2e79c4264f466b699ba7e6a8a2eaf5bae1239",
+      "source_lines": 981,
+      "task_execution": "execute_job_async calls _run_bounded([cmd] + args); _run_bounded uses subprocess.Popen directly. No per-task unshare/sandbox wrapper was found in the source read.",
+      "command_allowlist": [
+        "python3",
+        "python",
+        "bash",
+        "sh",
+        "node",
+        "curl",
+        "wget",
+        "jq",
+        "cat",
+        "ls",
+        "docker"
+      ],
+      "service": {
+        "user": "root",
+        "listen": "0.0.0.0:8080",
+        "cpu_quota": "150%",
+        "memory_max": "4G",
+        "tasks_max": 100,
+        "private_network": false,
+        "protect_home": false,
+        "protect_system": false,
+        "no_new_privileges": false,
+        "resource_scope": "service-wide cgroup, not per-job"
+      },
+      "interpretation": "Lease, domain, target-host, data-class and cancel guards exist, but they do not prove task-level OS isolation."
+    }
+  },
+  "decision": {
+    "worker_omo_admission": "NOT_ADMITTED",
+    "mac03_cold_boot_persistence": "UNVERIFIED",
+    "actions_taken": [
+      "read-only SSH and source/config inspection"
+    ],
+    "actions_not_taken": [
+      "no task dispatch",
+      "no worker config change",
+      "no service restart",
+      "no test run"
+    ]
+  }
+}

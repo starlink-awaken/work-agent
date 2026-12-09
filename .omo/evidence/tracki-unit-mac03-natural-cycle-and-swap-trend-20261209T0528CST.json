@@ -1,0 +1,51 @@
+{
+  "observed_at": "2026-12-09T05:28:00+08:00",
+  "observer": "MBP",
+  "target": "unit-mac-03",
+  "launchd_cycle": {
+    "label": "gui/502/com.fleetops.cycle",
+    "state": "not running (periodic job idle)",
+    "run_interval_seconds": 300,
+    "runs": 190,
+    "last_exit_code": 0
+  },
+  "fleet_ops_snapshot": {
+    "path": "~/.local/state/fleet-ops/state.json",
+    "mtime": "2026-12-09T05:27:12+08:00",
+    "fresh_age_seconds_at_read": 13.7,
+    "node_state": "up",
+    "observation_result": "success",
+    "observed_at_epoch": 1796765232.478,
+    "swap_used_pct": 84.3,
+    "swap_breach": "warn",
+    "tailscale_mode": "daemon",
+    "tailscale_running": true,
+    "tailnet_controlplane_parents": "FRESH"
+  },
+  "tailscale": {
+    "backend": "Running",
+    "online": true,
+    "ipv4": "100.93.88.38"
+  },
+  "live_memory": {
+    "physical_memory_gib": 24,
+    "vm_memory_pressure": 0,
+    "free_memory_pct": 26,
+    "swap_total_mib": 6144.0,
+    "swap_used_mib": 5178.56,
+    "swap_free_mib": 965.44,
+    "throttled_pages": 0
+  },
+  "comparison_to_20261209T0519CST": {
+    "swap_used_pct_then": 93,
+    "threshold_then": "crit",
+    "swap_used_pct_now": 84.3,
+    "threshold_now": "warn",
+    "interpretation": "The instantaneous percentage fell below the 90% critical threshold; absolute swap use is still high. Total swap capacity expanded from 5120 MiB to 6144 MiB."
+  },
+  "changes_by_observer": false,
+  "limits": [
+    "A natural scheduled Fleet Ops cycle is verified, but this is not a cold-boot or power-loss test.",
+    "Swap warning remains; current kernel memory pressure reads 0 and free memory 26%. No causal claim links swap to the earlier launchctl EIO."
+  ]
+}

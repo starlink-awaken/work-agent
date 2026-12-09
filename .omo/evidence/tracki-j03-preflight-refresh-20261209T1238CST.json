@@ -1,0 +1,37 @@
+{
+  "observed_at": "2026-12-09T12:38:05+08:00",
+  "node": "unit-mac-04",
+  "decision": "006",
+  "scope": "read_only_preflight_only",
+  "model_operation_performed": false,
+  "volume": {
+    "name": "Model",
+    "uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B",
+    "filesystem": "apfs",
+    "size_bytes": 2048198492160,
+    "smart_status": "Verified",
+    "candidate_directory_present": true
+  },
+  "service": {
+    "launchd_label": "com.local.work-agent.studio-omlx-headless",
+    "launchd_state": "running",
+    "health_http": 200,
+    "health_status": "healthy",
+    "model_count": 2,
+    "loaded_count": 0,
+    "current_model_memory_bytes": 0
+  },
+  "memory": {
+    "physical_bytes": 137438953472,
+    "memory_pressure_free_percent": 94,
+    "vm_stat_page_size_bytes": 16384,
+    "pages_free": 149372,
+    "pages_inactive": 5347836,
+    "pages_speculative": 6316,
+    "pages_purgeable": 19996,
+    "reclaimable_estimate_gib": 84.26,
+    "estimate_method": "sum free+inactive+speculative+purgeable pages; estimate only"
+  },
+  "remaining_gate": "No service-owner-approved credential-safe authenticated control helper; do not read or export settings credentials or improvise a credential path.",
+  "result": "PREFLIGHT_PARTIAL_AUTH_PATH_BLOCKED"
+}

@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T11:01:49+08:00",
+  "work_package": "SDR-007/Track-I/P1 J03 physical runtime and J05 backup recovery",
+  "task_refs": [
+    "TRACK-I-UNIT-MAC04-J03-MODEL-PHYSICAL-QUALIFICATION",
+    "TRACK-I-J05-BACKUP-AND-RECOVERY"
+  ],
+  "observer": "MBP via strict SSH aliases",
+  "scope": "read_only_live_model_volume_omlx_health_and_backup_target_readback",
+  "unit_mac_04": {
+    "ssh": "PASS",
+    "model_volume": {
+      "name": "Model",
+      "mounted": true,
+      "uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B",
+      "filesystem": "APFS",
+      "size_bytes": 2048198492160,
+      "external_physical_disks_seen": [
+        "2.0 TB Model SSD"
+      ]
+    },
+    "omlx_launchdaemon": {
+      "label": "system/com.local.work-agent.studio-omlx-headless",
+      "state": "running",
+      "active_count": 1,
+      "program": "/Applications/oMLX.app/Contents/Resources/Python/cpython-3.11/bin/python3.11",
+      "health_http": 200,
+      "health_status": "healthy",
+      "default_model": "MiniCPM5-1B-MLX",
+      "anonymous_catalog_http": 401
+    },
+    "time_machine": {
+      "destinationinfo": "No destinations configured",
+      "backup_running": false,
+      "external_physical_disk_list_contains_time_machine_hdd": false
+    }
+  },
+  "unit_nas_01": {
+    "ssh": "PASS",
+    "observed_at_utc": "2026-12-09T03:01:16Z",
+    "backup_receiver_service": {
+      "name": "syncbackup_serv.service",
+      "active_state": "active",
+      "sub_state": "running",
+      "unit_file_state": "disabled",
+      "restart_policy": "on-failure"
+    },
+    "systemd_user_data_backup_timer": "not observed",
+    "declared_target_direct_entry_counts": {
+      "/volume1/backups/pve-vzdump": 0,
+      "/volume1/backups/fleet-state": 0,
+      "/volume1/backups/models-archive": 0
+    },
+    "volume1": {
+      "filesystem": "btrfs",
+      "size": "11T",
+      "used": "41G",
+      "available": "11T"
+    }
+  },
+  "pve": {
+    "target": "unit-hv-01",
+    "read_attempt": "pvesh get /cluster/backup and pvesm status",
+    "result": "SSH host key verification failed; no PVE data read; trust checks were not bypassed",
+    "backup_jobs_and_storage": "UNKNOWN"
+  },
+  "assessment": {
+    "j03_physical_runtime": "current PASS; authenticated exact model/path mapping and formal model admission remain pending model-authority helper/decision",
+    "j05_time_machine": "no destination; 1TB HDD is not enumerated",
+    "j05_nas": "receiver running but disabled for boot; no OS-level user-data backup timer observed; declared target directories are empty; UGOS-native schedules remain unknown",
+    "j05_pve": "unknown due host-key verification failure"
+  },
+  "changes_made": false,
+  "credential_access": false,
+  "backup_triggered": false,
+  "storage_or_service_changed": false
+}

@@ -1,0 +1,69 @@
+{
+  "schema": "track-i-read-only-evidence/v1",
+  "measured_at": "2026-12-08T14:09:29+08:00",
+  "subject": "J01 M4 Fleet Ops network-health integration runtime admission",
+  "transport": {
+    "target": "unit-mac-03.starling-lungfish.ts.net",
+    "host_key_alias": "192.168.77.203",
+    "strict_host_key_checking": true,
+    "update_host_keys": false,
+    "control_path": "none",
+    "batch_mode": true
+  },
+  "scope": {
+    "actions_taken": [
+      "read current Fleet Ops repository revision and tracked integration files",
+      "read LaunchAgent label and schedule metadata",
+      "read existing service-health snapshot, reconcile receipt, and job summaries",
+      "read existing cycle hook source"
+    ],
+    "actions_not_taken": [
+      "manual service-health sample",
+      "state or alert write",
+      "service restart",
+      "deployment, merge, or configuration change"
+    ]
+  },
+  "repository": {
+    "head": "f66459e65b7343bb13d74c5cc115e36cabd0dca7",
+    "subject": "feat(fleet-ops): integrate network health cycle monitoring",
+    "working_tree_observed": "only docs/RUNBOOK-machine-maintenance.md modified; no integration source modification observed",
+    "integration_commit_files": [
+      "tests/test_service_health_monitor.py",
+      "tools/cycle.sh",
+      "tools/service_health.py",
+      "tools/service_health_monitor.py"
+    ]
+  },
+  "managed_cycle": {
+    "launchd_label": "com.fleetops.cycle",
+    "launchd_observed_state": "loaded; not running at read time; last exit code 0; runs 32",
+    "start_interval_seconds": 300,
+    "single_writer_hook": "cycle.sh invokes service_health_monitor only when ME and HUB are unit-mac-03"
+  },
+  "natural_receipt": {
+    "snapshot_observed_at": "2026-12-08T14:06:16.755687+08:00",
+    "age_seconds_at_read": 192.75,
+    "endpoints": {
+      "infra-net-01-coredns": "PASS",
+      "infra-net-01-ops-https": "PASS",
+      "infra-ops-01-coredns": "PASS"
+    },
+    "reconcile_state": "complete",
+    "reconcile_completed_at": "2026-12-08T14:06:16.764898+08:00",
+    "recent_job_summary": "recent persisted job records include repeating service_health=status:ok entries"
+  },
+  "verdict": {
+    "four_file_integration_in_current_managed_cycle": true,
+    "fresh_natural_cycle_receipt_observed": true,
+    "manual_sampling_used": false,
+    "full_production_acceptance": false,
+    "unverified": [
+      "alert deduplication and recovery delivery",
+      "notification failure visibility",
+      "rollback and restart recovery",
+      "physical network failover",
+      "World Observatory consumer-contract correction"
+    ]
+  }
+}

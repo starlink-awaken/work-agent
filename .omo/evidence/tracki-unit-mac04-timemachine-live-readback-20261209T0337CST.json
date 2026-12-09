@@ -1,0 +1,38 @@
+{
+  "observed_at": "2026-12-09T03:37:56+08:00",
+  "target": "unit-mac-04",
+  "scope": "read_only_timemachine_destination_and_external_disk_readback",
+  "timemachine": {
+    "destinations": "NONE_CONFIGURED",
+    "latestbackup_result": "FAILED_TO_MOUNT_DESTINATION",
+    "session_running": false,
+    "volume_path": "/Volumes/TimeMachine",
+    "path_readback": "NOT_PRESENT"
+  },
+  "external_physical_disks": [
+    {
+      "device": "disk6",
+      "model": "Lexar SSD NM1090 PRO 2TB",
+      "protocol": "PCI-Express",
+      "size_bytes": 2048408248320
+    }
+  ],
+  "model_volume": {
+    "name": "Model",
+    "device": "disk7s1",
+    "uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B",
+    "mounted": true
+  },
+  "previously_planned_timemachine_disk": "1TB HDD volume named TimeMachine",
+  "interpretation": {
+    "time_machine_backup_target_configured": "NO",
+    "latest_backup_verified": "NO",
+    "planned_1tb_disk_currently_enumerated": "NO",
+    "disk_failure": "NOT_ESTABLISHED"
+  },
+  "change_made": false,
+  "limits": [
+    "Only the Model SSD is currently visible among external physical disks; the TimeMachine HDD may be disconnected or otherwise not enumerated.",
+    "No mount, erase, configuration, or backup operation was attempted."
+  ]
+}

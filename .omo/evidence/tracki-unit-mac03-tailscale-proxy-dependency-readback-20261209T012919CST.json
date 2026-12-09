@@ -1,0 +1,37 @@
+{
+  "observed_at": "2026-12-08T17:29:19Z",
+  "asset": "unit-mac-03",
+  "scope": "read_only_tailscale_launchdaemon_and_proxy_readback",
+  "launchdaemon": {
+    "label": "com.tailscale.tailscaled",
+    "run_at_load": true,
+    "keep_alive": true,
+    "plist_lint": "OK",
+    "state": "running"
+  },
+  "proxy_environment": {
+    "http_proxy": "http://192.168.77.10:17890",
+    "https_proxy": "http://192.168.77.10:17890",
+    "all_proxy": "http://192.168.77.10:17890",
+    "credentials_present": false
+  },
+  "proxy_tcp_checks": {
+    "192.168.77.10:17890": "TCP_CONNECTED",
+    "192.168.77.31:17890": "TCP_CONNECTED"
+  },
+  "tailscale": {
+    "backend_state": "Running",
+    "online": true,
+    "dns_name": "unit-mac-03.starling-lungfish.ts.net.",
+    "ips": [
+      "100.93.88.38",
+      "fd7a:115c:a1e0::6c2b:5827"
+    ],
+    "health": []
+  },
+  "change_made": false,
+  "limits": [
+    "No reboot or cold-boot recovery test was performed.",
+    "Both proxy endpoints accepting TCP does not prove independent upstreams or successful control-plane failover."
+  ]
+}

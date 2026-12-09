@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "evidence_id": "AGY-STANDIN-TRACKI-P1-TRIAGE-20261208T041311Z",
+  "captured_at": "2026-12-08T04:13:11Z",
+  "scope": {
+    "mode": "local_read_only",
+    "network_requests": false,
+    "device_connections": false,
+    "production_mutations": false,
+    "credentials_read": false,
+    "not_an_inventory": true,
+    "not_a_competing_authority": true
+  },
+  "authority_boundaries": {
+    "fleet_ops": "Device, service, volume and runtime facts remain in Fleet Ops; this receipt only points to its sources.",
+    "tailscale": "Tailnet users, groups, device-network identity and policy remain authoritative only in the Tailscale admin control plane.",
+    "network_service_and_asset_owners": "They own certificates, DNS/failover behavior, physical uplinks, CPE, switch ports and power fault domains.",
+    "model_service_owner_and_track_a": "The oMLX service owner supplies a credential-safe helper; Track-A owns model qualification and routing admission.",
+    "storage_owners": "NAS, PBS and Time Machine own backup sources and restore operations; no backup target is inferred from a volume label."
+  },
+  "eligible_p1": [
+    {
+      "id": "J01-FLEET-NETWORK-HEALTH-INTEGRATION",
+      "status": "COMPLETED_REVALIDATION",
+      "result": "The formal four-file integration remains byte-identical in origin/main and the isolated runtime candidate; targeted isolated validation passed 15/15.",
+      "evidence_ref": ".omo/evidence/agy-standin-j01-network-health-integration-revalidation-20261208T040722Z.json",
+      "not_proven": [
+        "WAN failover",
+        "independent upstream or power fault domain",
+        "notification delivery",
+        "reboot recovery",
+        "full-fleet coverage"
+      ]
+    }
+  ],
+  "no_second_executable_p1": {
+    "reason": "The only directly relevant physical-model operation is Decision 006 and it remains explicitly preflight-only; executing it would load and infer on a production service outside this stand-in's authorization.",
+    "decision_ref": "/Users/xiamingxing/Documents/@WorldGenesis/world-genesis-v1.0/genesis-collaboration/decisions/006-track-i-j03-one-shot-native-omlx-model-qualification.md",
+    "required_before_execution": [
+      "Creator approval for the exact one-shot operation",
+      "oMLX service-owner credential-safe in-memory helper",
+      "fresh bounded preflight under the approved contract"
+    ]
+  },
+  "blocked_owner_actions": [
+    {
+      "area": "WAN and network fallback",
+      "source_ref": "/Users/xiamingxing/Documents/@WorldGenesis/world-genesis-v1.0/genesis-collaboration/evidence/agy-coord-disp-004-network-service-audit-20261207T0752CST.json",
+      "blocker": "Existing evidence records a shared gateway and no executed failover drill; an actual switch or drill needs the asset and network-service owners, an independent recovery path and a maintenance window.",
+      "no_action_taken": true
+    },
+    {
+      "area": "Tailnet account and role matrix",
+      "source_ref": "/Users/xiamingxing/Documents/@WorldGenesis/world-genesis-v1.0/genesis-collaboration/evidence/agy-coord-disp-005-account-model-audit-20261207T0753CST.json",
+      "blocker": "The local evidence cannot establish the current named-user/group roster because the authoritative admin-plane Users read was unavailable. Any ACL, tagOwner, group or account write needs an authorized admin-plane readback and a separate approved policy change.",
+      "no_action_taken": true
+    },
+    {
+      "area": "128GB Studio Model volume",
+      "source_ref": "/Users/xiamingxing/Project/fleet-ops/inventory/hosts.toml#infer-01-models",
+      "observed_contract": "The Fleet Ops declaration identifies infer-01-models by UUID and /Volumes/Model; physical mount evidence does not itself qualify native external discovery, cold start, missing-volume recovery or a production inference route.",
+      "no_action_taken": true
+    },
+    {
+      "area": "Time Machine volume",
+      "source_ref": "/Users/xiamingxing/Project/fleet-ops/inventory/hosts.toml#unit-mac-04-aux",
+      "observed_contract": "The declared TimeMachine volume is not a configured Time Machine destination; it must not be counted as backup or restore capability until its native service reports a configured target and a separate authorized restore test completes.",
+      "no_action_taken": true
+    }
+  ],
+  "handoff_for_agy_recovery": {
+    "continue_from": "J01 acceptance is complete within its three registered endpoint scope. Do not repeat integration. Resume only a specifically approved WAN recovery drill, Tailnet admin-plane account/policy readback, or Decision 006 one-shot model qualification.",
+    "preserve": [
+      "Fleet Ops shared dirty main checkout",
+      "frozen candidate worktrees",
+      "existing historical review and acceptance receipts"
+    ]
+  }
+}

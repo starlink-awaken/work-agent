@@ -1,0 +1,41 @@
+{
+  "observed_at": "2026-12-08T13:50:58Z",
+  "task_id": "TRACK-I-ACTIVE-NODE-REACHABILITY-CROSS-VANTAGE-20261208",
+  "scope": "read_only_network_reachability",
+  "collector": "MBP and unit-mac-03",
+  "targets": {
+    "unit-hv-04": {
+      "inventory_address": "192.168.77.34",
+      "tailnet_address": "100.110.196.119",
+      "mbp_tailnet_ping": "NO_REPLY",
+      "mbp_lan_tcp22": "TIMEOUT",
+      "unit_mac_03_lan_tcp22": "HOST_DOWN",
+      "unit_mac_03_tailnet_ping": "TIMEOUT"
+    },
+    "compute-i9-01": {
+      "inventory_address": "192.168.77.215",
+      "tailnet_address": "100.99.19.109",
+      "mbp_tailnet_ping": "NO_REPLY",
+      "mbp_lan_tcp22": "TIMEOUT",
+      "unit_mac_03_lan_tcp22": "HOST_DOWN",
+      "unit_mac_03_tailnet_ping": "TIMEOUT"
+    }
+  },
+  "collector_path_check": {
+    "unit_mac_03_tailnet_ping_from_mbp": "PASS",
+    "unit_mac_03_ssh_from_mbp": "PASS",
+    "unit_mac_03_tailscale_backend": "Running",
+    "unit_mac_03_self_online": true
+  },
+  "interpretation": "Both inventory-active targets are currently unreachable from MBP and from the unit-mac-03 vantage. This supports the Fleet Ops DOWN sample, but does not prove power-off or identify a device-side cause. No device, network, or configuration changes were made.",
+  "evidence_commands": [
+    "MBP: tailscale ping --timeout=4s 100.110.196.119",
+    "MBP: tailscale ping --timeout=4s 100.99.19.109",
+    "MBP: nc -G 3 -vz 192.168.77.34 22",
+    "MBP: nc -G 3 -vz 192.168.77.215 22",
+    "unit-mac-03: nc -G 3 -vz 192.168.77.34 22",
+    "unit-mac-03: nc -G 3 -vz 192.168.77.215 22",
+    "unit-mac-03: tailscale ping --timeout=3s 100.110.196.119",
+    "unit-mac-03: tailscale ping --timeout=3s 100.99.19.109"
+  ]
+}

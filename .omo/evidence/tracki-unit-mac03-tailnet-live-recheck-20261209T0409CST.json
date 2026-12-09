@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T04:09:03+08:00",
+  "asset": "unit-mac-03",
+  "scope": "post_manual_bootstrap_tailscale_and_ssh_readback",
+  "source_host": "mbp",
+  "direct_ssh": {
+    "target_alias": "unit-mac-03",
+    "exit_code": 0
+  },
+  "tailscale": {
+    "backend_state": "Running",
+    "self_online": true,
+    "dns_name": "unit-mac-03.starling-lungfish.ts.net",
+    "socket": "/var/run/tailscale.brew.sock"
+  },
+  "launchd": {
+    "label": "system/com.tailscale.tailscaled",
+    "state": "running",
+    "run_at_load": true,
+    "keep_alive": true,
+    "plist_sha256": "0c5a05fe20b6e73d750f8e1ec53f234e0248128b6cd8d7008babb1aa7c001835",
+    "plist_matches_rollback_backup_sha256": true
+  },
+  "changes_made": false,
+  "assessment": "Live Tailnet and SSH access are restored using the original LaunchDaemon plist. Cold-boot recovery remains unverified."
+}

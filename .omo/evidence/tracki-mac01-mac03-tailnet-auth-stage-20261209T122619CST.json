@@ -1,0 +1,23 @@
+{
+  "work_package": "SDR-007/Track-I/P1 network reliability",
+  "task_id": "TRACK-I-MAC03-TAILSCALE-CONTROL-RECOVERY",
+  "observed_at": "2026-12-09T12:26:19+08:00",
+  "observer": "Track-I host via strict SSH to unit-mac-01, then Tailnet to unit-mac-03",
+  "source": {
+    "node": "unit-mac-01",
+    "ssh_config_short_host": "unit-mac-03 resolves to short hostname and lacks HostKeyAlias"
+  },
+  "destination": {
+    "node": "unit-mac-03",
+    "tailscale_ip": "100.93.88.38",
+    "pinned_host_key_alias": "192.168.77.203"
+  },
+  "result": {
+    "tailnet_tcp_22": "PASS",
+    "strict_host_key_verification": "PASS using existing known_hosts pin for 192.168.77.203",
+    "ssh_authentication": "FAIL; Permission denied (publickey,password,keyboard-interactive)",
+    "credential_or_authorized_keys_changed": false
+  },
+  "interpretation": "The exact Mac01-to-Mac03 Tailnet path is open and the host identity can be pinned; this nested SSH attempt reached authentication and was rejected. The cause may be key/account authentication policy and was not determined.",
+  "changes_made": false
+}

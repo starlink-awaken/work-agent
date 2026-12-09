@@ -1,0 +1,79 @@
+{
+  "observed_at": "2026-12-09T05:19:14+08:00",
+  "observer": "MBP",
+  "target": "unit-mac-03",
+  "tailnet": {
+    "ssh_magicdns": "connected",
+    "backend_state": "Running",
+    "online": true,
+    "ipv4": "100.93.88.38",
+    "launchdaemon": "running"
+  },
+  "fleet_ops": {
+    "maintenance_check": {
+      "pass": 0,
+      "pending": 23,
+      "blocked": 14,
+      "invalid": 0,
+      "inventory": "OK",
+      "snapshot": "FRESH"
+    },
+    "snapshot_path": "~/.local/state/fleet-ops/state.json",
+    "snapshot_mtime_epoch": 1796764541.653,
+    "snapshot_age_seconds": 190.7,
+    "node_state": "up",
+    "observation_result": "success",
+    "collector": "unit-mac-03",
+    "tailscale_mode": "daemon",
+    "tailscale_running": true,
+    "identity": "PASS",
+    "management_access": "PENDING",
+    "reported_swap_used_pct": 93,
+    "reported_swap_breach": "crit",
+    "tailnet_controlplane_parents_state": "FRESH",
+    "authoritative_checkout": {
+      "path": "~/Project/fleet-ops",
+      "head": "f4c215d",
+      "working_tree": "clean"
+    },
+    "swap_threshold_pct": {
+      "warn": 60,
+      "crit": 90,
+      "source": "config/thresholds.toml [swap_used_pct]"
+    },
+    "threshold_interpretation": "The snapshot critical breach at 93% is consistent with the deployed checkout threshold of >=90%; this is a swap-capacity alert, distinct from current vm.memory_pressure=0."
+  },
+  "live_memory": {
+    "physical_memory_bytes": 25769803776,
+    "vm_memory_pressure": 0,
+    "system_wide_memory_free_pct": 26,
+    "throttled_pages": 0,
+    "swap_total_mib": 5120.0,
+    "swap_used_mib": 4852.06,
+    "swap_free_mib": 267.94,
+    "largest_observed_processes": [
+      "LM Studio llama-server RSS 5203968 KB",
+      "LM Studio llama-server RSS 707712 KB"
+    ]
+  },
+  "actions": {
+    "configuration_changed": false,
+    "processes_stopped": false,
+    "bypass_script_replayed": false
+  },
+  "limits": [
+    "The launchctl Bootstrap EIO root cause is not established.",
+    "High swap allocation is observed, but this live sample reports vm.memory_pressure=0, 26% free memory, and zero throttled pages; it does not prove active memory-pressure failure.",
+    "No cold-boot or power-loss recovery test was performed.",
+    "LaunchDaemon startup flags and enabled state were read, but an actual post-power-loss cold boot was not performed; automatic recovery is configured, not cold-boot accepted."
+  ],
+  "launchd_autostart": {
+    "plist": "/Library/LaunchDaemons/com.tailscale.tailscaled.plist",
+    "sha256": "0c5a05fe20b6e73d750f8e1ec53f234e0248128b6cd8d7008babb1aa7c001835",
+    "plutil": "valid",
+    "RunAtLoad": true,
+    "KeepAlive": true,
+    "system_domain_disabled": "false (enabled)",
+    "service_state": "running"
+  }
+}

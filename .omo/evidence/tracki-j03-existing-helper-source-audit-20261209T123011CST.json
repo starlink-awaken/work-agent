@@ -1,0 +1,25 @@
+{
+  "work_package": "SDR-007/Track-I/P1 J03 native oMLX qualification",
+  "task_id": "TRACK-I-J03-DECISION006-AUTH-HELPER-REUSE-CHECK",
+  "observed_at": "2026-12-09T12:30:11+08:00",
+  "scope": "read-only source inspection; no credentials or runtime APIs accessed",
+  "inspected_sources": [
+    "ops/studio/health.py",
+    "~/.local/state/work-agent/closeouts/20261206-studio128-model-volume-integration/run-local-omlx.py",
+    "~/.local/state/work-agent/closeouts/20261206-studio128-model-volume-integration/run-local-omlx-v3.py"
+  ],
+  "findings": {
+    "health_py_credential_source": "reads ~/.omlx/admin_api_key; prior target metadata says this file is absent",
+    "local_omlx_launcher": "validates settings in memory, but discards the key and only execs the oMLX server; no authenticated catalog/load/inference helper",
+    "local_omlx_v3": "does not issue authenticated model API requests; preflight only",
+    "service_owner_approved_auth_helper": "NOT_FOUND"
+  },
+  "actions": {
+    "credential_read": false,
+    "settings_json_value_read": false,
+    "authenticated_request": false,
+    "model_operation": false,
+    "file_or_service_change": false
+  },
+  "verdict": "NO_EXISTING_APPROVED_HELPER_TO_REUSE"
+}

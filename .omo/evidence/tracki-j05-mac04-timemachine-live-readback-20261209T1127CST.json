@@ -1,0 +1,24 @@
+{
+  "observed_at": "2026-12-09T11:27:04+08:00",
+  "observer": "MBP via strict SSH alias unit-mac-04",
+  "target": "unit-mac-04",
+  "scope": "read-only Time Machine destination and external physical disk inventory",
+  "commands": [
+    "/usr/bin/tmutil destinationinfo",
+    "/usr/sbin/diskutil list external physical"
+  ],
+  "results": {
+    "time_machine_destination": "none configured",
+    "external_physical_disks": [
+      {
+        "device": "disk6",
+        "size": "2.0 TB",
+        "partition": "GUID_partition_scheme",
+        "container": "Apple_APFS Container disk7"
+      }
+    ],
+    "expected_1tb_time_machine_disk": "not present in external physical disk enumeration"
+  },
+  "actions_taken": [],
+  "interpretation": "This readback does not establish whether the HDD is physically disconnected, unpowered, or otherwise not enumerated. Time Machine has no configured destination; no backup is proven."
+}

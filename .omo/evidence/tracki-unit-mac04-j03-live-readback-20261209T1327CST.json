@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T05:27:36Z",
+  "observer": "MBP via SSH alias unit-mac-04 with strict host key checking",
+  "work_package": "SDR-007/Track-I/P1 J03 model physical qualification",
+  "scope": "read-only volume identity, native runtime launchd state, health endpoint and mount helper state",
+  "changes": [],
+  "node": "unit-mac-04",
+  "model_volume": {
+    "name": "Model",
+    "uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B",
+    "mounted": true,
+    "mount_point": "/Volumes/Model",
+    "filesystem": "APFS",
+    "protocol": "PCI-Express",
+    "size_bytes": 2048198492160,
+    "candidate_qwen_directory_present": true
+  },
+  "native_omlx": {
+    "launchd_label": "system/com.local.work-agent.studio-omlx-headless",
+    "state": "running",
+    "program": "/Applications/oMLX.app/Contents/Resources/Python/cpython-3.11/bin/python3.11",
+    "health_endpoint": "http://127.0.0.1:8000/health",
+    "health_http": 200
+  },
+  "model_volume_mount_helper": {
+    "launchd_label": "system/com.work-agent.model-volume-mount",
+    "state": "not running",
+    "runs": 1649,
+    "last_exit_code": 0,
+    "interpretation": "oneshot exited; current mounted volume and UUID were independently read"
+  },
+  "qualification": {
+    "physical_volume_and_candidate_path": "PASS",
+    "native_omlx_process_and_health": "PASS",
+    "authenticated_native_catalog_mapping": "NOT_VERIFIED",
+    "native_external_model_loaded": "NOT_VERIFIED",
+    "cold_boot_and_missing_volume_recovery": "NOT_VERIFIED",
+    "formal_model_qualification": "PENDING"
+  },
+  "actions": {
+    "credentials_read": false,
+    "authenticated_request": false,
+    "model_load_or_inference": false,
+    "service_or_volume_changed": false
+  }
+}

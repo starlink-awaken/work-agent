@@ -1,0 +1,33 @@
+{
+  "work_package": "SDR-007/Track-I/P1 J03 native oMLX qualification",
+  "task_id": "TRACK-I-J03-DECISION006-CURRENT-PREFLIGHT",
+  "observed_at": "2026-12-09T12:28:19+08:00",
+  "observer": "Track-I host via strict SSH unit-mac-04",
+  "scope": "read-only memory pressure and vm_stat raw counters; no credential or model API access",
+  "hardware_memory_bytes": 137438953472,
+  "page_size_bytes": 16384,
+  "memory_pressure_free_percent": 94,
+  "vm_stat_pages": {
+    "free": 154970,
+    "active": 2408375,
+    "inactive": 5347672,
+    "speculative": 6239,
+    "purgeable": 14878,
+    "wired_down": 419511,
+    "occupied_by_compressor": 0,
+    "pageouts": 0,
+    "swapouts": 0
+  },
+  "derived_conservative_floor": {
+    "name": "immediately_free_pages_only",
+    "gib": 2.36,
+    "meets_decision_006_32_gib_gate": false
+  },
+  "interpretation": "The free-page floor is below 32 GiB. The 94% memory_pressure reading and large inactive-page count are not converted into available GiB because Decision 006 has no approved scope-matched conversion contract; this does not prove total reclaimable memory is below 32 GiB.",
+  "actions": {
+    "credential_read": false,
+    "authenticated_catalog": false,
+    "model_load_or_inference": false,
+    "service_or_configuration_change": false
+  }
+}

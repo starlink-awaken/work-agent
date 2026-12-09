@@ -1,0 +1,84 @@
+{
+  "observed_at": "2026-12-09T02:52:46+08:00",
+  "scope": "read_only_pve_backup_and_isolated_restore_preflight",
+  "pve": {
+    "node": "exec-host-01",
+    "address": "100.100.39.106",
+    "host_key_check": "strict, matched existing known_hosts pin",
+    "vm_fast": "active",
+    "pbs_storage": "active",
+    "restore_target_vmid": 99110,
+    "restore_target_absent_from_qm_and_pct": true
+  },
+  "backup_jobs": [
+    {
+      "id": "daily-botpool",
+      "schedule": "21:00",
+      "enabled": true,
+      "targets": "101,102",
+      "storage": "backup-staging"
+    },
+    {
+      "id": "daily-botpool-hdd",
+      "schedule": "22:00",
+      "enabled": true,
+      "targets": "101,102",
+      "storage": "backup-hdd"
+    },
+    {
+      "id": "daily-data-center",
+      "schedule": "23:15",
+      "enabled": true,
+      "targets": "110",
+      "storage": "backup-staging"
+    },
+    {
+      "id": "a42f1e33-2c90-43b3-a95e-39bb161bd8c6",
+      "schedule": "00:45",
+      "enabled": true,
+      "targets": "110",
+      "storage": "bot-05-pbs"
+    },
+    {
+      "id": "daily-botpool-pbs",
+      "schedule": "01:30",
+      "enabled": true,
+      "targets": "101,102",
+      "storage": "bot-05-pbs"
+    }
+  ],
+  "recent_tasks": [
+    {
+      "schedule": "00:45",
+      "target": "110",
+      "status": "OK"
+    },
+    {
+      "schedule": "01:30",
+      "targets": "101,102",
+      "status": "OK"
+    }
+  ],
+  "pbs_latest_snapshots": [
+    {
+      "vmid": 101,
+      "volid": "backup/vm/101/2026-12-08T17:30:02Z",
+      "size_bytes": 68719477973
+    },
+    {
+      "vmid": 102,
+      "volid": "backup/vm/102/2026-12-08T17:30:07Z",
+      "size_bytes": 51539608748
+    },
+    {
+      "vmid": 110,
+      "volid": "backup/ct/110/2026-12-08T16:45:02Z",
+      "size_bytes": 639479309
+    }
+  ],
+  "restore": {
+    "performed": false,
+    "authorization": "pending explicit creator approval",
+    "approved_scope_candidate": "restore VM 101 snapshot to VMID 99110 on vm-fast with NIC disconnected; do not start guest"
+  }
+}

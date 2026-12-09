@@ -1,0 +1,42 @@
+{
+  "observed_at": "2026-12-09T03:05:04Z",
+  "asset": "unit-mac-03",
+  "change_scope": "read-only verification after creator-performed manual launchctl bootstrap",
+  "creator_terminal_evidence": {
+    "source": "creator-provided unit-mac-01 terminal output",
+    "launchd_label": "system/com.tailscale.tailscaled",
+    "state": "running",
+    "active_count": 1,
+    "pid": 11029,
+    "program": "/opt/homebrew/bin/tailscaled",
+    "arguments": [
+      "--state=/var/lib/tailscale/tailscaled.state",
+      "--socket=/var/run/tailscale.brew.sock",
+      "--port",
+      "41642"
+    ]
+  },
+  "live_readback_from_mbp": {
+    "tailscale_peer_online": true,
+    "peer_tailscale_ipv4": "100.93.88.38",
+    "ssh_alias": "unit-mac-03",
+    "ssh_hostname": "unit-mac-03",
+    "ssh_transport": "successful authenticated SSH over Tailnet",
+    "remote_tailscale_backend": "Running",
+    "remote_tailscale_ips": [
+      "100.93.88.38",
+      "fd7a:115c:a1e0::6c2b:5827"
+    ],
+    "launchdaemon_plist_sha256": "0c5a05fe20b6e73d750f8e1ec53f234e0248128b6cd8d7008babb1aa7c001835",
+    "launchdaemon_plist_matches_script_reported_backup_sha256": true,
+    "launchdaemon_plist_lint": "OK"
+  },
+  "interpretation": "The failed bypass-script bootstrap rolled back. The creator then manually bootstrapped the restored original Homebrew LaunchDaemon. The daemon is running, the node is online, and MBP Tailnet SSH now succeeds. The original plist hash matches the script-reported backup hash.",
+  "not_proven": [
+    "cold reboot persistence",
+    "root cause of the earlier launchctl Bootstrap failed: 5 EIO",
+    "unit-mac-01-to-unit-mac-03 Tailnet TCP/22 reachability"
+  ],
+  "changes_by_this_agent": [],
+  "next_action": "Keep current working daemon unchanged. At a planned maintenance window, verify cold-boot persistence and Tailnet SSH from both MBP and unit-mac-01; retain LAN recovery until both paths pass."
+}

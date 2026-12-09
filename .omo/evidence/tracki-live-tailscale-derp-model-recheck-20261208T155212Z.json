@@ -1,0 +1,71 @@
+{
+  "measured_at": "2026-12-08T15:52:12Z",
+  "scope": "Track-I live read-only follow-up",
+  "unit_mac_03": {
+    "ssh_alias_host": "unit-mac-03.starling-lungfish.ts.net",
+    "ssh_rechecks": [
+      "one transient banner-exchange timeout",
+      "subsequent read-only SSH succeeded"
+    ],
+    "tailscale_backend": "Running",
+    "tailscale_self_online": true,
+    "tailscale_ips": [
+      "100.93.88.38",
+      "fd7a:115c:a1e0::6c2b:5827"
+    ],
+    "launchdaemon_state": "running",
+    "launchdaemon_path": "/Library/LaunchDaemons/com.tailscale.tailscaled.plist",
+    "plist_sha256": "0c5a05fe20b6e73d750f8e1ec53f234e0248128b6cd8d7008babb1aa7c001835",
+    "note": "Plist digest matches operator-reported pre-change backup digest; no config edit performed.",
+    "launchdaemon_run_at_load": true,
+    "launchdaemon_keep_alive": true,
+    "launchdaemon_startup_assessment": "System LaunchDaemon is configured for boot launch and keep-alive; observed loaded and running. No reboot was performed.",
+    "startup_readback": {
+      "measured_at": "2026-12-08T15:55:14Z",
+      "boot_time": "2026-12-08 09:58:32 CST",
+      "filevault": "Off",
+      "console_user": "xiamingxing",
+      "tailscale_backend": "Running",
+      "tailscale_self_online": true,
+      "launchdaemon_state": "running",
+      "launchdaemon_run_at_load": true,
+      "launchdaemon_keep_alive": true,
+      "actual_reboot_test_performed": false,
+      "assessment": "No FileVault preboot unlock gate; system LaunchDaemon is configured for boot launch and keep-alive. Actual post-reboot persistence remains untested."
+    }
+  },
+  "fleet_ops_derp": {
+    "collector_state_age_seconds_at_read": 58.3,
+    "collector_ok": 2,
+    "collector_total": 2,
+    "collector_map_status": "OK",
+    "regions": [
+      {
+        "region_id": 901,
+        "ok": true,
+        "error": null,
+        "latency_ms": 146.6
+      },
+      {
+        "region_id": 900,
+        "ok": true,
+        "error": null,
+        "latency_ms": 246.2
+      }
+    ],
+    "deployed_derp_map_check": "DRIFT",
+    "drift": "Region 901 expects derp.fshwjw.top in Fleet Ops while the live map uses 120.48.23.127 and its existing certificate fingerprint; region 900 matches.",
+    "note": "No DERP map change made; endpoint health and declared-map alignment are distinct."
+  },
+  "unit_mac_04_model": {
+    "ssh_host": "unit-mac-04.starling-lungfish.ts.net",
+    "model_volume_mounted": true,
+    "volume_uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B",
+    "filesystem": "APFS",
+    "omlx_related_processes_present": true,
+    "listener_127_0_0_1_8000": true,
+    "unauthenticated_http_v1_models_status": 401,
+    "inference_run": false,
+    "note": "Protected endpoint responded; this readback does not establish model inference qualification."
+  }
+}

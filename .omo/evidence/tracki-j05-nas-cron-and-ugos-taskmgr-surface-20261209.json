@@ -1,0 +1,66 @@
+{
+  "observed_at": "2026-12-09T13:17:31+08:00",
+  "observer": "MBP via strict SSH",
+  "node": "unit-nas-01",
+  "scope": "read-only OS cron, timers, and UGOS task-manager service metadata",
+  "changes": [],
+  "system_cron": {
+    "cron_service": "active",
+    "backup_related_cron_entries": [],
+    "unreadable_crontab_files": [],
+    "keyword_scan": {
+      "method": "read-only scan of active cron lines and periodic script filenames; output included only source basenames, line numbers, and marker categories",
+      "marker_categories": [
+        "backup",
+        "sync",
+        "snapshot",
+        "archive",
+        "time_machine"
+      ],
+      "active_cron_line_matches": [],
+      "periodic_script_filename_matches": [],
+      "readable_cron_file_basenames": [
+        "crontab",
+        "anacron",
+        "e2scrub_all",
+        "ntpsec",
+        "sysstat"
+      ],
+      "unreadable_cron_files": []
+    }
+  },
+  "systemd_timers": {
+    "backup_related_timers": [
+      "dpkg-db-backup.timer"
+    ],
+    "interpretation": "Only dpkg-db-backup.timer was found; it covers package database metadata and is not evidence of user-data backup."
+  },
+  "ugos_task_manager": {
+    "unit": "taskmgr_serv.service",
+    "description": "TaskManager",
+    "active_state": "active",
+    "sub_state": "running",
+    "unit_file_state": "enabled",
+    "read_only_entrypoint": {
+      "systemd_unit_path": "/lib/systemd/system/taskmgr_serv.service",
+      "executable_path": "/var/targets/taskmgr_serv",
+      "process_fd_metadata": "UNREADABLE_PERMISSION_DENIED_FOR_UNPRIVILEGED_USER",
+      "task_records_read": false,
+      "service_or_config_changed": false
+    }
+  },
+  "sync_backup_service": {
+    "unit": "syncbackup_serv.service",
+    "description": "Sync and Backup Server",
+    "active_state": "active",
+    "sub_state": "running",
+    "unit_file_state": "disabled"
+  },
+  "limits": [
+    "The inspected OS cron lines and periodic script filenames contain no backup/sync/snapshot/archive/Time Machine markers; this does not prove no indirectly invoked or UGOS-native job exists.",
+    "UGOS TaskManager is active; its native job records/history remain UNKNOWN. Its service entrypoint is identified, but the non-root SSH account cannot inspect the daemon file descriptors or task database.",
+    "Only dpkg-db-backup.timer was found; this concerns package database metadata, not user-data backups.",
+    "No restore or configuration change was performed."
+  ],
+  "result": "OS_USER_DATA_BACKUP_SCHEDULER_NOT_FOUND_UGOS_TASKS_UNVERIFIED"
+}

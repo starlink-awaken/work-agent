@@ -1,0 +1,74 @@
+{
+  "schema": "track-i-read-only-evidence/v1",
+  "measured_at": "2026-12-08T14:34:00+08:00",
+  "subject": "unit-mac-03 and unit-mac-04 post-restart remote-management prerequisites",
+  "transport": {
+    "targets": [
+      {"host": "unit-mac-03.starling-lungfish.ts.net", "host_key_alias": "192.168.77.203"},
+      {"host": "unit-mac-04.starling-lungfish.ts.net", "host_key_alias": "192.168.77.204"}
+    ],
+    "strict_host_key_checking": true,
+    "update_host_keys": false,
+    "control_path": "none",
+    "batch_mode": true
+  },
+  "scope": {
+    "scenario": "Read loaded system and user launchd domains, login-window state, FileVault state, and existing daemon status without restarting either Mac.",
+    "invocation": "Strict HostKey SSH to each unit-mac host; remote reads sysctl, /dev/console ownership class, fdesetup status, launchctl print, plist label/program metadata, and root-process metadata only.",
+    "actions_not_taken": [
+      "restart",
+      "logout or login",
+      "FileVault change or authentication",
+      "Tailscale or SSH service change",
+      "credential, key, token, or user-data read"
+    ]
+  },
+  "hosts": {
+    "unit-mac-03": {
+      "boot_time": "2026-12-08T09:58:32+08:00",
+      "console_login_window": false,
+      "filevault": "Off",
+      "ssh": {
+        "launchd_domain": "system/com.openssh.sshd",
+        "launchd_state_at_read": "not running",
+        "socket_service_name": "ssh",
+        "interpretation": "on-demand system socket activation; the strict SSH session itself was successful"
+      },
+      "tailscale": {
+        "launchd_domain": "system/com.tailscale.tailscaled",
+        "launchd_state_at_read": "running",
+        "program": "/opt/homebrew/bin/tailscaled",
+        "process_parent": 1,
+        "process_uid": 0,
+        "user_launchagent_label_observed": false
+      },
+      "classification": "SYSTEM_STARTUP_CAPABLE__NO_FILEVAULT_PREBOOT_BLOCK__COLD_BOOT_NOT_EXERCISED"
+    },
+    "unit-mac-04": {
+      "boot_time": "2026-12-08T09:58:30+08:00",
+      "console_login_window": true,
+      "filevault": "Off",
+      "ssh": {
+        "launchd_domain": "system/com.openssh.sshd",
+        "launchd_state_at_read": "not running",
+        "socket_service_name": "ssh",
+        "interpretation": "on-demand system socket activation; strict SSH succeeded while the local console was at the login window"
+      },
+      "tailscale": {
+        "launchd_domain": "system/com.tailscale.tailscaled",
+        "launchd_state_at_read": "running",
+        "program": "/opt/homebrew/bin/tailscaled",
+        "process_parent": 1,
+        "process_uid": 0,
+        "user_launchagent_label_observed": false
+      },
+      "classification": "LOGIN_WINDOW_REMOTE_ACCESS_PROVEN__NO_FILEVAULT_PREBOOT_BLOCK__COLD_BOOT_NOT_EXERCISED"
+    }
+  },
+  "unverified": [
+    "A real cold-boot recovery sequence was not exercised.",
+    "systemsetup remote-login preference could not be read without administrator access.",
+    "Tailscale control-plane online state was not independently queried because no verified local CLI socket was present in this read-only session."
+  ],
+  "verdict": "Neither reachable Studio currently appears to require a graphical login for system-launchd SSH/Tailscale to start after the OS boots. Both have FileVault Off, so no preboot FileVault unlock barrier was observed. This is configuration and live login-window evidence, not a reboot acceptance test."
+}

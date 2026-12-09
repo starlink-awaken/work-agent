@@ -1,0 +1,37 @@
+{
+  "observed_at": "2026-12-08T17:34:24Z",
+  "task_id": "J03-DECISION006-CURRENT-READONLY-PREFLIGHT",
+  "asset": "unit-mac-04",
+  "scope": "read_only_native_omlx_preflight",
+  "model_volume": {
+    "mount_point": "/Volumes/Model",
+    "filesystem": "apfs",
+    "uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B",
+    "candidate_path_present": true
+  },
+  "service": {
+    "label": "com.local.work-agent.studio-omlx-headless",
+    "launchd_state": "running",
+    "health": "healthy",
+    "model_count_field": null,
+    "loaded_count_field": null
+  },
+  "resources": {
+    "physical_memory_bytes": 137438953472,
+    "memory_pressure_free_percent": 94
+  },
+  "authorization": {
+    "creator_approval_for_one_bounded_run": "present in Decision 006",
+    "service_owner_approved_credential_safe_helper": "not found in checked entry points; owner confirmation still required",
+    "authenticated_model_identity_and_loaded_state_baseline": "unavailable"
+  },
+  "actions": {
+    "credential_read": false,
+    "authenticated_api_request": false,
+    "model_load": false,
+    "inference": false,
+    "unload": false,
+    "service_or_config_change": false
+  },
+  "verdict": "BLOCKED_BEFORE_MODEL_OPERATION_PENDING_OWNER_APPROVED_AUTH_PATH_AND_BASELINE"
+}

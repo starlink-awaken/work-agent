@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T04:35:13+08:00",
+  "asset": "unit-mac-03",
+  "scope": "creator-manual-launchdaemon-bootstrap-and-current-tailnet-readback",
+  "creator_report": {
+    "source_host": "unit-mac-01",
+    "manual_bootstrap_target": "192.168.77.203",
+    "launchctl_bootstrap_command_returned": true,
+    "subsequent_launchctl_print": "system/com.tailscale.tailscaled running",
+    "process_present": true,
+    "process_id_observed": 11029,
+    "historical_bypass_script": "failed with Bootstrap failed: 5: Input/output error and restored original plist"
+  },
+  "fresh_readback_from_mbp": {
+    "ssh_target": "unit-mac-03",
+    "ssh_exit_code": 0,
+    "hostname": "unit-mac-03",
+    "tailscale_socket": "/var/run/tailscale.brew.sock",
+    "tailscale_backend_state": "Running",
+    "tailscale_self_online": true,
+    "tailscale_dns_name": "unit-mac-03.starling-lungfish.ts.net",
+    "peer_count": 24,
+    "launchd_label": "system/com.tailscale.tailscaled",
+    "launchd_state": "running",
+    "launchd_active_count": 1,
+    "program": "/opt/homebrew/bin/tailscaled",
+    "plist": "/Library/LaunchDaemons/com.tailscale.tailscaled.plist",
+    "plist_mtime": "2026-12-01T16:54:36+08:00"
+  },
+  "prior_configuration_evidence": {
+    "run_at_load": true,
+    "keep_alive": true,
+    "source_evidence": ".omo/evidence/tracki-unit-mac03-post-bootstrap-live-recheck-20261209T0343CST.json",
+    "original_plist_retained_after_failed_temporary_bypass": true
+  },
+  "assessment": "The daemon and Tailnet are currently healthy after a creator-performed manual bootstrap. The failed bypass attempt did not leave a modified plist. The reason the daemon was unloaded and whether it recovers after a cold boot or power loss remain unverified.",
+  "changes_made_by_agent": false,
+  "next_action": "Do not retry the bypass script. Keep current access verified; validate cold-boot recovery only in an approved maintenance window."
+}

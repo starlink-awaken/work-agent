@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T04:24:24+08:00",
+  "asset": "unit-mac-04",
+  "scope": "decision006_j03_auth_helper_and_model_discovery_readonly_gate",
+  "volume": {
+    "name": "Model",
+    "uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B",
+    "mounted": true
+  },
+  "credential": {
+    "documented_admin_key_file": "~/.omlx/admin_api_key",
+    "present": false
+  },
+  "health_agent": {
+    "expected_label": "com.local.work-agent.studio-health",
+    "plist_present": false,
+    "observed_launchd_label": false
+  },
+  "candidate_model": {
+    "name": "Qwen3-4B-Instruct-2507-MLX-4bit",
+    "path": "/Volumes/Model/LMStudio/lmstudio-community/Qwen3-4B-Instruct-2507-MLX-4bit",
+    "under_omlx_models_active": false
+  },
+  "authorization_state": {
+    "native_model_load_authorized_by_decision006": true,
+    "approved_authenticated_catalog_helper_available": false,
+    "approved_model_id_to_path_mapping_proven": false
+  },
+  "actions": {
+    "loaded_model": false,
+    "model_inference": false,
+    "configuration_changed": false
+  },
+  "verdict": "BLOCKED_PRECONDITIONS_NOT_MET"
+}

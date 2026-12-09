@@ -1,0 +1,29 @@
+{
+  "work_package": "SDR-007/Track-I/P1 network reliability",
+  "task_id": "TRACK-I-MAC03-TAILSCALE-CONTROL-RECOVERY",
+  "observed_at": "2026-12-09T10:51:06+08:00",
+  "source": "creator-provided terminal transcript from unit-mac-01 and direct LAN SSH to unit-mac-03",
+  "target": "unit-mac-03",
+  "checks": {
+    "candidate_script": "launchctl bootstrap returned Bootstrap failed: 5; original plist restored; candidate rolled back",
+    "direct_lan_ssh": "connected to 192.168.77.203 using verified ED25519 host key",
+    "manual_launchctl_bootstrap": "command invoked over direct LAN SSH; client session closed without a structured success receipt",
+    "launchdaemon_state": "running",
+    "launchdaemon_active_count": 1,
+    "launchdaemon_path": "/Library/LaunchDaemons/com.tailscale.tailscaled.plist",
+    "program": "/opt/homebrew/bin/tailscaled",
+    "state_file": "/var/lib/tailscale/tailscaled.state",
+    "socket": "/var/run/tailscale.brew.sock",
+    "port": 41642,
+    "process_pid": 11029,
+    "tailnet_ssh_hostname": "unit-mac-03.starling-lungfish.ts.net",
+    "tailnet_ssh_result": "Operation timed out"
+  },
+  "assessment": "The system tailscaled LaunchDaemon is currently loaded and running. This is not a cold-boot persistence test. The tailnet SSH timeout is a separate path/policy symptom; the last policy readback denied unit-mac-01 to unit-mac-03 tcp:22. The bootstrap EIO cause remains unknown.",
+  "changes_made": false,
+  "limits": [
+    "No reboot or cold-boot test was performed.",
+    "No Tailscale ACL, plist, daemon, or network configuration was changed.",
+    "The manual bootstrap invocation lacks a structured command result; only the subsequent launchctl print confirms running state."
+  ]
+}

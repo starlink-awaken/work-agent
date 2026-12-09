@@ -1,0 +1,69 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T04:11:37+08:00",
+  "asset": "fleet-ops service-health from unit-mac-03",
+  "scope": "natural_cycle_dns_degradation_recovery_and_cross_transport_probe",
+  "prior_sample": {
+    "observed_at": "2026-12-09T04:00:13+08:00",
+    "endpoint": "infra-net-01-coredns",
+    "status": "DEGRADED",
+    "checks": {
+      "address": "PASS",
+      "tcp": "QUERY_FAILED",
+      "udp": "QUERY_FAILED"
+    },
+    "incident_ledger": "two alerts opened/refreshed; one delivery attempt recorded for log and SwiftBar"
+  },
+  "current_sample": {
+    "observed_at": "2026-12-09T04:11:37+08:00",
+    "observer": "unit-mac-03",
+    "endpoints": {
+      "infra-net-01-coredns": {
+        "status": "PASS",
+        "checks": {
+          "address": "PASS",
+          "tcp": "PASS",
+          "udp": "PASS"
+        }
+      },
+      "infra-net-01-ops-https": {
+        "status": "PASS",
+        "checks": {
+          "address": "PASS",
+          "https": "PASS",
+          "tls_expiry": "PASS"
+        }
+      },
+      "infra-ops-01-coredns": {
+        "status": "PASS",
+        "checks": {
+          "address": "PASS",
+          "tcp": "PASS",
+          "udp": "PASS"
+        }
+      }
+    }
+  },
+  "cross_probe": {
+    "source": "unit-mac-03 over Tailnet",
+    "target": "100.127.82.84:53",
+    "queries": [
+      "ops.remote.svc.unit.internal A",
+      "remote.svc.unit.internal SOA"
+    ],
+    "transports": {
+      "udp": {
+        "rcode": "NOERROR",
+        "authoritative": true,
+        "answers_match_registry": true
+      },
+      "tcp": {
+        "rcode": "NOERROR",
+        "authoritative": true,
+        "answers_match_registry": true
+      }
+    }
+  },
+  "assessment": "A single 04:00 cycle recorded a DNS query failure, followed by a fresh natural cycle and direct UDP/TCP probes that pass. The transient cause is not established. No service or DNS configuration was changed.",
+  "changes_made": false
+}

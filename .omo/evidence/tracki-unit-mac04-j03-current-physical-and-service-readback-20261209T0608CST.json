@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T06:08:25+08:00",
+  "work_package": "SDR-007/Track-I/P1 J03 model physical qualification",
+  "node": "unit-mac-04",
+  "scope": "read_only_live_volume_runtime_health_and_memory_pressure",
+  "access": {
+    "ssh": "PASS",
+    "strict_host_key_checking": true
+  },
+  "model_volume": {
+    "name": "Model",
+    "uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B",
+    "mounted": true,
+    "mount_point": "/Volumes/Model",
+    "filesystem": "APFS",
+    "size_bytes": 2048198492160,
+    "free_bytes": 1065585876992,
+    "read_only": false,
+    "candidate_qwen_path_exists": true
+  },
+  "native_runtime": {
+    "launchd_label": "system/com.local.work-agent.studio-omlx-headless",
+    "launchd_state": "running",
+    "health_endpoint": "http://127.0.0.1:8000/health",
+    "health_http": 200,
+    "health_status": "healthy",
+    "default_model": "MiniCPM5-1B-MLX",
+    "catalog_model_count": 2,
+    "loaded_model_count": 0,
+    "anonymous_catalog_http": 401
+  },
+  "prior_isolated_canary": {
+    "observed_at": "2026-12-07T17:48:18+08:00",
+    "evidence": "/Users/xiamingxing/Documents/@WorldGenesis/world-genesis-v1.0/genesis-collaboration/evidence/j03-unit-mac04-restricted-v9-canary-adjudication-20261207T1748CST.json",
+    "result": "BOUNDED_RESTRICTED_CANARY_PASS__FORMAL_OMLX_QUALIFICATION_PENDING",
+    "verified": [
+      "Exact Qwen3-4B candidate directory discovered from the mounted Model volume",
+      "Isolated fresh oMLX process loaded the candidate",
+      "Synthetic local-only inference returned exact LOCAL_CANARY_OK",
+      "Online unload returned loaded_count to zero and graceful app shutdown/listener closure were evidenced"
+    ],
+    "reported_model_memory_bytes": 2376173655,
+    "limits": [
+      "Separate loopback canary process, not the existing production LaunchDaemon model catalog/load path",
+      "8 GiB was an observed oMLX threshold, not an OS-enforced memory/GPU cap",
+      "No machine cold boot, missing-volume recovery, production config change, or extended observation"
+    ]
+  },
+  "resources": {
+    "memory_pressure_free_percent": 94,
+    "swap_total_mib": 0,
+    "swap_used_mib": 0,
+    "swap_free_mib": 0
+  },
+  "qualification_gates": {
+    "physical_volume_and_candidate_path": "PASS",
+    "native_service_health": "PASS",
+    "production_service_authenticated_exact_model_id_to_path_mapping": "BLOCKED; anonymous catalog returns 401 and credential-safe approved helper is not evidenced; isolated v9 candidate mapping/load was independently demonstrated",
+    "approved_available_memory_bytes_contract": "BLOCKED; live pressure is available as percentage and swap is zero, but the decision-specific GiB acceptance measure is still unspecified"
+  },
+  "actions": {
+    "credentials_read": false,
+    "authenticated_request": false,
+    "model_loaded": false,
+    "inference_run": false,
+    "service_config_permissions_or_storage_changed": false
+  },
+  "assessment": "The 2 TB Model volume is mounted at the registered UUID, has about 992 GiB free, and the native oMLX LaunchDaemon is running. A prior bounded isolated v9 canary did discover, load, infer on, and unload the exact Qwen candidate from this volume. The current production service still reports two models with zero loaded, and its anonymous catalog returns 401; the canary does not prove the production service's authenticated identity/path mapping or load path. Current memory pressure reports 94% free and swap is zero. Machine cold boot, missing-volume recovery, and formal production-service qualification remain unverified.",
+  "next_action": "Preserve the proven isolated canary evidence. Continue only with an owner-approved credential-safe in-memory path for the current production service and the Decision 006 memory acceptance method; treat machine reboot and physical missing-volume recovery as separate controlled maintenance work."
+}

@@ -1,0 +1,67 @@
+{
+  "schema": "network-health-deploy-evidence/v1",
+  "measured_at": "2026-12-08T15:58:00+08:00",
+  "machine": "mini (Darwin, arm64)",
+  "scope": "fleet-ops option-2: merge/push/deploy/cleanup for network-health-integrated (track 2 & 4)",
+  "merge_equivalence": {
+    "branch": "codex/network-health-cycle-integrated-20261206 @ 875889e",
+    "method": "git cherry origin/main <branch> (patch-id equivalence)",
+    "result": "- 875889e3dabddf283c8d5bd0f9a0dd3d41d96647 => every commit already patch-equivalent upstream; no re-merge performed (would be a no-op/noise)",
+    "related_branches_equally_upstream": [
+      "integration/network-health-hub-current-base-20261207 @ f66459e ('-' = equivalent)",
+      "integration/network-health-hub-origin-main-20261207 @ f29a074 ('-' = equivalent)"
+    ]
+  },
+  "push_state": {
+    "origin_main_before_deploy": "f4c215d",
+    "origin_main_tip_now": "7ed6263 (docs-only commit by parallel session)",
+    "ancestor_check": "git merge-base --is-ancestor f4c215d 7ed6263 => deployed commit remains ancestor; deploy surface NOT drifted",
+    "unit_mac04_ssot": "origin/main:inventory/hosts.toml:742 tailnet_ip=100.106.3.109 (landed via 3b4f1b8 2026-12-08); 10 derived files verified upstream earlier in session"
+  },
+  "deploy": {
+    "node": "unit-mac-03 (192.168.77.203, Tailnet 100.106.3.6)",
+    "action": "reset --hard f4c215d (origin/main at deploy time) on ~/Project/fleet-ops",
+    "post_state": "HEAD=f4c215d, status --porcelain = 0 lines",
+    "guard_script_check": "sync_unit_mac03.sh --check => no drift (guard script + config match upstream manifest)",
+    "post_deploy_cycle": {
+      "window": "2026-12-08T07:49:21Z collect -> 07:50:12Z heartbeat",
+      "collect": "up=28 down=[infer-01, embp2014, bwg2, compute-i9-01] skipped=3 -> state.json PUBLISHED",
+      "derp_tls": "map OK, available 2/2 (derp-bj2 122.8ms cert 3644d; derp-sh 264.2ms cert 75.1d)",
+      "service_incidents": "SAMPLED observer=unit-mac-03; infra-net-01-coredns=PASS infra-ops-01-coredns=PASS infra-net-01-ops-https=PASS; opened_or_refreshed=0 resolved=7 unknown=0 pending_reconciliation=false",
+      "service_health_json": "~/.local/state/fleet-ops/service-health/service-health.json mtime 2026-12-08 15:50:14, 709B, lifecycle.active=[3 endpoints] retired=[]"
+    }
+  },
+  "cleanup": {
+    "mini_removed_worktrees": [
+      "fleet-ops-worktrees/2026-12-06-network-health-integrated (875889e)",
+      "fleet-ops-worktrees/network-health-integration-origin-main-20261207 (f29a074)",
+      "fleet-ops-worktrees/network-health-hub-current-base-20261207 (f66459e; --force, sole untracked .omo/evidence/network-health-integration-code-review.md preserved to ~/.local/state/fleet-ops/cleanup-20261208/, diff-verified identical before removal)"
+    ],
+    "mini_deleted_branches": [
+      "codex/network-health-cycle-integrated-20261206",
+      "integration/network-health-hub-current-base-20261207",
+      "integration/network-health-hub-origin-main-20261207"
+    ],
+    "mini_retained": [
+      "codex/network-health-cycle-20261206 (dirty=3 in-flight work by parallel session; cherry empty = branch content fully upstream but worktree has uncommitted AM/MM files - left untouched)",
+      "/private/tmp/fo-* (other sessions' in-flight tracks)",
+      "mini main worktree @ 2a9011e (84 behind origin/main, carries parallel-track uncommitted diff; NOT touched)"
+    ],
+    "node_removed": [
+      "worktree prune: fleet-ops-network-health-cycle (gitdir pointed to non-existent location)",
+      "worktree remove: fleet-ops-network-health-main-2bc2e6f (dirty=0, 2bc2e6f ancestor of origin/main)",
+      "branch -D: codex/network-health-cycle-integration (was 58eb1d1)",
+      "branch -D: integration/network-health-hub-current-base-20261207 (was f66459e)"
+    ],
+    "node_retained": [
+      "fleet-ops-runbook-fix worktree @ 7c62d4d dirty=1 (codex/fleet-maintenance-runbook - other session's track)",
+      "wip/peer-pre-sync-20261204{,b,c} + wip/pre-deploy-runbook-20261208 (pre-existing/preserved)"
+    ],
+    "node_final": "main worktree HEAD=f4c215d, clean"
+  },
+  "observations_not_actioned": {
+    "unit_mac01": "system-domain com.fleetops.cycle (runs=66, last exit 0) runs cycle.sh from ~/Project/fleet-ops @ c687e02 (208 behind origin/main); its cycle.sh contains 0 network-health markers (unit_endpoint_health/service_health_monitor/service_incidents absent); ME/HUB conf files absent so service-health step never fires; state.json/events untouched by it. Older-generation standalone cycle; syncing it was out of option-2 scope (only unit-mac-03 hub is the authoritative writer per upstream ME/HUB gating). Recorded for follow-up.",
+    "mini_main_worktree_behind": "84 commits behind origin/main with large uncommitted diff from parallel track (adds unit-node-03 host, reverts some notes). Parallel-session workstream; left untouched."
+  },
+  "boundary": "No service restart on unit-mac-03 beyond launchd-managed cycle; no force-push; no deletion of any in-flight (dirty) worktree; destructive ops limited to patch-id-proven-equivalent clean leftovers."
+}

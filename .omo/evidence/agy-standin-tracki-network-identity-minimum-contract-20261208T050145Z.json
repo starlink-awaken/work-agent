@@ -1,0 +1,131 @@
+{
+  "schema_version": 1,
+  "recorded_at_utc": "2026-12-08T05:01:45Z",
+  "actor": "AGY stand-in / Track-I",
+  "scope": "bounded readback of the existing network-recovery and identity authorities; no live network query, Tailnet API call, account access, service change, or configuration write",
+  "source_boundaries": {
+    "fleet_ops": "device, declared role, service and operational-observation source",
+    "tailscale_admin_control_plane": "human users, groups, policy grants, tagOwners, device-network identity and effective Tailnet authorization source",
+    "host_and_platform_native_controls": "local OS users/sudo, PVE/PBS, NAS and cloud privilege source",
+    "explicit_non_equivalences": [
+      "Fleet Ops node_types and SSH usernames are declarations, not Tailnet grants or human identities.",
+      "A Tailscale device tag is a machine role, not a human group or a local OS privilege.",
+      "Tailnet reachability or DERP transport is not an independent WAN, power, switch, router, or site-fault-domain proof.",
+      "A historical positive authorization test is not a current broad account/ACL acceptance."
+    ]
+  },
+  "current_bounded_observation": {
+    "source": "/Users/xiamingxing/.local/state/fleet-ops/state.json",
+    "selected_hosts": {
+      "infra-ops-01": {
+        "declared_role": "infra-ops",
+        "state": "up",
+        "observation_result": "success",
+        "observed_at_epoch": 1796705746.533657,
+        "tailscale_daemon": "running/daemon"
+      },
+      "infra-net-01": {
+        "declared_role": "infra-net",
+        "state": "up",
+        "observation_result": "success",
+        "observed_at_epoch": 1796705746.533657,
+        "tailscale_daemon": "running/daemon"
+      },
+      "unit-mac-04": {
+        "declared_role": "compute",
+        "state": "up",
+        "observation_result": "success",
+        "observed_at_epoch": 1796705746.533657,
+        "tailscale_daemon": "running/daemon"
+      }
+    },
+    "conclusion": "The selected nodes have current Fleet Ops UP samples. This observation does not include WAN route independence, uplink carrier, Wi-Fi association, power/switch fault-domain separation, or a failover/recovery exercise."
+  },
+  "model_volume_correction": {
+    "direct_readback": {
+      "source": "/Users/xiamingxing/Documents/@WorldGenesis/world-genesis-v1.0/genesis-collaboration/evidence/j03-resumed-current-readback-20261208T091123CST.json",
+      "time": "2026-12-08T09:11:23+08:00",
+      "proven": [
+        "unit-mac-04 Model volume UUID 74AFF121-F175-4001-BC1B-41108B19DB9B was mounted",
+        "the exact Qwen3-4B candidate directory existed",
+        "health endpoint returned 200 without sending a credential"
+      ]
+    },
+    "fleet_snapshot": {
+      "model_volume_confirmation": "unknown / confirmed=false",
+      "omlx_confirmation": "unknown / confirmed=false",
+      "omlx_readiness": "unknown / profile_invalid"
+    },
+    "required_interpretation": "The direct volume readback and the Fleet snapshot answer different questions. The former proves the 09:11 mount/path moment; the latter shows the collector has not qualified native oMLX volume provenance. Neither proves authenticated native model discovery, load, inference, cold-start, or missing-volume recovery."
+  },
+  "authorization_readback": {
+    "j03": {
+      "source": "/Users/xiamingxing/Documents/@WorldGenesis/world-genesis-v1.0/genesis-collaboration/decisions/006-track-i-j03-one-shot-native-omlx-model-qualification.md",
+      "status": "PENDING_OPERATION_SPECIFIC_CREATOR_APPROVAL__PREFLIGHT_ONLY",
+      "directly_executable": false
+    },
+    "network_and_identity": {
+      "source": "tasks/USER-ACTIONS.md P1 and docs/FLEET-INCIDENT-QUICK-RUNBOOK.md",
+      "directly_executable": false,
+      "reason": "Existing material requires a maintenance window, independent recovery path and explicit operator approval before physical-link, WAN, router, DNS, ACL, account or privilege actions."
+    }
+  },
+  "declared_identity_matrix_progress": {
+    "completed_without_users_read": [
+      "Fleet Ops device declarations distinguish operational roles, node types, endpoint ownership and declared SSH usernames.",
+      "The authorized target state distinguishes human roles, machine tags, service identities, native platform accounts and break-glass identities instead of merging them by name.",
+      "PVE's fleet-auditors is documented as a native PVE-only domain; it is not a Tailnet group."
+    ],
+    "unknown_or_unaccepted": [
+      "Tailnet human members, administrators, MFA state, recovery-person count and group membership: requires users:read or an official administrator roster export.",
+      "Per-device current tag/tagOwner/grant/port-effective-access mapping: requires a same-ETag read-only policy/device snapshot.",
+      "OS sudo, PVE/PBS, NAS and cloud account current privilege: requires separate native per-platform readback and negative-boundary verification.",
+      "SSH-key ownership, private-key custody and break-glass recovery: not established by a matching public-key or declared username."
+    ]
+  },
+  "minimum_next_operation_contract": {
+    "id": "NETWORK-FAILOVER-OBSERVATION-01",
+    "purpose": "Measure one non-critical node's management-path recovery without changing router, DNS, Tailnet policy, account privileges or service configuration.",
+    "required_approvals": [
+      "maintenance window and an identified physical operator",
+      "selected non-critical target node and an independently verified alternate uplink",
+      "a retained local console or second management path with verified host-key identity",
+      "network/service-owner acknowledgement of the exact cable or Wi-Fi action"
+    ],
+    "preconditions": [
+      "Prove the alternate uplink is not the same router/WAN/power/switch fault domain before counting it as fallback.",
+      "Capture baseline management connection, default route, resolver response and target service health from two observation points.",
+      "Define a 10-minute stop timer and exact physical rollback action before disconnecting the primary path."
+    ],
+    "allowed_once_approved": [
+      "disconnect only the selected target's primary management Ethernet or disable only its selected primary interface",
+      "observe a new Tailnet/SSH management connection and specified service health over the alternate path",
+      "restore the primary path and capture recovery and route reversion"
+    ],
+    "forbidden": [
+      "router/WAN/DNS/firewall or Tailscale policy writes",
+      "account, sudo, ACL, tag, group or credential changes",
+      "touching A/B simultaneously, disconnecting the only recovery path, or treating a same-fault-domain Wi-Fi/LAN as independent"
+    ],
+    "acceptance": [
+      "baseline, outage, alternate-path recovery and reversion timestamps from two observers",
+      "new strict-host-key SSH session and one real service request succeed after the switch",
+      "primary restoration succeeds without manual config repair",
+      "a failure leaves the target restored and is reported as failed rather than as HA"
+    ]
+  },
+  "handoff_to_agy": {
+    "when_quota_returns": "AGY may schedule the above contract only after the specific approvals exist. It should consume Fleet Ops read-only status, preserve UNKNOWNs, and must not create a parallel account or task authority.",
+    "current_artifacts": [
+      ".omo/evidence/agy-standin-tracki-tailnet-model-readiness-20261208T042243Z.json",
+      ".omo/evidence/agy-standin-tracki-j03-and-declared-role-projection-20261208T044404Z.json",
+      ".omo/evidence/agy-standin-tracki-network-identity-minimum-contract-20261208T050145Z.json"
+    ]
+  },
+  "source_digests": {
+    "docs/FLEET-INCIDENT-QUICK-RUNBOOK.md": "66ac75609b3e445c54215cdbac795e843097784302a017f0a69b8c40615d5ee3",
+    "docs/2026-12-02-FLEET-RESILIENCE-AND-HUB-COMMISSIONING.md": "fbabe2e53fea815ea624654a4069608b075d9c17be0f05d22323a1bd3d0d8aeb",
+    "tasks/USER-ACTIONS.md": "3c5377d7dac4afcdd1ab33191fcb0b69598243a60e2c784b9bfb7b29c26784d4",
+    "fleet-ops/inventory/hosts.toml": "4d04f7a0350de74d54d161004527ffc6666e7f9ffbfc3d149c9742e2fc6580bc"
+  }
+}

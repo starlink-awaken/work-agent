@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T05:40:35Z",
+  "observer": "MBP using existing strict SSH host keys and Tailscale client",
+  "work_package": "SDR-007/Track-I/P1 remote engineering environment",
+  "scope": "read-only Tailnet and SSH reachability/authentication checks for unit-mac-03",
+  "changes": [],
+  "unit_mac_03": {
+    "tailnet_ip": "100.93.88.38",
+    "tailscale_backend": "Running",
+    "tailscale_online": true,
+    "strict_ssh_from_mbp": "PASS",
+    "reported_hostname": "unit-mac-03",
+    "tailscaled_launchdaemon": "running"
+  },
+  "unit_mac_01_to_unit_mac_03": {
+    "destination": "100.93.88.38:22",
+    "tcp_reachability": "PASS",
+    "strict_host_key_pinned_ssh_as_xiamingxing": "AUTHENTICATION_DENIED",
+    "interpretation": "TCP path is already permitted; observed failure is SSH authentication, not TCP reachability. This does not prove the exact Tailnet ACL policy or whether access is broader than the approved intended rule."
+  },
+  "tailscale_api_key": {
+    "used": false,
+    "acl_changed": false,
+    "disposition": "treat as exposed and revoke"
+  },
+  "next_boundary": "Resolve unit-mac-01 SSH identity/account authorization through the relevant service owner; do not add duplicate network ACL or install a key without authorization.",
+  "actions": {
+    "credentials_read": false,
+    "credentials_sent": false,
+    "network_policy_changed": false,
+    "authorized_keys_changed": false
+  }
+}

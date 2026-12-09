@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "recorded_at": "2026-12-09T00:43:44+08:00",
+  "asset": "unit-mac-03",
+  "evidence_source": "creator-pasted-terminal-output-from-unit-mac-01",
+  "observed": {
+    "launchd_label": "system/com.tailscale.tailscaled",
+    "launchd_state": "running",
+    "program": "/opt/homebrew/bin/tailscaled",
+    "pid_observed": true,
+    "remote_readback_from_mbp": {
+      "command_socket": "/var/run/tailscale.brew.sock",
+      "backend": "Running",
+      "initial_self_online": false,
+      "latest_self_online": true,
+      "has_tailnet_ips": true,
+      "health_entries": 0,
+      "peer_count": 24,
+      "latest_status_readback": "2026-12-09T00:49:38+08:00"
+    },
+    "tailnet_ssh_from_mbp": "PASS hostname=unit-mac-03",
+    "netcheck": {
+      "udp": true,
+      "ipv4": true,
+      "ipv6": false,
+      "os_ipv6_support": true,
+      "nearest_derp": "Beijing",
+      "nearest_derp_latency_ms": 63.8
+    },
+    "cli_default_socket_mismatch": "Default tailscale status looked for /var/run/tailscaled.socket; the running Homebrew daemon uses /var/run/tailscale.brew.sock.",
+    "manual_bootstrap_command": "sudo /bin/launchctl bootstrap system /Library/LaunchDaemons/com.tailscale.tailscaled.plist",
+    "configuration_script": "previous attempt rolled back; original plist retained"
+  },
+  "not_established": [
+    "cold-boot recovery without a logged-in user",
+    "independent network fault-domain resilience"
+  ],
+  "next_action": "No immediate action; validate cold-boot recovery in a maintenance window.",
+  "safety": "Only read-only status and connectivity checks were performed after the creator's manual bootstrap. No plist, SSH key, network configuration, or service was changed by this observation."
+}

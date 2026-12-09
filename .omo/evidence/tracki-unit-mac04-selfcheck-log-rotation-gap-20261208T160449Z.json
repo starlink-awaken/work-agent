@@ -1,0 +1,43 @@
+{
+  "measured_at": "2026-12-08T16:04:49Z",
+  "node": "unit-mac-04",
+  "source": "Library/Application Support/WorkAgent/node-selfcheck/latest.json",
+  "source_observed_at": "2026-12-08T15:58:46Z",
+  "source_age_seconds_at_read": 269,
+  "selfcheck": {
+    "all_up": false,
+    "tailscale_self": "UP",
+    "boottime": "UP",
+    "log_rotation": "DOWN",
+    "log_rotation_reason": "No /etc/work-agent/logrotate.json declaration; tailscaled StandardOutPath is not covered by copytruncate.",
+    "tailscaled_log_bytes": 84,
+    "newsyslog_live_path_conflict": "/var/log/tailscaled.log is present in live newsyslog paths; deployed checker warns its rename semantics are incompatible with launchd-held file descriptors.",
+    "model_http_port_8000": "OPEN",
+    "other_local_http_port_4000": "OPEN"
+  },
+  "existing_monitor": {
+    "label": "com.work-agent.fleet-node-selfcheck",
+    "launchd_domain": "system",
+    "run_at_load": true,
+    "interval_seconds": 900,
+    "latest_receipt_age_seconds_at_read": 269
+  },
+  "model_service": {
+    "launchd_label": "com.local.work-agent.studio-omlx-headless",
+    "state": "running",
+    "model_volume_uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B",
+    "model_volume_mounted": true,
+    "unauthenticated_api_status": 401,
+    "inference_qualification_performed": false,
+    "standard_health_receipt_found": false
+  },
+  "rotation_follow_up": {
+    "declaration_file_exists": false,
+    "receipt_file_exists": false,
+    "named_runner_found_in_standard_paths": false,
+    "launchd_logrotate_label_found": false,
+    "root_crontab": "not verified; sudo read was noninteractive",
+    "changes_made": false
+  },
+  "assessment": "Existing local selfcheck is active and fresh but reports DEGRADED due a real missing log-rotation declaration. Current tailscaled log is small; no immediate disk pressure was observed. oMLX is running and its protected endpoint responds, but current evidence is not an inference test. No configuration changed."
+}

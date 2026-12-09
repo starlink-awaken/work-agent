@@ -1,0 +1,25 @@
+{
+  "observed_at": "2026-12-09T12:02:00+08:00",
+  "node": "unit-mac-03",
+  "read_method": "strict configured SSH from MBP; no changes",
+  "tailscale": {
+    "backend_state": "Running",
+    "online": true,
+    "fqdn": "unit-mac-03.starling-lungfish.ts.net.",
+    "ipv4": "100.93.88.38"
+  },
+  "launchdaemon": {
+    "path": "/Library/LaunchDaemons/com.tailscale.tailscaled.plist",
+    "lint": "OK",
+    "owner": "root:wheel",
+    "mode": "0644",
+    "RunAtLoad": true,
+    "KeepAlive": true,
+    "launchctl_state": "running",
+    "program": "/opt/homebrew/bin/tailscaled",
+    "pid": 19813
+  },
+  "uptime": "1 day, 2:04 at observation",
+  "cold_boot_recovery": "UNVERIFIED",
+  "action": "none"
+}

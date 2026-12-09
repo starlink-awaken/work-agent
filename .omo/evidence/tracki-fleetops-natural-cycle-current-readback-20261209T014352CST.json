@@ -1,0 +1,53 @@
+{
+  "observed_at": "2026-12-08T17:43:52Z",
+  "host": "unit-mac-03",
+  "fleet_ops_head": "f4c215d",
+  "working_tree": "clean main...origin/main",
+  "maintenance_check": {
+    "result": "PASS=0 PENDING=23 BLOCKED=14 INVALID=0",
+    "inventory": "OK",
+    "snapshot": "FRESH",
+    "snapshot_age_seconds": 135,
+    "network_performance_acceptance": "PENDING"
+  },
+  "cycle_agent": {
+    "label": "com.fleetops.cycle",
+    "launchd_state": "not running between invocations",
+    "runs": 151,
+    "last_exit_code": 0
+  },
+  "latest_natural_cycle_log": {
+    "observed_at": "2026-12-08T17:40:57Z",
+    "kind": "heartbeat",
+    "fleet_collect_age_seconds": 4,
+    "derp_tls": "2/2 available",
+    "network_health_sample": {
+      "observer": "unit-mac-03",
+      "endpoints": {
+        "infra-net-01-coredns": "PASS",
+        "infra-ops-01-coredns": "PASS",
+        "infra-net-01-ops-https": "PASS"
+      },
+      "pending_reconciliation": false,
+      "delivery_failures": 0,
+      "opened_or_refreshed": 0,
+      "resolved": 0,
+      "unknown": 0
+    }
+  },
+  "fleet_sample": {
+    "up": 28,
+    "down": [
+      "embp2014",
+      "285h-02",
+      "bwg2",
+      "compute-i9-01"
+    ],
+    "skipped": 3
+  },
+  "change_made": false,
+  "limits": [
+    "Three endpoint checks passing establishes endpoint-health cycle operation only, not network throughput, WAN failover, A/B takeover, or full resilience.",
+    "network_performance remains PENDING in the maintenance ledger."
+  ]
+}

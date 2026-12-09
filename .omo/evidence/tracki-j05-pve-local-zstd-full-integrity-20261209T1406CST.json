@@ -1,0 +1,156 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T06:06:51Z",
+  "observer": "MBP local read-only zstd integrity pass",
+  "work_package": "SDR-007/Track-I/P1 J05 backup and recovery",
+  "scope": "Full zstd stream integrity check of all locally staged PVE archives",
+  "tool": "/opt/homebrew/bin/zstd -t -q",
+  "archive_count": 28,
+  "failed_count": 0,
+  "archives": [
+    {
+      "name": "vzdump-lxc-110-2026_11_26-23_15_01.tar.zst",
+      "size_bytes": 203001996,
+      "zstd_stream": "PASS"
+    },
+    {
+      "name": "vzdump-lxc-110-2026_11_27-23_15_06.tar.zst",
+      "size_bytes": 203052329,
+      "zstd_stream": "PASS"
+    },
+    {
+      "name": "vzdump-lxc-110-2026_11_28-23_15_01.tar.zst",
+      "size_bytes": 203067870,
+      "zstd_stream": "PASS"
+    },
+    {
+      "name": "vzdump-lxc-110-2026_11_30-23_15_00.tar.zst",
+      "size_bytes": 203177828,
+      "zstd_stream": "PASS"
+    },
+    {
+      "name": "vzdump-lxc-110-2026_12_01-23_15_06.tar.zst",
+      "size_bytes": 203140197,
+      "zstd_stream": "PASS"
+    },
+    {
+      "name": "vzdump-lxc-110-2026_12_02-23_15_01.tar.zst",
+      "size_bytes": 203156216,
+      "zstd_stream": "PASS"
+    },
+    {
+      "name": "vzdump-lxc-110-2026_12_03-23_15_07.tar.zst",
+      "size_bytes": 203170677,
+      "zstd_stream": "PASS"
+    },
+    {
+      "name": "vzdump-lxc-110-2026_12_04-23_15_04.tar.zst",
+      "size_bytes": 203216476,
+      "zstd_stream": "PASS"
+    },
+    {
+      "name": "vzdump-lxc-110-2026_12_05-23_15_03.tar.zst",
+      "size_bytes": 203230935,
+      "zstd_stream": "PASS"
+    },
+    {
+      "name": "vzdump-lxc-110-2026_12_06-23_15_04.tar.zst",
+      "size_bytes": 203246371,
+      "zstd_stream": "PASS"
+    },
+    {
+      "name": "vzdump-lxc-110-2026_12_07-23_15_07.tar.zst",
+      "size_bytes": 203260188,
+      "zstd_stream": "PASS"
+    },
+    {
+      "name": "vzdump-lxc-110-2026_12_08-23_15_03.tar.zst",
+      "size_bytes": 203273801,
+      "zstd_stream": "PASS"
+    },
+    {
+      "name": "vzdump-qemu-101-2026_12_01-21_00_06.vma.zst",
+      "size_bytes": 974355756,
+      "zstd_stream": "PASS"
+    },
+    {
+      "name": "vzdump-qemu-101-2026_12_02-21_00_00.vma.zst",
+      "size_bytes": 985728991,
+      "zstd_stream": "PASS"
+    },
+    {
+      "name": "vzdump-qemu-101-2026_12_03-21_00_06.vma.zst",
+      "size_bytes": 983624767,
+      "zstd_stream": "PASS"
+    },
+    {
+      "name": "vzdump-qemu-101-2026_12_04-21_00_02.vma.zst",
+      "size_bytes": 998133362,
+      "zstd_stream": "PASS"
+    },
+    {
+      "name": "vzdump-qemu-101-2026_12_05-21_00_03.vma.zst",
+      "size_bytes": 1005387242,
+      "zstd_stream": "PASS"
+    },
+    {
+      "name": "vzdump-qemu-101-2026_12_06-21_00_03.vma.zst",
+      "size_bytes": 1008344880,
+      "zstd_stream": "PASS"
+    },
+    {
+      "name": "vzdump-qemu-101-2026_12_07-21_00_07.vma.zst",
+      "size_bytes": 1009371989,
+      "zstd_stream": "PASS"
+    },
+    {
+      "name": "vzdump-qemu-101-2026_12_08-21_00_02.vma.zst",
+      "size_bytes": 1105831598,
+      "zstd_stream": "PASS"
+    },
+    {
+      "name": "vzdump-qemu-102-2026_12_01-21_00_29.vma.zst",
+      "size_bytes": 1430911384,
+      "zstd_stream": "PASS"
+    },
+    {
+      "name": "vzdump-qemu-102-2026_12_02-21_00_11.vma.zst",
+      "size_bytes": 1442808214,
+      "zstd_stream": "PASS"
+    },
+    {
+      "name": "vzdump-qemu-102-2026_12_03-21_00_17.vma.zst",
+      "size_bytes": 1444934725,
+      "zstd_stream": "PASS"
+    },
+    {
+      "name": "vzdump-qemu-102-2026_12_04-21_00_26.vma.zst",
+      "size_bytes": 1452877172,
+      "zstd_stream": "PASS"
+    },
+    {
+      "name": "vzdump-qemu-102-2026_12_05-21_00_16.vma.zst",
+      "size_bytes": 1459061316,
+      "zstd_stream": "PASS"
+    },
+    {
+      "name": "vzdump-qemu-102-2026_12_06-21_00_16.vma.zst",
+      "size_bytes": 1456211376,
+      "zstd_stream": "PASS"
+    },
+    {
+      "name": "vzdump-qemu-102-2026_12_07-21_00_20.vma.zst",
+      "size_bytes": 1454473932,
+      "zstd_stream": "PASS"
+    },
+    {
+      "name": "vzdump-qemu-102-2026_12_08-21_00_14.vma.zst",
+      "size_bytes": 1558874450,
+      "zstd_stream": "PASS"
+    }
+  ],
+  "limits": [
+    "Compression stream integrity does not prove VMA guest-disk structure, guest bootability, application consistency, PBS restoreability, or application-level recovery.",
+    "No restore, remote service operation, configuration change, or data deletion was performed."
+  ]
+}

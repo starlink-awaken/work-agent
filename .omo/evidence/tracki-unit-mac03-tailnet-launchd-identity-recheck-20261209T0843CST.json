@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-09T08:43:20+08:00",
+  "observer": "MBP",
+  "target": "unit-mac-03",
+  "scope": "strict_lan_identity_launchd_tailscale_and_error_log_readback",
+  "identity": {
+    "ssh_method": "strict_host_key_checking_via_existing_MBP_known_hosts",
+    "ssh_host_key_fingerprint": "SHA256:PQcErAM1VRuyl69lKPj23JENdHDm6goKzCf9kF68hls",
+    "remote_hostname": "unit-mac-03",
+    "remote_local_hostname": "unit-mac-03",
+    "mac01_arp_mac": "d0:11:e5:0c:e6:40",
+    "inventory_mac_match": true,
+    "mac01_known_hosts_fingerprint": "SHA256:1jZipzOapCWPCO5MxdZYTIO6M3scBeuYAQZpGnfM1pc",
+    "mac01_known_hosts_mismatch": true
+  },
+  "tailscale": {
+    "backend_state": "Running",
+    "self_online": true,
+    "dns_name": "unit-mac-03.starling-lungfish.ts.net.",
+    "ipv4": "100.93.88.38",
+    "ipv6": "fd7a:115c:a1e0::6c2b:5827"
+  },
+  "launchd": {
+    "label": "system/com.tailscale.tailscaled",
+    "state": "running",
+    "active_count": 1,
+    "path": "/Library/LaunchDaemons/com.tailscale.tailscaled.plist"
+  },
+  "error_log_query": {
+    "window": "last_24h",
+    "predicate": "eventMessage contains Bootstrap failed: 5 OR Input/output error OR Input/output",
+    "matching_system_records": 0,
+    "interpretation": "The original EIO was not found in unified logs; cause remains unknown."
+  },
+  "changes": [],
+  "limits": [
+    "No reboot or daemon reload was performed; cold-boot behavior remains unverified.",
+    "No Tailnet policy or firewall changes were made.",
+    "Do not trust the mismatching unit-mac-01 known_hosts key until reconciled with the verified MBP key and device identity."
+  ]
+}

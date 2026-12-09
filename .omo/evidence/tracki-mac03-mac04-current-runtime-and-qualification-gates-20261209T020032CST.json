@@ -1,0 +1,91 @@
+{
+  "observed_at": "2026-12-09T02:00:32+08:00",
+  "workstream": "SDR-007 Track-I P1 network reliability and J03 model qualification",
+  "unit_mac_03": {
+    "last_live_read_at": "2026-12-09T01:53:58+08:00",
+    "ssh": "reachable",
+    "tailscale_backend": "Running",
+    "tailscale_online": true,
+    "tailscale_ipv4": "100.93.88.38",
+    "launchd": "system/com.tailscale.tailscaled running",
+    "run_at_load": true,
+    "keep_alive": true,
+    "change_made": false,
+    "cold_boot_verified": false
+  },
+  "fleet_ops_unit_mac_03": {
+    "maintenance_check": {
+      "pass": 0,
+      "pending": 23,
+      "blocked": 14,
+      "invalid": 0,
+      "inventory": "OK",
+      "snapshot": "FRESH"
+    },
+    "observed_down": [
+      "285h-02",
+      "compute-i9-01",
+      "embp2014",
+      "bwg2"
+    ],
+    "natural_cycle": {
+      "launchd_runs": 154,
+      "last_exit_code": 0,
+      "last_log_at": "2026-12-09T01:58:30+08:00",
+      "fleet_up": 28,
+      "fleet_down": [
+        "embp2014",
+        "285h-02",
+        "bwg2",
+        "compute-i9-01"
+      ],
+      "skipped": 3
+    },
+    "network_health_cycle": {
+      "last_seen_endpoints": [
+        "infra-net-01-coredns",
+        "infra-ops-01-coredns",
+        "infra-net-01-ops-https"
+      ],
+      "interpretation": "last cycle published a SAMPLED receipt; this does not prove WAN failover or independent upstream availability"
+    }
+  },
+  "unit_mac_04": {
+    "ssh": "reachable",
+    "model_volume": {
+      "mountpoint": "/Volumes/Model",
+      "uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B",
+      "mounted": true,
+      "filesystem": "APFS",
+      "location": "External"
+    },
+    "native_omlx": {
+      "launchd": "system/com.local.work-agent.studio-omlx-headless running",
+      "health": "healthy",
+      "model_count": 2,
+      "loaded_count": 0,
+      "current_model_memory": 0
+    },
+    "memory_readback": {
+      "top_physmem_unused": "1485M",
+      "memory_pressure_free_percent": 94,
+      "swapins": 0,
+      "swapouts": 0,
+      "qualification_contract": "UNESTABLISHED"
+    },
+    "decision006": {
+      "creator_approval": "present; expires 2026-12-10 23:59 CST",
+      "credential_safe_approved_auth_path": "not available; ~/.omlx/admin_api_key absent by metadata-only check; settings.json exists but was not read",
+      "authenticated_model_identity": "not verified",
+      "load_inference_unload": "not performed",
+      "verdict": "BLOCKED_BEFORE_MODEL_OPERATION"
+    }
+  },
+  "actions_this_readback": {
+    "credential_contents_read": false,
+    "authenticated_api_calls": false,
+    "model_operation": false,
+    "network_or_service_configuration_changed": false,
+    "power_action": false
+  }
+}

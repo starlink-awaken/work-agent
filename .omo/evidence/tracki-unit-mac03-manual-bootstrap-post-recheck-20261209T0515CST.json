@@ -1,0 +1,19 @@
+{
+  "observed_at": "2026-12-09T05:15:47+08:00",
+  "observer": "MBP",
+  "target": "unit-mac-03",
+  "access_path": "Tailscale MagicDNS SSH",
+  "ssh_result": "connected",
+  "launchd_service": "system/com.tailscale.tailscaled",
+  "launchd_state": "running",
+  "tailscale_backend_state": "Running",
+  "tailscale_online": true,
+  "magicdns_name": "unit-mac-03.starling-lungfish.ts.net.",
+  "tailscale_ips": [
+    "100.93.88.38",
+    "fd7a:115c:a1e0::6c2b:5827"
+  ],
+  "incident_note": "Earlier bypass script failed bootstrap with EIO and restored original plist; user then manually bootstrapped original LaunchDaemon from unit-mac-01. This fresh MBP SSH read confirms tailnet recovery.",
+  "change_performed_by_observer": false,
+  "qualification": "Current reachability and daemon state only; does not establish root cause of transient launchctl EIO or validate the bypass candidate."
+}
