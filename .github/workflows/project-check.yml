@@ -286,6 +286,8 @@ jobs:
         run: python3 -B scripts/suite_denominator_audit.py
       - name: Validate AGENTS.md runtime contract registry
         run: python3 -B -m unittest discover -s tests -p test_agents_md_contracts.py -v
+      - name: Validate closeout retention audit contracts (hermetic)
+        run: python3 -B -m unittest discover -s tests -p test_closeout_retention_audit.py -v
       # ⚠⚠⚥ §5.176：**合同测试不许外发（推送）**（⚠ 2026-11-08 新增）
       #   ⚠⚠ **hermetic**：只读 `tests/` 源码 ⇒ 不跑体检、不写东西、不推东西
       - name: Validate no-outbound-push contracts (AST shape; no push)

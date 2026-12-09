@@ -4110,4 +4110,4 @@ ops_config 注册 ✓。
 - **source-catalog 重建 `[已验证]`**：用户确认 6 个旧原件系有意移出；删旧 catalog 后 `--refresh` 收缩至现存 17 份来源（含 5 份 11 月报告），`--check` 恢复 PASS（`fe123ce`）。
 - **AGENTS.md 瘦身探明 `[已验证]`**：§5 锚点被 tests/scripts 约 140 处引用锁定，白名单保护下安全剥离仅 358 字符（82,227 → 81,869，水位 91%）；激进剥 3,577 字符会破坏 §5.130 等注册锚（model_residency 测试红，已回滚）。深度瘦身需先解耦锚点引用体系，另立项（`40e1996`）。
 - **测试 `[已验证]`**：治理全程 7 项 AGENTS 相关合同测试绿；全量 discover 终验见本波次提交后记录。
-- **closeout 超龄探针立项 `[已验证]`**：新增 `scripts/closeout_retention_probe.py`（只读，480 份 / 0 超龄 / exit 0 真机实测）＋ hermetic 合同测试 9 项（零 skip 面）＋ AGENTS.md 契约表两行登记＋ `snapshots[].age_days` 进 `VOLATILE_FIELDS`（唯一真源）＋ `.gitignore` 补 `.planning/tmp/`。清理动作仍人工批准触发，探针只报超龄不删任何东西。
+- **closeout 超龄审计工具立项 `[已验证]`**：新增 `scripts/closeout_retention_audit.py`（只读，480 份 / 0 超龄 / exit 0 真机实测）＋ hermetic 合同测试 9 项（零 skip 面）＋ AGENTS.md 契约表登记（含 `~/.local/state/work-agent/closeouts/` 归属行）＋ `snapshots[].age_days` 进 `VOLATILE_FIELDS`（唯一真源）＋ `.gitignore` 补 `.planning/tmp/`。**同日降级为非探针定位**：立项时按 `*_probe.py` 命名踩到探针级门槛第 7 层（变异验证必须真跑 mutation_harness 拿 N/N），经用户批准改 `*_audit.py` 命名对齐 `deploy_drift_audit` 的「非探针只读审计」模式，探针数回 13 不变。清理动作仍人工批准触发。

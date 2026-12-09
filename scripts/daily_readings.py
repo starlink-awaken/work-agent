@@ -96,6 +96,11 @@ AUDIT_REGISTRY = (
     ('attribution_readiness_audit', 'scripts/attribution_readiness_audit.py', ('--json',), None),
     ('backup_release_audit', 'scripts/backup_release_audit.py', ('--json',), None),
     ('backup_scope_audit', 'scripts/backup_scope_audit.py', ('--json',), None),
+    # ⚠⚠⚥ closeout 收尾快照超龄只读审计（2026-12-09 治理波次立项，非探针定位）
+    #   ⇒ ⇒ ⚠ **COVERED_SKIPPED**：它产读数但未排每日链——超龄读数按需手动触发，
+    #   清理动作必须人工批准（2026-12-09 的 11 月 161 份清理即人工批准后执行）。
+    ('closeout_retention_audit', 'scripts/closeout_retention_audit.py', ('--json',),
+     '未排每日链：治理读数按需手动触发（清理必须人工批准）'),
     ('candidate_source_audit', 'scripts/candidate_source_audit.py', ('--json',), None),
     # ⚠⚠⚥⚠▣ **⚠ 外置卷角色与依赖**（⚠ 2026-11-10 新增）：⚠ 卷名不是身份、UUID 才是
     #   ⇒ ⇒ **改名没改声明**判红 · ⚠ **读不到 ≠ 坏了**判不可判 · ⚠ 只读

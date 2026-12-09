@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""closeout 收尾快照的【超龄】只读探针。
+"""closeout 收尾快照的【超龄】只读审计（非探针定位）。
 
 **为什么立项**（2026-12-09 治理波次实测）：`~/.local/state/work-agent/closeouts/`
 无自动清理机制，实测 480 份 / 21G；11 月的 161 份 / ~10G 已人工批准清理。
-本探针把「哪些快照超龄」变成**例行读数**，清理动作仍由人批准触发。
+本审计把「哪些快照超龄」变成**例行读数**，清理动作仍由人批准触发。
 
 | 读数 | 问什么 | 为什么不是「读不到」 |
 |---|---|---|
@@ -19,11 +19,11 @@
 * `age_days` 每次跑必变 ⇒ 已登记 `VOLATILE_FIELDS`（唯一真源，不许自己抄一份）。
 
 用法：
-    python3 scripts/closeout_retention_probe.py                 # 汇总 + 超龄清单
-    python3 scripts/closeout_retention_probe.py --json          # 单行 JSON 读数
-    python3 scripts/closeout_retention_probe.py --max-age-days 30
-    python3 scripts/closeout_retention_probe.py --measure-bytes # 递归求体量（慢）
-    CLOSEOUT_ROOT=/tmp/fake-root python3 scripts/closeout_retention_probe.py
+    python3 scripts/closeout_retention_audit.py                 # 汇总 + 超龄清单
+    python3 scripts/closeout_retention_audit.py --json          # 单行 JSON 读数
+    python3 scripts/closeout_retention_audit.py --max-age-days 30
+    python3 scripts/closeout_retention_audit.py --measure-bytes # 递归求体量（慢）
+    CLOSEOUT_ROOT=/tmp/fake-root python3 scripts/closeout_retention_audit.py
 
 退出码：0 = 无超龄；2 = 有超龄（`overflow_count > 0`，门禁语义对齐
 `memory_layer_probe` 的 `--fail-on-*` 家族）；3 = 根目录不存在 ⇒ 不可判。
@@ -42,7 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from _provenance import code_identity, provenance  # noqa: E402  —— 读数出处唯一真源
 
-SCHEMA = 'closeout-retention-probe/v1'
+SCHEMA = 'closeout-retention-audit/v1'
 DEFAULT_MAX_AGE_DAYS = 30
 DEFAULT_ROOT = Path.home() / '.local' / 'state' / 'work-agent' / 'closeouts'
 SECONDS_PER_DAY = 86400.0
@@ -70,6 +70,7 @@ def scan(root: Path, measure_bytes: bool, now: float):
             if not entry.is_dir(follow_symlinks=False):
                 continue
             st = entry.stat(follow_symlinks=False)
+            entry_count = len(os.listdir(entry.path))
         except OSError:
             continue
         item = {
@@ -77,7 +78,7 @@ def scan(root: Path, measure_bytes: bool, now: float):
             'last_modified': _dt.datetime.fromtimestamp(
                 st.st_mtime, tz=_dt.timezone.utc).isoformat(),
             'age_days': round((now - st.st_mtime) / SECONDS_PER_DAY, 1),
-            'entry_count': len(os.listdir(entry.path)),
+            'entry_count': entry_count,
         }
         if measure_bytes:
             item['bytes'] = _dir_bytes(Path(entry.path))
