@@ -1,0 +1,20 @@
+{
+  "schema": "session-leases/v1",
+  "convention": "并发会话开工时在此登记占用路径（写条目），收工时删除自己的条目；过期租约由合同测试只读报告（stale），不强制清理、不判红。两个活跃租约声明同一路径 = 冲突，由测试报告出来供人裁决。",
+  "leases": [
+    {
+      "session": "repo-governance-closeout",
+      "paths": [
+        "AGENTS.md",
+        "docs/NEW-TOOL-REGISTRATION-CHECKLIST.md",
+        "tests/test_plan_lifecycle_contract.py",
+        "tests/test_session_leases_contract.py",
+        "config/session-leases.json",
+        "tasks/PROGRESS.md"
+      ],
+      "started_at": "2026-12-09T14:21:00+08:00",
+      "expires_at": "2026-12-09T23:59:00+08:00",
+      "note": "治理波次会话：closeout 立项返工 + 对齐审计 + B1-B3 系统立项"
+    }
+  ]
+}
