@@ -5,7 +5,9 @@ set -euo pipefail
 SSH_KEY="$HOME/.ssh/id_ed25519_um870"
 # ssh 必须带超时：源端不可达时要在 10s 内失败退出，否则备份作业会永久挂起
 SSH_OPTS="-i $SSH_KEY -o ConnectTimeout=10 -o BatchMode=yes -o ServerAliveInterval=5 -o ServerAliveCountMax=2 -o StrictHostKeyChecking=yes -o UpdateHostKeys=no -o ControlPath=none -o HostKeyAlias=100.100.39.106"
-PVE="um870"
+# Fleet Ops current Tailnet identity for the same hypervisor; `um870` no longer
+# resolves on MBP after the move to the unified Tailnet naming scheme.
+PVE="root@unit-hv-02"
 REMOTE_DUMP="/mnt/pve/backup-staging/dump/"
 REMOTE_CFG="/mnt/pve/backup-staging/host-config/"
 DEST="$HOME/Backups/um870-dump"
