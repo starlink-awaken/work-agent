@@ -51,3 +51,6 @@ scripts/ops_engine/data/
 
 # zvec-grep local index cache (rebuildable, generated per workspace)
 .zvec-grep/
+
+# gsd 工具临时目录（2026-12-09 治理波次）
+.planning/tmp/

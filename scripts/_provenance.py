@@ -67,6 +67,8 @@ VOLATILE_FIELDS = (
      '⚠ 这一条自己的「现在」⇒ ⇒ 每次跑必变'),
     ('receipts[].age_seconds',
      '⚠ 回执的年龄 ⇒ ⇒ 每次跑必变'),
+    ('snapshots[].age_days',
+     '⚠ closeout 快照的年龄 ⇒ ⇒ 每次跑必变（closeout_retention_probe）'),
     ('receipts[].observed_at',
      '⚠ 观测时刻 ⇒ ⇒ 每次跑必变'),
     ('receipts[].values.observed_at',
