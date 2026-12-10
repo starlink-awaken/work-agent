@@ -25,7 +25,7 @@ KNOWN_PLANS = {
     '.omo/plans/2026-10-19-landing-plan.md': 'SUPERSEDED',
     'docs/ITERATION_PLAN.md': 'SUPERSEDED',
     'docs/2026-10-22-GLOBAL-ITERATION-PLAN.md': 'SUPERSEDED',
-    '.omo/plans/2026-12-09-agents-anchor-decoupling-plan.md': 'PROPOSED',
+    '.omo/plans/2026-12-09-agents-anchor-decoupling-plan.md': 'ACTIVE',
 }
 
 SUPERSEDED_MARKER = 'SUPERSEDED 状态声明'
