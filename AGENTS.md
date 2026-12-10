@@ -324,6 +324,9 @@
 | `scripts/closeout_retention_audit.py` | 双机 | 是 | **closeout 收尾快照的超龄只读审计**（2026-12-09 治理波次立项 · 同日降级为非探针定位）：⚠ **非探针**（文件名非 `*_probe.py` ⇒ 探针数仍 13 · 门禁面仍 41）⇒ ⚠ **只读 · 只报告不删除**（清理必须人工批准——2026-12-09 的 11 月 161 份 / ~10G 清理即人工批准后执行）：扫 `~/.local/state/work-agent/closeouts/`（`CLOSEOUT_ROOT` 环境变量可注入 ⇒ CI 可 hermetic），逐快照报 mtime / `age_days` / 子条目数（`--measure-bytes` 才递归求体量）；根目录不存在 ⇒ 退出码 3「不可判」，不许折成 0 份；超龄（默认 >30 天，`--max-age-days` 可调）⇒ 退出码 2；`age_days` 每次跑必变 ⇒ 已登记 `VOLATILE_FIELDS` |
 | `tests/test_closeout_retention_audit.py` | 双机 | 是 | **closeout 超龄审计的合同测试**（2026-12-09 · **9 项**（⚠ **守卫口径＝静态 `def test_` 计数**））：⚠ **hermetic**（⚠ 夹具自带假 `CLOSEOUT_ROOT` ⇒ ⇒ **不读本机真实快照目录** ⇒ ⇒ **两台机跑出来的数必须一样**）· ⚠ **只读合同**（⚠ 审计跑完前后夹具 mtime / 条目逐项不变）· ⚠ **零 skip 面**（⚠ 本文件不写 skipUnless ⇒ ⇒ 不触发 `KNOWN_SKIP_SURFACE` 登记） |
 | `~/.local/state/work-agent/closeouts/` | 双机 | 是 | 会话收尾快照目录（2026-12-09 实测 480 份 / 21G；治理波次人工批准清理 11 月 161 份 / ~10G）；超龄读数工具 `scripts/closeout_retention_audit.py` |
+| `scripts/decision_sync_audit.py` | 双机 | 是 | **决策同步对账审计**（2026-12-10 体系优化 W-S1 · 非探针）：比对 Genesis `registry/decisions.md` 工程指针表与看板 `global-command-board.json` 的 pending/history，三态读数 SYNCED / DRIFTED_PENDING / DRIFTED_HISTORY（读数不是锁，对齐 DEC-20261209-12 候选的双向对账腿）；`GENESIS_ROOT` 可注入 ⇒ CI 可 hermetic；根不可判 ⇒ 退出码 3，有漂移 ⇒ 2 |
+| `tests/test_decision_sync_audit.py` | 双机 | 是 | **决策同步审计的合同测试**（2026-12-10 · **10 项**（守卫口径＝静态 `def test_` 计数））：hermetic（假 decisions.md + 假看板 JSON 三态夹具）· 只读合同（夹具逐字节不变）· 零 skip 面 |
+| `tests/test_j05_isolation_contract.py` | 双机 | 是 | **J05 隔离回执的合同测试**（2026-12-10 W-X2 · L2→L3 SOP 首个用例 · **7 项**（守卫口径＝静态 `def test_` 计数））：夹具为回执形状（非实时数据）——四字段完整性 + 诚实边界声明（"Does not establish"）+ 隔离三断言（stopped / 无网卡 / 不自启）· 零 skip 面 | 会话收尾快照目录（2026-12-09 实测 480 份 / 21G；治理波次人工批准清理 11 月 161 份 / ~10G）；超龄读数工具 `scripts/closeout_retention_audit.py` |
 | `tests/test_plan_lifecycle_contract.py` | 双机 | 是 | **计划文档生命周期的合同测试**（2026-12-09 治理波次 B2 立项 · **8 项**（⚠ **守卫口径＝静态 `def test_` 计数**））：盯 SUPERSEDED 声明持续存在（防静默复活）· KNOWN_PLANS 登记与文件实况一致 · 活跃入口 ≤1（防第二事实源）· ⚠ **hermetic**（只读本仓文件与字符串夹具）· ⚠ **零 skip 面** |
 | `tests/test_session_leases_contract.py` | 双机 | 是 | **会话占用租约的合同测试**（2026-12-09 治理波次 B3 立项 · **8 项**（⚠ **守卫口径＝静态 `def test_` 计数**））：盯 `config/session-leases.json` schema 形状 · 活跃租约同路径冲突读数 · 过期 stale 读数 · ⚠ **读数不是锁**（占用的执行纪律仍在多会话并发提交纪律条，本合同只报告供人裁决）· ⚠ **hermetic** · ⚠ **零 skip 面** |
 | `~/Library/LaunchAgents/com.omostation.cockpit-dashboard.plist` | mini | 是 | **裁决链入口守护**：cockpit dashboard 端口 **8090**（部署副本 `cockpit dashboard` 的 `COCKPIT_DASHBOARD_PORT` 设计默认 8090；gui 域 LaunchAgent `com.omostation.cockpit-dashboard`，程序 = `~/.local/opt/omostation/projects/cockpit/.venv/bin/python -m cockpit.dashboard_server`，`KeepAlive.Crashed`）。⚠ **2026-12-06 实测订正**：8090 `/api/health` 200、8091 无监听；2026-10-30 旧登记「`/Library/LaunchDaemons/com.local.cockpit-dashboard.plist` + 8091」与现装置不符（详见 git log） |
@@ -344,6 +347,8 @@
 - macOS mini 只读盘点：`scripts/mini_inventory.sh`
   - 输出硬件 / 磁盘 / SSH 别名 / **已装 LaunchAgent 清单** / **crontab 清单** / `~/.localbrain-*` 契约标记的存在性
   - **查运行态用这条命令，不要读本文的快照** —— 快照必腐
+- 决策同步对账审计（**非探针 · 只读读数，对齐 DEC-20261209-12 候选**）：
+  - `python3 scripts/decision_sync_audit.py` —— Genesis decisions.md 工程指针 vs 看板 pending/history 三态对账（SYNCED / DRIFTED_PENDING / DRIFTED_HISTORY）；漂移 ⇒ 退出码 2，GENESIS_ROOT 不可判 ⇒ 3
 - closeout 收尾快照超龄只读审计（**非探针 · 只报告、不删除、不写任何文件**）：
   - `python3 scripts/closeout_retention_audit.py` —— `~/.local/state/work-agent/closeouts/` 逐快照报 mtime / 年龄（`age_days`）/ 超龄清单（默认 >30 天，`--max-age-days` 可调，`--measure-bytes` 递归求体量）
   - `CLOSEOUT_ROOT` 可注入（CI 可 hermetic）；超龄 ⇒ 退出码 2；根目录不存在 ⇒ 退出码 3「不可判」；非 CI 门禁（无 workflow 步骤 ⇒ 门禁面仍 41）

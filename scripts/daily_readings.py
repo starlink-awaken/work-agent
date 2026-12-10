@@ -101,6 +101,8 @@ AUDIT_REGISTRY = (
     #   清理动作必须人工批准（2026-12-09 的 11 月 161 份清理即人工批准后执行）。
     ('closeout_retention_audit', 'scripts/closeout_retention_audit.py', ('--json',),
      '未排每日链：治理读数按需手动触发（清理必须人工批准）'),
+    ('decision_sync_audit', 'scripts/decision_sync_audit.py', ('--json',),
+     '未排每日链：跨仓对账读数按需手动触发（看板漂移供人裁决）'),
     ('candidate_source_audit', 'scripts/candidate_source_audit.py', ('--json',), None),
     # ⚠⚠⚥⚠▣ **⚠ 外置卷角色与依赖**（⚠ 2026-11-10 新增）：⚠ 卷名不是身份、UUID 才是
     #   ⇒ ⇒ **改名没改声明**判红 · ⚠ **读不到 ≠ 坏了**判不可判 · ⚠ 只读

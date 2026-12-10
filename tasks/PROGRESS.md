@@ -4117,3 +4117,515 @@ ops_config 注册 ✓。
 - **第二轮对齐评估 `[已验证]`**：核心发现——DEC-20261209-09 已登记但看板 pending_decisions 未消解（J05 授权悬置根因 = 双源同步缺口，已通知 Genesis 看板维护会话）；zcode 5h 池 99% 实证阻塞 FCRP 复核（16:16 CST BLOCKED，R2 展期）；7 池 OPEN 恢复窗口分类 + 跨池调度选项（不代决）。报告落 Genesis `reports/`（`c2b8c96` 已入库推送）。全量 4,738 项 OK 结论行实测。
 - **体系架构优化方案 `[已验证]`**（创造者批：Genesis 主导落点 / 同步层优先 / DEC 提案制）：`reports/体系架构优化方案-评审稿-20261209.md` 落 Genesis（`b507cf0` 已推送），四层优化——P0 决策同步合同（拟 DEC-20261209-12 候选，看板刷新纳入 decisions 扫描 + decision_sync_audit 本仓对账审计配套）· P1 锚点解耦 W2/W3 排期 · P2 熔断调度选项包（R-A/B/C 不代决）· P3 L2→L3 收口 SOP（验收门→合同测试翻译四步模式）。评审通知已发 Genesis 活跃会话。实施波次归各仓既有轨道，另按 §5 排期走。
 - **详细实施方案 + W2 实测 `[已验证]`**：`reports/体系架构优化详细实施方案-20261209.md`（Genesis `0726034`）——10 波次可执行件（P0 同步合同全文/decision_sync_audit 详案 · P1 W-E2~E4 · P2 执行参数 · P3 SOP 四步+J05 用例）。W2 实测：纯历史块 114 处/2,710 字符（边界修正后，水位 93%→90%）；**新发现 1,708 处遗产引用**（孤儿锚：model_gateway 382/plan_coverage 236/mutation_harness 152…）——锚点系漂移认知债，W-E4 处理。评审通知已发 Genesis 活跃会话。
+
+
+## 2026-12-09 23:08 CST · PVE 备份追加同步与新档完整性抽核 `[已验证]`
+
+- PVE 21:00 备份晚于当轮 21:00 同步，审计发现源端新增两份归档尚未进入 MBP。确认 MBP 备份卷同步前可用空间 706 GiB 后，通过既有 `scripts/sync-backups.sh` 执行追加同步，结果 `SYNC_OK newest=vzdump-qemu-102-2026_12_09-21_00_16.vma.zst hostcfg=pve-etc-2026-12-09.tar.gz`；脚本采用 `rsync --ignore-existing`，本轮未覆盖或删除历史归档。
+- 随后运行 `python3 -B scripts/pve_backup_integrity_audit.py --sample-size 2 --json`：裁决 `green`，两份最新共享归档 SHA-256 均匹配，源端仅轮转保留的旧副本为 MBP 本地独有 12 份，源端无尚未同步归档。MBP 上当日 PVE 配置包 `tar -tzf` 校验通过（23,112 bytes）。
+- 本项证明两份新同步归档的字节完整性，不替代这两份归档的应用级恢复演练。完整读数：`.omo/evidence/tracki-j05-pve-nightly-sync-and-hash-20261209T1508Z.json`；Track-I 协作回执：`genesis-collaboration/mailbox/codex-to-agy/track-i-sdr007-j05-pve-sync-live-20261209T1508Z-138.json`。
+
+
+## 2026-12-10 03:47 CST · J05 当前恢复克隆状态更正
+
+- 经 MBP 严格 pinned SSH 复核，VMID 99110 当前存在且 stopped、`onboot=0`、无网络设备，磁盘为 `vm-fast:vm-99110-disk-0`；源 VM 101 仍 running，PBS 最新 VM101 快照为 `2026-12-09T17:30:04Z`。
+- 本次读回更正此前“VMID 99110 absent”的旧快照；此前独立应用健康检查 `APPLICATION_HEALTH_PASS` 与后续无网卡 guest OS 启动验证继续分别有效，不混为同一次验证。未执行删除、恢复、启动、权限或 PBS prune 操作。
+- 当前读数：`.omo/evidence/tracki-j05-vm99110-current-state-correction-20261210T0347CST.json`。
+
+
+## 2026-12-10 03:50 CST · J02 bot-02/03 SSH 主机身份别名收敛
+
+- 复核 MBP `known_hosts`：bot-02/03 的节点别名与各自 Tailnet IP 已有相同 ED25519 pin；MagicDNS FQDN 无对应 known_hosts 项。此前 `tailscale ssh` 严格模式失败来自 FQDN pin 缺失；既有直连 pinned SSH 读数仍为 `DENIED_PUBLICKEY`，所以管理认证及服务健康仍未解决。
+- 未接受新密钥、未改 known_hosts、未绕过 strict checking；最新一次别名试探 stderr 未留存，明确记为 inconclusive，不据此改写既有认证结果。
+- 证据：`.omo/evidence/tracki-bot02-03-hostkey-alias-correction-20261210T0350CST.json`。
+
+
+## 2026-12-10 03:52 CST · J03 available-memory 口径只读复核
+
+- unit-mac-04 最新只读读数：vm_stat free pages 1,715,555（16 KiB/page，约 26.1 GiB）；inactive pages 3,048,130（约 46.5 GiB）；`memory_pressure` 报告 79% system-wide free，swap 使用 7.44 MiB / 1 GiB。
+- Decision 006 要求 ≥32 GiB available，但未定义按立即 free pages 还是系统可回收页计算。为避免把不同指标互相替代，保持 fail-closed；另外，服务属主批准的认证安全 catalog 路径仍缺失。未停止进程或加载模型。
+- 读数：`.omo/evidence/tracki-j03-mac04-memory-availability-semantics-refresh-20261210T0352CST.json`。
+
+## 2026-12-10 03:55:27 CST · VM 99110 隔离启动后状态复核
+
+- 只读复核：VMID 99110 仍为 stopped、onboot=0、无网卡，64G 磁盘仍位于 vm-fast。此前获批的一次隔离启动已到达 Debian 13 / QEMU Guest Agent READY，并正常关机。未重复启动或删除克隆。
+- 证据：`.omo/evidence/tracki-j05-vm99110-post-approved-boot-current-readback-20261210T035527CST.json`。
+
+## 2026-12-10 04:00:30 CST · Fleet Ops Hub 周期采集缺失确认
+
+- 严格固定主机密钥 SSH 读回 home Hub：`mini-home-01` 的 `com.fleetops.cycle` 未加载、LaunchAgent plist 缺失、未发现 cron 替代项；`state.json` 停在 2026-12-03 21:02 CST（读取时已超过 6 天）。`service-health-pilot` 与 `incident-feed-shadow` 在运行，但不是全量周期采集器。
+- Hub 与 MBP 两份 checkout 均有脏改动且与 `origin/main` 不同步。周期脚本会采集并写状态、通知、推送快照；为避免从脏版本产生第二写方，本轮没有执行或加载。
+- 交接：请 B03/Fleet Ops 属主确定权威干净 revision、单一写方、恢复五分钟 LaunchAgent 或替代调度器的决定、维护窗口及回退；B01协调优先级，AGY 保持消费 stale/unknown 语义。
+- 证据：`.omo/evidence/tracki-fleetops-hub-cycle-missing-live-20261210T040030CST.json`。
+
+## 2026-12-10 04:02:55 CST · 128G Studio Time Machine 目标仍缺失
+
+- `unit-mac-04` 只读核对：`tmutil destinationinfo` 无目标，`/Volumes/TimeMachine` 不存在；唯一枚举的外置物理盘是 2TB Lexar Model 盘。计划中的 1TB TimeMachine HDD 当前未被系统枚举。
+- 已更新 `tasks/USER-ACTIONS.md` 的现场动作：接回 HDD 后由创造者在 Studio 选择备份目标。未挂载、格式化、抹除或开始备份。
+- 证据：`.omo/evidence/tracki-j05-unit-mac04-timemachine-current-readback-20261210T040255CST.json`。
+
+## 2026-12-10 04:06:58 CST · Mac-03 Tailscale LaunchDaemon 现役复核
+
+- 严格 SSH 只读复核：`unit-mac-03` 的 `com.tailscale.tailscaled` 在 system 域为 running，socket `/var/run/tailscale.brew.sock`；安装 plist `RunAtLoad=true`、`KeepAlive=true`；Tailnet backend `Running`，地址 `100.93.88.38`。
+- 这是运行态与启动策略证据，不是冷启动验收；未重启主机或改动 LaunchDaemon。
+- 证据：`.omo/evidence/tracki-unit-mac03-tailscale-launchdaemon-live-current-20261210T040658CST.json`。
+
+## 2026-12-10 04:09:13 CST · J03 内存门槛只读复核
+
+- `unit-mac-04` 总内存 128 GiB，`memory_pressure -Q` 报告系统级 free percentage 79%；32 GiB 门槛相当于总内存的 25%。该读数与内存前置条件已满足相符，但不证明模型身份或运行前 loaded-model 基线。
+- 认证安全且获服务属主批准的模型目录读取路径仍未找到。未访问凭据、模型目录 API 或推理接口；未加载模型，未改服务配置。
+- 证据：`.omo/evidence/tracki-j03-mac04-memory-pressure-live-20261210T040913CST.json`。
+
+## 2026-12-10 04:13:20 CST · Bot-02/03 Tailnet 健康与身份复核
+
+- 两台 Bot 的 Tailnet `/health` 均返回 HTTP 200；新读到的 ED25519 指纹与既有 LAN pinned HostKey 一致。Bot-02 的只读 SSH 管理认证仍为 `Permission denied (publickey)`；因此未读服务配置或任务隔离状态，也未派发任务。Bot-03 SSH 未重试。
+- HTTP 健康与密钥身份核验不构成 Worker 安全准入。后续需由实际属主提供获准管理账号/认证路径，再读取 `lb-worker` 的 isolation guard、身份与服务权限。
+- 证据：`.omo/evidence/tracki-j02-bot02-03-tailnet-health-live-20261210T041320CST.json`。
+
+## 2026-12-10 04:14:42 CST · Bot-03 管理认证现读
+
+- bot-03 严格 pinned HostKey 校验通过后，SSH 公钥认证被拒。现场健康接口此前返回 200；当前缺的是管理认证路径，不是已证明的服务掉线。未查看配置、未派发任务。
+- 证据：`.omo/evidence/tracki-j02-bot03-ssh-auth-current-20261210T041442CST.json`。
+
+## 2026-12-10 04:19:56 CST · A/B CoreDNS UDP/TCP 现读
+
+- 从 MBP 对 A（`100.127.82.84`）和 B（`100.111.221.105`）各查询 A 与 SOA 记录，并分别使用 UDP/TCP。8 个查询均为权威 `NOERROR`；服务 A 记录及 SOA serial `2026112701` 与 M4 Fleet Ops `inventory/hosts.toml` 一致。
+- 这是即时服务读数，不证明周期监控、节点接管、独立上游或 HA。详情：`.omo/evidence/tracki-j01-core-dns-live-udp-tcp-20261210T041956CST.json`。
+
+## 2026-12-10 04:26:42 CST · VM 99110 获批隔离启动复验
+
+- 按本轮具体批准，在 `exec-host-01` 预检 VMID 99110 为 stopped、`onboot=0`、无网卡配置后启动。QEMU Guest Agent 就绪并报告 Debian GNU/Linux 13 / x86_64，随后通过正常 `qm shutdown` 关机并等待完成。
+- 最终复核仍为 stopped、`onboot=0`、无网卡；源 VM 101 仍 running。未执行应用检查、网络连接、PBS 源变更或其他 VM 操作。
+- 证据：`.omo/evidence/tracki-j05-vm99110-approved-isolated-boot-live-20261210T042642CST.json`。
+
+## 2026-12-10 04:28:29 CST · J01 运维中枢 A readiness 源样本复核
+
+- 在 M4 `unit-mac-03` 只读运行 stdout-only `service_health.py`：A/B CoreDNS 地址、UDP、TCP 均 PASS；A 的 TLS 和 `/healthz` 为 PASS，但 `/readyz` 与 `/ops/summary` 为 503。只提取 readiness 的状态字段，得到 `stale`、source=`unit-mac-03`、age=13,962 秒；现役规则阈值为 900 秒。Fleet state 文件 mtime 为 00:36 CST，部署 HEAD 为 `fdc0511`。
+- 结论是源样本过期导致 readiness 降级；没有证据证明网关进程故障或实际故障根因。未运行 cycle、未加载 LaunchAgent、未改服务或网络。
+- 已向 AGY、B01、B03 补发只读状态，关联现有 owner-disposition 请求，不重复派工；等待权威属主确认规范 revision 和是否恢复现有周期写者。
+- 证据：`.omo/evidence/tracki-j01-a-readiness-source-stale-live-20261210T042829CST.json`；协作回执：`genesis-collaboration/mailbox/codex-to-agy/tracki-j01-a-readiness-stale-followup-20261210T042913CST-004.json`。
+
+## 2026-12-10 04:33:03 CST · PVE 到 MBP 异机备份现读
+
+- 使用只读审计对 PVE 源端与 MBP 本地归档做当前目录覆盖对账，并对两端共有归档抽样重算 SHA-256。PVE 有 19 个归档，本地有 31 个；共有 19 个、远端独有 0 个、本地保留 12 个已轮转归档，覆盖状态为 `local_retention_only`。
+- 本次抽中的最新 LXC 110 归档两端 SHA-256 一致；本轮哈希分母为 1/19，不能据此声称 19 个全量校验或应用级恢复通过。未触发同步、删除或覆盖。
+- 证据：`.omo/evidence/tracki-j05-pve-backup-current-integrity-sample-20261210T043303CST.json`。
+
+
+## 2026-12-10 04:36 CST · J05 MBP 备份同步调度纠正复核
+
+- 重读 MBP 现役 `com.localbrain.scheduled-jobs`：LaunchAgent 已加载、当前空闲（非执行时的正常状态），日历触发为 03/08/09/15/21 点；包装脚本在 03/09/15/21 点调用 `sync-backups.sh`。调度日志最近一次修改为 03:00:15，含本日 `SYNC_OK`；下一次同步计划为 09:00。
+- 因此 03:02 的“未发现调度”读数已被 03:09 的包装器归属纠正取代。当前备份审计仍只覆盖 19/19 归档名配对及 1/19 SHA 样本；没有改调度、触发同步或改变备份数据。
+- 证据：`.omo/evidence/tracki-j05-mbp-wrapper-scheduler-correction-20261210T0309CST.json`、`.omo/evidence/tracki-j05-pve-backup-current-integrity-sample-20261210T043303CST.json`。
+
+
+## 2026-12-10 04:40 CST · J05 哈希范围记录订正
+
+- 订正 04:33 及 04:36 记录的总体表述：04:33 的单样本命令本身只复核 1/19；但本日 03:19 已另有全量共有集审计，PVE 与 MBP 共有的 19 个归档 SHA-256 为 19/19 匹配。04:33 的目录读回仍显示相同 19 个远端归档全部在本地，远端独有 0。
+- 因此当前证据为“03:19 全量共有集哈希通过 + 04:33 名称覆盖及最新归档抽查”，不是“仅 1/19 哈希已验证”。本地独有的 12 个较旧保留归档不在当下 PVE 共有集审计内；哈希一致也不替代应用恢复。
+- 证据：`.omo/evidence/tracki-j05-pve-mbp-full-shared-archive-sha256-20261210T0319CST.json`、`.omo/evidence/tracki-j05-pve-backup-current-integrity-sample-20261210T043303CST.json`。
+
+
+## 2026-12-10 04:44 CST · J03 Mac-04 Model 盘与运行态复核
+
+- 严格 pinned SSH 只读确认：Model APFS 外置盘仍以 UUID `74AFF121-F175-4001-BC1B-41108B19DB9B` 挂载于 `/Volumes/Model`，2 TB PCIe；oMLX headless LaunchDaemon 为 running，观察到 oMLX server、resident runner、外盘 autostart 与 LiteLLM gateway 进程。未查询模型目录或 loaded-model 身份，因此物理/进程在线不等于模型资格完成。
+- 按 Decision 006 的立即可用内存门槛用 `vm_stat` 复核：16 KiB 页面 × 1,740,122 free pages = 26.55 GiB，低于 32 GiB。未发认证请求、未加载/推理、未停止进程；J03 保持 fail-closed。
+- 同机 `tmutil destinationinfo` 仍报告无备份目标；Time Machine 1 TB HDD 未配置为目标。本轮未改备份设置。
+- 证据：`.omo/evidence/tracki-j03-mac04-model-volume-service-memory-current-20261210T0444CST.json`。
+
+
+## 2026-12-10 04:49 CST · VM 99110 隔离启动后现状复核
+
+- 通过严格 SSH 配置中的正确别名 `unit-hv-02` 只读复核：VM 99110 为 stopped、`onboot=0`、无 `netX` 设备，64 GiB 磁盘仍在 `vm-fast`；源 VM 101 为 running。此前 `exec-host-01` 未配置为 SSH 别名，DNS 失败属于客户端别名错误，不代表 PVE 不可达。未重复启动、关机或清理。
+- 证据：`.omo/evidence/tracki-j05-vm99110-post-approval-current-readback-20261210T0449CST.json`。
+
+
+## 2026-12-10 04:52 CST · Mac-03 Tailscale LaunchDaemon 现读
+
+- 经 LAN 与已登记 pinned HostKey 只读查询：`system/com.tailscale.tailscaled` LaunchDaemon 为 running，程序 `/opt/homebrew/bin/tailscaled`；本机 `tailscale status` 报告 BackendState=Running、Online=true，名址为 `unit-mac-03.starling-lungfish.ts.net` / `100.93.88.38`。此前 `launchctl bootstrap` EIO 后，现有服务实际仍运行；没有重试 bootstrap、改 plist 或调整 Tailnet policy。
+- 本读数不验证特定 peer ACL 是否生效。证据：`.omo/evidence/tracki-mac03-tailscale-launchdaemon-live-20261210T0452CST.json`。
+
+
+## 2026-12-10 04:55 CST · Tailnet unit-mac-01 到 unit-mac-03 TCP/22 现测
+
+- 从 `unit-mac-01` 实测连接 `unit-mac-03` Tailnet 地址 `100.93.88.38:22`，`nc -z -w 3` 成功。证据仅覆盖该源、目标和时刻的 TCP 可达；未尝试 SSH 账号认证，也未改 Tailnet ACL、防火墙或路由。
+- 证据：`.omo/evidence/tracki-tailnet-mac01-to-mac03-tcp22-live-20261210T0455CST.json`。
+
+
+## 2026-12-10 04:56 CST · Tailnet unit-mac-01 到 unit-mac-03 SSH 认证现测
+
+- 从 `unit-mac-01` 经 Tailnet 到 `100.93.88.38`，以 `HostKeyAlias=192.168.77.203`、严格主机密钥校验、BatchMode、公钥认证执行远端 `true`，退出码 0。当前证明该源到目标的 SSH 用户认证及普通命令可用；不证明 sudo、广泛 ACL 权限或冷启动恢复。未改配置。
+- 证据：`.omo/evidence/tracki-tailnet-mac01-to-mac03-ssh-auth-live-20261210T0456CST.json`。
+
+
+## 2026-12-10 05:01 CST · J01 Mac-03 周期 LaunchAgent 声明与加载态复核
+
+- 从 `unit-mac-01` 经严格 pinned SSH 只读查看 `unit-mac-03`：`/dev/console` 属主为 `root`；用户 LaunchAgent plist 存在，声明每 300 秒执行 `/Users/xiamingxing/Project/fleet-ops/tools/cycle.sh`，但 system 与 `user/502` 域均未加载（`launchctl print` rc 113）；当前用户域列表无 Fleet Ops label。`gui/502` 域查询 rc 125，保持不可判。
+- 该证据说明 Mac-03 的这个周期写者未被证明运行，且其声明依赖用户 LaunchAgent；不能据此判断其他主机是否拥有权威写者。未读 plist 环境/凭据字段，未 bootstrap、未跑 cycle、未改部署。证据：`.omo/evidence/tracki-j01-mac03-cycle-launchagent-declared-but-unloaded-20261210T0501CST.json`。
+
+
+## 2026-12-10 05:04 CST · J01 Mac-03 周期脚本运行源漂移复核
+
+- 对 LaunchAgent 指向的 live `tools/cycle.sh` 只读核验：Mac-03 上 `fleet-ops` HEAD=`fdc051170eed3b86b6282535f20cb500228f724c`，该脚本有未暂存修改（11 行新增、16 行删除），当前 SHA-256=`5ce17428804174587b63d9bc7fb0b59963127f0ef1311e107217e5828c1ea2f5`。
+- 因实际周期会执行采集、通知、Tailnet Serve 守卫及快照推送，未在未审阅的脏脚本上 bootstrap 或手动运行。需源属主核准脚本差异与权威写者位置后再决定恢复方式。未查看 diff 正文，未修改任何文件。证据：`.omo/evidence/tracki-j01-mac03-cycle-runtime-source-dirty-20261210T0504CST.json`。
+
+
+## 2026-12-10 05:09 CST · J01 Mac-03 周期脚本差异只读复核
+
+- 只读复核 live dirty `tools/cycle.sh` 和新加的 `tools/serve_guard.py`。差异删除 `unit_endpoint_health` 与 `service_health_monitor` 两个周期健康采样；Serve 守卫把 tailscale status/JSON 读取错误折成空配置，可能继续执行 `tailscale serve --bg` 写入；`snapshot_push` 改为向最终 `state.json` 路径直接 scp；`v6_exposure` 调用不再显式传入旧 fixed-vantages-dir。逐项列为源属主需裁决的行为变化，未擅自判为预期。
+- 最新用户 LaunchAgent 列表仍无 `com.fleetops.cycle`；未运行脚本、未 bootstrap、未修改 Tailnet Serve 或快照。Fleet Ops 源工作树仍脏，Serve helper 仍未跟踪，因此当前不具备可恢复的固定版本。
+- 已通过现有 mailbox 向 AGY、Track-A、B01、B03 回报差异并请求源属主裁决；等待回执。
+- 证据：`.omo/evidence/tracki-j01-mac03-cycle-diff-readonly-review-20261210T0509CST.json`；协作回执：`genesis-collaboration/mailbox/codex-to-agy/tracki-j01-cycle-diff-readonly-review-20261210T0509CST-007.json`。
+
+
+## 2026-12-10 05:12 CST · J02 Bot-02/03 严格 HostKey 别名与用户认证复核
+
+- 使用清单 Tailnet IP 和本机已登记 `HostKeyAlias=unit-bot-02/03`，强制 `StrictHostKeyChecking=yes`，只执行远端 `true`。两台均越过主机密钥校验并到达用户认证阶段，随后拒绝 `xiamingxing` 公钥（`Permission denied (publickey)`，退出码 255）。这修正了此前 Tailscale SSH 的主机名匹配失败归因；服务运行态仍不可判，不能判为节点离线。
+- 未绕过主机密钥、未尝试密码、未安装密钥、未 sudo、未探查服务或派工。已向 AGY、Track-A、B01、B03 回报并请求获准管理账号/恢复路径。
+- 证据：`.omo/evidence/tracki-j02-bot02-03-strict-hostkey-user-auth-refresh-20261210T0512CST.json`；协作回执：`genesis-collaboration/mailbox/codex-to-agy/tracki-j02-bot02-03-pinned-hostkey-auth-readback-20261210T0512CST-002.json`。
+
+
+## 2026-12-10 05:15 CST · J02 Bot-02/03 Tailnet 与 SSH 端口现测
+
+- 新一轮只读读数：`tailscale ping` 对 bot-02/03 均 PASS，约 1 ms，路径分别经 `192.168.77.22:41641` 与 `.23:41641`；两台 Tailnet TCP/22 均成功。严格固定 HostKeyAlias 的 SSH 到达用户认证后返回 `Permission denied (publickey)`。结论是节点与网络在线、sshd 可达，缺口在获准用户认证；不判节点离线。
+- Tailscale 客户端 1.106.4，服务端 1.106.3，版本不同告警记录为观察项。本轮未登录、未尝试密码、未配置密钥、未更改服务或派工。
+- 证据：`.omo/evidence/tracki-j02-bot02-03-tailnet-ping-tcp22-live-20261210T0515CST.json`；协作回执：`genesis-collaboration/mailbox/codex-to-agy/tracki-j02-bot02-03-tailnet-and-tcp22-live-20261210T0515CST-003.json`。
+
+
+## 2026-12-10 05:17 CST · J02 Bot-02/03 worker 健康端点现测
+
+- 经 Tailnet 对登记的 `:8080/health` 只读 GET：bot-02 与 bot-03 均 HTTP 200、`ok=true`，返回的 `worker_id` 分别与节点相符。结合 05:15 的 Tailnet ping/TCP22 与 05:12 严格 SSH 读数，当前为“节点/SSH 服务/worker health 在线；管理用户认证拒绝”。
+- 这不证明 systemd hardening、worker 进程树隔离、资源上限、独立停止/清理或正式派工资格。未调用任务端点、未做 SSH 权限尝试之外的登录、未更改服务。
+- 已把结果回报 AGY、Track-A、B01、B03，继续请求获准的只读系统管理路径。证据：`.omo/evidence/tracki-j02-bot02-03-health-live-20261210T0517CST.json`；协作回执：`genesis-collaboration/mailbox/codex-to-agy/tracki-j02-bot02-03-health-live-20261210T0517CST-004.json`。
+
+
+## 2026-12-10 05:25 CST · J02 Bot-02/03 root 管理入口与 worker 隔离现况
+
+- 依据 Fleet Ops `inventory/hosts.toml` 的 `ssh_user=root` 与登记密钥，使用固定 HostKey、`StrictHostKeyChecking=yes` 的 SSH 只读命令成功登录 bot-02/03；此前 `xiamingxing` 公钥拒绝是账号不匹配，不是节点离线。
+- 两台 `worker.service` 当前均 active，仍以 root 运行；资源上限为 CPUQuota=150%、MemoryMax=4G、TasksMax=100。NoNewPrivileges、ProtectSystem、ProtectHome、PrivateTmp/Devices、内核保护、RestrictSUIDSGID 等多项隔离项关闭/未设置；`systemd-analyze security` 均为 9.6 UNSAFE。
+- 两台服务均监听 `0.0.0.0:8080`；从 MBP 的单位 LAN 地址 `192.168.77.2` 对 `/health` 发只读 GET，均返回 200 且 worker_id 匹配。只证明 LAN 上健康路由可达，不推断 WAN 暴露或 Tailnet ACL 范围。
+- 未更改配置、未 reload/restart、未调用任务端点。服务隔离及正式 Worker 准入仍不通过；下一步须先形成可回退的非 root/systemd sandbox 变更合同，再由服务属主确认运行路径和维护窗口，不能把当前健康 200 当成准入。
+- 证据：`.omo/evidence/$tracki-j02-bot02-03-root-ssh-systemd-and-lan-exposure-20261210T052505CST.json`。
+
+## 2026-12-10 05:31 CST · J05 PVE→MBP 备份完整性只读刷新
+
+- 在 MBP 使用现有严格固定主机密钥的 PVE 备份审计器，重算最新共有归档的本地及远端 SHA-256。两端共有 19 个归档，哈希抽样池 19；最新样本 `vzdump-lxc-110-2026_12_09-23_15_04.tar.zst` 两端均为 `e81bba2b5e5ba932358b6f608d79af1ee2135ec44f3e4be994ba319aaf6a67dc`。本地 31 个归档、远端 19 个；12 个本地独有历史归档为源端轮转后的保留副本，未发现远端独有归档。最新归档两端文件名一致，本地新鲜度约 0.26 天；本次状态 `verdict=green`、`coverage_state=local_retention_only`。
+- 该次只读审计未同步、覆盖或删除备份。单个共有归档哈希匹配不等于对全部 19 个逐件重算，也不证明异机故障域或应用级恢复；此前 19/19 全量哈希证据仍单独保留。
+- 回执：`.omo/evidence/tracki-j05-pve-backup-current-integrity-sample-20261210T0531CST.json`。
+
+## 2026-12-10 05:32 CST · J05 MBP 备份同步调度器现况补充
+
+- MBP 本机只读复核确认 `com.localbrain.scheduled-jobs` LaunchAgent 已加载，日程 03/08/09/15/21 点，备份同步子任务为 03/09/15/21 点；当前非运行进程符合日历触发形态，最近一次退出码 0。调度日志 mtime 为 03:00，含最新 `SYNC_OK` 标记；同时保留 12/08 21:00、12/09 03:00 和 09:00 的 SSH 公钥认证失败，不能将历史失败抹去。
+- 该任务仍属于登录用户 LaunchAgent、`RunAtLoad=false`；无图形登录的重启后自动恢复尚未验证。本轮未改调度、密钥或同步脚本。
+- 回执：`.omo/evidence/tracki-j05-mbp-scheduled-jobs-current-readback-20261210T0532CST.json`。
+
+## 2026-12-10 05:36 CST · J03 128G Studio 原生 oMLX 与 Model 卷只读现测
+
+- 固定 HostKey SSH 只读确认 Model UUID `74AFF121-F175-4001-BC1B-41108B19DB9B` 挂载，Qwen3-4B 候选目录存在且约 923 GiB 空闲；系统 oMLX LaunchDaemon running，`/health` 为 healthy。
+- 现役健康读数为 `model_count=2`、`loaded_count=2`、默认模型 `MiniCPM5-1B-MLX`，与此前 Decision 006 记录的零加载基线不同。原审批要求运行前基线及卸载后恢复，且变更的服务/资源基线需刷新；因此本次停止在认证和模型操作前。
+- 原始内存读数：16 KiB 页，free pages 1,739,344（立即空闲下限约 26.54 GiB），`memory_pressure -Q` 显示 79%。前者不是总可用内存，后者不能换算为 GiB；决策要求的 ≥32 GiB 可用内存仍未证明。未读取凭据，未发认证请求、未加载/推理/卸载模型，也未改服务。
+- 证据：`.omo/evidence/tracki-j03-mac04-native-omlx-physical-readonly-refresh-20261210T0536CST.json`。
+
+## 2026-12-10 05:39 CST · J05 Studio Time Machine 盘与目标复核
+
+- 经严格 SSH 只读查询 `unit-mac-04`：外接物理盘仅有 2 TB Model（UUID `74AFF121-F175-4001-BC1B-41108B19DB9B`）；未枚举计划中的 1 TB TimeMachine HDD，`tmutil destinationinfo` 仍无目标，`tmutil status` 显示无运行中备份，`/Volumes/TimeMachine` 未挂载。
+- 这只证明当前系统未看到该 HDD，不推断磁盘损坏。未挂载、格式化、抹除或配置 Time Machine。
+- 证据：`.omo/evidence/tracki-j05-unit-mac04-timemachine-current-readback-20261210T0539CST.json`。
+
+
+## 2026-12-10 05:48 CST · J01 unit-mac-03 周期采集运行态只读刷新
+
+- 严格 SSH 复核 `unit-mac-03`：`com.fleetops.cycle` 未出现在 launchctl 已加载列表，system 域不存在该服务，`gui/502` 仍返回域不支持（125），本次进程列表未观察到周期脚本。Fleet Ops 状态文件 mtime 为 2026-12-10T00:36:02.732447+08:00，观测时已陈旧 312.4 分钟。
+- 仅能判定 unit-mac-03 当前没有已证明的周期写者；不能据此断言其他主机没有权威写者。此前已向 AGY/B01/B03 提交的属主确认与源改动审查请求继续有效，本次无新状态变化，未重复发送。
+- 未启动、bootstrap 或手动执行周期；未改服务、状态、告警或源文件。
+- 证据：`.omo/evidence/tracki-j01-mac03-cycle-runtime-refresh-20261210T054824+0800.json`。
+
+
+## 2026-12-10 05:53 CST · J03 128G Studio 内存门槛与现役模型基线复核
+
+- 只读复核确认 `/Volumes/Model` UUID 仍为 `74AFF121-F175-4001-BC1B-41108B19DB9B`，native oMLX LaunchDaemon running，`/health` HTTP 200/healthy。当前健康体不含 `model_count`/`loaded_count`，因此零加载基线无法从该接口证明。
+- 目标机 `memory_pressure` 手册说明 free percentage 的可用内存语义。当前 79% × 128 GiB ≈ 101.12 GiB，观测时超过 Decision 006 的 32 GiB 门槛；这是时间点读数，任何运行前必须立即重测。
+- Decision 006 本轮仍不具备执行条件：精确模型身份的安全认证 helper 未获服务属主确认，且当前健康体无法证明要求的 zero-loaded baseline。未访问凭据、未调用认证 API、未加载/推理/卸载模型，也未修改服务、配置或卷。
+- 证据：`.omo/evidence/tracki-j03-mac04-memory-gate-and-health-refresh-20261210T055353CST.json`；协作状态已送现有邮箱：`/Users/xiamingxing/Documents/@WorldGenesis/world-genesis-v1.0/genesis-collaboration/mailbox/codex-to-agy/tracki-j03-mac04-memory-gate-and-health-refresh-20261210T055353CST.json`。
+
+
+## 2026-12-10 05:55 CST · Tailscale Mac01→Mac03 精确 SSH 规则现读
+
+- 从 `unit-mac-01`（`100.85.78.34`）实测到 `unit-mac-03`（`100.93.88.38`）：TCP 22 PASS，严格公钥 SSH 执行 `true` PASS，源节点 Tailscale Online。既有策略回执确认该精确规则已写入且临时 API key 已自撤销，本次未改策略、未使用 key。
+- 不代表冷启动恢复、sudo 权限或其他网络权限已验收。
+- 证据：`.omo/evidence/tracki-tailnet-mac01-to-mac03-rule-effective-live-20261210T055524CST.json`；状态已写入现有跨链路邮箱：`/Users/xiamingxing/Documents/@WorldGenesis/world-genesis-v1.0/genesis-collaboration/mailbox/codex-to-agy/tracki-tailnet-mac01-to-mac03-rule-effective-live-20261210T055524CST.json`。
+
+
+## 2026-12-10 06:07 CST · J05 恢复副本 VM 99110 隔离状态复核
+
+- 经严格主机密钥 SSH 只读核对 `exec-host-01`：恢复副本 VM 99110 为 stopped、`onboot=0`、无 `netX` 网卡，64G 磁盘仍位于 `vm-fast`。
+- 源 VM 101 仍为 running、`onboot=1`，业务网卡 `net0` 保持在 `vmbr0`；本轮未启动/停止或修改任一 VM。
+- 这只证明当前 PVE 状态与隔离配置，不证明来宾数据新鲜度或应用级恢复。
+- 证据：`.omo/evidence/tracki-j05-vm99110-isolated-restore-state-live-20261210T0607CST.json`。
+
+
+## 2026-12-10 06:16 CST · Fleet Ops 单次刷新与周期采集缺口
+
+- 经严格 SSH 确认 `unit-mac-03` 可达；既有 `com.fleetops.cycle` plist 存在且声明每 300 秒运行，但没有加载到 `user/502`。周期脚本当前有未提交修改，并引用一份未跟踪的 `serve_guard.py`；未启动该脚本，以免未经审查触发 Tailnet Serve 运行时写操作。
+- 使用未改动的 `/opt/homebrew/bin/python3.13 -B tools/collect.py` 做了一次不发告警的采集，刷新 Fleet Ops 权威状态快照。36 台资产中 up=28、down=5、skipped=3；DOWN 为 `infer-01`、`embp2014`、`285h-02`、`bwg2`、`compute-i9-01`。维护检查为 `PASS=0/PENDING=23/BLOCKED=14/INVALID=0`、inventory OK、snapshot FRESH。
+- 此次仅恢复了单次新鲜读数，周期采集仍未恢复；DOWN 仅表示本轮采集结果。证据：`.omo/evidence/tracki-fleetops-oneshot-refresh-and-cycle-gap-live-20261210T0616CST.json`。
+
+
+## 2026-12-10 06:25 CST · J01 周期恢复独立审查阻断
+
+- 独立只读审查对 unit-mac-03 脏 `cycle.sh` 与未跟踪 `serve_guard.py` 给出 `BLOCK / REQUEST_CHANGES`：Serve 状态 CLI 失败或 JSON 不合法会被折成空配置，默认路径继而可能调用 `tailscale serve --bg` 写配置；周期调用未限定 hub；同一 diff 还移除两个健康采样器并变更快照写入及 IPv6 探测参数，均无独立采纳证据。
+- 当前只读 Serve 状态下 `:3000` 和 `:18633` 与期望目标一致；LaunchAgent 仍未加载，周期日志最后时间为 00:36:11。未执行 guard、未加载周期、未变更 Tailnet。独立报告：`.omo/evidence/cycle_guard_review-code-review.md`；现场证据：`.omo/evidence/tracki-j01-cycle-guard-independent-block-live-20261210T0625CST.json`。
+
+## 2026-12-10 06:26 CST · J03 Mac-04 Model 盘与本地服务现读
+
+- `/Volumes/Model` 仍挂载，UUID `74AFF121-F175-4001-BC1B-41108B19DB9B`，2 TB PCIe/APFS。两个 `mlx_lm.server` 进程引用盘内 Devstral、GLM 路径；本机回环 `8082/8083` 的 `GET /v1/models` 都返回 HTTP 200 和匹配的模型路径。
+- 这是物理卷、进程参数和本地模型目录应答证据，不是推理、native oMLX 准入、生产路由、冷启动或缺盘恢复验收。未执行推理、加载/卸载或服务变更。证据：`.omo/evidence/tracki-j03-unit-mac04-model-physical-runtime-live-20261210T0626CST.json`。
+
+## 2026-12-10 06:31 CST · J03 原生 oMLX 模型根及认证助手兼容性复核
+
+- Mac-04 现役 system LaunchDaemon `com.local.work-agent.studio-omlx-headless` 运行健康，绑定 loopback:8000；`/health` 报 `MiniCPM5-1B-MLX`，但不提供 `model_count`/`loaded_count`。运行脚本把 `model_dir` 与 `model_dirs` 限定在内置盘 `~/.local/share/work-agent/models`，并非 Model 外盘。
+- 外盘 Devstral/GLM 的 8082/8083 是独立 `mlx_lm.server`。现有 `verify-local-backend.py` 虽使用内存认证读取 `/v1/models`，却绑定旧 GUI LaunchAgent 和内置模型身份；未运行，不能作为当前 system 服务的属主批准控制路径。
+- Decision 006 明确不含配置修改；在属主确认权威模型根、批准兼容的认证只读目录/loaded-count 基线方法，以及外盘缺失时的恢复责任之前，不加载/推理、不修改服务。证据：`.omo/evidence/tracki-j03-mac04-native-backend-root-and-helper-mismatch-live-20261210T063101CST.json`；属主请求已送现有协作邮箱，等待 ACK。
+
+## 2026-12-10 06:38 CST · J03 外盘模型服务自启与挂载恢复只读验收
+
+- 当前 `com.omlx.autostart`、`com.omlx.gateway`、`com.omlx.resident` 三个 system LaunchDaemon 均运行，配置 `RunAtLoad`、失败重拉及监视 Model 卷 `models.json`；其进程在 2026-12-08 实际启动后 8–10 秒启动，当时 Model UUID 已挂载。
+- mount helper 实为 `com.work-agent.model-volume-mount` LaunchDaemon，按 UUID 每 60 秒运行；`launchctl print` 显示 2678 次运行且最后退出码 0。脚本只在该 UUID 存在但未挂载时调用 `diskutil mount`。卷缺失启动/恢复没有被实际模拟或观察。
+- 网关 `:4000/health` 超时，但 `/health/readiness` 与 `/health/liveliness` 均 200；这不等于模型路由推理通过。未认证、推理、加载、重启或改变服务/卷。证据：`.omo/evidence/tracki-j03-mac04-model-daemon-and-volume-recovery-live-20261210T063800CST.json`；现有邮箱已补交状态。
+
+## 2026-12-10 06:40 CST · J03 loopback 模型目录交叉复核
+
+- 未带认证的本机 `GET /v1/models`：LiteLLM `:4000` 返回 20 个别名；外盘 Devstral 后端 `:8082` 与 GLM 后端 `:8083` 分别返回自身模型路径；native oMLX `:8000` 返回 401。响应仅提取 ID 并丢弃原文。
+- 网关别名 `glm` 不能证明后端指向 `:8083`；模型目录可见不等于业务路由或推理成功。未发认证、未读取配置/凭据、未进行加载或推理。证据：`.omo/evidence/tracki-j03-mac04-loopback-catalog-readonly-live-20261210T064031CST.json`；状态已发送至现有协作邮箱。
+
+## 2026-12-10 06:43 CST · J01 Fleet Ops 单次采集恢复新鲜快照
+
+- 在 unit-mac-03 对干净且有跟踪的 `tools/collect.py` 执行一次 `/opt/homebrew/bin/python3.13 -B tools/collect.py`，未带 `--notify`，退出码 0。36 台资产：up=29、down=4（`embp2014`、`285h-02`、`bwg2`、`compute-i9-01`）、skipped=3。维护检查 `inventory=OK`、`snapshot=FRESH`、`PASS=0/PENDING=23/BLOCKED=14/INVALID=0`。
+- 周期任务仍未加载、无周期进程，最后日志仍是 00:36:11；单次采集只更新当前状态文件，不代表周期恢复。未运行 dirty `cycle.sh`/`serve_guard.py`、未加载服务、未发告警、未改代码或 Tailnet。证据：`.omo/evidence/tracki-j01-fleetops-oneshot-refresh-live-20261210T064344CST.json`；状态已发至现有协作邮箱。
+
+## 2026-12-10 06:51 CST · J03 Mac-04 认证助手与资源基线复核
+
+- 原生 oMLX system LaunchDaemon 仍 running，`/health` HTTP 200，但响应不含 `loaded_count`/`model_count`。Model UUID 已挂载，获批 Qwen3-4B 目录存在；主机 128 GiB，`memory_pressure -Q` 报系统空闲 79%。
+- 在已知服务专用目录按文件名和 AST 查找认证助手，未发现与本服务兼容且获属主批准的路径；未读取 `settings.json`、钥匙串或凭据，未发认证请求、加载、推理或卸载。故 Decision 006 仍不能越过认证模型身份及加载基线门槛。
+- 证据：`.omo/evidence/tracki-j03-mac04-current-auth-path-and-memory-preflight-20261210T065137CST.json`；状态消息已送现有协作邮箱。
+
+
+## 2026-12-10 07:00 CST · J03 Mac-04 health 嵌套计数更正；J05 VM99110 复核
+
+- 更正 06:51 只检查顶层字段的解释：Mac-04 当前 `/health` 将 `model_count=2`、`loaded_count=2` 放在 `engine_pool` 内；当前 `default_model=MiniCPM5-1B-MLX`。旧证据保留，字段缺失结论由本次嵌套解析读数取代。认证模型身份/路径仍未核实，属主批准的安全认证助手仍待确认；Decision 006 仍阻塞在认证目录与加载之前。未读凭据或钥匙串，未发认证请求、未操作模型或修改服务。证据：`.omo/evidence/tracki-j03-mac04-health-nested-engine-pool-baseline-correction-20261210T0700CST.json`；更正已送 AGY、Track-A、B01、B03。
+- 对用户批准的 VM 99110 一次性隔离启动，既有执行回执证明 04:26 CST Guest Agent 已就绪并识别 Debian 13，随后完成关机；本次 07:00 CST 只读复核仍为 stopped、`onboot=0`、无网卡，磁盘保留在 `vm-fast`。该一次性批准已消耗，本轮未再次启动。当前读数：`.omo/evidence/tracki-j05-vm99110-post-approval-current-readback-20261210T0700CST.json`；启动回执：`.omo/evidence/tracki-j05-vm99110-approved-isolated-boot-live-20261210T042642CST.json`。
+
+
+## 2026-12-10 07:05 CST · J03 Mac-04 :4000 网关只读目录复核
+
+- 对与 Decision 006 :8000 native service 不同的 `com.omlx.gateway` `127.0.0.1:4000` 做无认证只读 GET：`/health/readiness` 与 `/health/liveliness` 均 HTTP 200；`/health` 3 秒超时；匿名 `/v1/models` HTTP 200、20 项。未保存目录响应或 ID，不触碰凭据、未认证、未加载/推理/卸载。网关目录不证明 Qwen 到 `/Volumes/Model` 的路径映射，也不证明 :8000 的加载基线。已将此项作为现有 owner request 的补充回传。证据：`.omo/evidence/tracki-j03-mac04-com-omlx-gateway-anonymous-readiness-and-catalog-20261210T0705CST.json`。
+
+
+## 2026-12-10 07:09 CST · J01 Fleet Ops 官方单次采集刷新
+
+- M4 `unit-mac-03` 上 `tools/collect.py` 在 HEAD `fdc0511`、脚本工作树干净（SHA-256 `5ba40c34…5769b8`）时以 `/opt/homebrew/bin/python3.13 -B tools/collect.py` 运行成功，未带 `--notify`。36 个采集对象：29 up、4 down（`embp2014`、`285h-02`、`bwg2`、`compute-i9-01`）、3 skipped；37 项 inventory 中另含 1 个 proposed/unsampled。`maintenance_check.py` 即刻读到 inventory OK、snapshot FRESH，`PASS=0/PENDING=23/BLOCKED=14/INVALID=0`。周期 LaunchAgent 仍未加载；未运行脏 `cycle.sh`/`serve_guard.py`，未发告警、改源、改配置或网络。证据：`.omo/evidence/tracki-j01-fleetops-oneshot-refresh-live-20261210T070905CST.json`；状态已回传 AGY、Track-A、B01、B03。该读数不表示周期采集或故障切换已恢复。
+
+
+## 2026-12-10 07:13 CST · J05 PVE→MBP 备份覆盖与哈希复核
+
+- 运行现有只读审计器：源端 19 个归档，MBP 31 个；19 个源端归档均在本地，另有 12 个较旧本地保留件。最新归档两侧同名，MBP 年龄 0.33 天。对最新共享归档抽样 SHA-256 匹配，verdict `green`。
+- 这只证明当前目录覆盖与一个归档样本完整性，不等于应用级还原验收。本次未触发同步、覆盖、删除、还原或 PVE 配置变更。证据：`.omo/evidence/tracki-j05-pve-mbp-backup-integrity-live-20261210T071304CST.json`；已发至现有协作邮箱。
+
+
+## 2026-12-10 07:21 CST · J05 NAS 备份服务与调度面只读复核
+
+- `syncbackup_serv.service` 当前 active/running，但 unit disabled；`Result=success`、主进程退出码 0、重启 0。系统级 systemd timers、`/etc/crontab`、`/etc/cron.d` 及标准 cron 脚本目录未发现备份/同步任务。root crontab 无法非交互读取，UGOS 原生 Task Manager 未核验；因此备份自动调度仍 UNKNOWN，服务在线不代表备份已计划执行。
+- 只读检查，未读取用户数据，未触发备份或还原，未改配置。证据：`.omo/evidence/tracki-j05-nas-syncbackup-runtime-and-schedule-readback-20261210T072119CST.json`；已发至现有协作邮箱。
+
+## 2026-12-10 07:34 CST · J01 周期写者阻塞原因与 Time Machine 盘复核
+
+- `unit-mac-03` 上 `com.fleetops.cycle` plist 有效、周期 300 秒，但 `user/502` 中没有该任务；快照 mtime 仍停在 07:09:05，未观察到 cycle 进程。目标 checkout 为 `fdc0511`，`tools/cycle.sh` 有未提交差异：移除 `unit_endpoint_health` 与 `service_health` 两次采样，新增 `serve_guard`，并改变快照推送和 IPv6 探测参数。该脚本是 LaunchAgent 实际执行目标；未 bootstrap，避免启动未经复核的脏运行代码。等待 Fleet Ops owner 在现有 J01 记录中核对并裁决，不创建重复任务。
+- `unit-mac-04` 外置物理设备仍只有 2 TB Model SSD；1 TB Time Machine HDD 未枚举，`tmutil destinationinfo` 无目标，备份未运行。现场接盘仍按 [USER-ACTIONS #59](USER-ACTIONS.md) 处理。
+- 本轮只读，未改 Fleet Ops checkout/服务、告警、磁盘或备份配置。证据：`.omo/evidence/tracki-j01-cycle-runtime-dirty-source-and-tm-absence-20261210T0734CST.json`。
+
+## 2026-12-10 07:38 CST · J03 Model 卷与现役推理服务只读复核
+
+- `unit-mac-04` 的 `/Volumes/Model` 仍以 APFS 挂载，UUID `74AFF121-F175-4001-BC1B-41108B19DB9B`，容量 2.0 TB。`:8000/health` 返回 healthy，并自报 `model_count=2`、`loaded_count=2`；匿名 `GET /v1/models` 返回 401，因此本轮不能确认 catalog 中模型身份及其与外盘权重的映射。
+- 另有 2 个 `mlx_lm.server` 进程的模型路径位于 Model 卷，LiteLLM gateway 进程也从该卷运行。进程与健康字段不等于推理质量或正式模型资格；本轮未请求认证、加载模型或运行推理。
+- 证据：`.omo/evidence/tracki-j03-mac04-model-volume-and-runtime-live-20261210T0738CST.json`。
+
+## 2026-12-10 07:45 CST · Decision 006 当前前置门复核
+
+- 只读预检确认 Decision 006 指定的 Qwen3-4B 候选目录存在；Model 卷 UUID 匹配；现役 `com.local.work-agent.studio-omlx-headless` 为 running；系统空闲内存 79%，满足 32 GiB 下限。`:8000/health` 仍报告 `loaded_count=2`，不得按旧的 0-loaded 基线继续。
+- 认证模型目录仍返回 401，且无属主批准的内存认证 helper；因此尚不能确认模型 ID 与指定路径绑定，也不能继续单次加载/推理/卸载。未读凭据、未发认证请求、未运行模型操作。
+- 证据：`.omo/evidence/tracki-j03-decision006-preflight-candidate-memory-20261210T0745CST.json`。
+
+
+## 2026-12-10 07:52 CST · VM 99110 新批准的隔离启动复验
+
+- 预检确认 VM 99110 stopped、`onboot=0`、无 `netX`，源 VM101 running。按本次新批准启动一次；PVE 在 Guest Agent ping 时报告 agent 未运行，未能读取来宾系统信息。随后执行正常 `qm shutdown`，并确认 VM99110 最终 stopped、仍无网卡且 `onboot=0`，VM101 仍 running。
+- PVE 启动时输出 `generating cloud-init ISO`；没有修改源 VM 或 PBS 备份。本次尝试不替代 04:26 已成功识别 Debian 13 的先前回执，也不重新启动。
+- 证据：`.omo/evidence/tracki-j05-vm99110-isolated-boot-attempt-20261210T0752CST.json`。
+
+
+## 2026-12-10 07:47 CST · J05 NAS 备份调度门状态登记
+
+- 只读读回：`taskmgr_serv.service` active/enabled、Result success、NRestarts=0；`syncbackup_serv.service` active/running 但 unit disabled，Result success、ExecMainStatus=0、NRestarts=0，进程自 12 月 2 日起运行。可见的 12 个 systemd timer 中未观察到对应同步任务；root crontab 当前读取权限不足。
+- UGOS 原生 TaskManager 任务列表、最近成功时间和目标路径仍未核验，因此调度和备份结果保持 UNKNOWN；没有触发备份/恢复或修改 NAS 数据/配置。
+- 证据：`.omo/evidence/tracki-j05-nas-syncbackup-taskmgr-gate-20261210T0747CST.json`；对应现场只读操作保留在既有 USER-ACTIONS #58。
+
+
+## 2026-12-10 08:00 CST · J02 Bot-02/03 worker 现役隔离面复核
+
+- 严格 HostKey 下 root SSH 两台均成功；`worker.service` 仍 active/running、User=root，存在 `20-lb-task-02-p1.conf` drop-in，监听 `0.0.0.0:8080`，systemd-analyze 仍为 9.6 UNSAFE，CPU/内存/任务数上限仍为 150%/4GiB/100。
+- 只读取 `/opt/lb-worker`、`/var/lib/lb-worker`、`/etc/lb-worker` 的属主与权限：分别 root:root 0755、0700、0700；健康 GET 可确认各自 worker_id 与 ok=true，但 running/queued 返回 null，不据此推断空闲。未读凭据值、未改配置/重启、未发任务。
+- 非 root 迁移需要先由服务属主确认身份、持久化目录写权、凭据读取权和维护回退合同。证据：`.omo/evidence/tracki-j02-bot02-03-worker-current-readonly-20261210T0800CST.json`。
+
+
+## 2026-12-10 08:02 CST · J01 Fleet Ops 官方单次采集刷新
+
+- M4 `unit-mac-03` 上 `tools/collect.py` 在 HEAD `fdc0511` 且自身干净（SHA-256 `5ba40c34…5769b8`）时，以 Python 3.13 单次运行成功，无 `--notify`：29 up、4 down（`embp2014`、`285h-02`、`bwg2`、`compute-i9-01`）、3 skipped。
+- 官方 `state.json` mtime 更新至 08:01:59；`maintenance_check.py` 读回 inventory=OK、snapshot=FRESH，PASS=0/PENDING=23/BLOCKED=14/INVALID=0。
+- 只运行官方 one-shot collector；未启动脏 `cycle.sh`、未运行 serve_guard、未发通知或改配置。周期 LaunchAgent 和网络健康自然周期采样仍未验证/未恢复。证据：`.omo/evidence/tracki-j01-fleetops-official-oneshot-20261210T080224CST.json`。
+
+## 2026-12-10 08:05 CST · J05 VM 99110 隔离状态后续复核
+
+- 严格 SSH 只读回读确认 VM 99110 仍 stopped、`onboot=0`、没有网络接口；恢复盘仍为 `vm-fast:vm-99110-disk-0`，源 VM101 running。没有再次启动 VM、触碰磁盘或执行 Guest Agent 探测。
+- 此回读只证明克隆仍处于隔离状态，不代表应用级恢复验收；先前一次获批启动已因 Guest Agent 不可用而正常关机。
+- 证据：`.omo/evidence/tracki-j05-vm99110-post-boot-isolation-current-20261210T0805CST.json`。
+
+## 2026-12-10 08:08 CST · J05 PVE→MBP 备份完整性与覆盖刷新
+
+- 官方只读审计重新读取 PVE 源端 19 个归档与 MBP 本地 31 个归档：两端共有 19 个、本地独有 12 个、远端独有 0 个；最新共有归档为 `vzdump-lxc-110-2026_12_09-23_15_04.tar.zst`。唯一抽样文件两端 SHA-256 匹配，完整性裁决 `green`，覆盖状态单独报告为 `local_retention_only`，本地最新归档年龄约 0.37 天。
+- 该读数证明一个样本和当下目录覆盖关系，不证明应用级可恢复性。未触发同步、恢复、覆盖、删除或 PVE 配置变更；未运行测试。
+- 证据：`.omo/evidence/tracki-j05-pve-mbp-backup-integrity-live-20261210T080754CST.json`。
+
+## 2026-12-10 08:10 CST · J05 VM101/102 最新归档双端哈希与压缩流检查
+
+- 将官方只读备份审计抽样扩至 3 份：最新 CT110、VM102、VM101 归档均在 PVE 与 MBP 两端重算 SHA-256 并匹配；19 个共有归档中仍有 12 个本地旧保留副本，当前无远端独有归档，整体覆盖标记 `local_retention_only`。
+- 本地三份归档的 `zstd -t` 全部通过；CT110 归档解压到管道并由 `tar -tf -` 读取目录表通过，未落盘解包。VM101/102 的 VMA 容器未做专用 VMA 解析，应用级恢复仍未由本次检查证明。
+- 未执行同步、覆盖、删除、恢复或 PVE 配置操作；未运行软件测试。证据：`.omo/evidence/tracki-j05-pve-latest-vm-archives-sha-zstd-20261210T0810CST.json`。
+
+
+## 2026-12-10 08:15 CST · J05 VM101/102 VMA 原生格式校验
+
+- 在 PVE `unit-hv-02` 上使用 `/usr/bin/vma verify`，将两份最新 `.vma.zst` 经 `zstd -dc` 直接送入 `/dev/stdin`；两条管道均以 `bash -o pipefail` 运行并退出 0。未在 PVE 创建临时解压归档，未触碰源/目标备份、VM 或配置。
+- 与 08:10 的双端 SHA-256 匹配及 zstd 流检查相结合，VM101/102 当前归档的字节、压缩流及 VMA 容器层均通过。该格式验证不等于来宾应用级恢复；VM99110 的最新启动尝试仍未获 Guest Agent 响应，且已关机隔离。
+- 证据：`.omo/evidence/tracki-j05-pve-vma-format-readonly-20261210T0815CST.json`。未运行软件测试。
+
+
+## 2026-12-10 08:18 CST · J05 VM99110 隔离配置与启动任务读回
+
+- PVE 只读状态仍为 stopped、`onboot=0`、无虚拟网卡，QEMU Guest Agent 已在 VM 配置中启用；PVE 任务记录显示 07:52 的 `qmstart` 与随后的 `qmshutdown` 均为 OK，启动任务日志只有 Cloud-Init ISO 生成和 `TASK OK`，不能据此认定来宾代理或应用健康。该次从 start 到 shutdown 相隔约 18 秒；为何代理未响应仍未查明。
+- 发现克隆 Cloud-Init 盘仍保留 `ip=192.168.77.11/24,gw=192.168.77.1`，与仍运行的源 VM101 地址相同。克隆当前没有网卡，不构成当前网络冲突；任何未来加网卡前必须先处理此静态地址，不能在本次已消耗的一次性启动授权下修改。
+- 未启动 VM、未改网络/VM 配置或磁盘。证据：`.omo/evidence/tracki-j05-vm99110-cloudinit-ip-and-pve-task-readback-20261210T0818CST.json`。
+
+
+## 2026-12-10 08:23 CST · J02 Bot-02/03 rootless 迁移路径与沙箱只读核验
+
+- 两台 `worker.service` 均以 root 运行，当前 `NoNewPrivileges=false`、`ProtectSystem=no`、`ProtectHome=no`、`PrivateTmp=false`，没有 systemd 读写路径边界。`/etc/lb-worker` 与 `/var/lib/lb-worker` 均为 root:root 0700；auth/placement 密钥为 0600。Bot-02 的默认状态库路径目前不存在，Bot-03 已有状态库。
+- 源码确认任务子进程继承服务安全上下文，命令 allowlist 包含 shell、网络工具及 docker；因此直接改 `User=` 既会因目录权限失败，也不足以证明任务隔离。先前的非 root 前置请求仍待 B03/服务属主确认。
+- 只读取变量名、路径、元数据及 systemd 沙箱属性；未读凭据值、提交任务、改权限/配置或重启。证据：`.omo/evidence/tracki-j02-bot02-03-rootless-path-and-sandbox-readonly-20261210T0823CST.json`。
+
+
+## 2026-12-10 08:36 CST · unit-mac-03 Tailnet 管理链恢复现测
+
+- MBP 正确 system socket 读到 unit-mac-03 Online；Mac03 system LaunchDaemon `com.tailscale.tailscaled` 为 running。MBP→Mac03 严格 SSH 成功；从 unit-mac-01 发起 Tailscale ping（5ms，经目标 LAN endpoint）及以 Tailnet IP `100.93.88.38` 严格 SSH 均成功。
+- 证明当前跨设备管理路径可用，不证明冷启动无人登录恢复，也不证明 Access Controls 已按精确单机范围收窄。未读写 ACL、未用 API key、未改服务/网络。证据：`.omo/evidence/tracki-unit-mac03-tailnet-access-recovery-20261210T0836CST.json`。
+
+
+## 2026-12-10 08:37 CST · unit-mac-03 Tailscale system 启动配置核验
+
+- 严格 SSH 只读核实 `/Library/LaunchDaemons/com.tailscale.tailscaled.plist` 的 `RunAtLoad=true`、`KeepAlive=true`；system launchd 显示 running，进程为 root/PPID 1。配置属于 system 域，具备不依赖 GUI 登录启动的条件。
+- 该配置面不能替代断电/冷启动现场验收；本轮未重启、未改配置。证据：`.omo/evidence/tracki-unit-mac03-tailnet-system-launchdaemon-readonly-20261210T0837CST.json`。
+
+## 2026-12-10 08:43 CST · J05 VM99110 再次获批的隔离启动验收
+
+- 按本轮新批准的一次隔离启动范围，先复核 PVE 上 VM99110 为 stopped、onboot=0 且无虚拟网卡；启动后 QEMU Guest Agent READY，并报告 Debian GNU/Linux 13 (trixie)、内核 6.12.118+deb13-amd64、x86_64。随后执行 qm shutdown，最终再次确认 stopped、onboot=0、无虚拟网卡。
+- 未改来宾/网络配置，未接业务网络，未触碰 VM101 或 PBS 源备份。Cloud-Init 仍记有 192.168.77.11/24；在另行授权修改该地址前，不得给克隆接入网卡。
+- 证据：.omo/evidence/tracki-j05-vm99110-isolated-boot-20261210T0843CST.json。未运行软件测试。
+
+## 2026-12-10 08:46 CST · J01 网络服务健康即时报读与周期缺口复核
+
+- 在权威 M4 fdc0511 上以 Python 3.13 运行 stdout-only tools/service_health.py，未传 --output、未发 lifecycle。A/B CoreDNS 地址与 UDP/TCP 均 PASS；A 运维 HTTPS 源状态为 DEGRADED：地址、TLS 有效期、liveness PASS，HTTPS 与 readiness 为 REQUEST_FAILED。
+- 原样保留源端 DEGRADED 与测量时刻；不能据此断言网关进程故障，失败原因尚未确定。com.fleetops.cycle 的 LaunchAgent 声明存在但当前未加载，正式 state.json 仍为 08:01:59；此次单次样本未进入周期状态/告警。
+- 不启动或改写生产周期，不改网络/网关。此前 owner-disposition 请求仍未获回覆，当前 candidate 的独立 Review 有 BLOCK finding；按既有结论不得恢复加载该候选。
+- 证据：.omo/evidence/tracki-j01-mac03-one-shot-service-health-degraded-20261210T0846CST.json。
+
+## 2026-12-10 08:47 CST · J01 A 运维 HTTPS DEGRADED 根因字段复核
+
+- 使用 M4 原登记证书 pin 与目标地址映射，对 A 的 /healthz、/readyz、/ops/summary 发只读 GET，并只输出 HTTP 状态及 readiness 字段。结果：healthz=200/up；readyz=503/stale，age_seconds=2838、source=unit-mac-03；ops/summary=503/stale，age_seconds=2864、source=unit-mac-03。证书有效期 PASS。
+- 当前 inventory 期望 source=control-01、readiness 阈值 900 秒。故 HTTPS REQUEST_FAILED 是正确降级结果；实测同时发现来源值与当前声明不符。尚未确认上游写者及根因，不改写为 NORMAL/FRESH，也不以当前请求时间代替源观测时间。
+- 未改 A/B 服务、信任、网络、配置或周期；周期 LaunchAgent 仍未加载，需由 Fleet Ops 属主处理现有候选/周期，不启用 BLOCK 候选。
+- 证据：.omo/evidence/tracki-j01-mac03-service-health-readiness-detail-20261210T0847CST.json。
+
+## 2026-12-10 08:58 CST · J01 周期写者及 235H 源站根因收敛
+
+- 严格 SSH 只读复核 M4：`com.fleetops.cycle` plist 声明每 300 秒运行且 `Disabled=false`，但 launchd 当前未加载；正式 `state.json` 仍为 08:01:59。M4 的 fleet-ops checkout 在 `fdc0511` 上有脏 `tools/cycle.sh`，差异删除 `unit_endpoint_health` 与 `service_health_monitor` 两个周期采样步骤。因此，即使只把任务加载起来，当前脏版本也不会恢复这两个健康发布。
+- 235H `fleet-ops-health.service` 仍 active，源脚本于 2026-12-05 安装，声明 `SOURCE=control-01`、`UNIT_ENDPOINT_SOURCE=unit-mac-03`，投影兼容 `unit-mac-03` 与 `control-01`。只读 GET 显示 `/healthz` 与 `/summary` 均保留同一 M4 样本，`stale=true`、age=3291 秒；origin 没有把旧样本改成新鲜。故当前主要故障为 M4 周期写者/发布路径停止，source 字段另有 inventory 契约漂移需单独对齐。
+- 未加载周期、未执行 dirty script、未修改源站/网络/清单。原 LaunchAgent 候选独立审查 BLOCK 保持有效；恢复前必须由 Fleet Ops 属主裁决脏差异并提供可安全运行版本。
+- 证据：.omo/evidence/tracki-j01-periodic-writer-root-cause-20261210T0858CST.json。
+
+## 2026-12-10 09:03 CST · J03 Model 卷与原生 oMLX 配置现况复核
+
+- 严格 SSH 只读确认 Model 卷 UUID `74AFF121-F175-4001-BC1B-41108B19DB9B` 仍挂载，Qwen3-4B 候选目录存在。原生 oMLX `127.0.0.1:8000/health` 为 200/healthy，`model_count=2`、`loaded_count=2`、默认模型 `MiniCPM5-1B-MLX`；匿名 `/v1/models` 为 401。
+- `~/.omlx/settings.json` 的唯一 `model_dir`/`model_dirs` 仍指向内置 `~/.local/share/work-agent/models`，没有配置外置 Model 根。当前加载基线已非零，且实际身份/路径只能通过 Decision 006 规定的授权认证路径核验。
+- Decision 006 的一次性批准仍在有效期内，但服务属主批准的 credential-safe helper、认证后精确模型映射及加载基线仍未满足；没有读取密钥、调用认证 API、加载模型或改设置。
+- 证据：.omo/evidence/tracki-j03-model-root-live-readonly-20261210T0903CST.json。
+
+## 2026-12-10 09:06 CST · J05 VM99110 启动验收后状态复核
+
+- 经 pinned strict SSH 对 PVE 只读回读：VM99110 仍 `stopped`，`onboot=0`，没有 `net*` 虚拟网卡，磁盘仍为 `vm-fast:vm-99110-disk-0`；源 VM101 仍运行。
+- 这是 08:43 获批隔离启动后的新鲜状态确认；未再次启动/关机、未改配置或磁盘。该回执不证明应用级恢复或备份独立故障域。
+- 证据：`.omo/evidence/tracki-j05-vm99110-post-boot-live-readback-20261210T090638CST.json`。
+
+
+## 2026-12-10 09:17 CST · VM 99110 新批准的隔离启动验收
+
+- 按本次单次批准，严格 SSH 预检确认 VM99110 为 stopped、`onboot=0`、无网络接口；磁盘仍在 `vm-fast`，源 VM101 为 running。
+- 启动后 QEMU Guest Agent READY，报告 Debian GNU/Linux 13 (trixie)、内核 `6.12.118+deb13-amd64`、`x86_64`。随后执行正常 `qm shutdown`，终态为 stopped；`onboot=0`、无网卡，源 VM101 仍 running。
+- 未验证来宾应用/业务服务；未触碰源 VM、PBS 备份或网络。
+- 证据：`.omo/evidence/tracki-j05-vm99110-approved-isolated-boot-live-20261210T0917CST.json`。
+
+
+## 2026-12-10 09:22 CST · J01 M4 周期运行态与正式快照复核
+
+- 严格 SSH 只读查询 M4 的 launchd：`user/502` 与 `system` 域都未找到 `com.fleetops.cycle`；`gui/502` 返回 domain action unavailable (125)，因此该图形会话域不可判定。
+- Fleet Ops 正式 `state.json` mtime 仍为 08:01:59 CST（大小 91,979 bytes）。M4 checkout 为 `fdc0511`，`tools/cycle.sh` 有未提交修改，另有未跟踪部署/看板文件；保留这些并行改动，不加载或运行。
+- 未启动、安装或修改周期服务，也未改网络。
+- 证据：`.omo/evidence/tracki-j01-m4-cycle-runtime-and-state-readback-20261210T0922CST.json`。
+
+
+## 2026-12-10 09:24 CST · J05 PVE/MBP 备份覆盖与抽样完整性刷新
+
+- 运行现有只读 `scripts/pve_backup_integrity_audit.py --json`：源端 19 个归档全部在 MBP 副本中找到；MBP 额外保留 12 个源端已轮转的旧归档；无 remote-only 项。最新归档为 `vzdump-lxc-110-2026_12_09-23_15_04.tar.zst`，本地年龄约 0.42 天。
+- 对共有样本 1/19 的 SHA-256 两端一致，审计 verdict `green`，coverage 为 `local_retention_only`。本次样本是 LXC 110，不是 VM101 恢复源；不代表 VM101 归档全量校验或应用级恢复通过。
+- 未改备份、归档、调度、服务或配置。
+- 证据：`.omo/evidence/tracki-j05-pve-backup-integrity-refresh-20261210T0924CST.json`。
+
+
+## 2026-12-10 09:28 CST · unit-mac-03 Tailnet 与 SSH 实时恢复复核
+
+- 通过严格 SSH 连接 `unit-mac-03.starling-lungfish.ts.net` 成功；系统 LaunchDaemon `com.tailscale.tailscaled` 为 running。
+- 使用 daemon 实际 socket `/var/run/tailscale.brew.sock` 查询到 `BackendState=Running`、`Online=true`，Tailnet 地址 `100.93.88.38`。对 `100.85.78.34` 的 Tailnet ping 返回 pong（路径经 `192.168.77.202:41641`，约 1 ms）。
+- 这是当前在线与管理链路恢复证据；尚未验证重启后持续可用。没有修改策略、密钥、守护进程配置或网络设置。
+- 证据：`.omo/evidence/tracki-unit-mac03-tailnet-recovered-live-20261210T0928CST.json`。
+
+
+## 2026-12-10 09:28 CST · J01 M4 周期采集器与正式快照补充复核
+
+- `unit-mac-03` 上 `com.fleetops.cycle.plist` 存在且 `Disabled=false`，但 `launchctl print user/502/...` 与 `system/...` 均未加载；官方 `~/.local/state/fleet-ops/state.json` 仍停留在 08:01:59，大小 91,979 字节。
+- LaunchAgent 指向 Fleet Ops 属主仓 `tools/cycle.sh`，每 300 秒运行；该共享 checkout 当前有 `tools/cycle.sh` 修改及未跟踪的服务文件。为避免运行未经属主复核的脏工作树，本轮没有加载或重启该服务。
+- 下一步由 Fleet Ops 属主复核其工作树变更并给出受控运行版本；之后再验证周期采集、新鲜度及网络健康合同。
+- 证据：`.omo/evidence/tracki-j01-cycle-m4-unloaded-launchagent-current-20261210T0928CST.json`。
+
+
+## 2026-12-10 09:31 CST · J03 128G Studio Model 盘与推理服务只读刷新
+
+- `unit-mac-04` 的 128 GiB 主机上，2 TB PCIe APFS `Model` 卷已挂载，UUID `74AFF121-F175-4001-BC1B-41108B19DB9B`，已用约 984 GiB、可用约 923 GiB。oMLX resident/autostart、LiteLLM 及两个 `mlx_lm.server` 进程在运行。
+- 只读 GET：8000 `/health`=200、`/v1/models`=401（鉴权要求）；4000 readiness/liveliness=200 且 `/v1/models`=200；8082/8083 的后端模型目录均为 200，分别列出 Devstral Small 2 24B 8-bit 与 GLM-4.7 Flash 8-bit 的 Model 盘路径。9000 `/v1/models`=503；该端口的服务角色与预期合同尚未确认。
+- 裁决为 PARTIAL：物理盘及后端目录可读，但未做推理、冷启动、完整路由、重启或缺盘恢复验收；HTTP 与进程状态不等于模型资格。未读取凭据，未触发模型加载，未改配置或运行服务。
+- 证据：`.omo/evidence/tracki-j03-mac04-model-runtime-and-backend-catalog-live-20261210T0931CST.json`。
+
+## 2026-12-10 全面落地波次（体系优化方案执行）
+
+- **W-S1 决策同步对账审计 `[已验证]`**：`scripts/decision_sync_audit.py`（非探针 · 三态读数 SYNCED / DRIFTED_PENDING / DRIFTED_HISTORY · GENESIS_ROOT 可注入 · 退出码 0/2/3）＋ hermetic 合同测试 10 项。真机实跑：**发现反向漂移**——看板 history 含 6 条 decisions.md 未登记条目（DEC-B01-ENGINE-SWAP / DEC-P4-V02-ADOPT 等，看板 21:41 刷新读数）；老王的 DEC-09/10/11 已被看板消解（正向缺口已自愈）。七层登记齐：契约表 3 行 / bullet / CI 2 步 / AUDIT_REGISTRY 认领。
+- **W-X1 L2→L3 收口 SOP `[已验证]`**：`docs/L2-L3-CLOSURE-SOP.md` 四步模式（五要素单 → 带诚实边界的回执 → 断言固化 → 双落地才改级）＋反模式表；J05 的 DEC-009 与 VM99110 读回作标准样例。
+- **W-X2 J05 隔离断言固化 `[已验证]`**：`tests/test_j05_isolation_contract.py` 7 项（SOP 首个用例）——回执形状夹具、四字段完整性、"Does not establish" 边界声明、隔离三断言（stopped / 无网卡 / 不自启）。
+- **W-E2 纯历史块剥离 `[已验证]`**：实测结论 **可剥面 = 0**（白名单全过滤）——114 处预估空间被 4,654 处引用锁死，瘦身唯一路径确认为 W-E3 注册锚迁移；pve 声明替补 22→23（并行会话新增）。立项书已回写。
+- **登记面修补**：closeouts 归属行内容意外截断处补全；J05 项数声明 10→7（静态计数核对）。
