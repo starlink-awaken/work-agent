@@ -57,19 +57,20 @@ def parse_decisions(text: str):
     return out
 
 
+def _collect_ids(entries):
+    """条目列表 → DEC ID 集合。pending/history 两种条目同一收集规则。"""
+    ids = set()
+    for e in entries or []:
+        eid = e.get('decision_id') or e.get('id')
+        if eid:
+            ids.add(eid)
+    return ids
+
+
 def parse_board(board: dict):
     """看板 JSON → (pending_ids, history_ids)。读不到的字段按空集处理（不崩）。"""
-    pending = set()
-    for p in board.get('pending_decisions') or []:
-        pid = p.get('decision_id') or p.get('id')
-        if pid:
-            pending.add(pid)
-    history = set()
-    for h in board.get('decision_history') or []:
-        hid = h.get('decision_id') or h.get('id')
-        if hid:
-            history.add(hid)
-    return pending, history
+    return (_collect_ids(board.get('pending_decisions')),
+            _collect_ids(board.get('decision_history')))
 
 
 def reconcile(decisions: dict, pending: set, history: set):
