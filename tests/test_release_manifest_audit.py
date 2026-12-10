@@ -518,7 +518,11 @@ class TestRealRepo(unittest.TestCase):
         agents = ROOT / 'AGENTS.md'
         with io.open(agents, encoding='utf-8') as fh:
             atext = fh.read()
-        self.assertIn('§5.123', atext)
+        # W-E3（2026-12-10）：锚点存在性改读演变史索引（AGENTS.md 回归纯契约本体）
+        index = ROOT / '.omo' / 'plans' / 'evolution-index.md'
+        with io.open(index, encoding='utf-8') as fh:
+            etext = fh.read()
+        self.assertIn('§5.123', etext)
         self.assertIn('tests/test_release_manifest_audit.py', atext)
         self.assertIn('tests.test_release_manifest_audit', atext)
 
