@@ -4653,3 +4653,15 @@ ops_config 注册 ✓。
 > 全量结论行：见同日全量测试记录（W-E3 终态代码上）。
 
 > W-E3 终态全量实测（2026-12-10 11:2x CST，提交 2f950e6/ace2281 之后复跑）：`Ran 4756 tests in 353.686s — OK (skipped=7)`，零失败。前一轮同日全量的 failures=1 系全量运行期间并发 Edit 立项书造成的文件竞争（终态复跑自证），W-E3 四提交链 5c01838→ff64525→2f950e6→ace2281。
+
+### 2026-12-10 12:1x CST ｜ 执行者：老王（goal 波次：方案+落地+验证+Genesis 对齐）
+
+| # | 事项 | 证据 |
+|---|------|------|
+| G1 | W-E5 三源对齐盘点：断言锁清零（tests 无 atext 锚断言残留）；W-E2「可剥面=0」口径订正（真锁=字面断言+对账型两族）；23 锚 104 处四类分治 | 立项书 W-E5 段；CSV/AGENTS/tests 三源实查 |
+| G2 | W-E6 第一刀：演变史 15 处剥离（正则 9 + 手剥 6），返工一次（误剥 41 处声明面→DeclaredTestCounts 红→回滚）；水位 83,434→82,824 | git log 本波提交；合同 15 OK |
+| G3 | 常态纪律落地：evolution-index.md 头部立「增量注记直写索引」条款（止涨） | evolution-index.md 头部 |
+| G4 | 全量：`Ran 4756 tests in 383.836s — OK (skipped=7)` | /tmp/we6_full.log 结论行 |
+| G5 | Genesis 对齐：decision_sync 真机复跑（正向缺口 0 ✓、反向 6 条）；逐条裁决提案投 Genesis reports/（3 条已被 DEC-05/02 实质覆盖，2 条需裁决，1 条需确认） | Genesis bbbfa9a 本地提交 |
+
+> W-E7 候选未排期：23 锚扩索引迁工具行锚号（C/D 类 ~60 处，预估再 1-2K）。
