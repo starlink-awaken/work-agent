@@ -54,7 +54,7 @@
 | **J02 Bot-02/03 Worker 可靠性** | 14:54 只读复核：两台 `worker.service` 活跃，Tailnet/LAN `/health` 均 200，空闲；服务以 root 运行。 | 多项 systemd 隔离未启用，task isolation 字段缺失，端点监听/访问面仍需按最新报告复核。隔离候选未部署，Worker 未获正式准入；不得把健康 200 当成安全验收或准入。证据：[J02 live readback](/Users/xiamingxing/Project/work-agent/.omo/evidence/tracki-j02-bot02-03-live-systemd-and-dual-path-health-20261210T1454CST.json)、[listener/firewall readback](/Users/xiamingxing/Project/work-agent/.omo/evidence/tracki-j02-bot02-03-listener-and-host-firewall-readonly-20261210T1457CST.json)。 |
 | **J03 Studio Model/oMLX** | 见第 2 节。外卷当前挂载；native catalog 默认 MiniCPM5 且 Qwen 尚未纳入 native 外盘 root；另有 legacy 外盘服务正在运行。 | 导入暂停。先刷新隔离候选基线，完成独立复核；之后还需独立授权维护窗口和恢复入口，逐步验收冷启动、挂载守护、TCC/读取、模型发现、加载、实际推理及缺盘恢复。不得把历史 restricted canary 当作本轮冷启动或生产资格。 |
 | **J04 记忆中心物理环境** | `unit-mac-02` 14:42 只读证据：memory-hub 两个 loopback API 均 200；memory store 在系统 Data 卷；外部 MODEL-STORE 卷只读挂载；launchd plist 在但对应 jobs 未加载；cron 每 5 分钟运行维护脚本。 | 专用记忆数据卷、远程 Tailscale Serve、独立备份/恢复和冷启动仍未证明。不得凭 loopback 200 宣称数据耐久或正式纳管。证据：[J04 physical readback](/Users/xiamingxing/Project/work-agent/.omo/evidence/tracki-j04-unit-mac02-memory-hub-physical-readback-20261210T1442CST.json)。 |
-| **J05 备份与恢复** | `unit-mac-04` Time Machine 无已配置目标，预期的 1TB 盘在 14:07 未枚举。NAS 三个检查目录为空且在同一文件系统；NAS `syncbackup_serv.service` 活跃但 disabled，无可见 Linux timer/cron。PBS 自动验证有 OK 记录。VM 99110 已完成一次隔离启动验证，仍关机、无 NIC、无自启。 | NAS 的 UGOS 原生计划状态 UNKNOWN；Time Machine 需现场重连盘后复核；PVE/PBS 与 MBP 副本的独立故障域和应用级恢复仍须分别证明。VM 99110 隔离启动只证明隔离包络，不证明应用恢复。证据：[J05 recovery/TM](/Users/xiamingxing/Project/work-agent/.omo/evidence/tracki-j05-live-recovery-and-timemachine-20261210T1407CST.json)、[NAS empty targets](/Users/xiamingxing/Project/work-agent/.omo/evidence/tracki-j05-nas-backup-live-empty-targets-20261210T1435CST.json)。 |
+| **J05 备份与恢复** | 2026-12-12，按已批准的四证前置完成临时验证 VM 99110 清理：VM 配置、两块 LVM 卷及防火墙文件已移除；随后 MBP 经严格 SSH 对 `exec-host-01` 做只读复核，确认 VM/配置/LV/PVE 卷/防火墙文件均不存在，源 VM 101 仍运行。 | PBS 快照 prune 未做，仍需单独权限；Time Machine 首备、NAS 原生计划、独立故障域及应用级恢复仍未证明。清理验证 VM 不等于完成备份恢复验收。证据：[清理回执](/Users/xiamingxing/Project/work-agent/.omo/evidence/tracki-j05-vm99110-cleanup-completed-20261212T1310CST.json)、[清理后现场复核](/Users/xiamingxing/Project/work-agent/.omo/evidence/tracki-j05-vm99110-cleanup-live-reverify-20261212T1656CST.json)、[NAS empty targets](/Users/xiamingxing/Project/work-agent/.omo/evidence/tracki-j05-nas-backup-live-empty-targets-20261210T1435CST.json)。 |
 | **J06 / D0 基础设施证据** | 本轮未执行新的 LIFE-01/02 或 D0 任务。 | 不能从当前设备健康、candidate review 或本 handoff 推断正式 D0、数字生命履职或 OMO Task/Grant/Claim 已成立。恢复后由 Track-A 的原生治理权威提供具体任务与授权；Track-I仅提供物理、网络、服务和恢复证据。 |
 
 ## 4. 组织、权威与协作边界
@@ -70,7 +70,7 @@
 - work-agent 主仓 `/Users/xiamingxing/Project/work-agent` 位于 `main...origin/main`，存在既有脏改和大量 untracked `.omo/evidence`、`Plans`、`deliverables` 等文件。本 handoff 只新增于 `.omo/handoffs/`；不得 `reset`、`clean`、批量格式化或清理这些内容。
 - Fleet Ops 候选工作树 `/private/tmp/fleet-ops-j03-model-mount-retry-20261210` 有未提交候选修改，基线落后 `origin/main` 13 个提交。暂停期间不要清除此目录，不要把它误认为主 Fleet Ops checkout。
 - 原 Fleet Ops 主 checkout 有自身 dirty 状态；按原团队协作边界保留，不在暂停 handoff 中改写。
-- 没有任何新 commit/push/merge。不要通过本 handoff 推导已获生产部署授权。
+- 本 handoff 初始写入时未包含新 commit/push/merge。2026-12-12 收尾提交只更新本 handoff 的 J05 状态并纳入对应清理/复核证据；不包含 push、merge 或生产部署授权。
 
 ## 6. 恢复后的最短续接顺序
 
@@ -88,5 +88,5 @@
 - 无最新基线集成；候选未提交、未合并、未推送。
 - 无行为测试、实机冷启动、外盘卡 I/O、TCC、现场回退验收。
 - 无本轮模型导入、native Qwen catalog 映射或 formal model qualification。
-- 无 J02 Worker 正式准入；无 J04 独立记忆备份；无 J05 Time Machine 首备或应用级恢复；无 J06/D0 结果。
+- J05 临时验证 VM 99110 已清理并经现场复核；PBS prune 仍未执行，Time Machine 首备及应用级恢复仍未完成。另无 J02 Worker 正式准入、J04 独立记忆备份或 J06/D0 结果。
 - 本文件和它引用的快照不是自动更新读面。恢复后以 Fleet Ops/服务权威的当前状态为准。
