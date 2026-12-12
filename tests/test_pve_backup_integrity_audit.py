@@ -45,28 +45,20 @@ class FourStateVerdictContract(unittest.TestCase):
         import datetime as dt
         fresh = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=0.5)
         old = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=5)
-        _write_archive(local, 'vzdump-qemu-102-2026_12_05-21_00_16.vma.zst',
-                       mtime=(old if stale else fresh))
-        names = ['vzdump-qemu-102-2026_12_05-21_00_16.vma.zst']
-        if sample_unjudgeable:
-            # 源端没有同名文件 ⇒ 样本不可判（模拟源端轮转）
-            remote_names = ['vzdump-qemu-102-2026_12_07-21_00_16.vma.zst']
-        else:
-            remote_names = names
-        local_hash = audit_mod.sha256_local(
-            local / 'vzdump-qemu-102-2026_12_05-21_00_16.vma.zst')
+        name = 'vzdump-qemu-102-2026_12_05-21_00_16.vma.zst'
+        _write_archive(local, name, mtime=(old if stale else fresh))
+        local_hash = audit_mod.sha256_local(local / name)
 
-        def _hasher(path, _local_dir=local, _match=hash_match,
-                    _judgeable=not sample_unjudgeable, _local_hash=local_hash):
-            # ⚠ 源端没有同名文件时 hasher 必须返回 None（sha256sum 对不存在文件
-            # 非零退出 ⇒ None）⇒ 不得返回 local_hash（那会伪装成 match）
+        def _hasher(path, _match=hash_match, _judgeable=not sample_unjudgeable,
+                    _local_hash=local_hash):
+            # 共有文件名存在但远端哈希读不到 ⇒ 样本保留并标记不可判。
             if not _judgeable:
                 return None
             return _local_hash if _match else 'f' * 64
 
         return {
             'local_dir': local,
-            'remote_lister': lambda: remote_names,
+            'remote_lister': lambda: [name],
             'remote_hasher': _hasher,
             'stale_days': 2.0,
         }
@@ -94,7 +86,7 @@ class FourStateVerdictContract(unittest.TestCase):
         self.assertEqual(out['verdict'], 'stale')
         self.assertIn('local_stale', ';'.join(out['verdict_conditions']))
 
-    def test_unjudgeable_when_sample_unjudgeable(self):
+    def test_unjudgeable_when_remote_hash_unreadable(self):
         kw = self._fixture(hash_match=True, sample_unjudgeable=True)
         out = audit_mod.audit(**kw)
         self.assertEqual(out['verdict'], 'unjudgeable')
@@ -162,30 +154,58 @@ class HashIsRecomputed(unittest.TestCase):
 
 
 class RotationIsDesign(unittest.TestCase):
-    """④ 本地独有不判红；但覆盖数必须如实报。"""
+    """④ 本地独有不判红，也不能进入两端哈希抽样。"""
 
-    def test_local_only_archives_reported_not_red(self):
+    def test_newer_local_only_archive_is_excluded_from_sample(self):
         with tempfile.TemporaryDirectory() as tmp:
             import datetime as dt
             fresh = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=0.5)
-            _write_archive(Path(tmp), 'vzdump-qemu-102-2026_12_05-21_00_16.vma.zst',
-                           mtime=fresh)
-            _write_archive(Path(tmp), 'vzdump-qemu-101-2026_12_01-21_00_03.vma.zst',
-                           mtime=fresh)
+            older = fresh - dt.timedelta(days=1)
+            common = 'vzdump-qemu-102-2026_12_05-21_00_16.vma.zst'
+            local_only = 'vzdump-qemu-101-2026_12_01-21_00_03.vma.zst'
+            _write_archive(Path(tmp), common, mtime=older)
+            _write_archive(Path(tmp), local_only, mtime=fresh)
+            hashed = []
+
+            def remote_hasher(path):
+                name = Path(path).name
+                hashed.append(name)
+                return audit_mod.sha256_local(Path(tmp) / name)
+
             out = audit_mod.audit(
                 local_dir=tmp,
-                remote_lister=lambda: ['vzdump-qemu-102-2026_12_05-21_00_16.vma.zst'],
-                remote_hasher=lambda p: audit_mod.sha256_local(Path(tmp) / Path(p).name),
+                remote_lister=lambda: [common],
+                remote_hasher=remote_hasher,
                 sample_size=1)
-            # 101 在源端已轮转消失 ⇒ 本地独有
-            self.assertIn('vzdump-qemu-101-2026_12_01-21_00_03.vma.zst',
-                          out['local_only_archives'])
-            # 抽的是最新(102) ⇒ 一致 ⇒ green
+            self.assertIn(local_only, out['local_only_archives'])
+            self.assertEqual([row['name'] for row in out['sample']], [common])
+            self.assertEqual(hashed, [common])
+            self.assertEqual(out['sample_pool'], 1)
+            self.assertEqual(out['sample_local_pool'], 2)
+            self.assertEqual(out['shared_archive_count'], 1)
+            self.assertEqual(out['remote_only_archives'], [])
+            self.assertEqual(out['coverage_state'], 'local_retention_only')
             self.assertEqual(out['verdict'], 'green')
+
+    def test_no_common_archives_is_not_green(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _write_archive(Path(tmp),
+                           'vzdump-qemu-101-2026_12_01-21_00_03.vma.zst')
+            out = audit_mod.audit(
+                local_dir=tmp,
+                remote_lister=lambda: [
+                    'vzdump-qemu-102-2026_12_05-21_00_16.vma.zst'],
+                remote_hasher=lambda path: self.fail(
+                    'remote hasher must not be called without a common archive'),
+                sample_size=1)
+            self.assertEqual(out['sample_picked'], 0)
+            self.assertEqual(out['sample_pool'], 0)
+            self.assertEqual(out['verdict'], 'unjudgeable')
+            self.assertIn('no_common_archives', out['verdict_conditions'])
 
 
 class SampleCoverage(unittest.TestCase):
-    """⑤ 抽样带覆盖率。"""
+    """⑤ 抽样带覆盖率，且人读文本准确说明分母。"""
 
     def test_sample_reports_pool_size(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -203,7 +223,49 @@ class SampleCoverage(unittest.TestCase):
                 sample_size=2)
             self.assertEqual(out['sample_picked'], 2)
             self.assertEqual(out['sample_pool'], 3)
+            self.assertEqual(out['sample_local_pool'], 3)
+            self.assertEqual(out['shared_archive_count'], 3)
+            self.assertEqual(out['local_only_archives'], [])
+            self.assertEqual(out['remote_only_archives'], [])
+            self.assertEqual(out['coverage_state'], 'aligned')
             self.assertEqual(len(out['sample']), 2)
+
+    def test_render_names_common_pool_and_local_pool_separately(self):
+        rendered = audit_mod.render({
+            'verdict': 'green', 'verdict_conditions': [],
+            'local_dir': '/local', 'local_archive_count': 2,
+            'remote_dir': '/remote', 'remote_archive_count': 1,
+            'freshness': {}, 'sample_picked': 1, 'sample_pool': 1,
+            'sample_local_pool': 2, 'sample': [], 'shared_archive_count': 1,
+            'coverage_state': 'remote_ahead', 'local_only_archives': [],
+            'remote_only_archives': ['new']})
+        self.assertIn('哈希完整性裁决:green', rendered)
+        self.assertIn('归档覆盖:remote_ahead', rendered)
+        self.assertIn('远端独有', rendered)
+        self.assertIn('两端共有可比池 1', rendered)
+        self.assertIn('本地 mtime 可读归档 2', rendered)
+        self.assertNotIn('本地存在可抽', rendered)
+
+    def test_remote_only_archive_reports_coverage_without_hash_drift(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            import datetime as dt
+            common = 'vzdump-qemu-102-2026_12_05-21_00_16.vma.zst'
+            remote_only = 'vzdump-qemu-102-2026_12_09-21_00_16.vma.zst'
+            _write_archive(
+                Path(tmp), common,
+                mtime=dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=1))
+            out = audit_mod.audit(
+                local_dir=tmp,
+                remote_lister=lambda: [common, remote_only],
+                remote_hasher=lambda p: audit_mod.sha256_local(
+                    Path(tmp) / Path(p).name),
+                sample_size=1)
+            self.assertEqual(out['remote_only_archives'], [remote_only])
+            self.assertEqual(out['local_only_archives'], [])
+            self.assertEqual(out['shared_archive_count'], 1)
+            self.assertEqual(out['coverage_state'], 'remote_ahead')
+            self.assertEqual(out['verdict'], 'green')
+            self.assertEqual(out['sample'][0]['state'], 'match')
 
 
 class RemoteCommandHygiene(unittest.TestCase):
@@ -293,7 +355,7 @@ class ProvenanceContract(unittest.TestCase):
         }
         text = audit_mod.render(payload)
         self.assertIn('measured_from=2026-12-08T00:00:00Z', text)
-        self.assertIn('裁决:green', text)
+        self.assertIn('哈希完整性裁决:green', text)
 
 
 if __name__ == '__main__':
