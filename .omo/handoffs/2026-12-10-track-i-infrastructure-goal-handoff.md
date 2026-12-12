@@ -32,6 +32,13 @@
 
 下一步仍需在明确的生产操作授权下，先恢复并验证受管 internal-only 服务生命周期；外盘导入保持暂停，直到挂载保护、认证目录映射、MiniCPM5 默认保持及回退均可实际验收。不得通过手工 SSH 子进程的健康响应代替 LaunchDaemon 验收。
 
+### 隔离候选交付（2026-12-12）
+
+- 已在 `/private/tmp/work-agent-j03-mount-guard-20261210` 的独立分支 `tracki/j03-mount-guard-20261210` 提交 v2 fail-closed 启动候选：`15aa3ef feat(j03): preserve fail-closed Model guard candidate`。候选及对应独立 Review、离线验证记录一并提交；未 push、合并、安装或部署。
+- 既有验证记录为 11 项离线测试通过及独立代码复核 APPROVE（候选级）。候选在外部模型根配置下先做有界卷身份/模型文件清单探测，随后因缺少经批准的认证目录映射合同而 fail closed，不会调用 oMLX 启动；它不证明 TCC、外盘模型发现、推理、冷启动、缺盘恢复或当前 LaunchDaemon 已修复。
+- 当前候选 worktree 仍有 v1 与其他未提交审查文件，须保留。此前 Fleet Ops 候选工作树 `/private/tmp/fleet-ops-j03-model-mount-retry-20261210` 也仍独立存在且带未提交修改；两个候选不可混为一项，也不可清理或覆盖。
+- 本轮尝试通过 Orca 向 B03 发送状态时，因会话未提供 `ORCA_TERMINAL_HANDLE` 被拒绝；没有借用其他终端身份、没有假报 ACK。恢复协作时须从有效 Orca sender 入口重发状态和请求。
+
 ### 现场观察（2026-12-10 15:03–15:08 CST）
 
 - Model 卷当前挂载：UUID `74AFF121-F175-4001-BC1B-41108B19DB9B`，挂载点 `/Volumes/Model`。
@@ -83,7 +90,7 @@
 ## 5. 工作树与文件保护
 
 - work-agent 主仓 `/Users/xiamingxing/Project/work-agent` 位于 `main...origin/main`，存在既有脏改和大量 untracked `.omo/evidence`、`Plans`、`deliverables` 等文件。本 handoff 只新增于 `.omo/handoffs/`；不得 `reset`、`clean`、批量格式化或清理这些内容。
-- Fleet Ops 候选工作树 `/private/tmp/fleet-ops-j03-model-mount-retry-20261210` 有未提交候选修改，基线落后 `origin/main` 13 个提交。暂停期间不要清除此目录，不要把它误认为主 Fleet Ops checkout。
+- J03 隔离候选工作树 `/private/tmp/work-agent-j03-mount-guard-20261210` 已有 v2 本地提交 `15aa3ef`，但仍有 v1/审查文件未提交；Fleet Ops 候选工作树 `/private/tmp/fleet-ops-j03-model-mount-retry-20261210` 也有未提交候选修改，且远端主线已大幅前进。暂停期间不要清理、重置或混合这两个 worktree。
 - 原 Fleet Ops 主 checkout 有自身 dirty 状态；按原团队协作边界保留，不在暂停 handoff 中改写。
 - 2026-12-12 收尾提交只纳入本 handoff 的 J05 状态及对应清理/复核证据；本次补充 J03 现场读回及其 JSON 证据。提交不包含 push、merge 或生产部署授权。
 
