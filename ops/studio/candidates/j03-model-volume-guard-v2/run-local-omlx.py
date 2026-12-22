@@ -122,19 +122,34 @@ def release_probe_lock(fd):
         pass
 
 
-def volume_info():
-    command = ["/usr/sbin/diskutil", "info", "-plist", str(MODEL_VOLUME)]
+def run_diskutil_bounded(command, timeout=5):
     process = subprocess.Popen(
         command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         pass_fds=(_probe_lock_fd,) if _probe_lock_fd is not None else (),
     )
     try:
-        output, _ = process.communicate(timeout=5)
+        output, _ = process.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
-        _stop_child_bounded(process)
+        try:
+            process.kill()
+        except OSError:
+            pass
+        try:
+            process.wait(timeout=CHILD_REAP_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            pass
+        for stream in (process.stdout, process.stderr):
+            if stream is not None:
+                stream.close()
         raise PreflightError("DISKUTIL_TIMEOUT") from None
     if process.returncode != 0:
         raise PreflightError("MODEL_VOLUME_NOT_MOUNTED")
+    return output
+
+
+def volume_info():
+    command = ["/usr/sbin/diskutil", "info", "-plist", str(MODEL_VOLUME)]
+    output = run_diskutil_bounded(command, timeout=5)
     try:
         info = plistlib.loads(output)
     except (plistlib.InvalidFileException, ValueError, TypeError):
@@ -303,6 +318,36 @@ def probe_external_volume(home):
     require_readable_model(EXTERNAL_MODEL_ROOT / MODEL, volume_stat.st_dev)
 
 
+def spawn_external_probe_bounded(command, environment, lock_fd, timeout):
+    try:
+        process = subprocess.Popen(
+            command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=environment,
+            pass_fds=(lock_fd,), start_new_session=True,
+        )
+    except (OSError, ValueError):
+        raise PreflightError("EXTERNAL_MODEL_PROBE_START_FAILED") from None
+    try:
+        output, _ = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        try:
+            process.kill()
+        except OSError:
+            pass
+        try:
+            process.wait(timeout=CHILD_REAP_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            pass
+        for stream in (process.stdout, process.stderr):
+            if stream is not None:
+                stream.close()
+        raise PreflightError("EXTERNAL_MODEL_PROBE_TIMEOUT") from None
+    return process.returncode, output
+
+
 def bounded_external_volume_probe(home):
     command = [sys.executable, "-I", "-B", str(Path(__file__).resolve()), "--probe-external-volume"]
     lock_fd = acquire_probe_lock(home)
@@ -314,28 +359,20 @@ def bounded_external_volume_probe(home):
         PROBE_LOCK_FD_ENV: str(lock_fd),
     }
     try:
-        process = subprocess.Popen(
-            command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=environment,
-            pass_fds=(lock_fd,), start_new_session=True,
+        returncode, output = spawn_external_probe_bounded(
+            command, environment, lock_fd, PROBE_TIMEOUT_SECONDS,
         )
-    except (OSError, ValueError):
-        raise PreflightError("EXTERNAL_MODEL_PROBE_START_FAILED") from None
     finally:
         # 子进程已继承同一 open-file-description；父进程不得保留锁，
         # 否则一次正常返回会把后续启动永久挡住。
         release_probe_lock(lock_fd)
-    try:
-        output, _ = process.communicate(timeout=PROBE_TIMEOUT_SECONDS)
-    except subprocess.TimeoutExpired:
-        _stop_child_bounded(process, kill_group=True)
-        raise PreflightError("EXTERNAL_MODEL_PROBE_TIMEOUT") from None
     try:
         result = json.loads(output)
     except (UnicodeDecodeError, json.JSONDecodeError):
         raise PreflightError("EXTERNAL_MODEL_PROBE_INVALID") from None
     if not isinstance(result, dict):
         raise PreflightError("EXTERNAL_MODEL_PROBE_INVALID")
-    if process.returncode != 0 or result.get("status") != "READY":
+    if returncode != 0 or result.get("status") != "READY":
         reason = result.get("reason")
         if not isinstance(reason, str) or not re.fullmatch(r"[A-Z0-9_]{1,64}", reason):
             reason = "EXTERNAL_MODEL_PROBE_FAILED"

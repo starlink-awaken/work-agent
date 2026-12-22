@@ -55,6 +55,24 @@ def wait_for_lock_result(lock_path, expected):
     raise AssertionError(f"lock result did not become {expected}")
 
 
+def read_pipe_bounded(proc, timeout=3):
+    try:
+        out, _ = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            pass
+        if proc.stdout is not None:
+            proc.stdout.close()
+        raise
+    return out
+
+
 class FakePipe:
     def __init__(self):
         self.closed = False
@@ -165,7 +183,7 @@ print(child.pid, flush=True)
         runner.release_probe_lock(lock_fd)
         grandchild_pid = None
         try:
-            output, _ = probe.communicate(timeout=3)
+            output = read_pipe_bounded(probe, timeout=3)
             grandchild_pid = int(output.decode("ascii").strip())
             self.assertEqual(lock_attempt(lock_path), 1)
             os.kill(grandchild_pid, signal.SIGKILL)
