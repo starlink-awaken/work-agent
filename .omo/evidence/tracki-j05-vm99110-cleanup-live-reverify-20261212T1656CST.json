@@ -1,0 +1,31 @@
+{
+  "schema": "tracki-evidence-v1",
+  "evidence_id": "tracki-j05-vm99110-cleanup-live-reverify-20261212T1656CST",
+  "observed_at_utc": "2026-12-12T08:56:32Z",
+  "observed_at_local": "2026-12-12T16:56:32+08:00",
+  "work_package": "SDR-007/Track-I/P1/J05 PBS backup and recovery",
+  "task_id": "TRACK-I-J05-PBS-VM101-RESTORE-VALIDATION",
+  "observer": "MBP via strict SSH to registered Tailnet endpoint 100.100.39.106 (exec-host-01)",
+  "scope": "read_only_post_cleanup_verification",
+  "host_key_policy": "StrictHostKeyChecking=yes; known_hosts match verified",
+  "readback": {
+    "qm_list_99110": "absent",
+    "qm_config_99110": "absent (Configuration file nodes/exec-host-01/qemu-server/99110.conf does not exist)",
+    "lvm_volumes_99110": "none (lvs query found no vm-99110 LVs)",
+    "pvesm_vm_fast_99110": "none (header only; no volume rows)",
+    "firewall_99110": "absent",
+    "source_vm_101": "running"
+  },
+  "reconciliation": {
+    "cleanup_receipt": "tracki-j05-vm99110-cleanup-completed-20261212T1310CST.json",
+    "earlier_erratum": "tracki-j05-vm99110-clone-still-present-erratum-20261212T2210CST.json",
+    "result": "current live readback confirms cleanup receipt; earlier erratum measured the clone before the 13:03 CST cleanup",
+    "pbs_snapshot_prune": "not performed; remains outside the approved cleanup scope"
+  },
+  "changes": false,
+  "result": "CLEANUP_CONFIRMED_LIVE",
+  "limits": [
+    "This readback verifies VM configuration, local LVM/PVE storage references, firewall file and source VM state only.",
+    "It does not prune or validate PBS snapshots, and it does not establish broader application-level restore coverage beyond the separately reviewed four-evidence receipt."
+  ]
+}

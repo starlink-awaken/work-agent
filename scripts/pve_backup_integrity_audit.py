@@ -173,21 +173,29 @@ def newest_by_mtime(entries):
     return max(entries, key=lambda e: e[1])[0]
 
 
-def pick_sample(local_dir: Path, parsed, sample_size):
-    """⚠ 抽样策略：本地存在的文件里取【最新 N 个】（稳定、可复现、可注记）。
+def pick_sample(local_dir: Path, parsed, sample_size, eligible_names=None):
+    """从本地存在且远端共有的归档中按本地 mtime 取最新 N 个。
 
-    ⚠ 抽样集必须同时报「本地共多少、抽了多少」（§5.288：部分覆盖的数必须带覆盖率）。
+    eligible_names=None 时保留本地全量抽样语义；审计调用方传入远端文件名集合，
+    避免把源端轮转后仅本地保留的归档当作可比样本。
+    返回 (picked_names, eligible_pool_count, local_present_pool_count)。
     """
+    eligible = None if eligible_names is None else set(eligible_names)
     present = []
+    candidates = []
     for p in parsed:
         f = local_dir / p['name']
         try:
             mtime = f.stat().st_mtime
         except OSError:
             continue
-        present.append((p['name'], mtime))
-    present.sort(key=lambda e: e[1], reverse=True)
-    return [n for n, _ in present[:max(0, sample_size)]], len(present)
+        entry = (p['name'], mtime)
+        present.append(entry)
+        if eligible is None or p['name'] in eligible:
+            candidates.append(entry)
+    candidates.sort(key=lambda e: e[1], reverse=True)
+    return ([n for n, _ in candidates[:max(0, sample_size)]],
+            len(candidates), len(present))
 
 
 # ── 主审计 ──
@@ -207,6 +215,12 @@ def audit(local_dir=DEFAULT_LOCAL_DUMP, ssh_target=DEFAULT_SSH_TARGET,
         'verdict_conditions': [],
         'sample': [],
         'freshness': {},
+        # 覆盖面独立于哈希完整性裁决：源端新归档尚未进入本地副本时，
+        # 不能被 "green" 的共有样本哈希掩盖，也不能误判为哈希漂移。
+        'coverage_state': UNJUDGEABLE,
+        'shared_archive_count': 0,
+        'local_only_archives': [],
+        'remote_only_archives': [],
     }
 
     local_dir = Path(os.path.expanduser(str(local_dir)))
@@ -241,21 +255,40 @@ def audit(local_dir=DEFAULT_LOCAL_DUMP, ssh_target=DEFAULT_SSH_TARGET,
         return result
 
     remote_set = {p['name'] for p in remote_parsed}
-    local_only = sorted(p['name'] for p in local_parsed if p['name'] not in remote_set)
+    local_set = {p['name'] for p in local_parsed}
+    local_only = sorted(local_set - remote_set)
+    remote_only = sorted(remote_set - local_set)
     result['local_only_archives'] = local_only  # ⚠ 源端轮转 ⇒ 本地多出是设计行为，不判红
+    result['remote_only_archives'] = remote_only
+    result['shared_archive_count'] = len(local_set & remote_set)
+    if remote_only and local_only:
+        result['coverage_state'] = 'diverged'
+    elif remote_only:
+        # 仅描述当次目录覆盖关系；调度延迟不是哈希损坏。
+        result['coverage_state'] = 'remote_ahead'
+    elif local_only:
+        result['coverage_state'] = 'local_retention_only'
+    else:
+        result['coverage_state'] = 'aligned'
 
     # ── 抽样哈希比对 ──
     hasher = remote_hasher or (lambda path: sha256_remote(
         ssh_target, path, ssh_key=ssh_key, host_key_alias=host_key_alias,
         timeout=hash_timeout))
-    sample_names, present_count = pick_sample(local_dir, local_parsed, sample_size)
+    sample_names, sample_pool, local_sample_pool = pick_sample(
+        local_dir, local_parsed, sample_size, eligible_names=remote_set)
     result['local_archive_count'] = len(local_parsed)
     result['remote_archive_count'] = len(remote_parsed)
     result['sample_picked'] = len(sample_names)
-    result['sample_pool'] = present_count
+    result['sample_pool'] = sample_pool
+    result['sample_local_pool'] = local_sample_pool
 
     hash_mismatch = False
     hash_unjudgeable = False
+    if not sample_names:
+        hash_unjudgeable = True
+        condition = 'no_common_archives' if sample_pool == 0 else 'sample_empty'
+        result['verdict_conditions'].append(condition)
     for name in sample_names:
         local_hash = sha256_local(local_dir / name)
         remote_hash = hasher('%s/%s' % (str(remote_dir).rstrip('/'), name))
@@ -265,7 +298,7 @@ def audit(local_dir=DEFAULT_LOCAL_DUMP, ssh_target=DEFAULT_SSH_TARGET,
             entry['state'] = 'local_unreadable'
             hash_unjudgeable = True
         elif remote_hash is None:
-            # ⚠ 源端没有同名文件 ⇒ 轮转删除(设计) ⇒ 不可判该样本 ⇒ 不折成一致
+            # 源端同名归档缺失或远端哈希读取失败 ⇒ 该样本不可判，不折成一致。
             entry['state'] = 'remote_missing_or_unreadable'
             hash_unjudgeable = True
         elif local_hash == remote_hash:
@@ -318,7 +351,7 @@ def render(payload):
     p = payload.get('_provenance', {})
     lines.append('出处:measured_from=%s · machine_id=%s · machine_node=%s' % (
         p.get('measured_from'), p.get('machine_id'), p.get('machine_node')))
-    lines.append('裁决:%s%s' % (
+    lines.append('哈希完整性裁决:%s%s' % (
         payload.get('verdict'),
         '（%s）' % '；'.join(payload.get('verdict_conditions', []))
         if payload.get('verdict_conditions') else ''))
@@ -326,13 +359,19 @@ def render(payload):
         payload.get('local_dir'), payload.get('local_archive_count', '?')))
     lines.append('源端目录:%s（归档 %s 个）' % (
         payload.get('remote_dir'), payload.get('remote_archive_count', '?')))
+    lines.append('归档覆盖:%s（两端共有 %s；本地独有 %d；远端独有 %d）' % (
+        payload.get('coverage_state', UNJUDGEABLE),
+        payload.get('shared_archive_count', '?'),
+        len(payload.get('local_only_archives', [])),
+        len(payload.get('remote_only_archives', []))))
     f = payload.get('freshness', {})
     lines.append('本地最新:%s（%.2f 天前）' % (
         f.get('local_newest') or '?',
         f.get('local_age_days') if f.get('local_age_days') is not None else float('nan')))
     lines.append('源端最新(按名):%s' % (f.get('remote_newest_by_name') or '?'))
-    lines.append('抽样:%d / 池 %d（本地存在可抽）' % (
-        payload.get('sample_picked', 0), payload.get('sample_pool', 0)))
+    lines.append('抽样:%d / 两端共有可比池 %d（本地 mtime 可读归档 %d）' % (
+        payload.get('sample_picked', 0), payload.get('sample_pool', 0),
+        payload.get('sample_local_pool', 0)))
     for s in payload.get('sample', []):
         mark = {'match': '✓', 'mismatch': '✗',
                 'local_unreadable': '?', 'remote_missing_or_unreadable': '?'}.get(
@@ -343,6 +382,9 @@ def render(payload):
     if payload.get('local_only_archives'):
         lines.append('本地独有(源端已轮转,设计行为不判红):%d 个' %
                      len(payload['local_only_archives']))
+    if payload.get('remote_only_archives'):
+        lines.append('远端独有(尚未进入本地副本；仅覆盖差异，不改变哈希完整性裁决):%d 个' %
+                     len(payload['remote_only_archives']))
     return '\n'.join(lines)
 
 

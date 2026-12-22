@@ -1,0 +1,81 @@
+{
+  "schema": "tracki-j03-runtime-split-live-readback/v1",
+  "captured_at": "2026-12-12T17:11:16+08:00",
+  "task_id": "TRACK-I-J03-MODEL-VOLUME-NATIVE-OMLX",
+  "observer": "MBP via registered SSH alias unit-mac-04",
+  "scope": "bounded read-only check of volume identity, oMLX health, HTTP catalog status, launchd lifecycle, and listener ownership",
+  "observations": {
+    "model_volume": {
+      "mounted": true,
+      "mount_point": "/Volumes/Model",
+      "filesystem": "APFS",
+      "uuid": "74AFF121-F175-4001-BC1B-41108B19DB9B"
+    },
+    "health_endpoint": {
+      "http_status": 200,
+      "status": "healthy",
+      "default_model": "MiniCPM5-1B-MLX",
+      "model_count": 5,
+      "loaded_count": 0
+    },
+    "catalog_endpoint": {
+      "path": "/v1/models",
+      "http_status": 401,
+      "body_read": false
+    },
+    "effective_model_settings_safe_fields": {
+      "model_dirs": [
+        "/Users/xiamingxing/.local/share/work-agent/models",
+        "/Volumes/Model/models"
+      ],
+      "model_dir": "/Users/xiamingxing/.local/share/work-agent/models",
+      "default_model_field": null,
+      "settings_mtime": "2026-12-11T11:07:51+08:00"
+    },
+    "system_launchdaemon": {
+      "label": "com.local.work-agent.studio-omlx-headless",
+      "active_count": 0,
+      "state": "spawn scheduled",
+      "runs": 1799,
+      "last_exit_code": 1,
+      "runner": "/Users/xiamingxing/.local/state/work-agent/studio128-durable-model-v1/run-local-omlx.py",
+      "runner_sha256": "25cac5ea639748b86b65fcef8635e0d3b2807ae63678dfc4ac2f8334a6da3976",
+      "runner_model_dirs_precondition": "settings.model.model_dirs must equal exactly [internal_model_root]",
+      "precondition_vs_live_settings": "mismatch: live settings contain internal root plus /Volumes/Model/models"
+    },
+    "listener_ownership": {
+      "port": "127.0.0.1:8000",
+      "pid": 56783,
+      "parent_pid": 56775,
+      "parent_process": "/bin/sh",
+      "ancestor": "sshd-session",
+      "ancestor_started_at": "2026-12-11T16:42:08+08:00",
+      "executable": "/Applications/oMLX.app/Contents/Resources/Python/cpython-3.11/bin/python3.11"
+    },
+    "volume_mount_job": {
+      "label": "com.work-agent.model-volume-mount",
+      "state": "not running",
+      "runs": 6188,
+      "last_exit_code": 0
+    }
+  },
+  "interpretation": [
+    "The healthy HTTP response is served by a process whose observed parent chain is an SSH session, while the system LaunchDaemon has no active instance and is scheduled to spawn after a nonzero last exit.",
+    "The live runner hash matches the previously recorded internal-only runner. Its exact model_dirs precondition rejects the current two-root settings, explaining the LaunchDaemon exit path; the log did not expose a matching traceback string, so this is a source-and-state diagnosis rather than a captured exception receipt.",
+    "The settings include /Volumes/Model/models, but the protected catalog endpoint returned 401 and loaded_count is zero; external model discovery, mapping, loading, inference, and default preservation after discovery remain unproven.",
+    "Fleet Ops readiness=unavailable is consistent with service/catalog readiness not being established by a health-only response; this read does not prove the probe's internal cause."
+  ],
+  "changes_made": [],
+  "not_performed": [
+    "No settings or permissions changed.",
+    "No model was loaded or inferred.",
+    "No process, LaunchDaemon, or mount job was restarted or stopped.",
+    "No credential or authenticated catalog data was read."
+  ],
+  "limits": [
+    "This is a point-in-time read; process ownership and launchd counters may change.",
+    "The inferred precondition failure was not changed or retried, and no service configuration was repaired.",
+    "The mount was identified by UUID, but no model files were read from the removable volume.",
+    "No cold boot, missing-volume, TCC, or rollback behavior was exercised."
+  ]
+}

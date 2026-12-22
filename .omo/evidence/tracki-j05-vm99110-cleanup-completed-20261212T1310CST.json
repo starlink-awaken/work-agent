@@ -1,0 +1,45 @@
+{
+  "schema": "tracki-evidence-v1",
+  "evidence_id": "tracki-j05-vm99110-cleanup-completed-20261212T1310CST",
+  "observed_at_utc": "2026-12-12T05:03:04Z",
+  "observed_at_local": "2026-12-12T13:03:04+08:00",
+  "work_package": "SDR-007/Track-I/P1/J05 PBS backup and recovery",
+  "task_id": "TRACK-I-J05-PBS-VM101-RESTORE-VALIDATION",
+  "operator": "tracki (this session, per 039 E2 Owner designation and creator direct instruction)",
+  "authorization_chain": [
+    "DEC-20261212-02 (039) E2: cleanup Owner=tracki, deadline 2026-12-13",
+    "DEC-20261212-06 (043) §2.1: verify-then-clean, four-evidence prerequisite met 2026-12-12",
+    "creator direct instruction this session (2026-12-12): continue and complete tracki cleanup with receipt"
+  ],
+  "four_evidence_prerequisite": {
+    "status": "met_before_cleanup",
+    "execution_receipt": "tracki-j05-vm99110-app-level-verify-four-evidence-20261212T1233CST.json (sha256 8db682ab…)",
+    "independent_review": "tracki-j05-vm99110-four-evidence-independent-review-20261212.json (sha256 582785ef…): PASS",
+    "isa_status": "ISC-13 可改判 L3 (commits 01be40cc06, 20ba1e5259)"
+  },
+  "preflight": {
+    "vm_99110": "stopped, onboot=0, scsi0 disk-0 64G + ide2 cloudinit 4M attached",
+    "volumes": "vm-fast:vm-99110-disk-0 (68719476736 B) + vm-fast:vm-99110-cloudinit (4194304 B) present",
+    "fw_file": "/etc/pve/firewall/99110.fw present, sha256 90167604a3bf8ebd132e3e502134894d034b31acc11c5856f14c2b9931920937 (baseline)",
+    "vmbr1_neighbor_table": "empty",
+    "source_vm_101": "running, untouched"
+  },
+  "cleanup_actions": {
+    "command": "qm destroy 99110 --purge",
+    "result": "two LVs removed (vm-99110-cloudinit, vm-99110-disk-0); VM purged from related configurations; qemu-server/99110.conf removed; 99110.fw removed by --purge",
+    "note": "rm /etc/pve/firewall/99110.fw returned 'No such file' - already deleted by qm destroy --purge; no separate rm needed"
+  },
+  "final_state": {
+    "vm_99110": "destroyed; configuration file does not exist",
+    "volumes": "pvesm list vm-fast | grep -c 99110 = 0",
+    "fw_file": "absent (removed by purge)",
+    "vmbr1_neighbor_table": "empty",
+    "source_vm_101": "running, untouched"
+  },
+  "pbs_snapshot_prune": {
+    "status": "NOT_DONE_requires_separate_permission",
+    "reason": "previous prune attempt was permission-blocked (missing Datastore.Modify|Datastore.Prune on PBS); per 043 §2.4 PBS snapshot prune is out of this cleanup scope; separate authorization needed"
+  },
+  "result": "CLEANUP_COMPLETED",
+  "changes": "destroyed VM 99110 with both volumes and its firewall file (all temporary artifacts of the J05 restore validation); source VM 101 and all other state untouched"
+}

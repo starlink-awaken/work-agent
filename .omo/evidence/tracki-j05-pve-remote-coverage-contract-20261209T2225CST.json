@@ -1,0 +1,45 @@
+{
+  "scope": "PVE backup integrity audit remote-only archive coverage visibility",
+  "changed_files": [
+    "scripts/pve_backup_integrity_audit.py",
+    "tests/test_pve_backup_integrity_audit.py"
+  ],
+  "scenarios": [
+    {
+      "name": "remote-only archive is visible without changing hash integrity semantics",
+      "invocation": "python3 -B - <<'PY' ... audit(local_dir=tempdir, remote_lister=[common, remote_only], remote_hasher=shared-local-hash) ... PY",
+      "binary_observable": {
+        "exit_code": 0,
+        "payload": {
+          "verdict": "green",
+          "coverage_state": "remote_ahead",
+          "remote_only_archives": [
+            "vzdump-qemu-102-2026_12_09-21_00_16.vma.zst"
+          ],
+          "sample_states": [
+            "match"
+          ]
+        },
+        "human_output_contains": [
+          "哈希完整性裁决:green",
+          "归档覆盖:remote_ahead",
+          "远端独有(尚未进入本地副本；仅覆盖差异，不改变哈希完整性裁决):1 个"
+        ]
+      }
+    },
+    {
+      "name": "targeted contracts cover remote-only, aligned, and local-only retention",
+      "invocation": "python3 -B -m unittest tests.test_pve_backup_integrity_audit",
+      "binary_observable": "Ran 23 tests in 0.009s; OK"
+    },
+    {
+      "name": "repository static project checks",
+      "invocation": "python3 scripts/project_check.py",
+      "binary_observable": "PROJECT_CHECK_PASSED: 61 candidate tasks, DAG, sources, documents, shell syntax"
+    }
+  ],
+  "semantic_boundary": {
+    "hash_integrity_verdict": "unchanged: only sampled shared hashes plus local freshness determine green/drift/stale/unjudgeable",
+    "coverage_state": "separate directory-name coverage projection; remote_ahead records source-side archives absent locally and does not declare corruption or sync failure"
+  }
+}
