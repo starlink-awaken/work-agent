@@ -9,12 +9,41 @@ mkdir -p "$RES"
 SUMMARY=""
 FAIL=0
 submit() { # $1=worker_url $2=token $3=name $4=payload_json $5=outfile
-  local resp st
-  resp=$(printf 'Content-Type: application/json\nX-Token: %s\n' "$2" |
-         curl -q --noproxy '*' -s --max-time 180 -X POST "$1/jobs" --header @- -d "$4")
-  echo "$resp" > "$5"
-  st=$(echo "$resp" | python3 -c "import json,sys;print(json.load(sys.stdin).get('status','parse-err'))" 2>/dev/null || echo curl-fail)
-  # v0 同步执行，只有 succeeded 算通过；failed/rejected/outcome_unknown/curl-fail/parse-err 均计入失败
+  local st http_code curl_rc
+  http_code="000"
+  curl_rc=0
+  # 响应体直接落结果文件，HTTP 状态另行捕获；传输错误可能发生在任务已被接收之后，故不能自动重试。
+  http_code=$(printf 'Content-Type: application/json\nX-Token: %s\n' "$2" |
+         curl -q --noproxy '*' -sS --max-time 180 -X POST "$1/jobs" \
+           --header @- -d "$4" -o "$5" -w '%{http_code}') || curl_rc=$?
+  [ -n "$http_code" ] || http_code="000"
+  if [ "$curl_rc" -ne 0 ]; then
+    st="outcome_unknown"
+    echo "SUBMIT_OUTCOME_UNKNOWN name=$3 curl_rc=$curl_rc http=$http_code" >&2
+  elif [[ "$http_code" =~ ^4[0-9][0-9]$ ]]; then
+    st="rejected"
+    echo "SUBMIT_REJECTED name=$3 http=$http_code" >&2
+  elif [[ "$http_code" =~ ^5[0-9][0-9]$ ]]; then
+    st="outcome_unknown"
+    echo "SUBMIT_OUTCOME_UNKNOWN name=$3 http=$http_code" >&2
+  elif [[ "$http_code" =~ ^2[0-9][0-9]$ ]]; then
+    st=$(python3 - "$5" <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        data = json.load(f)
+except (OSError, ValueError, TypeError):
+    print("outcome_unknown")
+else:
+    print(data.get("status", "outcome_unknown"))
+PY
+)
+    [ "$st" != "outcome_unknown" ] || echo "SUBMIT_OUTCOME_UNKNOWN name=$3 http=$http_code response=unparseable_or_missing_status" >&2
+  else
+    st="outcome_unknown"
+    echo "SUBMIT_OUTCOME_UNKNOWN name=$3 http=$http_code curl_rc=$curl_rc" >&2
+  fi
+  # v0 同步执行，只有 succeeded 算通过；传输中断和 5xx 不自动重试，避免重复副作用。
   [ "$st" = "succeeded" ] || FAIL=$((FAIL+1))
   SUMMARY="$SUMMARY $3:$st"
 }

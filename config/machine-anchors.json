@@ -1,6 +1,6 @@
 {
   "schema_version": "work-agent.machine-anchors/v1",
-  "updated_at": "2026-11-09",
+  "updated_at": "2026-12-16",
   "purpose": "跨线机器身份锚点表：把「同一台机器的多种叫法」与「它的物理身份」钉在一起",
   "purpose_note": "本表不授予任何动作，也不裁决在线状态 —— 它只回答一个问题：这几处写法是不是同一台机器。",
   "why": "§5.40 实测：权威清单 ops_config.json 原本只用 IP + hostname 认机器（两者都可改），物理身份（machine-id / IOPlatformUUID）只活在一份已经腐烂的台账 CSV 里；家庭域注册表 assets.json 的 intel-mini-01..05 更是逐机无线、domain 还写成了 home（实物在单位实验网）。⇒ 一台机器有 2–4 种叫法、且「哪个叫法对应哪台」靠编号对应去猜。",
@@ -20,26 +20,26 @@
       "anchor_id": "control-01",
       "asset_id": "mini",
       "fleet_name": null,
-      "hostname": "Mac-mini",
+      "hostname": "mini-home-01",
       "domain": "home",
       "endpoints": {
         "primary": "100.64.110.118",
         "primary_kind": "tailscale",
         "others": [
-          "192.168.31.237"
+          "192.168.31.184"
         ]
       },
       "identity": {
         "kind": "io_platform_uuid",
-        "value": "42AC42C1-0D51-5788-8D07-D391AFA72A8A"
+        "value": "9F217F2E-92A5-5DA9-8003-433EF19E921B"
       },
       "measured": {
-        "via": "本机实测（Mac mini 就是本仓当前宿主）",
-        "model": "Mac16,11",
-        "cpu": "Apple M4 Pro",
+        "via": "2026-12-16 严格 SSH control-01 实测，并与 Fleet Ops 换机登记交叉核对",
+        "model": "Mac18,5",
+        "cpu": "Apple M6",
         "cpu_cores": 12,
-        "memory_gib": 24,
-        "os": "macOS 27.0 (26A428)"
+        "memory_gib": 16,
+        "os": "macOS 27.2.1"
       }
     },
     {

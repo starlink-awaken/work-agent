@@ -141,7 +141,7 @@ print(" ".join(issues))
 pve_probe_route() {
   /usr/bin/env -u CURL_CA_BUNDLE -u SSL_CERT_FILE -u SSL_CERT_DIR \
     /usr/bin/curl -q --noproxy '*' --proto '=https' --resolve "$PVE_HOST:8006:$1" \
-      --connect-timeout 2 --max-time 4 --silent --output /dev/null \
+      --connect-timeout 2 --max-time 8 --silent --output /dev/null \
       --write-out '%{http_code}' "$PVE_API/qemu"
 }
 
