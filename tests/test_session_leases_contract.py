@@ -25,11 +25,6 @@ SCHEMA = 'session-leases/v1'
 ISO_CUT = len('2026-12-09T23:59:00+08:00')  # 形状自检的长度口径
 
 
-def load(path: Path):
-    data = json.loads(path.read_text(encoding='utf-8'))
-    return data
-
-
 def validate_schema(data):
     """返回错误清单；空 = 健康。**只验形状，不拒绝未知键**（向后兼容）。"""
     errors = []
@@ -53,12 +48,11 @@ def validate_schema(data):
 
 def active_conflicts(data, now_iso):
     """未过期租约间的同路径占用清单。"""
-    conflicts, actives = [], []
+    conflicts = []
+    seen = {}  # path → 首个声明它的 session
     for lease in data.get('leases', []):
-        if lease.get('expires_at', '') > now_iso:
-            actives.append(lease)
-    seen = {}
-    for lease in actives:
+        if lease.get('expires_at', '') <= now_iso:
+            continue  # 过期租约不参与占用判定
         for p in lease.get('paths', []):
             if p in seen:
                 conflicts.append(
@@ -78,12 +72,12 @@ class RealFileContract(unittest.TestCase):
 
     def test_real_file_parses_and_is_healthy(self):
         self.assertTrue(LEASES_PATH.is_file(), 'config/session-leases.json 不存在')
-        data = load(LEASES_PATH)
+        data = json.loads(LEASES_PATH.read_text(encoding='utf-8'))
         self.assertEqual(validate_schema(data), [],
                          '真仓租约文件形状错误')
 
     def test_real_file_dates_are_iso_shaped(self):
-        data = load(LEASES_PATH)
+        data = json.loads(LEASES_PATH.read_text(encoding='utf-8'))
         for lease in data.get('leases', []):
             self.assertEqual(len(lease['started_at']), ISO_CUT)
             self.assertEqual(len(lease['expires_at']), ISO_CUT)
