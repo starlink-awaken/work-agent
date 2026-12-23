@@ -1,0 +1,14 @@
+version: 2
+
+updates:
+# 不启用 Python pip 自动更新：根 requirements-dev.txt 刻意钉死 PyYAML==6.0.2 以保证跨机读数一致，
+# scripts/ops_engine/requirements.txt 仅含标准库说明，ops/studio/requirements.lock 为离线锁定快照。
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      actions:
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "chore(ci)"
