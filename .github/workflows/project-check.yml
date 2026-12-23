@@ -52,7 +52,7 @@ jobs:
         run: python3 -B -m unittest discover -s tests -p test_ops_engine.py -v
       - name: Validate reports source registration
         run: python3 -B -m unittest discover -s tests -p test_reports_registry.py -v
-      - uses: actions/setup-python@f677139bbe7f9c59b41e40162b753c062f5d49a3
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.13'
       - name: Install declared dependencies (requirements-dev.txt is the single source)
@@ -312,7 +312,7 @@ jobs:
         run: python3 -B -m unittest discover -s tests -p test_probe_provenance_contract.py -v
       - name: Validate asset registry against its own invariants
         run: python3 scripts/fleet_observe.py
-      - uses: actions/setup-python@f677139bbe7f9c59b41e40162b753c062f5d49a3
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.13'
       - name: Validate Studio native benchmark contracts (Python 3.13)
