@@ -72,3 +72,31 @@ Header: `X-Token: <worker token>`；Content-Type: application/json
 
 - v0.1 参考实现：`vm-code-01:/opt/worker/app.py`（systemd `worker.service`）
 - 监控采集：MBP `um870_monitor.sh`（/health + /metrics）
+
+## 8. 扩展 Worker 持久幂等守卫（源码合同，非部署回执）
+
+`services/lb-worker/app.py` 的异步扩展及本节只适用于
+`LB_GUARD_PERSIST=1`，不能代替上方历史同步 VM 合同。守卫默认关闭，
+本节不启用任何实际节点上的开关，也不授权新的派工入口。
+
+- 新提交必须提供非空字符串 `idempotency_key`。Worker 将规范化 JSON
+  请求（含目标、域、租约、命令、参数等）及启用 HMAC 时的 caller key ID
+  绑定至 `request_sha256`。完全相同的请求可读回同一 job；同 key 异请求
+  或旧记录缺少摘要返回 409 `idempotency_conflict`，禁止换 key 盲重派。
+- POST 202 仅表示接受，不是成功。重启后，可通过同 key 的已授权请求
+  或 GET `/jobs/{job_id}` 读回持久记录。启用持久守卫和 HMAC 时，实时与
+  历史 GET 回读均需要 `X-LB-Auth-Key` 与 `X-LB-Signature`；签名正文为
+  路径 `/jobs/{job_id}`，签名格式仍为 HMAC-SHA256(key, key_id + ":" + 正文)。
+  回读要求与登记时同 caller key ID；旧记录来源不明或 caller 不符时拒绝，
+  不返回历史输出。key ID 仅作为共享 HMAC 密钥体系内的请求归属绑定，
+  不等于独立凭据隔离。回读不重新执行命令，也不绕过 POST 的
+  auth/lease/domain/target 守卫；未启用持久守卫的旧接口语义未改。
+- 重启后没有当前进程证据的 pending/queued/running、缺失或相互矛盾的
+  终态证据均为 `outcome_unknown`，exit_code 为 null；需对账而非自动重试。
+  已持久终态必须匹配 job ID、请求摘要、完成时间、状态及输出摘要。
+  `revoked` 仅证明该 key 被撤回，不证明既有副作用已被撤销。
+  持久模式的所有 GET（包括进程仍在）都以已落库的 reservation 为准；
+  内存终态不能覆盖撤回或持久化失败。记录缺失返回 404，存储不可读返回
+  503，均不等同于任务已成功。
+- 旧无身份摘要的记录不得自动绑定给新请求。上线需先核当前调用方和
+  现存状态、演练备份/回滚；本轮仅离线合同测试，不声明生产准入。
