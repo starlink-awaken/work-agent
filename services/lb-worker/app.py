@@ -167,15 +167,19 @@ def _state_get_idem(key, *, by_job_id=False):
         try:
             cur = conn.execute(
                 "SELECT job_id, state, snapshot, output_sha256, effect_digest, epoch,"
-                " created_at, completed_at, revoked FROM idem WHERE "
+                " created_at, completed_at, revoked, key FROM idem WHERE "
                 + ("job_id" if by_job_id else "key") + " = ?", (key,))
             row = cur.fetchone()
+            # A job ID must bind exactly one reservation, even for legacy
+            # databases without a unique index on job_id.
+            if by_job_id and cur.fetchone() is not None:
+                raise ValueError("ambiguous durable job identity")
         finally:
             conn.close()
     if not row:
         return None
     keys = ("job_id", "state", "snapshot", "output_sha256", "effect_digest", "epoch",
-            "created_at", "completed_at", "revoked")
+            "created_at", "completed_at", "revoked", "key")
     return dict(zip(keys, row))
 
 
@@ -918,10 +922,10 @@ class LBTaskHandler(BaseHTTPRequestHandler):
                 with JOBS_LOCK:
                     for jid, existing in JOBS.items():
                         if existing.get("idempotency_key") == idempotency_key:
-                            self._send_json(200, {
+                            self._send_json(200, _public_receipt({
                                 **existing,
                                 "deduplicated": True
-                            })
+                            }))
                             return
 
         # 4. Generate Job
@@ -943,8 +947,10 @@ class LBTaskHandler(BaseHTTPRequestHandler):
         }
         if GUARD_PERSIST:
             job_record["request_sha256"] = request_digest
-            if GUARD_AUTH:
-                job_record["request_caller_id"] = self.headers.get("X-LB-Auth-Key")
+        if GUARD_AUTH:
+            # Required by authenticated control even in legacy nonpersistent mode.
+            # _public_receipt keeps this private binding out of wire responses.
+            job_record["request_caller_id"] = self.headers.get("X-LB-Auth-Key")
         # ⚠⚠⚥ **P1**：把 0.2 的归属字段**回显**（便于取证：谁派给谁的）
         for _field in ("domain", "epoch", "lease_id", "lease_expires_at", "target_host"):
             if _field in data:
@@ -1015,10 +1021,66 @@ class LBTaskHandler(BaseHTTPRequestHandler):
         # Return 202 Accepted with job descriptor
         self._send_json(202, _public_receipt(job_record))
 
+    def _authorize_control(self, method, path, job_id):
+        """Guard mutable controls before any job disclosure or side effect."""
+        if not GUARD_AUTH:
+            return True
+        key_id = self.headers.get("X-LB-Auth-Key", "")
+        signature = self.headers.get("X-LB-Signature", "")
+        secret = _read_secret_file(AUTH_KEY_FILE)
+        # Control signatures cannot be replayed from GET or submission bodies.
+        message = f"control:{method}:{path}"
+        if (not secret or not key_id or len(signature) != 64
+                or any(c not in "0123456789abcdef" for c in signature)
+                or not hmac.compare_digest(_hmac_hex(secret, key_id + ":" + message), signature)):
+            self._send_json(401, {"error": "unauthorized", "reason": "missing_or_invalid_token"})
+            return False
+
+        if GUARD_PERSIST:
+            try:
+                row = _state_get_idem(job_id, by_job_id=True)
+            except Exception as e:
+                self._send_json(503, {"error": "state_store_unavailable", "reason": type(e).__name__})
+                return False
+            persisted = _persisted_snapshot(row) if row else {}
+            request_digest = persisted.get("request_sha256")
+            key = persisted.get("idempotency_key")
+            if (not row or row.get("job_id") != job_id
+                    or persisted.get("job_id") != job_id
+                    or persisted.get("request_caller_id") != key_id
+                    or not isinstance(key, str) or not key.strip() or row.get("key") != key
+                    or not isinstance(request_digest, str) or len(request_digest) != 64
+                    or any(c not in "0123456789abcdef" for c in request_digest)):
+                self._send_json(404, {"error": "job not found"})
+                return False
+            # The in-memory handle, when present, must belong to the durable
+            # reservation; memory cannot authorize another caller or attempt.
+            with JOBS_LOCK:
+                live = JOBS.get(job_id)
+                matches = live is None or (
+                    live.get("job_id") == job_id
+                    and live.get("request_caller_id") == key_id
+                    and live.get("request_sha256") == request_digest
+                    and live.get("idempotency_key") == key
+                )
+            if not matches:
+                self._send_json(404, {"error": "job not found"})
+                return False
+        else:
+            with JOBS_LOCK:
+                live = JOBS.get(job_id)
+                matches = live is not None and live.get("request_caller_id") == key_id
+            if not matches:
+                self._send_json(404, {"error": "job not found"})
+                return False
+        return True
+
     # ⚠⚠⚥ **P1：撤回（revoke）** —— 把幂等键标成 revoked ⇒ 同键重提 409
     def _handle_revoke(self, job_id):
         if not GUARD_PERSIST:
             self._send_json(501, {"error": "revoke_not_enabled", "protocol": "lb-task/0.1"})
+            return
+        if not self._authorize_control("POST", f"/jobs/{job_id}/revoke", job_id):
             return
         with JOBS_LOCK:
             job = JOBS.get(job_id)
@@ -1049,6 +1111,8 @@ class LBTaskHandler(BaseHTTPRequestHandler):
         if not GUARD_CANCEL:
             # ⚠ 开关关 ⇒ 与 0.1 一致（未实现的方法由基类返回 501）
             self._send_json(501, {"error": "cancel_not_enabled", "protocol": "lb-task/0.1"})
+            return
+        if not self._authorize_control("DELETE", path, job_id):
             return
         with JOBS_LOCK:
             job = JOBS.get(job_id)
