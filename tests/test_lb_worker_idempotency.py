@@ -402,16 +402,26 @@ class WorkerIdentityTests(unittest.TestCase):
         self.assertEqual(self.submit()[1]["error"], "revoked")
         self.spawn.assert_called_once()
 
-    def test_own_signed_cancel_is_control_not_durable_termination_proof(self):
+    def test_own_signed_conclusively_unstarted_cancel_is_verified_and_fenced(self):
         first = self.initial()
         self.worker.GUARD_CANCEL = True
         job_id = first["job_id"]
         code, reply = self.call("DELETE", f"/jobs/{job_id}")
-        self.assertEqual((code, reply["job_id"]), (200, job_id))
+        self.assertEqual((code, reply["job_id"], reply["status"]), (200, job_id, "cancelled"))
+        self.assertEqual(reply["cancel_evidence"], "never_started")
+        self.assertTrue(reply["idempotency_persisted"])
         self.assertIn(job_id, self.worker.CANCELLED)
-        # The mocked spawn is not an actual process; no durable terminal
-        # completion was measured. Do not upgrade that readback to success.
-        self.assertEqual(self.call("GET", f"/jobs/{job_id}")[1]["status"], "outcome_unknown")
+        self.assertNotIn(job_id, self.worker.RUNNING)
+        with patch.object(self.worker, "_run_bounded") as runner:
+            self.worker.execute_job_async(job_id)  # delayed thread entry
+            runner.assert_not_called()
+        readback = self.call("GET", f"/jobs/{job_id}")[1]
+        self.assertEqual(readback["status"], "cancelled")
+        self.assertEqual(readback["cancel_evidence"], "never_started")
+        self.assertIsNone(readback["direct_process_exit_code"])
+        self.restart()
+        self.assertEqual(self.call("GET", f"/jobs/{job_id}")[1]["cancel_evidence"], "never_started")
+        self.assertEqual(self.submit()[1]["status"], "cancelled")
         self.spawn.assert_called_once()
 
     def test_nonpersistent_authenticated_cancel_uses_private_caller(self):
@@ -436,6 +446,237 @@ class WorkerIdentityTests(unittest.TestCase):
         self.assertEqual(self.call("POST", "/jobs/fixture/revoke", auth=False)[0], 501)
         self.assertEqual(self.call("DELETE", "/jobs/fixture", auth=False)[0], 501)
         self.spawn.assert_not_called()
+
+
+    def test_cancel_claimed_before_handle_retains_slot_until_worker_observes_exit(self):
+        self.worker.GUARD_CANCEL = True
+        first = self.initial()
+        job_id = first["job_id"]
+        process = unittest.mock.Mock()
+        requests = []
+
+        def runner(*args, on_start=None, **kwargs):
+            # This controlled boundary has executor ownership but no handle.
+            status, response = self.call("DELETE", f"/jobs/{job_id}")
+            requests.append(response)
+            self.assertEqual((status, response["status"]), (202, "cancel_requested"))
+            self.assertIn(job_id, self.worker.RUNNING)
+            self.assertEqual(self.call("GET", f"/jobs/{job_id}")[1]["status"], "cancel_requested")
+            on_start(process)
+            self.assertIn(job_id, self.worker.RUNNING)
+            # A completed bounded runner observes direct process exit.
+            return subprocess.CompletedProcess([], -15, "fixture", "")
+
+        with patch.object(self.worker, "_run_bounded", side_effect=runner) as mock_run, \
+                patch.object(self.worker, "_request_process_stop") as signal:
+            self.worker.execute_job_async(job_id)
+            mock_run.assert_called_once()
+            # An early request has no handle; registration must carry it forward.
+            self.assertEqual([c.args[0] for c in signal.call_args_list], [None, process])
+        self.assertEqual(len(requests), 1)
+        self.assertNotIn(job_id, self.worker.RUNNING)
+        result = self.call("GET", f"/jobs/{job_id}")[1]
+        self.assertEqual(result["status"], "cancelled")
+        self.assertEqual(result["cancel_evidence"], "direct_process_exit_observed")
+        self.assertEqual(result["direct_process_exit_code"], -15)
+        self.restart()
+        self.assertEqual(self.call("GET", f"/jobs/{job_id}")[1]["status"], "cancelled")
+        self.spawn.assert_called_once()
+
+    def test_unconfirmed_process_exit_retains_capacity_and_unknown_readback(self):
+        self.worker.GUARD_CANCEL = True
+        self.worker.GUARD_CONCURRENCY = True
+        first = self.initial()
+        job_id = first["job_id"]
+        process = unittest.mock.Mock()
+        process.poll.return_value = None
+
+        def runner(*args, on_start=None, **kwargs):
+            on_start(process)
+            with patch.object(self.worker.time, "monotonic", side_effect=[0, 3]):
+                code, response = self.call("DELETE", f"/jobs/{job_id}")
+            self.assertEqual((code, response["status"]), (202, "cancel_requested"))
+            self.assertIn(job_id, self.worker.RUNNING)
+            process.terminate.assert_called_once()
+            process.kill.assert_called_once()
+            raise subprocess.TimeoutExpired([], 1)
+
+        with patch.object(self.worker, "_run_bounded", side_effect=runner):
+            self.worker.execute_job_async(job_id)
+        self.assertIn(job_id, self.worker.RUNNING)
+        self.assertIs(self.worker.PROCS[job_id], process)
+        self.assertEqual(self.call("GET", f"/jobs/{job_id}")[1]["status"], "outcome_unknown")
+        code, reply = self.call("DELETE", f"/jobs/{job_id}")
+        self.assertEqual((code, reply["status"]), (409, "outcome_unknown"))
+        next_code, next_reply = self.submit(idempotency_key="fixture-next")
+        self.assertEqual((next_code, next_reply["status"]), (202, "queued"))
+        self.assertIn(next_reply["job_id"], self.worker.QUEUE)
+        self.assertIn(job_id, self.worker.RUNNING)
+        self.spawn.assert_called_once()
+
+    def test_cancelled_queued_job_never_launches_or_releases_running_slot(self):
+        self.worker.GUARD_CANCEL = True
+        self.worker.GUARD_CONCURRENCY = True
+        first = self.initial()
+        code, queued = self.submit(idempotency_key="fixture-queued")
+        self.assertEqual((code, queued["status"]), (202, "queued"))
+        pending = queued["job_id"]
+        running = first["job_id"]
+        code, receipt = self.call("DELETE", f"/jobs/{pending}")
+        self.assertEqual((code, receipt["cancel_evidence"]), (200, "never_started"))
+        self.assertIn(running, self.worker.RUNNING)
+        self.assertNotIn(pending, self.worker.RUNNING)
+        with patch.object(self.worker, "_run_bounded",
+                          return_value=subprocess.CompletedProcess([], 0, "fixture", "")) as mock_run, \
+                patch.object(self.worker, "_cgroup_snapshot", return_value={}):
+            self.worker.execute_job_async(running)
+            self.worker.execute_job_async(pending)
+            self.assertEqual(mock_run.call_count, 1)
+        self.assertNotIn(pending, self.worker.QUEUE)
+        self.assertEqual(self.call("GET", f"/jobs/{pending}")[1]["cancel_evidence"], "never_started")
+        self.assertEqual(self.call("GET", f"/jobs/{running}")[1]["status"], "succeeded")
+        self.spawn.assert_called_once()
+
+    def test_cancel_persist_failure_never_unfences_a_late_executor(self):
+        self.worker.GUARD_CANCEL = True
+        first = self.initial()
+        job_id = first["job_id"]
+        with patch.object(self.worker, "_state_put_idem", side_effect=OSError("fixture durable failure")):
+            code, response = self.call("DELETE", f"/jobs/{job_id}")
+        self.assertEqual((code, response["status"]), (503, "outcome_unknown"))
+        with patch.object(self.worker, "_run_bounded") as run:
+            self.worker.execute_job_async(job_id)
+            run.assert_not_called()
+        self.assertEqual(self.call("GET", f"/jobs/{job_id}")[1]["status"], "outcome_unknown")
+        self.assertEqual(self.call("DELETE", f"/jobs/{job_id}")[1]["status"], "outcome_unknown")
+        self.assertEqual(self.submit()[1]["status"], "outcome_unknown")
+        self.spawn.assert_called_once()
+
+    def test_cancel_owned_without_registered_handle_retains_capacity_if_runner_fails(self):
+        self.worker.GUARD_CANCEL = True
+        first = self.initial()
+        job_id = first["job_id"]
+
+        def runner(*args, **kwargs):
+            code, receipt = self.call("DELETE", f"/jobs/{job_id}")
+            self.assertEqual((code, receipt["status"]), (202, "cancel_requested"))
+            self.assertIn(job_id, self.worker.RUNNING)
+            raise OSError("fixture unverified launch")
+
+        with patch.object(self.worker, "_run_bounded", side_effect=runner):
+            self.worker.execute_job_async(job_id)
+        self.assertIn(job_id, self.worker.RUNNING)
+        self.assertEqual(self.call("GET", f"/jobs/{job_id}")[1]["status"], "outcome_unknown")
+        self.spawn.assert_called_once()
+
+    def test_cancel_terminal_write_refuses_changed_durable_reservation(self):
+        self.worker.GUARD_CANCEL = True
+        first = self.initial()
+        job_id = first["job_id"]
+        put = self.worker._state_put_idem
+        prior = self.worker._state_get_idem("fixture-task")
+        changed = json.loads(prior["snapshot"])
+        changed["request_sha256"] = "e" * 64
+
+        def concurrent_update(key, **fields):
+            put(key, job_id=job_id, state="running", snapshot=json.dumps(changed))
+            return put(key, **fields)
+
+        with patch.object(self.worker, "_state_put_idem", side_effect=concurrent_update):
+            code, receipt = self.call("DELETE", f"/jobs/{job_id}")
+        self.assertEqual((code, receipt["status"]), (503, "outcome_unknown"))
+        row = self.worker._state_get_idem("fixture-task")
+        self.assertEqual(row["state"], "running")
+        self.assertEqual(json.loads(row["snapshot"])["request_sha256"], "e" * 64)
+        with patch.object(self.worker, "_run_bounded") as run:
+            self.worker.execute_job_async(job_id)
+            run.assert_not_called()
+        self.spawn.assert_called_once()
+
+    def test_guarded_timeout_without_exit_observation_retains_slot(self):
+        self.worker.GUARD_CANCEL = True
+        first = self.initial()
+        job_id = first["job_id"]
+        process = unittest.mock.Mock()
+        process.poll.return_value = None
+
+        def runner(*args, on_start=None, **kwargs):
+            on_start(process)
+            raise subprocess.TimeoutExpired([], 1)
+
+        with patch.object(self.worker, "_run_bounded", side_effect=runner):
+            self.worker.execute_job_async(job_id)
+        self.assertIn(job_id, self.worker.RUNNING)
+        self.assertIs(self.worker.PROCS[job_id], process)
+        self.assertEqual(self.call("GET", f"/jobs/{job_id}")[1]["status"], "outcome_unknown")
+        self.spawn.assert_called_once()
+
+    def test_guarded_timeout_with_direct_exit_and_feature_off_preserve_failure(self):
+        for guarded in (True, False):
+            with self.subTest(guarded=guarded):
+                self.worker.GUARD_CANCEL = guarded
+                code, first = self.submit(idempotency_key=f"fixture-timeout-{guarded}")
+                self.assertEqual(code, 202)
+                job_id = first["job_id"]
+                process = unittest.mock.Mock()
+                process.poll.return_value = -9
+
+                def runner(*args, on_start=None, **kwargs):
+                    if on_start:
+                        on_start(process)
+                    raise subprocess.TimeoutExpired([], 1)
+
+                with patch.object(self.worker, "_run_bounded", side_effect=runner),                         patch.object(self.worker, "_cgroup_snapshot", return_value={}):
+                    self.worker.execute_job_async(job_id)
+                self.assertNotIn(job_id, self.worker.RUNNING)
+                self.assertEqual(self.call("GET", f"/jobs/{job_id}")[1]["status"], "failed")
+
+    def test_cancel_after_durable_success_does_not_reclassify_it(self):
+        self.worker.GUARD_CANCEL = True
+        first = self.initial()
+        job_id = first["job_id"]
+        with patch.object(self.worker, "_run_bounded",
+                          return_value=subprocess.CompletedProcess([], 0, "fixture", "")), \
+                patch.object(self.worker, "_cgroup_snapshot", return_value={}):
+            self.worker.execute_job_async(job_id)
+        code, receipt = self.call("DELETE", f"/jobs/{job_id}")
+        self.assertEqual((code, receipt["status"]), (200, "succeeded"))
+        self.assertNotIn(job_id, self.worker.CANCELLED)
+        self.assertEqual(self.call("GET", f"/jobs/{job_id}")[1]["status"], "succeeded")
+
+    def test_cancel_evidence_digest_rejects_corrupted_terminal_classification(self):
+        self.worker.GUARD_CANCEL = True
+        first = self.initial()
+        job_id = first["job_id"]
+        code, receipt = self.call("DELETE", f"/jobs/{job_id}")
+        self.assertEqual(code, 200)
+        self.assertEqual(len(receipt["cancel_evidence_sha256"]), 64)
+        row = self.worker._state_get_idem("fixture-task")
+        snapshot = json.loads(row["snapshot"])
+        # A structurally plausible alternative classification is not the
+        # cancellation evidence originally bound to this reservation.
+        snapshot.update(cancel_evidence="direct_process_exit_observed",
+                        execution_claimed=True, direct_process_exit_code=-15)
+        self.worker._state_put_idem("fixture-task", job_id=job_id, state="cancelled",
+                                    snapshot=json.dumps(snapshot))
+        self.restart()
+        self.assertEqual(self.call("GET", f"/jobs/{job_id}")[1]["status"], "outcome_unknown")
+        self.spawn.assert_called_once()
+
+    def test_legacy_cancelled_snapshot_without_exit_evidence_is_unknown(self):
+        self.worker.GUARD_CANCEL = True
+        first = self.initial()
+        job_id = first["job_id"]
+        self.assertEqual(self.call("DELETE", f"/jobs/{job_id}")[0], 200)
+        row = self.worker._state_get_idem("fixture-task")
+        snapshot = json.loads(row["snapshot"])
+        snapshot.pop("cancel_evidence")
+        self.worker._state_put_idem("fixture-task", job_id=job_id, state="cancelled",
+                                    snapshot=json.dumps(snapshot))
+        self.restart()
+        self.assertEqual(self.call("GET", f"/jobs/{job_id}")[1]["status"], "outcome_unknown")
+        self.assertEqual(self.submit()[1]["status"], "outcome_unknown")
+        self.spawn.assert_called_once()
 
 
 if __name__ == "__main__":

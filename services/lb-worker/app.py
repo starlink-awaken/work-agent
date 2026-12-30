@@ -183,7 +183,7 @@ def _state_get_idem(key, *, by_job_id=False):
     return dict(zip(keys, row))
 
 
-def _state_put_idem(key, **fields):
+def _state_put_idem(key, *, expected_snapshot=None, **fields):
     cols = ["key"]
     vals = [key]
     for k, v in fields.items():
@@ -198,11 +198,17 @@ def _state_put_idem(key, **fields):
                              % (",".join(cols), ",".join(["?"] * len(cols))), vals)
             else:
                 updates = [name for name in fields if name != "job_id"]
-                conn.execute(
-                    "UPDATE idem SET " + ",".join(name + " = ?" for name in updates)
-                    + " WHERE key = ? AND job_id = ? AND revoked = 0",
-                    [fields[name] for name in updates] + [key, fields["job_id"]],
+                where = " WHERE key = ? AND job_id = ? AND revoked = 0"
+                values = [fields[name] for name in updates] + [key, fields["job_id"]]
+                if expected_snapshot is not None:
+                    where += " AND snapshot = ?"
+                    values.append(expected_snapshot)
+                cursor = conn.execute(
+                    "UPDATE idem SET " + ",".join(name + " = ?" for name in updates) + where,
+                    values,
                 )
+                if expected_snapshot is not None and cursor.rowcount != 1:
+                    raise ValueError("durable reservation changed before completion")
             conn.commit()
         finally:
             conn.close()
@@ -248,6 +254,7 @@ def _readback(row):
           and row.get("completed_at")
           and isinstance(snapshot.get("exit_code"), int)
           and ((row["state"] == "succeeded") == (snapshot["exit_code"] == 0))
+          and (row["state"] != "cancelled" or _valid_cancel_evidence(snapshot))
           and isinstance(snapshot.get("stdout"), str)
           and isinstance(snapshot.get("stderr"), str)
           and row.get("output_sha256") == _sha256_hex(snapshot["stdout"])
@@ -257,7 +264,7 @@ def _readback(row):
         snapshot["effect_digest"] = row["effect_digest"]
     elif (live is not None and live.get("request_sha256")
           and live["request_sha256"] == snapshot.get("request_sha256")
-          and live.get("status") in ("pending", "queued", "running")):
+          and live.get("status") in ("pending", "queued", "running", "cancel_requested")):
         snapshot = live
         status = live["status"]
     else:
@@ -445,8 +452,8 @@ def _release_slot(job_id):
     ⚠⚠⚥ **P1 修正**：已被取消的排队任务**不得再被执行**
       ⇒ 否则「取消」只是改了状态字，副作用照样发生（= 取消是假的）。
 
-    ⚠⚠⚥ **一次性守卫**：`cancel` 路径会**同步**释放槽位 ⇒ 执行线程随后再调一次时
-      ⇒ **不得重复拉队列**（否则会多起一个任务 ⇒ 并发闸被突破）。
+    ⚠⚠⚥ **一次性守卫**：只由已确认不启动/退出的收尾释放槽位；迟到的重复收尾
+      不得再次拉队列。取消请求本身不是释放依据。
     """
     nxt = None
     with SLOT_LOCK:
@@ -462,13 +469,8 @@ def _release_slot(job_id):
             with JOB_CANCEL_LOCK:
                 was_cancelled = cand in CANCELLED
             if was_cancelled:
-                with JOBS_LOCK:
-                    j = JOBS.get(cand)
-                    if j is not None and j.get("status") == "queued":
-                        j["status"] = "cancelled"
-                        j["exit_code"] = -3
-                        j["completed_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
-                        j["cancelled_by_client"] = True
+                # The cancellation lifecycle owns evidence; queue removal
+                # does not itself create a terminal job state.
                 continue
             if GUARD_CONCURRENCY and len(RUNNING) >= MAX_CONCURRENCY:
                 QUEUE.insert(0, cand)   # ⚠ 槽位已被别人抢走 ⇒ 放回队首
@@ -478,11 +480,16 @@ def _release_slot(job_id):
             break
     if nxt is None:
         return
-    with JOBS_LOCK:
-        job = JOBS.get(nxt)
-        if job is not None:
-            job["status"] = "running"
-            job["started_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    with JOB_CANCEL_LOCK:
+        if GUARD_CANCEL and nxt in CANCELLED:
+            # A concurrent pre-start cancellation owns finalization/release.
+            return
+        if not GUARD_CANCEL:
+            with JOBS_LOCK:
+                job = JOBS.get(nxt)
+                if job is not None:
+                    job["status"] = "running"
+                    job["started_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     _spawn(nxt)
 
 
@@ -615,23 +622,171 @@ def _run_bounded(argv, timeout, capture_output=True, text=True, on_start=None):
 ALLOWED_DATA_CLASSES = {"public", "internal"}
 FORBIDDEN_DATA_CLASSES = {"unit-restricted", "home-private"}
 
+def _cancel_evidence_digest(snapshot):
+    fields = ("job_id", "idempotency_key", "request_sha256", "cancel_evidence",
+              "execution_claimed", "direct_process_exit_code", "completed_at",
+              "exit_code", "stdout", "stderr", "cancelled_by_client")
+    body = {key: snapshot.get(key) for key in fields}
+    return _sha256_hex(json.dumps(body, sort_keys=True, separators=(",", ":"),
+                                  ensure_ascii=False, allow_nan=False))
+
+
+def _valid_cancel_evidence(snapshot):
+    if snapshot.get("exit_code") != -3 or snapshot.get("cancelled_by_client") is not True:
+        return False
+    try:
+        if snapshot.get("cancel_evidence_sha256") != _cancel_evidence_digest(snapshot):
+            return False
+    except (TypeError, ValueError):
+        return False
+    kind = snapshot.get("cancel_evidence")
+    claimed = snapshot.get("execution_claimed")
+    direct_exit = snapshot.get("direct_process_exit_code")
+    if kind == "never_started":
+        return claimed is False and direct_exit is None
+    if kind == "direct_process_exit_observed":
+        return claimed is True and type(direct_exit) is int
+    return False
+
+
+def _direct_exit(proc):
+    if proc is None:
+        return None
+    try:
+        code = proc.poll()
+    except Exception:
+        return None
+    return code if type(code) is int else None
+
+
+def _request_process_stop(proc):
+    """Bound the signal attempt; no signal call itself proves termination."""
+    if proc is None or _direct_exit(proc) is not None:
+        return
+    try:
+        proc.terminate()
+    except Exception:
+        pass
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline:
+        if _direct_exit(proc) is not None:
+            return
+        time.sleep(0.05)
+    if _direct_exit(proc) is None:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
+def _complete_guarded_cancel(job_id, evidence, stdout="", stderr="", direct_exit=None):
+    """Publish only a fenced no-launch or an observed direct-process exit."""
+    with JOB_CANCEL_LOCK:
+        with JOBS_LOCK:
+            job = JOBS[job_id]
+            claimed = bool(job.get("execution_claimed"))
+            if not ((evidence == "never_started" and not claimed and job_id not in PROCS and direct_exit is None)
+                    or (evidence == "direct_process_exit_observed" and claimed and type(direct_exit) is int)):
+                job.update(status="outcome_unknown", exit_code=None)
+                return 409, {"job_id": job_id, "status": "outcome_unknown", "exit_code": None}
+            job.update(
+                status="cancelled", exit_code=-3, stdout=stdout or "",
+                stderr=stderr or "cancelled by client",
+                completed_at=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                cancelled_by_client=True, cancel_evidence=evidence,
+                execution_claimed=claimed,
+                direct_process_exit_code=direct_exit,
+            )
+            job["cancel_evidence_sha256"] = _cancel_evidence_digest(job)
+            snapshot = dict(job)
+        PROCS.pop(job_id, None)
+    if not _valid_cancel_evidence(snapshot):
+        # Callers cannot certify a terminal state without qualifying evidence.
+        with JOBS_LOCK:
+            JOBS[job_id]["status"] = "outcome_unknown"
+            JOBS[job_id]["exit_code"] = None
+        return 409, {"job_id": job_id, "status": "outcome_unknown", "exit_code": None}
+
+    # The execution itself is now fenced or directly observed ended. Durable
+    # proof and capacity are independent: storage failure must not cause replay.
+    if GUARD_PERSIST:
+        try:
+            prior = _state_get_idem(job_id, by_job_id=True)
+            original = _persisted_snapshot(prior) if prior else {}
+            if (not prior or prior.get("revoked")
+                    or prior.get("key") != snapshot.get("idempotency_key")
+                    or prior.get("state") not in ("pending", "queued", "running", "cancel_requested")
+                    or original.get("job_id") != job_id
+                    or original.get("idempotency_key") != snapshot.get("idempotency_key")
+                    or not snapshot.get("request_sha256")
+                    or original.get("request_sha256") != snapshot.get("request_sha256")
+                    or original.get("request_caller_id") != snapshot.get("request_caller_id")):
+                raise ValueError("durable reservation identity not verified")
+            _state_put_idem(
+                snapshot["idempotency_key"], job_id=job_id, state="cancelled",
+                expected_snapshot=prior["snapshot"],
+                snapshot=json.dumps(snapshot, ensure_ascii=False),
+                output_sha256=_sha256_hex(snapshot["stdout"]),
+                effect_digest=_sha256_hex(snapshot["stdout"] + "\n" + snapshot["stderr"]),
+                epoch=snapshot.get("epoch"), completed_at=snapshot["completed_at"],
+            )
+            row = _state_get_idem(job_id, by_job_id=True)
+            receipt = _readback(row) if row else {}
+        except Exception:
+            receipt = {}
+        if (receipt.get("status") != "cancelled" or receipt.get("cancel_evidence") != evidence
+                or receipt.get("request_sha256") != snapshot["request_sha256"]
+                or receipt.get("idempotency_key") != snapshot["idempotency_key"]
+                or receipt.get("direct_process_exit_code") != direct_exit
+                or receipt.get("cancel_evidence_sha256") != snapshot["cancel_evidence_sha256"]):
+            _release_slot(job_id)
+            return 503, {
+                "job_id": job_id, "status": "outcome_unknown", "exit_code": None,
+                "reason": "durable_cancel_not_verified",
+            }
+    else:
+        receipt = _public_receipt(snapshot)
+        receipt["idempotency_persisted"] = False
+    _release_slot(job_id)
+    return 200, {
+        "job_id": job_id, "status": "cancelled", "exit_code": -3,
+        "cancel_evidence": evidence, "direct_process_exit_code": direct_exit,
+        "cancel_evidence_sha256": snapshot["cancel_evidence_sha256"],
+        "idempotency_persisted": receipt.get("idempotency_persisted", False),
+    }
+
 def execute_job_async(job_id):
     """执行一个 job（⚠⚠⚥ **P1：参数只剩 job_id** —— 命令/参数/超时从 `JOBS` 读，
     这样**排队中的任务**可以在被拉起时再取参数 ⇒ 支持并发闸与取消语义）。"""
-    with JOBS_LOCK:
-        job = JOBS.get(job_id)
-        if job is None:
-            return
-        cmd = job.get("cmd")
-        args = job.get("args", [])
-        timeout = job.get("timeout", 30)
-        job["status"] = "running"
-        job["started_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    # The same lock serializes cancellation with ownership of executor entry.
+    # A job cancelled before ownership is fenced even if a spawn was queued.
+    with JOB_CANCEL_LOCK:
+        with JOBS_LOCK:
+            job = JOBS.get(job_id)
+            if job is None or (GUARD_CANCEL and (
+                    job_id in CANCELLED or job.get("execution_claimed")
+                    or job.get("status") in ("succeeded", "failed", "cancelled", "outcome_unknown"))):
+                return
+            if GUARD_CANCEL:
+                job["execution_claimed"] = True
+            cmd = job.get("cmd")
+            args = job.get("args", [])
+            timeout = job.get("timeout", 30)
+            job["status"] = "running"
+            job["started_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     full_cmd = [cmd] + args
 
     def _register(proc):
-        PROCS[job_id] = proc
+        with JOB_CANCEL_LOCK:
+            PROCS[job_id] = proc
+            requested = job_id in CANCELLED
+        if requested:
+            # Control may have arrived between ownership and process-handle
+            # registration. Do not lose it, and do not release capacity here.
+            _request_process_stop(proc)
 
+    completed = False
+    runner_exit_code = None
     try:
         # ⚠⚠⚥ **⚠ 原本是 `subprocess.run(..., timeout=timeout)`**
         #   ⚠ **POSIX 陷阱**：⚠ 超时后 `process.wait()` ⇒ **无限等**
@@ -639,9 +794,11 @@ def execute_job_async(job_id):
         #   ⇒ ⇒ ✅ **⇒ 改成有界执行**（⚠ 语义对齐：⚠ 超时照抛 `TimeoutExpired`）
         proc = _run_bounded(full_cmd, timeout, capture_output=True, text=True,
                             on_start=_register if GUARD_CANCEL else None)
-        exit_code = proc.returncode
-        stdout = proc.stdout[:4000]
-        stderr = proc.stderr[:2000]
+        completed = True
+        runner_exit_code = proc.returncode
+        exit_code = runner_exit_code
+        stdout = (proc.stdout or "")[:4000]
+        stderr = (proc.stderr or "")[:2000]
         status = "succeeded" if exit_code == 0 else "failed"
     except subprocess.TimeoutExpired:
         exit_code = -1
@@ -654,31 +811,47 @@ def execute_job_async(job_id):
         stderr = f"Execution error: {str(e)}"
         status = "failed"
 
-    # ⚠⚠⚥ **P1**：被取消的任务**保留 cancelled 语义**（否则终止信号会被算成 failed）
+    # Serialize the terminal decision with a cancellation request. A normal
+    # completion that won the lock remains a normal completion.
     with JOB_CANCEL_LOCK:
-        if job_id in CANCELLED:
-            status = "cancelled"
-            exit_code = -3
-            stdout = stdout or ""
-            stderr = stderr or "cancelled by client"
-
-    with JOBS_LOCK:
-        JOBS[job_id]["status"] = status
-        JOBS[job_id]["exit_code"] = exit_code
-        JOBS[job_id]["stdout"] = stdout
-        JOBS[job_id]["stderr"] = stderr
-        JOBS[job_id]["completed_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
-        if GUARD_PERSIST:
-            # ⚠⚠⚥ **F17（部分）**：回写**服务级 cgroup** 观测值（⚠ **不是每任务归因**）
-            JOBS[job_id]["resource_sample"] = _cgroup_snapshot()
+        requested = GUARD_CANCEL and job_id in CANCELLED
+        handle = PROCS.get(job_id)
+        observed_exit = runner_exit_code if completed and type(runner_exit_code) is int else _direct_exit(handle)
+        if not requested and GUARD_CANCEL and observed_exit is None:
+            # The same safety fence applies to an uncertain failure/timeout
+            # while guarded execution owns a slot, not only after DELETE.
+            with JOBS_LOCK:
+                JOBS[job_id].update(status="outcome_unknown", exit_code=None,
+                                    execution_evidence="exit_unconfirmed")
+            return
+        if not requested:
+            with JOBS_LOCK:
+                JOBS[job_id]["status"] = status
+                JOBS[job_id]["exit_code"] = exit_code
+                JOBS[job_id]["stdout"] = stdout
+                JOBS[job_id]["stderr"] = stderr
+                JOBS[job_id]["completed_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+                if GUARD_PERSIST:
+                    JOBS[job_id]["resource_sample"] = _cgroup_snapshot()
+            PROCS.pop(job_id, None)
+    if requested:
+        if observed_exit is None:
+            # The bounded runner returned but direct-process exit is unknown.
+            # Preserve the handle and the slot: no successor or retry may be
+            # admitted on the assumption that cancellation succeeded.
+            with JOBS_LOCK:
+                JOBS[job_id].update(status="outcome_unknown", exit_code=None,
+                                    cancel_evidence="exit_unconfirmed")
+            return
+        _complete_guarded_cancel(job_id, "direct_process_exit_observed",
+                                 stdout=stdout, stderr=stderr, direct_exit=observed_exit)
+        return
 
     with METRICS_LOCK:
         if status == "succeeded":
             METRICS["succeeded"] += 1
         elif status != "cancelled":
             METRICS["failed"] += 1
-
-    PROCS.pop(job_id, None)
 
     # ⚠⚠⚥ **P1**：幂等状态持久化落库（提案 §1.3）⇒ **跨 worker 重启**同键仍可命中
     if GUARD_PERSIST:
@@ -1114,45 +1287,57 @@ class LBTaskHandler(BaseHTTPRequestHandler):
             return
         if not self._authorize_control("DELETE", path, job_id):
             return
-        with JOBS_LOCK:
-            job = JOBS.get(job_id)
-        if not job:
-            self._send_json(404, {"error": f"job not found: {job_id}"})
-            return
-        if job.get("status") in ("succeeded", "failed", "cancelled"):
-            self._send_json(200, {"job_id": job_id, "status": job.get("status"),
-                                  "exit_code": job.get("exit_code")})
-            return
         with JOB_CANCEL_LOCK:
-            CANCELLED.add(job_id)
-        proc = PROCS.get(job_id)
-        if proc is not None:
-            try:
-                proc.terminate()
-            except Exception:
-                pass
-            # ⚠ 给它一点时间自己退；不退再杀（⚠ **不回收** ⇒ 不引入无界等待）
-            deadline = time.time() + 2.0
-            while time.time() < deadline:
-                if proc.poll() is not None:
-                    break
-                time.sleep(0.05)
-            if proc.poll() is None:
+            with JOBS_LOCK:
+                job = JOBS.get(job_id)
+                if job is None:
+                    action = "missing"
+                elif job.get("status") in ("succeeded", "failed", "cancelled"):
+                    action = "terminal"
+                    terminal = dict(job)
+                else:
+                    handle = PROCS.get(job_id)
+                    claimed = bool(job.get("execution_claimed") or handle is not None)
+                    CANCELLED.add(job_id)
+                    if job.get("status") == "outcome_unknown":
+                        action = "unknown"
+                    else:
+                        job["status"] = "cancel_requested"
+                        job["exit_code"] = None
+                        action = "request" if claimed else "never_started"
+        if action == "missing":
+            self._send_json(404, {"error": "job not found"})
+            return
+        if action == "terminal":
+            if GUARD_PERSIST:
                 try:
-                    proc.kill()
+                    row = _state_get_idem(job_id, by_job_id=True)
+                    terminal = _readback(row) if row else {}
                 except Exception:
-                    pass
-        with JOBS_LOCK:
-            job["status"] = "cancelled"
-            job["exit_code"] = -3
-            job["completed_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
-            job["cancelled_by_client"] = True
-        # ⚠⚠⚥ **同步释放槽位**（提案 §1.4「DELETE ⇒ 释放租约/槽位」）
-        #   ⇒ 释放是**确定**的，不依赖执行线程何时收尾（异步释放会让
-        #     「刚 cancel 完就派下一个任务」的那个任务先排队一轮）。
-        #   ⚠ 一次性守卫在 `_release_slot` 内 ⇒ 执行线程随后的那次调用是**幂等空操作**。
-        _release_slot(job_id)
-        self._send_json(200, {"job_id": job_id, "status": "cancelled", "exit_code": -3})
+                    terminal = {}
+            if terminal.get("status") not in ("succeeded", "failed", "cancelled") or (
+                    terminal.get("status") == "cancelled" and not _valid_cancel_evidence(terminal)):
+                self._send_json(503, {"job_id": job_id, "status": "outcome_unknown", "exit_code": None,
+                                      "reason": "durable_terminal_not_verified"})
+                return
+            self._send_json(200, {key: terminal[key] for key in (
+                "job_id", "status", "exit_code", "cancel_evidence", "direct_process_exit_code",
+                "cancel_evidence_sha256", "idempotency_persisted") if key in terminal})
+            return
+        if action == "never_started":
+            code, receipt = _complete_guarded_cancel(job_id, "never_started")
+            self._send_json(code, receipt)
+            return
+        if action == "unknown":
+            self._send_json(409, {"job_id": job_id, "status": "outcome_unknown",
+                                  "exit_code": None, "reason": "exit_unconfirmed",
+                                  "capacity_retained": True})
+            return
+        # Requests for owned executions are not terminal responses. The
+        # executor owns confirmation and slot release, even if signal succeeds.
+        _request_process_stop(handle)
+        self._send_json(202, {"job_id": job_id, "status": "cancel_requested",
+                              "exit_code": None, "capacity_release_policy": "after_exit_evidence"})
 
     def log_message(self, format, *args):
         # Concise logging
