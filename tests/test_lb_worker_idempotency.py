@@ -56,17 +56,24 @@ class WorkerIdentityTests(unittest.TestCase):
             "target_host": "fixture-host", "idempotency_key": "fixture-task",
         }
 
-    def call(self, method, path="/jobs", payload=None, *, auth=True, key_id="fixture"):
+    def call(self, method, path="/jobs", payload=None, *, auth=True, key_id="fixture", signature_message=None,
+             signature_override=None):
         raw = json.dumps(payload) if payload is not None else ""
         handler = self.worker.LBTaskHandler.__new__(self.worker.LBTaskHandler)
         handler.path = path
         handler.rfile = io.BytesIO(raw.encode("utf-8"))
         handler.headers = {"Content-Length": str(len(raw.encode("utf-8")))}
         if auth:
-            message = raw if method == "POST" else path
+            if signature_message is not None:
+                message = signature_message
+            elif method == "DELETE" or (method == "POST" and path.endswith("/revoke")):
+                message = f"control:{method}:{path}"
+            else:
+                message = raw if method == "POST" else path
             handler.headers.update({
                 "X-LB-Auth-Key": key_id,
-                "X-LB-Signature": self.worker._hmac_hex("fixture-only", key_id + ":" + message),
+                "X-LB-Signature": (signature_override if signature_override is not None
+                                   else self.worker._hmac_hex("fixture-only", key_id + ":" + message)),
             })
         answers = []
         handler._send_json = lambda status, body: answers.append((status, dict(body)))
@@ -251,6 +258,184 @@ class WorkerIdentityTests(unittest.TestCase):
         self.assertEqual(code, 202)
         self.assertNotIn("request_sha256", reply)
         self.assertIsNone(self.worker._state_get_idem("fixture-task"))
+
+
+    def _control_routes(self, job_id):
+        self.worker.GUARD_CANCEL = True
+        return [("POST", f"/jobs/{job_id}/revoke"), ("DELETE", f"/jobs/{job_id}")]
+
+    def _guarded_state(self, job_id):
+        return (
+            dict(self.worker._state_get_idem(job_id, by_job_id=True) or {}),
+            json.dumps(self.worker.JOBS.get(job_id), sort_keys=True),
+            set(self.worker.RUNNING), list(self.worker.QUEUE), set(self.worker.CANCELLED),
+            json.dumps(self.worker.METRICS, sort_keys=True),
+        )
+
+    def test_control_denials_are_method_bound_and_side_effect_free(self):
+        first = self.initial()
+        job_id = first["job_id"]
+        before = self._guarded_state(job_id)
+        with patch.object(self.worker, "_release_slot", wraps=self.worker._release_slot) as release, \
+                patch.object(self.worker, "_state_revoke", wraps=self.worker._state_revoke) as revoke:
+            for method, path in self._control_routes(job_id):
+                for auth, key, msg, expected in (
+                    (False, "fixture", None, 401),
+                    (True, "other-fixture", None, 404),
+                    (True, "fixture", path, 401),
+                    (True, "fixture", "", 401),
+                    (True, "fixture", f"control:GET:{path}", 401),
+                ):
+                    with self.subTest(method=method, auth=auth, key=key, message=msg):
+                        code, reply = self.call(method, path, auth=auth, key_id=key,
+                                                signature_message=msg)
+                        self.assertEqual(code, expected)
+                        self.assertNotIn("job_id", reply)
+                        self.assertEqual(self._guarded_state(job_id), before)
+            release.assert_not_called()
+            revoke.assert_not_called()
+        self.spawn.assert_called_once()
+
+    def test_malformed_signatures_fail_closed(self):
+        first = self.initial()
+        job_id = first["job_id"]
+        before = self._guarded_state(job_id)
+        for method, path in self._control_routes(job_id):
+            for invalid in ("", "a" * 63, "é" * 64, "z" * 64):
+                with self.subTest(method=method, length=len(invalid)):
+                    code, reply = self.call(method, path, signature_override=invalid)
+                    self.assertEqual(code, 401)
+                    self.assertNotIn("job_id", reply)
+                    self.assertEqual(self._guarded_state(job_id), before)
+
+    def test_duplicate_or_conflicting_durable_reservation_fails_closed(self):
+        first = self.initial()
+        job_id = first["job_id"]
+        row = self.worker._state_get_idem(job_id, by_job_id=True)
+        before = self._guarded_state(job_id)
+        for method, path in self._control_routes(job_id):
+            with patch.object(self.worker, "_state_get_idem", return_value=dict(row, key="different-key")):
+                code, reply = self.call(method, path)
+            self.assertEqual(code, 404)
+            self.assertNotIn("job_id", reply)
+            self.assertEqual(self._guarded_state(job_id), before)
+        # Actual disposable SQLite permits legacy duplicates by job_id; an
+        # ambiguous reservation is not authority to mutate either row.
+        self.worker._state_put_idem("fixture-other", job_id=job_id, state="pending", snapshot=row["snapshot"])
+        for method, path in self._control_routes(job_id):
+            code, reply = self.call(method, path)
+            self.assertEqual(code, 503)
+            self.assertNotIn("job_id", reply)
+        self.assertFalse(self.worker._state_get_idem("fixture-task")["revoked"])
+        self.assertFalse(self.worker._state_get_idem("fixture-other")["revoked"])
+        self.assertEqual(self.worker.JOBS[job_id]["status"], "pending")
+        self.spawn.assert_called_once()
+
+    def test_controls_do_not_signal_a_process_on_denial(self):
+        first = self.initial()
+        job_id = first["job_id"]
+        self.worker.GUARD_CANCEL = True
+        with patch.dict(self.worker.PROCS, {job_id: unittest.mock.Mock()}):
+            proc = self.worker.PROCS[job_id]
+            before = self._guarded_state(job_id)
+            code, reply = self.call("DELETE", f"/jobs/{job_id}", key_id="other-fixture")
+            self.assertEqual(code, 404)
+            self.assertNotIn("job_id", reply)
+            proc.terminate.assert_not_called()
+            proc.kill.assert_not_called()
+            self.assertEqual(self._guarded_state(job_id), before)
+
+    def test_durable_control_identity_unavailable_never_falls_back(self):
+        first = self.initial()
+        job_id = first["job_id"]
+        before = self._guarded_state(job_id)
+        for method, path in self._control_routes(job_id):
+            for defect, expected in ((None, 404), (OSError("fixture storage unavailable"), 503)):
+                with self.subTest(method=method, defect=type(defect).__name__):
+                    if defect is None:
+                        context = patch.object(self.worker, "_state_get_idem", return_value=None)
+                    else:
+                        context = patch.object(self.worker, "_state_get_idem", side_effect=defect)
+                    with context:
+                        code, reply = self.call(method, path)
+                    self.assertEqual(code, expected)
+                    self.assertNotIn("job_id", reply)
+                    self.assertEqual(self._guarded_state(job_id), before)
+        self.spawn.assert_called_once()
+
+    def test_legacy_or_mismatched_durable_control_binding_denied(self):
+        first = self.initial()
+        job_id = first["job_id"]
+        row = self.worker._state_get_idem(job_id, by_job_id=True)
+        for field in ("request_caller_id", "request_sha256", "idempotency_key", "job_id"):
+            snapshot = json.loads(row["snapshot"])
+            snapshot.pop(field)
+            altered = dict(row, snapshot=json.dumps(snapshot))
+            for method, path in self._control_routes(job_id):
+                with self.subTest(field=field, method=method):
+                    with patch.object(self.worker, "_state_get_idem", return_value=altered):
+                        code, reply = self.call(method, path)
+                    self.assertEqual(code, 404)
+                    self.assertNotIn("job_id", reply)
+        self.assertEqual(self.worker._state_get_idem(job_id, by_job_id=True), row)
+        self.assertEqual(self.worker.JOBS[job_id]["status"], "pending")
+        self.spawn.assert_called_once()
+
+    def test_durable_control_refuses_conflicting_live_attempt(self):
+        first = self.initial()
+        job_id = first["job_id"]
+        self.worker.JOBS[job_id]["request_sha256"] = "a" * 64
+        before = self._guarded_state(job_id)
+        for method, path in self._control_routes(job_id):
+            with self.subTest(method=method):
+                code, reply = self.call(method, path)
+                self.assertEqual(code, 404)
+                self.assertNotIn("job_id", reply)
+                self.assertEqual(self._guarded_state(job_id), before)
+
+    def test_own_signed_revoke_preserves_existing_durable_semantics(self):
+        first = self.initial()
+        job_id = first["job_id"]
+        code, reply = self.call("POST", f"/jobs/{job_id}/revoke")
+        self.assertEqual((code, reply["job_id"], reply["status"]), (200, job_id, "revoked"))
+        self.assertEqual(self.call("GET", f"/jobs/{job_id}")[1]["status"], "revoked")
+        self.assertEqual(self.submit()[1]["error"], "revoked")
+        self.spawn.assert_called_once()
+
+    def test_own_signed_cancel_is_control_not_durable_termination_proof(self):
+        first = self.initial()
+        self.worker.GUARD_CANCEL = True
+        job_id = first["job_id"]
+        code, reply = self.call("DELETE", f"/jobs/{job_id}")
+        self.assertEqual((code, reply["job_id"]), (200, job_id))
+        self.assertIn(job_id, self.worker.CANCELLED)
+        # The mocked spawn is not an actual process; no durable terminal
+        # completion was measured. Do not upgrade that readback to success.
+        self.assertEqual(self.call("GET", f"/jobs/{job_id}")[1]["status"], "outcome_unknown")
+        self.spawn.assert_called_once()
+
+    def test_nonpersistent_authenticated_cancel_uses_private_caller(self):
+        self.worker.GUARD_PERSIST = False
+        self.worker.GUARD_CANCEL = True
+        code, reply = self.submit()
+        self.assertEqual(code, 202)
+        job_id = reply["job_id"]
+        self.assertNotIn("request_caller_id", reply)
+        self.assertNotIn("request_caller_id", self.submit()[1])
+        self.assertNotIn("request_caller_id", self.call("GET", f"/jobs/{job_id}")[1])
+        before = self._guarded_state(job_id)
+        self.assertEqual(self.call("DELETE", f"/jobs/{job_id}", auth=False)[0], 401)
+        self.assertEqual(self.call("DELETE", f"/jobs/{job_id}", key_id="other-fixture")[0], 404)
+        self.assertEqual(self._guarded_state(job_id), before)
+        self.assertEqual(self.call("DELETE", f"/jobs/{job_id}")[0], 200)
+        self.spawn.assert_called_once()
+
+    def test_disabled_mutable_controls_remain_unsupported(self):
+        self.worker.GUARD_PERSIST = False
+        self.worker.GUARD_CANCEL = False
+        self.assertEqual(self.call("POST", "/jobs/fixture/revoke", auth=False)[0], 501)
+        self.assertEqual(self.call("DELETE", "/jobs/fixture", auth=False)[0], 501)
+        self.spawn.assert_not_called()
 
 
 if __name__ == "__main__":
