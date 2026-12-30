@@ -161,13 +161,14 @@ def _state_conn():
     return conn
 
 
-def _state_get_idem(key):
+def _state_get_idem(key, *, by_job_id=False):
     with _STATE_LOCK:
         conn = _state_conn()
         try:
             cur = conn.execute(
                 "SELECT job_id, state, snapshot, output_sha256, effect_digest, epoch,"
-                " created_at, completed_at, revoked FROM idem WHERE key = ?", (key,))
+                " created_at, completed_at, revoked FROM idem WHERE "
+                + ("job_id" if by_job_id else "key") + " = ?", (key,))
             row = cur.fetchone()
         finally:
             conn.close()
@@ -187,11 +188,84 @@ def _state_put_idem(key, **fields):
     with _STATE_LOCK:
         conn = _state_conn()
         try:
-            conn.execute("INSERT OR REPLACE INTO idem (%s) VALUES (%s)"
-                         % (",".join(cols), ",".join(["?"] * len(cols))), vals)
+            # A reservation must not replace another attempt or a revoked key.
+            if fields.get("state") == "pending":
+                conn.execute("INSERT INTO idem (%s) VALUES (%s)"
+                             % (",".join(cols), ",".join(["?"] * len(cols))), vals)
+            else:
+                updates = [name for name in fields if name != "job_id"]
+                conn.execute(
+                    "UPDATE idem SET " + ",".join(name + " = ?" for name in updates)
+                    + " WHERE key = ? AND job_id = ? AND revoked = 0",
+                    [fields[name] for name in updates] + [key, fields["job_id"]],
+                )
             conn.commit()
         finally:
             conn.close()
+
+
+def _request_digest(data, headers):
+    """Bind a key to canonical request content and authenticated caller identity."""
+    envelope = {
+        "request": data,
+        "caller": headers.get("X-LB-Auth-Key", "") if GUARD_AUTH else None,
+    }
+    return _sha256_hex(json.dumps(envelope, sort_keys=True, separators=(",", ":"),
+                                  ensure_ascii=False, allow_nan=False))
+
+
+def _persisted_snapshot(row):
+    try:
+        snapshot = json.loads(row.get("snapshot") or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return snapshot if isinstance(snapshot, dict) else {}
+
+
+def _public_receipt(snapshot):
+    return {key: value for key, value in snapshot.items() if key != "request_caller_id"}
+
+
+def _readback(row):
+    """Return a correlated attempt; never invent terminal state after restart."""
+    snapshot = _persisted_snapshot(row)
+    job_id = row["job_id"]
+    with JOBS_LOCK:
+        live = JOBS.get(job_id)
+        live = dict(live) if live is not None else None
+    if row.get("revoked"):
+        status = "revoked"
+    elif (row.get("state") in ("succeeded", "failed", "cancelled")
+          and snapshot.get("status") == row["state"]
+          and snapshot.get("job_id") == job_id
+          and isinstance(snapshot.get("request_sha256"), str)
+          and len(snapshot["request_sha256"]) == 64
+          and snapshot.get("completed_at") == row.get("completed_at")
+          and row.get("completed_at")
+          and isinstance(snapshot.get("exit_code"), int)
+          and ((row["state"] == "succeeded") == (snapshot["exit_code"] == 0))
+          and isinstance(snapshot.get("stdout"), str)
+          and isinstance(snapshot.get("stderr"), str)
+          and row.get("output_sha256") == _sha256_hex(snapshot["stdout"])
+          and row.get("effect_digest") == _sha256_hex(snapshot["stdout"] + "\n" + snapshot["stderr"])):
+        status = row["state"]
+        snapshot["output_sha256"] = row["output_sha256"]
+        snapshot["effect_digest"] = row["effect_digest"]
+    elif (live is not None and live.get("request_sha256")
+          and live["request_sha256"] == snapshot.get("request_sha256")
+          and live.get("status") in ("pending", "queued", "running")):
+        snapshot = live
+        status = live["status"]
+    else:
+        status = "outcome_unknown"
+    if status in ("revoked", "outcome_unknown"):
+        snapshot = {key: snapshot[key] for key in ("idempotency_key", "request_sha256")
+                    if key in snapshot}
+        snapshot["exit_code"] = None
+        if status == "outcome_unknown":
+            snapshot["reason"] = "persisted_attempt_not_verified"
+    snapshot.update(job_id=job_id, status=status, idempotency_persisted=True)
+    return _public_receipt(snapshot)
 
 
 def _state_revoke(key):
@@ -675,12 +749,42 @@ class LBTaskHandler(BaseHTTPRequestHandler):
 
         if path.startswith("/jobs/"):
             job_id = path[len("/jobs/"):]
+            key_id = None
+            if GUARD_PERSIST and GUARD_AUTH:
+                # Both live and durable receipts require the same signed GET path.
+                key_id = self.headers.get("X-LB-Auth-Key", "")
+                signature = self.headers.get("X-LB-Signature", "")
+                secret = _read_secret_file(AUTH_KEY_FILE)
+                if not secret or not key_id or not signature or not hmac.compare_digest(
+                        _hmac_hex(secret, key_id + ":" + path), signature):
+                    self._send_json(401, {"error": "unauthorized",
+                                         "reason": "missing_or_invalid_token"})
+                    return
+            if GUARD_PERSIST:
+                # The durable reservation is authoritative even while JOBS
+                # exists. Memory cannot supersede revocation or certify a
+                # terminal result whose persistence failed.
+                try:
+                    row = _state_get_idem(job_id, by_job_id=True)
+                except Exception as e:
+                    self._send_json(503, {"error": "state_store_unavailable",
+                                         "reason": type(e).__name__})
+                    return
+                if row:
+                    if GUARD_AUTH and _persisted_snapshot(row).get("request_caller_id") != key_id:
+                        self._send_json(404, {"error": "job not found"})
+                        return
+                    self._send_json(200, _readback(row))
+                    return
+                self._send_json(404, {"error": "job not found",
+                                     "reason": "durable_attempt_not_found"})
+                return
             with JOBS_LOCK:
                 job = JOBS.get(job_id)
             if not job:
                 self._send_json(404, {"error": f"job not found: {job_id}"})
                 return
-            self._send_json(200, job)
+            self._send_json(200, _public_receipt(job))
             return
 
         self._send_json(404, {"error": "not found"})
@@ -758,6 +862,16 @@ class LBTaskHandler(BaseHTTPRequestHandler):
             return
 
         # 3. Idempotency Check
+        request_digest = None
+        if GUARD_PERSIST:
+            if not isinstance(idempotency_key, str) or not idempotency_key.strip():
+                self._send_json(400, {"error": "idempotency_key_required"})
+                return
+            try:
+                request_digest = _request_digest(data, self.headers)
+            except (TypeError, ValueError):
+                self._send_json(400, {"error": "invalid_request_identity"})
+                return
         # ⚠⚠⚥ **P1**：持久化优先（提案 §1.3）⇒ **跨 worker 重启**同键仍命中；
         #   **撤回了的键 ⇒ 409 revoked**（不得重放副作用）。
         if idempotency_key:
@@ -770,6 +884,23 @@ class LBTaskHandler(BaseHTTPRequestHandler):
                     self._send_json(503, {"error": "state_store_unavailable", "reason": type(e).__name__})
                     return
                 if row:
+                    prior = _persisted_snapshot(row)
+                    if GUARD_AUTH and prior.get("request_caller_id") != self.headers.get("X-LB-Auth-Key"):
+                        with METRICS_LOCK:
+                            METRICS["rejected"] += 1
+                        self._send_json(409, {"error": "idempotency_conflict",
+                                             "reason": "identity_unverified"})
+                        return
+                    prior_digest = prior.get("request_sha256")
+                    if not prior_digest or prior_digest != request_digest:
+                        with METRICS_LOCK:
+                            METRICS["rejected"] += 1
+                        self._send_json(409, {
+                            "error": "idempotency_conflict",
+                            "reason": "request_mismatch" if prior_digest else "identity_unverified",
+                            "job_id": row.get("job_id"),
+                        })
+                        return
                     if row.get("revoked"):
                         with METRICS_LOCK:
                             METRICS["rejected"] += 1
@@ -779,15 +910,8 @@ class LBTaskHandler(BaseHTTPRequestHandler):
                             "job_id": row.get("job_id")
                         })
                         return
-                    snapshot = {}
-                    try:
-                        snapshot = json.loads(row.get("snapshot") or "{}")
-                    except ValueError:
-                        snapshot = {}
-                    snapshot.setdefault("job_id", row.get("job_id"))
-                    snapshot.setdefault("idempotency_key", idempotency_key)
+                    snapshot = _readback(row)
                     snapshot["deduplicated"] = True
-                    snapshot["idempotency_persisted"] = True
                     self._send_json(200, snapshot)
                     return
             else:
@@ -817,6 +941,10 @@ class LBTaskHandler(BaseHTTPRequestHandler):
             "stderr": "",
             "deduplicated": False
         }
+        if GUARD_PERSIST:
+            job_record["request_sha256"] = request_digest
+            if GUARD_AUTH:
+                job_record["request_caller_id"] = self.headers.get("X-LB-Auth-Key")
         # ⚠⚠⚥ **P1**：把 0.2 的归属字段**回显**（便于取证：谁派给谁的）
         for _field in ("domain", "epoch", "lease_id", "lease_expires_at", "target_host"):
             if _field in data:
@@ -868,6 +996,10 @@ class LBTaskHandler(BaseHTTPRequestHandler):
                     JOBS.pop(job_id, None)
                 with METRICS_LOCK:
                     METRICS["rejected"] += 1
+                if isinstance(e, sqlite3.IntegrityError):
+                    self._send_json(409, {"error": "idempotency_conflict",
+                                         "reason": "reservation_exists_reconcile"})
+                    return
                 self._send_json(503, {"error": "state_store_unavailable",
                                       "reason": type(e).__name__})
                 return
@@ -881,7 +1013,7 @@ class LBTaskHandler(BaseHTTPRequestHandler):
             _spawn(job_id)
 
         # Return 202 Accepted with job descriptor
-        self._send_json(202, job_record)
+        self._send_json(202, _public_receipt(job_record))
 
     # ⚠⚠⚥ **P1：撤回（revoke）** —— 把幂等键标成 revoked ⇒ 同键重提 409
     def _handle_revoke(self, job_id):
