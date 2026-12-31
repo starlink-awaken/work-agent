@@ -37,7 +37,7 @@ python3 scripts/ops_digest.py --repo-root /实际/work-agent --refresh
 | `reports/source-catalog.json` | schema=`reports-source-catalog/v1`，sources数组，relative_path字符串、review_status为REVIEWED/UNREVIEWED | observed_at；资料无运行TTL |
 | `.omo/task-pool.json` | schema_version=`work-agent.plan/v1`，tasks数组，ID格式及planned/hold/in_progress/verified状态白名单；verified必须有runtime_task_ref和evidence_ref，但仍不是业务成功 | imported_at；仅资料/候选 |
 | `.omo/acceptance-registry.json` | schema_version或schema=`work-agent.acceptance-registry/v1`，entries对象数组 | generated_at；缺失为UNKNOWN；有文件仅统计UNRESOLVED/NOT_RUN，不构成授权 |
-| `config/assets.json` | schema_version=`work-agent.assets/v1`，assets数组，唯一且已登记asset_id | updated_at；登记信息非实时运行事实 |
+| `config/assets.json` | schema_version=`work-agent.assets/v1`，assets数组，唯一且规范的asset_id（声明范围，不授予采集权限） | updated_at；登记信息非实时运行事实 |
 | `reports/local/fleet/*.json` | schema_version=`work-agent.fleet-observations/v1`，observations数组，唯一白名单asset_id；collector状态完整支持OK/SKIPPED/TIMEOUT/UNKNOWN/HOSTKEY/UNAUTHORIZED；按generated_at选最新有效文件 | generated_at与每条observed_at，24h |
 | `reports/local/ops-inputs/native-fleet.json` | scope=`passive-cache-only`，observed_at、source_sha、fleet_sha256，两个cache对象，assets数组 | 观测2h；两个cache各2h |
 | `reports/local/ops-inputs/studio-health.json` | schema=`work-agent.ops-studio-health/v1`，observed_at、services对象数组 | 45min |
@@ -86,7 +86,7 @@ fleet目录最多1000个JSON；坏/无时间文件不覆盖较早有效快照；
 
 ## 登记与观测覆盖摘要
 
-`collector_coverage` 是现有被动摘要的附加字段：从已通过读取约束的 `config/assets.json` 和当前选中的 fleet 快照对账登记数、快照记录数、交集及两个差集；登记对象不等于必须探测的目标。仅当快照整体 CURRENT、单个 SSH 观测当前且状态 OK、较新连接证据未推翻该观测时统计当前有效观测数。缺失、过期、无效快照和无有效登记基线的对应统计为 UNKNOWN（JSON null）；不以空数组或缺文件冒充当前零数。计划文件未取得时 planned/candidate_status_counts 为 null。保持原有来源权限、固定白名单与业务健康 UNKNOWN，不增加任何采集、SSH、通知或派发动作。
+`collector_coverage` 是现有被动摘要的附加字段：从已通过读取约束的 `config/assets.json` 和当前选中的 fleet 快照对账登记数、快照记录数、交集及两个差集；登记对象不等于必须探测的目标。仅当快照整体 CURRENT、单个 SSH 观测当前且状态 OK、较新连接证据未推翻该观测时统计当前有效观测数。缺失、过期、无效快照和无有效登记基线的对应统计为 UNKNOWN（JSON null）；不以空数组或缺文件冒充当前零数。计划文件未取得时 planned/candidate_status_counts 为 null。资产声明 ID 只检查唯一性和规范格式，不受旧采集白名单裁剪；新增登记不授予观察权限，fleet、native、cloud 仍保留原有各自固定白名单；声明只有日期时保留数量但时效 UNKNOWN。保持原有来源权限与业务健康 UNKNOWN，不增加任何采集、SSH、通知或派发动作。
 
 ## 输出、安全和含义
 

@@ -118,7 +118,13 @@ def validate(kind, obj):
         if kind == 'tasks' and any(x.get('status') == 'verified' and not all(isinstance(x.get(k), str) and bool(x[k]) for k in ['runtime_task_ref', 'evidence_ref']) for x in rows):
             raise ValueError('VERIFIED_CANDIDATE_REQUIRES_REFERENCES')
         if kind in {'assets', 'fleet'}:
-            if any(x.get('asset_id') not in IDS for x in rows):
+            # A local declaration supplies inventory context only. It does not
+            # authorize collection, validate a Fleet alias, or expand the
+            # fixed observation allowlist below (or CLOUD_IDS).
+            if any(not isinstance(x.get('asset_id'), str) or
+                   not ALIASES.fullmatch(x['asset_id']) for x in rows):
+                raise ValueError('INVALID_ASSET_ID')
+            if kind == 'fleet' and any(x['asset_id'] not in IDS for x in rows):
                 raise ValueError('UNREGISTERED_ASSET')
             if len({x['asset_id'] for x in rows}) != len(rows):
                 raise ValueError('DUPLICATE_ASSET')
