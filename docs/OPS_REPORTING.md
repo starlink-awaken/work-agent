@@ -84,6 +84,10 @@ fleet目录最多1000个JSON；坏/无时间文件不覆盖较早有效快照；
 
 备份status白名单：VERIFIED、PASS、CONFIGURATION_RESTORE_VERIFIED；只有事件时间有效且未过48h才采信，范围始终configuration。host/source_host/target_host限已登记ID。不接受whole-machine等扩大scope；全机恢复保持UNKNOWN。wrapper由root从实际已有回执提取事件时间和白名单状态，不能复制文件mtime作为恢复成功时间。
 
+## 登记与观测覆盖摘要
+
+`collector_coverage` 是现有被动摘要的附加字段：从已通过读取约束的 `config/assets.json` 和当前选中的 fleet 快照对账登记数、快照记录数、交集及两个差集；登记对象不等于必须探测的目标。仅当快照整体 CURRENT、单个 SSH 观测当前且状态 OK、较新连接证据未推翻该观测时统计当前有效观测数。缺失、过期、无效快照和无有效登记基线的对应统计为 UNKNOWN（JSON null）；不以空数组或缺文件冒充当前零数。计划文件未取得时 planned/candidate_status_counts 为 null。保持原有来源权限、固定白名单与业务健康 UNKNOWN，不增加任何采集、SSH、通知或派发动作。
+
 ## 输出、安全和含义
 
 输出固定在指定仓库`reports/local/ops-digests/<UTC时间戳>-<UUID>.json`及同名`.md`，属于已有ignored本地报告树。无覆盖模式、latest软链接、历史清理或通知。目录0700、文件0600，以O_EXCL/O_NOFOLLOW排他创建；输出及父路径拒symlink，输出目录不是0700或父目录被其它用户写入则返回2，不自动收紧已有目录权限。输入缺失/坏数据单列UNKNOWN/INVALID，不使整份报告伪通过。
