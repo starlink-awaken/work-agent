@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""被动本地运维摘要；默认帮助，显式 --refresh 才生成私有新报告。"""
+"""被动本地运维摘要；默认帮助，--refresh 写私有报告，--coverage-json 仅输出聚合证据。"""
 # ruff: noqa: UP017  # macOS system Python 3.9 compatibility.
 import argparse
 import hashlib
@@ -11,7 +11,7 @@ import stat
 import subprocess
 import sys
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -820,12 +820,60 @@ def write_exclusive(path, text):
         os.fsync(stream.fileno())
 
 
+
+def coverage_envelope(report, *, source_head, script_sha256):
+    """Aggregate-only portable observation, without asset IDs or operational authority.
+
+    Freshness belongs to the already observed input, not the time the envelope is
+    generated. A fresh export never revives an aged observation.
+    """
+    coverage = report['collector_coverage']
+    metrics = {
+        key: coverage[key] for key in (
+            'declared_asset_count', 'selected_snapshot_asset_count',
+            'declared_assets_in_selected_snapshot',
+            'current_successful_ssh_observation_count',
+            'declared_assets_with_current_successful_ssh_observation',
+        )
+    }
+    for target, source in (
+        ('declared_missing_count', 'declared_assets_absent_from_selected_snapshot'),
+        ('unexpected_snapshot_count', 'selected_assets_absent_from_declaration'),
+    ):
+        values = coverage[source]
+        metrics[target] = len(values) if values is not None else None
+
+    def evidence(kind, state):
+        rows = [row for row in report['inputs'] if row.get('kind') == kind]
+        row = rows[0] if len(rows) == 1 else {}
+        observed = stamp(row.get('actual_time'))
+        ttl = row.get('ttl_seconds')
+        deadline = observed + timedelta(seconds=ttl) if observed is not None and type(ttl) is int and ttl > 0 else None
+        return {'state': state, 'observed_at': observed.isoformat() if observed is not None else None,
+                'ttl_seconds': ttl, 'expires_at': deadline.isoformat() if deadline is not None else None}
+
+    return {
+        'schema': 'work-agent.coverage-observation/v1',
+        'generated_at': report['generated_at'],
+        'scope': 'PASSIVE_LOCAL_COUNT_ONLY',
+        'provenance': {'source_head': source_head if isinstance(source_head, str) and re.fullmatch(r'[0-9a-f]{40}', source_head) else 'UNKNOWN',
+                       'script_sha256': script_sha256 if isinstance(script_sha256, str) and re.fullmatch(r'[0-9a-f]{64}', script_sha256) else 'UNKNOWN'},
+        'registry': evidence('assets', coverage['registry_state']),
+        'snapshot': evidence('fleet', coverage['snapshot_state']),
+        'coverage': metrics,
+        'denominator_semantics': coverage['denominator_semantics'],
+        'business_health': 'UNKNOWN',
+        'execution_authority': False,
+    }
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo-root', type=Path, default=Path(__file__).absolute().parents[1])
-    parser.add_argument('--refresh', action='store_true', help='仅汇总本地已有输入，排他创建私有新报告')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--refresh', action='store_true', help='仅汇总本地已有输入，排他创建私有新报告')
+    mode.add_argument('--coverage-json', action='store_true', help='仅输出聚合覆盖证据JSON，不写报告、不采集')
     args = parser.parse_args(argv)
-    if not args.refresh:
+    if not args.refresh and not args.coverage_json:
         parser.print_help()
         return 0
     root = args.repo_root.absolute()
@@ -836,6 +884,10 @@ def main(argv=None):
         proc = _br.run_compat(['/usr/bin/git', '-C', str(root), 'rev-parse', 'HEAD'], capture_output=True, text=True, timeout=5, check=False)
         report['source_head'] = safe_sha(proc.stdout.strip()) if proc.returncode == 0 else 'UNKNOWN'
         report['script_sha256'] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+        if args.coverage_json:
+            print(json.dumps(coverage_envelope(report, source_head=report['source_head'],
+                                               script_sha256=report['script_sha256']), ensure_ascii=False))
+            return 0
         output = output_directory(root)
         base = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ') + '-' + uuid.uuid4().hex
         write_exclusive(output / (base + '.json'), json.dumps(report, ensure_ascii=False, indent=2) + '\n')
