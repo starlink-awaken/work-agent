@@ -51,6 +51,37 @@ class DigestCoverage(unittest.TestCase):
         report.update(source_head='a' * 40, script_sha256='b' * 64)
         self.assertIn('planned：UNKNOWN', DIGEST.render(report))
 
+    def test_current_repository_declaration_is_counted_without_observation(self):
+        # Exact registered data, not a regenerated subset or a live probe.
+        declaration = json.loads((SCRIPT.parents[1] / 'config/assets.json').read_text())
+        expected_count = len(declaration['assets'])
+        write(self.root, 'config/assets.json', declaration)
+        report = DIGEST.build(self.root, NOW)
+        coverage = report['collector_coverage']
+        self.assertEqual(coverage['declared_asset_count'], expected_count)
+        self.assertEqual(report['assets']['registered_count'], expected_count)
+        self.assertIsNone(coverage['current_successful_ssh_observation_count'])
+        self.assertEqual(coverage['business_health'], 'UNKNOWN')
+        # Date-only registry revision cannot be promoted to a timestamp.
+        if 'T' not in declaration['updated_at']:
+            self.assertEqual(coverage['registry_state'], 'UNKNOWN')
+
+    def test_new_declaration_does_not_grant_observation_authority(self):
+        assets(self.root, ['mini', 'fixture-new'])
+        snapshot(self.root, [observation('fixture-new')])
+        coverage = DIGEST.build(self.root, NOW)['collector_coverage']
+        self.assertEqual(coverage['declared_asset_count'], 2)
+        self.assertEqual(coverage['snapshot_state'], 'INVALID')
+        self.assertIsNone(coverage['current_successful_ssh_observation_count'])
+
+    def test_invalid_or_duplicate_declared_id_rejects_registry(self):
+        for ids in (['mini', 'mini'], ['mini', '../outside'], ['mini', None]):
+            with self.subTest(ids=ids):
+                assets(self.root, ids)
+                coverage = DIGEST.build(self.root, NOW)['collector_coverage']
+                self.assertEqual(coverage['registry_state'], 'INVALID')
+                self.assertIsNone(coverage['declared_asset_count'])
+
     def test_explicit_empty_current_snapshot_and_plan_are_observed_zero(self):
         assets(self.root, [])
         snapshot(self.root, [])
