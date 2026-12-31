@@ -473,6 +473,43 @@ def connection_evidence(basic, posture, now, degraded):
     return result
 
 
+def collector_coverage(asset_rows, fleet_rows, registry_state, snapshot_state, observed_rows):
+    """Read-only denominator accounting for already accepted local evidence.
+
+    The declared inventory is context, not an obligation to probe every asset.
+    Historical/invalid/no-input snapshots are not zero current observations.
+    Neither successful SSH observation nor complete inventory matching proves
+    a business service is healthy or grants permission to collect again.
+    """
+    registered = None if asset_rows is None else {row['asset_id'] for row in asset_rows}
+    selected = None if fleet_rows is None else {row['asset_id'] for row in fleet_rows}
+    current = snapshot_state == 'CURRENT' and selected is not None
+    success = (
+        {row['asset_id'] for row in observed_rows
+         if row['state'] == 'CURRENT' and row['collector_status'] == 'OK'
+         and row['reachability'] == 'SSH_OBSERVATION_ONLY_NOT_BUSINESS_HEALTH'}
+        if current else None
+    )
+    comparable = registered is not None and selected is not None
+    registered_current = registered is not None and registry_state == 'CURRENT'
+    return {
+        'scope': 'declared_assets_vs_selected_safe_collector_snapshot',
+        'registry_state': registry_state,
+        'snapshot_state': snapshot_state,
+        'declared_asset_count': len(registered) if registered is not None else None,
+        'selected_snapshot_asset_count': len(selected) if selected is not None else None,
+        'declared_assets_in_selected_snapshot': len(registered & selected) if comparable else None,
+        'declared_assets_absent_from_selected_snapshot': sorted(registered - selected) if comparable else None,
+        'selected_assets_absent_from_declaration': sorted(selected - registered) if comparable else None,
+        'current_successful_ssh_observation_count': len(success) if success is not None else None,
+        'declared_assets_with_current_successful_ssh_observation': (
+            len(registered & success) if registered_current and success is not None else None
+        ),
+        'denominator_semantics': 'declared_assets_not_required_probe_targets',
+        'business_health': 'UNKNOWN',
+    }
+
+
 def build(root, now):
     inputs, data = [], {}
     configs = [('sources', 'reports/source-catalog.json', None, 'observed_at'),
@@ -526,8 +563,12 @@ def build(root, now):
               'scope': 'passive-local-summary-only', 'inputs': inputs,
               'materials': {'source_count': len(source_rows) if data['sources'] else None,
                             'candidate_task_count': len(task_rows) if data['tasks'] else None,
-                            'planned_count': sum(x.get('status') == 'planned' for x in task_rows),
-                            'candidate_status_counts': {k: sum(x.get('status') == k for x in task_rows) for k in ['planned', 'hold', 'in_progress', 'verified']},
+                            'planned_count': sum(x.get('status') == 'planned' for x in task_rows) if data['tasks'] is not None else None,
+                            'candidate_status_counts': (
+                                {k: sum(x.get('status') == k for x in task_rows)
+                                 for k in ['planned', 'hold', 'in_progress', 'verified']}
+                                if data['tasks'] is not None else None
+                            ),
                             'business_adoption': 'UNKNOWN', 'business_success': 'UNKNOWN'},
               'assets': {'registered_count': len(asset_rows) if data['assets'] else None,
                          'backup': 'UNKNOWN', 'billing': 'UNKNOWN', 'control': 'UNKNOWN'},
@@ -581,6 +622,11 @@ def build(root, now):
             row['latest_connection_status'] = latest[row['asset_id']]['status']
             if latest[row['asset_id']]['connection'] == 'UNKNOWN':
                 row['reachability'] = 'UNKNOWN'
+    result['collector_coverage'] = collector_coverage(
+        asset_rows if data['assets'] is not None else None,
+        data['fleet']['observations'] if data['fleet'] is not None else None,
+        states['assets'], states['fleet'], result['safe_collector'],
+    )
     for row in result['latest_connection_evidence']:
         if row['status'] == 'TIMEOUT' and not any(x['asset_id'] == row['asset_id'] and x['reason'] == 'TIMEOUT' for x in result['next_steps']):
             result['next_steps'].append({'asset_id': row['asset_id'], 'reason': 'TIMEOUT',
@@ -675,6 +721,10 @@ def render_historical(report):
     return rows
 
 
+def render_count(value):
+    return 'UNKNOWN' if value is None else str(value)
+
+
 def render(report):
     rows = ['# 被动运维摘要', '', '生成时间：' + report['generated_at'], '',
             '只消费已有本地JSON；不采集、不修复、不发通知。资料和候选任务不代表业务成功。', '',
@@ -682,13 +732,34 @@ def render(report):
             '| 输入 | 事件/声明时间 | TTL秒 | 状态 |', '|---|---|---|---|']
     for item in report['inputs']:
         rows.append('| {} | {} | {} | {} |'.format(item['source'], item['actual_time'] or 'UNKNOWN', item['ttl_seconds'] if item['ttl_seconds'] is not None else '不适用', item['state']))
-    rows.extend(['', '资料数：{}；候选任务数：{}；planned：{}。业务采纳与业务成功：UNKNOWN。'.format(report['materials']['source_count'], report['materials']['candidate_task_count'], report['materials']['planned_count']),
-                 '', '资产登记数：{}；backup / billing / control：UNKNOWN。'.format(report['assets']['registered_count']), '',
+    rows.extend(['', '资料数：{}；候选任务数：{}；planned：{}。业务采纳与业务成功：UNKNOWN。'.format(*(render_count(report['materials'][key]) for key in ('source_count', 'candidate_task_count', 'planned_count'))),
+                 '', '资产登记数：{}；backup / billing / control：UNKNOWN。'.format(render_count(report['assets']['registered_count'])), '',
                  '## 安全采集回执', '', '| 机器 | collector | 原因 | 时效 |', '|---|---|---|---|'])
     for item in report['safe_collector']:
         rows.append('| {} | {} | {} | {} |'.format(item['asset_id'], item['collector_status'], item['reason'], item['state']))
     ingestion = report['collector_ingestion']
     rows.extend(['', '采集输入整体：{}；有效快照{}；拒绝{}；degraded={}。存在被拒绝文件时旧有效快照仅作历史，不据此判当前可达。'.format(ingestion['overall_state'], ingestion['accepted_count'], ingestion['rejected_count'], ingestion['degraded'])])
+    coverage = report.get('collector_coverage')
+    if coverage:
+        def render_ids(ids):
+            return 'UNKNOWN' if ids is None else (', '.join(ids) if ids else '无')
+        rows.extend([
+            '',
+            '### 已登记资产与采集快照的覆盖（登记不代表必须探测）',
+            '',
+            '| 范围 | 已知证据 |', '|---|---|',
+            '| 登记来源 / 选中快照 | {} / {} |'.format(coverage['registry_state'], coverage['snapshot_state']),
+            '| 登记资产数 / 已选快照资产数 / 对齐数 | {} / {} / {} |'.format(*(
+                render_count(coverage[k]) for k in ('declared_asset_count', 'selected_snapshot_asset_count', 'declared_assets_in_selected_snapshot')
+            )),
+            '| 登记中未见于所选快照的资产 | {} |'.format(render_ids(coverage['declared_assets_absent_from_selected_snapshot'])),
+            '| 快照有记录但不在该登记中的资产 | {} |'.format(render_ids(coverage['selected_assets_absent_from_declaration'])),
+            '| 当前窗口有效 SSH 观测数 / 登记中有效观测数 | {} / {} |'.format(
+                render_count(coverage['current_successful_ssh_observation_count']),
+                render_count(coverage['declared_assets_with_current_successful_ssh_observation'])),
+            '',
+            '快照缺失/过期/无效时当前有效观测为 UNKNOWN，不是 0；覆盖缺口不是离线判定、派发授权或业务健康。',
+        ])
     rows.extend(['', 'SKIP表示授权/路由等条件未满足，不表示离线；OK只支持该次SSH系统观测，TIMEOUT不证明主机关机。'])
     rows.extend(['', '## 云端posture与最新连接证据', '',
                  'posture仅读Guest OS/选定unit/监听数量；不推断无防火墙过滤或CVE结论。费用/身份/备份保持UNKNOWN。', '',
