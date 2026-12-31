@@ -52,6 +52,8 @@ jobs:
         run: python3 -B -m unittest discover -s tests -p test_ops_engine.py -v
       - name: Validate passive digest observation coverage (offline)
         run: python3 -B -m unittest discover -s tests -p test_ops_digest_coverage.py -v
+      - name: Validate passive aggregate-only coverage envelope
+        run: python3 -B -m unittest discover -s tests -p test_ops_coverage_envelope.py -v
       - name: Validate reports source registration
         run: python3 -B -m unittest discover -s tests -p test_reports_registry.py -v
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
